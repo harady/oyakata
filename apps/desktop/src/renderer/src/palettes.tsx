@@ -156,7 +156,7 @@ function capturedShortcut(event: globalThis.KeyboardEvent) {
 }
 
 /** Every keyboard shortcut, by what it is for. */
-export function ShortcutSheet(props: { onClose: () => void }) {
+export function ShortcutSheet(props: { onClearUnread: () => void; onClose: () => void }) {
   const [query, setQuery] = useState('')
   const [byKey, setByKey] = useState(false)
   const [stroke, setStroke] = useState<ReturnType<typeof capturedShortcut>>(null)
@@ -221,7 +221,9 @@ export function ShortcutSheet(props: { onClose: () => void }) {
             <dl>
               {rows.map((s) => (
                 <div key={s.keys} className="shortcut-row">
-                  <dt>{s.label}</dt>
+                  <dt>
+                    {s.id === 'clearUnread' ? <button type="button" className="shortcut-action" onClick={props.onClearUnread}>{s.label}</button> : s.label}
+                  </dt>
                   <dd>
                     <kbd>{s.keys}</kbd>
                   </dd>

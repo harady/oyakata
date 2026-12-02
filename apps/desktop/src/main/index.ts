@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir, release, type } from 'node:os'
-import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import {
   applyStatePatch,
   isStatePatch,
@@ -96,7 +96,7 @@ import {
   type ChatEntry,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
-import type { AgentEvent, AppInfo, CodexWorktreeResult, SpawnRequest, StatusSource, TailscaleState } from '../shared/api'
+import type { AgentEvent, AppInfo, CodexWorktreeResult, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
@@ -107,7 +107,7 @@ import { stopHiddenRuns } from './hiddenRun'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
+import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
 import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, setSessionFolders, stageChangeFile } from './changes'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { clearBrowserSiteData, guardWebviews, picturePart } from './browser'
@@ -118,7 +118,7 @@ import { copyFileToClipboard } from './fileClipboard'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
-import { attentionMarks, delegated, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
+import { attentionMarks, clearUnread, delegated, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
 import { keepMailForNextStart, mailNotTaken, mailSessionStopped, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
@@ -377,6 +377,20 @@ function shellFor(command: string, chosen?: { file: string; args: string[] }): {
   }
   const sh = process.env.SHELL || '/bin/bash'
   return command ? { file: sh, args: ['-l', '-c', `${command}; printf '\\033${mark}\\007'; exec ${sh} -l`] } : { file: sh, args: ['-l'] }
+}
+
+/** Checks for an installed WSL distribution without starting a distribution. */
+function hasWindowsWslShell(): Promise<boolean> {
+  const root = process.platform === 'win32' ? process.env.SystemRoot : undefined
+  if (!root) return Promise.resolve(false)
+  return new Promise((done) => {
+    execFileHidden(join(root, 'System32', 'wsl.exe'), ['--list', '--quiet'], { timeout: 4_000, maxBuffer: 64 * 1024, encoding: 'base64' }, (error, out) => {
+      if (error) return done(false)
+      const bytes = Buffer.from(out, 'base64')
+      // Some Windows builds print the list as UTF-16 even when output is piped.
+      done(bytes.toString(bytes.includes(0) ? 'utf16le' : 'utf8').trim().length > 0)
+    })
+  })
 }
 
 /**
@@ -657,7 +671,7 @@ type ViewerState = 'live' | 'replay' | 'parked'
 const viewers = new Map<string, Map<number, ViewerState>>()
 
 /** Each running terminal's size, as last set (see pty:resize). */
-const terminalSizes = new Map<string, string>()
+const terminalSizes = new Map<string, TerminalSize>()
 
 /** A page draws a session's terminal: from now on (live), or anew from what it printed lately. */
 function addViewer(sessionId: string, pageId: number, waiting: boolean): void {
@@ -676,14 +690,16 @@ function dropViewer(pageId: number): void {
 }
 
 /** What a session's terminal printed: live, to the pages drawing it; again (lately), to those waiting for it. */
-function terminalOutput(sessionId: string, data: string, again: boolean): void {
+function terminalOutput(sessionId: string, data: string, again: boolean, size?: TerminalSize): void {
   const pages = viewers.get(sessionId)
   if (!pages) return
+  if (again && size && !terminalSizes.has(sessionId)) terminalSizes.set(sessionId, size)
+  const replaySize = again ? size ?? terminalSizes.get(sessionId) : undefined
   for (const [pageId, state] of pages) {
     if (state !== (again ? 'replay' : 'live')) continue
     const w = appWindows.get(pageId)
     if (!w || w.win.isDestroyed()) continue
-    w.win.webContents.send('pty:data', sessionId, data, again)
+    w.win.webContents.send('pty:data', sessionId, data, again, replaySize)
     if (again) pages.set(pageId, 'live')
   }
 }
@@ -1051,6 +1067,9 @@ function registerIpc(): void {
   ipcMain.on('attention:set-unread', (_e, sessionId: unknown, on: unknown) => {
     if (typeof sessionId === 'string') setUnread(sessionId, on === true)
   })
+  ipcMain.on('attention:clear-unread', (e) => {
+    if (windowOf(e.sender)) clearUnread()
+  })
   // A session finished or needs the user: the computer's own notification. Clicking it shows
   // the window and the session. A test run keeps them in the app instead.
   ipcMain.on('notify:show', (_e, note: unknown) => {
@@ -1270,6 +1289,7 @@ function registerIpc(): void {
 
   // Which of the other agents' programs are here, all looked for at once.
   ipcMain.handle('agent:find', (_e, commands: unknown, force: unknown) => findCommands(Array.isArray(commands) ? commands.slice(0, 64) : [], force === true))
+  ipcMain.handle('shell:wsl-available', () => hasWindowsWslShell())
   ipcMain.handle('agent:check', (_e, vendor: VendorId, command: unknown, force: boolean, cwd: unknown, light: unknown) => {
     if (!hasLaunchOptions(vendor)) return { vendor, command: '', installed: null, signIn: 'unknown', models: [], defaults: {} }
     const folder = typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined
@@ -1521,9 +1541,17 @@ function registerIpc(): void {
     const command = withAgentGuide(hooked, req)
     // The user's own variables for this agent, under the app's (its command, the terminal's).
     const env = { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...terminalEnv(app.getVersion()) }
+    const stopped = stops.get(req.sessionId) ?? 0
+    if (req.vendor === 'shell' && req.worktreeSetup) {
+      const made = await worktreeForSetup(cwd, req.worktreeSetup)
+      if (made) {
+        env.OYAKATA_ROOT_PATH = made.root
+        env.OYAKATA_WORKTREE_PATH = made.path
+        env.OYAKATA_WORKTREE_NAME = basename(made.path)
+      }
+    }
     const direct = req.vendor === 'shell' ? null : await withoutShell(command, env)
     const { file, args } = direct ?? shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
-    const stopped = stops.get(req.sessionId) ?? 0
     try {
       const p = await spawnTerminal(req.sessionId, {
         file,
@@ -1723,13 +1751,13 @@ function registerIpc(): void {
       ptys.set(req.sessionId, p)
       // Started at the page's size; one taken up from the session host is at the size it had.
       if (req.adopt) terminalSizes.delete(req.sessionId)
-      else terminalSizes.set(req.sessionId, `${Math.max(req.cols, 2)}x${Math.max(req.rows, 2)}`)
+      else terminalSizes.set(req.sessionId, { cols: Math.max(req.cols, 2), rows: Math.max(req.rows, 2) })
       statusSources.set(req.sessionId, statusSource)
       sessionFolders.set(req.sessionId, req.cwd)
       endedAgents.delete(req.sessionId)
       markTails.delete(req.sessionId)
       let replayClaudeTasks = req.adopt && req.vendor === 'claude'
-      p.onData((data, again) => {
+      p.onData((data, again, size) => {
         if (streamed) {
           if (!again) streamed(data)
           // When taking over a live Claude process, recover its task rows from the host's recent
@@ -1749,7 +1777,7 @@ function registerIpc(): void {
             markTails.delete(req.sessionId)
           } else markTails.set(req.sessionId, read.tail)
         }
-        terminalOutput(req.sessionId, data, again)
+        terminalOutput(req.sessionId, data, again, size)
       })
       p.onStatus((status) => {
         if (ptys.get(req.sessionId) !== p) return
@@ -1860,16 +1888,17 @@ function registerIpc(): void {
   // Windows drawing a terminal at different sizes: the last to say (the one in front) sets it,
   // and the size it has already is not set again (a terminal set to its size redraws).
   ipcMain.on('pty:resize', (_e, sessionId: string, cols: number, rows: number) => {
-    const size = `${Math.max(cols, 2)}x${Math.max(rows, 2)}`
-    if (terminalSizes.get(sessionId) === size || !ptys.has(sessionId)) return
+    const size = { cols: Math.max(cols, 2), rows: Math.max(rows, 2) }
+    const before = terminalSizes.get(sessionId)
+    if ((before?.cols === size.cols && before.rows === size.rows) || !ptys.has(sessionId)) return
     terminalSizes.set(sessionId, size)
     // A test run keeps each size set (globalThis.oyakataTestTerminalSizes).
     if (hiddenWindow) {
       const test = globalThis as { oyakataTestTerminalSizes?: Record<string, string[]> }
-      test.oyakataTestTerminalSizes = { ...test.oyakataTestTerminalSizes, [sessionId]: [...(test.oyakataTestTerminalSizes?.[sessionId] ?? []), size] }
+      test.oyakataTestTerminalSizes = { ...test.oyakataTestTerminalSizes, [sessionId]: [...(test.oyakataTestTerminalSizes?.[sessionId] ?? []), `${size.cols}x${size.rows}`] }
     }
     try {
-      ptys.get(sessionId)?.resize(Math.max(cols, 2), Math.max(rows, 2))
+      ptys.get(sessionId)?.resize(size.cols, size.rows)
     } catch {
       // The process may have exited between the resize and this call.
     }
@@ -2143,6 +2172,11 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   const tellMaximized = () => !w.isDestroyed() && w.webContents.send('window:maximized', w.isMaximized())
   w.on('maximize', tellMaximized)
   w.on('unmaximize', tellMaximized)
+  w.on('app-command', (event, command) => {
+    if (command !== 'browser-backward' && command !== 'browser-forward') return
+    event.preventDefault()
+    page.send('window:conversation-history', command === 'browser-backward' ? -1 : 1)
+  })
   // The window buttons follow the theme, like the top bar they are drawn over (macOS draws its own).
   if (process.platform === 'win32') {
     const recolor = () => !w.isDestroyed() && w.setTitleBarOverlay(titleBarColors())

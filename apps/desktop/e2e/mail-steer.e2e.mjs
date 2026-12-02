@@ -15,6 +15,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { advanceMainTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -219,6 +220,11 @@ let page = await app.firstWindow()
 // Quitting while an agent works asks first: yes.
 page.on('dialog', (d) => void d.accept().catch(() => {}))
 const statusOf = (title) => page.locator('.sidebar .session', { hasText: title }).first().locator('.status').getAttribute('title').catch(() => null)
+const waitForCodexDone = async () => {
+  if (!(await until(async () => (await statusOf('Codex chat')) === 'Done', 30_000))) {
+    throw new Error('Codex did not finish the preceding turn')
+  }
+}
 try {
   check('the stand-ins start', await until(() => ['s_lead', 's_helper', 's_other'].every((id) => read(id, 'url')) && sent().some((m) => m.method === 'thread/start'), 40_000))
   await until(async () => (await statusOf('Lead')) !== 'Not started' && (await statusOf('Helper')) !== 'Not started' && (await statusOf('Other')) !== 'Not started', 20_000)
@@ -260,8 +266,8 @@ try {
     read('s_other', 'paste').slice(-300),
   )
 
-  // The limit on messages a minute: once a minute has passed, they go again.
-  await sleep(61_000)
+  // Let the real rate limiter's window expire without delaying the agent or its replies.
+  await advanceMainTime(app, 61_000)
 
   // B. A Codex chat at work takes a message in the middle of its turn.
   const start = await send('s_lead', 'Codex chat', 'please work long')
@@ -291,12 +297,12 @@ try {
   )
   check('the one that went in mid-turn tells its sender nothing more', !read('s_helper', 'paste').includes('"Codex chat"'), read('s_helper', 'paste').slice(-300))
 
-  // The limit on messages a minute: once a minute has passed, they go again.
-  await sleep(61_000)
+  await advanceMainTime(app, 61_000)
 
   // C. Codex slow to say it took one mid-turn: not given again once the turn is over, and its sender
   // told it went in once Codex says so; slow to refuse one: given once more, as the next turn. While
   // it compacts the conversation, none goes in mid-turn: it goes once, after.
+  await waitForCodexDone()
   const count = (method, words) => sent().filter((m) => m.method === method && textOf(m).includes(words)).length
   const again = await send('s_lead', 'Codex chat', 'please work long again')
   check('another turn starts', again.ok && again.message === 'Sent to "Codex chat"', JSON.stringify(again))
@@ -337,12 +343,12 @@ try {
   await sleep(3000)
   check('and only once', count('turn/start', 'sent while compacting') === 1 && count('turn/steer', 'sent while compacting') === 0)
 
-  // The limit on messages a minute: once a minute has passed, they go again.
-  await sleep(61_000)
+  await advanceMainTime(app, 61_000)
 
   // D. Two taken mid-turn, then refused late, A first, then B: held again in the order they were
   // sent. Then one Codex never answers for, its app-server stopping: its sender is told it was not
   // delivered, never that it went in.
+  await waitForCodexDone()
   const longTurn = () => sent().filter((m) => m.method === 'turn/start' && textOf(m).includes('work long')).length
   const longBefore = longTurn()
   await send('s_lead', 'Codex chat', 'please work long once more')
@@ -364,9 +370,8 @@ try {
   // going meanwhile, its sender is told at the next start that it may not have gone in. Its session
   // stopping, likewise; and one given just before, unanswered when it stops, was not delivered.
   const toldIn = () => (read('s_helper', 'paste').match(/your message to the session "Codex chat" \([^)]*\) has been typed in there now/g) ?? []).length
-  // The limit on messages a minute (5 among all): once a minute has passed, they go again.
-  await sleep(61_000)
-  await until(async () => (await statusOf('Codex chat')) !== 'Working', 10_000)
+  await advanceMainTime(app, 61_000)
+  await waitForCodexDone()
   await send('s_lead', 'Codex chat', 'please work long, before going')
   check('a long turn before the app goes', await until(async () => (await statusOf('Codex chat')) === 'Working', 20_000), String(await statusOf('Codex chat')))
   const toldInBeforeQuit = toldIn()
@@ -395,8 +400,10 @@ try {
     ['no answer at quit', 'no answer, the app going soon'].every((words) => keptAsGone().some((m) => m.unsure === true && m.text.includes(words))),
     JSON.stringify(keptAsGone().map((m) => [m.unsure, m.text.slice(-30)])),
   )
-  // The first sent long ago (the app closed for over an hour, say): it may have gone in all the same.
-  writeFileSync(heldFile, JSON.stringify({ messages: keptAsGone().map((m) => (m.text.includes('no answer at quit') ? { ...m, at: Date.now() - 65 * 60_000 } : m)) }))
+  // Set both ages against the restarted app's clock. The first was sent long ago but may have gone in.
+  const now = Date.now()
+  const messages = keptAsGone().map((m) => ({ ...m, at: m.text.includes('no answer at quit') ? now - 65 * 60_000 : now }))
+  writeFileSync(heldFile, JSON.stringify({ messages }))
   app = await launch()
   page = await app.firstWindow()
   page.on('dialog', (d) => void d.accept().catch(() => {}))

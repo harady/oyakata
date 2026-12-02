@@ -141,6 +141,21 @@ try {
     (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'New sessions' &&
     (await modal.locator('[data-setting="session-view"]:focus').count()) === 1 &&
     (await search.inputValue()) === '')
+  const waitUntil = async (fn) => {
+    for (let i = 0; i < 40; i++) {
+      if (fn()) return true
+      await page.waitForTimeout(200)
+    }
+    return false
+  }
+  // Running without asking is allowed (nothing stored) until the Agents setting is turned off.
+  await modal.getByRole('button', { name: 'Agents', exact: true }).click()
+  const allowSkipping = modal.getByRole('checkbox', { name: 'Allow agents to run without asking' })
+  check('running without asking is allowed by default', (await allowSkipping.isChecked()) && saved().settings?.allowSkippingPermissions === undefined)
+  await allowSkipping.uncheck()
+  check('turning it off is kept, as false', await waitUntil(() => saved().settings?.allowSkippingPermissions === false))
+  await allowSkipping.check()
+  check('and on again keeps nothing', await waitUntil(() => saved().settings?.allowSkippingPermissions === undefined))
   await modal.getByRole('button', { name: 'General', exact: true }).click()
   for (const label of ['When you quit', 'Install a downloaded update']) {
     await search.fill(label)
@@ -181,7 +196,21 @@ try {
   await modal.getByRole('button', { name: 'Larger' }).click()
   await page.waitForTimeout(200)
   check('the terminal text grows', (await termFontSize()) === '15px', `${before} → ${await termFontSize()}`)
-  check('the size is shown', (await modal.getByRole('group', { name: 'Terminal text size' }).locator('output').innerText()) === '15px')
+  const sizeGroup = modal.getByRole('group', { name: 'Terminal text size' })
+  const sizeInput = sizeGroup.getByRole('spinbutton', { name: 'Terminal text size' })
+  check('the size is shown', (await sizeInput.inputValue()) === '15')
+  await sizeInput.fill('')
+  await sizeInput.pressSequentially('19')
+  check('typing keeps the intermediate digits until committed', (await sizeInput.inputValue()) === '19' && (await termFontSize()) === '15px')
+  await sizeInput.press('Enter')
+  check('Enter applies the typed value', (await termFontSize()) === '19px')
+  await sizeInput.fill('99')
+  await sizeInput.press('Tab')
+  check('losing focus applies the closest allowed size', (await sizeInput.inputValue()) === '22' && (await termFontSize()) === '22px')
+  await sizeGroup.getByRole('button', { name: 'Reset' }).click()
+  check('Reset restores the default size', (await sizeInput.inputValue()) === '13')
+  await sizeInput.fill('15')
+  await sizeInput.press('Enter')
   // Lines a terminal keeps to scroll back to: 5,000 unless more are chosen.
   const scrollback = modal.getByRole('radiogroup', { name: 'Terminal scrollback' })
   check('a terminal keeps 5,000 lines by default', (await scrollback.getByRole('radio', { checked: true }).innerText()) === '5,000 lines')
@@ -202,6 +231,30 @@ try {
   await editorFont.fill('Courier New')
   await editorFont.press('Enter')
   await shot('settings-5-fonts.png')
+
+  if (process.platform === 'win32') {
+    await modal.locator('.settings-nav').getByRole('button', { name: 'Agents', exact: true }).click()
+    const preset = modal.getByLabel('Shell preset')
+    const shell = modal.getByRole('textbox', { name: 'Shell and its arguments' })
+    const kept = async (command) => {
+      for (const end = Date.now() + 5_000; Date.now() < end; await page.waitForTimeout(100)) {
+        if (saved().settings?.shell === command) return true
+      }
+      return false
+    }
+    check('the shell preset starts at the system default', (await preset.inputValue()) === '')
+    await preset.selectOption('powershell.exe -NoLogo')
+    check('Windows PowerShell is a preset', (await shell.inputValue()) === 'powershell.exe -NoLogo' && await kept('powershell.exe -NoLogo'))
+    await preset.selectOption('cmd.exe')
+    check('Command Prompt is a preset', (await shell.inputValue()) === 'cmd.exe' && await kept('cmd.exe'))
+    await shell.fill('cmd.exe /Q')
+    await shell.press('Enter')
+    check('a shell with custom arguments stays editable', (await preset.inputValue()) === 'custom' && await kept('cmd.exe /Q'))
+    await shell.evaluate((element) => element.closest('.shell-row')?.scrollIntoView({ block: 'center' }))
+    await shot('settings-windows-shell.png')
+    await preset.selectOption('')
+    check('restoring the system default clears the command', (await shell.inputValue()) === '' && await kept(undefined))
+  }
 
   // New sessions: the agent the New session page starts with, and that agent's defaults.
   await modal.locator('.settings-nav').getByRole('button', { name: 'New sessions' }).click()

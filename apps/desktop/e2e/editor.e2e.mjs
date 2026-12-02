@@ -28,6 +28,12 @@ const other = join(work, 'other.txt')
 writeFileSync(main, 'export const a = 1\n')
 writeFileSync(notes, '# Notes\n\nFirst line.\n')
 writeFileSync(other, 'other\n')
+const unicodeFile = 'cafe\u0301.txt'
+writeFileSync(join(work, unicodeFile), 'Original path.\n')
+writeFileSync(join(work, 'Dockerfile.dev'), 'FROM scratch\nRUN echo hello\n')
+writeFileSync(join(work, 'Dockerfile.dev.dockerignore'), 'node_modules\n')
+writeFileSync(join(work, 'Dockerfile.md'), '# Deployment\n')
+writeFileSync(join(work, 'Dockerfile.txt'), 'Deployment notes\n')
 writeFileSync(join(work, 'table.csv'), 'Name,Value\r\n"two, parts","one\nline"\r\n' + Array.from({ length: 100 }, (_, i) => 'row,' + i).join('\r\n'))
 writeFileSync(join(work, 'table.tsv'), 'Name\tValue\nexample\t"say ""yes"""\n')
 writeFileSync(join(work, 'report.ipynb'), JSON.stringify({ nbformat: 4, cells: [
@@ -274,6 +280,23 @@ try {
   await shot('editor-3-quick-open.png')
   await page.keyboard.press('Escape')
   check('Esc closes it', await palette.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
+
+  await page.keyboard.press('Control+P')
+  await palette.locator('input').fill('café')
+  check('Quick Open matches decomposed file names', await until(page, async () => (await palette.locator('[aria-selected="true"] .palette-title').textContent()) === unicodeFile))
+  await page.keyboard.press('Enter')
+  check('the match opens the original path', await until(page, async () => (await editorText()).includes('Original path.')))
+
+  await row('Dockerfile.dev').click()
+  const editorLanguage = () => page.locator('.file-editor-box').getAttribute('data-mode-id')
+  check('a Dockerfile variant uses Dockerfile syntax', await until(page, async () => await editorLanguage() === 'dockerfile'))
+  await row('Dockerfile.dev.dockerignore').click()
+  check('a Dockerfile ignore list stays plain text', await until(page, async () => await editorLanguage() === 'plaintext'))
+  await row('Dockerfile.txt').click()
+  check('a registered plain text suffix remains plain text', await until(page, async () =>
+    (await editorText()).includes('Deployment notes') && await editorLanguage() === 'plaintext'))
+  await row('Dockerfile.md').click()
+  check('a recognized suffix keeps its language', await until(page, async () => await editorLanguage() === 'markdown'))
 
   await row('table.csv').click()
   const table = page.locator('.document-table')
