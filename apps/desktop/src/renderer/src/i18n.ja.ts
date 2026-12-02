@@ -541,6 +541,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Pull request #{number}: {state}': 'プルリクエスト #{number}：{state}',
   'Open pull request #{number}': 'プルリクエスト #{number} を開く',
   'Copy pull request link': 'プルリクエストのリンクをコピー',
+  'Copy pull request number': 'プルリクエストの番号をコピー',
   'Open for review': 'オープン',
   Draft: '下書き',
   Merged: 'マージ済み',
