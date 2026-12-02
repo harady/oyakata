@@ -77,6 +77,7 @@ const recordEvent = (payload) => appendFileSync(file, JSON.stringify({ timestamp
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 let n = 0
 let turn = null
+let previousDiffTurn = null
 let held = null
 let compactions = 0
 const asked = new Map()
@@ -194,6 +195,29 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       if (lateStart) {
         await reply('Got it: ' + text)
         out(started)
+      } else if (text === 'Show recorded changes') {
+        const note = (diff, thread = threadId) => out({ method: 'turn/diff/updated', params: { threadId: thread, turnId: turn, diff } })
+        const added = (path, value) => [
+          'diff --git a/' + path + ' b/' + path, 'new file mode 100644',
+          '--- /dev/null', '+++ b/' + path, '@@ -0,0 +1 @@', '+' + value, '',
+        ].join('\\n')
+        note(added('outdated.txt', 'Earlier part of the turn'))
+        const mode = ['diff --git a/mode only.sh b/mode only.sh', 'old mode 100644', 'new mode 100755', ''].join('\\n')
+        const rename = ['diff --git a/a/old name.txt b/new name.txt', 'similarity index 100%', 'rename from a/old name.txt', 'rename to new name.txt', ''].join('\\n')
+        const empty = ['diff --git a/empty file.txt b/empty file.txt', 'new file mode 100644', 'index 0000000..e69de29', ''].join('\\n')
+        const deleted = ['diff --git a/deleted.txt b/deleted.txt', 'deleted file mode 100644', 'index e69de29..0000000', ''].join('\\n')
+        const copy = ['diff --git a/source.txt b/copy.txt', 'similarity index 100%', 'copy from source.txt', 'copy to copy.txt', ''].join('\\n')
+        note(added('recorded notes.txt', 'A recorded change') + added('recorded second.txt', 'The second file') + mode + rename + empty + deleted + copy)
+        note(added('other thread.txt', 'From another conversation'), 'different-thread')
+        previousDiffTurn = turn
+        await reply('Here are the changes I recorded for this turn.')
+      } else if (text === 'Report an oversized diff') {
+        out({ method: 'turn/diff/updated', params: { threadId, turnId: turn, diff: 'Earlier readable snapshot.' } })
+        out({ method: 'turn/diff/updated', params: { threadId, turnId: turn, diff: 'x'.repeat(4_200_000) } })
+        await reply('The latest snapshot was too large.')
+      } else if (text === 'No files need changing' && previousDiffTurn) {
+        out({ method: 'turn/diff/updated', params: { threadId, turnId: previousDiffTurn, diff: 'A stale snapshot.' } })
+        await reply('No edits in this turn.')
       } else if (text === 'run') {
         asked.set(100 + n, 'run')
         out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })
@@ -803,6 +827,42 @@ try {
   await rewindSourceTab.click()
   check('rewind keeps the original history and its draft', await until(async () =>
     (await history.innerText()).includes('Later prompt to leave behind') && (await box.inputValue()) === 'the original draft'))
+  await page.keyboard.press('Control+Shift+D')
+  const right = page.locator('.right-side')
+  const comparison = right.getByRole('combobox', { name: 'Compare changes with' })
+  await comparison.selectOption({ label: 'Last turn' })
+  check('a turn whose diff was never recorded has an empty record', await until(() => right.getByText('No recorded diff for this turn.').isVisible()))
+  await box.fill('Show recorded changes')
+  await box.press('Enter')
+  check('last turn waits while the current turn is still working', await until(() => right.getByText('Wait for the current turn to finish.').isVisible()))
+  const recorded = right.getByRole('region', { name: 'Last turn', exact: true })
+  await recorded.waitFor()
+  check('last turn uses the latest diff for this conversation, replacing any earlier update', await until(async () =>
+    (await recorded.locator('.changes-name').allTextContents()).join(',') === 'recorded notes.txt,recorded second.txt,mode only.sh,new name.txt,empty file.txt,deleted.txt,copy.txt'))
+  await recorded.getByRole('button', { name: /recorded notes.txt/ }).click()
+  check('the recorded lines open in the existing diff view', await recorded.getByText('A recorded change', { exact: false }).isVisible())
+  check('a mode-only change shows its file and change type', await recorded.locator('.changes-file', { hasText: 'mode only.sh' }).getByText('File mode changed').isVisible())
+  for (const [file, operation] of [['new name.txt', 'File renamed'], ['empty file.txt', 'File added'], ['deleted.txt', 'File deleted'], ['copy.txt', 'File copied']]) {
+    const row = recorded.locator('.changes-file', { has: page.getByText(file, { exact: true }) })
+    check(operation + ' is shown for ' + file + ' with no text hunks', await row.getByText(operation, { exact: true }).isVisible())
+  }
+  check('a header-only rename preserves the actual old path', await recorded.getByRole('button', { name: /new name\.txt/ }).getAttribute('title') === 'a/old name.txt → new name.txt')
+  check('recognized header-only changes are not marked unsupported', !(await right.getByText('Some changes in this turn cannot be shown.').isVisible()))
+  await capture('codex-chat-last-turn.png')
+  await originalTab.click()
+  await comparison.selectOption({ label: 'Last turn' })
+  check('a different conversation in the same folder does not inherit the diff', await until(() => right.getByText('No recorded diff for this turn.').isVisible()))
+  await rewindSourceTab.click()
+  await comparison.selectOption({ label: 'Last turn' })
+  await recorded.waitFor()
+  await box.fill('Report an oversized diff')
+  await box.press('Enter')
+  check('a diff larger than the JSON line limit invalidates the earlier snapshot', await until(async () =>
+    (await right.getByText('The recorded turn diff is too large to show.').isVisible()) && (await recorded.count()) === 0))
+  await box.fill('No files need changing')
+  await box.press('Enter')
+  check('the next turn without a diff clears the old recorded files', await until(async () =>
+    (await right.getByText('No recorded diff for this turn.').isVisible()) && (await recorded.count()) === 0))
   await app.close()
   await checkAdoptedHandoff()
 } finally {

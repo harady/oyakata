@@ -189,6 +189,7 @@ const api: OyakataApi = {
   comparisonBranches: (folder) => ipcRenderer.invoke('changes:branches', folder),
   comparisonCommits: (folder) => ipcRenderer.invoke('changes:commits', folder),
   stageChangeFile: (folder, stage, path, oldPath) => ipcRenderer.invoke('changes:stage', folder, stage, path, oldPath),
+  stageDiffHunk: (folder, scope, path, revision, hunk) => ipcRenderer.invoke('changes:stage-hunk', folder, scope, path, revision, hunk),
   folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
   copyIntoFolder: (folder, sub, sources) => ipcRenderer.invoke('files:copyIn', folder, sub, sources),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
@@ -266,6 +267,12 @@ const api: OyakataApi = {
   streamSend: (sessionId, text, attachments) => ipcRenderer.invoke('stream:send', sessionId, text, attachments),
   codexPlanMode: (sessionId, toggle) => ipcRenderer.invoke('codex:plan-mode', sessionId, toggle),
   codexFollowUps: (sessionId) => ipcRenderer.invoke('codex:follow-ups', sessionId),
+  codexTurnDiff: (sessionId) => ipcRenderer.invoke('codex:turn-diff', sessionId),
+  onCodexTurnDiff: (listener) => {
+    const receive = (_e: IpcRendererEvent, sessionId: string) => listener(sessionId)
+    ipcRenderer.on('codex:turn-diff-changed', receive)
+    return () => ipcRenderer.removeListener('codex:turn-diff-changed', receive)
+  },
   editCodexFollowUp: (sessionId, edit) => ipcRenderer.invoke('codex:follow-up-edit', sessionId, edit),
   onCodexFollowUps: (listener) => {
     const receive = (_event: Electron.IpcRendererEvent, id: string, entries: Parameters<typeof listener>[1]) => listener(id, entries)

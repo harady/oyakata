@@ -229,6 +229,13 @@ export type UpdateStatus =
   | { kind: 'failed'; message: string }
 
 export type StageChangeResult = 'ok' | 'filtered' | 'failed'
+export type StageHunkResult = StageChangeResult | 'stale' | 'too-large'
+
+export interface ChangePatch extends RecordedPatch {
+  /** A revision for the exact uncommitted text diff, when individual hunks can be staged. */
+  hunkRevision?: string
+  hunkTooLarge?: true
+}
 
 /** Where the committed list and its file diffs are read from. A string is a local branch name. */
 export type ChangesComparison = string | { commit: string }
@@ -244,6 +251,10 @@ export interface ImageChange {
 }
 
 export type CodexReviewResult = 'started' | 'busy' | 'not-ready' | 'permissions-pending' | 'failed'
+
+export type CodexTurnDiff =
+  | { turnId: string; status: 'working' | 'unavailable' | 'too-large' }
+  | { turnId: string; status: 'ready'; diff: string }
 
 export interface OyakataApi {
   platform: string
@@ -376,6 +387,8 @@ export interface OyakataApi {
   comparisonCommits(folder: string): Promise<ComparisonCommit[]>
   /** Stage or unstage a file listed under uncommitted changes. */
   stageChangeFile(folder: string, stage: boolean, path: string, oldPath?: string): Promise<StageChangeResult>
+  /** Stage one unstaged hunk, or unstage one staged hunk from the displayed revision. */
+  stageDiffHunk(folder: string, scope: 'staged' | 'unstaged', path: string, revision: string, hunk: number): Promise<StageHunkResult>
   /** One folder of a session's folder (`sub` from its top, '' for the top); null when it cannot be read. */
   folderEntries(folder: string, sub: string): Promise<FolderListing | null>
   /** Copies files and folders dropped from the file manager into a folder of a session's folder, writing over nothing; null when it is not one. */
@@ -398,7 +411,7 @@ export interface OyakataApi {
   /** The two image versions for one file in this changes view. */
   changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ImageChange | null>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
-  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<RecordedPatch | null>
+  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ChangePatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
@@ -553,6 +566,8 @@ export interface OyakataApi {
   codexFollowUps(sessionId: string): Promise<CodexFollowUp[]>
   editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): Promise<boolean>
   onCodexFollowUps(listener: (sessionId: string, entries: CodexFollowUp[]) => void): () => void
+  codexTurnDiff(sessionId: string): Promise<CodexTurnDiff | null>
+  onCodexTurnDiff(listener: (sessionId: string) => void): () => void
   /** Stops a stream-mode session's turn. */
   streamInterrupt(sessionId: string): Promise<boolean>
   /** The local CLI's background tasks, by owning session. */
