@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { StatePatch, AgentInfo, ApprovalRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
-import type { AgentEvent, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
+import type { AgentEvent, BrowserDownload, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
   platform: process.platform,
@@ -132,6 +132,16 @@ const api: OyakataApi = {
     }
   },
   saveAttachment: (data, mime) => ipcRenderer.invoke('attachment:save', data, mime),
+  draftAttachments: (id) => ipcRenderer.invoke('draft-attachments:list', id),
+  addDraftAttachment: (id, source) => ipcRenderer.invoke('draft-attachments:add', id, source),
+  removeDraftAttachments: (id, files) => ipcRenderer.invoke('draft-attachments:remove', id, files),
+  prepareDraftAttachment: (id, file) => ipcRenderer.invoke('draft-attachments:prepare', id, file),
+  finishDraftSend: (id, files, sent) => ipcRenderer.invoke('draft-attachments:finish-send', id, files, sent),
+  onDraftAttachmentsChanged: (cb) => {
+    const listener = (_e: IpcRendererEvent, id: string, closed: boolean) => cb(id, closed)
+    ipcRenderer.on('draft-attachments:changed', listener)
+    return () => ipcRenderer.removeListener('draft-attachments:changed', listener)
+  },
   picturePagePart: (webContentsId, rect) => ipcRenderer.invoke('browser:picture-part', webContentsId, rect),
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
   openFile: (path, cwd, how) => ipcRenderer.invoke('file:open', path, cwd, how),
@@ -139,6 +149,7 @@ const api: OyakataApi = {
   openChatImage: (address) => ipcRenderer.invoke('chat-image:open', address),
   editors: () => ipcRenderer.invoke('editors:list'),
   imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),
+  chatEditorPath: (path, cwd) => ipcRenderer.invoke('file:chat-editor-path', path, cwd),
   repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
   createWorktree: (folder, options) => ipcRenderer.invoke('worktree:create', folder, options),
   worktreeStartingPoints: (folder) => ipcRenderer.invoke('worktree:from', folder),
@@ -147,8 +158,16 @@ const api: OyakataApi = {
     ipcRenderer.on('browser:open', listener)
     return () => ipcRenderer.removeListener('browser:open', listener)
   },
+  browserDownloads: (guestId) => ipcRenderer.invoke('browser:downloads', guestId),
+  onBrowserDownloads: (cb) => {
+    const listener = (_e: IpcRendererEvent, guestId: number, rows: BrowserDownload[]) => cb(guestId, rows)
+    ipcRenderer.on('browser:downloads-changed', listener)
+    return () => ipcRenderer.removeListener('browser:downloads-changed', listener)
+  },
+  actOnBrowserDownload: (guestId, id, action) => ipcRenderer.invoke('browser:download-action', guestId, id, action),
+  clearBrowserSiteData: (guestId, origin, cookies) => ipcRenderer.invoke('browser:clear-site-data', guestId, origin, cookies),
   worktreePullRequest: (folder, text) => ipcRenderer.invoke('worktree:pull-request', folder, text),
-  pastConversations: (limit, fresh) => ipcRenderer.invoke('history:list', limit, fresh),
+  pastConversations: (limit, fresh, vendors) => ipcRenderer.invoke('history:list', limit, fresh, vendors),
   pastConversationDetails: (file, vendor) => ipcRenderer.invoke('history:details', file, vendor),
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
   listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
@@ -157,7 +176,8 @@ const api: OyakataApi = {
   moveCodexWorktree: (sessionId, target, revision) => ipcRenderer.invoke('codex:move-worktree', sessionId, target, revision),
   gitHead: (folder) => ipcRenderer.invoke('folder:head', folder),
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
-  branchChanges: (folder, scope) => ipcRenderer.invoke('changes:list', folder, scope),
+  branchChanges: (folder, scope, branch) => ipcRenderer.invoke('changes:list', folder, scope, branch),
+  comparisonBranches: (folder) => ipcRenderer.invoke('changes:branches', folder),
   folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
   copyIntoFolder: (folder, sub, sources) => ipcRenderer.invoke('files:copyIn', folder, sub, sources),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
@@ -173,8 +193,8 @@ const api: OyakataApi = {
     ipcRenderer.on('files:changed', handler)
     return () => ipcRenderer.removeListener('files:changed', handler)
   },
-  changeImages: (folder, group, path, oldPath, scope) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope),
-  changeDiff: (folder, group, path, oldPath, scope) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope),
+  changeImages: (folder, group, path, oldPath, scope, branch) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope, branch),
+  changeDiff: (folder, group, path, oldPath, scope, branch) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope, branch),
   pullRequests: (roots) => ipcRenderer.invoke('pr:list', roots),
   pullRequestChecks: (items) => ipcRenderer.invoke('pr:checks', items),
   fixChecksText: (root, number) => ipcRenderer.invoke('pr:fix-checks', root, number),
