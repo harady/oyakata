@@ -196,7 +196,7 @@ import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, OPEN_IN_BR
 import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { pathsOf, TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
-import { fileManagerName, openFileWith, openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, useEditors, type ChatFileOrigin } from './files'
+import { fileManagerName, openFileWith, openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, useEditors, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
 import { addToChatDraft, insertChatReference, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
@@ -211,7 +211,7 @@ import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves } from './editorDocument'
 import { HtmlPreview } from './htmlPreview'
-import { FileEditor, setEditorLook } from './fileEditor'
+import { EditorJumpContext, FileEditor, setEditorLook, type EditorJump } from './fileEditor'
 import { ScheduledPage } from './scheduled'
 import { SignInBar } from './signIn'
 import { WorktreeSetupBar } from './worktreeSetupBar'
@@ -405,6 +405,10 @@ export function App() {
   const side = useSide()
   // Files opened by a single press in the list, only looked at: the next one opens in their place.
   const [previewFiles, setPreviewFiles] = useState<ReadonlySet<string>>(new Set())
+  const [editorJump, setEditorJump] = useState<EditorJump | null>(null)
+  const completeEditorJump = useCallback((request: EditorJump) => {
+    setEditorJump((current) => current === request ? null : current)
+  }, [])
   const [showSettings, setShowSettings] = useState(false)
   const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | null>(null)
@@ -859,15 +863,14 @@ export function App() {
   }
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
   const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
-  const openChatEditorRef = useRef<(path: string, origin: ChatFileOrigin) => void>(() => {})
+  const openChatEditorRef = useRef<(file: OpenChatEditor) => void>(() => {})
   useEffect(() => {
     const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''))
     const pdf = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
     window.addEventListener(OPEN_IN_BROWSER_EVENT, asked)
     window.addEventListener(OPEN_PDF_EVENT, pdf)
     const chatFile = (e: Event) => {
-      const { editorPath, origin } = (e as CustomEvent<{ editorPath: string; origin: ChatFileOrigin }>).detail
-      openChatEditorRef.current(editorPath, origin)
+      openChatEditorRef.current((e as CustomEvent<OpenChatEditor>).detail)
     }
     window.addEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
     const off = window.oyakata.onBrowserOpen((url) => openPageRef.current(url))
@@ -1284,11 +1287,14 @@ export function App() {
       void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
     } else openEditorTab(path, keep)
   }
-  openChatEditorRef.current = (path, origin) => {
+  openChatEditorRef.current = ({ editorPath: path, origin, position }) => {
     // File checks can finish after the person has switched to another conversation or workbench.
     if (origin.workbenchId !== wb.id || origin.paneId !== focusedId || findPane(wb.layout, focusedId)?.sessionId !== origin.sessionId) return
-    if (/\.html?$/i.test(path)) previewHtmlBeside(path)
-    else openEditorTab(path, false)
+    if (!position && /\.html?$/i.test(path)) previewHtmlBeside(path)
+    else {
+      setEditorJump(position ? { path, position } : null)
+      openEditorTab(path, false)
+    }
   }
   /** A file only looked at becomes one kept open (edited, or pressed twice). */
   const keepFile = (id: string) =>
@@ -1942,7 +1948,12 @@ export function App() {
           onSwitch={() => setFocusedPaneId(null)}
         />
         <main className="layout-root">
-          <LayoutView node={wb.layout} {...paneProps} />
+          <EditorJumpContext.Provider value={{
+            request: editorJump,
+            complete: completeEditorJump,
+          }}>
+            <LayoutView node={wb.layout} {...paneProps} />
+          </EditorJumpContext.Provider>
         </main>
         {side.open && <RightSidebar
           folder={sideFolder}

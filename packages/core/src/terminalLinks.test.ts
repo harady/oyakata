@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fileLinkTarget, findPathsInLine, isNetworkPath, pathPieces, runsWhenOpened } from './index.ts'
+import { fileLinkPosition, fileLinkTarget, findPathsInLine, isNetworkPath, pathPieces, runsWhenOpened } from './index.ts'
 
 test('files that run when opened are told apart from those that are only shown', () => {
   for (const p of ['scripts/setup.cmd', 'C:\\tools\\a.EXE', 'x/run.ps1', 'a.lnk', 'b.url', 'c.hta', 'install.sh', 'App.app/', 'tools/build.py', 'gen.rb', 'x.pl', 'a.php', 'm.ahk']) {
@@ -34,6 +34,12 @@ test('commands, web addresses and words with a slash are not paths', () => {
 
 test('a link in a message points to a file only when it names one on this computer', () => {
   assert.equal(fileLinkTarget('src/app.ts'), 'src/app.ts')
+  assert.equal(fileLinkTarget('src/app.ts#L12C5'), 'src/app.ts')
+  assert.deepEqual(fileLinkPosition('src/app.ts#L12C5'), { line: 12, column: 5 })
+  assert.deepEqual(fileLinkPosition('src/app.ts#L12'), { line: 12, column: 1 })
+  for (const href of ['a.ts#intro', 'a.ts#L0C5', 'a.ts#L12C0', 'a.ts#L12C10000000000000000']) {
+    assert.equal(fileLinkPosition(href), undefined)
+  }
   assert.equal(fileLinkTarget('src/app.ts:12'), 'src/app.ts')
   assert.equal(fileLinkTarget('docs/a.md#intro'), 'docs/a.md')
   assert.equal(fileLinkTarget('docs/a%20b.md'), 'docs/a b.md')
