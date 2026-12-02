@@ -157,10 +157,10 @@ const BOM = '﻿'
  * The real path of a file in a session's folder, the file itself a plain file there (through a
  * link too, as long as what it points to is inside the folder), or null.
  */
-async function fileInSession(path: unknown, sessionFolder?: string): Promise<string | null> {
+async function fileInSession(path: unknown, fromFolder?: string): Promise<string | null> {
   if (typeof path !== 'string') return null
-  const folder = sessionFolder ?? sessionFolderHolding(path)
-  if (!folder) return null
+  const folder = fromFolder ?? sessionFolderHolding(path)
+  if (!folder || (fromFolder && (!folderOk(fromFolder) || !insidePath(relative(fromFolder, path))))) return null
   try {
     const [root, real] = await Promise.all([realpath(folder), realpath(path)])
     const inside = relative(root, real)
@@ -177,7 +177,6 @@ async function changeFilePath(folder: unknown, path: unknown): Promise<string | 
   const repo = await repoOf(folder)
   if (!repo) return null
   const file = join(repo.top, path)
-  if (!insidePath(relative(folder, file).split(sep).join('/'))) return null
   return await fileInSession(file, folder) ? file : null
 }
 
@@ -222,8 +221,8 @@ export async function sessionPdfUrl(path: string | null): Promise<string | null>
  * was changed meanwhile) and whether it starts with a byte order mark (kept on saving). Not a
  * file that is not text, nor a very large one.
  */
-export async function readTextFile(path: unknown): Promise<TextFile> {
-  const real = await fileInSession(path)
+export async function readTextFile(path: unknown, fromFolder?: string): Promise<TextFile> {
+  const real = await fileInSession(path, fromFolder)
   if (!real) return { error: 'unreadable' }
   try {
     const found = await stat(real)
@@ -235,6 +234,13 @@ export async function readTextFile(path: unknown): Promise<TextFile> {
   } catch {
     return { error: 'unreadable' }
   }
+}
+
+/** A file the chat names and the editor can read within the chat's own session folder. */
+export async function chatEditorPath(path: string | null, folder: unknown): Promise<string | null> {
+  if (!path || typeof folder !== 'string' || !isAbsolute(path)) return null
+  const full = resolve(path)
+  return 'error' in await readTextFile(full, folder) ? null : full
 }
 
 /**

@@ -4,12 +4,15 @@
 // main/history.ts for how little of each file is read).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { folderName, pastConversationIn, pastConversationMatches, vendorById, type PastConversation, type PastTurn } from '@oyakata/core'
+import { createPortal } from 'react-dom'
+import { folderName, HISTORY_VENDORS, pastConversationIn, pastConversationMatches, planLaunch, vendorById, type HistoryVendor, type PastConversation, type PastTurn, type VendorId } from '@oyakata/core'
 import { AgentMark } from './agentMark'
+import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
 import { agoText } from './usage'
 
 export type HistoryScope = 'workbench' | 'project' | 'all'
+type HistorySort = 'updatedAt' | 'createdAt'
 const SCOPE_KEY = 'oyakata.historyScope'
 /** Start with roughly one screen of rows. Search and Show more use the larger batches. */
 const HISTORY_FIRST_PAGE = 32
@@ -40,6 +43,7 @@ export function HistoryView(props: {
   /** The conversations sessions of the app hold (see conversationKey). */
   inApp: ReadonlySet<string>
   onResume: (c: PastConversation) => void
+  commandFor: (vendor: VendorId) => string
 }) {
   const [scope, setScopeState] = useState<HistoryScope>(loadScope)
   const setScope = (s: HistoryScope) => {
@@ -51,6 +55,8 @@ export function HistoryView(props: {
     }
   }
   const [query, setQuery] = useState('')
+  const [vendors, setVendors] = useState<readonly HistoryVendor[]>(HISTORY_VENDORS)
+  const [sort, setSort] = useState<HistorySort>('updatedAt')
   const [limit, setLimit] = useState(HISTORY_FIRST_PAGE)
   const [list, setList] = useState<{ conversations: PastConversation[]; more: boolean } | null>(null)
   const [loading, setLoading] = useState(false)
@@ -61,19 +67,21 @@ export function HistoryView(props: {
       const n = ++asked.current
       setLoading(true)
       void window.oyakata
-        .pastConversations(limit, fresh)
+        .pastConversations(limit, fresh, vendors)
         .then((l) => n === asked.current && setList(l))
         .finally(() => n === asked.current && setLoading(false))
     },
-    [limit],
+    [limit, vendors],
   )
   useEffect(() => load(false), [load])
   const folders = scope === 'all' ? null : scope === 'project' ? (props.projectFolder ? [props.projectFolder] : []) : props.workbenchFolders
   const foldersKey = folders === null ? '*' : folders.join('\n')
   const shown = useMemo(
-    () => (list?.conversations ?? []).filter((c) => pastConversationIn(c, folders) && pastConversationMatches(c, query)),
+    () => (list?.conversations ?? [])
+      .filter((c) => vendors.includes(c.vendor) && pastConversationIn(c, folders) && pastConversationMatches(c, query))
+      .sort((a, b) => b[sort] - a[sort]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, foldersKey, query],
+    [list, foldersKey, query, sort, vendors],
   )
   const now = Date.now()
   return (
@@ -92,6 +100,25 @@ export function HistoryView(props: {
             if (value.trim()) setLimit((n) => Math.max(n, HISTORY_STEP))
           }}
         />
+        <ChipMenu className="mini history-options" label="⋯" title={t('History options')} ariaLabel={t('History options')} below>
+          {(close) => (
+            <MenuList>
+              <p className="menu-heading">{t('Sort by')}</p>
+              <MenuItem label={t('Last updated')} checked={sort === 'updatedAt'} onPick={() => { setSort('updatedAt'); close() }} />
+              <MenuItem label={t('Creation date')} checked={sort === 'createdAt'} onPick={() => { setSort('createdAt'); close() }} />
+              <p className="menu-heading">{t('Agents')}</p>
+              {HISTORY_VENDORS.map((vendor) => (
+                <MenuItem
+                  key={vendor}
+                  label={vendorById(vendor).label}
+                  toggle
+                  checked={vendors.includes(vendor)}
+                  onPick={() => setVendors((current) => current.includes(vendor) ? current.filter((v) => v !== vendor) : [...current, vendor])}
+                />
+              ))}
+            </MenuList>
+          )}
+        </ChipMenu>
         <button className="mini history-refresh" aria-label={t('Refresh')} title={t('Refresh')} disabled={loading} onClick={() => load(true)}>
           ↻
         </button>
@@ -103,6 +130,7 @@ export function HistoryView(props: {
           </button>
         ))}
       </div>
+      {sort === 'createdAt' && list?.more && <p className="history-sort-note">{t('Sorted by creation date within the conversations loaded so far.')}</p>}
       <ul className="history-list" aria-label={t('Past conversations')} aria-busy={loading}>
         {shown.map((c) => {
           const key = conversationKey(c.vendor, c.id)
@@ -111,10 +139,12 @@ export function HistoryView(props: {
               key={c.file}
               c={c}
               now={now}
+              time={c[sort]}
               open={open === c.file}
               inApp={props.inApp.has(key)}
               onToggle={() => setOpen(open === c.file ? null : c.file)}
               onResume={() => props.onResume(c)}
+              commandFor={props.commandFor}
             />
           )
         })}
@@ -124,7 +154,9 @@ export function HistoryView(props: {
       ) : (
         shown.length === 0 && (
           <p className="changes-none">
-            {scope === 'project' && !props.projectFolder && !query.trim()
+            {vendors.length === 0
+              ? t('Select an agent in History options.')
+              : scope === 'project' && !props.projectFolder && !query.trim()
               ? t('Open a session to see the conversations of its project.')
               : list.more
                 ? t('No matching conversations in the history loaded so far.')
@@ -141,22 +173,103 @@ export function HistoryView(props: {
   )
 }
 
-function HistoryRow(props: { c: PastConversation; now: number; open: boolean; inApp: boolean; onToggle: () => void; onResume: () => void }) {
+function HistoryRow(props: {
+  c: PastConversation; now: number; time: number; open: boolean; inApp: boolean
+  onToggle: () => void; onResume: () => void; commandFor: (vendor: VendorId) => string
+}) {
   const { c } = props
+  const row = useRef<HTMLButtonElement>(null)
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const close = useCallback((restoreFocus: boolean) => {
+    setAt(null)
+    if (restoreFocus) row.current?.focus()
+  }, [])
   const meta = [folderName(c.cwd), c.branch].filter(Boolean).join(' · ')
   return (
     <li className={`history-row${props.open ? ' open' : ''}`}>
-      <button type="button" className="history-head" aria-expanded={props.open} onClick={props.onToggle} onDoubleClick={props.onResume}>
+      <button
+        ref={row}
+        type="button"
+        className="history-head"
+        aria-expanded={props.open}
+        onClick={props.onToggle}
+        onDoubleClick={props.onResume}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          setAt({ x: e.clientX, y: e.clientY })
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
+          e.preventDefault()
+          const bounds = e.currentTarget.getBoundingClientRect()
+          setAt({ x: bounds.left, y: bounds.bottom })
+        }}
+      >
         <AgentMark vendor={c.vendor} size={14} />
         <span className="history-title">{c.title}</span>
-        <span className="history-when">{agoText(c.updatedAt, props.now)}</span>
+        <span className="history-when">{agoText(props.time, props.now)}</span>
         <span className="history-meta">
           {meta}
           {props.inApp && <span className="history-in-app">{t('In the app')}</span>}
         </span>
       </button>
       {props.open && <HistoryDetails c={c} inApp={props.inApp} onResume={props.onResume} />}
+      {at && <HistoryCopyMenu conversation={c} at={at} command={props.commandFor(c.vendor)} close={close} />}
     </li>
+  )
+}
+
+function HistoryCopyMenu(props: {
+  conversation: PastConversation; at: { x: number; y: number }; command: string; close: (restoreFocus: boolean) => void
+}) {
+  const menu = useRef<HTMLDivElement>(null)
+  const { close, conversation: c } = props
+  useEffect(() => {
+    menu.current?.querySelector('button')?.focus()
+    const dismiss = (e: MouseEvent) => {
+      if (!menu.current?.contains(e.target as Node)) close(false)
+    }
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing) return
+      e.preventDefault()
+      e.stopPropagation()
+      close(true)
+    }
+    window.addEventListener('mousedown', dismiss, true)
+    window.addEventListener('keydown', escape, true)
+    return () => {
+      window.removeEventListener('mousedown', dismiss, true)
+      window.removeEventListener('keydown', escape, true)
+    }
+  }, [close])
+  const resume = planLaunch(
+    { id: '', vendor: c.vendor, vendorSessionId: c.id, cwd: c.cwd, title: c.title, createdAt: c.createdAt },
+    '',
+    { command: props.command, platform: window.oyakata.platform },
+  )
+  const copy = (value: string) => {
+    window.oyakata.copyText(value)
+    close(true)
+  }
+  return createPortal(
+    <div
+      ref={menu}
+      className="options-menu tab-menu"
+      role="menu"
+      aria-label={t('Conversation actions')}
+      style={{ left: Math.min(props.at.x, window.innerWidth - 248), top: Math.min(props.at.y, window.innerHeight - 120) }}
+      onKeyDown={(e) => menuKeys(e.nativeEvent)}
+    >
+      <MenuList>
+        {resume.resumed && (
+          <button type="button" className="menu-item" role="menuitem" onClick={() => copy(resume.command)}>{t('Copy resume command')}</button>
+        )}
+        <button type="button" className="menu-item" role="menuitem" onClick={() => copy(c.id)}>{t('Copy conversation ID')}</button>
+        <button type="button" className="menu-item" role="menuitem" onClick={() => copy(c.file)}>{t('Copy transcript path')}</button>
+      </MenuList>
+    </div>,
+    document.body,
   )
 }
 

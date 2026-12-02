@@ -6,7 +6,7 @@ import { MenuItem, MenuList } from './agents'
 import { openFileWith, useEditors } from './files'
 import { t } from './i18n'
 import { openInBrowser } from './browser'
-import { fileAddress, folderName } from '@oyakata/core'
+import { fileAddress, folderName, insidePath } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { ATTACH_EVENT, chatTakesFiles } from './attachments'
 
@@ -157,6 +157,7 @@ export function TerminalLinkMenu(props: {
   const absolute = /^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`
   const inApp = isUrl ? (/^https?:\/\//i.test(link.target) ? link.target : null) : /\.html?$/i.test(link.target) ? fileAddress(absolute) : null
   const paths = isUrl ? null : pathsOf(absolute, link.cwd)
+  const previewable = paths?.relative && insidePath(paths.relative) && /\.html?$/i.test(absolute)
   const chat = paths && props.chatSession && chatTakesFiles(props.chatSession) ? props.chatSession : null
   // The first editor installed here (VS Code, then Cursor, …).
   const editor = useEditors()[0]
@@ -172,7 +173,7 @@ export function TerminalLinkMenu(props: {
       <MenuList>
         <MenuItem label={isUrl ? t('Open link') : t('Open file')} detail={link.target} onPick={pick(() => terminals.openTerminalLink(link))} />
         {/* A web page, or an HTML file: in the app's browser too, beside the session. */}
-        {!isUrl && !link.sessionId && /\.html?$/i.test(absolute) && <MenuItem label={t('Open preview to the side')} onPick={pick(() => props.onPreviewHtml(absolute))} />}
+        {previewable && <MenuItem label={t('Open preview to the side')} onPick={pick(() => props.onPreviewHtml(absolute))} />}
         {inApp && <MenuItem label={t('Open in Oyakata')} onPick={pick(() => openInBrowser(inApp))} />}
         {!isUrl && editor && (
           <MenuItem label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => void openFileWith(link.target, link.cwd, `editor:${editor.id}`).then(sayWhy))} />
