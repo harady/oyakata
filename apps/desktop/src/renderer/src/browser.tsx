@@ -391,11 +391,19 @@ function BrowserFind({ view, onClose }: { view: WebviewElement; onClose: () => v
       const result = (event as Event & { result: PageMatch }).result
       if (result.finalUpdate && result.requestId === requestId.current) setMatch(result)
     }
+    const documentAddress = view.getURL().split('#', 1)[0]
+    const moveWithinDocument = (event: Event) => {
+      const { url, isMainFrame } = event as Event & { url?: string; isMainFrame?: boolean }
+      // Fragment links only scroll the current page. A client-side route can replace its content.
+      if (isMainFrame !== false && url && url.split('#', 1)[0] !== documentAddress) onClose()
+    }
     view.addEventListener('found-in-page', receive)
     view.addEventListener('did-navigate', onClose)
+    view.addEventListener('did-navigate-in-page', moveWithinDocument)
     return () => {
       view.removeEventListener('found-in-page', receive)
       view.removeEventListener('did-navigate', onClose)
+      view.removeEventListener('did-navigate-in-page', moveWithinDocument)
       if (view.isConnected) view.stopFindInPage('clearSelection')
     }
   }, [view, onClose])

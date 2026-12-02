@@ -192,6 +192,18 @@ try {
     page?.sendInputEvent({ type: 'keyUp', keyCode: 'F', modifiers: [modifier] })
   }, [home, process.platform === 'darwin' ? 'meta' : 'control'])
   check('the find shortcut reaches the app from the browser page', await until(win, async () => (await search.count()) === 1))
+  await search.fill('Page-search needle')
+  check('the search has matches before a same-document navigation', await until(win, async () => (await count.textContent()) === '1 / 2'))
+  await inPage(home, "history.replaceState(null, '', '#section')")
+  check('a fragment change keeps the search open', await until(win, async () => (await address.inputValue()) === home + '#section') &&
+    (await count.textContent()) === '1 / 2')
+  await inPage(home + '#section', "history.replaceState(null, '', '/client-route'); document.querySelectorAll('p').forEach((node) => node.remove())")
+  check('a client-side route closes the search and discards its count', await until(win, async () =>
+    (await address.inputValue()) === home + 'client-route' && (await search.count()) === 0))
+  await inPage(home + 'client-route', "history.replaceState(null, '', '/')")
+  await win.getByRole('button', { name: 'Browser options' }).click()
+  await win.getByRole('menuitem', { name: 'Find in page' }).click()
+  await search.waitFor()
 
   // Going somewhere, and back.
   await inPage(home, `document.getElementById('next').click()`)
