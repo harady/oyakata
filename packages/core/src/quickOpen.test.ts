@@ -24,6 +24,13 @@ test('case and slashes do not matter', () => {
   assert.equal(quickOpenFiles(paths, 'SRC\\MAIN')[0], 'src/main.ts')
 })
 
+test('canonically equivalent names match without changing the paths returned', () => {
+  const paths = ['docs/cafe\u0301.md', 'notes/ガイド.md', 'notes/①.md']
+  assert.deepEqual(quickOpenFiles(paths, 'café'), [paths[0]])
+  assert.deepEqual(quickOpenFiles(paths, 'カ\u3099イド'), [paths[1]])
+  assert.deepEqual(quickOpenFiles(paths, '1'), [])
+})
+
 test('with nothing typed: the files opened lately first, then the rest by path', () => {
   assert.deepEqual(quickOpenFiles(paths, '', ['docs/plan.md', 'gone.ts'], 3), ['docs/plan.md', 'README.md', 'src/composer/index.ts'])
 })
