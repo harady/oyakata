@@ -926,6 +926,18 @@ export function focusSession(sessionId: string): void {
   entries.get(sessionId)?.drawing?.term.focus()
 }
 
+export function selectTerminalOutput(sessionId: string): void {
+  const term = entries.get(sessionId)?.drawing?.term
+  term?.selectAll()
+  term?.focus()
+}
+
+export function jumpToTerminalLatest(sessionId: string): void {
+  const term = entries.get(sessionId)?.drawing?.term
+  term?.scrollToBottom()
+  term?.focus()
+}
+
 /** Copies only a bounded amount of plain text from the terminal the user clicked. */
 export function copyRecentOutput(sessionId: string): void {
   const text = screenLines(sessionId, 200).join('\n').slice(-16_000).replace(/^[\uDC00-\uDFFF]/u, '')

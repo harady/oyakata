@@ -1853,7 +1853,11 @@ export function App() {
             update((s) => existingId && !s.settings?.quickCommands?.[id] ? s : setQuickCommand(s, id, command))
           }}
           onDelete={(id) => update((s) => setQuickCommand(s, id))}
-          onCopyOutput={quickCommandsTarget.mode === 'insert' ? () => terminals.copyRecentOutput(quickCommandsSession.id) : undefined}
+          terminalOutput={quickCommandsTarget.mode === 'insert' ? {
+            copyRecent: () => terminals.copyRecentOutput(quickCommandsSession.id),
+            selectAll: () => terminals.selectTerminalOutput(quickCommandsSession.id),
+            jumpToLatest: () => terminals.jumpToTerminalLatest(quickCommandsSession.id),
+          } : undefined}
           onClose={closeQuickCommands}
         />
       )}

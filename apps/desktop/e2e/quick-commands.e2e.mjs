@@ -67,21 +67,26 @@ try {
     await page.locator('.pane .xterm-screen:visible').click({ button: 'right', position: { x: 30, y: 120 } })
     await menu().waitFor()
   }
+  const capture = async (name) => {
+    const picture = await app.evaluate(async ({ BrowserWindow }) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents
+      wc.invalidate()
+      await new Promise((done) => setTimeout(done, 250))
+      return (await wc.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shots, name), Buffer.from(picture, 'base64'))
+  }
 
   await throughTab('Project')
+  assert.equal(await menu().getByRole('button', { name: 'Select all', exact: true }).count(), 0)
+  assert.equal(await menu().getByRole('button', { name: 'Jump to latest' }).count(), 0)
   await menu().getByRole('button', { name: 'Add command…' }).click()
   await menu().getByRole('textbox', { name: 'Name', exact: true }).fill('Record folder')
   await menu().getByRole('textbox', { name: 'Shell command' }).fill(marker('run.txt'))
   await menu().getByRole('button', { name: 'Save', exact: true }).click()
   assert(await until(() => saved().length === 1 && saved()[0].folder === project), 'the setting is saved for the project folder')
   assert(!existsSync(join(project, 'run.txt')), 'saving a command does not execute it')
-  const picture = await app.evaluate(async ({ BrowserWindow }) => {
-    const wc = BrowserWindow.getAllWindows()[0].webContents
-    wc.invalidate()
-    await new Promise((done) => setTimeout(done, 250))
-    return (await wc.capturePage()).toPNG().toString('base64')
-  })
-  writeFileSync(join(shots, 'quick-commands.png'), Buffer.from(picture, 'base64'))
+  await capture('quick-commands.png')
 
   await page.keyboard.press('Escape')
   await throughTab('Other')
@@ -125,6 +130,26 @@ try {
   assert(!copied.split('\n').includes('sample line 1'), 'the oldest lines were left out')
   assert(copied.length <= 16_000, 'the output fits the clipboard limit for this action')
   console.log('PASS the terminal menu copies a bounded amount of the terminal’s recent output')
+
+  await throughTerminal()
+  await capture('terminal-output-actions.png')
+  await menu().getByRole('button', { name: 'Select all', exact: true }).click()
+  const selection = await page.locator('.pane .xterm:visible').evaluate((terminal) => {
+    const clipboardData = new DataTransfer()
+    terminal.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }))
+    return clipboardData.getData('text/plain').split(/\r?\n/)
+  })
+  assert(selection.includes('sample line 1') && selection.includes('sample line 225'), 'selection includes retained lines outside the viewport')
+  assert(await page.locator('.pane .xterm-helper-textarea:visible').evaluate((input) => document.activeElement === input))
+
+  await page.keyboard.press('Shift+PageUp')
+  const latestLine = page.locator('.pane .xterm-rows:visible').getByText('sample line 225', { exact: true })
+  await latestLine.waitFor({ state: 'hidden' })
+  await throughTerminal()
+  await menu().getByRole('button', { name: 'Jump to latest' }).click()
+  await latestLine.waitFor()
+  assert(await page.locator('.pane .xterm-helper-textarea:visible').evaluate((input) => document.activeElement === input))
+  console.log('PASS the terminal menu selects retained output and scrolls back to the latest line')
 
   await app.close()
   app = await launch()
