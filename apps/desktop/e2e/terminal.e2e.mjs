@@ -116,7 +116,11 @@ writeFileSync(
     chosenPermissions: true,
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_shell', tabs: ['s_shell', 's_claude', 's_capped'] } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node '${agent}'` }, shell: shellCommand },
+    settings: {
+      commands: { claude: `node '${agent}'` },
+      shell: shellCommand,
+      recentModels: { claude: ['missing-model', 'sonnet', 'older-a', 'older-b', 'older-c'], codex: ['codex-model'] },
+    },
   }),
 )
 
@@ -351,6 +355,19 @@ try {
   if (!ready) console.log(`NOTE the keyboard is not in the model menu: ${await page.evaluate(() => document.activeElement?.className ?? '')}`)
   await page.keyboard.press('2')
   check('2 in the model menu picks the second model', await until(page, async () => launchOf('s_claude').model === 'opus'), JSON.stringify(launchOf('s_claude')))
+
+  check('the chosen model is saved first, up to five for its agent',
+    await until(page, async () => JSON.stringify(saved().settings?.recentModels) ===
+      JSON.stringify({ claude: ['opus', 'missing-model', 'sonnet', 'older-a', 'older-b'], codex: ['codex-model'] })))
+  const recentMenu = await openByKey('Alt+KeyM', 'Model and effort')
+  const recent = recentMenu.getByRole('group', { name: 'Recent models' })
+  await recent.getByRole('menuitemradio').first().waitFor({ timeout: 10_000 })
+  const recentLabels = await recent.locator('.mi-label').allInnerTexts()
+  check('Alt+M opens the model chip menu with available recent models first',
+    recentLabels.length === 2 && /Opus/.test(recentLabels[0]) && /Sonnet/.test(recentLabels[1]), recentLabels.join(', '))
+  await recent.getByRole('menuitemradio').nth(1).click()
+  check('picking a recent model applies it in the usual way and moves it to the top',
+    await until(page, async () => launchOf('s_claude').model === 'sonnet' && saved().settings?.recentModels?.claude?.[0] === 'sonnet'))
 
   // Saved in a mode looser than a person chose: it starts in the chosen one, and its chip says so.
   await page.locator('.pane .tab', { hasText: 'Capped' }).click()

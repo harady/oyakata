@@ -9,7 +9,7 @@
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
 import { VENDORS, hasChatView, vendorById } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
-import { cleanLaunchOptions, hasLaunchOptions, type LaunchOptions } from './launch.ts'
+import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, type LaunchOptions } from './launch.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
 import { parseQuickCommands, type QuickCommand } from './quickCommands.ts'
@@ -131,6 +131,8 @@ export interface AppSettings {
   defaultSessionView?: 'terminal'
   /** Each agent's model, effort and permission mode for new sessions. */
   newSessionDefaults?: Partial<Record<VendorId, LaunchOptions>>
+  /** Explicitly chosen model IDs, latest first and limited per vendor. */
+  recentModels?: Partial<Record<VendorId, string[]>>
   /** Replaces a vendor's default command, for example a full path or a wrapper. */
   commands?: Partial<Record<VendorId, string>>
   /** Environment variables an agent's sessions start with, as `NAME=value` lines. */
@@ -425,6 +427,18 @@ export function setNewSessionDefaults(state: AppState, vendor: VendorId, options
   return { ...state, settings: { ...state.settings, newSessionDefaults: defaults } }
 }
 
+const RECENT_MODELS_MAX = 5
+
+/** Remembers a model the user picked, without changing how it is applied to the session. */
+export function rememberModel(state: AppState, vendor: VendorId, model: string): AppState {
+  if (!hasLaunchOptions(vendor) || !isValidOptionValue(model)) return state
+  const recentModels = state.settings?.recentModels
+  const previous = recentModels?.[vendor] ?? []
+  if (previous[0] === model) return state
+  const next = [model, ...previous.filter((id) => id !== model)].slice(0, RECENT_MODELS_MAX)
+  return { ...state, settings: { ...state.settings, recentModels: { ...recentModels, [vendor]: next } } }
+}
+
 // --- The command each vendor starts with -----------------------------------
 
 /**
@@ -632,6 +646,16 @@ export function parseSettings(raw: unknown): AppSettings {
       if (clean && isVendorId(vendor) && hasLaunchOptions(vendor)) defaults[vendor] = clean
     }
     if (Object.keys(defaults).length) settings.newSessionDefaults = defaults
+  }
+
+  if (r.recentModels && typeof r.recentModels === 'object') {
+    const byVendor: Partial<Record<VendorId, string[]>> = {}
+    for (const [vendor, value] of Object.entries(r.recentModels)) {
+      if (!isVendorId(vendor) || !hasLaunchOptions(vendor) || !Array.isArray(value)) continue
+      const models = [...new Set(value.filter(isValidOptionValue))].slice(0, RECENT_MODELS_MAX)
+      if (models.length) byVendor[vendor] = models
+    }
+    if (Object.keys(byVendor).length) settings.recentModels = byVendor
   }
 
   if (r.agentEnv && typeof r.agentEnv === 'object') {

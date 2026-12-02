@@ -1307,6 +1307,7 @@ export function App() {
         if (found) worktree = { ...found, cwd: session.cwd }
       }
       update((s) => startDraft(s, session.id, { message, view, worktree }))
+      if (session.launch?.model) window.oyakata.rememberModel(session.vendor, session.launch.model)
       // Before the pane draws the session, so one that waits for it does not start first.
       if (useWorktree && worktree) setUpWorktree(session.id, [worktree.root, session.cwd], worktree.branch)
       // The first message, with its attached files, goes in once the agent has started and gone quiet.
@@ -1487,6 +1488,7 @@ export function App() {
     },
     // Stamped now, so a later `/rename` in the agent still wins (see applyChosenNames).
     onRename: (session: Session, title: string) => update((s) => renameSession(s, session.id, title, Date.now())),
+    recentModels: state.settings?.recentModels,
     onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => {
       update((s) => setLaunchOptions(s, session.id, launch, permissionChosen))
       const next = setLaunchOptions(state, session.id, launch, permissionChosen).sessions.find((s) => s.id === session.id)!
@@ -1926,6 +1928,7 @@ type PaneProps = {
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
   shownFor: (vendor: VendorId) => boolean
+  recentModels?: NonNullable<AppState['settings']>['recentModels']
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
@@ -2015,6 +2018,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onHandOff={props.onHandOff}
         commandFor={props.commandFor}
         shownFor={props.shownFor}
+        recentModels={props.recentModels}
         onApplyOptions={props.onApplyOptions}
         onSetView={props.onSetView}
         onRename={props.onRename}
@@ -3503,6 +3507,7 @@ function Pane(props: {
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
   shownFor: (vendor: VendorId) => boolean
+  recentModels?: NonNullable<AppState['settings']>['recentModels']
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
@@ -4067,6 +4072,7 @@ function Pane(props: {
                 session={session}
                 status={props.status}
                 command={props.commandFor(session.vendor)}
+                recentModels={props.recentModels?.[session.vendor]}
                 onApply={(launch, restart, permissionChosen) => props.onApplyOptions(session, launch, restart, permissionChosen)}
               />
             </footer>

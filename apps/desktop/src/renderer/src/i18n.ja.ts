@@ -94,6 +94,7 @@ export const ja: Readonly<Record<string, string>> = {
   'The agent is in the middle of a turn. Restart it now with this change? The turn will stop.': 'エージェントは作業の途中です。この変更で今すぐ再起動しますか？ 作業は止まります。',
   'Default model': '既定のモデル',
   'Model and effort': 'モデルとエフォート',
+  'Recent models': '最近',
   'Default permissions': '既定の権限',
   'Permission mode': '権限モード',
   'As configured for {agent}': '{agent} の設定どおり',
