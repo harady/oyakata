@@ -43,6 +43,7 @@ const releaseFollowUps = join(userData, 'release-follow-ups')
 const finishFirstCompaction = join(userData, 'finish-first-compaction')
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
 const FORK = '0a0b0c0d-1111-7222-8333-944455566678'
+const REWOUND = '0a0b0c0d-1111-7222-8333-944455566679'
 const permissionMethod = 'item/permissions/requestApproval'
 const requestedAccess = {
   network: { enabled: true },
@@ -56,7 +57,8 @@ const requestedAccess = {
 const fake = join(userData, 'fake-codex.mjs')
 writeFileSync(
   fake,
-  `import { appendFileSync, copyFileSync, existsSync, mkdirSync } from 'node:fs'
+  `import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
@@ -79,7 +81,7 @@ let held = null
 let compactions = 0
 const asked = new Map()
 const reply = async (text) => {
-  const item = 'msg_' + ++n
+  const item = 'msg_' + process.pid + '_' + ++n
   for (const w of text.split(/(?<= )/)) {
     out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: item, delta: w } })
     await new Promise((r) => setTimeout(r, 250))
@@ -89,6 +91,7 @@ const reply = async (text) => {
   out({ method: 'account/rateLimits/updated', params: { rateLimits: { limitId: 'codex', primary: { usedPercent: 35, windowDurationMins: 10080, resetsAt: 1796313623 }, secondary: null } } })
   const done = turn
   turn = null
+  recordEvent({ type: 'task_complete', turn_id: done })
   out({ method: 'turn/completed', params: { threadId, turn: { id: done, status: 'completed', error: null } } })
 }
 let rest = ''
@@ -99,7 +102,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
     const m = JSON.parse(rest.slice(0, i))
     rest = rest.slice(i + 1)
     appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify({ ...m, processCwd: process.cwd() }) + '\\n')
-    if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in' } })
+    if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in/0.172.0 (fixtures)' } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') {
       if (m.method === 'thread/resume') {
         threadId = m.params.threadId
@@ -116,9 +119,25 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       const status = m.params.threadId !== threadId ? 'notLoaded' : active ? 'active' : 'idle'
       out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), status: { type: status } } } })
     } else if (m.method === 'thread/fork') {
-      threadId = '${FORK}'
-      file = rollout(threadId)
-      copyFileSync(rollout(m.params.threadId), file)
+      const source = rollout(m.params.threadId)
+      if (m.params.beforeTurnId) {
+        const lines = readFileSync(source, 'utf8').trimEnd().split('\\n')
+        const at = lines.findIndex((line) => {
+          const { type, payload } = JSON.parse(line)
+          return type === 'event_msg' && payload.type === 'task_started' && payload.turn_id === m.params.beforeTurnId
+        })
+        if (at < 0) {
+          out({ id: m.id, error: { code: -32602, message: 'Unknown rewind turn.' } })
+          continue
+        }
+        threadId = '${REWOUND}'
+        file = rollout(threadId)
+        writeFileSync(file, lines.slice(0, at).map((line) => line + '\\n').join(''))
+      } else {
+        threadId = '${FORK}'
+        file = rollout(threadId)
+        copyFileSync(source, file)
+      }
       out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd, forkedFromId: m.params.threadId } } })
     } else if (m.method === 'thread/compact/start') {
       compactions++
@@ -148,6 +167,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       if (held) {
         clearTimeout(held)
         held = null
+        recordEvent({ type: 'task_complete', turn_id: turn })
         out({ method: 'turn/completed', params: { threadId, turn: { id: turn, status: 'interrupted', error: null } } })
         turn = null
       }
@@ -160,15 +180,17 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       record({ type: 'message', role: 'user', id: 'steer-' + process.pid + '-' + m.id, content: [{ type: 'input_text', text }] })
       out({ id: m.id, result: { turnId: turn } })
     } else if (m.method === 'turn/start') {
-      turn = 'turn-' + ++n
+      turn = randomUUID()
+      n++
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
       const lateStart = text === 'late start answer'
       const started = { id: m.id, result: { turn: { id: turn, status: 'inProgress' } } }
       if (!lateStart) out(started)
       out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
+      recordEvent({ type: 'task_started', turn_id: turn })
       const images = m.params.input.filter((x) => x.type === 'localImage').length
-      // Resuming a thread can launch a new stand-in, whose local turn count starts again.
-      record({ type: 'message', role: 'user', id: 'u' + process.pid + '-' + n, content: [{ type: 'input_text', text }] })
+      // The turn ID stays unique when a new stand-in resumes the conversation.
+      record({ type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text }] })
       if (lateStart) {
         await reply('Got it: ' + text)
         out(started)
@@ -479,6 +501,8 @@ try {
   await box.fill('slow')
   await box.press('Enter')
   check('a long reply shows as it comes', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Thinking for a long while')))
+  const rewindButton = (prompt) => page.locator('.chat-user').filter({ has: page.getByText(prompt, { exact: true }) }).getByRole('button', { name: 'Rewind to here' })
+  check('rewind is unavailable while Codex is working', await until(() => rewindButton('slow').isDisabled({ timeout: 1500 })))
   // A permission mode chosen in the middle of the turn: the turn goes on (the session is not
   // started again, which would end it with nothing to say so); the next turn takes it.
   const appServers = () => readFileSync(argsLog, 'utf8').trim().split('\n').filter((l) => l.includes('"app-server"')).length
@@ -727,6 +751,49 @@ try {
   const recalledOriginal = await box.inputValue()
   check('the original recalls its own last prompt', recalledOriginal === 'first follow-up', recalledOriginal)
   await box.fill('')
+
+  // Use the existing fork so the adopted-host check later can reopen the original as it was.
+  const rewindSourceTab = page.locator('.pane .tab').filter({
+    has: page.getByText('Codex chat only (fork)', { exact: true }),
+  })
+  await rewindSourceTab.click()
+  await page.locator('.chat-list').getByText('Got it: only in the fork. This reply came in pieces.', { exact: true }).waitFor()
+  if (!(await settled(page))) throw new Error('The rewind source chat did not finish its previous turn')
+  for (const prompt of ['Edit this prompt', 'Later prompt to leave behind']) {
+    await box.fill(prompt)
+    await box.press('Enter')
+    check('the source chat answers ' + prompt, await until(() => page.getByText('Got it: ' + prompt + '. This reply came in pieces.', { exact: true }).isVisible()))
+    await settled(page)
+  }
+  const currentFile = join(work, 'tracked.txt')
+  const initialContents = readFileSync(currentFile, 'utf8')
+  const currentContents = 'The latest working file.\n'
+  writeFileSync(currentFile, currentContents)
+  const rewindMenu = page.locator('.chat-rewind-menu')
+  const rewind = rewindButton('Edit this prompt')
+  await rewind.click()
+  check('rewind explains that the files will stay as they are', await rewindMenu.getByText('Files stay as they are. Both chats use the same files.').isVisible())
+  check('rewind offers the conversation only', (await rewindMenu.getByRole('menuitem').allTextContents()).join(',') === 'Restore conversation,Never mind')
+  await capture('codex-chat-rewind.png')
+  await rewindMenu.getByRole('menuitem', { name: 'Never mind' }).click()
+  check('cancel keeps the original open', await rewind.isVisible() && !sent().some((m) => m.method === 'thread/fork' && m.params.beforeTurnId))
+  await box.fill('the original draft')
+  await rewind.click()
+  await rewindMenu.getByRole('menuitem', { name: 'Restore conversation' }).click()
+  const rewound = () => sessions().find((s) => s.vendorSessionId === REWOUND)
+  const history = page.locator('.chat-list')
+  check('rewind opens a separate chat in the same folder', await until(() => rewound()?.cwd === work && !rewound()?.forkOf && !rewound()?.forkAt))
+  check('the rewound chat keeps earlier turns and omits the selected and later turns', await until(async () => {
+    const text = await history.innerText()
+    return text.includes('Got it: only in the fork') && !text.includes('Edit this prompt') && !text.includes('Later prompt to leave behind')
+  }))
+  check('rewinding restores the chosen prompt as an unsent draft', (await box.inputValue()) === 'Edit this prompt' &&
+    !sent().some((m) => m.method === 'turn/start' && m.params.threadId === REWOUND))
+  check('rewind leaves the working file alone', readFileSync(currentFile, 'utf8') === currentContents)
+  writeFileSync(currentFile, initialContents)
+  await rewindSourceTab.click()
+  check('rewind keeps the original history and its draft', await until(async () =>
+    (await history.innerText()).includes('Later prompt to leave behind') && (await box.inputValue()) === 'the original draft'))
   await app.close()
   await checkAdoptedHandoff()
 } finally {

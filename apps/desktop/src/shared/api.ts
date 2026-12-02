@@ -152,7 +152,7 @@ export interface SpawnRequest {
    * A chat-only agent's startup. The command is found and started with no shell.
    * Codex may start from a copy of another conversation.
    */
-  stream?: Omit<ClaudeStreamStart, 'settingsFile'> & { fork?: string }
+  stream?: Omit<ClaudeStreamStart, 'settingsFile'> & { fork?: string; beforeTurn?: string }
 }
 
 export interface CodexFollowUp {

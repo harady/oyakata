@@ -14,6 +14,7 @@
 
 import { askQuestions, compactionNotice, parseTodos, todoSummary, TOOL_RESULT_LIMIT, MAX_RESULT_IMAGES, type ChatEntry } from './chat.ts'
 import { patchEdits } from './fileChanges.ts'
+import { isValidVendorSessionId } from './resume.ts'
 
 /** A call's JSON arguments, or null when they are not JSON. */
 function parseArgs(raw: string): unknown {
@@ -198,7 +199,12 @@ export function parseCodexRolloutLine(line: string, fallbackId = 'line'): ChatEn
   // with is the agent's, not shown again.
   if (entry.type === 'compacted') return [compactionNotice(id)]
   if (entry.type === 'event_msg') {
-    return type === 'turn_aborted' ? [{ kind: 'notice', id: str(payload.turn_id) || id, text: 'Interrupted' }] : []
+    if (type === 'task_started' || type === 'turn_started') {
+      return [{ kind: 'codex-turn', id: isValidVendorSessionId(payload.turn_id) ? payload.turn_id : null }]
+    }
+    if (type === 'task_complete' || type === 'turn_complete') return [{ kind: 'codex-turn', id: null }]
+    if (type === 'turn_aborted') return [{ kind: 'codex-turn', id: null }, { kind: 'notice', id: str(payload.turn_id) || id, text: 'Interrupted' }]
+    return []
   }
   if (entry.type !== 'response_item') return []
 

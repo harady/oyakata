@@ -181,6 +181,7 @@ import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
+import { isCompacting } from './compacting'
 import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
@@ -1342,12 +1343,22 @@ export function App() {
     // session stopped meanwhile); then its conversation: it goes on in a copy up to there, with
     // that message back in its box to send again or change. Says why, when the files could not be.
     onRewind: async (session: Session, req: RewindRequest): Promise<string | null> => {
-      const moved = rewindConversation({ ...createInitialState(), sessions: [session] }, session.id, req.after).sessions[0]
-      if (!moved || moved === session || !session.vendorSessionId) return null
       // As things are now, not as when the menu opened: a turn begun since is never stopped by a
       // rewind. And one rewind at a time for a session.
       const now = terminals.statusOf(session.id)
       if (now === 'working' || now === 'needs-approval' || now === 'background' || rewinding.current.has(session.id)) return t('Available when the chat is idle')
+        if (req.vendor === 'codex') {
+          if (isCompacting(session.id)) return t('Available when the chat is idle')
+          const current = stateRef.current
+          if (!current || current.sessions.find((s) => s.id === session.id)?.vendorSessionId !== session.vendorSessionId) return null
+          const id = newId('s')
+          const title = t('{title} (fork)', { title: session.title })
+          if (req.text.trim()) addToChatDraft(id, req.text)
+          update((s) => forkCodexChat(s, session.id, title, id, req.beforeTurn)?.state ?? s)
+          return null
+        }
+        const moved = rewindConversation({ ...createInitialState(), sessions: [session] }, session.id, req.after).sessions[0]
+        if (!moved || moved === session || !session.vendorSessionId) return null
       const conversation = session.vendorSessionId
       rewinding.current.add(session.id)
       try {

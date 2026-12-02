@@ -1569,6 +1569,10 @@ function registerIpc(): void {
     if (fork !== undefined && !isValidVendorSessionId(fork)) {
       return { ok: false, error: 'Invalid conversation to fork' }
     }
+    const beforeTurn = req.stream?.beforeTurn
+    if (beforeTurn !== undefined && (!fork || req.stream?.resume || !isValidVendorSessionId(beforeTurn))) {
+      return { ok: false, error: 'Invalid turn to rewind to' }
+    }
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
     const stopped = stops.get(req.sessionId) ?? 0
     try {
@@ -1595,6 +1599,7 @@ function registerIpc(): void {
         ...(req.stream?.resume ? { resume: req.stream.resume } : {}),
         ...(ready ? { verifyResume: true } : {}),
         ...(fork ? { fork } : {}),
+        ...(beforeTurn ? { beforeTurn } : {}),
         version: app.getVersion(),
         ...(pointer ? { developerInstructions: pointer } : {}),
       }, null, ready)
