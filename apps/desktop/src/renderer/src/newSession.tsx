@@ -51,8 +51,24 @@ export function NewSessionPage(props: {
 }) {
   const { session } = props
   const [defaultMenu, setDefaultMenu] = useState<{ vendor: VendorId; anchor: HTMLButtonElement } | null>(null)
-  // Counts the agent's checks asked again, so its row reads the new answer.
-  const [checkedAgain, setCheckedAgain] = useState(0)
+  // Each agent's checks asked again and answered, so its row and its next step read the new answer
+  // (whichever agent is chosen by then), and the agents asked again and not yet answered.
+  const [checkedAgain, setCheckedAgain] = useState<Partial<Record<VendorId, number>>>({})
+  const [checkingAgain, setCheckingAgain] = useState<ReadonlySet<VendorId>>(new Set())
+  const checkAgain = (vendor: VendorId) => {
+    setCheckingAgain((s) => new Set(s).add(vendor))
+    void window.oyakata
+      .checkAgent(vendor, props.commandFor(vendor), true, undefined, true)
+      .catch(() => undefined)
+      .then(() => {
+        setCheckingAgain((s) => {
+          const next = new Set(s)
+          next.delete(vendor)
+          return next
+        })
+        setCheckedAgain((c) => ({ ...c, [vendor]: (c[vendor] ?? 0) + 1 }))
+      })
+  }
   const [text, setText] = useState('')
   const ref = useRef<HTMLTextAreaElement>(null)
   const label = vendorById(session.vendor).label
@@ -164,7 +180,7 @@ export function NewSessionPage(props: {
               {/* Those left out in the settings are not listed (unless chosen already). */}
               {VENDORS.filter((v) => ((!v.extra || foundExtras?.has(v.id)) && props.shownFor(v.id)) || v.id === session.vendor).map((v) => (
                 <AgentOption
-                  key={`${v.id} ${checkedAgain}`}
+                  key={`${v.id} ${checkedAgain[v.id] ?? 0}`}
                   vendor={v.id}
                   command={props.commandFor(v.id)}
                   checked={v.id === session.vendor}
@@ -175,10 +191,11 @@ export function NewSessionPage(props: {
               ))}
             </div>
             <AgentNextStep
-              key={`${session.vendor} ${props.commandFor(session.vendor)}`}
+              key={`${session.vendor} ${props.commandFor(session.vendor)} ${checkedAgain[session.vendor] ?? 0}`}
               vendor={session.vendor}
               command={props.commandFor(session.vendor)}
-              onCheckedAgain={() => setCheckedAgain((n) => n + 1)}
+              checking={checkingAgain.has(session.vendor)}
+              onCheckAgain={() => checkAgain(session.vendor)}
             />
             {/* Other well-known agents not found here, out of the way: a long list would only be in the way. */}
             {missingExtras.length > 0 && (
@@ -564,18 +581,11 @@ const READINESS_NOTE: Record<AgentReadiness, () => string> = {
  * with the vendor's own page. The app runs none of it: the person signs in or installs in their
  * own terminal. An agent whose check gave no answer can be checked again.
  */
-function AgentNextStep(props: { vendor: VendorId; command: string; onCheckedAgain: () => void }) {
-  const { check, recheck } = useAgentCheck(props.vendor, props.command, undefined, true)
+function AgentNextStep(props: { vendor: VendorId; command: string; checking: boolean; onCheckAgain: () => void }) {
+  // Asked again, it is made anew once answered (see checkAgain), reading the new answer.
+  const { check } = useAgentCheck(props.vendor, props.command, undefined, true)
   const v = vendorById(props.vendor)
   const readiness = check?.readiness
-  const asked = useRef(false)
-  useEffect(() => {
-    // The row beside it reads the new answer once it has come.
-    if (asked.current && check) {
-      asked.current = false
-      props.onCheckedAgain()
-    }
-  }, [check])
   if (!hasLaunchOptions(props.vendor) || !readiness) return null
   const page = v.setupUrl ? (
     <a href={v.setupUrl} target="_blank" rel="noreferrer">
@@ -600,15 +610,8 @@ function AgentNextStep(props: { vendor: VendorId; command: string; onCheckedAgai
     return (
       <p className="agent-next" role="note">
         {t('Could not check {program}.', { program: vendorProgram(props.vendor) })}{' '}
-        <button
-          type="button"
-          className="link-button"
-          onClick={() => {
-            asked.current = true
-            recheck()
-          }}
-        >
-          {t('Check again')}
+        <button type="button" className="link-button" disabled={props.checking} onClick={props.onCheckAgain}>
+          {props.checking ? t('Checking…') : t('Check again')}
         </button>
       </p>
     )

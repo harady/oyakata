@@ -43,6 +43,12 @@ const codexSignedOut = standIn('codex-signed-out', `if (process.argv.slice(2).jo
 // A sign-in check answering in a form not known (changed, or failing).
 const unreadable = standIn('claude-unreadable', `if (process.argv.slice(2).join(' ') === 'auth status') console.log('something went wrong')\n`)
 const hangs = standIn('codex-hangs', `setInterval(() => {}, 1000)\n`)
+// Gives no answer until it is ready (a file says so), then answers as a signed-in Grok does.
+const grokReady = join(root, 'grok-ready')
+const grokLater = standIn(
+  'grok-later',
+  `import { existsSync } from 'node:fs'\nif (!existsSync(${JSON.stringify(grokReady)})) setInterval(() => {}, 1000)\nelse if (process.argv[2] === 'models') console.log('You are logged in with test@example.com')\nelse console.log('1.0.0')\n`,
+)
 const missing = 'oyakata-no-such-agent-cli'
 
 let app = await launch(fresh)
@@ -101,7 +107,7 @@ try {
       sessions: [{ id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 }],
       workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_one' } }],
       activeWorkbenchId: 'wb',
-      settings: { commands: { claude: signedIn, codex: codexSignedOut, grok: hangs, antigravity: missing } },
+      settings: { commands: { claude: signedIn, codex: codexSignedOut, grok: grokLater, antigravity: missing } },
     }),
   )
   app = await launch(listed)
@@ -136,6 +142,19 @@ try {
   const shots = join(resolve(appDir, '../..'), '.scratch', 'e2e')
   mkdirSync(shots, { recursive: true })
   writeFileSync(join(shots, 'first-run-agents.png'), Buffer.from(png, 'base64'))
+
+  // Checked again, with another agent chosen before the answer comes: the answer still reaches its
+  // row, and its next step when chosen again.
+  await agents.getByRole('radio', { name: /Grok/ }).click()
+  writeFileSync(grokReady, '')
+  await next.getByRole('button', { name: 'Check again' }).click()
+  await agents.getByRole('radio', { name: /Codex/ }).click()
+  const grokTold = await agents.getByRole('radio', { name: /Grok/ }).filter({ hasNotText: 'Could not check' }).waitFor({ timeout: 30000 }).then(() => true, () => false)
+  check('an answer that comes with another agent chosen reaches its row', grokTold, (await hint('Grok')).join(','))
+  check('and its next step is the chosen agent\'s still', (await next.innerText()).includes('codex login'), await next.innerText())
+  await agents.getByRole('radio', { name: /Grok/ }).click()
+  const left = await next.count()
+  check('chosen again, its next step reads the new answer', left === 0, left ? await next.innerText() : '')
 } finally {
   await app.close().catch(() => {})
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
