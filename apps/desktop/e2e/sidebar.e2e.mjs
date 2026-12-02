@@ -53,7 +53,12 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 const settle = (page) => page.waitForTimeout(500)
 const waitForSave = async (matches) => {
   for (const end = Date.now() + 10_000; Date.now() < end;) {
-    if (matches(saved())) return true
+    try {
+      if (matches(saved())) return true
+    } catch (error) {
+      // Replacing the saved file on Windows can briefly leave no file to read.
+      if (error?.code !== 'ENOENT') throw error
+    }
     await page.waitForTimeout(100)
   }
   return false
