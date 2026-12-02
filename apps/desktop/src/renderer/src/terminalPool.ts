@@ -1495,7 +1495,7 @@ function mailNotNow(sessionId: string, vendor: string, midTurn = false): MailNot
     const text = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
     const empty = vendor === 'claude'
       ? claudeInputEmpty(text, !e.claudeDraftEdited && claudeCursorAtPromptStart(e.drawing))
-      : codexInputEmpty(text)
+      : codexInputEmpty(text, lines)
     if (vendor === 'claude' && empty && claudeInputTyped(text) === '') e.claudeDraftEdited = undefined
     if (empty !== true) return empty === false ? 'draft' : 'no-input-box'
   }

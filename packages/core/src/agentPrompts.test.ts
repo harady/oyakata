@@ -59,10 +59,15 @@ const rule = '─'.repeat(60)
 const inputBox = (prompt = '❯ ') => [rule, prompt, rule, '  [Opus 5.5]', '  ⏵⏵ accept edits on (shift+tab to cycle)']
 
 test('Codex needs an empty input box before it can take held mail', () => {
-  assert.equal(codexInputEmpty(['Loading the session…']), null)
-  assert.equal(codexInputEmpty(['Trust this folder?', '  › 1. Trust and continue', '  enter continue · esc back']), null)
-  assert.equal(codexInputEmpty(['  ›', '  gpt-5 default · ~/project', '  ← for agents · ? for shortcuts']), true)
-  assert.equal(codexInputEmpty(['  › still typing', '  gpt-5 default · ~/project']), false)
+  const empty = (lines: string[]) => codexInputEmpty(lines, lines)
+  assert.equal(empty(['Loading the session…']), null)
+  assert.equal(empty(['Trust this folder?', '› 1. Trust and continue', '  enter continue · esc back']), null)
+  assert.equal(empty(['›']), true)
+  const footer = ['', '  gpt-5 default · ~/project', '  ← for agents · ? for shortcuts']
+  assert.equal(codexInputEmpty(['›', ...footer], ['› Ask Codex to do anything', ...footer]), true)
+  assert.equal(empty(['› still typing', ...footer]), false)
+  assert.equal(empty(['›', '  an unsent second line', ...footer]), false)
+  assert.equal(empty(['›', '', '  an unsent third line', '  ›', ...footer]), false)
 })
 
 test("Claude Code's input box is read without its faint example", () => {

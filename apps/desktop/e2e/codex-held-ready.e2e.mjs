@@ -15,6 +15,7 @@ const work = join(data, 'work')
 const standIn = join(data, 'codex.mjs')
 const heldFile = join(data, 'held-messages.json')
 const submitted = join(data, 'submitted.jsonl')
+const clearDraft = join(data, 'clear-draft')
 const finish = join(data, 'finish-first-turn')
 const messages = ['First held message', 'Second held message']
 mkdirSync(work)
@@ -28,7 +29,8 @@ import { join } from 'node:path'
 
 const data = process.env.OYAKATA_USER_DATA
 const show = (text) => process.stdout.write('\x1b[2J\x1b[H\x1b[?2004h' + text + '\r\n')
-const readyBox = () => show('› \x1b[2mAsk Codex to do anything\x1b[22m\r\n  model · ~/work')
+const box = (content) => show(content + '\r\n\r\n  model · ~/work')
+const readyBox = () => box('› \x1b[2mAsk Codex to do anything\x1b[22m')
 const relay = join(data, 'session-hooks', process.env.OYAKATA_SESSION_ID, process.platform === 'win32' ? 'codex-hook.cmd' : 'codex-hook.sh')
 const url = /["'](http:[^"']+)["']/.exec(readFileSync(relay, 'utf8'))?.[1]
 const hook = (name, extra) => fetch(url, {
@@ -39,7 +41,10 @@ const hook = (name, extra) => fetch(url, {
 show('Loading the conversation…')
 let ready = false
 let input = ''
-setTimeout(() => { ready = true; readyBox() }, 8_000)
+setTimeout(() => {
+  ready = true
+  box('› \r\n  Unsent second line')
+}, 8_000)
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (chunk) => {
@@ -57,6 +62,11 @@ process.stdin.on('data', (chunk) => {
   void hook('UserPromptSubmit', { prompt: text })
 })
 setInterval(() => {
+  const clearDraft = join(data, 'clear-draft')
+  if (existsSync(clearDraft)) {
+    rmSync(clearDraft)
+    readyBox()
+  }
   const cue = join(data, 'finish-first-turn')
   if (!existsSync(cue)) return
   rmSync(cue)
@@ -92,6 +102,9 @@ try {
   const page = await app.firstWindow()
   await page.locator('.xterm-rows').getByText('Loading the conversation…').waitFor()
   assert.deepEqual(held(), messages, 'both remain held as Codex starts')
+  await page.locator('.xterm-rows').getByText('Unsent second line').waitFor()
+  assert.ok(!(await until(() => turns().length > 0 || held().length < 2, 7_000)), 'a draft under a blank first line keeps both messages held')
+  writeFileSync(clearDraft, '')
   assert.ok(await until(() => turns().length > 0 && held().length < 2), 'the first message goes in when the input box opens')
   assert.ok(!existsSync(join(data, 'early-input')), 'nothing was typed into the startup screen')
   assert.deepEqual(turns(), [messages[0]], 'only the first message went in')
