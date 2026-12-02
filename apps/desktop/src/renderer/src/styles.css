@@ -1278,3 +1278,7 @@ button.check-name:hover { text-decoration: underline; }
 .change-images figure { flex: 1; min-width: 0; margin: 0; }
 .change-images figcaption { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
 .change-images img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; }
+.change-image-tools { display: flex; align-items: center; gap: 8px; padding: 8px 8px 0; }
+.change-image-tools input { min-width: 0; flex: 1; }
+.change-image-layers { display: grid; margin: 8px; height: 240px; }
+.change-image-layers img { grid-area: 1 / 1; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }

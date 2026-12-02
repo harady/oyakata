@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addedFile, changeTotals, insidePath, parseNumstat, parseUnifiedDiff } from './index.ts'
+import { addedFile, changeLineBreakdown, changeTotals, insidePath, parseNumstat, parseUnifiedDiff } from './index.ts'
 
 test("git's numstat gives each file, renamed and binary ones too", () => {
   const out = ['3\t1\tsrc/a.ts', '0\t0\t', 'old/b.ts', 'new/b.ts', '-\t-\timg/logo.png', '12\t0\tdocs/with\ttab.md', ''].join('\0')
@@ -64,4 +64,26 @@ test('only paths inside the folder are taken', () => {
 test('the totals count both groups', () => {
   const totals = changeTotals({ uncommitted: [{ path: 'a', added: 2, removed: 1 }], committed: [{ path: 'b', added: 10, removed: 0 }, { path: 'c.png', added: 0, removed: 0, binary: true }], base: 'origin/main' })
   assert.deepEqual(totals, { added: 12, removed: 1, files: 3 })
+})
+
+test('the line breakdown groups both sets of changes and gives generated paths precedence', () => {
+  const changes = {
+    uncommitted: [
+      { path: 'src/app.ts', added: 3, removed: 2 },
+      { path: 'src/app.spec.ts', added: 8, removed: 0 },
+      { path: 'e2e/__generated__/fixtures.ts', added: 20, removed: 10 },
+    ],
+    committed: [
+      { path: 'README.md', added: 1, removed: 1 },
+      { path: 'tests/config.py', added: 5, removed: 2 },
+      { path: 'pnpm-lock.yaml', added: 30, removed: 12 },
+      { path: 'logo.png', added: 0, removed: 0, binary: true as const },
+    ],
+    base: 'origin/main',
+  }
+  assert.deepEqual(changeLineBreakdown(changes), {
+    source: { added: 4, removed: 3 },
+    tests: { added: 13, removed: 2 },
+    generated: { added: 50, removed: 22 },
+  })
 })

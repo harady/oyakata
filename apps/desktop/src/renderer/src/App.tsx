@@ -1998,6 +1998,7 @@ export function App() {
           folder={sideFolder}
           busy={sideBusy}
           onOpenFile={openFileTab}
+          onPreviewHtml={previewHtmlBeside}
           history={historyProps}
           notes={sideNotes}
           reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}

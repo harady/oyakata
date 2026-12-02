@@ -111,6 +111,7 @@ export function RightSidebar(props: {
   folder: string | null
   busy: boolean
   onOpenFile: (path: string, keep: boolean) => void
+  onPreviewHtml: (path: string) => void
   /** For the History tab (see HistoryView). */
   history: {
     workbenchFolders: readonly string[]; projectFolder: string | null; inApp: ReadonlySet<string>
@@ -149,7 +150,8 @@ export function RightSidebar(props: {
         ) : s.tab === 'files' ? (
           <FileTree key={folder} folder={folder} onOpen={props.onOpenFile} />
         ) : (
-          <ChangesView folder={folder} busy={props.busy} notes={props.notes} reviewSessionId={props.reviewSessionId} onOpenFile={props.onOpenFile} />
+          <ChangesView folder={folder} busy={props.busy} notes={props.notes} reviewSessionId={props.reviewSessionId}
+            onOpenFile={props.onOpenFile} onPreviewHtml={props.onPreviewHtml} />
         )}
       </div>
     </aside>
