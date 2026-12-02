@@ -199,6 +199,7 @@ try {
   // Looked at again when the window comes back: a commit made meanwhile moves the file over.
   git(tree, 'add', 'notes.md')
   git(tree, 'commit', '-q', '-m', 'notes')
+  const notesCommit = git(tree, 'rev-parse', 'HEAD')
   git(tree, 'branch', 'fresh-comparison', 'review-base')
   appendFileSync(join(tree, 'feature.ts'), 'export const d = 4\n')
   // The window coming back looks again at most every few seconds.
@@ -206,6 +207,8 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   check('a new local branch appears after refocusing without closing Changes',
     await comparison.locator('option[value="fresh-comparison"]').waitFor({ state: 'attached', timeout: 5000 }).then(() => true, () => false))
+  check('refocusing also updates the recent commit choices',
+    await comparison.locator(`option[value="commit:${notesCommit}"]`).waitFor({ state: 'attached', timeout: 10000 }).then(() => true, () => false))
   check(
     'looked at again when the window comes back',
     await until(page, async () => (await committed.locator('.changes-name').allTextContents()).sort().join(',') === 'feature.ts,notes.md' && (await uncommitted.locator('.changes-name').allTextContents()).sort().join(',') === (linked ? 'README.md,feature.ts,linked.txt' : 'README.md,feature.ts')),

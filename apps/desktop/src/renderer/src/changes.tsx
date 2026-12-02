@@ -3,7 +3,7 @@
 // shown in the right sidebar (rightSidebar.tsx). A line of a diff takes a note for an agent
 // (diffNotes.tsx); the notes are sent together from the bar above the changes.
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chat'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
@@ -58,19 +58,27 @@ function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChan
 }
 
 /** Looks again when the window comes back, and when `trigger` changes (an agent's turn started or ended). */
-function useLookAgain(folder: string, trigger: unknown): void {
+function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): void {
   useEffect(() => {
     refreshChanges(folder)
   }, [folder, trigger])
   useEffect(() => {
-    const onBack = () => !document.hidden && refreshChanges(folder, BACK_GAP_MS)
+    let lastReturn = 0
+    const onBack = () => {
+      if (document.hidden) return
+      refreshChanges(folder, BACK_GAP_MS)
+      if (onReturn && Date.now() - lastReturn >= BACK_GAP_MS) {
+        lastReturn = Date.now()
+        onReturn()
+      }
+    }
     window.addEventListener('focus', onBack)
     document.addEventListener('visibilitychange', onBack)
     return () => {
       window.removeEventListener('focus', onBack)
       document.removeEventListener('visibilitychange', onBack)
     }
-  }, [folder])
+  }, [folder, onReturn])
 }
 
 // ---- The pieces --------------------------------------------------------------------------------
@@ -110,36 +118,44 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const [indexPending, setIndexPending] = useState(false)
   const [indexError, setIndexError] = useState<{ folder: string; scope: UncommittedScope; message: string }>()
   const [choice, setChoice] = useState<{ folder: string; comparison: ChangesComparison }>()
-  const [options, setOptions] = useState<{ folder: string; branches: string[]; commits: ComparisonCommit[] }>()
+  const [localBranches, setLocalBranches] = useState<{ folder: string; branches: string[] }>()
+  const [recentCommits, setRecentCommits] = useState<{ folder: string; commits: ComparisonCommit[] }>()
   const [optionsRequest, setOptionsRequest] = useState(0)
+  const requestOptions = useCallback(() => setOptionsRequest((request) => request + 1), [])
   const [compared, setCompared] = useState<{ folder: string; comparison: ChangesComparison; changes: BranchChanges }>()
   const { folder } = props
   const comparison = choice?.folder === folder ? choice.comparison : undefined
   const commit = typeof comparison === 'object' ? comparison.commit : undefined
   const comparisonValue = commit ? COMMIT_OPTION + commit : typeof comparison === 'string' ? comparison : ''
-  const branches = options?.folder === folder ? options.branches : []
-  const commits = options?.folder === folder ? options.commits : []
+  const branches = localBranches?.folder === folder ? localBranches.branches : []
+  const commits = recentCommits?.folder === folder ? recentCommits.commits : []
   const all = useChanges(props.folder)
   const comparisonRefresh = typeof comparison === 'string' ? all : undefined
   const changes = useChanges(props.folder, scope)
-  useLookAgain(props.folder, props.busy)
+  useLookAgain(folder, props.busy, requestOptions)
   useEffect(() => {
     if (scope !== 'all') refreshChanges(props.folder, 0, scope)
   }, [props.folder, scope, all])
   useEffect(() => {
     let live = true
-    void Promise.all([window.oyakata.comparisonBranches(folder), window.oyakata.comparisonCommits(folder)]).then(([branches, commits]) => {
+    // References and history can load independently of each other and of the file diffs.
+    void window.oyakata.comparisonBranches(folder).then((branches) => {
       if (!live) return
-      setOptions({ folder, branches, commits })
+      setLocalBranches({ folder, branches })
+      setChoice((current) => current?.folder === folder && typeof current.comparison === 'string' &&
+        !branches.includes(current.comparison) ? undefined : current)
+    }, () => {})
+    void window.oyakata.comparisonCommits(folder).then((commits) => {
+      if (!live) return
+      setRecentCommits({ folder, commits })
       setChoice((current) => {
-        if (current?.folder !== folder) return current
-        const chosen = current.comparison
-        const present = typeof chosen === 'string' ? branches.includes(chosen) : commits.some(({ id }) => id === chosen.commit)
-        return present ? current : undefined
+        if (current?.folder !== folder || typeof current.comparison === 'string') return current
+        const { commit } = current.comparison
+        return commits.some(({ id }) => id === commit) ? current : undefined
       })
     }, () => {})
     return () => { live = false }
-  }, [folder, all, optionsRequest])
+  }, [folder, props.busy, optionsRequest])
   useEffect(() => {
     if (!comparison) return
     let live = true
@@ -188,7 +204,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           {t('Compare committed changes with')}
           <select
             value={comparisonValue}
-            onFocus={() => setOptionsRequest((request) => request + 1)}
+            onFocus={requestOptions}
             onChange={(event) => {
               const value = event.currentTarget.value
               setCompared(undefined)
