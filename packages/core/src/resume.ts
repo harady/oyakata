@@ -122,6 +122,7 @@ export function setVendorSessionId(state: AppState, sessionId: string, vendorSes
     changed = true
     const next: Session = { ...s }
     delete next.forkOf
+    if (s.vendor === 'codex') delete next.forkAt
     if (vendorSessionId === null) delete next.vendorSessionId
     else next.vendorSessionId = vendorSessionId
     return next

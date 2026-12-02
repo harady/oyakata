@@ -329,6 +329,20 @@ export function pinPermissionAwayFromSkipping(
   return { ...launch, permission: own }
 }
 
+/**
+ * The options a session is started with, whatever way it is started (a schedule, a draft, the
+ * new page): a mode that is forbidden is taken out first, then an agent that would start in the
+ * mode that never asks by itself is told an asking one.
+ */
+export function launchToStart(
+  settings: AppSettings | undefined,
+  vendor: VendorId,
+  launch: LaunchOptions | undefined,
+  defaults: { runs?: string } | undefined,
+): LaunchOptions | undefined {
+  return pinPermissionAwayFromSkipping(settings, vendor, withoutForbiddenPermission(settings, launch), defaults)
+}
+
 /** The options a new session for this agent starts with, before the user changes them. */
 export function newSessionDefaults(settings: AppSettings | undefined, vendor: VendorId): LaunchOptions {
   return withoutForbiddenPermission(settings, settings?.newSessionDefaults?.[vendor]) ?? {}

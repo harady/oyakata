@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   addSession,
   createInitialState,
+  launchToStart,
   allowsSkippingPermissions,
   newSessionDefaults,
   offeredPermissionChoices,
@@ -64,6 +65,19 @@ test('an agent that starts in the mode that never asks by itself is told an aski
   assert.equal(pinPermissionAwayFromSkipping(off.settings, 'claude', undefined, { runs: 'acceptEdits' }), undefined)
   assert.deepEqual(pinPermissionAwayFromSkipping(off.settings, 'claude', { permission: 'plan' }, own), { permission: 'plan' })
   assert.equal(pinPermissionAwayFromSkipping(off.settings, 'claude', undefined, {}), undefined)
+})
+
+test('a saved mode that never asks and an agent whose own default never asks both end in an asking mode', () => {
+  const off = updateSettings(createInitialState(), { allowSkippingPermissions: false })
+  const own = { runs: 'bypassPermissions' }
+  // The saved one is taken out first, then the agent's own default is covered.
+  assert.deepEqual(launchToStart(off.settings, 'claude', { permission: 'bypassPermissions', model: 'opus' }, own), { model: 'opus', permission: 'manual' })
+  assert.deepEqual(launchToStart(off.settings, 'claude', { permission: 'bypassPermissions' }, { runs: 'acceptEdits' }), undefined)
+  assert.deepEqual(launchToStart(off.settings, 'claude', { permission: 'plan' }, own), { permission: 'plan' })
+  assert.deepEqual(launchToStart(off.settings, 'codex', { permission: 'full-access' }, { runs: 'full-access' }), { permission: 'workspace-write' })
+  // Allowed: nothing changes.
+  const on = createInitialState()
+  assert.deepEqual(launchToStart(on.settings, 'claude', { permission: 'bypassPermissions' }, own), { permission: 'bypassPermissions' })
 })
 
 test('a mode saved before skipping was turned off is not started: defaults, new sessions and drafts', () => {
