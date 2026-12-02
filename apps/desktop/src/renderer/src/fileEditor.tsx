@@ -54,6 +54,8 @@ export function setEditorLook(next: EditorLook, onToggleWrap: () => void): void 
 export interface EditorJump {
   path: string
   position: FileLinkPosition
+  workbenchId: string
+  paneId: string
 }
 
 export const EditorJumpContext = createContext<{ request: EditorJump | null; complete: (request: EditorJump) => void }>({
@@ -64,13 +66,15 @@ export const EditorJumpContext = createContext<{ request: EditorJump | null; com
 export function FileEditor(props: {
   path: string
   folder: string | null
+  workbenchId: string
+  paneId: string
   tools: HTMLElement | null
   onEdited: () => void
   onReference?: (firstLine: number, lastLine: number) => void
 }) {
   const { path, folder } = props
   const { request, complete } = useContext(EditorJumpContext)
-  const jump = request?.path === path ? request : null
+  const jump = request?.path === path && request.workbenchId === props.workbenchId && request.paneId === props.paneId ? request : null
   const activeEditor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
   const canPreview = /\.(?:md|markdown|mdown|mkd|csv|tsv|ipynb)$/i.test(path)
   const [preview, setPreview] = useState(() => /\.(?:[ct]sv|ipynb)$/i.test(path))
@@ -86,9 +90,10 @@ export function FileEditor(props: {
     // A document preview must be replaced before the editor can measure and focus its text.
     const frame = requestAnimationFrame(() => {
       const at = model.validatePosition({ lineNumber: jump.position.line, column: jump.position.column })
-      editor.setPosition(at)
-      editor.revealPositionInCenter(at)
+      editor.layout()
       editor.focus()
+      editor.setPosition(at)
+      editor.revealPositionInCenterIfOutsideViewport(at)
       complete(jump)
     })
     return () => cancelAnimationFrame(frame)

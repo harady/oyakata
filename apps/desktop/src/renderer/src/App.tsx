@@ -409,6 +409,14 @@ export function App() {
   const completeEditorJump = useCallback((request: EditorJump) => {
     setEditorJump((current) => current === request ? null : current)
   }, [])
+  useLayoutEffect(() => {
+    if (!state || !editorJump) return
+    const workbench = activeWorkbench(state)
+    if (workbench.id !== editorJump.workbenchId ||
+        findPane(workbench.layout, editorJump.paneId)?.sessionId !== fileTabId(editorJump.path)) {
+      completeEditorJump(editorJump)
+    }
+  }, [completeEditorJump, editorJump, state])
   const [showSettings, setShowSettings] = useState(false)
   const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | null>(null)
@@ -1281,6 +1289,7 @@ export function App() {
       else if (!holder) next.add(id)
       return next
     })
+    return target.id
   }
   const openFileTab = (path: string, keep: boolean) => {
     if (isPdfFile(path)) {
@@ -1292,8 +1301,8 @@ export function App() {
     if (origin.workbenchId !== wb.id || origin.paneId !== focusedId || findPane(wb.layout, focusedId)?.sessionId !== origin.sessionId) return
     if (!position && /\.html?$/i.test(path)) previewHtmlBeside(path)
     else {
-      setEditorJump(position ? { path, position } : null)
-      openEditorTab(path, false)
+      const paneId = openEditorTab(path, false)
+      setEditorJump(position && paneId ? { path, position, workbenchId: wb.id, paneId } : null)
     }
   }
   /** A file only looked at becomes one kept open (edited, or pressed twice). */
@@ -4122,6 +4131,8 @@ function Pane(props: {
             <FileEditor
               key={shownFile}
               tools={fileTools}
+              paneId={props.paneId}
+              workbenchId={props.workbenchId}
               path={fileTabPath(shownFile)}
               folder={props.folderOfFile(fileTabPath(shownFile))}
               onReference={props.referenceFile(fileTabPath(shownFile))}

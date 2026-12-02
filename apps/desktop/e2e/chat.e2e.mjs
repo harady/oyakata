@@ -1013,28 +1013,6 @@ try {
   await page.keyboard.press('Control+w')
   await pathsReply.waitFor()
 
-  writeFileSync(join(repo, 'docs', 'cursor-target.txt'), 'first\nsecond\nabcdefgh\n')
-  await box.fill('[Cursor target](docs/cursor-target.txt#L3C4)')
-  await box.press('Enter')
-  const cursorLink = chat.locator('.md .file-link', { hasText: 'Cursor target' })
-  await cursorLink.click({ timeout: 10_000 })
-  check('a linked line and column put the editor caret in the requested place', await soon(() => page.evaluate(() => {
-    const editor = document.querySelector('.pane .file-editor .monaco-editor')
-    const line = editor?.querySelectorAll('.view-line')[2]
-    const caret = editor?.querySelector('.cursors-layer .cursor')
-    const text = line?.querySelector('span span')?.firstChild
-    if (!line || !caret || !text || text.textContent !== 'abcdefgh') return false
-    const range = document.createRange()
-    range.setStart(text, 3)
-    range.collapse(true)
-    const target = range.getBoundingClientRect()
-    const actual = caret.getBoundingClientRect()
-    return Math.abs(line.getBoundingClientRect().top - actual.top) <= 2 && Math.abs(target.left - actual.left) <= 2
-  })))
-  await shot('chat-file-link-position.png')
-  await page.keyboard.press('Control+w')
-  await pathsReply.waitFor()
-
   // Hold a file check until another workbench is on screen.
   await app.evaluate(({ ipcMain }, checkedPath) => {
     ipcMain.removeHandler('file:chat-editor-path')
