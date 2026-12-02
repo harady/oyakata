@@ -193,7 +193,7 @@ import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu
 import { fileManagerName, openFileWith, openPdf, OPEN_PDF_EVENT, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
-import { addToChatDraft, ChatView, keptChatViews, restoreChatViews, type RewindRequest } from './chat'
+import { addToChatDraft, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
 import { ChecksMark } from './checks'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
@@ -1654,6 +1654,10 @@ export function App() {
         focusView(shownSession.id)
       }
     },
+    cycleTranscriptView: shownSession?.vendor === 'claude' && !shownSession.draft &&
+      (shownSession.view === 'chat' || runsChatOnly(shownSession)) && !folderGone(shownSession)
+      ? () => cycleTranscriptView(shownSession)
+      : undefined,
     findInTerminal:
       shownSession && !shownSession.draft && (shownSession.vendor === 'codex' || (!(shownSession.view === 'chat' && hasChatView(shownSession.vendor)) && !runsChatOnly(shownSession)))
         ? () => setSearch((s) => ({ sessionId: shownSession.id, n: (s?.sessionId === shownSession.id ? s.n : 0) + 1 }))
@@ -3031,6 +3035,24 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
  */
 type ContinueIn = 'chat' | 'terminal' | 'fork-chat' | 'change-worktree'
 
+const TRANSCRIPT_VIEW_LABEL = { normal: 'Normal', thinking: 'Thinking summaries', verbose: 'Verbose' } as const
+
+function TranscriptViewItems(props: { session: Session; onClose: () => void }) {
+  const { view, choices, select } = useTranscriptViewOptions(props.session)
+  return (
+    <>
+      <p className="menu-note">{t('Transcript view')} · Ctrl+O</p>
+      {choices.map((choice) => (
+        <MenuItem key={choice} label={t(TRANSCRIPT_VIEW_LABEL[choice])} checked={view === choice} onPick={() => {
+          select(choice)
+          props.onClose()
+        }} />
+      ))}
+      <hr />
+    </>
+  )
+}
+
 function TabMenu(props: {
   at: { x: number; y: number }
   session: Session
@@ -3072,6 +3094,7 @@ function TabMenu(props: {
     }
   }, [onClose])
   const view = props.session.view ?? 'terminal'
+  const top = Math.max(4, Math.min(props.at.y, window.innerHeight - 230))
   const pick = (fn: () => void) => () => {
     fn()
     onClose()
@@ -3093,7 +3116,7 @@ function TabMenu(props: {
       className="options-menu tab-menu"
       role="menu"
       aria-label={t('Tab')}
-      style={{ left: Math.min(props.at.x, window.innerWidth - 268), top: Math.min(props.at.y, window.innerHeight - 230) }}
+      style={{ left: Math.max(4, Math.min(props.at.x, window.innerWidth - 268)), top, maxHeight: window.innerHeight - top - 4, overflowY: 'auto' }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
@@ -3104,6 +3127,9 @@ function TabMenu(props: {
             <MenuItem label={t('Terminal')} checked={view === 'terminal'} onPick={pick(() => props.onView('terminal'))} />
             <hr />
           </>
+        )}
+        {!props.session.draft && vendor === 'claude' && (view === 'chat' || runsChatOnly(props.session)) && (
+          <TranscriptViewItems session={props.session} onClose={onClose} />
         )}
         {!props.session.draft && runsChatOnly(props.session) && !!props.session.vendorSessionId && (
           <>

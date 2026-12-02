@@ -284,6 +284,11 @@ if (!args.includes('-p')) {
         out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Thinking for a long while' } } })
         held = setTimeout(() => {}, 600_000)
       } else {
+        if (text === 'hello') {
+          const calls = ['first.txt', 'second.txt'].map((file_path, index) => ({ type: 'tool_use', id: 'read_' + index, name: 'Read', input: { file_path } }))
+          record({ type: 'assistant', uuid: 'reading', message: { role: 'assistant', content: calls } })
+          record({ type: 'user', uuid: 'reading-results', message: { role: 'user', content: calls.map((call) => ({ type: 'tool_result', tool_use_id: call.id, content: 'Sample file' })) } })
+        }
         await reply('Got it: ' + text + (images ? ' (with ' + images + ' image)' : '') + '. This reply came in pieces.')
       }
     }
@@ -389,11 +394,29 @@ try {
   check('it was asked to write what it thinks, its version taking it', first.includes('--thinking-display') && first[first.indexOf('--thinking-display') + 1] === 'summarized', JSON.stringify(first))
   check('nothing but its launch was asked of it: its version, once, is not a session', launches().filter((a) => a.includes('--version')).length === 0, JSON.stringify(launches()))
   const thoughtRow = page.locator('.chat-thinking').first()
-  check('what it thought shows as a folded row', (await thoughtRow.count()) === 1 && (await thoughtRow.locator('summary').innerText()).includes('Thought') && !(await thoughtRow.evaluate((d) => d.open)), await page.locator('.chat-list').innerText())
+  const transcriptMenu = page.locator('.tab-menu[aria-label="Tab"]')
+  const sessionTab = page.locator('.pane .tab, .pane .pane-title').first()
+  await sessionTab.click({ button: 'right' })
+  check('Normal is selected and hides the thinking rows', await transcriptMenu.getByRole('menuitemradio', { name: 'Normal', exact: true }).getAttribute('aria-checked') === 'true' && (await thoughtRow.count()) === 0)
+  await transcriptMenu.getByRole('menuitemradio', { name: 'Thinking summaries', exact: true }).click()
+  check('what it thought shows as a folded row', await until(async () => (await thoughtRow.count()) === 1 && (await thoughtRow.locator('summary').innerText()).includes('Thought') && !(await thoughtRow.evaluate((d) => d.open))), await page.locator('.chat-list').innerText())
   await thoughtRow.locator('summary').click()
   check('which opens to what it thought', await until(async () => (await thoughtRow.innerText()).includes('Weighing how to answer this.')), await thoughtRow.innerText())
-  await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-thought.png') })
+  const transcriptShot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'chat-only-thought.png'), Buffer.from(transcriptShot, 'base64'))
   await thoughtRow.locator('summary').click()
+  await box.press('Control+o')
+  const reads = page.locator('.chat-list .chat-tool .tool-name', { hasText: /^Read$/ })
+  check('Ctrl+O switches to Verbose and shows each call', await until(async () =>
+    (await reads.count()) === 2 && (await page.locator('.chat-list .chat-tool-run').count()) === 0 && (await thoughtRow.count()) === 1))
+  await box.press('Control+o')
+  check('Ctrl+O cycles back to Normal and groups the calls', await until(async () =>
+    (await page.locator('.chat-list .chat-tool-run').count()) === 1 && (await thoughtRow.count()) === 0))
   // With no status line, the stream says how full the context is and how much of the limits is used.
   const contextChip = page.locator('.context-chip')
   check('the context ring shows how full the context is', await until(async () => (await contextChip.innerText()).includes('25%')), await contextChip.innerText().catch(() => 'none'))
