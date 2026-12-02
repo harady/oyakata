@@ -48,6 +48,28 @@ test('a message the user wrote in tags is kept unless it is wholly one tag', () 
   assert.equal(isCodexInjected('Fix the <div> layout'), false)
 })
 
+test('only the first user message of a known Codex turn can be used to rewind', () => {
+  const id = '0a0b0c0d-1111-7222-8333-944455566677'
+  const event = (type: string) => parseCodexRolloutLine(JSON.stringify({ type: 'event_msg', payload: { type, turn_id: id } }))
+  const user = (id: string, text: string) => parseCodexRolloutLine(item({ type: 'message', id, role: 'user', content: [{ type: 'input_text', text }] }))
+  const turn = { firstUserIn: null }
+  const earlier = reduceChat([], [...user('legacy', 'Old history'), ...event('task_started')], turn)
+  const messages = reduceChat(earlier, [
+    ...user('injected', '<environment_context>x</environment_context>'),
+    ...user('first', 'A fresh prompt'),
+    ...user('steer', 'A message sent into the same turn'),
+    ...event('turn_started'),
+    ...user('mail', '[Oyakata: a message from another session]'),
+    ...user('steer-again', 'A follow-up'),
+    ...event('task_started'),
+    ...event('task_complete'),
+    ...user('unmarked', 'No turn boundary'),
+  ], turn)
+  assert.deepEqual(messages.map((m) => m.kind === 'user' && [m.id, m.codexTurnId]), [
+    ['legacy', undefined], ['first', id], ['steer', undefined], ['mail', undefined], ['steer-again', undefined], ['unmarked', undefined],
+  ])
+})
+
 test('tool calls get their output, matched by call ID', () => {
   const items = read(
     item({ type: 'function_call', name: 'shell_command', arguments: '{"command":"git status","workdir":"/w"}', call_id: 'c1' }),

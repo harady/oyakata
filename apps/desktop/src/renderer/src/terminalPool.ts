@@ -642,9 +642,10 @@ async function startStream(session: Session, e: Entry): Promise<void> {
   const named = codex || usesAcp(session)
   const conversation = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
   const fork = codex && !conversation && isValidVendorSessionId(session.forkOf) ? session.forkOf : undefined
+  const beforeTurn = fork ? session.forkAt : undefined
   const options = startLaunchOptions(session)
   const plan = named
-    ? { start: { resume: conversation, fork, options }, resumed: !!conversation }
+    ? { start: { resume: conversation, fork, beforeTurn, options }, resumed: !!conversation }
     : claudeStreamPlan(session, crypto.randomUUID())
   if ('assignedId' in plan && plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   const res = await window.oyakata.spawn({
