@@ -148,7 +148,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('browser:open', listener)
   },
   worktreePullRequest: (folder, text) => ipcRenderer.invoke('worktree:pull-request', folder, text),
-  pastConversations: (limit, fresh) => ipcRenderer.invoke('history:list', limit, fresh),
+  pastConversations: (limit, fresh, vendors) => ipcRenderer.invoke('history:list', limit, fresh, vendors),
   pastConversationDetails: (file, vendor) => ipcRenderer.invoke('history:details', file, vendor),
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
   listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),

@@ -363,7 +363,7 @@ export interface OyakataApi {
    * The newest past conversations of the agents (Claude Code, Codex), from their own files, and
    * whether there are older ones. A list found lately is given again unless `fresh`.
    */
-  pastConversations(limit: number, fresh?: boolean): Promise<{ conversations: PastConversation[]; more: boolean }>
+  pastConversations(limit: number, fresh?: boolean, vendors?: readonly HistoryVendor[]): Promise<{ conversations: PastConversation[]; more: boolean }>
   /** A listed conversation's first prompt in full and its latest turns, and whether its folder is there (null: not listed, or unreadable). */
   pastConversationDetails(file: string, vendor: HistoryVendor): Promise<{ firstPrompt: string; turns: PastTurn[]; folderThere: boolean } | null>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */

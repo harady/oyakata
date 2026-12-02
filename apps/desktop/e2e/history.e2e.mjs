@@ -9,15 +9,15 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
 const shotsDir = join(repo, '.scratch', 'e2e')
-const userData = mkdtempSync(join(tmpdir(), 'oyakata-e2e-'))
+const userData = tempFolder('history-')
 mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
@@ -224,6 +224,26 @@ try {
   check('All lists those of every folder', await until(page, async () => (await titles()).includes('Find the slow query in the report')))
   check('the first page is limited and offers to read older files', (await rows.count()) === 32 && await side.getByRole('button', { name: 'Show more' }).isVisible())
   const search = side.getByRole('searchbox', { name: 'Search conversations' })
+  const options = side.getByRole('button', { name: 'History options' })
+  const historyOptions = side.getByRole('menu', { name: 'History options' })
+  await options.click()
+  await historyOptions.getByRole('menuitemradio', { name: 'Creation date' }).click()
+  check('creation date uses the conversation timestamp', (await titles())[0] === 'Translate the help page')
+  await options.click()
+  await historyOptions.getByRole('menuitemradio', { name: 'Last updated' }).click()
+  await options.click()
+  for (const name of ['Claude', 'Grok Build', 'Antigravity']) {
+    await historyOptions.getByRole('menuitemcheckbox', { name, exact: true }).click()
+  }
+  check('the agent filters select only conversations from that agent', await until(page, async () => (await titles()).join('|') === 'Dark mode'))
+  await historyOptions.getByRole('menuitemcheckbox', { name: 'Codex', exact: true }).click()
+  check('when all agents are deselected the list is empty', await until(page, async () => !(await rows.count()) &&
+    await side.getByText('Select an agent in History options.').isVisible()))
+  for (const name of ['Claude', 'Codex', 'Grok Build', 'Antigravity']) {
+    await historyOptions.getByRole('menuitemcheckbox', { name, exact: true }).click()
+  }
+  await page.keyboard.press('Escape')
+  check('restoring all agents also restores pagination', await until(page, async () => (await rows.count()) === 32))
   await search.fill('Archived example 35')
   check('search reads further than the first page', await until(page, async () => (await titles()).join('|') === 'Archived example 35'))
   await search.fill('slow query')
@@ -232,6 +252,22 @@ try {
   check('and by branch', (await titles()).join('|') === 'Dark mode', (await titles()).join('|'))
   await search.fill('')
   await shot('history-1-list.png')
+
+  const readmeHead = readmeRow.locator('.history-head')
+  const copyMenu = page.getByRole('menu', { name: 'Conversation actions' })
+  const copy = async (label, expected) => {
+    await readmeHead.click({ button: 'right' })
+    await copyMenu.getByRole('menuitem', { name: label }).click()
+    check(label, await until(page, async () => await electronApp.evaluate(() => globalThis.oyakataTestClipboard) === expected))
+  }
+  await copy('Copy resume command', `${echo} --resume ${ids.readme}`)
+  await copy('Copy conversation ID', ids.readme)
+  await copy('Copy transcript path', readmeFile)
+  await readmeHead.press('Shift+F10')
+  await copyMenu.getByRole('menuitem', { name: 'Copy resume command' }).waitFor()
+  await page.keyboard.press('Escape')
+  check('keyboard opens and dismisses the copy menu, returning focus to the row', !(await copyMenu.isVisible()) &&
+    await readmeHead.evaluate((el) => el === document.activeElement))
 
   // A row opens to its details, and resumes it.
   await readmeRow.locator('.history-head').click()
