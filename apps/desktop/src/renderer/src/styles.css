@@ -953,6 +953,9 @@ button.p-branch:hover { text-decoration: underline; }
 .task-panel { border: 1px solid var(--line); border-radius: 8px; background: var(--side); padding: 4px 10px; font-size: 13px; }
 .task-panel summary { display: flex; align-items: baseline; gap: 8px; cursor: pointer; list-style: none; min-width: 0; }
 .task-panel summary::-webkit-details-marker { display: none; }
+.task-panel > summary::before { content: '›'; flex-shrink: 0; color: var(--muted); }
+.task-panel[open] > summary::before { transform: rotate(90deg); }
+.task-panel-body { max-height: min(260px, 35vh); overflow-y: auto; }
 .task-panel-title { font-weight: 700; flex-shrink: 0; }
 .task-panel-count { color: var(--muted); flex-shrink: 0; font-size: 12px; }
 .task-panel-now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--work); }

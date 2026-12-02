@@ -124,6 +124,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Waiting for an answer': '答え待ち',
   'Not answered': '答えなし',
   Plan: '計画',
+  'Latest plan': '最新の計画',
   Approved: '承認',
   'Not approved': '却下',
   'Show more': 'もっと見る',
