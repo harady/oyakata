@@ -67,13 +67,13 @@ try {
     await page.locator('.pane .xterm-screen:visible').click({ button: 'right', position: { x: 30, y: 120 } })
     await menu().waitFor()
   }
-  const capture = async (name) => {
-    const picture = await app.evaluate(async ({ BrowserWindow }) => {
+  const capture = async (name, area) => {
+    const picture = await app.evaluate(async ({ BrowserWindow }, area) => {
       const wc = BrowserWindow.getAllWindows()[0].webContents
       wc.invalidate()
       await new Promise((done) => setTimeout(done, 250))
-      return (await wc.capturePage()).toPNG().toString('base64')
-    })
+      return (await wc.capturePage(area)).toPNG().toString('base64')
+    }, area)
     writeFileSync(join(shots, name), Buffer.from(picture, 'base64'))
   }
 
@@ -132,7 +132,8 @@ try {
   console.log('PASS the terminal menu copies a bounded amount of the terminal’s recent output')
 
   await throughTerminal()
-  await capture('terminal-output-actions.png')
+  const { x, y, width, height } = await menu().boundingBox()
+  await capture('terminal-output-actions.png', { x: Math.floor(x), y: Math.floor(y), width: Math.ceil(width), height: Math.ceil(height) })
   await menu().getByRole('button', { name: 'Select all', exact: true }).click()
   const selection = await page.locator('.pane .xterm:visible').evaluate((terminal) => {
     const clipboardData = new DataTransfer()
