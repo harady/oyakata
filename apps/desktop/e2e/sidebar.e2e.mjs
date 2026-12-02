@@ -228,6 +228,27 @@ try {
   await sessionRow('Alpha').click({ button: 'right' })
   await page.getByRole('menu', { name: 'Session', exact: true }).getByText('Open in split view').click()
   check('the session menu can also open an existing session in a split', (await shownTabs()).join(',') === 'Renamed Beta,Alpha,Zulu' && (await focusedTab()) === 'Alpha')
+  await sessionRow('Zulu').press('F2')
+  await sessionName.waitFor()
+  check('F2 edits the focused session without switching the tab', await sessionName.inputValue() === 'Zulu' &&
+    await focusedTab() === 'Alpha')
+  await sessionName.fill('Via keyboard')
+  await sessionName.press('Enter')
+  const renamed = sessionRow('Via keyboard')
+  check('finishing the keyboard rename puts focus back on its row', await renamed.evaluate((el) => document.activeElement === el))
+  await renamed.press('F2')
+  await sessionName.fill('Not saved')
+  await sessionName.press('Escape')
+  check('canceling the keyboard rename keeps the name and row focus', await renamed.evaluate((el) => document.activeElement === el))
+  for (const chord of ['Shift+F10', 'ContextMenu']) {
+    await renamed.press(chord)
+    const rowMenu = page.getByRole('menu', { name: 'Session', exact: true })
+    await rowMenu.waitFor()
+    check(chord + ' opens the focused session menu', await rowMenu.getByRole('menuitemradio', { name: 'Rename…' }).evaluate(
+      (item) => document.activeElement === item))
+    await page.keyboard.press('Escape')
+    check('closing the keyboard menu returns focus', await renamed.evaluate((el) => document.activeElement === el))
+  }
   await shot('sidebar-7-split.png')
 } finally {
   await app.close()
