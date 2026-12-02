@@ -1093,9 +1093,12 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   // still waits for its Enter starts after it, so the two do not run into one.
   const now = Date.now()
   let at = Math.max(0, (inputFreeAt.get(sessionId) ?? 0) - now)
+  // When the app's own last paste went in: keys pressed after it are someone's.
+  let pastedAt = now
   for (const paste of pastes) {
     setTimeout(() => {
       if (e.drawing === d) d.term.paste(paste)
+      pastedAt = Date.now()
     }, at)
     at += paste === pastes[pastes.length - 1] ? 0 : IMAGE_PASTE_MS
   }
@@ -1107,6 +1110,9 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   inputFreeAt.set(sessionId, freeAt)
   setTimeout(() => {
     if (e.drawing !== d) return
+    // Someone has typed there since the paste, or is putting words together with an IME: Enter
+    // would send their words with it. The message is left in the box, where they see it.
+    if (typedSince(sessionId, pastedAt)) return
     d.term.input('\r', true)
     entered.set(sessionId, { text: last, since: Date.now(), at: Date.now() })
     // A command is never entered again: it may start no turn, and Enter would then answer the
@@ -1137,6 +1143,14 @@ function unsentInBox(sessionId: string): boolean {
   if (!last || Date.now() - last.since > UNSENT_ENTER_MS || (lastInputAt.get(sessionId) ?? 0) > last.at) return false
   const typed = claudeInputTyped(screenLines(sessionId, 40, { currentScreen: true, withoutDim: true }))
   return typed !== null && claudeInputHolds(typed, last.text)
+}
+
+/**
+ * Whether someone has typed in a session's terminal after `at`, or is putting words together with
+ * an IME there (not in the terminal yet, so no key has been seen).
+ */
+function typedSince(sessionId: string, at: number): boolean {
+  return (lastInputAt.get(sessionId) ?? 0) > at || composing.has(sessionId)
 }
 
 /** Time for the agent to read an image pasted as its path before the next paste. */
@@ -1188,7 +1202,7 @@ const SUBMIT_CHECK_MS = 3000
  * sent since (`freeAt` marks this message): that Enter would then go to what the later one opened.
  * Claude Code shows it: while its box still holds the message, Enter is pressed again whatever has
  * changed (a resumed session reports its start meanwhile), for a while. Never once someone has
- * typed in the terminal since.
+ * typed in the terminal since the paste, nor while they put words together with an IME.
  */
 function confirmSubmitted(sessionId: string, tries: number, freeAt: number): void {
   const e = entries.get(sessionId)
@@ -1203,9 +1217,10 @@ function confirmSubmitted(sessionId: string, tries: number, freeAt: number): voi
     if (inputFreeAt.get(sessionId) !== freeAt) return
     // A screen of the agent's own has opened since: Enter would answer it.
     if (selectorOpen(screenLines(sessionId))) return
-    // Someone has typed there since: Enter would send their words with it.
+    // Someone has typed there since, or is putting words together with an IME: Enter would send
+    // their words with it.
     const last = entered.get(sessionId)
-    if (last && (lastInputAt.get(sessionId) ?? 0) > last.at) return
+    if (typedSince(sessionId, last?.at ?? Date.now())) return
     if (!(now.vendor === 'claude' && unsentInBox(sessionId)) && (tries <= 0 || now.changes !== before)) return
     now.drawing.term.input('\r', true)
     if (last) last.at = Date.now()
