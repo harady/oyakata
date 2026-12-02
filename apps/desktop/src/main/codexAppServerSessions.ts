@@ -97,6 +97,8 @@ export interface CodexServerStart {
   verifyResume?: true
   /** The conversation to copy when starting a new fork. */
   fork?: string
+  /** Keep only the history before this turn when copying a conversation. */
+  beforeTurn?: string
   /** The app's version, which it gives Codex when it says who it is. */
   version: string
   /** The pointer to the `oyakata` command's guide (see agentGuide.ts), when Codex's settings set no developer instructions. */
@@ -185,9 +187,8 @@ export function codexServerStarted(
     drainChatQueue(sessionId, s)
   }
   if (start) {
-    const [hello, ready] = codexInitializeLines(s.nextId++, start.version, true)
-    write(hello!)
-    write(ready!)
+    const initializeId = s.nextId++
+    const [hello, ready] = codexInitializeLines(initializeId, start.version, true)
     const thread = { ...codexThreadOptions(start.cwd, start.options), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) }
     const then = (result: unknown, error?: string) => {
       const openedThread = result as { thread?: { id?: unknown; cwd?: unknown }; model?: unknown; reasoningEffort?: unknown } | undefined
@@ -199,9 +200,30 @@ export function codexServerStarted(
       if (typeof id === 'string' && id !== start.fork && verified) opened(id)
       else onFailed(error ?? 'Codex did not open the conversation')
     }
-    if (start.resume) request('thread/resume', { ...thread, threadId: start.resume }, then)
-    else if (start.fork) request('thread/fork', { ...thread, threadId: start.fork, excludeTurns: true }, then)
-    else request('thread/start', thread, then)
+    const openThread = () => {
+      write(ready!)
+      if (start.resume) request('thread/resume', { ...thread, threadId: start.resume }, then)
+      else if (start.fork) {
+        request('thread/fork', {
+          ...thread,
+          threadId: start.fork,
+          excludeTurns: true,
+          ...(start.beforeTurn ? { beforeTurnId: start.beforeTurn, deferGoalContinuation: true } : {}),
+        }, then)
+      } else request('thread/start', thread, then)
+    }
+    if (start.beforeTurn) {
+      // Old servers can silently ignore beforeTurnId and copy the entire conversation.
+      s.answers.set(initializeId, (result, error) => {
+        const userAgent = (result as { userAgent?: unknown } | undefined)?.userAgent
+        const version = typeof userAgent === 'string' && /^[^/\s]+\/(\d+)\.(\d+)\./.exec(userAgent)
+        if (!version || (Number(version[1]) === 0 && Number(version[2]) < 150)) {
+          onFailed(error ?? 'Update Codex to use Rewind to here.')
+        } else openThread()
+      })
+    }
+    write(hello!)
+    if (!start.beforeTurn) openThread()
   }
   return (data) => {
     if (sessions.get(sessionId) !== s) return

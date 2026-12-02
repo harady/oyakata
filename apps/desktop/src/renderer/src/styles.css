@@ -42,7 +42,8 @@
   --v-shell: #737373;
   --v-shell-soft: #f0f0f0;
   color-scheme: light;
-  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --default-app-font: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family: var(--app-font, var(--default-app-font));
   font-size: 13px;
   color: var(--ink);
 }
@@ -293,6 +294,8 @@ button.p-branch:hover { text-decoration: underline; }
 .history-bar { display: flex; gap: 4px; padding: 8px 8px 4px; }
 .history-search { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 3px 7px; font-size: 12px; background: var(--field); color: inherit; }
 .history-refresh { padding: 0 8px; }
+.history-options { height: 100%; }
+.history-sort-note { margin: 4px 10px; font-size: 11px; color: var(--muted); }
 .history-scope { display: flex; gap: 2px; padding: 2px 8px 6px; }
 .history-scope button { flex: 1; border: 1px solid transparent; background: none; color: var(--muted); border-radius: 6px; padding: 2px 4px; font-size: 11.5px; white-space: nowrap; }
 .history-scope button:hover { color: var(--ink); background: var(--off-soft); }
@@ -364,6 +367,11 @@ button.p-branch:hover { text-decoration: underline; }
 .codex-worktree dt { font-weight: 600; }
 .codex-worktree dd { margin: 3px 0 0; overflow-wrap: anywhere; }
 .codex-worktree footer { display: flex; justify-content: flex-end; gap: 8px; }
+.browser-site-data { width: min(430px, calc(100vw - 32px)); color: var(--ink); }
+.browser-site-data::backdrop { background: var(--backdrop); }
+.browser-site-origin { overflow-wrap: anywhere; }
+.browser-site-cookies { display: flex; align-items: center; gap: 6px; }
+.browser-site-data footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .modal h1 { font-size: 16px; margin: 0; }
 .modal h2 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 14px 0 4px; }
 .modal .hint { font-size: 12px; margin-bottom: 10px; }
@@ -996,15 +1004,15 @@ button.p-branch:hover { text-decoration: underline; }
 .diff-tools .diff-count { margin-right: auto; }
 .diff-tools .mini { min-width: 24px; padding: 0 6px; font-family: 'Cascadia Mono', Consolas, monospace; }
 .diff-tools .mini[aria-pressed='true'] { background: var(--off-soft); color: var(--ink); border-color: var(--line); }
-.diff { position: relative; margin: 0; max-height: 320px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 0; font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); line-height: 1.5; }
+.diff { position: relative; margin: 0; max-height: 320px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 0; font-family: var(--editor-font, 'Cascadia Mono', Consolas, monospace); font-size: var(--chat-code, 12px); line-height: 1.5; }
 .diff:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .diff-line { display: block; padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Notes on a diff's lines, for an agent */
 .diff-line { position: relative; }
-.diff-note-add { position: absolute; left: 0; top: 0; width: 15px; height: 1.45em; padding: 0; border: 0; border-radius: 3px; background: var(--accent); color: var(--on-accent); font: 700 12px/1 'Segoe UI', system-ui, sans-serif; cursor: pointer; opacity: 0; user-select: none; }
+.diff-note-add { position: absolute; left: 0; top: 0; width: 15px; height: 1.45em; padding: 0; border: 0; border-radius: 3px; background: var(--accent); color: var(--on-accent); font: 700 12px/1 var(--app-font, var(--default-app-font)); cursor: pointer; opacity: 0; user-select: none; }
 .diff-note-add::before { content: '+'; }
 .diff-line:hover > .diff-note-add, .diff-note-add:focus-visible { opacity: 1; }
-.diff-notes { display: block; margin: 3px 0 5px; white-space: normal; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; font-size: 12px; color: var(--ink); }
+.diff-notes { display: block; margin: 3px 0 5px; white-space: normal; font-family: var(--app-font, var(--default-app-font)); font-size: 12px; color: var(--ink); }
 .diff-notes.moved { margin: 4px 0 6px 18px; }
 .diff-note { display: block; margin: 3px 0; padding: 5px 8px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--panel); }
 .diff-note.sent { border-left-color: var(--done); opacity: .75; }
@@ -1013,7 +1021,7 @@ button.p-branch:hover { text-decoration: underline; }
 .diff-note-sent { padding: 0 5px; border-radius: 4px; background: var(--done-soft); color: var(--done); font-size: 10.5px; }
 .diff-note-tools { margin-left: auto; display: flex; gap: 4px; }
 .diff-note-tools .mini { font-size: 11px; }
-.diff-note-quote { display: block; margin: 2px 0; color: var(--muted); font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-note-quote { display: block; margin: 2px 0; color: var(--muted); font-family: var(--editor-font, 'Cascadia Mono', Consolas, monospace); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .diff-note-body { display: block; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
 .diff-note.editing textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; min-height: 54px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font: inherit; background: var(--field); color: inherit; }
 .diff-note-actions { display: flex; gap: 6px; margin-top: 5px; }
@@ -1150,6 +1158,19 @@ button.p-branch:hover { text-decoration: underline; }
 .web-history { overflow-y: auto; }
 .web-history .web-history-option { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .web-history .web-history-option[aria-selected="true"] { background: var(--off-soft); }
+.web-downloads { list-style: none; margin: 0; padding: 0 6px; max-height: min(165px, 40%); overflow: auto; border-bottom: 1px solid var(--line); background: var(--head); }
+.web-download { display: flex; align-items: center; gap: 6px; padding: 5px 0; flex-wrap: wrap; }
+.web-download + .web-download { border-top: 1px solid var(--line); }
+.web-download-detail { flex: 1 1 125px; min-width: 0; }
+.web-download-name, .web-download-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.web-download-name { font-size: 12px; font-weight: 600; }
+.web-download-status { display: flex; align-items: baseline; gap: 6px; font-size: 11px; color: var(--muted); }
+.web-download-status > :first-child { flex-shrink: 0; }
+.web-download-path { min-width: 0; }
+.web-download progress { display: block; width: 100%; height: 5px; margin-top: 3px; accent-color: var(--run); }
+.web-download-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.web-download-actions button { padding: 2px 6px; font-size: 11px; }
+.web-download-error { font-size: 11px; color: var(--ask); }
 
 /* A pull request's checks (CI), beside its number in the sidebar, and their list */
 .s-checks { flex-shrink: 0; margin-left: 2px; padding: 0 3px; border: 0; border-radius: 4px; background: none; font-size: 10.5px; font-weight: 700; line-height: 1.4; cursor: pointer; }
