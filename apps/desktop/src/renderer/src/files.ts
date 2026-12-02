@@ -2,7 +2,7 @@
 // an agent can be given its path. A pasted image with no file (a screenshot
 // on the clipboard, an image dragged out of a web page) is saved first.
 
-import { isImageFile, isPdfFile, type ChatAttachment } from '@oyakata/core'
+import { isImageFile, isPdfFile, type ChatAttachment, type FileLinkPosition } from '@oyakata/core'
 import { useEffect, useState } from 'react'
 import { t } from './i18n'
 
@@ -45,6 +45,12 @@ export interface ChatFileOrigin {
   sessionId: string
 }
 
+export interface OpenChatEditor {
+  editorPath: string
+  origin: ChatFileOrigin
+  position?: FileLinkPosition
+}
+
 /** Images the app shows itself; other files open in the program the system picks. */
 const VIEWABLE_IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
 
@@ -66,7 +72,7 @@ export async function openPdf(path: string, cwd?: string): Promise<boolean> {
  * chat, a text file in that session's folder opens in the editor. Otherwise use the app the
  * system picks. A relative path is taken from the session's folder.
  */
-export async function openFile(path: string, cwd?: string, origin?: ChatFileOrigin): Promise<string> {
+export async function openFile(path: string, cwd?: string, origin?: ChatFileOrigin, position?: FileLinkPosition): Promise<string> {
   if (isPdfFile(path) && await openPdf(path, cwd)) return ''
   if (VIEWABLE_IMAGE.test(path)) {
     const url = await window.oyakata.imageFile(path, cwd).catch(() => null)
@@ -78,7 +84,7 @@ export async function openFile(path: string, cwd?: string, origin?: ChatFileOrig
   if (origin && cwd) {
     const editorPath = await window.oyakata.chatEditorPath(path, cwd).catch(() => null)
     if (editorPath) {
-      window.dispatchEvent(new CustomEvent(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath, origin } }))
+      window.dispatchEvent(new CustomEvent<OpenChatEditor>(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath, origin, position } }))
       return ''
     }
   }
