@@ -132,6 +132,16 @@ const api: OyakataApi = {
     }
   },
   saveAttachment: (data, mime) => ipcRenderer.invoke('attachment:save', data, mime),
+  draftAttachments: (id) => ipcRenderer.invoke('draft-attachments:list', id),
+  addDraftAttachment: (id, source) => ipcRenderer.invoke('draft-attachments:add', id, source),
+  removeDraftAttachments: (id, files) => ipcRenderer.invoke('draft-attachments:remove', id, files),
+  prepareDraftAttachment: (id, file) => ipcRenderer.invoke('draft-attachments:prepare', id, file),
+  finishDraftSend: (id, files, sent) => ipcRenderer.invoke('draft-attachments:finish-send', id, files, sent),
+  onDraftAttachmentsChanged: (cb) => {
+    const listener = (_e: IpcRendererEvent, id: string, closed: boolean) => cb(id, closed)
+    ipcRenderer.on('draft-attachments:changed', listener)
+    return () => ipcRenderer.removeListener('draft-attachments:changed', listener)
+  },
   picturePagePart: (webContentsId, rect) => ipcRenderer.invoke('browser:picture-part', webContentsId, rect),
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
   openFile: (path, cwd, how) => ipcRenderer.invoke('file:open', path, cwd, how),

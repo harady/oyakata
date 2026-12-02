@@ -98,6 +98,7 @@ import type { AgentEvent, AppInfo, CodexWorktreeResult, SpawnRequest, StatusSour
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
+import { DraftAttachments } from './draftAttachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { stopHiddenRuns } from './hiddenRun'
@@ -267,6 +268,7 @@ const baseWindowTitle = isDevBuild ? `${productName} (development build)` : prod
 app.setName(productName)
 if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_USER_DATA)
 else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), devDataFolderName(app.getAppPath())))
+const draftAttachments = new DraftAttachments(app.getPath('userData'))
 const isFirstInstance = app.requestSingleInstanceLock()
 const uninstalling = process.platform === 'win32' && app.isPackaged && process.argv.includes('--stop-session-host-for-uninstall')
 // The person's shell's PATH (macOS and Linux: see loginShellEnv.ts), asked for at once, while
@@ -1071,6 +1073,31 @@ function registerIpc(): void {
     return r.reason === 'not-a-file' ? 'Only a file can be copied, not a folder.' : r.reason === 'unsupported' ? 'Copying a file needs wl-copy or xclip.' : 'The file could not be put on the clipboard.'
   })
   ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
+  ipcMain.handle('draft-attachments:list', (_e, id: unknown) => hasDraftSession(id) ? draftAttachments.list(id) : [])
+  ipcMain.handle('draft-attachments:add', async (e, id: unknown, source: unknown) => {
+    if (!hasDraftSession(id)) return null
+    const attachment = await draftAttachments.add(id, source)
+    if (attachment) draftAttachmentsChanged(id, e.sender.id)
+    return attachment
+  })
+  ipcMain.handle('draft-attachments:remove', async (e, id: unknown, files: unknown) => {
+    if (!hasDraftSession(id) || !Array.isArray(files) || files.length > 32 || files.some((file) => typeof file !== 'string')) return false
+    try {
+      await draftAttachments.remove(id, files)
+      return true
+    } finally {
+      // Even after a partial removal, the remaining files are what all windows should show.
+      draftAttachmentsChanged(id, e.sender.id)
+    }
+  })
+  ipcMain.handle('draft-attachments:prepare', (_e, id: unknown, file: unknown) =>
+    hasDraftSession(id) && typeof file === 'string' ? draftAttachments.prepare(id, file) : null)
+  ipcMain.handle('draft-attachments:finish-send', (_e, id: unknown, files: unknown, sent: unknown) => {
+    if (typeof id === 'string' && Array.isArray(files) && files.length <= 32 && files.every((file) => typeof file === 'string')) {
+      // The session can have closed while its composer was sending.
+      return draftAttachments.finishSend(id, files, sent === true)
+    }
+  })
   // A picture of a part of a page of the app's browser, saved as a pasted image is: where, or null.
   ipcMain.handle('browser:picture-part', async (_e, webContentsId: unknown, rect: unknown) => {
     const png = await picturePart(webContentsId, rect)
@@ -2367,6 +2394,11 @@ function takePatch(from: AppWindow, n: number, patch: StatePatch): void {
   const showing = typeof own === 'string' ? openWindows().find((w) => w !== from && w.workbenchId === own) : undefined
   const applied: StatePatch = showing ? { ...patch, set } : patch
   keepState(applyStatePatch(now && typeof now === 'object' ? now : {}, applied))
+  for (const id of applied.sessions?.remove ?? []) {
+    if (hasDraftSession(id)) continue
+    void draftAttachments.remove(id).catch(() => {})
+    send('draft-attachments:changed', id, true)
+  }
   from.applied = n
   if (typeof own === 'string' && !showing) from.workbenchId = own
   from.win.webContents.send('state:applied', n)
@@ -2378,6 +2410,18 @@ function takePatch(from: AppWindow, n: number, patch: StatePatch): void {
   // Only what the other windows have to take (a switch of workbench is this window's own).
   if (Object.keys(passed).length) for (const w of openWindows()) if (w !== from) w.win.webContents.send('state:patched', passed, w.applied)
   settleWindows()
+}
+
+function hasDraftSession(id: unknown): id is string {
+  if (typeof id !== 'string') return false
+  const sessions = (appState() as { sessions?: unknown } | null)?.sessions
+  return Array.isArray(sessions) && sessions.some((session) => session?.id === id && !session.draft)
+}
+
+function draftAttachmentsChanged(id: string, from: number): void {
+  for (const w of openWindows()) {
+    if (w.win.webContents.id !== from) w.win.webContents.send('draft-attachments:changed', id, false)
+  }
 }
 
 /** A change to the state: kept with the marks, written a moment later. */
@@ -2784,6 +2828,7 @@ app.whenReady().then(async () => {
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
   cleanAttachments(app.getPath('userData'))
+  void draftAttachments.prune().catch(() => {})
   initMobile({
     userData: app.getPath('userData'),
     pageDir: join(__dirname, '../renderer'),
@@ -2991,6 +3036,12 @@ app.on('before-quit', (e) => {
     if (stateTimer) clearTimeout(stateTimer)
     stateTimer = null
     void stateWriting.then(() => app.quit())
+    return
+  }
+  const draftWrites = draftAttachments.flushing()
+  if (draftWrites) {
+    e.preventDefault()
+    void draftWrites.then(() => app.quit())
     return
   }
   // Left running for the next start (only in tests for now): its terminals, and their settings

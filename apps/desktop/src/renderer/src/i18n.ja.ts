@@ -731,6 +731,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Sent now': '今すぐ送信',
   'Drop to attach': 'ここに落とすと添付します',
   'Attached files': '添付したファイル',
+  'This file will only be kept while the app is open.': 'このファイルは、アプリを開いている間だけ添付に残ります。',
+  'Some draft attachments could not be saved or removed.': '一部の下書きの添付を保存または削除できませんでした。',
   'Remove {name}': '{name} を外す',
   '{count} attached': '添付 {count} 件',
   'Send now': '今すぐ送る',

@@ -70,7 +70,8 @@ import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
 import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
-import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
+import { ATTACH_EVENT, AttachmentList, useFileDrop, type PendingAttachment } from './attachments'
+import { draftFiles, sendWithAttachments, useSessionAttachments } from './draftAttachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
 import { ChatTasks } from './chatTasks'
@@ -1764,7 +1765,7 @@ export function ChatView(props: {
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
-  const { attachments, loading: attachmentsLoading, addFiles, addPaths, remove, clear } = useAttachments(() => draftAttachments.get(session.id)?.files ?? [])
+  const { attachments, loading: attachmentsLoading, error: attachmentsError, addFiles, addPaths, remove, discard } = useSessionAttachments(session.id, !chatTerminal().remote)
   const { dropping, handlers: dropHandlers } = useFileDrop(addFiles)
   // A file attached from a file's menu (the file tree, a path a terminal printed).
   useEffect(() => {
@@ -1774,21 +1775,9 @@ export function ChatView(props: {
       addPaths(paths)
       document.querySelector<HTMLTextAreaElement>(`.chat[data-session-id="${CSS.escape(session.id)}"] .composer-box textarea`)?.focus()
     }
-    const onDraftChange = (e: Event) => {
-      const update = (e as CustomEvent<ChatDraftUpdate>).detail
-      if (update.sessionId === session.id && update.clearAttachments) clear()
-    }
     window.addEventListener(ATTACH_EVENT, onAttach)
-    window.addEventListener(CHAT_DRAFT_EVENT, onDraftChange)
-    return () => {
-      window.removeEventListener(ATTACH_EVENT, onAttach)
-      window.removeEventListener(CHAT_DRAFT_EVENT, onDraftChange)
-    }
-  })
-  useLayoutEffect(() => {
-    if (attachments.length || attachmentsLoading) draftAttachments.set(session.id, { files: attachments, loading: attachmentsLoading })
-    else draftAttachments.delete(session.id)
-  }, [session.id, attachments, attachmentsLoading])
+    return () => window.removeEventListener(ATTACH_EVENT, onAttach)
+  }, [session.id, addPaths])
 
   // A turn seen working here stays open once it ends, folding only when the next one starts:
   // its reply may be being read, and folding it then took the text away mid-sentence. One that
@@ -2117,8 +2106,9 @@ export function ChatView(props: {
         todos={todos}
         plan={plan}
         onRemoveAttachment={remove}
-        onClearAttachments={clear}
+        onDiscardAttachments={discard}
         attachmentsLoading={attachmentsLoading}
+        attachmentsError={attachmentsError}
         onShowTerminal={showTerminal}
         addQuote={addQuote}
       />
@@ -2132,11 +2122,8 @@ export function ChatView(props: {
   )
 }
 
-// Drafts: what was typed but not sent stays with its session, across switching tabs or views
-// and across restarts (kept in this window's storage, which only this app reads). Attached
-// files stay while the app runs.
+// Unsent text stays with its session across tabs, views and restarts in this app's local storage.
 const DRAFTS_KEY = 'oyakata.chatDrafts'
-const draftAttachments = new Map<string, { files: PendingAttachment[]; loading: boolean }>()
 // A reservation can still be in flight when the session's composer is reopened.
 const queueingDrafts = new Set<string>()
 const queueingListeners = new Set<() => void>()
@@ -2209,7 +2196,8 @@ function Composer(props: {
   todos: readonly ChatTodo[] | null
   plan?: string
   onRemoveAttachment: (id: number) => void
-  onClearAttachments: () => void
+  onDiscardAttachments: (files: readonly PendingAttachment[]) => void
+  attachmentsError: boolean
   /** Files dropped or pasted that are still being read; sending waits for them. */
   attachmentsLoading: boolean
   /** Unset for a session with no terminal (Claude Code's stream mode). */
@@ -2318,21 +2306,26 @@ function Composer(props: {
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
   const sending = useRef(false)
-  const latestAttachments = useRef(attachments)
-  latestAttachments.current = attachments
   const queueFollowUp = async () => {
     if (!canQueue || sending.current || queueingDrafts.has(session.id)) return
     setDraftQueueing(session.id, true)
     setSendQueued(false)
     try {
-      if (!(await editFollowUp({ kind: 'add', text, attachments }))) return
+      const added = await sendWithAttachments(session.id, attachments, (prepared) =>
+        editFollowUp({ kind: 'add', text, attachments: prepared }))
+      if (!added) {
+        setFollowUpError(true)
+        return
+      }
       const currentText = ref.current?.value ?? draftText(session.id)
-      const currentFiles = draftAttachments.get(session.id)
-      if (currentText !== text || currentFiles?.loading || (currentFiles ? currentFiles.files !== attachments : attachments.length > 0)) return
+      const current = draftFiles(session.id)
+      props.onDiscardAttachments(attachments)
+      if (currentText !== text || current.loading || current.files !== attachments) return
       // The draft that went into the queue may now be shown in a different composer.
       saveDraftText(session.id, '')
-      draftAttachments.delete(session.id)
       window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId: session.id, clearAttachments: true } }))
+    } catch {
+      setFollowUpError(true)
     } finally {
       setDraftQueueing(session.id, false)
     }
@@ -2374,9 +2367,15 @@ function Composer(props: {
       return false
     }
     sending.current = true
-    const result = chatTerminal().sendMessage(session.id, text, session.vendor, attachments)
-    const accepted = typeof result === 'boolean' ? result : await result
-    sending.current = false
+    let accepted = false
+    try {
+      accepted = await sendWithAttachments(session.id, attachments, (prepared) =>
+        chatTerminal().sendMessage(session.id, text, session.vendor, prepared))
+    } catch {
+      // A copy could not be opened or the session ended before the send arrived.
+    } finally {
+      sending.current = false
+    }
     if (accepted) {
       setPlanError(undefined)
       lastSentAt.current = Date.now()
@@ -2385,7 +2384,7 @@ function Composer(props: {
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
       if (draftText(session.id) === text) setText('')
-      if (latestAttachments.current === attachments) props.onClearAttachments()
+      props.onDiscardAttachments(attachments)
       setFailed(false)
       return true
     }
@@ -2553,6 +2552,7 @@ function Composer(props: {
       {codex && planError && <div className="composer-note ask" role="alert">{t(planError)}</div>}
       {codex && <CodexFollowUpList entries={followUps} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
       {codex && followUpError && <div className="composer-note ask" role="alert">{t('Could not update the queued follow-up.')}</div>}
+      {props.attachmentsError && <div className="composer-note ask" role="status">{t('Some draft attachments could not be saved or removed.')}</div>}
       <div className="composer-box">
         <PickerList picker={picker} />
         <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
