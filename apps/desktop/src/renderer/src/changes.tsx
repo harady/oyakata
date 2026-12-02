@@ -180,6 +180,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       if (result !== 'ok') {
         const message = result === 'filtered' ? t('Use the terminal to stage this file because it has a Git filter.')
           : result === 'stale' ? t('The diff changed. Review it and try again.')
+          : result === 'too-large' ? t('Hunk actions are unavailable when the index version exceeds 1 MiB.')
           : t('Could not change the staging for {file}.', { file: file.path })
         setIndexError({ folder, scope, message })
       }
@@ -504,6 +505,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
           <p className="changes-note">{t('Loading…')}</p>
         ) : diff ? (
           <>
+            {indexAction && diff.hunkTooLarge && <p className="changes-note">{t('Hunk actions are unavailable when the index version exceeds 1 MiB.')}</p>}
             <DiffView
               lines={diff.lines}
               lineControls={indexAction && hunkControls(file, diff, indexAction)}

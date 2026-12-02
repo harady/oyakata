@@ -75,6 +75,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Unstage': 'ステージ解除',
   'Stage {file}': '{file} をステージ',
   'Unstage {file}': '{file} のステージを解除',
+  'Hunk actions are unavailable when the index version exceeds 1 MiB.': 'インデックス側が 1 MiB を超えるファイルは、ハンク単位では操作できません。',
   'Stage hunk': 'ハンクをステージ',
   'Unstage hunk': 'ハンクのステージを解除',
   'Stage hunk from line {line}': '{line} 行目からのハンクをステージ',

@@ -404,6 +404,26 @@ try {
     indexText() === contents(originalLines[0], 'last edit').trimEnd() && workOf(hunkFile) === toStage))
   git(tree, 'restore', '--staged', '--', `:(literal)${hunkFile}`)
   writeFileSync(hunkPath, initial)
+  const bigFile = 'large tracked text.txt'
+  const bigPath = join(tree, bigFile)
+  const body = 'unchanged longer line\n'.repeat(52_000)
+  writeFileSync(bigPath, 'before\n' + body)
+  git(tree, 'add', '--', bigFile)
+  git(tree, 'commit', '-qm', 'Large tracked text', '--only', '--', bigFile)
+  writeFileSync(bigPath, 'after\n' + body)
+  const largeRow = (section) => section.locator('.changes-file', { has: page.getByText(bigFile, { exact: true }) })
+  const note = 'Hunk actions are unavailable when the index version exceeds 1 MiB.'
+  for (const [selection, section, label] of [['unstaged', unstaged, 'Stage'], ['staged', staged, 'Unstage']]) {
+    await scope.selectOption(selection)
+    const row = largeRow(section)
+    await row.locator('.changes-file-row').click()
+    check('large index content explains why it cannot ' + label.toLowerCase() + ' a hunk', await until(page, async () =>
+      (await row.getByText(note).isVisible()) && (await row.getByRole('button', { name: new RegExp(label + ' hunk from line') }).count()) === 0))
+    if (selection === 'unstaged') await shot('changes-large-hunk.png')
+    await row.getByRole('button', { name: label + ' ' + bigFile, exact: true }).click()
+    await row.waitFor({ state: 'detached' })
+  }
+  writeFileSync(bigPath, 'before\n' + body)
   await scope.selectOption('all')
 
   // A repository with no remote counts what its branch committed from its own main.

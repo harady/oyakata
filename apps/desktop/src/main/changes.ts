@@ -131,6 +131,14 @@ function indexDiffArgs(scope: IndexDiffScope, path: string): string[] {
     '--no-color', '--no-ext-diff', '--no-textconv', '-U3', ...uncommittedArgs(scope), '--', exactIndexPathspec(path)]
 }
 
+/** Use the same immutable index preimage for eligibility and for the actual update. */
+async function hunkPreimage(repo: Repo, scope: IndexDiffScope, diff: { before: string; after: string }): Promise<string | 'too-large' | null> {
+  const blob = scope === 'staged' ? diff.after : diff.before
+  const size = await gitIn(repo, ['cat-file', '-s', blob])
+  if (!size.ok || !/^\d+$/.test(size.out.trim())) return null
+  return Number(size.out.trim()) > HUNK_TEXT_MAX ? 'too-large' : blob
+}
+
 export async function stageDiffHunk(folder: unknown, scope: unknown, path: unknown, revision: unknown, hunk: unknown): Promise<StageHunkResult> {
   if (!folderOk(folder) || (scope !== 'staged' && scope !== 'unstaged') || !indexPath(path) ||
     typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) || typeof hunk !== 'number' || !Number.isSafeInteger(hunk) || hunk < 0) return 'failed'
@@ -142,9 +150,9 @@ export async function stageDiffHunk(folder: unknown, scope: unknown, path: unkno
   const raw = await gitIn(repo, args)
   const diff = raw.ok ? indexedDiff(raw.out) : null
   if (!diff || diff.revision !== revision || hunk >= diff.hunks.length) return 'stale'
-  const blob = scope === 'staged' ? diff.after : diff.before
-  const size = await gitIn(repo, ['cat-file', '-s', blob])
-  if (!size.ok || !/^\d+$/.test(size.out.trim()) || Number(size.out.trim()) > HUNK_TEXT_MAX) return 'failed'
+  const blob = await hunkPreimage(repo, scope, diff)
+  if (blob === 'too-large') return blob
+  if (!blob) return 'failed'
   const indexText = await gitIn(repo, ['cat-file', 'blob', blob])
   const patch = indexText.ok ? indexedHunkPatch(diff, indexText.out, hunk, scope === 'staged') : null
   if (!patch) return 'failed'
@@ -337,8 +345,11 @@ export async function changeDiff(folder: unknown, group: unknown, path: unknown,
   if (!out.ok) return null
   const patch = parseUnifiedDiff(out.out)
   if (!patch || !indexScope) return patch
-  const hunkRevision = indexedDiff(out.out)?.revision
-  return hunkRevision ? { ...patch, hunkRevision } : patch
+  const diff = indexedDiff(out.out)
+  if (!diff) return patch
+  const preimage = await hunkPreimage(repo, indexScope, diff)
+  return preimage === 'too-large' ? { ...patch, hunkTooLarge: true }
+    : preimage ? { ...patch, hunkRevision: diff.revision } : patch
 }
 
 const IMAGE_MAX = 4 * 1024 * 1024
