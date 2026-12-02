@@ -345,6 +345,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Click to bring it back and show it': '押すと一覧に戻して開きます',
   Session: 'セッション',
   'Mark as read': '既読にする',
+  'Pin or unpin the focused chat': '表示中のチャットをピン留め・解除',
   'Mark as unread': '未読にする',
   Unpin: '固定を外す',
   'Pin to the top': '上に固定する',

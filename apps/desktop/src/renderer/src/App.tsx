@@ -1488,6 +1488,10 @@ export function App() {
     },
     // Stamped now, so a later `/rename` in the agent still wins (see applyChosenNames).
     onRename: (session: Session, title: string) => update((s) => renameSession(s, session.id, title, Date.now())),
+    onToggleChatPin: (id: string) => update((s) => {
+      const target = s.sessions.find((item) => item.id === id)
+      return target && !target.archived ? setSessionPinned(s, id, !target.pinned) : s
+    }),
     onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => {
       update((s) => setLaunchOptions(s, session.id, launch, permissionChosen))
       const next = setLaunchOptions(state, session.id, launch, permissionChosen).sessions.find((s) => s.id === session.id)!
@@ -1939,6 +1943,7 @@ type PaneProps = {
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
+  onToggleChatPin: (sessionId: string) => void
   onActivate: (paneId: string, sessionId: string) => void
   onCloseTab: (paneId: string, sessionId: string) => void
   onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom') => void
@@ -2028,6 +2033,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onApplyOptions={props.onApplyOptions}
         onSetView={props.onSetView}
         onRename={props.onRename}
+        onToggleChatPin={props.onToggleChatPin}
         folderGone={session ? props.folderGone(session) : false}
         onRemove={props.onRemove}
         onMakeWorktreeAgain={props.onMakeWorktreeAgain}
@@ -3546,6 +3552,7 @@ function Pane(props: {
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
+  onToggleChatPin: (sessionId: string) => void
   /** The shown session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
   folderGone: boolean
   onRemove: (session: Session) => void
@@ -4076,10 +4083,17 @@ function Pane(props: {
           {!gone && (!isDraft || chat) && (
             <div
               className="pane-main"
-              onKeyDown={chat && !isDraft && session.vendor === 'codex' && session.cwd ? (event) => {
-                if (event.defaultPrevented || matchShortcut(event.nativeEvent) !== 'copyChatWorkingDirectory') return
+              onKeyDown={chat && !isDraft ? (event) => {
                 const target = event.target
-                if (!(target instanceof Element) || !event.currentTarget.contains(target)) return
+                if (event.defaultPrevented || !(target instanceof Element) || !event.currentTarget.contains(target)) return
+                const id = matchShortcut(event.nativeEvent)
+                if (id === 'pinChat') {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  if (!event.repeat) props.onToggleChatPin(session.id)
+                  return
+                }
+                if (id !== 'copyChatWorkingDirectory' || session.vendor !== 'codex' || !session.cwd) return
                 if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.selectionStart !== target.selectionEnd) return
                 if (window.getSelection()?.isCollapsed === false) return
                 event.preventDefault()
