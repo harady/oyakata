@@ -93,6 +93,10 @@ const until = async (page, fn, timeout = 15000) => {
   return false
 }
 
+// Chromium can leave native input pending when the handler transfers focus to a webview.
+// Send Enter to the address field so the check can wait for the navigation itself.
+const submitAddress = (field) => field.dispatchEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+
 const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
@@ -189,17 +193,17 @@ try {
   // The pane split above shows a page too: the bar of the pane showing this one.
   const bar = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Opened page' }) }).getByRole('combobox', { name: 'Address' })
   await bar.fill('javascript:alert(1)')
-  await win.keyboard.press('Enter')
+  await submitAddress(bar)
   check('an address that is no web page is refused', (await bar.getAttribute('aria-invalid')) === 'true')
   await bar.fill(`127.0.0.1:${port}/second`)
-  await win.keyboard.press('Enter')
+  await submitAddress(bar)
   check('a host and port typed opens on http', await until(win, async () => (await guests()).some((g) => g.url === `${home}second`)))
 
   // Reload only the current tab. A hard reload must request its long-lived asset again.
   const secondPane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Second page' }) })
   const secondAddress = secondPane.getByRole('combobox', { name: 'Address' })
   await secondAddress.fill(`${home}cached`)
-  await win.keyboard.press('Enter')
+  await submitAddress(secondAddress)
   const cached = `${home}cached`
   const headingColor = () => inPage(cached, 'document.querySelector("h1") && getComputedStyle(document.querySelector("h1")).color')
   const cachedPane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Cached page' }) })
@@ -346,7 +350,7 @@ try {
   const localPage = `${home}recent-test`
   const newAddress = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'New tab' }) }).getByRole('combobox', { name: 'Address' })
   await newAddress.fill(`${localPage}?key=sample#section`)
-  await win.keyboard.press('Enter')
+  await submitAddress(newAddress)
   check('only clean local URLs opened through the address field appear in saved history', await until(win, () => {
     const history = saved().workbenches.find((w) => w.id === 'wb_main').recentLocalPages
     return history?.join('\n') === [localPage, cached, `${home}second`].join('\n')
@@ -364,7 +368,7 @@ try {
   await shot('browser-5-history.png')
   await restored.keyboard.press('ArrowDown')
   check('the address field can highlight a history result from the keyboard', (await option.getAttribute('aria-selected')) === 'true')
-  await restored.keyboard.press('Enter')
+  await submitAddress(restoredAddress)
   check('Enter opens the chosen address without its former query or fragment', await until(restored, async () => (await restoredAddress.inputValue()) === localPage))
   await restored.getByRole('button', { name: 'Other', exact: true }).click()
   await restored.getByRole('combobox', { name: 'Address' }).fill('RECENT-TEST')
@@ -378,7 +382,7 @@ try {
   const otherAddress = activeCachedPane.getByRole('combobox', { name: 'Address' })
   const otherSite = `http://localhost:${port}/second`
   await otherAddress.fill(otherSite)
-  await restored.keyboard.press('Enter')
+  await submitAddress(otherAddress)
   if (!(await until(restored, async () => (await guests()).some((g) => g.url === otherSite)))) {
     throw new Error('Could not load the second local origin for the site data check')
   }
