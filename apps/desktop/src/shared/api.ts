@@ -336,7 +336,8 @@ export interface OyakataApi {
   /** The scheduled tasks and their latest runs. */
   scheduledTasks(): Promise<{ tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> }>
   /** Adds a task or replaces the one with its ID; null when it is not a valid task. */
-  saveScheduledTask(task: ScheduledTask): Promise<ScheduledTask | null>
+  /** `editing`: the form of a task that exists is being saved, so whether it is paused stays as it is. */
+  saveScheduledTask(task: ScheduledTask, editing?: boolean): Promise<ScheduledTask | null>
   removeScheduledTask(id: string): Promise<void>
   /** Runs a task now, apart from its schedule. */
   runScheduledTaskNow(id: string): Promise<ScheduledRun | null>

@@ -72,7 +72,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('scheduled:waiting', handler)
   },
   scheduledTasks: () => ipcRenderer.invoke('scheduled:list'),
-  saveScheduledTask: (task) => ipcRenderer.invoke('scheduled:save', task),
+  saveScheduledTask: (task, editing) => ipcRenderer.invoke('scheduled:save', task, editing),
   removeScheduledTask: (id) => ipcRenderer.invoke('scheduled:remove', id),
   runScheduledTaskNow: (id) => ipcRenderer.invoke('scheduled:run-now', id),
   onScheduledChanged: (listener) => {
