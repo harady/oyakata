@@ -379,6 +379,16 @@ try {
   await titleInput.press('Escape')
   check('Escape cancels renaming from the title', await until(async () =>
     (await titleInput.count()) === 0 && await chatTitle.innerText() === originalTitle))
+  check('the title regains keyboard focus after Escape', await until(() =>
+    chatTitle.evaluate((el) => el === document.activeElement)))
+  await page.keyboard.press('Enter')
+  await titleInput.fill('Project review')
+  await titleInput.press('Enter')
+  check('the name changes in the title and on disk', await until(async () =>
+    await chatTitle.innerText() === 'Project review' &&
+    JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')?.title === 'Project review'))
+  check('the renamed title regains keyboard focus after Enter', await until(() =>
+    chatTitle.evaluate((el) => el === document.activeElement)))
 
   const box = page.locator('.composer textarea')
   await box.type('Read @chapt')

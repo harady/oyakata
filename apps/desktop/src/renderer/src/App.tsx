@@ -3681,6 +3681,7 @@ function Pane(props: {
     if (!tab) return null
     const st = props.statusOf(tab.id)
     const on = tab.id === shownTab
+    const renameFromTitle = on && !tab.draft && tab.vendor === 'claude' && showsChat(tab)
     return (
       <div
         key={tab.id}
@@ -3734,13 +3735,17 @@ function Pane(props: {
               // Enter and Esc in the middle of a Japanese (IME) conversion belong to the conversion.
               if (e.nativeEvent.isComposing || e.keyCode === 229) return
               if (e.key !== 'Enter' && e.key !== 'Escape') return
+              const tabElement = e.currentTarget.parentElement
               if (e.key === 'Enter') e.currentTarget.blur()
               else setRenaming(null)
-              // The keyboard goes back to the session, as after any click on its tab.
-              setTimeout(() => terminals.focusSession(tab.id), 0)
+              // Restore focus to the title button once it replaces the name input.
+              setTimeout(() => {
+                if (renameFromTitle) tabElement?.querySelector<HTMLButtonElement>('.tab-rename')?.focus()
+                else terminals.focusSession(tab.id)
+              }, 0)
             }}
           />
-        ) : on && !tab.draft && tab.vendor === 'claude' && showsChat(tab) ? (
+        ) : renameFromTitle ? (
           <button
             type="button"
             className="tab-title tab-rename"
