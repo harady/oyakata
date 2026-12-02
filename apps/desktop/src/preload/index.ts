@@ -40,6 +40,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('awake:status', handler)
   },
   loadState: () => ipcRenderer.invoke('state:load'),
+  rememberModel: (vendor, model) => ipcRenderer.send('settings:remember-model', vendor, model),
   firstRun: () => ipcRenderer.invoke('first-run:get'),
   firstRunSeen: () => ipcRenderer.invoke('first-run:seen'),
   sendStatePatch: (n, patch) => ipcRenderer.send('state:patch', n, patch),
