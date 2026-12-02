@@ -540,7 +540,12 @@ try {
   check('the disclosure shows the newest plan as Markdown', (await latestPlan.getByRole('heading', { name: 'The plan' }).isVisible()) &&
     (await latestPlan.locator('.task-panel-body').innerText()).includes('Write hello.txt') &&
     !(await latestPlan.locator('.task-panel-body').innerText()).includes('Older plan'))
-  await latestPlan.screenshot({ path: join(shotsDir, 'chat-latest-plan.png') })
+  const planShot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'chat-latest-plan.png'), Buffer.from(planShot, 'base64'))
   await latestPlan.locator('summary').click()
 
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)

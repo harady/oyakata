@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -81,8 +81,6 @@ const history = [
   item({ type: 'custom_tool_call', name: 'exec', input: 'generatedImage(await tools.image_gen__imagegen({prompt: "a girl jumping"}))', call_id: 'call_3' }),
   item({ type: 'custom_tool_call_output', call_id: 'call_3', output: [{ type: 'input_text', text: 'Script completed' }, { type: 'input_image', image_url: MADE, detail: 'original' }] }),
   item({ type: 'message', id: 'a2', role: 'assistant', content: [{ type: 'output_text', text: 'Here she is, mid-jump.' }] }),
-  item({ type: 'function_call', name: 'update_plan', arguments: JSON.stringify({ plan: [{ step: 'Check the generated image', status: 'completed' }] }), call_id: 'call_plan' }),
-  item({ type: 'function_call_output', call_id: 'call_plan', output: 'Plan updated' }),
 ]
 writeFileSync(file, history.map((h) => JSON.stringify(h)).join('\n') + '\n')
 
@@ -263,12 +261,6 @@ try {
   check('the answer’s table is a real table', (await chat.locator('.md table td').count()) === 4)
   check('an interruption is noted', (await chat.locator('.chat-notice').innerText()).includes('Interrupted'))
   await shot('codex-chat-1-history.png')
-  const latestPlan = chat.locator('.composer .task-panel')
-  check('a completed plan remains above the prompt', (await latestPlan.locator('summary').innerText()).includes('Latest plan') &&
-    !(await latestPlan.locator('.task-panel-body').isVisible()))
-  await latestPlan.locator('summary').click()
-  check('opening the plan shows the completed step', await latestPlan.locator('.task.completed').getByText('Check the generated image', { exact: true }).isVisible())
-  await latestPlan.locator('summary').click()
 
   // The image a turn made: small at the end of its folded row, seen without opening it, from the app's own folder.
   const stepsRow = chat.locator('.turn-steps', { hasText: 'Generated 1 image' })
@@ -376,6 +368,19 @@ try {
   check('asked while shown as a terminal, Codex’s own prompt appears there', await nextPrompt(drawn), (await terminalText()).slice(-200))
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Escape')
+
+  const planEntries = [
+    item({ type: 'function_call', name: 'update_plan', arguments: JSON.stringify({ plan: [{ step: 'Read the docs', status: 'completed' }] }), call_id: 'call_plan' }),
+    item({ type: 'function_call_output', call_id: 'call_plan', output: 'Plan updated' }),
+  ]
+  appendFileSync(file, planEntries.map((entry) => JSON.stringify(entry)).join('\n') + '\n')
+  await showAs('Chat')
+  const latestPlan = chat.locator('.composer .task-panel')
+  await latestPlan.waitFor()
+  check('a completed plan remains above the prompt', (await latestPlan.locator('summary').innerText()).includes('Latest plan') &&
+    !(await latestPlan.locator('.task-panel-body').isVisible()))
+  await latestPlan.locator('summary').click()
+  check('opening the plan shows the completed step', await latestPlan.locator('.task.completed').getByText('Read the docs', { exact: true }).isVisible())
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
