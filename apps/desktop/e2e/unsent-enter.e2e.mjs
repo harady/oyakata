@@ -2,7 +2,8 @@
 // drops an Enter pressed then, which leaves the message in its input box. Sessions cut off mid-turn
 // are asked to go on as they resume: Enter is pressed again while the box still holds that message,
 // whatever is reported meanwhile and with its view behind another workbench, until it is sent; never
-// once someone has typed there. A message from another session then goes in as usual.
+// once someone has typed there (from the paste on), nor while they put words together with an IME.
+// A message from another session then goes in as usual.
 import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -20,6 +21,7 @@ const READY_MS = 40_000
 const receivers = [
   { id: 's-behind', title: 'Behind', cwd: join(userData, 'behind'), conversation: '0b4c5a2e-1f3d-4c6b-9a8e-7d2f1e0c3b4a' },
   { id: 's-typed', title: 'Typed in', cwd: join(userData, 'typed'), conversation: '6e1d2c3b-4a5f-4e6d-8c7b-9a0f1e2d3c4b' },
+  { id: 's-composing', title: 'Composing', cwd: join(userData, 'composing'), conversation: '2f3e4d5c-6b7a-4980-a1b2-c3d4e5f60718' },
 ]
 mkdirSync(sender)
 for (const { cwd } of receivers) mkdirSync(cwd)
@@ -62,12 +64,17 @@ if (kind === 'claude') {
       const lines = pasted.split(/\r\n|\r|\n/).length
       box = lines > 1 ? '[Pasted text #1 +' + (lines - 1) + ' lines]' : pasted
       input = input.slice(0, start) + input.slice(end + 6)
+      appendFileSync('enters', 'paste\n')
       draw()
     }
     // A paste still coming: its line breaks are not Enter.
     if (input.includes('\x1b[200~')) return
-    for (let at = input.indexOf('\r'); at >= 0; at = input.indexOf('\r')) {
-      input = input.slice(at + 1)
+    // Keys and Enters, in the order they came.
+    const parts = input.split('\r')
+    input = ''
+    for (const [i, part] of parts.entries()) {
+      if (part) appendFileSync('enters', 'key\n')
+      if (i === parts.length - 1) break
       const ready = Date.now() - started >= ${READY_MS}
       appendFileSync('enters', (ready ? 'taken' : 'dropped') + '\n')
       if (!ready || !box) continue
@@ -77,7 +84,6 @@ if (kind === 'claude') {
       await hook('UserPromptSubmit')
       await hook('Stop')
     }
-    input = ''
   })
 } else {
   process.stdin.resume()
@@ -87,8 +93,12 @@ const command = '"' + process.execPath + '" "' + script + '" '
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2, chosenPermissions: true, activeWorkbenchId: 'wb-front',
   workbenches: [
-    // One in front, where someone types; one behind another workbench, its view hidden.
-    { id: 'wb-front', name: 'Front bench', layout: { kind: 'pane', id: 'p-front', sessionId: 's-typed', tabs: ['s-typed', 's-sender'] } },
+    // Two in front, where someone types or puts words together with an IME; one behind another
+    // workbench, its view hidden.
+    { id: 'wb-front', name: 'Front bench', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1], children: [
+      { kind: 'pane', id: 'p-front', sessionId: 's-typed', tabs: ['s-typed', 's-sender'] },
+      { kind: 'pane', id: 'p-composing', sessionId: 's-composing' },
+    ] } },
     { id: 'wb-behind', name: 'Behind bench', layout: { kind: 'pane', id: 'p-behind', sessionId: 's-behind' } },
   ],
   sessions: [
@@ -97,7 +107,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   ],
   settings: { shell: command + 'shell', commands: { claude: "node '" + script + "' claude" } },
 }))
-// Both were at work when the app last went: each is asked to go on as it resumes.
+// All were at work when the app last went: each is asked to go on as it resumes.
 writeFileSync(join(userData, 'working-sessions.json'), JSON.stringify(receivers.map(({ id }) => id)))
 
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: {
@@ -117,17 +127,29 @@ const goOn = 'Please continue from where you left off.'
 
 try {
   const page = await app.firstWindow()
-  const [behind, typed] = receivers
-  // In front: the request to go on is pasted, its Enter dropped; then someone types there.
-  const rows = page.locator('.pane .xterm-rows').first()
-  assert(await until(async () => (await rows.textContent()).includes(goOn) && read(typed.cwd, 'enters').includes('dropped'), 30_000),
-    'the request to go on should be pasted into the box in front: ' + await rows.textContent())
+  const [behind, typed, composer] = receivers
+  // What a stand-in was given, in order: pastes, keys, and Enters (dropped or taken).
+  const given = ({ cwd }) => read(cwd, 'enters').split('\n').filter(Boolean)
+  const entersAfter = (list, i) => list.slice(i + 1).filter((x) => x === 'dropped' || x === 'taken')
+  // In front, left: someone presses a key there as soon as the request to go on is pasted, most
+  // often before the Enter that follows a paste. No Enter is pressed after it, then or later.
   await page.locator('.pane .xterm').first().click()
-  await page.keyboard.type('x')
+  const pastedSoon = async () => {
+    for (const end = Date.now() + 30_000; Date.now() < end; await new Promise((done) => setTimeout(done, 5))) {
+      if (given(typed).includes('paste')) return true
+    }
+    return false
+  }
+  assert(await pastedSoon(), 'the request to go on should be pasted in front')
+  await page.keyboard.press('ArrowLeft')
+  // In front, right: its Enter dropped, someone starts putting words together with an IME there.
+  assert(await until(() => given(composer).includes('dropped'), 30_000), 'the request to go on should be pasted and entered on the right: ' + given(composer).join(', '))
+  await page.evaluate(() => document.querySelectorAll('.pane .xterm-helper-textarea')[1].dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' })))
+  const composingFrom = given(composer).length - 1
   // Behind: Enter is pressed again until the stand-in, ready at last, takes it.
   assert(await until(() => read(behind.cwd, 'submitted').includes(goOn), READY_MS + 20_000),
     `the request to go on should be sent once its agent is ready (Enters: ${read(behind.cwd, 'enters').split('\n').filter(Boolean).join(', ')})`)
-  const enters = read(behind.cwd, 'enters').split('\n').filter(Boolean)
+  const enters = given(behind).filter((x) => x !== 'paste')
   assert(enters.filter((e) => e === 'dropped').length >= 3, `Enter should have been pressed again while it was getting ready: ${enters.join(', ')}`)
   console.log(`The request to go on was sent after ${enters.length - 1} Enters went unheard.`)
   // Then a message from another session goes in, as usual, nothing left in the box.
@@ -142,10 +164,16 @@ try {
   assert.equal(sent.ok, true, JSON.stringify(sent))
   assert(await until(() => read(behind.cwd, 'submitted').includes(message), 30_000), 'the message should go in: ' + read(behind.cwd, 'submitted'))
   assert.equal(read(behind.cwd, 'submitted').split(goOn).length - 1, 1, 'the request to go on went in once')
-  // In front, someone typed after its Enter: their words are never sent by the app.
-  await until(() => read(typed.cwd, 'enters').includes('taken'), 5_000)
+  // In front, its agent ready long since: nothing was entered after someone's key, nor while
+  // someone put words together, so nothing was sent from either box.
+  const typedIn = given(typed)
+  const key = typedIn.indexOf('key')
+  assert(key >= 0, 'the key should reach the agent: ' + typedIn.join(', '))
+  assert.deepEqual(entersAfter(typedIn, key), [], 'no Enter after someone pressed a key: ' + typedIn.join(', '))
   assert.equal(read(typed.cwd, 'submitted'), '', 'nothing should be sent from the box someone typed in')
-  console.log('A message from another session went in after it; the box someone typed in was let be.')
+  assert.deepEqual(entersAfter(given(composer), composingFrom), [], 'no Enter while someone puts words together: ' + given(composer).join(', '))
+  assert.equal(read(composer.cwd, 'submitted'), '', 'nothing should be sent while someone puts words together')
+  console.log(`A message from another session went in after it; the boxes someone used were let be (the key came ${typedIn.slice(0, key).some((x) => x === 'dropped') ? 'after' : 'before'} the first Enter).`)
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
