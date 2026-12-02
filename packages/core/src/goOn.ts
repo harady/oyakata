@@ -44,25 +44,15 @@ export function hasRoom(room: SystemRoom): boolean {
 
 /** The least time between two sessions asked to go on, for the first to have got going. */
 export const GO_ON_GAP_MS = 30_000
-/** Asked to go on without waiting for room any longer: the computer may never have that much free. */
-export const GO_ON_ROOM_WAIT_MS = 10 * 60_000
 
 /**
  * Whether a session ready to be asked to go on may be asked now: GO_ON_GAP_MS after the one before,
- * and with room on the computer (`room`, null while not read yet), unless it has waited for room
- * GO_ON_ROOM_WAIT_MS already. One the person sees goes first: one they do not see waits while
- * another they see is waiting.
+ * and only with room on the computer (`room`, null while not read yet), however long it has waited.
+ * One a window shows goes first: one no window shows waits while another a window shows is ready
+ * and waiting too (one not ready, such as one waiting on a choice of its own, holds none back).
  */
-export function mayGoOn(p: {
-  now: number
-  lastAt: number
-  waitingSince: number
-  room: SystemRoom | null
-  shown: boolean
-  shownWaiting: boolean
-}): boolean {
+export function mayGoOn(p: { now: number; lastAt: number; room: SystemRoom | null; shown: boolean; shownWaiting: boolean }): boolean {
   if (p.now - p.lastAt < GO_ON_GAP_MS) return false
   if (!p.shown && p.shownWaiting) return false
-  if (p.now - p.waitingSince >= GO_ON_ROOM_WAIT_MS) return true
   return p.room !== null && hasRoom(p.room)
 }

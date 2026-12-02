@@ -6,7 +6,7 @@ import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setC
 import { createHash } from 'node:crypto'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
-import { cpus, freemem, homedir, release, totalmem, type } from 'node:os'
+import { homedir, release, type } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import {
   applyStatePatch,
@@ -94,8 +94,6 @@ import {
   type AboutFacts,
   type ScheduledTask,
   type ChatEntry,
-  cpuBusy,
-  type SystemRoom,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
 import type { AgentEvent, AppInfo, CodexSideQuestion, CodexWorktreeResult, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
@@ -130,6 +128,7 @@ import { claudeVersion } from './claudeVersion'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
 import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
+import { goOnTurn } from './goOnTurns'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from './files'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
@@ -1043,21 +1042,8 @@ function registerIpc(): void {
     }
   })()
   ipcMain.handle('working:atStart', () => workingAtStart)
-  // The computer's room (memory free, processors busy), read while sessions wait to be asked to go
-  // on. A test run gives it in a file (OYAKATA_TEST_SYSTEM_ROOM), changed as it goes.
-  ipcMain.handle('system:room', async (): Promise<SystemRoom | null> => {
-    const test = process.env.OYAKATA_TEST_SYSTEM_ROOM
-    if (test) {
-      try {
-        return JSON.parse(readFileSync(test, 'utf8')) as SystemRoom
-      } catch {
-        return null
-      }
-    }
-    const before = cpus()
-    await new Promise((done) => setTimeout(done, 500))
-    return { freeMB: Math.round(freemem() / 2 ** 20), totalMB: Math.round(totalmem() / 2 ** 20), busy: cpuBusy(before, cpus()) }
-  })
+  // Whose turn it is to be asked to go on, for every window together (see goOnTurns.ts).
+  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown): boolean => typeof sessionId === 'string' && goOnTurn(sessionId, shown === true))
   // What the page shows (the sessions in its panes): those the person can see are read.
   ipcMain.on('attention:shown', (e, ids: unknown) => {
     const w = windowOf(e.sender)

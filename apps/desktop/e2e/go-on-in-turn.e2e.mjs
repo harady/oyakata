@@ -1,7 +1,9 @@
 // Sessions cut off mid-turn when the app last went away are asked to go on as they resume, one at a
-// time: the one the person sees first, the next a while after, and only while the computer has room
-// (memory free, processors not busy), so that agents taking up their work together do not freeze it.
-// The computer's room is given by a file the check changes as it goes (OYAKATA_TEST_SYSTEM_ROOM).
+// time across every window: one a window shows first, the next a while after the one before, and
+// only while the computer has room (memory free, processors not busy), so that agents taking up
+// their work together do not freeze it. Two windows are restored, each showing a workbench, and a
+// third workbench no window shows. One shown waits on a choice of its own: it holds none back. The
+// computer's room is given by a file the check changes as it goes (OYAKATA_TEST_SYSTEM_ROOM).
 import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -18,19 +20,23 @@ const room = (busy) => writeFileSync(roomFile, JSON.stringify({ freeMB: 20_000, 
 room(0.1)
 // The least time between two asked (GO_ON_GAP_MS in packages/core/src/goOn.ts).
 const GAP_MS = 30_000
+const session = (id, title, conversation) => ({ id, title, cwd: join(userData, id), conversation })
 const sessions = [
-  // In front, slow to get ready: the other is ready first, but this one goes first.
-  { id: 's-front', title: 'Front', cwd: join(userData, 'front'), conversation: '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d', readyAfter: 4000 },
-  { id: 's-behind', title: 'Behind', cwd: join(userData, 'behind'), conversation: '5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a', readyAfter: 0 },
+  // Shown in the first window, waiting on a choice of its own (as Claude Code's choice of model).
+  session('picking', 'Picking', '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'),
+  // Shown in the second window, ready at once.
+  session('other', 'Other', '3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f'),
+  // Side by side in a workbench no window shows, ready a moment later.
+  session('behind', 'Behind', '5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a'),
+  session('beside', 'Beside', '7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918'),
 ]
 for (const { cwd } of sessions) mkdirSync(cwd)
 const script = join(userData, 'stand-in.mjs')
 writeFileSync(script, String.raw`
-import { appendFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync } from 'node:fs'
 
 const [kind, ...args] = process.argv.slice(2)
 appendFileSync('runs', process.argv.slice(2).join(' ') + '\n')
-process.on('exit', (code) => appendFileSync('runs', 'exit ' + code + '\n'))
 if (args.includes('--version')) {
   console.log('2.1.334 (Claude Code)')
   process.exit(0)
@@ -40,7 +46,11 @@ if (kind !== 'claude') {
 } else {
   const rule = '─'.repeat(process.stdout.columns || 80)
   const draw = () => process.stdout.write('\x1b[2J\x1b[H\x1b[?2004hReceiver ready\r\n' + rule + '\r\n❯ \r\n' + rule + '\r\n  [model]\r\n')
-  setTimeout(draw, process.cwd().endsWith('front') ? 4000 : 0)
+  if (process.cwd().endsWith('picking')) {
+    process.stdout.write('\x1b[2J\x1b[H Select model\r\n\r\n ❯ 1. Default\r\n   2. Opus\r\n\r\n Enter to select · Esc to cancel\r\n')
+  } else {
+    setTimeout(draw, process.cwd().endsWith('other') ? 0 : 4000)
+  }
   process.stdin.setRawMode?.(true)
   let input = ''
   process.stdin.on('data', (chunk) => {
@@ -54,16 +64,23 @@ if (kind !== 'claude') {
   })
 }
 `)
+const pane = (id) => ({ kind: 'pane', id: 'p-' + id, sessionId: id })
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2, chosenPermissions: true, activeWorkbenchId: 'wb-front',
   workbenches: [
-    { id: 'wb-front', name: 'Front bench', layout: { kind: 'pane', id: 'p-front', sessionId: 's-front' } },
-    { id: 'wb-behind', name: 'Behind bench', layout: { kind: 'pane', id: 'p-behind', sessionId: 's-behind' } },
+    { id: 'wb-front', name: 'Front', layout: pane('picking') },
+    { id: 'wb-other', name: 'Other', layout: pane('other') },
+    { id: 'wb-behind', name: 'Behind', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1], children: [pane('behind'), pane('beside')] } },
   ],
   sessions: sessions.map(({ id, title, cwd, conversation }, i) => ({ id, title, cwd, vendor: 'claude', createdAt: i + 1, view: 'terminal', vendorSessionId: conversation })),
   settings: { shell: "node '" + script + "' shell", commands: { claude: "node '" + script + "' claude" } },
 }))
-// Both were at work when the app last went.
+// Two windows open when the app last went, each showing a workbench.
+writeFileSync(join(userData, 'window.json'), JSON.stringify({ windows: [
+  { x: 100, y: 100, width: 900, height: 600, workbenchId: 'wb-front' },
+  { x: 200, y: 150, width: 900, height: 600, workbenchId: 'wb-other' },
+] }))
+// All were at work when the app last went.
 writeFileSync(join(userData, 'working-sessions.json'), JSON.stringify(sessions.map(({ id }) => id)))
 
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: {
@@ -79,30 +96,41 @@ const until = async (fn, timeout = 15_000) => {
   } while (Date.now() < end)
   return false
 }
-// When each was asked to go on (0 while not).
-const askedAt = ({ cwd }) => {
+const sleep = (ms) => new Promise((done) => setTimeout(done, Math.max(0, ms)))
+// When each was asked to go on, each time.
+const asked = ({ cwd }) => {
   const file = join(cwd, 'submitted')
-  const line = existsSync(file) ? readFileSync(file, 'utf8').split('\n').find((l) => l.includes('Please continue')) : undefined
-  return line ? Number(line.split(' ')[0]) : 0
+  return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter((l) => l.includes('Please continue')).map((l) => Number(l.split(' ')[0])) : []
 }
+const askedAt = (s) => asked(s)[0] ?? 0
+const runs = ({ cwd }) => (existsSync(join(cwd, 'runs')) ? readFileSync(join(cwd, 'runs'), 'utf8') : '')
 
 try {
-  const page = await app.firstWindow()
-  const [front, behind] = sessions
-  const panes = () => page.evaluate(() => [...document.querySelectorAll('.pane .xterm-rows')].map((r) => r.textContent).join('\n----\n'))
-  const runs = ({ cwd }) => (existsSync(join(cwd, 'runs')) ? readFileSync(join(cwd, 'runs'), 'utf8') : '')
-  assert(await until(() => askedAt(front) > 0, 30_000), `the session in front should be asked to go on: ${runs(front)} ${await panes()}`)
-  assert(!askedAt(behind) || askedAt(behind) > askedAt(front), 'the one behind, ready first, should not be asked before the one in front')
-  console.log('The session in front was asked to go on first.')
-  // No room on the computer now: the one behind waits past the gap.
+  await app.firstWindow()
+  const [picking, other, behind, beside] = sessions
+  assert(await until(() => app.windows().length === 2, 20_000), `two windows should be restored (${app.windows().length})`)
+  // The one shown in the second window, ready first, goes first.
+  assert(await until(() => askedAt(other) > 0, 30_000), `the session shown in the second window should be asked to go on: ${runs(other)}`)
+  assert(!askedAt(behind) && !askedAt(beside), 'nothing else should be asked with it')
+  // One of the two no window shows, ready since, goes next: not held back by the one shown waiting
+  // on a choice, and not before a while after the other window's (the windows share the turns).
+  const firstBehind = () => [behind, beside].find((s) => askedAt(s) > 0)
+  assert(await until(() => firstBehind(), GAP_MS + 15_000), `one no window shows should be asked next: ${runs(behind)} ${runs(beside)}`)
+  const next = firstBehind()
+  const last = next === behind ? beside : behind
+  assert(askedAt(next) - askedAt(other) >= GAP_MS, `the two windows' sessions should be asked a while apart (${askedAt(next) - askedAt(other)} ms)`)
+  console.log(`Sessions of the two windows were asked ${Math.round((askedAt(next) - askedAt(other)) / 1000)} s apart, the one waiting on a choice holding none back.`)
+  // No room on the computer now: the last waits past the gap.
   room(0.99)
-  await new Promise((done) => setTimeout(done, Math.max(0, askedAt(front) + GAP_MS + 5000 - Date.now())))
-  assert.equal(askedAt(behind), 0, 'the one behind should wait while the computer has no room')
+  await sleep(askedAt(next) + GAP_MS + 5000 - Date.now())
+  assert.equal(askedAt(last), 0, 'the last should wait while the computer has no room')
   // Room again: it is asked.
   room(0.1)
-  assert(await until(() => askedAt(behind) > 0, 15_000), 'the one behind should be asked once the computer has room')
-  assert(askedAt(behind) - askedAt(front) >= GAP_MS, `the two should be asked a while apart (${askedAt(behind) - askedAt(front)} ms)`)
-  console.log(`The one behind was asked ${Math.round((askedAt(behind) - askedAt(front)) / 1000)} s later, once the computer had room.`)
+  assert(await until(() => askedAt(last) > 0, 15_000), 'the last should be asked once the computer has room')
+  assert(askedAt(last) - askedAt(next) >= GAP_MS, `the two should be asked a while apart (${askedAt(last) - askedAt(next)} ms)`)
+  console.log(`The last was asked ${Math.round((askedAt(last) - askedAt(next)) / 1000)} s later, once the computer had room.`)
+  for (const s of [other, behind, beside]) assert.equal(asked(s).length, 1, `${s.title} should be asked once`)
+  assert.equal(asked(picking).length, 0, 'the one waiting on a choice is not asked over it')
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })

@@ -54,7 +54,6 @@ import {
   type AgentChild,
   type MailNotNow,
 } from '@oyakata/core'
-import { mayGoOn, type SystemRoom } from '@oyakata/core'
 import type { StatusSource, TerminalSize } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
@@ -457,15 +456,11 @@ async function wasInterrupted(sessionId: string): Promise<boolean> {
 
 /** What a session cut off mid-turn is asked as it resumes. */
 const goOnWords = () => t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.')
-/** Sessions waiting to be asked to go on, and since when (see mayGoOn). */
-const goOnWaiting = new Map<string, number>()
-/** When a session was last asked to go on; how often a chat-only one waiting looks whether its turn has come. */
-let lastGoOnAt = 0
+/** Sessions whose turn to be asked to go on is asked about now, and those given it, to be asked when next ready. */
+const goOnAsking = new Set<string>()
+const goOnGiven = new Set<string>()
+/** How often a chat-only one waiting looks whether its turn has come. */
 const GO_ON_LOOK_MS = 1000
-/** The computer's room as last read, and when it was asked for; read afresh at most this often. */
-let room: SystemRoom | null = null
-let roomAskedAt = 0
-const ROOM_READ_MS = 2000
 /** The sessions the window shows in the panes of its workbench (see App.tsx). */
 let shownSessions = new Set<string>()
 
@@ -475,22 +470,22 @@ export function noteShownSessions(ids: readonly string[]): void {
 }
 
 /**
- * Whether a session waiting to be asked to go on may be asked now, ready for it: one at a time, a
- * while apart, with room on the computer, one the person sees first (see mayGoOn). True takes its
- * turn. The room is read while sessions wait.
+ * Whether a session waiting to be asked to go on may be asked now, ready for it: the main process
+ * says whose turn it is, for every window together (one at a time, a while apart, with room on the
+ * computer, one a window shows first: see goOnTurns.ts). Asked again and again while it waits; true
+ * once it has been given its turn.
  */
 function goOnNow(sessionId: string): boolean {
-  const now = Date.now()
-  if (now - roomAskedAt >= ROOM_READ_MS) {
-    roomAskedAt = now
-    void window.oyakata.systemRoom().then((r) => (room = r), () => (room = null))
-  }
-  const shownWaiting = [...goOnWaiting.keys()].some((id) => id !== sessionId && shownSessions.has(id))
-  const may = mayGoOn({ now, lastAt: lastGoOnAt, waitingSince: goOnWaiting.get(sessionId) ?? now, room, shown: shownSessions.has(sessionId), shownWaiting })
-  if (!may) return false
-  goOnWaiting.delete(sessionId)
-  lastGoOnAt = now
-  return true
+  if (goOnGiven.delete(sessionId)) return true
+  if (goOnAsking.has(sessionId)) return false
+  goOnAsking.add(sessionId)
+  void window.oyakata
+    .goOnTurn(sessionId, shownSessions.has(sessionId))
+    .then((given) => {
+      if (given && entries.has(sessionId)) goOnGiven.add(sessionId)
+    }, () => {})
+    .finally(() => goOnAsking.delete(sessionId))
+  return false
 }
 
 /**
@@ -699,8 +694,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   // Its turn was cut short when the app went away: ask it to go on once it is ready, and its turn
   // has come (see goOnNow). Set up before it starts, so its first output counts towards being ready.
   if (plan.resumed && (await wasInterrupted(session.id))) {
-    goOnWaiting.set(session.id, Date.now())
-    sendWhenReady(session.id, goOnWords(), () => goOnWaiting.delete(session.id), undefined, () => goOnNow(session.id))
+    sendWhenReady(session.id, goOnWords(), undefined, undefined, () => goOnNow(session.id))
   }
   const commandShell = commandShells.get(session.id)
   commandShells.delete(session.id)
@@ -778,12 +772,12 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     // Its turn was cut short when the app went away: asked to go on when its turn has come, as a
     // terminal's is.
     if (plan.resumed && (await wasInterrupted(session.id))) {
-      goOnWaiting.set(session.id, Date.now())
       const timer = setInterval(() => {
         const now = entries.get(session.id)
-        if (now !== e || now.status === 'exited') goOnWaiting.delete(session.id)
-        else if (!goOnNow(session.id)) return
-        else sendMessage(session.id, goOnWords(), session.vendor)
+        if (now === e && now.status !== 'exited') {
+          if (!goOnNow(session.id)) return
+          sendMessage(session.id, goOnWords(), session.vendor)
+        }
         clearInterval(timer)
       }, GO_ON_LOOK_MS)
     }
@@ -1590,7 +1584,8 @@ export function dispose(sessionId: string): void {
   startedIn.delete(sessionId)
   outputAt.delete(sessionId)
   inputFreeAt.delete(sessionId)
-  goOnWaiting.delete(sessionId)
+  goOnAsking.delete(sessionId)
+  goOnGiven.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (!e) return
   if (infos.has(sessionId)) setInfo(sessionId, undefined)

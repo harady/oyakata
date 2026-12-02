@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cpuBusy, GO_ON_GAP_MS, GO_ON_ROOM_WAIT_MS, hasRoom, mayGoOn } from './index.ts'
+import { cpuBusy, GO_ON_GAP_MS, hasRoom, mayGoOn } from './index.ts'
 
 const times = (busy: number, idle: number) => ({ times: { user: busy, nice: 0, sys: 0, idle, irq: 0 } })
 
@@ -24,16 +24,15 @@ test('the computer has room with memory free and processors not busy', () => {
 test('sessions are asked to go on one at a time, with room, one the person sees first', () => {
   const room = { freeMB: 20_000, totalMB: 60_000, busy: 0.2 }
   const now = 1_000_000
-  const base = { now, lastAt: 0, waitingSince: now, room, shown: false, shownWaiting: false }
+  const base = { now, lastAt: 0, room, shown: false, shownWaiting: false }
   assert.equal(mayGoOn(base), true)
   // Not until a while after the one before.
   assert.equal(mayGoOn({ ...base, lastAt: now - GO_ON_GAP_MS + 1 }), false)
   assert.equal(mayGoOn({ ...base, lastAt: now - GO_ON_GAP_MS }), true)
-  // Not without room, nor before the room is known; unless it has waited long for it.
+  // Not without room, nor before the room is known, however long it has waited.
   assert.equal(mayGoOn({ ...base, room: { ...room, busy: 0.95 } }), false)
   assert.equal(mayGoOn({ ...base, room: null }), false)
-  assert.equal(mayGoOn({ ...base, room: null, waitingSince: now - GO_ON_ROOM_WAIT_MS }), true)
-  // One the person sees goes before one they do not.
+  // One a window shows, ready too, goes before one no window shows.
   assert.equal(mayGoOn({ ...base, shownWaiting: true }), false)
   assert.equal(mayGoOn({ ...base, shown: true, shownWaiting: true }), true)
 })
