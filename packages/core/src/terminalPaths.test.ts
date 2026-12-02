@@ -19,6 +19,12 @@ test('a quote in the path is doubled for PowerShell and closed and escaped for a
   assert.equal(pathForTerminal('/work/a"b', 'linux'), "'/work/a\"b' ")
 })
 
+test('a backslash in a name is quoted for a POSIX shell, but is a folder separator on Windows', () => {
+  assert.equal(pathForTerminal('/work/notes\\archive.txt', 'linux'), "'/work/notes\\archive.txt' ")
+  assert.equal(pathForTerminal('/work/notes\\archive.txt', 'darwin'), "'/work/notes\\archive.txt' ")
+  assert.equal(pathForTerminal('C:\\work\\notes.txt', 'win32'), 'C:\\work\\notes.txt ')
+})
+
 test('a path with a line break or a control character is refused: pasted, it would press Enter', () => {
   assert.equal(pathForTerminal('/work/a\nb', 'linux'), null)
   assert.equal(pathForTerminal('/work/a\rb', 'linux'), null)

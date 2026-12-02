@@ -15,5 +15,7 @@ export const FILE_PATH_DRAG = 'application/x-oyakata-file-path'
 export function pathForTerminal(path: string, platform: string): string | null {
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(path)) return null
-  return /[\s"'&()[\]{}^=;!,`~$#|<>*?%@]/.test(path) ? `${quoteShellArg(path, platform)} ` : `${path} `
+  // A backslash separates folders on Windows, but in a POSIX shell it takes the next character away.
+  const special = platform === 'win32' ? /[\s"'&()[\]{}^=;!,`~$#|<>*?%@]/ : /[\s"'&()[\]{}^=;!,`~$#|<>*?%@\\]/
+  return special.test(path) ? `${quoteShellArg(path, platform)} ` : `${path} `
 }
