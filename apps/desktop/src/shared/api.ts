@@ -326,8 +326,11 @@ export interface OyakataApi {
    * asked, and messages from other sessions to type in (`oyakata session send`).
    */
   phoneActs(): Promise<{ n: number; sessionId: string; act: MobileAct | SessionMailAct | SessionCommandAct }[]>
-  /** Whether a phone's act was done; for a message from another session not typed in, why (see typeMail). */
-  phoneActDone(n: number, ok: boolean, why?: MailNotNow): void
+  /**
+   * Whether a phone's act was done; for a message from another session not typed in, why (see
+   * typeMail); 'unsure' for one typed into Claude Code's input box as it works, never seen sent.
+   */
+  phoneActDone(n: number, ok: boolean | 'unsure', why?: MailNotNow): void
   /** Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), taken once. */
   scheduledStarts(): Promise<{ n: number; task: ScheduledTask }[]>
   /** One of them started (or why not). */

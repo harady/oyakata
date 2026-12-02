@@ -1,6 +1,7 @@
 // End-to-end check of `oyakata session list` and `oyakata session send`: a message typed into
-// another session's agent once it is at rest, held while it works, answered from a Codex session,
-// and its sender told when the one it was held for stopped. Drives a build of the app with Playwright.
+// another session's agent once it is at rest, or into the turn Claude Code is working on (held while
+// its input box is covered), answered from a Codex session, and its sender told when the one it was
+// held for stopped. Drives a build of the app with Playwright.
 //
 //   pnpm build && pnpm e2e session-send
 //
@@ -50,19 +51,36 @@ const hook = (name, more = {}) => {
   const url = codexHookUrl ?? hooks[name]?.[0]?.hooks?.[0]?.url
   return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: conversation, ...more }) }).catch(() => {}) : Promise.resolve()
 }
-const box = () => {
+// Its input box: empty (a faint example in it), or showing what was typed into it (the first line
+// of a paste, words typed by hand after it shown after that).
+const box = (typed = '', byHand = '') => {
   const width = process.stdout.columns || 80
   const rule = '\\u2500'.repeat(width)
-  process.stdout.write('\\r\\n' + rule + '\\u276f ' + '\\x1b[2mTry "fix typecheck errors"\\x1b[22m' + '\\r\\n' + rule + '  [model]\\r\\n')
+  const inside = typed || byHand ? typed.split(/[\\r\\n]/)[0].slice(0, Math.max(0, width - 4 - byHand.length)) + byHand : '\\x1b[2mTry "fix typecheck errors"\\x1b[22m'
+  process.stdout.write('\\r\\n' + rule + '\\u276f ' + inside + '\\r\\n' + rule + '  [model]\\r\\n')
+}
+// A notice with choices of its own in place of its input box, as Claude Code shows one.
+const menu = () => {
+  const width = process.stdout.columns || 80
+  process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H' + '\\u2500'.repeat(width - 30) + '  A new default for you\\r\\n\\r\\n  Something changed; pick one.\\r\\n\\r\\n  \\u276f Apply\\r\\n    Keep as it is\\r\\n\\r\\n  Enter to confirm \\u00b7 Esc to close\\r\\n')
 }
 process.stdout.write('\\x1b[?2004h' + who + ' stand-in ready\\r\\n')
 if (who === 'claude') box()
 else process.stdout.write('> ')
 let buf = ''
 let working = false
+let dieOnPaste = false
+// Told to: a screen of its own comes over its input box as Enter is pressed ('cover-on-enter'), the
+// message left in the box; and whether it is up now.
+let coverOnEnter = false
+let menuUp = false
+// Till when keys typed by hand are drawn late (right after a screen over the box was answered).
+let lateUntil = 0
 // What was pasted since the last Enter: an Enter on an empty input (the app presses it again
-// when nothing seems to have happened) does nothing, as in the real agents.
+// when nothing seems to have happened) does nothing, as in the real agents. And what was typed by
+// hand into the box after it.
 let pasted = ''
+let byHand = ''
 const runOyakata = (command, log) => new Promise((resolve) => {
   exec(command, (_error, stdout, stderr) => {
     appendFileSync(out(log), (stdout || '') + (stderr || '') + '\\n')
@@ -88,20 +106,69 @@ process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (d) => {
   buf += d
+  // Its screen over the box: '1' picks a choice and the box is back as it was; keys after it go
+  // into the box, as usual.
+  if (menuUp) {
+    const at = buf.indexOf('1')
+    if (at < 0) {
+      buf = ''
+      return
+    }
+    menuUp = false
+    buf = buf.slice(at + 1)
+    appendFileSync(out('answered'), 'answered\\n')
+    process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H')
+    box(pasted, byHand)
+    // At work, it draws keys typed right after the answer a moment later.
+    lateUntil = Date.now() + 800
+  }
   // A long paste comes in pieces, its line breaks as carriage returns: wait for its end.
   if (buf.includes('\\x1b[200~') && !buf.includes('\\x1b[201~')) return
   const end = buf.indexOf('\\x1b[201~')
   if (end >= 0) {
     pasted = buf.slice(0, end).replace(/^[\\s\\S]*\\x1b\\[200~/, '')
+    byHand = ''
     appendFileSync(out('paste'), pasted + '\\n----\\n')
     buf = buf.slice(end + 6)
+    // Told to: it ends as soon as something is pasted, before any Enter.
+    if (dieOnPaste) process.exit(0)
+    // Shown in its input box, as Claude Code shows what is typed there.
+    if (who === 'claude') box(pasted)
+  }
+  // Typed by hand into the box after a paste: shown after it.
+  if (who === 'claude' && pasted && buf && !buf.includes('\\r') && !buf.includes('\\x1b')) {
+    const keys = buf
+    buf = ''
+    const show = () => {
+      byHand += keys
+      box(pasted, byHand)
+    }
+    if (Date.now() < lateUntil) setTimeout(show, lateUntil - Date.now())
+    else show()
+    return
   }
   if (!buf.includes('\\r')) return
   buf = ''
   if (!pasted) return
-  const last = pasted
+  if (coverOnEnter && who === 'claude') {
+    coverOnEnter = false
+    menuUp = true
+    appendFileSync(out('covered'), 'covered\\n')
+    menu()
+    return
+  }
+  const last = pasted + byHand
   pasted = ''
+  byHand = ''
   appendFileSync(out('enter'), 'enter\\n')
+  // Sent while it works: queued, taken into the turn under way (no turn of its own), as Claude
+  // Code takes a message sent meanwhile; its input box empty again.
+  if (who === 'claude' && working) {
+    appendFileSync(out('queued'), last + '\\n----\\n')
+    process.stdout.write('\\r\\n  queued\\r\\n')
+    box()
+    return
+  }
   process.stdout.write('\\r\\n(got ' + last.length + ' characters)\\r\\n')
   if (who === 'claude') {
     // Started to report (by the Codex stand-in, with --report): its conversation is written where
@@ -118,7 +185,7 @@ process.stdin.on('data', (d) => {
     }
     // A turn: it starts, and ends at once unless it was told to work on.
     void hook('UserPromptSubmit', { prompt: last }).then(() => {
-      if (!working) setTimeout(() => void hook('Stop').then(box), ends)
+      if (!working) setTimeout(() => void hook('Stop').then(() => box()), ends)
     })
   } else {
     void codexTurn(last)
@@ -137,19 +204,31 @@ setInterval(() => {
   }
   if (what === 'stop') {
     working = false
-    void hook('Stop').then(box)
+    void hook('Stop').then(() => box())
   }
-  // At rest, a notice with choices of its own in place of its input box, as Claude Code shows one;
-  // 'close' answers it, and the input box is back.
-  if (what === 'menu') {
-    const width = process.stdout.columns || 80
-    process.stdout.write('\\x1b[2J\\x1b[H' + '\\u2500'.repeat(width - 30) + '  A new default for you\\r\\n\\r\\n  Something changed; pick one.\\r\\n\\r\\n  \\u276f Apply\\r\\n    Keep as it is\\r\\n\\r\\n  Enter to confirm \\u00b7 Esc to close\\r\\n')
-  }
+  // A notice with choices of its own in place of its input box, as Claude Code shows one (at rest,
+  // or over its box as it works); 'close' answers it, and the input box is back.
+  if (what === 'menu') menu()
   if (what === 'close') {
     process.stdout.write('\\x1b[2J\\x1b[H')
     box()
   }
   if (what === 'exit') process.exit(0)
+  if (what === 'die-on-paste') dieOnPaste = true
+  if (what === 'cover-on-enter') coverOnEnter = true
+  // The screen over its box answered elsewhere (as from the chat), no key pressed in the terminal:
+  // the box back as it was.
+  if (what === 'answered-elsewhere' && menuUp) {
+    menuUp = false
+    process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H')
+    box(pasted, byHand)
+  }
+  // Its input box emptied (as a person clears it).
+  if (what === 'clear-box') {
+    pasted = ''
+    byHand = ''
+    box()
+  }
 }, 100)
 `,
 )
@@ -206,6 +285,9 @@ writeFileSync(
 )
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// How long keys pressed in a terminal (the app's own as well) keep a message from being typed
+// there (MAIL_AFTER_INPUT_MS in terminalPool.ts), and a little more.
+const MAIL_AFTER_INPUT_MS = 5500
 let failed = 0
 const check = (name, ok, detail = '') => {
   if (!ok) failed++
@@ -353,15 +435,24 @@ try {
   const itself = await send('--to', 'Console', 'hi')
   check('a session cannot send to itself', !itself.ok && /itself/.test(itself.message), JSON.stringify(itself))
 
-  // While the agent works, the message is held, and typed in once its turn is over.
+  // While Claude Code works, a screen of its own over its input box: the message is held, saying
+  // so; once the box is back, it goes into the turn under way, as one sent meanwhile.
   cue('claude', 'work')
   check('the Claude stand-in works', await until(async () => (await statusOf('Lead')) === 'Working'), String(await statusOf('Lead')))
+  cue('claude', 'menu')
+  await sleep(1000)
   const held = await send('--to', 'Lead', '--message', 'Wait for me')
-  check('a message to an agent at work is held, saying so', held.ok && held.message.startsWith('Held for "Lead": typed in once its turn is over'), JSON.stringify(held))
+  check(
+    'a message to Claude Code at work, its input box covered, is held, saying so',
+    held.ok && held.message.startsWith('Held for "Lead": typed in once its input box is free (into the turn it is working on) or its turn is over'),
+    JSON.stringify(held),
+  )
   await page.waitForTimeout(2500)
-  check('nothing is typed while it works', !read('claude', 'paste').includes('Wait for me'))
+  check('nothing is typed over the screen', !read('claude', 'paste').includes('Wait for me'))
+  cue('claude', 'close')
+  check('once its box is back, it is typed in and sent, as it works on', await until(() => read('claude', 'queued').includes('Wait for me'), 30_000), read('claude', 'paste').slice(0, 300))
+  check('into the turn under way: no turn of its own', (await statusOf('Lead')) === 'Working', String(await statusOf('Lead')))
   cue('claude', 'stop')
-  check('once its turn is over, it is typed in and sent', await until(() => read('claude', 'paste').includes('Wait for me') && read('claude', 'enter').length > 0), read('claude', 'paste').slice(0, 300))
 
   // An agent answers with the command: Codex to the Claude stand-in, as from the Codex session,
   // watching it first (a session it did not start), to be told when the turn it starts is over.
@@ -388,9 +479,55 @@ try {
   await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
   cue('claude', 'work')
   await until(async () => (await statusOf('Lead')) === 'Working')
+  // At work, its input box free: a message goes into the turn under way at once, the answer saying
+  // so. A minute on, so the console's messages sent above count no more; and over 5 seconds after
+  // the app last typed there (Codex's answer, above), as keys pressed there count as someone typing
+  // for that long, the app's own as well.
+  await sleep(MAIL_AFTER_INPUT_MS)
+  await advanceMainTime(app, 61_000)
+  const joined = await send('--to', 'Lead', '--message', 'Join the turn')
+  check('a message to Claude Code at work goes into the turn it is working on', joined.ok && joined.message === 'Sent to "Lead", into the turn it is working on', JSON.stringify(joined))
+  check('typed into its input box and sent with Enter once it shows there', await until(() => read('claude', 'queued').includes('Join the turn')), read('claude', 'paste').slice(-300))
+  check('once only', (read('claude', 'paste').match(/Join the turn/g) ?? []).length === 1)
+
+  // A screen of its own comes over the box as Enter is pressed, the message left in the box. Answered
+  // elsewhere (as from the chat), no key pressed in the terminal, and the box back as it was: the
+  // message goes. Answered with keys in the terminal, and words typed into the box at once (drawn
+  // there a moment later, as Claude Code at work does): where the keys went is not known for sure,
+  // so it is never sent, left in the box for them, nor typed in again.
+  const leadKeys = page.locator('.pane').nth(1).locator('.xterm-helper-textarea')
+  const covers = () => read('claude', 'covered').split('\n').filter(Boolean).length
+  cue('claude', 'cover-on-enter')
+  await sleep(MAIL_AFTER_INPUT_MS)
+  const overAnswer = send('--to', 'Lead', '--message', 'Answered over')
+  check('a screen of its own comes over the box as Enter is pressed', await until(() => covers() === 1, 20_000), read('claude', 'paste').slice(-200))
+  await sleep(1500)
+  cue('claude', 'answered-elsewhere')
+  check('answered elsewhere, the box back as it was: it goes into the turn', await until(() => read('claude', 'queued').includes('Answered over'), 20_000), read('claude', 'queued').slice(-200))
+  check('its sender is answered', (await overAnswer).ok, JSON.stringify(await overAnswer))
+  await until(() => !existsSync(out('claude', 'cue')), 5_000)
+  cue('claude', 'cover-on-enter')
+  await sleep(MAIL_AFTER_INPUT_MS)
+  const typedOver = send('--to', 'Lead', '--message', 'Typed over')
+  check('a screen comes over the box again', await until(() => covers() === 2, 20_000), read('claude', 'paste').slice(-200))
+  const entersThen = read('claude', 'enter').length
+  // A person answers once the screen shows, the app having seen it over the box by then.
+  await sleep(1500)
+  await leadKeys.focus()
+  await page.keyboard.type('1zz')
+  check('answered in the terminal, and words typed into the box at once', await until(() => read('claude', 'answered').split('\n').filter(Boolean).length === 1, 10_000))
+  await typedOver
+  await sleep(6000)
+  check('it is never sent with their words, left in the box', read('claude', 'enter').length === entersThen && !read('claude', 'queued').includes('Typed over'), read('claude', 'queued').slice(-200))
+  // One cue at a time: the stand-in reads it every tenth of a second.
+  cue('claude', 'clear-box')
+  await until(() => !existsSync(out('claude', 'cue')), 5_000)
   cue('claude', 'stop')
   const watchedFromShell = await command('session', 'watch', 'Lead')
   check('a shell cannot watch (what it is told would run as a command)', !watchedFromShell.ok && /a shell cannot watch/.test(watchedFromShell.message), JSON.stringify(watchedFromShell))
+  await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
+  await sleep(2500)
+  check('nor typed in again, once its turn is over', (read('claude', 'paste').match(/Typed over/g) ?? []).length === 1, read('claude', 'paste').slice(-300))
 
   // At rest, its screen showing choices of its own (a notice Claude Code shows; its terminal may be
   // hidden behind the chat, where nobody sees it): a message from Codex waits, the answer saying
@@ -420,27 +557,44 @@ try {
   )
   await sleep(5000)
   check('once only', stillHeld() === 1, String(stillHeld()))
+  const entersAtChoice = read('claude', 'enter').length
   cue('claude', 'close')
-  check('once the choice is made, it goes in', await until(() => read('claude', 'paste').includes('Behind the choice'), 20_000), read('claude', 'paste').slice(-300))
+  // With its Enter: one coming late would be counted below, as the agent works on.
+  check(
+    'once the choice is made, it goes in',
+    await until(() => read('claude', 'paste').includes('Behind the choice') && read('claude', 'enter').length > entersAtChoice, 20_000),
+    read('claude', 'paste').slice(-300),
+  )
   check('and Codex is told it did', await until(() => /your message to the session "Lead" \(sent at [^)]*held while it was busy\) has been typed in there now/.test(read('codex', 'paste')), 20_000), read('codex', 'paste').slice(-300))
 
-  // Held for one that stops first: not delivered, and its sender (an agent) is told so.
+  // One that stops first, as it works, the message typed into its input box and Enter not pressed
+  // yet: never said to have gone in; held, not delivered, and its sender (an agent) told so.
   await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
   cue('claude', 'work')
   await until(async () => (await statusOf('Lead')) === 'Working')
+  cue('claude', 'die-on-paste')
+  await sleep(500)
+  const entersBefore = read('claude', 'enter').length
+  const wentIn = () => (read('codex', 'paste').match(/your message to the session "Lead" \([^)]*\) has been typed in there now/g) ?? []).length
+  const wentInBefore = wentIn()
   // The console's 3 a minute are spent: once a minute has passed, Codex is asked again, and its
-  // answer to Lead, at work, is held.
+  // answer to Lead, at work, is typed in.
   await advanceMainTime(app, 61_000)
   const again = await send('--to', 'Codex lane', 'answer please')
   check('after a minute, messages go again', again.ok, JSON.stringify(again))
-  check('the answer is held while Lead works', await until(() => (read('codex', 'sent').match(/Held for "Lead"/g) ?? []).length === 1, 20_000), read('codex', 'sent'))
-  cue('claude', 'exit')
+  check('the answer is typed into Lead as it works', await until(() => (read('claude', 'paste').match(/codex says hi/g) ?? []).length === 2, 30_000), read('claude', 'paste').slice(-300))
+  check(
+    'Lead ends before its Enter: the answer is held, never said to have gone into the turn',
+    (await until(() => (read('codex', 'sent').match(/Held for "Lead"/g) ?? []).length === 1, 20_000)) && !read('codex', 'sent').includes('Sent to "Lead", into the turn'),
+    read('codex', 'sent'),
+  )
   check(
     'Lead stops first: its sender is told the message was not delivered',
     await until(() => read('codex', 'paste').includes('[Oyakata: your message to the session "Lead" was not delivered: it stopped before it could take it.]'), 45_000),
     read('codex', 'paste').slice(-300),
   )
-  check('and Lead never got it', (read('claude', 'paste').match(/codex says hi/g) ?? []).length === 1)
+  check('nor told it went in', wentIn() === wentInBefore, String(wentIn()))
+  check('and Lead never got it: no Enter after it', read('claude', 'enter').length === entersBefore)
   check('the one watching was told once only', (read('codex', 'paste').match(/you watch finished its turn/g) ?? []).length === 1, String((read('codex', 'paste').match(/you watch finished its turn/g) ?? []).length))
 
   // A session started with --report tells the one that started it when it finishes a turn, with its answer.

@@ -43,6 +43,8 @@ import {
   signInNews,
   signedInShown,
   claudeInputEmpty,
+  claudeInputHolds,
+  claudeInputTyped,
   vendorCommand,
   vendorEnv,
   type AppSettings,
@@ -1005,14 +1007,16 @@ function scheduleRelease(): void {
     const delay = at.shown && recent++ < RECENT_LIMIT ? RECENT_RELEASE_MS : RELEASE_MS
     let due = Math.max(at.since + delay, at.retryAt ?? 0)
     if (due <= now) {
-      // A held start or a pending input still uses the view. A failed start's message may only
-      // exist in xterm, so keep that view until an explicit restart or close.
+      // A held start or a pending input still uses the view (a message left in Claude Code's box
+      // too, Enter pressed again for it). A failed start's message may only exist in xterm, so keep
+      // that view until an explicit restart or close.
       if (e.status === 'exited' && !e.exit) {
         parked.delete(id)
         continue
       }
       if (e.starting || held.has(id) || replaying(d) || firstMessages.has(id) || composing.has(id) ||
-          (inputFreeAt.get(id) ?? 0) + 2 * SUBMIT_CHECK_MS > now || signInStateOf(id) === 'signing-in') {
+          (inputFreeAt.get(id) ?? 0) + 2 * SUBMIT_CHECK_MS > now || signInStateOf(id) === 'signing-in' ||
+          (e.vendor === 'claude' && unsentInBox(id))) {
         due = at.retryAt = now + RELEASE_MS
       } else {
         const { baseY, viewportY } = d.term.buffer.active
@@ -1116,11 +1120,18 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   // still waits for its Enter starts after it, so the two do not run into one.
   const now = Date.now()
   let at = Math.max(0, (inputFreeAt.get(sessionId) ?? 0) - now)
-  for (const paste of pastes) {
+  // When the app's own last paste went in: keys pressed after it are someone's. A paste is input in
+  // the terminal too, so keys pressed between two of its pastes (an image's and the words') are
+  // noted as the next goes in.
+  let pastedAt = now
+  let typedBetween = false
+  for (const [i, paste] of pastes.entries()) {
     setTimeout(() => {
+      if (i > 0 && typedSince(sessionId, pastedAt)) typedBetween = true
       if (e.drawing === d) d.term.paste(paste)
+      pastedAt = Date.now()
     }, at)
-    at += paste === pastes[pastes.length - 1] ? 0 : IMAGE_PASTE_MS
+    at += i === pastes.length - 1 ? 0 : IMAGE_PASTE_MS
   }
   const last = pastes[pastes.length - 1] ?? ''
   // A long paste takes the agent longer to take in before Enter counts as sending it. Codex
@@ -1130,12 +1141,47 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   inputFreeAt.set(sessionId, freeAt)
   setTimeout(() => {
     if (e.drawing !== d) return
+    // Someone has typed there since the first paste, or is putting words together with an IME:
+    // Enter would send their words with it. The message is left in the box, where they see it.
+    if (typedBetween || typedSince(sessionId, pastedAt)) return
     d.term.input('\r', true)
+    entered.set(sessionId, { text: last, since: Date.now(), at: Date.now() })
     // A command is never entered again: it may start no turn, and Enter would then answer the
     // screen it opened (as the choice of how to sign in).
     if (!COMMAND.test(text.trimStart())) confirmSubmitted(sessionId, 2, freeAt)
   }, wait)
   return true
+}
+
+/**
+ * What was last pasted into each terminal for a message sent (see sendMessage), when Enter was
+ * first pressed for it, and when last.
+ */
+const entered = new Map<string, { text: string; since: number; at: number }>()
+
+/** How long Enter is pressed again while Claude Code's box still holds the message sent (see confirmSubmitted). */
+const UNSENT_ENTER_MS = 5 * 60_000
+
+/**
+ * Whether Claude Code's input box holds, unsent, the message last sent to it here: the box holds
+ * just that paste, and nothing has been typed in the terminal since its Enter. Claude Code takes a
+ * paste while it is still getting ready (resuming a long conversation, say), but drops an Enter
+ * then: the message is left in its box, as if someone had written it there. Only for a while after
+ * it was sent: Enter is pressed again meanwhile, and the terminal's view kept for it.
+ */
+function unsentInBox(sessionId: string): boolean {
+  const last = entered.get(sessionId)
+  if (!last || Date.now() - last.since > UNSENT_ENTER_MS || (lastInputAt.get(sessionId) ?? 0) > last.at) return false
+  const typed = claudeInputTyped(screenLines(sessionId, 40, { currentScreen: true, withoutDim: true }))
+  return typed !== null && claudeInputHolds(typed, last.text)
+}
+
+/**
+ * Whether someone has typed in a session's terminal after `at`, or is putting words together with
+ * an IME there (not in the terminal yet, so no key has been seen).
+ */
+function typedSince(sessionId: string, at: number): boolean {
+  return (lastInputAt.get(sessionId) ?? 0) > at || composing.has(sessionId)
 }
 
 /** Time for the agent to read an image pasted as its path before the next paste. */
@@ -1185,6 +1231,9 @@ const SUBMIT_CHECK_MS = 3000
  * input box. With hooks, the prompt being taken changes the status; when
  * nothing at all has changed by then, Enter is pressed again, unless something else has been
  * sent since (`freeAt` marks this message): that Enter would then go to what the later one opened.
+ * Claude Code shows it: while its box still holds the message, Enter is pressed again whatever has
+ * changed (a resumed session reports its start meanwhile), for a while. Never once someone has
+ * typed in the terminal since the paste, nor while they put words together with an IME.
  */
 function confirmSubmitted(sessionId: string, tries: number, freeAt: number): void {
   const e = entries.get(sessionId)
@@ -1195,11 +1244,17 @@ function confirmSubmitted(sessionId: string, tries: number, freeAt: number): voi
   const before = e.changes
   setTimeout(() => {
     const now = entries.get(sessionId)
-    if (now !== e || !now.drawing || tries <= 0 || now.changes !== before || now.status === 'exited' || now.status === 'needs-approval') return
+    if (now !== e || !now.drawing || now.status === 'exited' || now.status === 'needs-approval') return
     if (inputFreeAt.get(sessionId) !== freeAt) return
     // A screen of the agent's own has opened since: Enter would answer it.
     if (selectorOpen(screenLines(sessionId))) return
+    // Someone has typed there since, or is putting words together with an IME: Enter would send
+    // their words with it.
+    const last = entered.get(sessionId)
+    if (typedSince(sessionId, last?.at ?? Date.now())) return
+    if (!(now.vendor === 'claude' && unsentInBox(sessionId)) && (tries <= 0 || now.changes !== before)) return
     now.drawing.term.input('\r', true)
+    if (last) last.at = Date.now()
     confirmSubmitted(sessionId, tries - 1, freeAt)
   }, SUBMIT_CHECK_MS)
 }
@@ -1323,16 +1378,91 @@ const MAIL_AFTER_INPUT_MS = 5000
  * rest at its prompt now: its turn over, its screen drawn and still, no selector of its own open,
  * nothing typed there lately or being put together, and (Claude Code) its input box empty, so the
  * message never takes in someone's half-written words. False when not now: the app tries again,
- * and why is kept for it (see mailNotTypedWhy).
+ * and why is kept for it (see mailNotTypedWhy). `midTurn`: into the turn under way instead, while
+ * Claude Code in a terminal works (see typeIntoTurn).
  */
-export function typeMail(sessionId: string, text: string, vendor: string): boolean | Promise<boolean> {
-  const why = mailNotNow(sessionId, vendor)
+export function typeMail(sessionId: string, text: string, vendor: string, midTurn = false): boolean | Promise<boolean | 'unsure'> {
+  const why = mailNotNow(sessionId, vendor, midTurn)
   if (why) {
     mailNotTyped.set(sessionId, { why, at: Date.now() })
     return false
   }
   mailNotTyped.delete(sessionId)
-  return sendMessage(sessionId, text, vendor)
+  return midTurn ? typeIntoTurn(sessionId, text, vendor) : sendMessage(sessionId, text, vendor)
+}
+
+/** How long a message typed into a turn may wait in the box for Enter, a screen of Claude Code's own over it (see typeIntoTurn). */
+const INTO_TURN_HOLD_MS = 10 * 60_000
+/** How often the box is looked at meanwhile. */
+const INTO_TURN_LOOK_MS = 250
+
+/**
+ * Types a message from another session into Claude Code's input box while it works, and sends it:
+ * Claude Code takes it into the turn at its next step, as one a person sends meanwhile. Only into
+ * its empty box (see mailNotNow). At work, Claude Code shows a paste in its box only a moment (a few
+ * seconds) later: Enter waits till the box shows it, and while a screen of Claude Code's own covers
+ * the box (a permission prompt or a question, opened since), as Enter would answer that. It goes
+ * once the box is back with the message in it; never once someone types there meanwhile, into the
+ * box (it would send their words with it) or over such a screen: keys pressed then may have answered
+ * it, or gone into the box after it, and an agent at work may draw them there only later, so where
+ * they went is never known for sure. The message is left in the box then, for them to send.
+ *
+ * Done once it is seen sent (the box empty after Enter); false if its agent ends before Enter (it
+ * was never sent: why is kept, as typeMail keeps it); 'unsure' if it may be left in the box, never
+ * seen sent (someone typed there, the box stayed covered too long, Enter did not send it, or its
+ * terminal was drawn afresh), so that it is never given again.
+ */
+function typeIntoTurn(sessionId: string, text: string, vendor: string): false | Promise<boolean | 'unsure'> {
+  const e = entries.get(sessionId)
+  const d = e?.drawing
+  const paste = chatPastes(vendor, text, [])[0]
+  if (!e || !d?.opened || replaying(d) || !paste) return false
+  d.term.paste(paste)
+  const pastedAt = Date.now()
+  // What was last typed there by this: anything typed after it is someone else's.
+  let ours = pastedAt
+  const wait = SUBMIT_AFTER_MS + (paste.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(paste.length / 40))
+  inputFreeAt.set(sessionId, pastedAt + wait + SUBMIT_AFTER_MS)
+  // Times Enter was pressed, and when last; times in a row the box was seen holding the message,
+  // free for it, and seen empty after Enter.
+  let entered = 0
+  let enteredAt = 0
+  let seen = 0
+  let empty = 0
+  return new Promise((resolve) => {
+    const end = (outcome: boolean | 'unsure') => {
+      if (outcome === false) mailNotTyped.set(sessionId, { why: 'not-at-rest', at: Date.now() })
+      resolve(outcome)
+    }
+    const look = () => {
+      // Its agent gone: before Enter, the message went with it, never sent.
+      if (e.status === 'exited') return end(entered ? 'unsure' : false)
+      if (entries.get(sessionId) !== e || e.drawing !== d || composing.has(sessionId)) return end('unsure')
+      // Keys pressed since, into the box or over a screen of Claude Code's own: never sent.
+      if ((lastInputAt.get(sessionId) ?? 0) > ours) return end('unsure')
+      const typed = claudeInputTyped(screenLines(sessionId, 40, { currentScreen: true, withoutDim: true }))
+      const box = typed === null ? null : typed === ''
+      // Empty after Enter, seen so twice in a row: taken in (nobody's words left in the box).
+      empty = box === true && entered ? empty + 1 : 0
+      if (empty >= 2) return end(true)
+      const open = selectorOpen(screenLines(sessionId, 40, { currentScreen: true })) || e.status === 'needs-approval'
+      // Just pressed: given a moment to go before Enter is pressed again.
+      const going = entered > 0 && Date.now() - enteredAt < SUBMIT_CHECK_MS
+      seen = box === false && !open && !going ? seen + 1 : 0
+      // Seen so twice in a row, so the paste has been taken in whole. Pressed again once, should
+      // the first Enter have come too soon.
+      if (seen >= 2) {
+        if (entered === 2) return end('unsure')
+        d.term.input('\r', true)
+        ours = enteredAt = Date.now()
+        entered++
+        seen = 0
+      }
+      if (Date.now() - pastedAt < INTO_TURN_HOLD_MS) setTimeout(look, INTO_TURN_LOOK_MS)
+      else end('unsure')
+    }
+    setTimeout(look, wait)
+  })
 }
 
 /**
@@ -1378,10 +1508,14 @@ function replayHiddenMailScreen(id: string): void {
   window.oyakata.restoreTerminalView(id)
 }
 
-/** Why the agent cannot take a message from another session now; null when it can (see typeMail). */
-function mailNotNow(sessionId: string, vendor: string): MailNotNow | null {
+/**
+ * Why the agent cannot take a message from another session now; null when it can (see typeMail).
+ * `midTurn`: into the turn under way, only Claude Code in a terminal at work: 'not-at-rest' says it
+ * is not (its turn over, a question of its own asked).
+ */
+function mailNotNow(sessionId: string, vendor: string, midTurn = false): MailNotNow | null {
   const e = entries.get(sessionId)
-  if (!e || !['waiting', 'running', 'quiet', 'background'].includes(e.status)) return 'not-at-rest'
+  if (!e || !(midTurn ? e.status === 'working' && vendor === 'claude' && !e.stream : ['waiting', 'running', 'quiet', 'background'].includes(e.status))) return 'not-at-rest'
   if (inputWithin(sessionId, MAIL_AFTER_INPUT_MS)) return 'typing'
   if (composing.has(sessionId)) return 'composing'
   if (firstMessages.has(sessionId)) return 'first-message'
@@ -1392,6 +1526,8 @@ function mailNotNow(sessionId: string, vendor: string): MailNotNow | null {
   if (selectorOpen(lines)) return 'menu'
   const empty = vendor === 'claude' ? claudeInputEmpty(screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })) : null
   if (vendor === 'claude' && empty !== true) return empty === false ? 'draft' : 'no-input-box'
+  // At work, its screen never keeps still (what it is doing is drawn as it goes): its empty box will do.
+  if (midTurn) return null
   if (Date.now() - (outputAt.get(sessionId) ?? 0) < (empty ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS)) return 'changing'
   return null
 }
@@ -1595,6 +1731,7 @@ export function dispose(sessionId: string): void {
   inputFreeAt.delete(sessionId)
   goOnAsking.delete(sessionId)
   goOnGiven.delete(sessionId)
+  entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (!e) return
   if (infos.has(sessionId)) setInfo(sessionId, undefined)

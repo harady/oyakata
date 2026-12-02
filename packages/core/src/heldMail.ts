@@ -155,13 +155,17 @@ export function sessionMailDeliveredText(to: Pick<Session, 'title'>, count: numb
 
 /**
  * What is typed into a session whose message was given into a turn under way and never said to be
- * taken: the session it went to stopped, or Oyakata restarted, first. It may or may not have gone in.
+ * taken: the session it went to stopped, or Oyakata restarted, first; or, typed into Claude Code's
+ * input box as it worked, it was never seen sent from there ('left'). It may or may not have gone in.
  */
-export function sessionMailUnsureText(to: Pick<Session, 'title'>, sentAt: string, why: 'stopped' | 'restarted'): string {
-  const before = why === 'stopped' ? 'the session stopped' : 'Oyakata restarted'
+export function sessionMailUnsureText(to: Pick<Session, 'title'>, sentAt: string, why: 'stopped' | 'restarted' | 'left'): string {
+  const what =
+    why === 'left'
+      ? 'it may have been typed into its input box, but was not seen sent from there'
+      : `${why === 'stopped' ? 'the session stopped' : 'Oyakata restarted'} before it said it took it`
   return (
     `[Oyakata: your message to the session ${JSON.stringify(to.title)} (sent at ${sentAt}) may not have gone in: ` +
-    `${before} before it said it took it. Check with oyakata session read, and send it again if it is not there.]`
+    `${what}. Check with oyakata session read, and send it again if it is not there.]`
   )
 }
 
