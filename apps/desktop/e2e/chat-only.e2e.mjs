@@ -12,6 +12,8 @@
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
@@ -352,6 +354,7 @@ const app = await electron.launch({
     TMPDIR: appTemp,
   },
 })
+let previewServer
 try {
   const page = await app.firstWindow()
   await page.waitForSelector('.chat', { timeout: 40000 })
@@ -701,8 +704,60 @@ try {
   check('a turn begun meanwhile closes the menu', await until(async () => (await rewindMenu.count()) === 0 && (await page.locator('.composer .stop').count()) === 1))
   check('and Rewind to here waits for the chat to be idle', await page.locator('.chat-rewind-button').first().isDisabled())
   await page.locator('.composer .stop').click()
+
+  let previewRequests = 0
+  previewServer = createServer((request, response) => {
+    if (request.url === '/preview') previewRequests++
+    response.end('Local preview')
+  })
+  previewServer.listen(0, '127.0.0.1')
+  await once(previewServer, 'listening')
+  const previewUrl = `http://127.0.0.1:${previewServer.address().port}/preview`
+  const startedFile = join(work, 'preview-started')
+  const stopFile = join(work, 'preview-stop')
+  writeFileSync(join(work, 'preview-command.mjs'), `
+    import { existsSync, writeFileSync } from 'node:fs'
+    writeFileSync('preview-started', process.cwd())
+    const active = setInterval(() => { if (existsSync('preview-stop')) clearInterval(active) }, 100)
+  `)
+  const chatTab = page.locator('.pane .tab').first()
+  await chatTab.click({ button: 'right' })
+  await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
+  const commands = page.getByRole('dialog', { name: 'Quick commands' })
+  await commands.getByRole('button', { name: 'Add command…' }).click()
+  await commands.getByRole('textbox', { name: 'Name', exact: true }).fill('Local preview command')
+  await commands.getByRole('textbox', { name: 'Shell command' }).fill('node preview-command.mjs')
+  const address = commands.getByRole('textbox', { name: 'Local preview address' })
+  const saveCommand = commands.getByRole('button', { name: 'Save', exact: true })
+  for (const invalid of ['https://example.invalid', 'http://name:password@localhost/', 'http://localhost/?token=example']) {
+    await address.fill(invalid)
+    check('a preview address must be local and omit credentials and query data', await saveCommand.isDisabled(), invalid)
+  }
+  await address.fill(previewUrl)
+  await saveCommand.click()
+  check('saving a local preview does not start the command', !existsSync(startedFile) && previewRequests === 0)
+  await commands.getByRole('button', { name: 'Run Local preview command', exact: true }).click()
+  check('running the command starts it in the chat folder', await until(() =>
+    existsSync(startedFile) && readFileSync(startedFile, 'utf8') === work))
+  await chatTab.click()
+  const localPreviews = page.getByRole('region', { name: 'Local previews' })
+  await localPreviews.getByText(previewUrl, { exact: true }).waitFor()
+  check('the preview card does not connect until opened', previewRequests === 0)
+  const previewShot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((done) => setTimeout(done, 250))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'chat-local-command-preview.png'), Buffer.from(previewShot, 'base64'))
+  await localPreviews.getByRole('button', { name: 'Open in browser' }).click()
+  check('opening the card connects to its configured address', await until(() => previewRequests > 0))
+  await chatTab.click()
+  writeFileSync(stopFile, '')
+  check('the preview card goes away when its command ends', await until(async () => (await localPreviews.count()) === 0))
 } finally {
   await app.close().catch(() => {})
+  previewServer?.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
 }
 console.log(failed ? `${failed} failed` : 'all passed')

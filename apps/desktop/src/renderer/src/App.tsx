@@ -384,6 +384,8 @@ function closeFileTabs(
   close()
 }
 
+type CommandPreview = { sessionId: string; shellId: string; workbenchId: string; name: string; url: string }
+
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
@@ -409,6 +411,21 @@ export function App() {
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string } | null>(null)
   const [quickCommandsTarget, setQuickCommandsTarget] = useState<QuickCommandsTarget | null>(null)
+  // A preview belongs to the conversation that launched the shell, in this window only.
+  const [commandPreviews, setCommandPreviews] = useState<CommandPreview[]>([])
+  const previewSessions = state?.sessions
+  useEffect(() => window.oyakata.onExit((id) => {
+    setCommandPreviews((was) => was.some((preview) => preview.shellId === id) ? was.filter((preview) => preview.shellId !== id) : was)
+  }), [])
+  useEffect(() => {
+    if (!previewSessions) return
+    setCommandPreviews((was) => {
+      if (!was.length) return was
+      const live = new Set(previewSessions.filter((session) => !session.archived).map((session) => session.id))
+      const kept = was.filter((preview) => live.has(preview.sessionId) && live.has(preview.shellId))
+      return kept.length === was.length ? was : kept
+    })
+  }, [previewSessions])
   useEffect(() => {
     const leaving = (event: BeforeUnloadEvent) => {
       if (hasFileEdits()) event.returnValue = false
@@ -1223,6 +1240,23 @@ export function App() {
   const folders = recentFolders(state.sessions)
 
   const paneProps = {
+    commandPreviewsFor: (sessionId: string, paneId: string) => {
+      const previews = commandPreviews.filter((preview) => preview.sessionId === sessionId && preview.workbenchId === wb.id)
+      if (!previews.length) return null
+      return (
+        <div className="chat-command-previews" role="region" aria-label={t('Local previews')}>
+          {previews.map((preview) => (
+            <div className="chat-command-preview" key={preview.shellId}>
+              <span className="chat-command-preview-text">
+                <strong>{preview.name}</strong>
+                <span title={preview.url}>{preview.url}</span>
+              </span>
+              <button className="mini" onClick={() => openPage(preview.url, true, paneId)}>{t('Open in browser')}</button>
+            </div>
+          ))}
+        </div>
+      )
+    },
     scheduledChosen,
     onChooseScheduled: setScheduledChosen,
     onOpenSession: (id: string) => showSessionRef.current(id),
@@ -1590,7 +1624,7 @@ export function App() {
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
   }
   /** Opens a web page (or a file) in the app's browser, as a tab of the pane in use; an empty one to type an address in. */
-  const openPage = (url: string, reuse = false) => {
+  const openPage = (url: string, reuse = false, paneId = focusedId) => {
     const id = newId('w')
     // A PDF opened again from the chat or files keeps the viewer and its place in the document.
     const findPage = (layout: LayoutNode, pages: readonly BrowserPage[]) => {
@@ -1609,9 +1643,9 @@ export function App() {
         if (found) return updateLayout(s, wb.id, (l) => activateTab(l, found.pane, found.tab))
       }
       const opened = openBrowserPage(s, url, id)
-      return updateLayout(opened.state, wb.id, (l) => setPaneSession(l, focusedId, webTabId(opened.page.id)))
+      return updateLayout(opened.state, wb.id, (l) => setPaneSession(l, paneId, webTabId(opened.page.id)))
     })
-    setFocusedPaneId((reuse ? findPage(wb.layout, shownPages)?.pane : undefined) ?? focusedId)
+    setFocusedPaneId((reuse ? findPage(wb.layout, shownPages)?.pane : undefined) ?? paneId)
   }
   openPageRef.current = openPage
   /** Opens the scheduled tasks' page: where it already is in this workbench, else as a tab of the pane in use. */
@@ -1798,6 +1832,10 @@ export function App() {
             const id = newId('s')
             terminals.prepareCommandShell(id, setupLaunch(command.command, window.oyakata.platform, shellLaunch(state.settings)))
             update((s) => shellBeside(s, sessionId, { title: command.name, id, asTab: true })?.state ?? s)
+            if (command.previewUrl && showsChat(quickCommandsSession)) {
+              const preview = { sessionId, shellId: id, workbenchId: wb.id, name: command.name, url: command.previewUrl }
+              setCommandPreviews((was) => [...was, preview])
+            }
             setFocusedPaneId(pane.id)
             return true
           }}
@@ -1827,6 +1865,7 @@ export function App() {
 }
 
 type PaneProps = {
+  commandPreviewsFor: (sessionId: string, paneId: string) => ReactNode
   sessionsById: Map<string, Session>
   /** The scheduled task chosen on its page ('new' for one being made), or none. */
   scheduledChosen: string | null
@@ -1920,6 +1959,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         key={node.id}
         paneId={node.id}
         session={session}
+        commandPreviews={session && showsChat(session) ? props.commandPreviewsFor(session.id, node.id) : null}
         tabIds={tabIds}
         shownFile={node.sessionId && (isFileTab(node.sessionId) || isHtmlPreviewTab(node.sessionId)) ? node.sessionId : null}
         shownPage={node.sessionId && isWebTab(node.sessionId) && props.pagesById.has(webTabPage(node.sessionId)) ? node.sessionId : null}
@@ -3390,6 +3430,7 @@ let panesShown = false
 function Pane(props: {
   paneId: string
   session: Session | null
+  commandPreviews: ReactNode
   /** Every session the pane holds, in tab order. Two or more show as tabs. */
   tabs: Session[]
   statusOf: (sessionId: string) => SessionStatus
@@ -3962,6 +4003,7 @@ function Pane(props: {
                 key={session.id}
                 session={session}
                 status={props.status}
+                commandPreviews={props.commandPreviews}
                 searchRequest={session.vendor === 'codex' ? props.searchRequest : 0}
                 onCloseSearch={props.onCloseSearch}
                 onShowTerminal={() => props.onSetView(session, 'terminal')}

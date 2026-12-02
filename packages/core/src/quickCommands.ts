@@ -1,11 +1,13 @@
 import type { AppState } from './index.ts'
 import { projectKey } from './projects.ts'
 import type { AppSettings } from './settings.ts'
+import { loopbackHttpUrl } from './browserPages.ts'
 
 export interface QuickCommand {
   folder: string
   name: string
   command: string
+  previewUrl?: string
 }
 
 export const QUICK_COMMAND_NAME_MAX = 80
@@ -17,6 +19,16 @@ function line(value: unknown, max: number): string | undefined {
   return text && text.length <= max ? text : undefined
 }
 
+/** A local preview address entered by the person who runs the command. */
+export function cleanCommandPreviewUrl(raw: unknown): string | undefined {
+  const text = line(raw, 2048)
+  if (!text || !/^https?:\/\//i.test(text)) return undefined
+  const url = loopbackHttpUrl(text)
+  if (!url || url.username || url.password || url.search || url.hash) return undefined
+  const address = url.origin + url.pathname
+  return address.length <= 2048 ? address : undefined
+}
+
 /** User-entered commands are one line so insertion cannot submit a terminal prompt. */
 export function cleanQuickCommand(raw: unknown): QuickCommand | undefined {
   if (!raw || typeof raw !== 'object') return undefined
@@ -24,7 +36,8 @@ export function cleanQuickCommand(raw: unknown): QuickCommand | undefined {
   const folder = line(value.folder, 1024)
   const name = line(value.name, QUICK_COMMAND_NAME_MAX)
   const command = line(value.command, QUICK_COMMAND_MAX)
-  return folder && name && command ? { folder, name, command } : undefined
+  const previewUrl = cleanCommandPreviewUrl(value.previewUrl)
+  return folder && name && command ? { folder, name, command, ...(previewUrl ? { previewUrl } : {}) } : undefined
 }
 
 export function parseQuickCommands(raw: unknown): AppSettings['quickCommands'] {
