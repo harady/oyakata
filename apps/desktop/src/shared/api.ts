@@ -357,7 +357,7 @@ export interface OyakataApi {
   onMobileDevices(listener: () => void): () => void
   onWorkbenchesElsewhere(listener: (workbenchIds: string[]) => void): () => void
   /** Shows a session in the window that shows the workbench, bringing that window to the front. */
-  showSessionInWindow(workbenchId: string, sessionId: string): void
+  showSessionInWindow(workbenchId: string, sessionId: string, highlight?: boolean): void
   onConversationHistoryMove(listener: (step: -1 | 1) => void): () => void
   /**
    * The sessions whose terminal this window looks after, of those it draws: what is done to a
@@ -619,7 +619,7 @@ export interface OyakataApi {
   foldedView(): Promise<unknown>
   /** A notification clicked while the window was folded: its session, once. */
   pendingNotificationClick(): Promise<string | null>
-  onNotificationClick(listener: (sessionId: string) => void): () => void
+  onNotificationClick(listener: (sessionId: string, highlight?: boolean) => void): () => void
   /** What a Claude Code session says about itself (its status line): model, effort, fast mode, context. */
   onAgentInfo(listener: (sessionId: string, info: AgentInfo) => void): () => void
   /** The same, read from the end of a Codex conversation file. */

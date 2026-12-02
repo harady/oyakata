@@ -1038,11 +1038,11 @@ function registerIpc(): void {
   // Every running session's status, for a page loading: those other windows draw show in its sidebar too.
   ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status]))
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
-  ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown) => {
+  ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown) => {
     const w = openWindows().find((o) => o.workbenchId === workbenchId)
     if (!w || typeof sessionId !== 'string') return
     showWindow(w.win)
-    w.win.webContents.send('notify:clicked', sessionId)
+    w.win.webContents.send('notify:clicked', sessionId, highlight === true)
   })
   // The page's language, for the few words the main process shows itself.
   ipcMain.on('language:set', (_e, language: unknown) => {

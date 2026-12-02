@@ -97,7 +97,7 @@ const api: OyakataApi = {
     ipcRenderer.on('window:elsewhere', handler)
     return () => ipcRenderer.removeListener('window:elsewhere', handler)
   },
-  showSessionInWindow: (workbenchId, sessionId) => ipcRenderer.send('window:show-session', workbenchId, sessionId),
+  showSessionInWindow: (workbenchId, sessionId, highlight) => ipcRenderer.send('window:show-session', workbenchId, sessionId, highlight),
   onConversationHistoryMove: (listener) => {
     const handler = (_e: IpcRendererEvent, step: -1 | 1) => listener(step)
     ipcRenderer.on('window:conversation-history', handler)
@@ -330,7 +330,7 @@ const api: OyakataApi = {
   foldedView: () => ipcRenderer.invoke('app:folded-view'),
   pendingNotificationClick: () => ipcRenderer.invoke('notify:pending'),
   onNotificationClick: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string) => listener(id)
+    const handler = (_e: IpcRendererEvent, id: string, highlight?: boolean) => listener(id, highlight)
     ipcRenderer.on('notify:clicked', handler)
     return () => ipcRenderer.removeListener('notify:clicked', handler)
   },
