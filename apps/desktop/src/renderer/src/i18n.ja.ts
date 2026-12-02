@@ -584,6 +584,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Actual size': '実際のサイズ',
   'Full screen': '全画面表示',
   Reload: '再読み込み',
+  'Reload ignoring cache': 'キャッシュを無視して再読み込み',
   'Developer tools': '開発者ツール',
   Window: 'ウィンドウ',
   Minimize: '最小化',
