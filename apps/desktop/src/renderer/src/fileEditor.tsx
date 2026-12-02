@@ -20,6 +20,7 @@ function loadMonaco(): Promise<MonacoApi> {
     // language are read when a file of it is opened.
     ;(self as unknown as { MonacoEnvironment: unknown }).MonacoEnvironment = { getWorker: () => new worker.default() }
     await import('monaco-editor/basic-languages/monaco.contribution')
+    await import('monaco-editor/editor/standalone/browser/quickAccess/standaloneGotoLineQuickAccess')
     return api
   })()
   return monaco
@@ -101,6 +102,9 @@ export function FileEditor(props: { path: string; folder: string | null; tools: 
       setState('ready')
       editor.addCommand(api.KeyMod.CtrlCmd | api.KeyCode.KeyS, () => file.save())
       editor.addCommand(api.KeyMod.Alt | api.KeyCode.KeyZ, () => toggleWrap())
+      editor.addCommand(api.KeyMod.CtrlCmd | api.KeyCode.KeyL, () => {
+        void editor.getAction('editor.action.gotoLine')?.run()
+      }, 'editorTextFocus')
       editor.onDidBlurEditorText(() => {
         if (autoSave() && !file.problem) file.save()
       })

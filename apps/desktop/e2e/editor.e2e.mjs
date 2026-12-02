@@ -94,6 +94,22 @@ try {
   check('the sidebar stays on the session’s folder', (await side.locator('.right-side-folder').textContent()) === 'work')
   check('the session’s tab stays beside it', (await page.locator('.pane .tab', { hasText: 'Work' }).count()) === 1)
   await shot('editor-1-open.png')
+  await page.locator('.pane .file-editor .view-line').first().click()
+  const goToLine = process.platform === 'darwin' ? 'Meta+KeyL' : 'Control+KeyL'
+  await page.keyboard.press(goToLine)
+  const lineInput = page.locator('.quick-input-widget input')
+  await lineInput.waitFor({ timeout: 5000 })
+  await lineInput.fill(':3')
+  await lineInput.press('Enter')
+  await lineInput.waitFor({ state: 'hidden', timeout: 5000 })
+  const caretOnThirdLine = () => page.evaluate(() => {
+    const editor = document.querySelector('.pane .file-editor .monaco-editor')
+    const line = editor?.querySelectorAll('.view-line')[2]
+    const caret = editor?.querySelector('.cursors-layer .cursor')
+    return !!line && !!caret && Math.abs(line.getBoundingClientRect().top - caret.getBoundingClientRect().top) <= 2
+  })
+  check('the editor shortcut goes to the requested line', await until(page, caretOnThirdLine))
+  check('going to a line leaves the file unchanged', disk(notes) === '# Notes\n\nFirst line.\n')
 
   await page.getByRole('button', { name: 'Settings' }).click()
   const settings = page.locator('.modal.settings')

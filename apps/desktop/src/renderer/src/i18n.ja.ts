@@ -774,6 +774,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Next change': '次の変更',
   'Previous change (Shift+F7)': '前の変更（Shift+F7）',
   'Next change (F7)': '次の変更（F7）',
+  'Go to line in the editor': 'エディターで行番号に移動',
   'Line numbers': '行番号',
   'Line numbers are not known for this change': 'この変更の行番号は分かりません',
   'Wrap long lines': '長い行を折り返す',
