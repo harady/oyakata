@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { isProtectedFile } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
 import { autoSave, EditorDocument, setAutoSave } from './editorDocument'
 import type * as Monaco from 'monaco-editor/editor/editor.api'
@@ -50,6 +51,8 @@ export function setEditorLook(next: EditorLook, onToggleWrap: () => void): void 
 
 export function FileEditor(props: { path: string; folder: string | null; tools: HTMLElement | null; onEdited: () => void }) {
   const { path, folder } = props
+  // Settings that change how an agent runs are shown to read, not to change.
+  const protectedFile = isProtectedFile(path)
   const canPreview = /\.(?:md|markdown|mdown|mkd|csv|tsv|ipynb)$/i.test(path)
   const [preview, setPreview] = useState(() => /\.(?:[ct]sv|ipynb)$/i.test(path))
   const box = useRef<HTMLDivElement>(null)
@@ -80,6 +83,7 @@ export function FileEditor(props: { path: string; folder: string | null; tools: 
         scrollBeyondLastLine: false,
         fontSize: 13,
         renderLineHighlight: 'line',
+        readOnly: protectedFile,
         ...optionsOf(look),
       })
       open.add(editor)
@@ -138,6 +142,11 @@ export function FileEditor(props: { path: string; folder: string | null; tools: 
           </ChipMenu>
         </>,
         props.tools,
+      )}
+      {doc && protectedFile && (
+        <div className="file-editor-bar" role="status">
+          <span>{t('This file changes how the agent runs, so it is shown to read only.')}</span>
+        </div>
       )}
       {doc && (problem || (!automatic && dirty)) && (
         <div className="file-editor-bar" role={problem ? 'alert' : 'status'}>
