@@ -8,7 +8,7 @@
 
 import { defaultTitle, renameSession, renameWorkbench, setSessionNote, updateLayout, type AppState, type Session, type SessionView, type VendorId, type Workbench } from './index.ts'
 import { cleanName, cleanNote, NAME_MAX, NOTE_MAX } from './names.ts'
-import { activateTab, paneHolding, sessionsInLayout, setPaneSession, tabsOf } from './layout.ts'
+import { activateTab, fileTabId, paneHolding, sessionsInLayout, setPaneSession, tabsOf } from './layout.ts'
 import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
@@ -67,6 +67,13 @@ export interface SessionNewRequest {
   callerEnded?: true
 }
 
+/** `oyakata open <file>`: a file shown in the app, beside the session that asked. */
+export interface OpenFileRequest {
+  kind: 'open'
+  /** As typed; the app makes it a full path, and finds it to be a file, before it reaches the window. */
+  file: string
+}
+
 export type CliRequest =
   | { kind: 'session-rename'; name: string }
   | { kind: 'workbench-rename'; name: string }
@@ -80,6 +87,7 @@ export type CliRequest =
   | SessionWatchRequest
   | SessionCompactRequest
   | DebugProfileRequest
+  | OpenFileRequest
 
 /** `oyakata debug profile`: where the app's time goes, measured for a while (see debugProfile.ts). */
 export interface DebugProfileRequest {
@@ -133,6 +141,8 @@ export const CLI_HELP = [
   '                            Measure where the app\'s time goes for a while (default',
   `                            ${DEBUG_PROFILE_SECONDS} s, at most ${DEBUG_PROFILE_MAX_SECONDS}): CPU by function, file reads and`,
   '                            messages, kept in its logs folder (no conversation text)',
+  '  open <file>             Open a file in the app, as a tab beside this session (what is shown',
+  '                            does not change, and the window is not brought forward)',
   '  guide                     How to work with the other sessions, with examples',
   '  help                      Show this help',
   '',
@@ -148,10 +158,11 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (!target || target === 'help' || target === '--help' || target === '-h') return { ok: true, message: CLI_HELP }
   // Asked about a command: the help, and nothing done (a session is never renamed "--help").
   const asksHelp = (word: string | undefined) => word === '--help' || word === '-h'
-  if (asksHelp(action) || (rest.length === 1 && asksHelp(rest[0])) || ((target === 'session' || target === 'workbench') && action === 'help' && !rest.length)) {
+  if (asksHelp(action) || (rest.length === 1 && action !== '--' && asksHelp(rest[0])) || ((target === 'session' || target === 'workbench') && action === 'help' && !rest.length)) {
     return { ok: true, message: CLI_HELP }
   }
   if (target === 'guide') return { ok: true, message: OYAKATA_GUIDE.trimEnd() }
+  if (target === 'open') return parseOpen(words.slice(1))
   if (target === 'session' && action === 'new') return parseSessionNew(rest)
   if (target === 'session' && action === 'list') return rest.length ? { ok: false, message: 'oyakata: session list takes no options' } : { kind: 'session-list' }
   if (target === 'session' && action === 'send') return parseSessionSend(rest)
@@ -181,6 +192,34 @@ function parseDebugProfile(rest: readonly string[]): DebugProfileRequest | CliRe
     return { ok: false, message: `oyakata: give the time as --seconds <n>, from 5 to ${DEBUG_PROFILE_MAX_SECONDS}, as in: oyakata debug profile --seconds 60` }
   }
   return { kind: 'debug-profile', seconds }
+}
+
+/** `oyakata open <file>`: one path (after `--`, a name that starts with dashes is a path too). */
+function parseOpen(rest: readonly string[]): OpenFileRequest | CliReply {
+  const usage = 'as in: oyakata open src/index.ts'
+  const words = rest[0] === '--' ? rest.slice(1) : rest
+  const flag = rest[0] === '--' ? undefined : words.find((w) => w.startsWith('--'))
+  if (flag) return { ok: false, message: `oyakata: unknown option "${flag}" for open; ${usage}` }
+  if (words.length !== 1 || !words[0]) return { ok: false, message: `oyakata: give one file, ${usage}` }
+  if (words[0].includes('\0')) return { ok: false, message: 'oyakata: the file name is not valid' }
+  return { kind: 'open', file: words[0] }
+}
+
+/**
+ * `oyakata open`: the file as a tab beside the caller's session in the workbench showing it, without
+ * changing what is shown. Already a tab there (or elsewhere in the workbench): left where it is.
+ */
+export function addFileTab(state: AppState, callerId: string, path: string): { state: AppState; reply: CliReply } {
+  const wb = workbenchForSession(state, callerId)
+  const holder = wb ? paneHolding(wb.layout, callerId) : null
+  if (!wb || !holder) return { state, reply: { ok: false, message: 'oyakata: no workbench shows this session' } }
+  const id = fileTabId(path)
+  if (sessionsInLayout(wb.layout).includes(id) || paneHolding(wb.layout, id)) return { state, reply: { ok: true, message: `Already open: ${path}` } }
+  const next = updateLayout(state, wb.id, (l) => {
+    const placed = setPaneSession(l, holder.id, id, tabsOf(holder).indexOf(callerId) + 1)
+    return holder.sessionId ? activateTab(placed, holder.id, holder.sessionId) : placed
+  })
+  return { state: next, reply: { ok: true, message: `Opened ${path} beside "${state.sessions.find((s) => s.id === callerId)?.title ?? 'this session'}"` } }
 }
 
 /** `oyakata session note <text>` (or `--clear`). */
@@ -443,7 +482,7 @@ export function workbenchForSession(state: AppState, sessionId: string): Workben
 }
 
 /** Applies a request from a session to the app state. */
-export function applyCliRequest(state: AppState, sessionId: string, request: Exclude<WindowCliRequest, SessionNewRequest>, now: number): { state: AppState; reply: CliReply } {
+export function applyCliRequest(state: AppState, sessionId: string, request: Exclude<WindowCliRequest, SessionNewRequest | OpenFileRequest>, now: number): { state: AppState; reply: CliReply } {
   const session = state.sessions.find((s) => s.id === sessionId)
   if (!session) return { state, reply: { ok: false, message: 'oyakata: this session is no longer in the app' } }
   if (request.kind === 'session-rename') {

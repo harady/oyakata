@@ -99,6 +99,13 @@ It reads files but changes none, and its answer is printed.
 Shown with this session in the app's list of sessions, for the person and the other agents.
 Update it when you finish a part, change course, or are stuck waiting.
 
+## Show the person a file
+
+    oyakata open <file>
+
+Opens the file in the app as a tab beside this session. What is on screen does not change, and the
+window is not brought forward: the person finds it when they look. The file must exist.
+
 ## Messages from other sessions
 
 A message that starts with "[Oyakata: ...]" was typed in by the app: from another session, or
