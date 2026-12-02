@@ -157,7 +157,8 @@ const api: OyakataApi = {
   moveCodexWorktree: (sessionId, target, revision) => ipcRenderer.invoke('codex:move-worktree', sessionId, target, revision),
   gitHead: (folder) => ipcRenderer.invoke('folder:head', folder),
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
-  branchChanges: (folder, scope) => ipcRenderer.invoke('changes:list', folder, scope),
+  branchChanges: (folder, scope, branch) => ipcRenderer.invoke('changes:list', folder, scope, branch),
+  comparisonBranches: (folder) => ipcRenderer.invoke('changes:branches', folder),
   folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
   copyIntoFolder: (folder, sub, sources) => ipcRenderer.invoke('files:copyIn', folder, sub, sources),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
@@ -173,8 +174,8 @@ const api: OyakataApi = {
     ipcRenderer.on('files:changed', handler)
     return () => ipcRenderer.removeListener('files:changed', handler)
   },
-  changeImages: (folder, group, path, oldPath, scope) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope),
-  changeDiff: (folder, group, path, oldPath, scope) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope),
+  changeImages: (folder, group, path, oldPath, scope, branch) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope, branch),
+  changeDiff: (folder, group, path, oldPath, scope, branch) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope, branch),
   pullRequests: (roots) => ipcRenderer.invoke('pr:list', roots),
   pullRequestChecks: (items) => ipcRenderer.invoke('pr:checks', items),
   fixChecksText: (root, number) => ipcRenderer.invoke('pr:fix-checks', root, number),

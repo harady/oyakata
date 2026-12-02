@@ -318,8 +318,10 @@ export interface OyakataApi {
   gitHead(folder: string): Promise<GitHead | null>
   /** Of these folders, the ones that are not there. */
   missingFolders(folders: string[]): Promise<string[]>
-  /** What a session's folder has changed: not committed yet, and committed on its branch since it left its base. */
-  branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope): Promise<BranchChanges>
+  /** Working changes and commits since the usual base, or only commits when a local comparison branch is given. */
+  branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope, branch?: string): Promise<BranchChanges>
+  /** Local branches of the session's repository available for comparison. */
+  comparisonBranches(folder: string): Promise<string[]>
   /** One folder of a session's folder (`sub` from its top, '' for the top); null when it cannot be read. */
   folderEntries(folder: string, sub: string): Promise<FolderListing | null>
   /** Copies files and folders dropped from the file manager into a folder of a session's folder, writing over nothing; null when it is not one. */
@@ -338,9 +340,9 @@ export interface OyakataApi {
   /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
   /** The two image versions for one file in this changes view. */
-  changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope): Promise<ImageChange | null>
+  changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, branch?: string): Promise<ImageChange | null>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
-  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope): Promise<RecordedPatch | null>
+  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, branch?: string): Promise<RecordedPatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
