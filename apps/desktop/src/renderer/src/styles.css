@@ -475,6 +475,9 @@ button.p-branch:hover { text-decoration: underline; }
 .document-pages { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .file-preview img { max-width: 100%; }
 .file-preview pre { white-space: pre-wrap; }
+.file-preview .front-matter { margin: 0 0 12px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); }
+.file-preview .front-matter summary { cursor: pointer; font-size: 12px; }
+.file-preview .front-matter pre { margin: 6px 0 0; font-size: 12px; }
 .pane-head > div:has(> .chip-wrap) { display: flex; align-items: center; gap: 4px; }
 .file-editor-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--ask-soft); color: var(--ink); font-size: 12px; }
 .file-editor-bar > span { flex: 1; min-width: 12em; }

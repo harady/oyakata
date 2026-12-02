@@ -1,0 +1,69 @@
+// End-to-end check of the Markdown preview of a file opened in a pane: the front matter at the top
+// of a file is shown apart from the text, and folds away at a click.
+//
+//   pnpm build && node e2e/markdown-preview.e2e.mjs
+//
+// Runs hidden like the other checks. The session is a plain shell, so no agent is started.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const userData = tempFolder()
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+
+const work = join(userData, 'work')
+mkdirSync(work, { recursive: true })
+writeFileSync(join(work, 'with-front.md'), '---\ntitle: Release notes\ntags: [a, b]\n---\n# Heading\n\nBody text.\n')
+writeFileSync(join(work, 'plain.md'), '# Only a heading\n\n---\n\nA rule above, not front matter.\n')
+
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    sessions: [{ id: 's_work', vendor: 'shell', cwd: work, title: 'Work', createdAt: 1 }],
+    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_work' } }],
+    activeWorkbenchId: 'wb',
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const until = async (page, fn, timeout = 10000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(150)) if (await fn().catch(() => false)) return true
+  return false
+}
+
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_FOLD_AFTER_MS: '250' } })
+const page = await app.firstWindow()
+try {
+  await page.waitForSelector('.pane .xterm')
+  await page.locator('.pane').click({ position: { x: 40, y: 80 } })
+  await page.keyboard.press('Control+Shift+L')
+  const side = page.locator('.right-side')
+  await side.waitFor()
+  const row = (path) => side.locator(`.file-row[data-path="${path}"]`)
+  const preview = page.locator('.pane .file-preview')
+
+  await row('with-front.md').click()
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  check('a file with front matter shows it apart, open', await until(page, async () => (await preview.locator('details.front-matter[open]').count()) === 1 && (await preview.locator('details.front-matter pre').innerText()).includes('title: Release notes')))
+  check('the text after it is the page', await until(page, async () => (await preview.locator('h1').innerText()) === 'Heading' && !(await preview.innerText()).includes('---')))
+  await preview.locator('details.front-matter summary').click()
+  check('pressed, it folds away', await until(page, async () => (await preview.locator('details.front-matter[open]').count()) === 0))
+
+  await row('plain.md').click()
+  await page.getByRole('button', { name: 'Preview', exact: true }).click({ timeout: 3000 }).catch(() => {})
+  check('a rule that does not begin the file is left in the text', await until(page, async () => (await preview.locator('h1').innerText()) === 'Only a heading' && (await preview.locator('details.front-matter').count()) === 0 && (await preview.locator('hr').count()) === 1))
+} finally {
+  await app.close().catch(() => {})
+}
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)
