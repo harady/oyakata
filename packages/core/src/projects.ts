@@ -2,7 +2,7 @@
 // date, or not at all, and sorted by last activity, creation or name.
 
 import type { AppState, Session } from './index.ts'
-import { STATUS_LABEL, type SessionStatus } from './status.ts'
+import { needsAttention, STATUS_LABEL, type SessionStatus } from './status.ts'
 import { projectFolder } from './worktrees.ts'
 
 export type GroupBy = 'folder' | 'status' | 'date' | 'none'
@@ -15,7 +15,7 @@ export interface ListView {
   sortBy: SortBy
   /** Oldest (or A) first when true. */
   ascending: boolean
-  statusFilter?: StatusGroup
+  statusFilter?: (typeof STATUS_FILTERS)[number]['key']
 }
 
 export const DEFAULT_LIST_VIEW: ListView = { groupBy: 'folder', sortBy: 'updated', ascending: false }
@@ -26,7 +26,7 @@ const SORT_BYS: readonly SortBy[] = ['updated', 'created', 'name']
 /** Reads a saved list view, falling back to the default for anything unknown. */
 export function parseListView(raw: unknown): ListView {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof ListView, unknown>>
-  const statusFilter = STATUS_GROUPS.find((g) => g.key === r.statusFilter)?.key
+  const statusFilter = STATUS_FILTERS.find((g) => g.key === r.statusFilter)?.key
   return {
     groupBy: GROUP_BYS.includes(r.groupBy as GroupBy) ? (r.groupBy as GroupBy) : DEFAULT_LIST_VIEW.groupBy,
     sortBy: SORT_BYS.includes(r.sortBy as SortBy) ? (r.sortBy as SortBy) : DEFAULT_LIST_VIEW.sortBy,
@@ -88,7 +88,8 @@ export const STATUS_GROUPS = [
   { key: 'status:stopped', label: 'Not running', statuses: ['not-started', 'exited'] },
 ] as const satisfies readonly { key: string; label: string; statuses: readonly SessionStatus[] }[]
 
-type StatusGroup = (typeof STATUS_GROUPS)[number]['key']
+const ATTENTION_FILTER = { key: 'status:attention', label: 'Needs attention' } as const
+export const STATUS_FILTERS = [ATTENTION_FILTER, ...STATUS_GROUPS] as const
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -126,7 +127,10 @@ export function groupSessions(allSessions: readonly Session[], view: ListView, c
   const project = view.projectFilter
   const sessions = project ? allSessions.filter((s) => projectKey(projectFolder(s), ctx.platform) === project) : allSessions
   const filter: readonly SessionStatus[] | undefined = STATUS_GROUPS.find((g) => g.key === view.statusFilter)?.statuses
-  const sorted = (filter ? sessions.filter((s) => filter.includes(ctx.statusOf(s.id))) : [...sessions]).sort(compareSessions(view))
+  const matches = view.statusFilter === ATTENTION_FILTER.key
+    ? needsAttention
+    : filter ? (status: SessionStatus) => filter.includes(status) : null
+  const sorted = (matches ? sessions.filter((s) => matches(ctx.statusOf(s.id))) : [...sessions]).sort(compareSessions(view))
   if (view.groupBy === 'none') return sorted.length ? [{ key: 'all', label: '', sessions: sorted }] : []
 
   if (view.groupBy === 'status') {

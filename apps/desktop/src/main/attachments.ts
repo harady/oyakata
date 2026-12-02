@@ -8,6 +8,10 @@ import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs
 import { join } from 'node:path'
 
 const TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }
+export function pastedImageExtension(mime: unknown): string | undefined {
+  return typeof mime === 'string' && Object.hasOwn(TYPES, mime) ? TYPES[mime] : undefined
+}
+
 /** Larger images are refused; agents shrink big ones anyway. */
 const MAX_BYTES = 20 * 1024 * 1024
 /** Saved images are kept this long, so a conversation can still be continued with them. */
@@ -19,7 +23,7 @@ function folder(userData: string): string {
 
 /** Saves a pasted image and returns its path, or null when it is not an image this accepts. */
 export function saveAttachment(userData: string, data: unknown, mime: unknown): string | null {
-  const ext = typeof mime === 'string' ? TYPES[mime] : undefined
+  const ext = pastedImageExtension(mime)
   if (!ext || !(data instanceof Uint8Array) || data.byteLength === 0 || data.byteLength > MAX_BYTES) return null
   const dir = folder(userData)
   mkdirSync(dir, { recursive: true })
