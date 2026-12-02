@@ -233,6 +233,38 @@ try {
   await terminalFind.waitFor()
   check('a shortcut inside the terminal still opens terminal search', await find.count() === 0)
   await terminalFind.press('Escape')
+  const collapse = frame.getByRole('button', { name: 'Collapse all diffs' })
+  check('several files are open before collapsing them together', await frame.locator('.changes-file.open').count() === 3)
+  await shot('changes-collapse-all.png', frame)
+  await collapse.click()
+  await collapse.waitFor({ state: 'hidden' })
+  check('collapse all closes the open diffs in both sections', await frame.locator('.changes-file.open').count() === 0)
+  check('focus stays in the Changes list after collapsing diffs', await frame.locator('.changes-file-row').first().evaluate(
+    (el) => document.activeElement === el))
+  await group('since origin/main').getByRole('button', { name: /feature\.ts/ }).click()
+  await committedDiff.waitFor()
+
+  await committedDiff.locator('pre').press('Control+f')
+  await find.fill('changed')
+  const hit = readmeDiff.locator('mark')
+  check('a single search result is visible', await until(page, async () =>
+    (await frame.locator('.changes-find .ts-count').textContent()) === '1 / 1' &&
+    (await hit.textContent()) === 'changed'))
+  await collapse.click()
+  await collapse.waitFor({ state: 'hidden' })
+  check('collapse all keeps the query but closes the matching file', await hit.count() === 0 &&
+    (await find.inputValue()) === 'changed')
+  await find.press('Enter')
+  check('Enter reveals a collapsed file even when the match number stays the same', await until(page, async () =>
+    (await hit.textContent()) === 'changed'))
+  await collapse.click()
+  await collapse.waitFor({ state: 'hidden' })
+  await frame.getByRole('button', { name: 'Previous match' }).click()
+  check('the previous match button also reveals the same match', await until(page, async () =>
+    (await hit.textContent()) === 'changed'))
+  await find.press('Escape')
+  await group('since origin/main').getByRole('button', { name: /feature\.ts/ }).click()
+  await committedDiff.waitFor()
 
   // Open diffs use the same font as the file editor and update in place.
   await page.getByRole('button', { name: 'Settings', exact: true }).click()

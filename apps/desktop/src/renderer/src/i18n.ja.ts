@@ -475,6 +475,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Close (Ctrl+Shift+D)': '閉じる（Ctrl+Shift+D）',
   'No changes': '変更はありません',
   'Find in loaded diffs': '読み込み済みの差分を検索',
+  'Collapse all diffs': '差分をすべてたたむ',
   'Hide changes to leading and trailing whitespace': '行頭と行末の空白だけの変更を隠す',
   'Only leading or trailing whitespace changed.': '変更は行頭か行末の空白だけです。',
   'This diff is truncated. Hiding whitespace-only changes is unavailable.': '差分の一部が省略されています。空白だけの変更を隠すことはできません。',
