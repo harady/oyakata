@@ -494,6 +494,7 @@ export const ja: Readonly<Record<string, string>> = {
   Preview: 'プレビュー',
   'Front matter': 'フロントマター',
   Contents: '目次',
+  'This file changes how the agent runs, so it is shown to read only.': 'このファイルはエージェントの動きを変えるので、読むだけにしています。',
   'This table is empty.': '空の表です。',
   'This table is too wide to preview. Open the source to read it.': '列数が多すぎるため、原文を開いてください。',
   'Previous page': '前のページ',
