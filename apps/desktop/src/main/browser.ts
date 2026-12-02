@@ -6,7 +6,10 @@
 // followed.
 
 import { HTML_PARTITION, isPreviewAddress } from './htmlPreview'
-import { session, webContents, type WebContents } from 'electron'
+import { session, webContents, type Cookies, type WebContents } from 'electron'
+import { browserOrigin } from '../shared/browserOrigin'
+import type { BrowserSiteDataResult } from '../shared/api'
+import { observeBrowserDownloads, registerBrowserDownloadPage } from './browserDownloads'
 
 /** The session every page of the app's browser shares (kept on disk: signing in to a site lasts). */
 export const BROWSER_PARTITION = 'persist:oyakata-browser'
@@ -21,6 +24,7 @@ function setUpSession(): void {
   const pages = session.fromPartition(BROWSER_PARTITION)
   pages.setPermissionRequestHandler((_wc, _permission, answer) => answer(false))
   pages.setPermissionCheckHandler(() => false)
+  observeBrowserDownloads(pages)
 }
 
 /**
@@ -52,6 +56,7 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void):
       guest.on('will-frame-navigate', event => event.preventDefault())
       return
     }
+    registerBrowserDownloadPage(guest, page)
     guest.setWindowOpenHandler(({ url }) => {
       if (/^https?:\/\//i.test(url)) onOpen(url)
       return { action: 'deny' }
@@ -60,6 +65,41 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void):
       if (!loadable(url)) e.preventDefault()
     })
   })
+}
+
+async function clearSiteCookies(cookies: Cookies, origin: string): Promise<void> {
+  const site = new URL(origin)
+  const host = site.hostname.replace(/^\[|\]$/g, '')
+  const seen = new Set<string>()
+  // Cookies are shared by host, and some by domain. Match only cookies usable by this host,
+  // including those set for a path other than the one open in the tab.
+  for (const cookie of await cookies.get({})) {
+    const domain = cookie.domain?.replace(/^\./, '').replace(/^\[|\]$/g, '')
+    if (!domain || (domain !== host && (cookie.hostOnly || !host.endsWith(`.${domain}`)))) continue
+    const url = new URL(site)
+    if (cookie.secure) url.protocol = 'https:'
+    url.pathname = cookie.path ?? '/'
+    const key = JSON.stringify([url.href, cookie.name])
+    if (seen.has(key)) continue
+    await cookies.remove(url.href, cookie.name)
+    seen.add(key)
+  }
+}
+
+/** Clear only the site that the owner of this tab saw in the confirmation. */
+export async function clearBrowserSiteData(owner: WebContents, guestId: unknown, origin: unknown, cookies: unknown): Promise<BrowserSiteDataResult> {
+  if (typeof guestId !== 'number' || !Number.isSafeInteger(guestId) || typeof origin !== 'string' || typeof cookies !== 'boolean') return 'site-changed'
+  const page = webContents.fromId(guestId)
+  if (!page || page.isDestroyed() || page.getType() !== 'webview' || page.hostWebContents !== owner || page.session !== session.fromPartition(BROWSER_PARTITION)) return 'site-changed'
+  if (browserOrigin(page.getURL()) !== origin) return 'site-changed'
+  const profile = page.session
+  try {
+    await profile.clearStorageData({ origin, storages: ['localstorage', 'indexdb', 'filesystem', 'serviceworkers', 'cachestorage'] })
+    if (cookies) await clearSiteCookies(profile.cookies, origin)
+    return 'cleared'
+  } catch {
+    return 'failed'
+  }
 }
 
 /**

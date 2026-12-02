@@ -459,6 +459,13 @@ test('a Codex chat forks into a named chat in the same folder and resumes by its
   const opened = setVendorSessionId(fork.state, 's_fork', own)
   assert.equal(opened.sessions[1]?.forkOf, undefined)
   assert.deepEqual(parseState(opened)?.sessions.map((s) => s.vendorSessionId), [source, own])
+  const beforeTurn = 'bbbbbbbb-375c-4363-ab0a-9f192e0a26f5'
+  const rewind = forkCodexChat(state, chat.id, 'Work (fork)', 's_rewind', beforeTurn)!
+  const awaitingStart = parseState(rewind.state)!
+  assert.equal(awaitingStart.sessions[1]?.forkOf, source)
+  assert.equal(awaitingStart.sessions[1]?.forkAt, beforeTurn)
+  assert.equal(setVendorSessionId(awaitingStart, 's_rewind', own).sessions[1]?.forkAt, undefined)
+  assert.equal(forkCodexChat(state, chat.id, 'Work (fork)', 's_rewind', 'invalid'), null)
   assert.equal(forkCodexChat({ ...state, sessions: [{ ...chat, vendorSessionId: undefined }] }, chat.id, 'Work (fork)'), null)
 })
 
