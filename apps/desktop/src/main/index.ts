@@ -2807,6 +2807,8 @@ app.whenReady().then(async () => {
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window needed.
       midTurn: codexServerTurnUnderWay,
       steer: codexServerSteer,
+      // Only windows that can be seen: one folded to the tray is open still, but shows nothing.
+      shownWorkbenches: () => openWindows().flatMap((w) => (w.workbenchId && w.win.isVisible() && !w.win.isMinimized() ? [w.workbenchId] : [])),
     },
     join(app.getPath('userData'), 'held-messages.json'),
   )
