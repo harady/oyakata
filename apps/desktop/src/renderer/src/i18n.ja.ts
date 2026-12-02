@@ -723,6 +723,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Message {agent}…': '{agent} へのメッセージ…',
   'Sent messages': '送ったメッセージ',
   'Copy code': 'コードをコピー',
+  'Copy message': 'メッセージをコピー',
+  'Copy table as CSV': '表を CSV としてコピー',
   Copied: 'コピーしました',
   Diagram: '図',
   'Files cannot be attached to a shell.': 'シェルにはファイルを添付できません。',
