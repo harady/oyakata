@@ -3,7 +3,8 @@
 // not running or the computer slept, and the record of each run. Starting the session is the app's.
 //
 // Times are the computer's local time. A schedule is one of the usual few (every hour, every day,
-// weekdays, chosen days of the week) or a cron line of five fields for anything else.
+// weekdays, chosen days of the week) or a cron line of five fields for anything else. A manual task
+// has no time: it runs only when asked.
 //
 // Missed times are not made up one by one: when the app finds it missed some (it was not running,
 // or the computer slept), it runs once, for the latest one, if that was within a week, and records
@@ -20,6 +21,8 @@ export type Schedule =
   | { kind: 'weekly'; days: number[]; hour: number; minute: number }
   /** Five fields: minute, hour, day of the month, month, day of the week (0 or 7 Sunday). */
   | { kind: 'cron'; expression: string }
+  /** No time: the task runs only when asked ("Run now"). */
+  | { kind: 'manual' }
 
 export interface ScheduledTask {
   id: string
@@ -34,6 +37,11 @@ export interface ScheduledTask {
   launch?: LaunchOptions
   /** Each run in a new git worktree of the folder's repository. */
   worktree?: boolean
+  /**
+   * A short command run in the folder before each scheduled run: one that ends with an error (or
+   * does not end in time) skips that run. "Run now" does not look at it.
+   */
+  precheck?: string
   createdAt: number
 }
 
@@ -44,6 +52,8 @@ export type ScheduledRunStatus =
   | 'skipped-running'
   /** Not started: missed while the app was not running or the computer slept, and not the latest missed. */
   | 'skipped-missed'
+  /** Not started: its check (`precheck`) did not pass (`detail` says how it ended). */
+  | 'skipped-check'
   /** Starting its session failed (`detail` says why). */
   | 'failed'
 
@@ -61,6 +71,8 @@ export interface ScheduledRun {
 
 /** Missed times older than this are not run, only recorded as skipped. */
 export const SCHEDULED_CATCH_UP_MS = 7 * 24 * 60 * 60 * 1000
+/** The longest a task's check can be, in characters. */
+export const SCHEDULED_PRECHECK_MAX = 1000
 /** Runs kept per task: the oldest go first. */
 export const SCHEDULED_RUNS_KEPT = 50
 /** How many missed times are recorded one by one; more are counted in one record. */
@@ -144,6 +156,8 @@ export function parseSchedule(value: unknown): Schedule | null {
     }
     case 'cron':
       return typeof s.expression === 'string' && parseCron(s.expression) ? { kind: 'cron', expression: s.expression.trim() } : null
+    case 'manual':
+      return { kind: 'manual' }
     default:
       return null
   }
@@ -162,6 +176,8 @@ function dueAt(schedule: Schedule, d: Date, cron: CronFields | null): boolean {
       return schedule.days.includes(d.getDay()) && d.getHours() === schedule.hour && d.getMinutes() === schedule.minute
     case 'cron':
       return !!cron && cronMatches(cron, d)
+    case 'manual':
+      return false
   }
 }
 
@@ -170,6 +186,8 @@ const LOOK_AHEAD_MINUTES = 5 * 366 * 24 * 60
 
 /** The next time the schedule is due after `after` (a minute's start, local time), or null if never. */
 export function nextDue(schedule: Schedule, after: number): number | null {
+  // Never due, so not looked for (that would be minute after minute for years).
+  if (schedule.kind === 'manual') return null
   const cron = schedule.kind === 'cron' ? parseCron(schedule.expression) : null
   if (schedule.kind === 'cron' && !cron) return null
   const d = new Date(after)
@@ -215,6 +233,8 @@ function hourCanBeDue(schedule: Schedule, d: Date, cron: CronFields | null): boo
       return true
     case 'cron':
       return !!cron && cron.hours.has(d.getHours())
+    case 'manual':
+      return false
     default:
       return d.getHours() === schedule.hour
   }
@@ -260,6 +280,13 @@ export function decideDue(task: Pick<ScheduledTask, 'id' | 'enabled' | 'schedule
     return { run: null, skipped }
   }
   return { run: latest, skipped }
+}
+
+/** A task's check as saved or typed: one line, trimmed; undefined when nothing is left. */
+export function cleanPrecheck(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const line = value.replace(/\s*[\r\n]+\s*/g, ' ').trim().slice(0, SCHEDULED_PRECHECK_MAX)
+  return line || undefined
 }
 
 /** A task's runs with these added, newest last, keeping only the latest SCHEDULED_RUNS_KEPT. */
