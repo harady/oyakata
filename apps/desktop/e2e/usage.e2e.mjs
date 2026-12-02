@@ -70,11 +70,12 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
 
-const app = await electron.launch({
+const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
   env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USAGE_FIXTURE: fixture },
 })
+let app = await launch()
 const page = await app.firstWindow()
 const shot = async (name) => {
   const b64 = await app.evaluate(async ({ BrowserWindow }) => {
@@ -216,6 +217,7 @@ try {
     !(await options.getByRole('checkbox', { name: 'Codex' }).isChecked()) && !(await options.getByRole('checkbox', { name: 'Grok Build' }).isChecked()))
   await options.getByRole('checkbox', { name: 'Codex' }).check()
   check('settings immediately restores a hidden summary', await codexPart.count() === 1)
+  await shot('usage-6-settings.png')
   await page.keyboard.press('Escape')
   await bar.click({ button: 'right' })
   check('the usage bar menu reflects the change from settings', await vendorChoice('Codex').getAttribute('aria-checked') === 'true')
@@ -225,6 +227,12 @@ try {
   await vendorChoice('Claude').click()
   await page.keyboard.press('Escape')
   check('the empty bar can restore a hidden vendor', (await claudePart.count()) === 1 && (await codexPart.count()) === 0 && (await menu.count()) === 0)
+  await app.close()
+  app = await launch()
+  const reopened = await app.firstWindow()
+  const reopenedBar = reopened.getByRole('contentinfo', { name: 'Subscription usage' })
+  await reopenedBar.locator('.usage-vendor[data-vendor="claude"]').waitFor()
+  check('usage visibility is kept after restarting the app', (await reopenedBar.locator('.usage-vendor').count()) === 1)
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
