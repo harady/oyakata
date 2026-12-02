@@ -1280,6 +1280,7 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
   const [failed, setFailed] = useState('')
   const { item } = props
   const codex = rewind?.vendor === 'codex'
+  const point = codex ? item.codexTurnId : item.after
   const files = useMemo(() => (open && rewind ? rewind.filesSince(item.id) : []), [open, rewind, item.id])
   const busy = !!rewind?.busy
   // A turn begun while the menu is open (a message sent, one from another session) closes it.
@@ -1289,7 +1290,7 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
       setFailed('')
     }
   }, [busy, doing])
-  if (!rewind || (codex ? !item.codexTurnId : item.after === undefined)) return null
+  if (!rewind || point === undefined) return null
   const text = item.parts ? item.parts.map((p) => p.text).join('\n') : item.text
   const close = () => {
     setOpen(false)
@@ -1298,9 +1299,9 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
   const go = (mode: RewindMode) => {
     setDoing(true)
     setFailed('')
-    const request: RewindRequest = codex
-      ? { vendor: 'codex', beforeTurn: item.codexTurnId!, text }
-      : { vendor: 'claude', mode, after: item.after ?? null, messageId: item.id, text }
+    const request: RewindRequest = codex && point !== null
+      ? { vendor: 'codex', beforeTurn: point, text }
+      : { vendor: 'claude', mode, after: point, messageId: item.id, text }
     void rewind.go(request).then((why) => {
       setDoing(false)
       if (why) setFailed(why)
@@ -1328,13 +1329,14 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
       {open && (
         <div className="chat-rewind-menu" role="menu" onKeyDown={(e) => e.key === 'Escape' && close()}>
           <p className="chat-rewind-note">
-              {codex ? (item.images.length
+            {codex ? (item.images.length
                 ? t('Continue in a new chat from before this message. Its text goes back into the box. Its pictures stay in the original chat.')
                 : t('Continue in a new chat from before this message. Its text goes back into the box and the original chat is kept.'))
-                : item.images.length
+              : item.images.length
               ? t('Go on from before this message. Its text is put back in the box, but not its pictures. The conversation as it is now stays in the history.')
               : t('Go on from before this message, which is put back in the box. The conversation as it is now stays in the history.')}
           </p>
+          {codex && <p className="chat-rewind-note">{t('Files stay as they are. Both chats use the same files.')}</p>}
           {files.length > 0 && (
             <div className="chat-rewind-files">
               <p className="chat-rewind-note">{t('Putting the code back changes these files:')}</p>
@@ -1358,7 +1360,6 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
             <p className="chat-rewind-failed" role="alert">
               {failed}
             </p>
-            {codex && <p className="chat-rewind-note">{t('Files stay as they are. Both chats use the same files.')}</p>}
           )}
         </div>
       )}
