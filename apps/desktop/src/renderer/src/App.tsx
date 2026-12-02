@@ -1308,10 +1308,12 @@ export function App() {
       setFocusedPaneId(paneId)
       setDrag(null)
     },
-    onOpenShellTab: (paneId: string, sessionId: string) => {
+    onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom') => {
       const id = newId('s')
-      update((s) => shellBeside(s, sessionId, { id, asTab: true })?.state ?? s)
-      setFocusedPaneId(paneId)
+      const target = side ? newId('p') : paneId
+      const placement = side ? { split: { side, paneId: target } } : { asTab: true }
+      update((s) => shellBeside(s, sessionId, { id, ...placement })?.state ?? s)
+      setFocusedPaneId(target)
       setTimeout(() => terminals.focusSession(id), 0)
     },
     onResize: (splitId: string, index: number, delta: number) => changeLayout((l) => resizeSplit(l, splitId, index, delta)),
@@ -1608,7 +1610,7 @@ export function App() {
   Object.assign(shortcutActions, {
     newSession: () => openNew(),
     newTerminalTab: shownSession?.cwd && !shownSession.draft && !folderGone(shownSession)
-      ? () => paneProps.onOpenShellTab(focusedId, shownSession.id)
+      ? () => paneProps.onOpenShell(focusedId, shownSession.id)
       : undefined,
     jump: () => setOverlay('jump'),
     // The files of the folder of the pane in use (none while it shows no session).
@@ -1851,7 +1853,7 @@ type PaneProps = {
   onRename: (session: Session, title: string) => void
   onActivate: (paneId: string, sessionId: string) => void
   onCloseTab: (paneId: string, sessionId: string) => void
-  onOpenShellTab: (paneId: string, sessionId: string) => void
+  onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom') => void
   /** The terminal being searched, and how many times Ctrl+F asked (to give the box the keyboard again). */
   search: { sessionId: string; n: number } | null
   onCloseSearch: () => void
@@ -1913,7 +1915,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onTabDrop={(index) => props.onTabDrop(node.id, index)}
         onActivate={(sessionId) => props.onActivate(node.id, sessionId)}
         onCloseTab={(sessionId) => props.onCloseTab(node.id, sessionId)}
-        onOpenShellTab={(sessionId) => props.onOpenShellTab(node.id, sessionId)}
+        onOpenShell={(sessionId, side) => props.onOpenShell(node.id, sessionId, side)}
         searchRequest={session && props.search?.sessionId === session.id ? props.search.n : 0}
         onCloseSearch={props.onCloseSearch}
         onCloseOtherTabs={(sessionId) => props.onCloseOtherTabs(node.id, sessionId)}
@@ -3061,7 +3063,7 @@ function TabMenu(props: {
   onContinueIn: (form: ContinueIn) => void
   /** Edits the session's name in place on its tab; unset for a new session not yet started. */
   onRename?: () => void
-  onOpenShell?: () => void
+  onOpenShell?: (side?: 'right' | 'bottom') => void
   onCloseTab: () => void
   /** Closes the pane's other tabs; unset when the pane has no others. */
   onCloseOthers?: () => void
@@ -3181,7 +3183,13 @@ function TabMenu(props: {
           </>
         )}
         {!props.session.draft && <OpenInItems folder={props.session.cwd} pick={pick} />}
-        {props.onOpenShell && <MenuItem label={t('Open terminal here')} onPick={pick(props.onOpenShell)} />}
+        {props.onOpenShell && <MenuItem label={t('Open terminal here')} onPick={pick(() => props.onOpenShell?.())} />}
+        {props.onOpenShell && view === 'terminal' && !runsChatOnly(props.session) && (
+          <>
+            <MenuItem label={t('Split terminal right')} onPick={pick(() => props.onOpenShell?.('right'))} />
+            <MenuItem label={t('Split terminal down')} onPick={pick(() => props.onOpenShell?.('bottom'))} />
+          </>
+        )}
         <MenuItem label={t('Close tab')} detail={`Ctrl+W · ${t('The session keeps running')}`} onPick={pick(props.onCloseTab)} />
         {props.onCloseOthers && <MenuItem label={t('Close other tabs')} onPick={pick(props.onCloseOthers)} />}
         {props.onCloseLeft && <MenuItem label={t('Close tabs to the left')} onPick={pick(props.onCloseLeft)} />}
@@ -3367,7 +3375,7 @@ function Pane(props: {
   onTabDrop: (index: number) => void
   onActivate: (sessionId: string) => void
   onCloseTab: (sessionId: string) => void
-  onOpenShellTab: (sessionId: string) => void
+  onOpenShell: (sessionId: string, side?: 'right' | 'bottom') => void
   /** Above 0 while the shown session's terminal is being searched; each Ctrl+F counts one up. */
   searchRequest: number
   onCloseSearch: () => void
@@ -3743,7 +3751,7 @@ function Pane(props: {
           onContinueIn={(form) => props.onContinueIn(menuSession, form)}
           onQuickCommands={menuSession.draft || !menuSession.cwd ? undefined : () => props.onQuickCommands(menuSession.id, tabMenu)}
           onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
-          onOpenShell={menuSession.draft || !menuSession.cwd ? undefined : () => props.onOpenShellTab(menuSession.id)}
+          onOpenShell={menuSession.draft || !menuSession.cwd ? undefined : (side) => props.onOpenShell(menuSession.id, side)}
           onCloseTab={() => props.onCloseTab(menuSession.id)}
           onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
           onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
