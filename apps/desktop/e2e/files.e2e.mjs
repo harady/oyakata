@@ -119,6 +119,13 @@ try {
   await page.keyboard.press('ArrowRight')
   check('→ opens it again', await until(page, async () => (await row('src/main.ts').count()) === 1))
 
+  await row('src/main.ts').focus()
+  await page.keyboard.press('Control+Alt+Shift+KeyC')
+  check('Ctrl+Alt+Shift+C copies the focused file relative to the session folder', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestClipboard)) === join('src', 'main.ts')))
+  await row('src/added.ts').focus()
+  await page.keyboard.press('Control+Alt+Shift+KeyC')
+  check('the shortcut follows the focused row', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestClipboard)) === join('src', 'added.ts')))
+
   // Right-click: the menu a file a terminal names has.
   await row('src/main.ts').click({ button: 'right' })
   const menu = page.locator('.link-menu')
