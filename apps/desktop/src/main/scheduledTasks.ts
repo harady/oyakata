@@ -7,7 +7,7 @@
 import { powerMonitor } from 'electron'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { addRuns, decideDue, nextDue, parseSchedule, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import { addRuns, cleanLaunchOptions, decideDue, nextDue, parseSchedule, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
 
 /** What starting a run gave: the session it started, or why it did not. */
 export type ScheduledStart = { ok: true; sessionId: string } | { ok: false; error: string }
@@ -52,7 +52,7 @@ export function parseTask(value: unknown): ScheduledTask | null {
   const schedule = parseSchedule(t.schedule)
   if (!schedule || typeof t.id !== 'string' || !/^[\w-]{1,64}$/.test(t.id)) return null
   if (typeof t.vendor !== 'string' || typeof t.cwd !== 'string' || !t.cwd || typeof t.prompt !== 'string' || !t.prompt.trim()) return null
-  const launch = t.launch && typeof t.launch === 'object' ? (t.launch as ScheduledTask['launch']) : undefined
+  const launch = t.vendor === 'shell' ? undefined : cleanLaunchOptions(t.launch)
   return {
     id: t.id,
     name: typeof t.name === 'string' && t.name.trim() ? t.name.trim().slice(0, 120) : t.prompt.trim().slice(0, 60),

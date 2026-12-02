@@ -4,17 +4,20 @@
 
 import { useEffect, useState } from 'react'
 import {
+  cleanLaunchOptions,
   folderName,
+  hasLaunchOptions,
   newId,
   nextDue,
   parseCron,
-  permissionChoices,
   VENDORS,
+  type LaunchOptions,
   type Schedule,
   type ScheduledRun,
   type ScheduledTask,
   type VendorId,
 } from '@oyakata/core'
+import { LaunchOptionFields, useAgentCheck } from './agents'
 import { t } from './i18n'
 
 type Kind = Schedule['kind']
@@ -63,7 +66,20 @@ function blankTask(cwd: string): ScheduledTask {
   return { id: newId('t'), name: '', enabled: true, schedule: { kind: 'weekdays', hour: 9, minute: 0 }, vendor: 'claude', cwd, prompt: '', createdAt: Date.now() }
 }
 
-export function ScheduledPage(props: { folders: string[]; chosen: string | null; onChoose: (id: string | null) => void; onOpenSession: (sessionId: string) => void }) {
+/** A task's model, effort and permission mode: the fields a new session has, as typed here and cleaned when saved. */
+function TaskLaunchFields(props: { vendor: VendorId; command: string; cwd: string; value: LaunchOptions; onChange: (value: LaunchOptions) => void }) {
+  const { check } = useAgentCheck(props.vendor, props.command, props.cwd || undefined)
+  return <LaunchOptionFields vendor={props.vendor} check={check} value={props.value} onChange={props.onChange} />
+}
+
+export function ScheduledPage(props: {
+  folders: string[]
+  chosen: string | null
+  onChoose: (id: string | null) => void
+  onOpenSession: (sessionId: string) => void
+  /** The command an agent starts with (as the settings say), for its models. */
+  commandFor: (vendor: VendorId) => string
+}) {
   const [list, setList] = useState<{ tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> }>({ tasks: [], runs: {} })
   const [draft, setDraft] = useState<ScheduledTask | null>(null)
   const [problem, setProblem] = useState('')
@@ -106,7 +122,7 @@ export function ScheduledPage(props: { folders: string[]; chosen: string | null;
     if (!draft.cwd) return setProblem(t('Choose a folder.'))
     if (draft.schedule.kind === 'cron' && !parseCron(draft.schedule.expression)) return setProblem(t('That is not a cron line of five fields.'))
     // Whether it is paused is changed by Pause and Resume, not by saving the rest.
-    const done = await window.oyakata.saveScheduledTask({ ...draft, enabled: saved ? saved.enabled : draft.enabled })
+    const done = await window.oyakata.saveScheduledTask({ ...draft, launch: cleanLaunchOptions(draft.launch), enabled: saved ? saved.enabled : draft.enabled })
     if (!done) return setProblem(t('It could not be saved.'))
     setProblem('')
     props.onChoose(done.id)
@@ -161,18 +177,10 @@ export function ScheduledPage(props: { folders: string[]; chosen: string | null;
                 ))}
               </select>
             </label>
-            <label>
-              {t('Permission')}
-              <select value={draft.launch?.permission ?? ''} onChange={(e) => change({ launch: e.target.value ? { ...draft.launch, permission: e.target.value } : undefined })}>
-                <option value="">{t('Default')}</option>
-                {permissionChoices(draft.vendor).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {t(p.label)}
-                  </option>
-                ))}
-              </select>
-            </label>
           </div>
+          {hasLaunchOptions(draft.vendor) && (
+            <TaskLaunchFields vendor={draft.vendor} command={props.commandFor(draft.vendor)} cwd={draft.cwd} value={draft.launch ?? {}} onChange={(launch) => change({ launch })} />
+          )}
           <div className="scheduled-row">
             <label className="grow">
               {t('Folder')}

@@ -39,10 +39,13 @@ const ranFile = join(work, 'ran.txt')
 const command = `node -e "require('fs').appendFileSync('ran.txt','run\\n')"`
 const fakeClaude = join(userData, 'fake-claude.mjs')
 const chatPrompt = join(userData, 'chat-prompt.txt')
+const chatArgs = join(userData, 'chat-args.txt')
 writeFileSync(fakeClaude, `import { writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 const args = process.argv.slice(2)
 const session_id = args[args.indexOf('--session-id') + 1]
+// Only a session's start is written down, not a check of what the agent offers.
+if (args.includes('--session-id')) writeFileSync(${JSON.stringify(chatArgs)}, JSON.stringify(args))
 console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id }))
 createInterface({ input: process.stdin }).on('line', (line) => {
   const message = JSON.parse(line).message
@@ -57,7 +60,7 @@ writeFileSync(
   JSON.stringify({
     tasks: [
       { id: 'sched-1', name: 'Hourly check', enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'shell', cwd: work, prompt: command, createdAt: created },
-      { id: 'sched-chat', name: 'Chat check', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'claude', cwd: work, prompt: 'Check the summary', createdAt: created },
+      { id: 'sched-chat', name: 'Chat check', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'claude', cwd: work, prompt: 'Check the summary', launch: { model: 'opus', effort: 'high' }, createdAt: created },
     ],
     runs: {},
     checkedAt: { 'sched-1': created },
@@ -125,21 +128,29 @@ try {
   check('with the task still chosen', await until(async () => (await page.locator('.scheduled-item.on', { hasText: 'Hourly check' }).count()) === 1))
 
   await page.locator('.scheduled-item', { hasText: 'Chat check' }).click()
+  const field = (name) => page.locator('.scheduled-edit .launch-options label', { hasText: new RegExp(`^${name}`) })
+  check('a task shows the model and effort it starts with', await until(async () => (await field('Model').locator('input').inputValue()) === 'opus' && (await field('Effort').locator('select').inputValue()) === 'high'))
   await page.getByRole('button', { name: 'Run now' }).click()
   check('an agent task starts a chat and gets its prompt', await until(() =>
     sessions().some((s) => s.title === 'Chat check' && s.chatOnly === true) &&
     existsSync(chatPrompt) && readFileSync(chatPrompt, 'utf8').includes('Check the summary')))
+  check('and is started with that model and effort', await until(() => {
+    const args = existsSync(chatArgs) ? JSON.parse(readFileSync(chatArgs, 'utf8')) : []
+    return args[args.indexOf('--model') + 1] === 'opus' && args.includes('high')
+  }), existsSync(chatArgs) ? readFileSync(chatArgs, 'utf8') : 'no start')
 
   // A task made on the page is saved (paused, so it does not run below), then removed.
   await page.locator('.scheduled-list button', { hasText: 'New task' }).click()
   await page.locator('.scheduled-edit input').first().fill('Daily note')
   await page.locator('.scheduled-edit textarea').fill('echo hi')
+  await field('Model').locator('input').fill('sonnet')
   await page.locator('.scheduled-edit select[aria-label="How often"]').selectOption('daily')
   await page.locator('.scheduled-edit input[type="time"]').fill('08:15')
   await page.locator('.scheduled-actions button', { hasText: 'Save' }).click()
   const tasks = () => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).tasks
   const made = () => tasks().find((x) => x.name === 'Daily note')
   check('a task made on the page is saved, on', await until(() => made()?.prompt === 'echo hi' && made()?.cwd === work && made()?.enabled === true && JSON.stringify(made()?.schedule) === JSON.stringify({ kind: 'daily', hour: 8, minute: 15 })), JSON.stringify(made()))
+  check('with the model typed, and nothing else chosen', JSON.stringify(made()?.launch) === JSON.stringify({ model: 'sonnet' }), JSON.stringify(made()?.launch))
   // Paused at once, with nothing to save; the rest of the form is not saved by it.
   await page.locator('.scheduled-edit textarea').fill('echo unsaved')
   await page.locator('.scheduled-actions button', { hasText: /^Pause task$/ }).click()
