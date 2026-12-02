@@ -978,8 +978,12 @@ export function App() {
     const latestDefaults = newSessionDefaults(latest.settings, vendor)
     const finalPermission = sessionNewPermission(caller, request, latestDefaults, { caller: callerDefault, started: ranIn }, allowsSkippingPermissions(latest.settings))
     if ('error' in finalPermission) {
-      // A worktree made for this request is not left behind.
-      if (request.worktree === 'new' && worktree) void window.oyakata.removeWorktree(worktree.root, worktree.path, worktree.branch, { discardChanges: true, dropBranch: true })
+      // A worktree made for this request is not left behind. Taken away without discarding anything: work
+      // written in it since stays (and says so), as does an unmerged branch.
+      if (request.worktree === 'new' && worktree) {
+        const removed = await window.oyakata.removeWorktree(worktree.root, worktree.path, worktree.branch, { dropBranch: true })
+        if (!removed.ok) return { ok: false, message: `${finalPermission.error} (the worktree made for it is still there: ${worktree.path})` }
+      }
       return { ok: false, message: finalPermission.error }
     }
     const launch = vendor === 'shell' ? undefined : { ...latestDefaults, ...(finalPermission.permission ? { permission: finalPermission.permission } : {}) }
