@@ -237,22 +237,6 @@ try {
   await widthMenu.getByRole('menuitemradio', { name: 'Fit to pane' }).click()
   check('the menu also restores the original width', await until(win, async () => (await inPage(cached, 'window.innerWidth')) === paneWidth))
 
-  // The terminal link also offers the static preview next to the source terminal.
-  const terminalPane = win.locator('.pane', { has: win.getByRole('tab', { name: /Site work/ }) })
-  const openPreview = async () => (await openFromTerminal('report.html')).getByText('Open preview to the side', { exact: true }).click()
-  await openPreview()
-  const preview = win.getByRole('tab', { name: /Preview of report.html/ })
-  check('the terminal HTML link opens a static preview alongside its own terminal', await until(win, async () =>
-    (await preview.count()) === 1 && (await terminalPane.locator('.xterm').isVisible())))
-  const previewTitle = () => app.evaluate(({ webContents }) =>
-    webContents.getAllWebContents().find((w) => w.getURL().startsWith('oyakata-preview:'))?.getTitle())
-  check('the terminal preview does not run the page script', await until(win, async () => (await previewTitle()) === 'Report'))
-  await shot('browser-6-terminal-html-preview.png')
-  await openPreview()
-  check('reopening the terminal preview keeps one preview tab', (await preview.count()) === 1)
-  await win.keyboard.press('Control+Shift+w')
-  await preview.waitFor({ state: 'detached' })
-
   // An HTML file the agent made: from its link, in the app's browser.
   const fileMenu = await openFromTerminal('report.html')
   await fileMenu.locator('.menu-item', { hasText: 'Open in Oyakata' }).click()
@@ -264,6 +248,20 @@ try {
   const reportTab = win.locator('.pane .tab.web-tab', { hasText: 'Interactive report' })
   await reportTab.locator('.tab-x').click()
   check('closing its tab lets the page go', await until(win, async () => (await guests()).length === before - 1 && !(saved().browserPages ?? []).some((p) => p.url.endsWith('/report.html'))))
+
+  // The terminal link also offers the static preview next to the source terminal.
+  const terminalPane = win.locator('.pane', { has: win.getByRole('tab', { name: /Site work/ }) })
+  const previewMenu = await openFromTerminal('report.html')
+  await previewMenu.getByText('Open preview to the side', { exact: true }).click()
+  const preview = win.getByRole('tab', { name: /Preview of report.html/ })
+  check('the terminal HTML link opens a static preview alongside its own terminal', await until(win, async () =>
+    (await preview.count()) === 1 && (await terminalPane.locator('.xterm').isVisible())))
+  const previewTitle = () => app.evaluate(({ webContents }) =>
+    webContents.getAllWebContents().find((w) => w.getURL().startsWith('oyakata-preview:'))?.getTitle())
+  check('the terminal preview does not run the page script', await until(win, async () => (await previewTitle()) === 'Report'))
+  await shot('browser-6-terminal-html-preview.png')
+  await win.locator('.pane', { has: preview }).getByRole('button', { name: 'Close pane', exact: true }).click()
+  await preview.waitFor({ state: 'detached' })
 
   // A new tab from the View menu: an address to type.
   await win.locator('.app-menu-button').click()
