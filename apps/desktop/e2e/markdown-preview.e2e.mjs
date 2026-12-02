@@ -19,6 +19,8 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })
 writeFileSync(join(work, 'with-front.md'), '---\ntitle: Release notes\ntags: [a, b]\n---\n# Heading\n\nBody text.\n')
+const filler = Array.from({ length: 60 }, (_, i) => `Line ${i} of the text.\n`).join('\n')
+writeFileSync(join(work, 'long.md'), `# Guide\n\n${filler}\n## Second part\n\n${filler}\n### Detail\n\n${filler}\n## Last part\n\nThe end.\n`)
 writeFileSync(join(work, 'plain.md'), '# Only a heading\n\n---\n\nA rule above, not front matter.\n')
 
 writeFileSync(
@@ -58,6 +60,33 @@ try {
   check('the text after it is the page', await until(page, async () => (await preview.locator('h1').innerText()) === 'Heading' && !(await preview.innerText()).includes('---')))
   await preview.locator('details.front-matter summary').click()
   check('pressed, it folds away', await until(page, async () => (await preview.locator('details.front-matter[open]').count()) === 0))
+
+  // The headings, listed down the left; pressing one goes to it.
+  await row('long.md').click()
+  await page.getByRole('button', { name: 'Preview', exact: true }).click({ timeout: 3000 }).catch(() => {})
+  const outline = preview.locator('nav.md-outline')
+  check('a page with several headings lists them down the left', await until(page, async () => (await outline.locator('button').count()) === 4 && (await outline.locator('button').nth(1).innerText()) === 'Second part'))
+  check('a lower heading is indented under the higher one', await until(page, async () => {
+    const pad = (i) => outline.locator('button').nth(i).evaluate((b) => parseInt(getComputedStyle(b).paddingLeft, 10))
+    return (await pad(2)) > (await pad(1))
+  }))
+  await outline.locator('button', { hasText: 'Second part' }).click()
+  check('pressing one goes to that heading', await until(page, async () => preview.evaluate((p) => p.scrollTop > 200)))
+  // In a pane too narrow for both, the contents go above the text and the text keeps its width.
+  await preview.evaluate((p) => { p.style.width = '420px' })
+  check('in a narrow pane the text keeps its width', await until(page, async () => (await preview.locator('.md-body').evaluate((b) => b.getBoundingClientRect().width)) > 300))
+  check('and the contents are above it', await until(page, async () => (await outline.evaluate((n) => n.offsetTop + n.offsetHeight)) <= (await preview.locator('.md-body').evaluate((b) => b.offsetTop))))
+  await preview.evaluate((p) => { p.style.width = '' })
+  // With OYAKATA_SHOT set, a picture of the page is saved there (for a pull request).
+  if (process.env.OYAKATA_SHOT) {
+    const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents
+      wc.invalidate()
+      await new Promise((r) => setTimeout(r, 400))
+      return (await wc.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(process.env.OYAKATA_SHOT, Buffer.from(b64, 'base64'))
+  }
 
   await row('plain.md').click()
   await page.getByRole('button', { name: 'Preview', exact: true }).click({ timeout: 3000 }).catch(() => {})
