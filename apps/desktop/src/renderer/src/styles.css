@@ -1,6 +1,6 @@
 /*
- * A plain grey palette with a near-black accent: primary buttons are black, a choice is a light grey fill, and
- * colour is left to the agents and to the status of a session.
+ * The default grey palette uses a neutral accent. Agent and session status colors are separate
+ * from the optional interface accents.
  */
 :root {
   --bg: #f7f7f7;
@@ -88,6 +88,24 @@
   --v-shell-soft: #262626;
   color-scheme: dark;
 }
+
+@media (forced-colors: none) {
+  :root[data-accent='blue'] {
+    --accent: var(--run);
+    --accent-soft: var(--run-soft);
+  }
+  :root[data-accent='purple'] {
+    --accent: var(--work);
+    --accent-soft: var(--work-soft);
+  }
+}
+
+/* Compact spacing fits more rows in the lists while keeping text and pane content at their current size. */
+:root[data-density='compact'] .project { margin-top: 5px; }
+:root[data-density='compact'] :is(.session, .workbench) { min-height: 24px; padding-block: 3px; }
+:root[data-density='compact'] .file-row { padding-block: 1px; }
+:root[data-density='compact'] .changes-file-row { padding-block: 2px; }
+:root[data-density='compact'] .history-head { padding-block: 3px; }
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; background: var(--bg); }
