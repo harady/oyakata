@@ -14,6 +14,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { advanceMainTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -127,7 +128,6 @@ try {
   const chatStatus = () => page.locator('.sidebar .session', { hasText: 'Chat' }).first().locator('.status').getAttribute('title')
   await show('Away')
 
-  const firstSend = Date.now()
   const quick = await send('a quick one')
   check('the message reaches the chat', quick.ok && (await until(() => sent().includes('a quick one'))), JSON.stringify(quick))
   await until(async () => (await chatStatus()) === 'Done')
@@ -145,9 +145,9 @@ try {
   await show('Away')
   check('its end then notifies', await until(async () => (await notes()) === 1), `${await notes()} ${await chatStatus()}`)
 
-  // A picture with no words, added by the person, makes the turn theirs too. A session notifies at
-  // most once in a few seconds, so those pass first.
-  await page.waitForTimeout(6000)
+  // A picture with no words, added by the person, makes the turn theirs too. Move past the
+  // notification cooldown in the app's clock before asking for the next turn.
+  await advanceMainTime(app, 6_000)
   const again = await send('please hold again')
   check('a third turn starts for the agent', again.ok && (await until(async () => sent().includes('please hold again') && (await chatStatus()) === 'Working')), JSON.stringify(again))
   const picture = join(userData, 'picture.png')
@@ -157,9 +157,9 @@ try {
   check('the person’s picture joins the turn', added === true && (await until(() => sent().includes('localImage'))), String(added))
   check('its end then notifies too', await until(async () => (await notes()) === 2), `${await notes()} ${await chatStatus()}`)
 
-  // So does a queued follow-up the person sends into the turn. A session sends at most 3 messages
-  // a minute, so that minute passes first.
-  await page.waitForTimeout(Math.max(6000, firstSend + 61_000 - Date.now()))
+  // So does a queued follow-up. Age the three previous sends past the rate window; this also
+  // moves past the notification cooldown for the next turn.
+  await advanceMainTime(app, 61_000)
   const last = await send('please hold once more')
   check('a fourth turn starts for the agent', last.ok && (await until(async () => sent().includes('please hold once more') && (await chatStatus()) === 'Working')), JSON.stringify(last))
   const queued = await page.evaluate(async () => {

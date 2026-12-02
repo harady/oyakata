@@ -97,7 +97,7 @@ const api: OyakataApi = {
     ipcRenderer.on('window:elsewhere', handler)
     return () => ipcRenderer.removeListener('window:elsewhere', handler)
   },
-  showSessionInWindow: (workbenchId, sessionId) => ipcRenderer.send('window:show-session', workbenchId, sessionId),
+  showSessionInWindow: (workbenchId, sessionId, highlight) => ipcRenderer.send('window:show-session', workbenchId, sessionId, highlight),
   onConversationHistoryMove: (listener) => {
     const handler = (_e: IpcRendererEvent, step: -1 | 1) => listener(step)
     ipcRenderer.on('window:conversation-history', handler)
@@ -168,6 +168,11 @@ const api: OyakataApi = {
     ipcRenderer.on('browser:open', listener)
     return () => ipcRenderer.removeListener('browser:open', listener)
   },
+  onBrowserShortcut: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, guestId: number, action: 'find' | 'address') => cb(guestId, action)
+    ipcRenderer.on('browser:shortcut', listener)
+    return () => ipcRenderer.removeListener('browser:shortcut', listener)
+  },
   browserDownloads: (guestId) => ipcRenderer.invoke('browser:downloads', guestId),
   onBrowserDownloads: (cb) => {
     const listener = (_e: IpcRendererEvent, guestId: number, rows: BrowserDownload[]) => cb(guestId, rows)
@@ -208,7 +213,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('files:changed', handler)
   },
   changeImages: (folder, group, path, oldPath, scope, comparison) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope, comparison),
-  changeDiff: (folder, group, path, oldPath, scope, comparison) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope, comparison),
+  changeDiff: (folder, group, path, oldPath, scope, comparison, context) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope, comparison, context),
   pullRequests: (roots) => ipcRenderer.invoke('pr:list', roots),
   pullRequestChecks: (items) => ipcRenderer.invoke('pr:checks', items),
   pullRequestActivity: (root, number) => ipcRenderer.invoke('pr:activity', root, number),
@@ -327,7 +332,7 @@ const api: OyakataApi = {
   foldedView: () => ipcRenderer.invoke('app:folded-view'),
   pendingNotificationClick: () => ipcRenderer.invoke('notify:pending'),
   onNotificationClick: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string) => listener(id)
+    const handler = (_e: IpcRendererEvent, id: string, highlight?: boolean) => listener(id, highlight)
     ipcRenderer.on('notify:clicked', handler)
     return () => ipcRenderer.removeListener('notify:clicked', handler)
   },

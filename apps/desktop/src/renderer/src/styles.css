@@ -238,6 +238,9 @@ body.resizing-col, body.resizing-col * { cursor: col-resize !important; user-sel
 body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-select: none; }
 .pane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
 .pane.focused { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+.pane-arrival { position: absolute; inset: 0; z-index: 7; border-radius: inherit; border: 2px solid var(--accent); pointer-events: none; animation: pane-arrival 1s ease-out both; }
+@keyframes pane-arrival { from, 25% { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pane-arrival { animation: none; } }
 .pane-head { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--head); min-width: 0; }
 /* A pane takes its agent's color: a strip along the top, and the frame when it has focus. */
 [data-vendor='claude'] { --agent: var(--v-claude); --agent-soft: var(--v-claude-soft); }
@@ -1240,6 +1243,9 @@ button.p-branch:hover { text-decoration: underline; }
 .web-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .web-slot { flex: 1; min-height: 0; }
 .web-bar { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-bottom: 1px solid var(--line); background: var(--head); }
+.web-controls { position: relative; }
+.web-find { right: 6px; max-width: calc(100% - 12px); box-sizing: border-box; }
+.web-find input { min-width: 0; }
 .web-bar .mini { min-width: 24px; height: 22px; }
 .web-address { display: flex; align-items: center; flex: 1; min-width: 0; height: 22px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
 .web-address input { flex: 1; min-width: 0; height: 100%; border: 0; padding: 0 8px; font-size: 12px; background: transparent; color: inherit; outline: none; }

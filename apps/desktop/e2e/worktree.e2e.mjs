@@ -198,9 +198,7 @@ try {
   check('a session with no branch of its own shows none', (await page.locator('.sidebar .session', { hasText: 'In the repository' }).locator('.s-pr').count()) === 0)
   await shot('worktree-0-pull-request.png')
   await app.evaluate(({ shell }) => {
-    shell.openExternal = async (url) => {
-      globalThis.oyakataTestExternal = url
-    }
+    shell.openExternal = () => { throw new Error('A hidden run tried to open a URL through the OS') }
   })
   await handedRow.click({ button: 'right' })
   const copyPr = page.locator('.session-menu .menu-item', { hasText: 'Copy pull request link' })
@@ -210,7 +208,7 @@ try {
   check('the copy action copies the exact URL of the pull request shown on the row', await until(page, async () =>
     (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 'https://github.com/example/app/pull/12',
   ))
-  check('it closes the menu without opening the browser', (await copyPr.count()) === 0 && !(await app.evaluate(() => globalThis.oyakataTestExternal)))
+  check('it closes the menu without opening the browser', (await copyPr.count()) === 0 && !(await app.evaluate(() => globalThis.oyakataTestOpened)))
   await handedRow.click({ button: 'right' })
   await page.locator('.session-menu .menu-item', { hasText: 'Show pull request activity' }).click()
   const activity = page.getByRole('dialog', { name: 'Activity for pull request #12' })
@@ -225,7 +223,7 @@ try {
   const openPr = page.locator('.session-menu .menu-item', { hasText: 'Open pull request #12' })
   check('its menu opens the pull request', await openPr.waitFor({ timeout: 3000 }).then(() => true, () => false))
   await openPr.click()
-  check('in the browser, at its page', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestExternal)) === 'https://github.com/example/app/pull/12'), String(await app.evaluate(() => globalThis.oyakataTestExternal)))
+  check('in the browser, at its page', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestOpened)) === 'https://github.com/example/app/pull/12'), String(await app.evaluate(() => globalThis.oyakataTestOpened)))
   await page.locator('.sidebar .session', { hasText: 'In the repository' }).click({ button: 'right' })
   check('a session with no pull request has neither action', (await page.locator('.session-menu .menu-item', { hasText: 'Open pull request' }).count()) === 0 &&
     (await copyPr.count()) === 0)

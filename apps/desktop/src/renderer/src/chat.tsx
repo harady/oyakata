@@ -1050,6 +1050,19 @@ export function DiffView(props: {
   const ref = useRef<HTMLPreElement>(null)
   const mark = useRef<HTMLElement>(null)
   const [chosen, setAt] = useState(-1)
+  const hasNotes = !!props.notes
+  const lineKeys = useMemo(() => {
+    if (!hasNotes) return undefined
+    const occurrences = new Map<string, number>()
+    return props.lines.map((line, index) => {
+      const coordinate = line.newNo !== undefined ? `after:${line.newNo}` : line.oldNo !== undefined ? `before:${line.oldNo}` : null
+      if (coordinate === null) return index
+      // An editor belongs to a file line, even when revealing context moves its displayed row.
+      const occurrence = occurrences.get(coordinate) ?? 0
+      occurrences.set(coordinate, occurrence + 1)
+      return `${coordinate}:${occurrence}`
+    })
+  }, [hasNotes, props.lines])
   const runs = changeRuns(props.lines)
   // The lines can be replaced (an edit's result brings its line numbers) with fewer changes.
   const at = chosen < runs.length ? chosen : -1
@@ -1136,10 +1149,10 @@ export function DiffView(props: {
         {props.lines.map((l, i) =>
           l.kind === 'gap' ? (
             <span key={i} className="diff-line gap">
-              {'⋯\n'}
+              {props.lineControls?.get(i) ?? '⋯'}{'\n'}
             </span>
           ) : (
-            <span key={i} className={`diff-line ${l.kind} ${current && i >= current.start && i < current.end ? 'current' : ''}`}>
+            <span key={lineKeys?.[i] ?? i} className={`diff-line ${l.kind} ${current && i >= current.start && i < current.end ? 'current' : ''}`}>
               {props.lineControls?.get(i)}
               {props.notes && l.newNo !== undefined && (
                 <button

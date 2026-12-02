@@ -100,6 +100,7 @@ import {
   hasChatView,
   hasLaunchOptions,
   newSessionDefaults,
+  FILE_PATH_DRAG,
   resolvedTheme,
   resolvedLanguage,
   setLaunchOptions,
@@ -423,6 +424,12 @@ export function App() {
   // Sessions a rewind is under way for (see onRewind): one at a time each.
   const rewinding = useRef(new Set<string>())
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null)
+  const [jumpArrival, setJumpArrival] = useState<{ id: string; count: number } | null>(null)
+  useEffect(() => {
+    if (!jumpArrival) return
+    const timeout = window.setTimeout(() => setJumpArrival(null), 1000)
+    return () => window.clearTimeout(timeout)
+  }, [jumpArrival])
   const recentChats = useRef(new Map<string, string[]>()).current
   // The task chosen on the scheduled tasks' page (see scheduled.tsx); kept while its tab is closed.
   const [scheduledChosen, setScheduledChosen] = useState<string | null>(null)
@@ -447,8 +454,8 @@ export function App() {
   const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | null>(null)
   // A notification was clicked: show its session (set below, once the state is loaded).
-  const showSessionRef = useRef<(id: string) => void>(() => {})
-  useEffect(() => window.oyakata.onNotificationClick((id) => showSessionRef.current(id)), [])
+  const showSessionRef = useRef<(id: string, highlight?: boolean) => void>(() => {})
+  useEffect(() => window.oyakata.onNotificationClick((id, highlight) => showSessionRef.current(id, highlight)), [])
   // The main process keeps these views in memory while the window is folded to its icon.
   const [visits] = useState(() => new ConversationVisits())
   useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded({
@@ -1686,6 +1693,7 @@ export function App() {
     canClosePane: panesOf(wb.layout).length > 1,
     previewFiles,
     onKeepFile: keepFile,
+    jumpArrival,
     folderOfFile,
     referenceFile,
     pagesById,
@@ -1695,13 +1703,13 @@ export function App() {
     onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
 
-  showSessionRef.current = (id) => {
+  showSessionRef.current = (id, highlight = false) => {
     // Archived since it was notified: brought back to the list first, as clicking it in the archive does.
     if (state.sessions.find((s) => s.id === id)?.archived) update((s) => unarchiveSession(s, id))
     const holding = state.workbenches.find((w) => w.id === state.activeWorkbenchId && paneHolding(w.layout, id)) ?? state.workbenches.find((w) => paneHolding(w.layout, id))
     const session = state.sessions.find((s) => s.id === id)
     if (!session) return
-    jumpTo({ session, status: statuses[id] ?? terminals.statusOf(id), workbenchId: holding?.id ?? null, workbenchName: holding?.name ?? '' })
+    jumpTo({ session, status: statuses[id] ?? terminals.statusOf(id), workbenchId: holding?.id ?? null, workbenchName: holding?.name ?? '' }, highlight)
   }
 
   /**
@@ -1759,7 +1767,7 @@ export function App() {
   }
 
   /** Shows a session found in the jump palette: where a workbench holds it, else in the focused pane. */
-  const jumpTo = (item: JumpItem) => goTo(item.session.id, item.workbenchId)
+  const jumpTo = (item: JumpItem, highlight = true) => goTo(item.session.id, item.workbenchId, highlight && showsChat(item.session))
   /**
    * Asks a session's agent to fix its pull request's failing checks: the message (the checks, the
    * ends of their logs) is put in the session's box, shown, and not sent; the person reads it over
@@ -1844,10 +1852,11 @@ export function App() {
     setFocusedPaneId(holder ? holder.id : focusedId)
   }
   /** Shows a session in a workbench holding it (switching to it), else in the focused pane. */
-  const goTo = (id: string, workbenchId: string | null) => {
+  const goTo = (id: string, workbenchId: string | null, highlight = false) => {
     const target = state.workbenches.find((w) => w.id === workbenchId) ?? wb
     // Its workbench is in another window: that window comes to the front, and shows it.
-    if (target.id !== wb.id && elsewhere.has(target.id)) return window.oyakata.showSessionInWindow(target.id, id)
+    if (target.id !== wb.id && elsewhere.has(target.id)) return window.oyakata.showSessionInWindow(target.id, id, highlight)
+    if (highlight) setJumpArrival((last) => ({ id, count: (last?.count ?? 0) + 1 }))
     const holder = paneHolding(target.layout, id)
     update((s) => updateLayout(target.id === s.activeWorkbenchId ? s : setActiveWorkbench(s, target.id), target.id, (l) => (holder ? activateTab(l, holder.id, id) : setPaneSession(l, focusedId, id))))
     setFocusedPaneId(holder ? holder.id : focusedId)
@@ -2179,6 +2188,7 @@ type PaneProps = {
   /** Files open only to be looked at: the next file opened takes their place (see openFileTab). */
   previewFiles: ReadonlySet<string>
   onKeepFile: (id: string) => void
+  jumpArrival: { id: string; count: number } | null
   /** The session's folder a file is in. */
   folderOfFile: (path: string) => string | null
   referenceFile: (path: string) => ((firstLine: number, lastLine: number) => void) | undefined
@@ -2217,6 +2227,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         pageNotes={props.pageNotes}
         previewFiles={props.previewFiles}
         onKeepFile={props.onKeepFile}
+        jumpArrival={props.jumpArrival}
         folderOfFile={props.folderOfFile}
         referenceFile={props.referenceFile}
         tabs={tabsOf(node).flatMap((id) => props.sessionsById.get(id) ?? [])}
@@ -3900,6 +3911,7 @@ function Pane(props: {
   pageNotes: PageNotesActions
   previewFiles: ReadonlySet<string>
   onKeepFile: (id: string) => void
+  jumpArrival: { id: string; count: number } | null
   folderOfFile: (path: string) => string | null
   referenceFile: (path: string) => ((firstLine: number, lastLine: number) => void) | undefined
 }) {
@@ -4236,6 +4248,9 @@ function Pane(props: {
         if (session && !isDraft) terminals.focusSession(session.id)
       }}
     >
+      {props.focused && props.jumpArrival && props.jumpArrival.id === session?.id && (
+        <span className="pane-arrival" aria-hidden="true" key={props.jumpArrival.count} />
+      )}
       {tabMenu && menuSession && (
         <TabMenu
           at={tabMenu}
@@ -4447,7 +4462,29 @@ function Pane(props: {
                 if (!event.repeat) window.oyakata.copyText(session.cwd)
               } : undefined}
             >
-              {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
+              {!isDraft && (
+                <div
+                  className={`pane-body ${chat ? 'hidden' : ''}`}
+                  ref={bodyRef}
+                  onDragOver={(e) => {
+                    if (!e.dataTransfer.types.includes(FILE_PATH_DRAG)) return
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = 'copy'
+                  }}
+                  onDrop={(e) => {
+                    const dropped = e.dataTransfer.getData(FILE_PATH_DRAG)
+                    if (!dropped || !session) return
+                    // A file from the file tree: its path is written where the cursor is, as typed.
+                    e.preventDefault()
+                    e.stopPropagation()
+                    // A path that would press Enter when pasted (a line break in its name) is not written.
+                    const typed = terminals.typedPath(session, dropped)
+                    if (typed === null) return
+                    terminals.pasteWithoutSending(session.id, typed)
+                    terminals.focusSession(session.id)
+                  }}
+                />
+              )}
               {chat && <ChatView
                 key={session.id}
                 session={session}

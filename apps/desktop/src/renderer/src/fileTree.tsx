@@ -7,7 +7,7 @@
 // written over (see copyIntoFolder).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { markFor, matchShortcut, parseFileMarks, type FileMark, type FileMarks, type FolderListing } from '@oyakata/core'
+import { FILE_PATH_DRAG, markFor, matchShortcut, parseFileMarks, type FileMark, type FileMarks, type FolderListing } from '@oyakata/core'
 import { openFile, watchFolder } from './files'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
@@ -256,6 +256,12 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
             style={{ paddingLeft: 6 + row.depth * 12 }}
             title={row.more ? undefined : row.path}
             onFocus={() => setFocused(row.path)}
+            draggable={!row.more}
+            onDragStart={(e) => {
+              // To a terminal, which writes the path in (see the pane in App.tsx).
+              e.dataTransfer.setData(FILE_PATH_DRAG, joinPath(folder, row.path))
+              e.dataTransfer.effectAllowed = 'copy'
+            }}
             onClick={() => choose(row)}
             onDoubleClick={() => choose(row, true)}
             onContextMenu={(e) => menu(e, row)}
