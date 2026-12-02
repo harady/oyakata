@@ -1044,6 +1044,17 @@ export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNo
         tabIndex={0}
         aria-label={t('Changes')}
         onKeyDown={(e) => {
+          // Ctrl+Shift+A: a note on the change shown now (the first one before any is stepped to),
+          // on the diff itself; the box being written in keeps its own keys.
+          if (props.notes && e.target === e.currentTarget && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'a' && !e.nativeEvent.isComposing) {
+            const run = current ?? runs[0]
+            const line = run ? props.lines.slice(run.start, run.end).find((l) => l.newNo !== undefined) : props.lines.find((l) => l.newNo !== undefined)
+            if (line) {
+              e.preventDefault()
+              props.notes.onAdd(line)
+            }
+            return
+          }
           if (e.key !== 'F7') return
           e.preventDefault()
           go(e.shiftKey ? -1 : 1)

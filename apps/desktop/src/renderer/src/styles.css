@@ -294,6 +294,8 @@ button.p-branch:hover { text-decoration: underline; }
 .history-bar { display: flex; gap: 4px; padding: 8px 8px 4px; }
 .history-search { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 3px 7px; font-size: 12px; background: var(--field); color: inherit; }
 .history-refresh { padding: 0 8px; }
+.history-options { height: 100%; }
+.history-sort-note { margin: 4px 10px; font-size: 11px; color: var(--muted); }
 .history-scope { display: flex; gap: 2px; padding: 2px 8px 6px; }
 .history-scope button { flex: 1; border: 1px solid transparent; background: none; color: var(--muted); border-radius: 6px; padding: 2px 4px; font-size: 11.5px; white-space: nowrap; }
 .history-scope button:hover { color: var(--ink); background: var(--off-soft); }
