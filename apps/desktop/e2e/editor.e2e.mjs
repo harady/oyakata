@@ -95,6 +95,23 @@ try {
   check('the session’s tab stays beside it', (await page.locator('.pane .tab', { hasText: 'Work' }).count()) === 1)
   await shot('editor-1-open.png')
 
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const settings = page.locator('.modal.settings')
+  const changeFont = async (name, font) => {
+    const input = settings.getByRole('textbox', { name, exact: true })
+    await input.fill(font)
+    await input.press('Enter')
+  }
+  const drawing = page.locator('.pane .file-editor .view-lines')
+  const editorUses = (font) => until(page, () => drawing.evaluate((el, expected) => getComputedStyle(el).fontFamily.includes(expected), font))
+  await changeFont('Terminal font', 'Consolas')
+  check('an unset editor font follows the terminal font', await editorUses('Consolas'))
+  await changeFont('Editor font', 'Courier New')
+  check('an open editor applies its own font immediately', await editorUses('Courier New'))
+  await settings.locator('[data-setting="editor-font"]').getByRole('button', { name: 'Reset' }).click()
+  check('reset makes the open editor follow the terminal font again', await editorUses('Consolas'))
+  await page.keyboard.press('Escape')
+
   // The next one takes its place; a double press keeps one.
   await row('other.txt').click()
   check('the next file pressed takes the place of one only looked at', await until(page, async () => (await fileTabs.count()) === 1 && (await fileTabs.first().locator('.tab-title').textContent()) === 'other.txt'))

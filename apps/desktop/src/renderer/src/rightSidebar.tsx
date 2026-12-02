@@ -7,7 +7,7 @@ import { useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
 import { ChangesView } from './changes'
 import { FileTree } from './fileTree'
 import { HistoryView } from './history'
-import type { PastConversation } from '@oyakata/core'
+import type { PastConversation, VendorId } from '@oyakata/core'
 import type { ChangesNotes } from './diffNotes'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
@@ -112,7 +112,10 @@ export function RightSidebar(props: {
   busy: boolean
   onOpenFile: (path: string, keep: boolean) => void
   /** For the History tab (see HistoryView). */
-  history: { workbenchFolders: readonly string[]; projectFolder: string | null; inApp: ReadonlySet<string>; onResume: (c: PastConversation) => void }
+  history: {
+    workbenchFolders: readonly string[]; projectFolder: string | null; inApp: ReadonlySet<string>
+    onResume: (c: PastConversation) => void; commandFor: (vendor: VendorId) => string
+  }
   /** Notes on the folder's changes, for an agent (the Changes tab). */
   notes?: ChangesNotes
   reviewSessionId?: string
