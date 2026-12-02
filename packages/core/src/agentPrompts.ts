@@ -175,13 +175,21 @@ export function selectorOpen(lines: readonly string[]): boolean {
   return bottom.slice(-4).some((l) => l.includes('·') && SELECTOR_KEY.test(l))
 }
 
-/** Codex draws its composer near the bottom of its live screen, above its status and shortcuts. */
-export function codexInputEmpty(lines: readonly string[]): boolean | null {
-  const bottom = lines.filter((line) => line.trim()).slice(-5)
-  const prompt = bottom.reverse().find((line) => /^\s*›(?:\s|$)/.test(line))
-  if (prompt === undefined || /^\s*›\s*\d+\./.test(prompt)) return null
-  // As for Claude Code, the caller leaves out the faint example drawn in an empty box.
-  return prompt.trim() === '›'
+/** Codex reserves the first column for its prompt; text on later composer rows is indented. */
+const CODEX_PROMPT = /^›(?:\s|$)/
+
+/**
+ * Reads the live screen without faint text and as drawn. An empty composer shows a faint example.
+ * Without that evidence, any text below a bare prompt may be a continuation of the draft.
+ */
+export function codexInputEmpty(lines: readonly string[], drawn: readonly string[]): boolean | null {
+  const at = lines.findLastIndex((line) => CODEX_PROMPT.test(line))
+  const prompt = lines[at]
+  if (prompt === undefined || /^›\s*\d+\./.test(prompt)) return null
+  if (prompt.trimEnd() !== '›') return false
+  const drawnPrompt = drawn.findLast((line) => CODEX_PROMPT.test(line))
+  if (drawnPrompt !== undefined && drawnPrompt.trimEnd() !== '›') return true
+  return !lines.slice(at + 1).some((line) => line.trim())
 }
 
 /**

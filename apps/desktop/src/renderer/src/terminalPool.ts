@@ -1470,7 +1470,7 @@ function mailNotNow(sessionId: string, vendor: string, midTurn = false): MailNot
   if (selectorOpen(lines)) return 'menu'
   if (hasInputBox) {
     const text = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
-    const empty = vendor === 'claude' ? claudeInputEmpty(text) : codexInputEmpty(text)
+    const empty = vendor === 'claude' ? claudeInputEmpty(text) : codexInputEmpty(text, lines)
     if (empty !== true) return empty === false ? 'draft' : 'no-input-box'
   }
   // At work, its screen never keeps still (what it is doing is drawn as it goes): its empty box will do.
