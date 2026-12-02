@@ -203,7 +203,7 @@ import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
 import { addToChatDraft, insertChatReference, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
 import { attachDroppedFiles } from './draftAttachments'
-import { ChecksMark } from './checks'
+import { ChecksMark, PullRequestActivityDialog } from './checks'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
 import { headDetail, headLabel, useGitHead } from './gitHead'
@@ -2601,6 +2601,11 @@ function Sidebar(props: {
   const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id))
   const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; keyboardFrom?: HTMLButtonElement } | null>(null)
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
+  const [prActivity, setPrActivity] = useState<{ root: string; pr: PullRequest; from?: HTMLElement } | null>(null)
+  const closePrActivity = useCallback(() => {
+    setPrActivity(null)
+    prActivity?.from?.focus()
+  }, [prActivity])
   const [renaming, setRenaming] = useState<string | null>(null)
   const sessionList = useRef<HTMLElement>(null)
   const renameReturn = useRef<string | null>(null)
@@ -3107,6 +3112,7 @@ function Sidebar(props: {
           session={menuSession}
           onSplit={() => props.onShow(menuSession.id, true)}
           pullRequest={props.pullRequestOf(menuSession)}
+          onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom })}
           onRename={() => setRenaming(menuSession.id)}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
           onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}
@@ -3117,6 +3123,7 @@ function Sidebar(props: {
           onClose={closeRowMenu}
         />
       )}
+      {prActivity && <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />}
     </aside>
   )
 }
@@ -3231,6 +3238,7 @@ function SessionRowMenu(props: {
   keyboardFrom?: HTMLButtonElement
   session: Session
   pullRequest?: PullRequest
+  onPullRequestActivity: (root: string, pr: PullRequest) => void
   onSplit: () => void
   onRename: () => void
   onToggleRead: () => void
@@ -3277,6 +3285,7 @@ function SessionRowMenu(props: {
             />
             <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
             <MenuItem label={t('Copy pull request number')} onPick={pick(() => window.oyakata.copyText('#' + pullRequest.number))} />
+            <MenuItem label={t('Show pull request activity')} onPick={pick(() => props.onPullRequestActivity(worktree.root, pullRequest))} />
           </>
         )}
         <MenuItem

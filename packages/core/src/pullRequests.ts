@@ -110,3 +110,74 @@ export function parsePullRequestView(json: string): PullRequestToWorkOn | null {
   const title = typeof v.title === 'string' ? v.title.replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 200) : ''
   return { number, title, state, url: v.url as string, branch, fork: v.isCrossRepository === true, repo: page[1]!.toLowerCase() }
 }
+
+export type GitHubReadError = 'missing-cli' | 'authentication' | 'forbidden' | 'not-found' | 'rate-limited' | 'unreachable' | 'failed'
+
+/** A 403 can mean a rate limit, authentication or missing access. Read its message first. */
+export function gitHubReadError(message: string, code?: string | number, killed?: boolean): GitHubReadError {
+  if (code === 'ENOENT') return 'missing-cli'
+  if (/rate limit|secondary rate|abuse detection|HTTP 429/i.test(message)) return 'rate-limited'
+  if (/auth login|not logged in|bad credentials|authentication|HTTP 401/i.test(message)) return 'authentication'
+  if (/HTTP 403|forbidden|resource not accessible/i.test(message)) return 'forbidden'
+  if (/HTTP 404|could not resolve to a pullrequest|no pull requests? found/i.test(message)) return 'not-found'
+  if (killed || /timeout|timed out|no such host|connection (?:refused|reset)|network is unreachable/i.test(message)) return 'unreachable'
+  return 'failed'
+}
+
+export type GitHubBudgetKind = 'core' | 'graphql' | 'search'
+export interface GitHubBudgetRow {
+  kind: GitHubBudgetKind
+  remaining: number
+  limit: number
+  reset: number
+}
+
+function jsonRecord(json: string): Record<string, unknown> | null {
+  try {
+    const value = JSON.parse(json) as unknown
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
+  } catch {
+    return null
+  }
+}
+
+export function parseGitHubBudget(json: string): GitHubBudgetRow[] {
+  const resources = jsonRecord(json)?.resources as Partial<Record<GitHubBudgetKind, Partial<GitHubBudgetRow>>> | undefined
+  return (['core', 'graphql', 'search'] as const).flatMap((kind): GitHubBudgetRow[] => {
+    const { remaining, limit, reset } = resources?.[kind] ?? {}
+    if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 0 ||
+        typeof remaining !== 'number' || !Number.isSafeInteger(remaining) || remaining < 0 || remaining > limit ||
+        typeof reset !== 'number' || !Number.isSafeInteger(reset) || reset < 0) return []
+    return [{ kind, remaining, limit, reset }]
+  })
+}
+
+export interface PullRequestActivityRow {
+  author: string
+  body: string
+  at: string
+  state: string
+}
+
+export interface PullRequestActivity {
+  comments: PullRequestActivityRow[]
+  reviews: PullRequestActivityRow[]
+}
+
+/** The latest comments and reviews from gh. Bodies stay plain text and are bounded for display. */
+export function parsePullRequestActivity(json: string): PullRequestActivity | null {
+  const data = jsonRecord(json)
+  if (!data || !Array.isArray(data.comments) || !Array.isArray(data.reviews)) return null
+  const rows = (list: unknown[], review: boolean) => list.slice(-30).reverse().flatMap((value): PullRequestActivityRow[] => {
+    if (!value || typeof value !== 'object') return []
+    const item = value as Record<string, unknown>
+    const body = typeof item.body === 'string' ? item.body.trim().slice(0, 4096) : ''
+    const state = review && typeof item.state === 'string' ? item.state : ''
+    if (!body && !state) return []
+    const actor = item.author as { login?: unknown } | null
+    const at = review ? item.submittedAt : item.createdAt
+    return [{ author: typeof actor?.login === 'string' ? actor.login.slice(0, 100) : '', body,
+      at: typeof at === 'string' && Number.isFinite(Date.parse(at)) ? at : '', state: state.slice(0, 40) }]
+  })
+  return { comments: rows(data.comments, false), reviews: rows(data.reviews, true) }
+}

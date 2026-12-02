@@ -1,8 +1,38 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parsePullRequests, parsePullRequestView, pullRequestAsked } from './index.ts'
+import { gitHubReadError, parseGitHubBudget, parsePullRequestActivity, parsePullRequests, parsePullRequestView, pullRequestAsked } from './index.ts'
 
 const pr = (o: Record<string, unknown>) => ({ headRefName: 'feature/a', number: 1, state: 'OPEN', isDraft: false, url: 'https://github.com/o/r/pull/1', updatedAt: '2026-01-01T00:00:00Z', ...o })
+
+test('GitHub rate limits are distinct from access errors and connection failures', () => {
+  assert.equal(gitHubReadError('HTTP 403: API rate limit exceeded'), 'rate-limited')
+  assert.equal(gitHubReadError('HTTP 429'), 'rate-limited')
+  assert.equal(gitHubReadError('HTTP 403: Resource not accessible by integration'), 'forbidden')
+  assert.equal(gitHubReadError('HTTP 401: Bad credentials'), 'authentication')
+  assert.equal(gitHubReadError('HTTP 404: Not Found'), 'not-found')
+  assert.equal(gitHubReadError('network connection timed out'), 'unreachable')
+  assert.equal(gitHubReadError('spawn gh ENOENT', 'ENOENT'), 'missing-cli')
+})
+
+test('the budget shows the three usable counter families and ignores invalid counters', () => {
+  const row = { limit: 100, remaining: 20, reset: 1800000000 }
+  const resources = { core: row, graphql: { ...row, remaining: -1 }, search: { ...row, remaining: 0 }, other: row }
+  assert.deepEqual(parseGitHubBudget(JSON.stringify({ resources })), [
+    { kind: 'core', ...row },
+    { kind: 'search', ...row, remaining: 0 },
+  ])
+})
+
+test('activity keeps recent plain-text comments and reviews with no body', () => {
+  const author = { login: 'reviewer' }
+  const at = '2026-01-01T00:00:00Z'
+  const comments = Array.from({ length: 31 }, (_, i) => ({ author, body: `<b>Comment ${i}</b>`, createdAt: at }))
+  const got = parsePullRequestActivity(JSON.stringify({ comments, reviews: [{ author: null, body: '', submittedAt: at, state: 'APPROVED' }] }))
+  assert.equal(got?.comments.length, 30)
+  assert.deepEqual(got?.comments[0], { author: 'reviewer', body: '<b>Comment 30</b>', at, state: '' })
+  assert.deepEqual(got?.reviews, [{ author: '', body: '', at, state: 'APPROVED' }])
+  assert.equal(parsePullRequestActivity('{}'), null)
+})
 
 test("each branch's pull request is read from gh's list, with its state", () => {
   const list = [
