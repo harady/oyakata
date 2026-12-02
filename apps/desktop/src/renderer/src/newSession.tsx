@@ -33,12 +33,14 @@ import type { WorktreeList } from '../../shared/api'
 export function NewSessionPage(props: {
   session: Session
   defaultView: SessionView
+  defaultAgent: VendorId
   /** Folders of earlier sessions, most recent first. */
   folders: string[]
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the list (one found here and not used can be left out in the settings). */
   shownFor: (vendor: VendorId) => boolean
   onPickVendor: (vendor: VendorId) => void
+  onSetDefaultAgent: (vendor: VendorId) => void
   onPickFolder: (cwd: string) => void
   onOptions: (launch: LaunchOptions) => void
   /** Starts the session; resolves to why it could not (its worktree could not be made), or null. */
@@ -46,6 +48,7 @@ export function NewSessionPage(props: {
   onToggleWorktree: (on: boolean) => void
 }) {
   const { session } = props
+  const [defaultMenu, setDefaultMenu] = useState<{ vendor: VendorId; anchor: HTMLButtonElement } | null>(null)
   const [text, setText] = useState('')
   const ref = useRef<HTMLTextAreaElement>(null)
   const label = vendorById(session.vendor).label
@@ -161,7 +164,9 @@ export function NewSessionPage(props: {
                   vendor={v.id}
                   command={props.commandFor(v.id)}
                   checked={v.id === session.vendor}
+                  isDefault={v.id === props.defaultAgent}
                   onPick={() => props.onPickVendor(v.id)}
+                  onMenu={(anchor) => setDefaultMenu({ vendor: v.id, anchor })}
                 />
               ))}
             </div>
@@ -183,6 +188,9 @@ export function NewSessionPage(props: {
               </details>
             )}
           </section>
+          {defaultMenu && (
+            <DefaultAgentMenu anchor={defaultMenu.anchor} onClose={() => setDefaultMenu(null)} onPick={() => props.onSetDefaultAgent(defaultMenu.vendor)} />
+          )}
           <section className="new-card" aria-label={t('Folder')}>
             <h3>{t('Folder')}</h3>
             <div className="pick-list" role="radiogroup" aria-label={t('Folder')}>
@@ -500,7 +508,39 @@ function useFoundExtras(commandFor: (vendor: VendorId) => string): ReadonlySet<V
   return found
 }
 
-function AgentOption(props: { vendor: VendorId; command: string; checked: boolean; onPick: () => void }) {
+function DefaultAgentMenu(props: { anchor: HTMLButtonElement; onClose: () => void; onPick: () => void }) {
+  const menu = useRef<HTMLButtonElement>(null)
+  useEffect(() => { menu.current?.focus() }, [])
+  const bounds = props.anchor.getBoundingClientRect()
+  const closeWithFocus = () => {
+    props.onClose()
+    props.anchor.focus()
+  }
+  return (
+    <div
+      className="options-menu"
+      role="menu"
+      aria-label={t('Agent options')}
+      style={{
+        left: `clamp(8px, ${bounds.left}px, calc(100vw - 268px))`,
+        ...(window.innerHeight - bounds.bottom < 55 ? { bottom: window.innerHeight - bounds.top + 4 } : { top: bounds.bottom + 4 }),
+      }}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) props.onClose() }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return
+        e.preventDefault()
+        e.stopPropagation()
+        closeWithFocus()
+      }}
+    >
+      <button ref={menu} type="button" className="menu-item" role="menuitem" onClick={() => { props.onPick(); closeWithFocus() }}>
+        {t('Set as default')}
+      </button>
+    </div>
+  )
+}
+
+function AgentOption(props: { vendor: VendorId; command: string; checked: boolean; isDefault: boolean; onPick: () => void; onMenu: (anchor: HTMLButtonElement) => void }) {
   const { check } = useAgentCheck(props.vendor, props.command, undefined, true)
   const v = vendorById(props.vendor)
   const note =
@@ -523,12 +563,22 @@ function AgentOption(props: { vendor: VendorId; command: string; checked: boolea
       data-vendor={props.vendor}
       title={props.vendor === 'shell' ? undefined : t('Runs {command}', { command: props.command })}
       onClick={props.onPick}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        if (!props.isDefault) props.onMenu(e.currentTarget)
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
+        e.preventDefault()
+        if (!props.isDefault) props.onMenu(e.currentTarget)
+      }}
     >
       <AgentMark vendor={props.vendor} size={16} />
       <span className="pi-text">
         <span className="pi-label">{props.vendor === 'shell' ? t('Shell') : v.label}</span>
       </span>
       {note && <span className="pi-hint">{note}</span>}
+      {props.isDefault && <span className="pi-hint">{t('Default')}</span>}
       {props.checked && (
         <span className="pi-check" aria-hidden="true">
           ✓

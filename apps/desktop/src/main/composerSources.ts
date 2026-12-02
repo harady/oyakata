@@ -97,8 +97,8 @@ function walk(root: string): string[] {
 export async function folderFiles(cwd: string): Promise<string[]> {
   // Through the app's one way of running git (see worktrees.ts): no command the repository's
   // configuration names runs, and nothing is read while the folder is being taken away.
-  const listed = await git(cwd, ['ls-files', '--cached', '--others', '--exclude-standard'], 15_000, undefined, { optional: true })
-  if (listed.ok) return listed.out.split('\n').filter(Boolean).slice(0, FILE_LIMIT)
+  const listed = await git(cwd, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], 15_000, undefined, { optional: true })
+  if (listed.ok) return listed.out.split('\0').filter(Boolean).slice(0, FILE_LIMIT)
   return listed.err === GIT_LEFT_OUT ? [] : walk(cwd)
 }
 

@@ -11,6 +11,7 @@
 //   pnpm build && node e2e/chat-only.e2e.mjs
 
 import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
@@ -25,6 +26,11 @@ const userData = tempFolder()
 const claudeConfig = join(userData, 'claude-config')
 const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })
+execFileSync('git', ['init', '--quiet'], { cwd: work, windowsHide: true })
+mkdirSync(join(work, 'guide', 'chapter'), { recursive: true })
+writeFileSync(join(work, 'guide', 'chapter', 'intro.md'), '# Introduction\n')
+mkdirSync(join(work, '資料'), { recursive: true })
+writeFileSync(join(work, '資料', 'intro.md'), '# Introduction\n')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const appTemp = join(userData, 'tmp')
@@ -353,6 +359,23 @@ try {
   check('it shows as a chat, with no terminal', (await page.locator('.pane .xterm:visible').count()) === 0)
 
   const box = page.locator('.composer textarea')
+  await box.type('Read @chapt')
+  const folderPicker = page.getByRole('listbox', { name: 'Files and folders' })
+  const firstPath = folderPicker.locator('.picker-label').first()
+  check('@ offers a nested folder before the files in it', await until(async () => (await firstPath.innerText()) === 'guide/chapter/'))
+  const folderShot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'chat-folder-picker.png'), Buffer.from(folderShot, 'base64'))
+  await box.press('Tab')
+  check('Tab puts the relative folder reference in the draft', await until(async () => (await box.inputValue()) === 'Read @guide/chapter '))
+  await box.fill('Read @資')
+  check('Git folder names are shown with their original characters', await until(async () => (await firstPath.innerText()) === '資料/'))
+  await box.press('Tab')
+  check('the inserted folder name retains those characters', await until(async () => (await box.inputValue()) === 'Read @資料 '))
   await box.fill('hello')
   await box.press('Enter')
   check('the reply shows while it is being written', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Got it')))
