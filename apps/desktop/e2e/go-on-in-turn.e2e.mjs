@@ -29,6 +29,8 @@ writeFileSync(script, String.raw`
 import { appendFileSync, writeFileSync } from 'node:fs'
 
 const [kind, ...args] = process.argv.slice(2)
+appendFileSync('runs', process.argv.slice(2).join(' ') + '\n')
+process.on('exit', (code) => appendFileSync('runs', 'exit ' + code + '\n'))
 if (args.includes('--version')) {
   console.log('2.1.334 (Claude Code)')
   process.exit(0)
@@ -42,12 +44,13 @@ if (kind !== 'claude') {
   process.stdin.setRawMode?.(true)
   let input = ''
   process.stdin.on('data', (chunk) => {
-    input += chunk.toString()
-    const end = input.indexOf('\x1b[201~\r')
+    // What is typed or pasted (with or without the paste's marks), taken on Enter.
+    input += chunk.toString().replace(/\x1b\[20[01]~/g, '')
+    const end = input.indexOf('\r')
     if (end < 0) return
-    const text = input.slice(input.indexOf('\x1b[200~') + 6, end)
-    appendFileSync('submitted', Date.now() + ' ' + text + '\n')
-    input = ''
+    const text = input.slice(0, end)
+    input = input.slice(end + 1)
+    if (text) appendFileSync('submitted', Date.now() + ' ' + text + '\n')
   })
 }
 `)
@@ -58,7 +61,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
     { id: 'wb-behind', name: 'Behind bench', layout: { kind: 'pane', id: 'p-behind', sessionId: 's-behind' } },
   ],
   sessions: sessions.map(({ id, title, cwd, conversation }, i) => ({ id, title, cwd, vendor: 'claude', createdAt: i + 1, view: 'terminal', vendorSessionId: conversation })),
-  settings: { commands: { claude: "node '" + script + "' claude" } },
+  settings: { shell: "node '" + script + "' shell", commands: { claude: "node '" + script + "' claude" } },
 }))
 // Both were at work when the app last went.
 writeFileSync(join(userData, 'working-sessions.json'), JSON.stringify(sessions.map(({ id }) => id)))
@@ -84,9 +87,11 @@ const askedAt = ({ cwd }) => {
 }
 
 try {
-  await app.firstWindow()
+  const page = await app.firstWindow()
   const [front, behind] = sessions
-  assert(await until(() => askedAt(front) > 0, 30_000), 'the session in front should be asked to go on')
+  const panes = () => page.evaluate(() => [...document.querySelectorAll('.pane .xterm-rows')].map((r) => r.textContent).join('\n----\n'))
+  const runs = ({ cwd }) => (existsSync(join(cwd, 'runs')) ? readFileSync(join(cwd, 'runs'), 'utf8') : '')
+  assert(await until(() => askedAt(front) > 0, 30_000), `the session in front should be asked to go on: ${runs(front)} ${await panes()}`)
   assert(!askedAt(behind) || askedAt(behind) > askedAt(front), 'the one behind, ready first, should not be asked before the one in front')
   console.log('The session in front was asked to go on first.')
   // No room on the computer now: the one behind waits past the gap.
