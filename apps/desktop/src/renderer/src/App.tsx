@@ -94,6 +94,7 @@ import {
   parseListView,
   type GroupBy,
   type ListView,
+  type SessionGroup,
   type SortBy,
   defaultVendor,
   hasChatView,
@@ -245,7 +246,7 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
   const theme = loaded ? resolvedTheme(settings, systemDark) : startTheme
   const fontSize = terminalFontSize(settings)
   const scrollback = terminalScrollback(settings)
-  const { fontFamily, lineHeight, cursor, cursorBlink } = terminalLook(settings)
+  const { fontFamily, lineHeight, padding, cursor, cursorBlink } = terminalLook(settings)
   const appFont = cleanFontFamily(settings?.appFontFamily)
   useEffect(() => {
     const root = document.documentElement.style
@@ -260,8 +261,8 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
     document.documentElement.dataset.editorTheme = forcedColors
       ? (systemDark ? 'hc-black' : 'hc-light')
       : (theme === 'dark' ? 'vs-dark' : 'vs')
-    terminals.setAppearance({ theme, forcedColors, fontSize, scrollback, fontFamily, lineHeight, cursor, cursorBlink })
-  }, [theme, systemDark, forcedColors, fontSize, scrollback, fontFamily, lineHeight, cursor, cursorBlink])
+    terminals.setAppearance({ theme, forcedColors, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink })
+  }, [theme, systemDark, forcedColors, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink])
   // The chat view's text and code sizes, as CSS variables the chat's styles use.
   const chat = CHAT_TEXT_SIZES[chatTextSize(settings)]
   useEffect(() => {
@@ -2637,11 +2638,9 @@ function Sidebar(props: {
     }
   }
   const menuSession = rowMenu ? props.state.sessions.find((s) => s.id === rowMenu.sessionId) : undefined
-  const groups = groupSessions(listed, listView, {
-    platform: window.oyakata.platform,
-    statusOf,
-    startOfToday: new Date().setHours(0, 0, 0, 0),
-  })
+  const listContext = { platform: window.oyakata.platform, statusOf, startOfToday: new Date().setHours(0, 0, 0, 0) }
+  const groups = groupSessions(listed, listView, listContext)
+  const projectChoices = () => groupSessions(listed, { ...DEFAULT_LIST_VIEW, sortBy: 'name', ascending: true }, listContext)
   if (listView.groupBy === 'folder' && projectOrder.length) {
     const ranks = new Map(projectOrder.map((key, i) => [key, i]))
     const rank = (key: string) => ranks.get(key) ?? ranks.size
@@ -2834,7 +2833,7 @@ function Sidebar(props: {
             </span>
             <span className="section-name">{listView.groupBy === 'folder' ? t('Projects') : t('Sessions')}</span>
           </button>
-          <ListViewMenu view={listView} onChange={changeListView} resetProjectOrder={projectOrder.length ? () => saveProjectOrder([]) : undefined} />
+          <ListViewMenu view={listView} onChange={changeListView} projectChoices={projectChoices} resetProjectOrder={projectOrder.length ? () => saveProjectOrder([]) : undefined} />
           <button className="head-action" title={t('New session')} aria-label={t('New session in a folder')} onClick={open}>
             ＋
           </button>
@@ -2842,7 +2841,9 @@ function Sidebar(props: {
         {!isFolded('section:sessions') && (
           <>
             {listed.length === 0 && <p className="hint">{t('No sessions yet.')}</p>}
-            {listed.length > 0 && groups.length === 0 && listView.statusFilter && <p className="hint">{t('No sessions match this status.')}</p>}
+            {listed.length > 0 && groups.length === 0 && (
+              <p className="hint">{t(listView.projectFilter ? 'No sessions match these filters.' : 'No sessions match this status.')}</p>
+            )}
             {groups.map((g, index) => {
               const folded = g.label !== '' && isFolded(g.key)
               // Folder names are the user's own; status and date headings are the app's words.
@@ -3287,9 +3288,16 @@ const GROUP_BY_LABEL: Record<GroupBy, () => string> = {
 const SORT_BY_LABEL: Record<SortBy, () => string> = { updated: () => t('Last updated'), created: () => t('Created'), name: () => t('Name') }
 
 /** The ⚙ on the sessions heading: how they are grouped, sorted and filtered. */
-function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => void; resetProjectOrder?: () => void }) {
+function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => void; projectChoices: () => SessionGroup[]; resetProjectOrder?: () => void }) {
   const { view } = props
+  const [choosingProject, setChoosingProject] = useState(false)
+  const choices = choosingProject || view.projectFilter ? props.projectChoices() : []
+  const projectLabel = view.projectFilter && (choices.find((group) => group.key === view.projectFilter)?.label ?? folderName(view.projectFilter))
   const [at, setAt] = useState<{ left: number; offset: number; above: boolean } | null>(null)
+  const close = useCallback(() => {
+    setChoosingProject(false)
+    setAt(null)
+  }, [])
   const ref = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -3297,22 +3305,49 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
       e.stopPropagation()
-      setAt(null)
-      trigger.current?.focus()
+      if (choosingProject) setChoosingProject(false)
+      else {
+        close()
+        trigger.current?.focus()
+      }
     }
-    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setAt(null)
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && close()
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('mousedown', onDown, true)
     return () => {
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('mousedown', onDown, true)
     }
-  }, [at])
+  }, [at, choosingProject, close])
+  useLayoutEffect(() => {
+    if (!at) return
+    const selector = choosingProject ? '.project-filter-back' : '.list-view-menu button'
+    ref.current?.querySelector<HTMLButtonElement>(selector)?.focus()
+  }, [at, choosingProject])
   const set = (patch: Partial<ListView>) => props.onChange({ ...view, ...patch })
+  const pickProject = (projectFilter?: string) => {
+    set({ projectFilter })
+    close()
+    trigger.current?.focus()
+  }
   const byName = view.sortBy === 'name'
   const filter = STATUS_FILTERS.find((g) => g.key === view.statusFilter)
   return (
     <div className="list-view-tools" ref={ref}>
+      {projectLabel && (
+        <button
+          className="session-filter"
+          aria-label={t('Clear project filter ({project})', { project: projectLabel })}
+          title={t('Clear project filter ({project})', { project: projectLabel })}
+          onClick={() => {
+            set({ projectFilter: undefined })
+            trigger.current?.focus()
+          }}
+        >
+          <span>{projectLabel}</span>
+          <span aria-hidden="true">×</span>
+        </button>
+      )}
       {filter && (
         <button
           className="session-filter"
@@ -3335,7 +3370,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
         aria-haspopup="menu"
         aria-expanded={at !== null}
         onClick={(e) => {
-          if (at) return setAt(null)
+          if (at) return close()
           const r = e.currentTarget.getBoundingClientRect()
           const below = window.innerHeight - r.bottom
           const above = below < 520 && r.top > below
@@ -3352,10 +3387,29 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
         <div
           className="options-menu list-view-menu"
           role="menu"
-          aria-label={t('Group, sort and filter')}
+          aria-label={t(choosingProject ? 'Filter by project' : 'Group, sort and filter')}
+          onKeyDown={(event) => menuKeys(event.nativeEvent)}
           style={{ left: at.left, [at.above ? 'bottom' : 'top']: at.offset, maxHeight: `calc(100vh - ${at.offset + 8}px)` }}
         >
-          <MenuList>
+          {choosingProject ? (
+            <MenuList>
+              <button className="menu-item project-filter-back" role="menuitem" onClick={() => setChoosingProject(false)}>
+                ‹ {t('Back to filters')}
+              </button>
+              <MenuItem label={t('All projects')} checked={view.projectFilter === undefined} onPick={() => pickProject()} />
+              {choices.map((group) => (
+                <MenuItem
+                  key={group.key}
+                  label={group.label}
+                  detail={group.detail}
+                  checked={view.projectFilter === group.key}
+                  onPick={() => pickProject(group.key)}
+                />
+              ))}
+            </MenuList>
+          ) : <MenuList>
+            <MenuItem label={t('Filter by project')} hint={projectLabel || undefined} arrow onPick={() => setChoosingProject(true)} />
+            <hr />
             <p className="menu-heading">{t('Filter by status')}</p>
             <MenuItem label={t('All sessions')} checked={view.statusFilter === undefined} onPick={() => set({ statusFilter: undefined })} />
             {STATUS_FILTERS.map((g) => (
@@ -3382,7 +3436,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
               onClick={() => {
                 props.onChange(DEFAULT_LIST_VIEW)
                 props.resetProjectOrder?.()
-                setAt(null)
+                close()
                 trigger.current?.focus()
               }}
             >
@@ -3390,7 +3444,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
                 <span className="mi-label">{t('Reset to default')}</span>
               </span>
             </button>
-          </MenuList>
+          </MenuList>}
         </div>
       )}
     </div>

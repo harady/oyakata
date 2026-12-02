@@ -31,6 +31,7 @@ import {
   TERMINAL_FONT_SIZE,
   TERMINAL_FONT_FAMILY_DEFAULT,
   TERMINAL_LINE_HEIGHT,
+  TERMINAL_PADDING,
   TERMINAL_CURSOR_CHOICES,
   terminalLook,
   THEME_CHOICES,
@@ -90,6 +91,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'terminal-text-size': 'Terminal text size',
     'terminal-font': 'Terminal font',
     'terminal-line-spacing': 'Terminal line spacing',
+    'terminal-padding': 'Terminal padding',
     'terminal-cursor': 'Terminal cursor',
     'terminal-scrollback': 'Terminal scrollback',
     'terminal-clipboard': 'Terminal clipboard',
@@ -707,7 +709,7 @@ function AgentsGroup(props: { settings: AppSettings | undefined; update: Update 
     <>
       <h2>{t('Agents')}</h2>
       <p className="hint">
-        {t('The command each agent starts with, as you would type it in a terminal. Leave it empty for the default.')}
+        {t('The command each agent starts with, as you would type it in a terminal, with any arguments (such as --model). Leave it empty for the default.')}
       </p>
       <div className="setting" {...settingTarget('allow-skipping-permissions')}>
         <span className="setting-name">{t('Permissions')}</span>
@@ -911,7 +913,6 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
   )
 }
 
-/** The terminals' font, line spacing and cursor, below their text size. */
 function FontFamilySetting(props: { id: string; label: string; value?: string; placeholder: string; save: (value: string) => void }) {
   const [draft, setDraft] = useState<string | null>(null)
   return (
@@ -939,9 +940,11 @@ function FontFamilySetting(props: { id: string; label: string; value?: string; p
   )
 }
 
+/** The terminals' font, line spacing, padding and cursor, below their text size. */
 function TerminalLookSettings(props: { settings: AppSettings | undefined; update: Update }) {
   const look = terminalLook(props.settings)
   const setHeight = (terminalLineHeight: number) => props.update((s) => updateSettings(s, { terminalLineHeight }))
+  const setPadding = (terminalPadding: number) => props.update((s) => updateSettings(s, { terminalPadding }))
   const step = TERMINAL_LINE_HEIGHT.step
   return (
     <>
@@ -961,6 +964,25 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
           </button>
           {look.lineHeight !== TERMINAL_LINE_HEIGHT.default && (
             <button className="link" onClick={() => setHeight(TERMINAL_LINE_HEIGHT.default)}>
+              {t('Reset')}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="setting" {...settingTarget('terminal-padding')}>
+        <span className="setting-name" id="term-padding-label">
+          {t('Terminal padding')}
+        </span>
+        <div className="stepper" role="group" aria-labelledby="term-padding-label">
+          <button aria-label={t('Less')} disabled={look.padding <= TERMINAL_PADDING.min} onClick={() => setPadding(look.padding - TERMINAL_PADDING.step)}>
+            −
+          </button>
+          <output aria-live="polite">{look.padding}px</output>
+          <button aria-label={t('More')} disabled={look.padding >= TERMINAL_PADDING.max} onClick={() => setPadding(look.padding + TERMINAL_PADDING.step)}>
+            ＋
+          </button>
+          {look.padding !== TERMINAL_PADDING.default && (
+            <button className="link" onClick={() => setPadding(TERMINAL_PADDING.default)}>
               {t('Reset')}
             </button>
           )}
