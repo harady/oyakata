@@ -170,6 +170,7 @@ const known: Record<string, unknown> = {
   addDraftAttachment: async () => null,
   removeDraftAttachments: async () => false,
   prepareDraftAttachment: async () => null,
+  finishDraftSend: async () => {},
   onDraftAttachmentsChanged: () => () => {},
   imageFile: async () => null,
   imagePreview: async () => null,

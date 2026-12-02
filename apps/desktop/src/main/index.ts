@@ -1098,6 +1098,12 @@ function registerIpc(): void {
   })
   ipcMain.handle('draft-attachments:prepare', (_e, id: unknown, file: unknown) =>
     hasDraftSession(id) && typeof file === 'string' ? draftAttachments.prepare(id, file) : null)
+  ipcMain.handle('draft-attachments:finish-send', (_e, id: unknown, files: unknown, sent: unknown) => {
+    if (typeof id === 'string' && Array.isArray(files) && files.length <= 32 && files.every((file) => typeof file === 'string')) {
+      // The session can have closed while its composer was sending.
+      return draftAttachments.finishSend(id, files, sent === true)
+    }
+  })
   // A picture of a part of a page of the app's browser, saved as a pasted image is: where, or null.
   ipcMain.handle('browser:picture-part', async (_e, webContentsId: unknown, rect: unknown) => {
     const png = await picturePart(webContentsId, rect)

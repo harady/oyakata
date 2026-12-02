@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join } from 'node:path'
 import { isImageFile } from '@oyakata/core'
-import { DRAFT_ATTACHMENT_MAX_BYTES, type DraftAttachment } from '../shared/api'
+import { DRAFT_ATTACHMENT_MAX_BYTES, type DraftAttachment, type PreparedDraftAttachment } from '../shared/api'
 import { pastedImageExtension } from './attachments'
 import { readBoundedFile } from './readBoundedFile'
 
@@ -31,6 +31,7 @@ async function savedFile(dir: string, id: string) {
 
 export class DraftAttachments {
   private pending: Promise<unknown> | null = null
+  private prepared = new Map<string, { sessionId: string; path: string; folder: boolean }>()
 
   constructor(private readonly userData: string) {}
 
@@ -117,26 +118,37 @@ export class DraftAttachments {
   }
 
   /** A stable path for the agent to read, even when it takes the message later. */
-  prepare(sessionId: string, id: string): Promise<string | null> {
+  prepare(sessionId: string, id: string): Promise<PreparedDraftAttachment | null> {
     return this.run(async () => {
       if (!FILE_ID.test(id)) return null
       const file = await savedFile(this.folder(sessionId), id)
       if (!file) return null
+      const sendId = randomUUID()
       const pasted = id.startsWith('pasted-')
-      const dir = pasted ? join(this.userData, 'attachments') : join(this.folder(sessionId, true), id)
+      const dir = pasted ? join(this.userData, 'attachments') : join(this.folder(sessionId, true), sendId)
+      const path = join(dir, pasted ? 'pasted-' + sendId + extname(file.name) : file.name)
       await mkdir(dir, { recursive: true, mode: 0o700 })
-      const path = join(dir, pasted ? id + extname(file.name) : file.name)
-      // Keep the same path on retries. Never rewrite a file an earlier turn may be reading.
-      if (await stat(path).catch(() => null)) return path
-      const temporary = join(dir, '.copy-' + id)
+      const temporary = join(dir, '.copy-' + sendId)
       try {
         await copyFile(file.path, temporary)
         await rename(temporary, path)
-        return path
+        this.prepared.set(sendId, { sessionId, path: pasted ? path : dir, folder: !pasted })
+        return { id: sendId, path }
       } finally {
         await rm(temporary, { force: true }).catch(() => {})
       }
     }).catch(() => null)
+  }
+
+  finishSend(sessionId: string, ids: readonly string[], sent: boolean): Promise<void> {
+    return this.run(async () => {
+      for (const id of ids) {
+        const attempt = this.prepared.get(id)
+        if (attempt?.sessionId !== sessionId) continue
+        this.prepared.delete(id)
+        if (!sent) await rm(attempt.path, { recursive: attempt.folder, force: true }).catch(() => {})
+      }
+    })
   }
 
   prune(): Promise<void> {

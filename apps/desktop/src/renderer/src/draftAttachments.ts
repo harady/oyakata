@@ -168,14 +168,30 @@ export function draftFiles(sessionId: string): Snapshot {
   return drafts.get(sessionId)?.snapshot() ?? empty
 }
 
-export async function attachmentsForSend(sessionId: string, files: readonly PendingAttachment[]): Promise<ChatAttachment[]> {
-  return Promise.all(files.map(async (file) => {
-    // Files just picked keep their original path, as when sent from a terminal. A pasted or
-    // restored snapshot moves into the sent attachments' lifetime before the agent sees it.
-    const path = file.draft && file.path === file.draft.path
-      ? await window.oyakata.prepareDraftAttachment(sessionId, file.draft.id)
-      : file.path
-    if (!path) throw new Error('Could not prepare a draft attachment')
-    return { path, image: file.image }
-  }))
+export async function sendWithAttachments(
+  sessionId: string,
+  files: readonly PendingAttachment[],
+  send: (attachments: readonly ChatAttachment[]) => boolean | Promise<boolean>,
+): Promise<boolean> {
+  const copies: string[] = []
+  const attachments: ChatAttachment[] = []
+  let sent = false
+  try {
+    for (const file of files) {
+      // A file picked from disk keeps its path, as when sent from a terminal. A pasted or
+      // restored snapshot gets a path the agent can still read after the draft is cleared.
+      let path = file.path
+      if (file.draft?.path === path) {
+        const copy = await window.oyakata.prepareDraftAttachment(sessionId, file.draft.id)
+        if (!copy) return false
+        copies.push(copy.id)
+        path = copy.path
+      }
+      attachments.push({ path, image: file.image })
+    }
+    sent = await send(attachments)
+    return sent
+  } finally {
+    if (copies.length) await window.oyakata.finishDraftSend(sessionId, copies, sent).catch(() => {})
+  }
 }

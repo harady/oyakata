@@ -70,7 +70,7 @@ import { Diagram } from './diagram'
 import { recordSteer, useSteerTimes } from './steers'
 import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
 import { ATTACH_EVENT, AttachmentList, useFileDrop, type PendingAttachment } from './attachments'
-import { attachmentsForSend, draftFiles, useSessionAttachments } from './draftAttachments'
+import { draftFiles, sendWithAttachments, useSessionAttachments } from './draftAttachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
 import { ChatTasks } from './chatTasks'
@@ -2255,8 +2255,12 @@ function Composer(props: {
     setDraftQueueing(session.id, true)
     setSendQueued(false)
     try {
-      const prepared = await attachmentsForSend(session.id, attachments)
-      if (!(await editFollowUp({ kind: 'add', text, attachments: prepared }))) return
+      const added = await sendWithAttachments(session.id, attachments, (prepared) =>
+        editFollowUp({ kind: 'add', text, attachments: prepared }))
+      if (!added) {
+        setFollowUpError(true)
+        return
+      }
       const currentText = ref.current?.value ?? draftText(session.id)
       const current = draftFiles(session.id)
       props.onDiscardAttachments(attachments)
@@ -2309,8 +2313,8 @@ function Composer(props: {
     sending.current = true
     let accepted = false
     try {
-      const prepared = attachments.length ? await attachmentsForSend(session.id, attachments) : attachments
-      accepted = await chatTerminal().sendMessage(session.id, text, session.vendor, prepared)
+      accepted = await sendWithAttachments(session.id, attachments, (prepared) =>
+        chatTerminal().sendMessage(session.id, text, session.vendor, prepared))
     } catch {
       // A copy could not be opened or the session ended before the send arrived.
     } finally {

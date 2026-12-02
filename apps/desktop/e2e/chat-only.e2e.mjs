@@ -13,7 +13,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -759,14 +759,22 @@ try {
   })
   writeFileSync(join(shotsDir, 'chat-restored-draft-attachments.png'), Buffer.from(draftShot, 'base64'))
 
+  // When a send fails after preparation, its copy is discarded and the draft stays available.
+  const unsentCopy = await again.evaluate(({ sessionId, id }) => window.oyakata.prepareDraftAttachment(sessionId, id),
+    { sessionId, id: draftFile.id })
+  await again.evaluate(({ sessionId, id }) => window.oyakata.finishDraftSend(sessionId, [id], false),
+    { sessionId, id: unsentCopy.id })
+  check('a failed send discards its prepared copy and retains the draft', !existsSync(unsentCopy.path) && existsSync(draftFile.path))
+
   // The file is still readable at the path given to the agent after the draft has been cleared.
   await restoredBox.press('Enter')
   check('the restored image reaches the agent', await until(async () => (await restored.locator('.chat-list').innerText()).includes('(with 1 image)')))
   check('accepted attachments are removed from the draft store', await until(async () =>
     (await savedAttachments(again)).length === 0 && !existsSync(draftFile.path) && !existsSync(draftImage.path)))
-  const sentPath = join(userData, 'sent-draft-attachments', ...draftFile.path.split(/[\/]/).slice(-3))
+  const sentFolder = join(userData, 'sent-draft-attachments', draftFile.path.split(/[\/]/).at(-3))
+  const sentPaths = existsSync(sentFolder) ? readdirSync(sentFolder).map((dir) => join(sentFolder, dir, draftFile.name)) : []
   check('a distinct sent copy preserves the original filename and bytes',
-    existsSync(sentPath) && readFileSync(sentPath, 'utf8') === 'Notes to read later')
+    sentPaths.some((path) => existsSync(path) && readFileSync(path, 'utf8') === 'Notes to read later'))
 
   await attach(again, agedSource)
   const remove = restored.getByRole('button', { name: 'Remove expired.txt' })

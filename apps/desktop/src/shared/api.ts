@@ -151,6 +151,11 @@ export interface DraftAttachment extends ChatAttachment {
 
 export type DraftAttachmentSource = { path: string } | { data: Uint8Array; mime: string }
 
+export interface PreparedDraftAttachment {
+  id: string
+  path: string
+}
+
 export interface CodexFollowUp {
   id: number
   text: string
@@ -434,7 +439,8 @@ export interface OyakataApi {
   draftAttachments(sessionId: string): Promise<DraftAttachment[]>
   addDraftAttachment(sessionId: string, source: DraftAttachmentSource): Promise<DraftAttachment | null>
   removeDraftAttachments(sessionId: string, ids: string[]): Promise<boolean>
-  prepareDraftAttachment(sessionId: string, id: string): Promise<string | null>
+  prepareDraftAttachment(sessionId: string, id: string): Promise<PreparedDraftAttachment | null>
+  finishDraftSend(sessionId: string, ids: string[], sent: boolean): Promise<void>
   onDraftAttachmentsChanged(listener: (sessionId: string, closed: boolean) => void): () => void
   /** A picture of a part of a page of the app's browser (its <webview>'s contents ID, where the part is in its view), saved: where, or null. */
   picturePagePart(webContentsId: number, rect: { x: number; y: number; width: number; height: number }): Promise<string | null>
