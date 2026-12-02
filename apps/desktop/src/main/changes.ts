@@ -1,9 +1,7 @@
 // What a session's folder has changed, read from git (see branchChanges in @oyakata/core):
 // the changes not committed yet, and what its branch has committed since it left its base.
-// Only read: nothing here changes the repository, and nothing is fetched. A folder may be one
-// the person received from anyone, so git runs no command its configuration names (see `git`),
-// a file is read only inside the folder and never through a link, and only folders of the
-// app's own sessions are looked at.
+// Reading changes leaves the repository alone. Explicit stage and unstage actions update its
+// index. Only folders of the app's own sessions are looked at.
 
 import { lstat, readFile, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -11,7 +9,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { addedFile, insidePath, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup, type RecordedPatch } from '@oyakata/core'
 import { readBoundedFile } from './readBoundedFile'
 import { git } from './worktrees'
-import type { ImageChange } from '../shared/api'
+import type { ImageChange, StageChangeResult } from '../shared/api'
 
 /** A repository's folder (its top, or a worktree's) and its git folder. */
 export interface Repo {
@@ -43,16 +41,15 @@ export async function repoOf(folder: string): Promise<Repo | null> {
 }
 
 /**
- * Runs a read in a repository with git working from outside it: a process working in a folder
- * keeps it from being deleted on Windows, and the worktree may be taken away at any moment. A
- * read is left out while the app takes the worktree away (see removeWorktree).
+ * Runs git from outside the repository: a process working in a folder keeps it from being
+ * deleted on Windows. Do not start while the app takes the worktree away (see removeWorktree).
  */
-export function gitIn(repo: Repo, args: string[], timeout?: number) {
-  return git(tmpdir(), [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], timeout, undefined, { about: repo.top, optional: true })
+export function gitIn(repo: Repo, args: string[], timeout?: number, input?: string) {
+  return git(tmpdir(), [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], timeout, input, { about: repo.top, optional: true })
 }
 
 /** A path as git takes it from outside the folder: from its top, and as it is (no patterns). */
-const pathspec = (p: string) => `:(top,literal)${toSlash(p)}`
+const pathspec = (p: string) => `:(top,literal)${p}`
 
 /** A new file larger than this is counted and shown as one that cannot be read line by line. */
 const NEW_FILE_MAX = 1024 * 1024
@@ -84,6 +81,40 @@ export function sessionFolderHolding(path: string): string | null {
 /** Whether a folder is one the app may read changes of: a session's own, on this computer. */
 export function folderOk(folder: unknown): folder is string {
   return typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) && sessionFolders.some((f) => sameFolder(f, folder))
+}
+
+function indexPath(path: unknown): path is string {
+  return typeof path === 'string' && insidePath(path) && (process.platform !== 'win32' || !/[\\:]/.test(path)) &&
+    path.split('/').every((part) => part && part !== '.' && part.toLowerCase() !== '.git')
+}
+
+/** Update just the named file in the index, with both sides in the same operation for a rename. */
+export async function stageChangeFile(folder: unknown, stage: unknown, path: unknown, oldPath: unknown): Promise<StageChangeResult> {
+  if (!folderOk(folder) || typeof stage !== 'boolean' || !indexPath(path)) return 'failed'
+  if (oldPath !== undefined && (!indexPath(oldPath) || oldPath === path)) return 'failed'
+  const repo = await repoOf(folder)
+  if (!repo) return 'failed'
+  const paths = oldPath ? [oldPath, path] : [path]
+  const options = ['-c', 'core.hooksPath=/dev/null']
+  if (stage) {
+    const attrs = await gitIn(repo, ['check-attr', '-z', '--stdin', 'filter'], undefined, paths.join('\0') + '\0')
+    if (!attrs.ok) return 'failed'
+    if (attrs.out.split('\0').some((value, i) => i % 3 === 2 && value !== 'unspecified' && value !== 'unset')) return 'filtered'
+    // Keep configured drivers disabled even if an attributes file changes after the check.
+    // Make conversion fail rather than silently adding files without their required filter.
+    const config = await gitIn(repo, ['config', '--null', '--list', '--name-only'])
+    if (!config.ok) return 'failed'
+    const drivers = new Set(config.out.split('\0').flatMap((key) => {
+      const driver = /^(filter\..+)\.(?:clean|process)$/s.exec(key)?.[1]
+      return driver ? [driver] : []
+    }))
+    for (const driver of drivers) options.push('-c', `${driver}.clean=`, '-c', `${driver}.process=`, '-c', `${driver}.required=true`)
+  }
+  // Escape the last character as well as any metacharacters. An escaped glob matches a file,
+  // whereas a literal pathspec can also match its descendants after a file becomes a directory.
+  const exact = paths.map((file) => `:(top,glob)${file.replace(/[\\*?\[]|.$/gsu, '\\$&')}`)
+  const outcome = await gitIn(repo, [...options, ...(stage ? ['add'] : ['reset', '--no-refresh', 'HEAD']), '--', ...exact])
+  return outcome.ok ? 'ok' : 'failed'
 }
 
 /** Only local references can be chosen as an alternate base. List them independently of remotes. */
@@ -187,7 +218,7 @@ export async function branchChanges(folder: unknown, scope?: unknown, branch?: u
   let read = 0
   for (const path of (untracked ?? []).slice(0, NEW_FILES_MAX)) {
     const text = read < NEW_FILES_READ_MAX ? await newFileText(repo.top, path) : null
-    const file: BranchFile = { path: toSlash(path), added: 0, removed: 0, untracked: true }
+    const file: BranchFile = { path, added: 0, removed: 0, untracked: true }
     if (text === 'binary') file.binary = true
     else if (text === null) file.uncounted = true
     else {
@@ -214,7 +245,7 @@ export async function changeDiff(folder: unknown, group: unknown, path: unknown,
   } else if (scope !== 'staged') {
     // A new file git does not know yet: read only one git lists as such (not an ignored one).
     const known = await newFiles(repo)
-    if (known?.some((p) => toSlash(p) === toSlash(path))) {
+    if (known?.includes(path)) {
       const text = await newFileText(repo.top, path)
       return text === null || text === 'binary' ? null : addedFile(text)
     }

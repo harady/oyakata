@@ -324,9 +324,11 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-group h3 { margin: 8px 10px 4px; font-size: 11px; font-weight: 700; color: var(--muted); }
 .changes-count { font-weight: 400; }
 .changes-group ul { list-style: none; margin: 0; padding: 0; }
-.changes-file-row { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 3px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.changes-file-row:hover, .changes-file.open > .changes-file-row { background: var(--accent-soft); }
-.changes-name { flex-shrink: 0; }
+.changes-file-heading { display: flex; align-items: center; }
+.changes-file-row { display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; padding: 3px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.changes-file-row:hover, .changes-file.open > .changes-file-heading { background: var(--accent-soft); }
+.changes-index-action { margin-right: 10px; }
+.changes-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changes-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); direction: rtl; text-align: left; }
 .changes-tag { flex-shrink: 0; padding: 0 4px; border-radius: 4px; background: var(--off-soft); color: var(--muted); font-size: 10px; }
 .changes-nums { margin-left: auto; flex-shrink: 0; font-variant-numeric: tabular-nums; }

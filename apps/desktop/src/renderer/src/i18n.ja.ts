@@ -62,6 +62,12 @@ export const ja: Readonly<Record<string, string>> = {
   'Review notes on committed changes are shown with the default comparison.': 'コミット済みの変更のレビューメモは、既定の比較元を選ぶと表示されます。',
   'All uncommitted changes': '未コミットの変更すべて',
   'Staged changes': 'ステージ済み',
+  'Stage': 'ステージ',
+  'Unstage': 'ステージ解除',
+  'Stage {file}': '{file} をステージ',
+  'Unstage {file}': '{file} のステージを解除',
+  'Use the terminal to stage this file because it has a Git filter.': 'このファイルには Git フィルターが設定されています。ターミナルでステージしてください。',
+  'Could not change the staging for {file}.': '{file} のステージ状態を変更できませんでした。',
   'Unstaged changes': '未ステージ',
   // Agents, model and permission choices
   'Checking {agent}': '{agent} を確認しています',

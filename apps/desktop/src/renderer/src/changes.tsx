@@ -107,6 +107,8 @@ export function ChangesChip(props: { folder: string; trigger: unknown; shown: bo
 export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string }) {
   const sending = useRef(false)
   const [scope, setScope] = useState<UncommittedScope>('all')
+  const [indexPending, setIndexPending] = useState(false)
+  const [indexError, setIndexError] = useState<{ folder: string; scope: UncommittedScope; message: string }>()
   const [choice, setChoice] = useState<{ folder: string; branch: string }>()
   const [options, setOptions] = useState<{ folder: string; branches: string[] }>()
   const [optionsRequest, setOptionsRequest] = useState(0)
@@ -137,6 +139,20 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     return () => { live = false }
   }, [folder, branch, all])
   const title = t(scope === 'staged' ? 'Staged changes' : scope === 'unstaged' ? 'Unstaged changes' : 'Not committed')
+  const updateIndex = async (file: BranchFile) => {
+    if (indexPending) return
+    setIndexPending(true)
+    setIndexError(undefined)
+    try {
+      const result = await window.oyakata.stageChangeFile(folder, scope === 'unstaged', file.path, file.oldPath).catch(() => 'failed' as const)
+      if (result !== 'ok') setIndexError({ folder, scope, message: result === 'filtered'
+        ? t('Use the terminal to stage this file because it has a Git filter.')
+        : t('Could not change the staging for {file}.', { file: file.path }) })
+      refreshChanges(folder)
+    } finally {
+      setIndexPending(false)
+    }
+  }
   const committed = !branch ? changes : compared?.folder === folder && compared.branch === branch ? compared.changes : undefined
   const empty = !branch && !changes.uncommitted.length && !changes.committed.length
   const notes = props.notes
@@ -169,14 +185,17 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       {props.notes && <NotesBar notes={props.notes} />}
       <label className="changes-review">
         {t('Show uncommitted changes')}
-        <select value={scope} onChange={(e) => setScope(e.currentTarget.value as UncommittedScope)}>
+          <select value={scope} onChange={(e) => { setIndexError(undefined); setScope(e.currentTarget.value as UncommittedScope) }}>
           <option value="all">{t('All uncommitted changes')}</option>
           <option value="staged">{t('Staged changes')}</option>
           <option value="unstaged">{t('Unstaged changes')}</option>
         </select>
       </label>
       {empty && <p className="changes-none">{t('No changes')}</p>}
-      <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={changes.uncommitted} more={changes.more} notes={scope === 'all' ? props.notes : undefined} />
+      {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
+      <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={changes.uncommitted} more={changes.more}
+        notes={scope === 'all' ? props.notes : undefined}
+        indexAction={scope === 'all' ? undefined : { stage: scope === 'unstaged', pending: indexPending, run: updateIndex }} />
       {branches.length > 0 && (
         <label className="changes-review">
           {t('Compare committed changes with')}
@@ -281,7 +300,9 @@ function ChangesReview(props: { sessionId: string; folder: string; busy: boolean
   )
 }
 
-function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; branch?: string; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes }) {
+type IndexAction = { stage: boolean; pending: boolean; run: (file: BranchFile) => void }
+
+function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; branch?: string; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction }) {
   if (!props.files.length) return null
   return (
     <section className="changes-group" aria-label={props.title}>
@@ -290,7 +311,7 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: Un
       </h3>
       <ul>
         {props.files.map((f) => (
-          <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} branch={props.branch} file={f} notes={props.notes} />
+          <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} branch={props.branch} file={f} notes={props.notes} indexAction={props.indexAction} />
         ))}
       </ul>
     </section>
@@ -317,8 +338,8 @@ function ImageComparison({ folder, group, scope, branch, file }: { folder: strin
   })}</div>
 }
 
-function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; branch?: string; file: BranchFile; notes?: ChangesNotes }) {
-  const { file, notes } = props
+function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; branch?: string; file: BranchFile; notes?: ChangesNotes; indexAction?: IndexAction }) {
+  const { file, notes, indexAction } = props
   const image = /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
   const [shown, setShown] = useState(false)
   // The line a note is being written on, if any.
@@ -326,7 +347,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const fileNotes = notes ? notes.notes.filter((n) => n.group === props.group && n.file === file.path) : []
   const [diff, setDiff] = useState<RecordedPatch | null | undefined>(undefined)
   // In an alternate comparison the base or HEAD can move without changing the counts.
-  const observed = props.branch ? file : `${file.added}/${file.removed}`
+  const observed = props.branch || indexAction ? file : `${file.added}/${file.removed}`
   useEffect(() => {
     if (!shown || image) return
     let live = true
@@ -338,26 +359,31 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   }, [shown, props.folder, props.group, props.scope, props.branch, file.path, file.oldPath, observed, image])
   const name = file.path.split('/').pop() || file.path
   const dir = file.path.slice(0, file.path.length - name.length)
+  const actionLabel = indexAction && t(indexAction.stage ? 'Stage {file}' : 'Unstage {file}', { file: file.path })
   return (
     <li className={`changes-file ${shown ? 'open' : ''}`}>
-      <button className="changes-file-row" aria-expanded={shown} title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path} onClick={() => setShown((s) => !s)}>
-        <span className="changes-name">{name}</span>
-        {dir && <span className="changes-dir">{dir}</span>}
-        {file.untracked && <span className="changes-tag">{t('New')}</span>}
-        {file.oldPath && <span className="changes-tag">{t('Moved')}</span>}
-        {fileNotes.length > 0 && <span className="changes-tag notes">{t(fileNotes.length === 1 ? '1 note' : '{n} notes', { n: fileNotes.length })}</span>}
-        <span className="changes-nums">
-          {file.uncounted ? (
-            <span title={t('Too large to count its lines')}>?</span>
-          ) : file.binary ? (
-            t('Binary')
-          ) : (
-            <>
-              <span className="add">+{file.added}</span> <span className="del">−{file.removed}</span>
-            </>
-          )}
-        </span>
-      </button>
+      <div className="changes-file-heading">
+        <button className="changes-file-row" aria-expanded={shown} title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path} onClick={() => setShown((s) => !s)}>
+          <span className="changes-name">{name}</span>
+          {dir && <span className="changes-dir">{dir}</span>}
+          {file.untracked && <span className="changes-tag">{t('New')}</span>}
+          {file.oldPath && <span className="changes-tag">{t('Moved')}</span>}
+          {fileNotes.length > 0 && <span className="changes-tag notes">{t(fileNotes.length === 1 ? '1 note' : '{n} notes', { n: fileNotes.length })}</span>}
+          <span className="changes-nums">
+            {file.uncounted ? (
+              <span title={t('Too large to count its lines')}>?</span>
+            ) : file.binary ? (
+              t('Binary')
+            ) : (
+              <>
+                <span className="add">+{file.added}</span> <span className="del">−{file.removed}</span>
+              </>
+            )}
+          </span>
+        </button>
+        {indexAction && <button className="mini changes-index-action" aria-label={actionLabel} title={actionLabel}
+          disabled={indexAction.pending} onClick={() => indexAction.run(file)}>{t(indexAction.stage ? 'Stage' : 'Unstage')}</button>}
+      </div>
       {shown && image && <ImageComparison folder={props.folder} group={props.group} scope={props.scope} branch={props.branch} file={file} />}
       {shown && !image &&
         (diff === undefined ? (
