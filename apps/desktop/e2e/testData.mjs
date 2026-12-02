@@ -60,7 +60,10 @@ const alive = (pid) => {
   return true
 }
 
-/** Every process with its parent and command line (those it may not read, without one). */
+/**
+ * Every process with its parent and command line (those it may not read, without one); null when
+ * the list could not be had (timed out, failed), so nothing is taken as no longer running.
+ */
 function processes() {
   if (process.platform === 'win32') {
     const out = spawnSync(
@@ -68,14 +71,16 @@ function processes() {
       ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine,@{n="Age";e={[int]((Get-Date) - $_.CreationDate).TotalSeconds}} | ConvertTo-Json -Compress'],
       { encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 },
     )
+    if (out.error || out.status !== 0) return null
     try {
-      return JSON.parse(out.stdout).map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, cmd: p.CommandLine ?? '', age: p.Age ?? 0 }))
+      return [JSON.parse(out.stdout)].flat().map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, cmd: p.CommandLine ?? '', age: p.Age ?? 0 }))
     } catch {
-      return []
+      return null
     }
   }
   // Those that have ended (zombies, Z) are left out: they run nothing (see alive).
   const out = spawnSync('ps', ['-eo', 'pid=,ppid=,etimes=,stat=,args='], { encoding: 'utf8', timeout: 30_000 })
+  if (out.error || out.status !== 0) return null
   return (out.stdout ?? '')
     .split('\n')
     .map((l) => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(l))
@@ -99,7 +104,7 @@ function endTrees(pids) {
   }
   // Every process under them too (as taskkill /T does): the session host is started in a group of
   // its own, and the app's helpers do not always end with it.
-  const all = processes()
+  const all = processes() ?? []
   const under = new Set(pids)
   for (let grew = true; grew; ) {
     grew = false
@@ -122,7 +127,7 @@ function endTrees(pids) {
 }
 
 /** Processes running from or for these folders, the topmost of each tree (not this one). */
-function runningIn(folders, all = processes()) {
+function runningIn(folders, all = processes() ?? []) {
   const inside = all.filter((p) => p.pid !== process.pid && folders.some((f) => within(p.cmd, f)))
   const ids = new Set(inside.map((p) => p.pid))
   return inside.filter((p) => !ids.has(p.ppid))
@@ -131,7 +136,10 @@ function runningIn(folders, all = processes()) {
 /** Ends what runs in these folders; returns what was found and what is still there after. */
 function endIn(folders) {
   if (!folders.length) return { found: [], left: [] }
-  const found = runningIn(folders)
+  const all = processes()
+  // What runs could not be told: say so, so the folders are not removed under it.
+  if (!all) return { found: [], left: [], unknown: true }
+  const found = runningIn(folders, all)
   if (!found.length) return { found, left: [] }
   endTrees(found.map((p) => p.pid))
   const deadline = Date.now() + 10_000
@@ -153,6 +161,8 @@ const describe = (ps) => ps.map((p) => `${p.pid} ${p.cmd.slice(0, 160)}`).join('
  */
 export function endLeftovers() {
   const all = processes()
+  // Not knowing what runs, nothing is taken as left over: the next check tries again.
+  if (!all) return 0
   const byPid = new Map(all.map((p) => [p.pid, p]))
   // The folders of ours that something runs for, found from the processes: a check removes its
   // folders as it ends, and what it left must be found even then.
@@ -227,7 +237,7 @@ let cleaned = false
 function cleanUp() {
   if (cleaned) return
   cleaned = true
-  const { found, left } = endIn(mine)
+  const { found, left, unknown } = endIn(mine)
   // The app ends its host when it goes, and the host ends itself when the app is gone: one still
   // running when the check ends means that failed (or the check did not close its app).
   if (found.length) {
@@ -239,6 +249,11 @@ function cleanUp() {
     process.exitCode = 1
   }
   // Also when the check removed them itself (then there is nothing to do) or ended before it could.
+  // Not knowing what runs in them, they are left: a later check removes them once nothing does.
+  if (unknown) {
+    console.log('Could not list the processes, so this check\'s folders are left for a later check to remove.')
+    return
+  }
   for (const folder of mine) removeFolder(folder)
 }
 
