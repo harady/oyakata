@@ -467,7 +467,7 @@ function makeDrawing(session: Session, e: Entry): Drawing {
     allowProposedApi: true,
     // Links a program marks as such (OSC 8), as the web addresses below.
     linkHandler: {
-      activate: (e, uri) => openLink(e, url(uri)),
+      activate: (e, uri) => openLink(e, url(uri), term),
       hover: (e, uri) => pointAt(host, e, url(uri)),
       leave: () => pointAt(host, null, null),
     },
@@ -485,9 +485,9 @@ function makeDrawing(session: Session, e: Entry): Drawing {
     linesBack: e.released?.linesBack ?? 0,
   }
   term.loadAddon(fit)
-  // Web addresses and file paths in the output: Ctrl+click opens them, right-click offers a copy.
+  // Web addresses and file paths in the output share the link action menu.
   term.loadAddon(
-    new WebLinksAddon((e, uri) => openLink(e, url(uri)), {
+    new WebLinksAddon((e, uri) => openLink(e, url(uri), term), {
       hover: (e, uri) => pointAt(host, e, url(uri)),
       leave: () => pointAt(host, null, null),
     }),
@@ -505,7 +505,7 @@ function makeDrawing(session: Session, e: Entry): Drawing {
     ev.preventDefault()
     const at = { x: ev.clientX, y: ev.clientY }
     if (hovered?.sessionId === session.id) {
-      window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link: hovered, ...at, terminalSessionId: session.id } }))
+      showLinkMenu(ev, hovered)
     } else {
       window.dispatchEvent(new CustomEvent(TERMINAL_MENU_EVENT, { detail: { sessionId: session.id, ...at } }))
     }
@@ -1630,10 +1630,20 @@ export { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 /** The link under the pointer, for a right-click. */
 let hovered: TerminalLink | null = null
 
-/** Ctrl+click (Cmd+click on macOS) opens a link; a plain click is for selecting text, as in other terminals. */
-function openLink(e: MouseEvent, link: TerminalLink): void {
-  if (!(e.ctrlKey || e.metaKey)) return
-  openTerminalLink(link)
+/** The same actions are available from a web link's plain click and from a right-click. */
+function showLinkMenu(e: MouseEvent, link: TerminalLink): void {
+  const detail = { link, x: e.clientX, y: e.clientY, terminalSessionId: link.sessionId }
+  window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail }))
+}
+
+/** Modifier-click opens directly. Plain clicks on web links offer the choice of browser or copy. */
+function openLink(e: MouseEvent, link: TerminalLink, term?: Terminal): void {
+  if (e.button !== 0) return
+  if (e.ctrlKey || e.metaKey) {
+    openTerminalLink(link)
+  } else if (term && term.modes.mouseTrackingMode === 'none' && !term.hasSelection() && !e.altKey && !e.shiftKey && /^https?:\/\//i.test(link.target)) {
+    showLinkMenu(e, link)
+  }
 }
 
 /** Opens a web address in the browser, or a file the way the app opens files. */
@@ -1649,7 +1659,7 @@ export function openTerminalLink(link: TerminalLink): void {
 /** The pointer is on a link (or left it): remember it for a right-click, and say how it opens. */
 function pointAt(host: HTMLElement, e: MouseEvent | null, link: TerminalLink | null): void {
   hovered = e ? link : null
-  host.title = e ? t('Ctrl+click to open') : ''
+  host.title = !e ? '' : link?.kind === 'url' && /^https?:\/\//i.test(link.target) ? t('Click for link actions') : t('Ctrl+click to open')
 }
 
 /** Files on disk this session's output names, checked once each. */
