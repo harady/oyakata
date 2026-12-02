@@ -178,10 +178,10 @@ export async function sendWithAttachments(
   let sent = false
   try {
     for (const file of files) {
-      // A file picked from disk keeps its path, as when sent from a terminal. A pasted or
-      // restored snapshot gets a path the agent can still read after the draft is cleared.
+      // Keep a picked file's original path while it exists. Pasted and restored files, or ones
+      // that moved after being picked, need a copy the agent can read after the draft is cleared.
       let path = file.path
-      if (file.draft?.path === path) {
+      if (file.draft && (file.draft.path === path || !(await window.oyakata.fileExists(path)))) {
         const copy = await window.oyakata.prepareDraftAttachment(sessionId, file.draft.id)
         if (!copy) return false
         copies.push(copy.id)

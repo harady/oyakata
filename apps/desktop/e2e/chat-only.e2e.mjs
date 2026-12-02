@@ -33,6 +33,7 @@ mkdirSync(join(work, '資料'), { recursive: true })
 writeFileSync(join(work, '資料', 'intro.md'), '# Introduction\n')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
+const movedPrompt = join(userData, 'moved-prompt.txt')
 const appTemp = join(userData, 'tmp')
 mkdirSync(appTemp, { recursive: true })
 
@@ -197,6 +198,7 @@ if (!args.includes('-p')) {
       if (m.type !== 'user') continue
       const text = m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
       const images = m.message.content.filter((c) => c.type === 'image').length
+      if (text.endsWith('Read the moved file')) appendFileSync(${JSON.stringify(movedPrompt)}, text)
       record({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: m.message.content } })
       await hook('UserPromptSubmit', { prompt: text })
       if (text === 'background work') {
@@ -704,7 +706,6 @@ try {
   await page.locator('.composer .stop').click()
   await turnEnded()
 
-  // Unsent files and pasted images are restored from snapshots, even if the original is gone.
   const sessionId = 's_chat'
   const source = join(work, 'draft-note.txt')
   writeFileSync(source, 'Notes to read later')
@@ -712,6 +713,28 @@ try {
     window.dispatchEvent(new CustomEvent('oyakata:attach-to-chat', { detail: { sessionId, paths: [path] } }))
   }, { sessionId, path })
   const savedAttachments = (view) => view.evaluate((id) => window.oyakata.draftAttachments(id), sessionId)
+  const sentPathsFor = (draft) => {
+    const folder = join(userData, 'sent-draft-attachments', basename(dirname(dirname(draft.path))))
+    return existsSync(folder) ? readdirSync(folder).map((dir) => join(folder, dir, draft.name)) : []
+  }
+
+  // A locally attached file can disappear while the same composer is still open.
+  const moved = join(work, 'moved-note.txt')
+  writeFileSync(moved, 'Use the saved copy')
+  await attach(page, moved)
+  await page.getByRole('button', { name: 'Remove moved-note.txt', exact: true }).waitFor()
+  const movedDraft = (await savedAttachments(page)).find((file) => file.name === 'moved-note.txt')
+  rmSync(moved)
+  await box.fill('Read the moved file')
+  await page.locator('.composer').getByRole('button', { name: 'Send', exact: true }).click()
+  check('a file removed before restart reaches the agent through its saved copy', await until(() => {
+    const prompt = existsSync(movedPrompt) ? readFileSync(movedPrompt, 'utf8') : ''
+    return sentPathsFor(movedDraft).some((path) => prompt.includes(path) && existsSync(path) && readFileSync(path, 'utf8') === 'Use the saved copy')
+  }, 30_000))
+  check('the accepted file is removed from the draft', await until(() => !existsSync(movedDraft.path)))
+  await turnEnded()
+
+  // Unsent files and pasted images are restored from snapshots, even if the original is gone.
   await attach(page, source)
   await box.waitFor()
   await box.evaluate((el) => {
@@ -774,10 +797,8 @@ try {
     (await restored.locator('.composer').innerText()).slice(-250))
   check('accepted attachments are removed from the draft store', await until(async () =>
     (await savedAttachments(again)).length === 0 && !existsSync(draftFile.path) && !existsSync(draftImage.path)))
-  const sentFolder = join(userData, 'sent-draft-attachments', basename(dirname(dirname(draftFile.path))))
-  const sentPaths = existsSync(sentFolder) ? readdirSync(sentFolder).map((dir) => join(sentFolder, dir, draftFile.name)) : []
   check('a distinct sent copy preserves the original filename and bytes',
-    sentPaths.some((path) => existsSync(path) && readFileSync(path, 'utf8') === 'Notes to read later'))
+    sentPathsFor(draftFile).some((path) => existsSync(path) && readFileSync(path, 'utf8') === 'Notes to read later'))
 
   await attach(again, agedSource)
   const remove = restored.getByRole('button', { name: 'Remove expired.txt' })
