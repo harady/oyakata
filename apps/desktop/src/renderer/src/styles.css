@@ -422,6 +422,8 @@ button.p-branch:hover { text-decoration: underline; }
 .stepper > button:not(.link) { width: 28px; height: 26px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
 .stepper button:disabled { opacity: .4; cursor: default; }
 .stepper output { min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
+.stepper .terminal-size-input { appearance: textfield; width: 4ch; height: 26px; padding: 0; text-align: center; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; font: inherit; font-variant-numeric: tabular-nums; }
+.terminal-size-input::-webkit-inner-spin-button, .terminal-size-input::-webkit-outer-spin-button { appearance: none; }
 /* A font list typed in: wide enough for a few names. */
 .stepper .setting-text { width: min(320px, 60vw); height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; font: inherit; }
 .link { border: 0; background: none; color: var(--accent); padding: 0; text-decoration: underline; }
