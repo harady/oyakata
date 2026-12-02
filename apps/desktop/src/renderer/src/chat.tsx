@@ -60,7 +60,7 @@ import {
   type ApprovalAnswer,
 } from '@oyakata/core'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
-import type { CodexFollowUpEdit } from '../../shared/api'
+import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit } from '../../shared/api'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import * as approvals from './approvals'
 import { chatTerminal, LINK_MENU_EVENT, OPEN_CHIP_EVENT, type TerminalLink } from './chatTerminal'
@@ -119,6 +119,9 @@ const KEEP_WHOLE = 300
  * they were): done for each line added, that doubled the page's work while an agent wrote.
  */
 const SHORT_BATCH = 500
+
+/** Long clipboard text is kept as a file rather than added to the prompt. */
+const LARGE_PASTE_BYTES = 32 * 1024
 
 /** Keeps the calls that have become old short, once enough have; only what has become old since the last time is looked at. */
 function keepShort(c: Conversation, items: ChatItem[]): void {
@@ -2230,6 +2233,7 @@ function Composer(props: {
   }
   const [failed, setFailed] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
+  const keepPasteInline = useRef(false)
   const running = RUNNING.includes(status)
   const label = vendorById(session.vendor).label
   const approval = approvals.useApproval(session.id)
@@ -2408,9 +2412,21 @@ function Composer(props: {
     setFailed(true)
     return false
   }
-  // A screenshot or a copied file pasted into the box is attached, not pasted as text.
+  // The composer keeps files and long clipboard text with the draft until the user sends it.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (keepPasteInline.current) {
+      keepPasteInline.current = false
+      return
+    }
     const files = Array.from(e.clipboardData.files)
+    if (!files.length && !chatTerminal().remote) {
+      const pasted = e.clipboardData.getData('text/plain')
+      // A UTF-16 code unit encodes to at most three UTF-8 bytes.
+      if (pasted.length >= Math.ceil(LARGE_PASTE_BYTES / 3) && pasted.length <= DRAFT_ATTACHMENT_MAX_BYTES) {
+        const file = new File([pasted], 'pasted.txt', { type: 'text/plain' })
+        if (file.size >= LARGE_PASTE_BYTES && file.size <= DRAFT_ATTACHMENT_MAX_BYTES) files.push(file)
+      }
+    }
     if (!files.length) return
     e.preventDefault()
     props.onAddFiles(files)
@@ -2443,6 +2459,7 @@ function Composer(props: {
     if (picker.onKeyDown(e)) return
     // Leave conversion keys with the input method, including Enter and the arrow keys.
     if (e.nativeEvent.isComposing || e.keyCode === 229) return
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v') keepPasteInline.current = e.shiftKey
     if (e.key === 'ArrowUp' && session.vendor === 'codex' && !chatTerminal().remote &&
         !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey &&
         e.currentTarget.value === '' && !attachments.length && !props.attachmentsLoading) {
@@ -2606,6 +2623,8 @@ function Composer(props: {
           }}
           onSelect={picker.onCaret}
           onKeyDown={onKeyDown}
+          onKeyUp={(e) => { if (e.key.toLowerCase() === 'v') keepPasteInline.current = false }}
+          onBlur={() => { keepPasteInline.current = false }}
           onPaste={onPaste}
         />
         {canQueue && <button className="mini" disabled={queueing} title={t('Queue for the next turn')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}

@@ -98,7 +98,7 @@ class AttachmentDraft {
   addFiles = (files: readonly File[]) => this.addSources(files.map((file) => async () => {
     const path = window.oyakata.pathForFile(file)
     if (path) return { path }
-    if (!PASTED_IMAGE_TYPES.has(file.type) || file.size > DRAFT_ATTACHMENT_MAX_BYTES) return null
+    if ((file.type !== 'text/plain' && !PASTED_IMAGE_TYPES.has(file.type)) || file.size > DRAFT_ATTACHMENT_MAX_BYTES) return null
     return { data: new Uint8Array(await file.arrayBuffer()), mime: file.type }
   }))
 
