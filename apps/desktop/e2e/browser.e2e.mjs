@@ -315,6 +315,52 @@ try {
   await widthMenu.getByRole('menuitemradio', { name: 'Fit to pane' }).click()
   check('the menu also restores the original width', await until(win, async () => (await inPage(cached, 'window.innerWidth')) === paneWidth))
 
+  // A custom size changes both live dimensions, without reloading the tab.
+  const paneHeight = await inPage(cached, 'window.innerHeight')
+  const otherHeight = await inPage(home, 'window.innerHeight')
+  const sizeDialog = win.getByRole('dialog', { name: 'Custom page size' })
+  const openSizeDialog = async () => {
+    await widthButton.click()
+    await widthMenu.getByRole('menuitem', { name: 'Custom page size…' }).click()
+    await sizeDialog.waitFor()
+  }
+  const widthField = sizeDialog.getByRole('spinbutton', { name: 'Width (px)' })
+  const heightField = sizeDialog.getByRole('spinbutton', { name: 'Height (px)' })
+  const applySize = sizeDialog.getByRole('button', { name: 'Apply', exact: true })
+  await inPage(cached, 'window.viewportMark = true')
+  await openSizeDialog()
+  await widthField.fill('360')
+  await heightField.fill('0')
+  check('an out-of-range size cannot be applied', await applySize.isDisabled())
+  await heightField.fill('240')
+  await shot('browser-4-custom-size.png')
+  await applySize.click()
+  const resetSize = cachedPane.getByRole('button', { name: 'Reset page size (360 × 240 px)' })
+  check('custom width and height change the viewport and its media queries', await until(win, async () =>
+    (await inPage(cached, 'window.innerWidth === 360 && window.innerHeight === 240 && matchMedia("(max-width: 375px) and (max-height: 250px)").matches')) === true))
+  check('the custom size is shown for its own tab and does not reload it', await resetSize.isVisible() &&
+    (await inPage(cached, 'window.viewportMark')) === true &&
+    (await inPage(home, 'window.innerWidth')) === otherWidth && (await inPage(home, 'window.innerHeight')) === otherHeight)
+  await openSizeDialog()
+  check('editing a custom size starts with the applied dimensions', (await widthField.inputValue()) === '360' && (await heightField.inputValue()) === '240')
+  await heightField.fill('1200')
+  await win.keyboard.press('Escape')
+  check('canceling an edit leaves the previous height', await until(win, async () => !(await sizeDialog.isVisible()) &&
+    (await inPage(cached, 'window.innerHeight')) === 240))
+  await openSizeDialog()
+  await widthField.fill('1600')
+  await heightField.fill('1200')
+  await applySize.click()
+  check('a viewport larger than its pane still gets the chosen dimensions', await until(win, async () =>
+    (await inPage(cached, 'window.innerWidth === 1600 && window.innerHeight === 1200')) === true))
+  await widthButton.click()
+  await widthMenu.getByRole('menuitemradio', { name: /Mobile S/ }).click()
+  check('a width preset clears the custom height', await until(win, async () =>
+    (await inPage(cached, 'window.innerWidth')) === 320 && (await inPage(cached, 'window.innerHeight')) === paneHeight))
+  await cachedPane.getByRole('button', { name: 'Reset page width (320 px)' }).click()
+  check('fitting to the pane restores both original dimensions', await until(win, async () =>
+    (await inPage(cached, 'window.innerWidth')) === paneWidth && (await inPage(cached, 'window.innerHeight')) === paneHeight))
+
   // Keep native save and file handling inside the test process and its temporary folder.
   const downloads = {
     'report.txt': join(userData, 'downloads', 'report.txt'),
