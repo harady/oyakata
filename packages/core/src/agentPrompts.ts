@@ -223,6 +223,20 @@ export function claudeInputDrawn(lines: readonly string[]): string | null {
     .join('\n')
 }
 
+/** What Claude Code shows in its input box for a long paste, in place of its words. */
+const PASTE_STAND_IN = /^\[Pasted text #\d+(?: \+\d+ lines?)?\]$/
+
+/**
+ * Whether Claude Code's input box, as claudeInputTyped reads it, holds just this pasted text: its
+ * words (spaces left out, as the box wraps them at its width), or what Claude Code shows in their
+ * place for a long paste ("[Pasted text #1 +3 lines]", checked against Claude Code 2.1.334).
+ */
+export function claudeInputHolds(typed: string, pasted: string): boolean {
+  const words = (text: string) => text.replace(/\s+/g, '')
+  const box = typed.trim()
+  return box !== '' && (words(box) === words(pasted) || PASTE_STAND_IN.test(box))
+}
+
 /** The plan approval's choice that sends Claude Code back to planning with the user's words. */
 export function isFeedbackChoice(label: string): boolean {
   return /tell claude what to change|keep planning|no,/i.test(label)
