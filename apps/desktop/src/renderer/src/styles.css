@@ -903,6 +903,7 @@ button.p-branch:hover { text-decoration: underline; }
 .app-menu-pop hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
 /* A tab's right-click menu, placed at the pointer */
 .options-menu.tab-menu { width: 240px; }
+.tab-menu.link-menu { max-height: calc(100vh - 8px); overflow-y: auto; }
 
 /* Files in the message box: images as small pictures, other files by name, each with a × to remove it. */
 .composer-attachments { flex: 1 0 100%; list-style: none; margin: 0; padding: 2px 0 4px; display: flex; flex-wrap: wrap; gap: 6px; }

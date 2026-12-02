@@ -124,13 +124,16 @@ export function TerminalLinkMenu(props: {
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
+  const { link } = props
+  const isUrl = link.kind === 'url'
+  const editors = useEditors()
   // Kept inside the window by its size as drawn (its items depend on the link), before it shows.
   const [at, setAt] = useState({ left: props.x, top: props.y })
   useLayoutEffect(() => {
     const box = ref.current?.getBoundingClientRect()
     if (!box) return
     setAt({ left: Math.max(4, Math.min(props.x, window.innerWidth - box.width - 4)), top: Math.max(4, Math.min(props.y, window.innerHeight - box.height - 4)) })
-  }, [props.x, props.y])
+  }, [props.x, props.y, isUrl, editors.length])
   useEffect(() => {
     // Taken first: Esc closes the menu and must not reach the terminal, where it would stop the agent.
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -151,16 +154,12 @@ export function TerminalLinkMenu(props: {
     onClose()
     fn()
   }
-  const { link } = props
-  const isUrl = link.kind === 'url'
   // What the app's browser opens of it: a web page's address, or an HTML file (made absolute from where it was printed).
   const absolute = /^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`
   const inApp = isUrl ? (/^https?:\/\//i.test(link.target) ? link.target : null) : /\.html?$/i.test(link.target) ? fileAddress(absolute) : null
   const paths = isUrl ? null : pathsOf(absolute, link.cwd)
   const previewable = paths?.relative && insidePath(paths.relative) && /\.html?$/i.test(absolute)
   const chat = paths && props.chatSession && chatTakesFiles(props.chatSession) ? props.chatSession : null
-  // The first editor installed here (VS Code, then Cursor, …).
-  const editor = useEditors()[0]
   return (
     <div
       className="options-menu tab-menu link-menu"
@@ -175,9 +174,9 @@ export function TerminalLinkMenu(props: {
         {/* A web page, or an HTML file: in the app's browser too, beside the session. */}
         {previewable && <MenuItem label={t('Open preview to the side')} onPick={pick(() => props.onPreviewHtml(absolute))} />}
         {inApp && <MenuItem label={t('Open in Oyakata')} onPick={pick(() => openInBrowser(inApp))} />}
-        {!isUrl && editor && (
-          <MenuItem label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => void openFileWith(link.target, link.cwd, `editor:${editor.id}`).then(sayWhy))} />
-        )}
+        {!isUrl && editors.map((editor) => (
+          <MenuItem key={editor.id} label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => void openFileWith(link.target, link.cwd, `editor:${editor.id}`).then(sayWhy))} />
+        ))}
         {!isUrl && <MenuItem label={revealLabel()} onPick={pick(() => void openFileWith(link.target, link.cwd, 'reveal').then(sayWhy))} />}
         {/* To the agent: the file in the chat's message box, as if dropped on it. */}
         {chat && paths && <MenuItem label={t('Attach to chat')} onPick={pick(() => window.dispatchEvent(new CustomEvent(ATTACH_EVENT, { detail: { sessionId: chat, paths: [paths.full] } })))} />}
