@@ -33,7 +33,7 @@ export function saveAttachment(userData: string, data: unknown, mime: unknown): 
   return file
 }
 
-/** Removes saved images older than a week. Called once at start. */
+/** Removes saved attachments older than a week. Called once at start. */
 export function cleanAttachments(userData: string, now = Date.now()): void {
   const dir = folder(userData)
   let names: string[]
