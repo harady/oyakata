@@ -6,9 +6,11 @@ import {
   MAIL_BUNDLE_MAX,
   keptMailFile,
   readKeptMail,
+  isMailNotNow,
   sessionMailBatch,
   sessionMailBundleText,
   sessionMailDeliveredText,
+  sessionMailStillHeldText,
   sessionMailTooOldText,
   sessionMailUnsureText,
   type KeptMail,
@@ -144,6 +146,21 @@ test('one not said to be taken is kept so, and its sender told it may not have g
 test('a clock put back never turns a session’s messages round', () => {
   const read = readKeptMail(JSON.parse(keptMailFile([mail('s_a', 'first', 1_000), mail('s_a', 'second', 5_000), mail('s_b', 'other', 3_000)])), NOW)
   assert.deepEqual(read.kept.filter((m) => m.to === 's_a').map((m) => m.text), ['first', 'second'])
+})
+
+test('a sender of one held long for a session at rest is told what keeps it back', () => {
+  assert.equal(
+    sessionMailStillHeldText({ title: 'Lead' }, 1, '09:12', 'menu'),
+    '[Oyakata: your message to the session "Lead" (sent at 09:12) is still held, though it is at rest: its screen shows a menu or a question of its own, to be answered in its terminal. It is typed in once that changes; no need to send it again.]',
+  )
+  assert.match(
+    sessionMailStillHeldText({ title: 'Lead' }, 2, '09:12', 'draft'),
+    /^\[Oyakata: your 2 messages to the session "Lead" \(the first sent at 09:12\) are still held, though it is at rest: its input box has words in it that were not sent\. They are typed in once that changes; no need to send them again\.\]$/,
+  )
+  // What the window says is checked: only a reason it knows.
+  assert.equal(isMailNotNow('menu'), true)
+  assert.equal(isMailNotNow('toString'), false)
+  assert.equal(isMailNotNow(3), false)
 })
 
 test('a sender of one too old is told why, and to send it again', () => {

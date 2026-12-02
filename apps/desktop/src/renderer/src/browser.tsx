@@ -7,8 +7,9 @@
 // page not shown is hidden, kept as it was. A page is let go when its tab is closed. What a page
 // may do is kept apart from the app by the main process (main/browser.ts).
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { browserAddress, isPdfFile, type BrowserPage } from '@oyakata/core'
+import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 
@@ -26,6 +27,7 @@ interface WebviewElement extends HTMLElement {
   goBack(): void
   goForward(): void
   reload(): void
+  reloadIgnoringCache(): void
   stop(): void
   openDevTools(): void
   isLoading(): boolean
@@ -68,6 +70,34 @@ const changed = () => {
   for (const l of listeners) l()
 }
 const NO_NAV: PageNav = { url: '', title: '', loading: false, canBack: false, canForward: false }
+const viewportWidths = new Map<string, number>()
+const viewportListeners = new Set<() => void>()
+
+function useViewportWidth(pageId: string): number | undefined {
+  return useSyncExternalStore(
+    (notify) => {
+      viewportListeners.add(notify)
+      return () => viewportListeners.delete(notify)
+    },
+    () => viewportWidths.get(pageId),
+  )
+}
+
+function setViewportWidth(pageId: string, width: number | undefined): void {
+  if (width === undefined) viewportWidths.delete(pageId)
+  else viewportWidths.set(pageId, width)
+  for (const notify of viewportListeners) notify()
+}
+
+const viewportPresets = [
+  { label: 'Mobile S', width: 320 },
+  { label: 'Mobile M', width: 375 },
+  { label: 'Mobile L', width: 425 },
+  { label: 'Tablet', width: 768 },
+  { label: 'Laptop', width: 1024 },
+  { label: 'Laptop L', width: 1440 },
+  { label: 'Desktop', width: 1920 },
+] as const
 
 function useNav(pageId: string): PageNav {
   return useSyncExternalStore(
@@ -118,7 +148,7 @@ type Rect = { left: number; top: number; width: number; height: number }
  * Every page of the window, each laid over its place when its tab is shown, hidden (and kept)
  * when not. `onChange` is told where a page went and its title, to keep with the state.
  */
-export function BrowserLayer(props: { pages: readonly BrowserPage[]; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
+export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?: readonly BrowserPage[]; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
   const [rects, setRects] = useState<Map<string, Rect>>(new Map())
   const measure = useCallback(() => {
     const next = new Map<string, Rect>()
@@ -143,6 +173,11 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; onChange: (
     const open = new Set(ids.split('\n'))
     for (const id of [...navs.keys()]) if (!open.has(id)) navs.delete(id)
   }, [ids])
+  useEffect(() => {
+    if (!viewportWidths.size) return
+    const open = new Set(props.openPages?.map((page) => page.id))
+    for (const id of viewportWidths.keys()) if (!open.has(id)) viewportWidths.delete(id)
+  }, [props.openPages])
   return (
     <div className="web-layer">
       {props.pages.map((p) => (
@@ -164,6 +199,7 @@ function same(a: Map<string, Rect>, b: Map<string, Rect>): boolean {
 /** One page: its <webview>, made once, loading the page's address at first and never again by itself. */
 function PageFrame(props: { page: BrowserPage; rect: Rect | null; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
   const { page } = props
+  const width = useViewportWidth(page.id)
   const onChange = useRef(props.onChange)
   onChange.current = props.onChange
   const holder = useRef<HTMLDivElement>(null)
@@ -217,20 +253,118 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; onChange: (pag
   if (r) lastRect.current = r
   // The PDF viewer can adjust its scroll position when its viewport changes size.
   const keepSize = page.url.startsWith('file:') && isPdfFile(page.url.split('#', 1)[0] ?? '') ? lastRect.current : null
-  const style = r ? r : keepSize ? { width: keepSize.width, height: keepSize.height } : undefined
-  return <div ref={holder} className={`web-frame${r ? '' : ' hidden'}`} data-page={page.id} style={style} />
+  const size = r ?? (keepSize ? { width: keepSize.width, height: keepSize.height } : undefined)
+  const style: (CSSProperties & { '--web-viewport-width'?: string }) | undefined = width ? { ...size, '--web-viewport-width': `${width}px` } : size
+  return <div ref={holder} className={`web-frame${r ? '' : ' hidden'}${width ? ' sized' : ''}`} data-page={page.id} style={style} />
 }
 
 /**
  * A page's bar, in its pane: back, forward, reload (or stop), its address, and opening it outside.
  * `tools` go after the address (picking a part of the page for an agent, see pageNotes.tsx).
  */
+function ReloadButton(props: { disabled: boolean; onReload: (ignoreCache: boolean) => void }) {
+  const button = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const press = useRef<number | undefined>(undefined)
+  const longPressed = useRef(false)
+  const [anchor, setAnchor] = useState<DOMRect | null>(null)
+
+  const cancelPress = useCallback(() => window.clearTimeout(press.current), [])
+  useEffect(() => cancelPress, [cancelPress])
+  useEffect(() => {
+    if (anchor) menu.current?.querySelector('button')?.focus()
+  }, [anchor])
+
+  const open = () => {
+    cancelPress()
+    if (button.current && !props.disabled) setAnchor(button.current.getBoundingClientRect())
+  }
+  const close = () => {
+    setAnchor(null)
+    button.current?.focus()
+  }
+  const reload = (ignoreCache: boolean) => {
+    close()
+    props.onReload(ignoreCache)
+  }
+
+  return (
+    <>
+      <button
+        ref={button}
+        className="mini"
+        disabled={props.disabled}
+        aria-label={t('Reload')}
+        title={t('Reload')}
+        aria-haspopup="menu"
+        aria-expanded={anchor !== null}
+        onClick={(e) => {
+          if (e.detail === 0 || !longPressed.current) props.onReload(false)
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          open()
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10') && e.key !== 'ArrowDown') return
+          e.preventDefault()
+          open()
+        }}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return
+          longPressed.current = false
+          press.current = window.setTimeout(() => {
+            longPressed.current = true
+            open()
+          }, 500)
+        }}
+        onPointerUp={cancelPress}
+        onPointerCancel={cancelPress}
+        onPointerLeave={cancelPress}
+      >
+        ↻
+      </button>
+      {anchor && (
+        <div
+          ref={menu}
+          className="options-menu"
+          role="menu"
+          aria-label={t('Reload')}
+          style={{
+            left: `clamp(8px, ${anchor.left}px, calc(100vw - 268px))`,
+            ...(window.innerHeight - anchor.bottom < 100
+              ? { bottom: window.innerHeight - anchor.top + 4 }
+              : { top: anchor.bottom + 4 }),
+          }}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) setAnchor(null)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+              close()
+            } else menuKeys(e.nativeEvent)
+          }}
+        >
+          <MenuList>
+            <button type="button" role="menuitem" className="menu-item" onClick={() => reload(false)}>{t('Reload')}</button>
+            <button type="button" role="menuitem" className="menu-item" onClick={() => reload(true)}>{t('Reload ignoring cache')}</button>
+          </MenuList>
+        </div>
+      )}
+    </>
+  )
+}
+
 export function BrowserBar(props: { pageId: string; initialUrl: string; tools?: ReactNode }) {
   const nav = useNav(props.pageId)
+  const viewportWidth = useViewportWidth(props.pageId)
   const url = nav.url && nav.url !== 'about:blank' ? nav.url : ''
   const [typed, setTyped] = useState<string | null>(null)
   const [refused, setRefused] = useState(false)
   const input = useRef<HTMLInputElement>(null)
+  const setWidth = (width: number | undefined) => setViewportWidth(props.pageId, width)
   // A new page with nothing loaded: its address is to be typed.
   useEffect(() => {
     if (!props.initialUrl) input.current?.focus()
@@ -270,26 +404,42 @@ export function BrowserBar(props: { pageId: string; initialUrl: string; tools?: 
           ×
         </button>
       ) : (
-        <button className="mini" disabled={!url} aria-label={t('Reload')} title={t('Reload')} onClick={() => view()?.reload()}>
-          ↻
-        </button>
+        <ReloadButton
+          disabled={!url || !ready.has(props.pageId)}
+          onReload={(ignoreCache) => {
+            if (ignoreCache) view()?.reloadIgnoringCache()
+            else view()?.reload()
+          }}
+        />
       )}
-      <input
-        ref={input}
-        className={`web-address${refused ? ' refused' : ''}`}
-        value={typed ?? url}
-        placeholder={t('Type an address (localhost:3000, example.com)')}
-        aria-label={t('Address')}
-        aria-invalid={refused || undefined}
-        title={refused ? t('Only web addresses (http, https) and files open here') : undefined}
-        spellCheck={false}
-        onChange={(e) => {
-          setTyped(e.target.value)
-          setRefused(false)
-        }}
-        onFocus={(e) => e.target.select()}
-        onKeyDown={keys}
-      />
+      <div className={`web-address${refused ? ' refused' : ''}`}>
+        <input
+          ref={input}
+          value={typed ?? url}
+          placeholder={t('Type an address (localhost:3000, example.com)')}
+          aria-label={t('Address')}
+          aria-invalid={refused || undefined}
+          title={refused ? t('Only web addresses (http, https) and files open here') : undefined}
+          spellCheck={false}
+          onChange={(e) => {
+            setTyped(e.target.value)
+            setRefused(false)
+          }}
+          onFocus={(e) => e.target.select()}
+          onKeyDown={keys}
+        />
+        {viewportWidth && (
+          <button
+            type="button"
+            className="web-viewport-chip"
+            title={t('Reset page width')}
+            aria-label={t('Reset page width ({width} px)', { width: viewportWidth })}
+            onClick={() => { setWidth(undefined); input.current?.focus() }}
+          >
+            {t('{width} px', { width: viewportWidth })}
+          </button>
+        )}
+      </div>
       {props.tools}
       <button
         className="mini"
@@ -303,6 +453,16 @@ export function BrowserBar(props: { pageId: string; initialUrl: string; tools?: 
       <button className="mini" disabled={!url} aria-label={t('Developer tools')} title={t('Developer tools')} onClick={() => view()?.openDevTools()}>
         {'</>'}
       </button>
+      <ChipMenu className="web-width-menu-button" ariaLabel={t('Page width')} title={t('Page width')} label="⋯" below minRoomBelow={245}>
+        {(close) => (
+          <MenuList>
+            <MenuItem label={t('Fit to pane')} checked={!viewportWidth} onPick={() => { setWidth(undefined); close() }} />
+            {viewportPresets.map(({ label, width }) => (
+              <MenuItem key={width} label={t(label)} hint={t('{width} px', { width })} checked={viewportWidth === width} onPick={() => { setWidth(width); close() }} />
+            ))}
+          </MenuList>
+        )}
+      </ChipMenu>
     </div>
   )
 }

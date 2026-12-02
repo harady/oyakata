@@ -816,7 +816,13 @@ export function App() {
         for (;;) {
           const acts = await window.oyakata.phoneActs()
           if (!acts.length) break
-          for (const a of acts) window.oyakata.phoneActDone(a.n, await doPhoneAct(a.sessionId, a.act).catch(() => false))
+          for (const a of acts) {
+            const since = Date.now()
+            const done = await doPhoneAct(a.sessionId, a.act).catch(() => false)
+            // A message from another session not typed in: the main process is told why (see typeMail).
+            const why = !done && a.act.kind === 'mail' ? (terminals.mailNotTypedWhy(a.sessionId, since) ?? 'drawing') : undefined
+            window.oyakata.phoneActDone(a.n, done, why)
+          }
         }
       } finally {
         taking = false
@@ -1583,6 +1589,9 @@ export function App() {
   for (const key of Object.keys(shortcutActions)) delete shortcutActions[key as ShortcutId]
   Object.assign(shortcutActions, {
     newSession: () => openNew(),
+    newTerminalTab: shownSession?.cwd && !shownSession.draft && !folderGone(shownSession)
+      ? () => paneProps.onOpenShellTab(focusedId, shownSession.id)
+      : undefined,
     jump: () => setOverlay('jump'),
     // The files of the folder of the pane in use (none while it shows no session).
     quickOpen: () => {
@@ -1695,7 +1704,7 @@ export function App() {
           notes={sideNotes}
           reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
         />}
-        <BrowserLayer pages={shownPages} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
+        <BrowserLayer pages={shownPages} openPages={state.browserPages} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
       <UsageBar state={state} update={update} />
       <ImageViewer />
@@ -1730,6 +1739,7 @@ export function App() {
             update((s) => existingId && !s.settings?.quickCommands?.[id] ? s : setQuickCommand(s, id, command))
           }}
           onDelete={(id) => update((s) => setQuickCommand(s, id))}
+          onCopyOutput={quickCommandsTarget.mode === 'insert' ? () => terminals.copyRecentOutput(quickCommandsSession.id) : undefined}
           onClose={closeQuickCommands}
         />
       )}

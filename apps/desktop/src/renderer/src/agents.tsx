@@ -465,6 +465,8 @@ export function ChipMenu(props: {
   children: (close: () => void, byKeys: boolean) => ReactNode
   /** The menu opens below the chip (one near the top of the window), not above it. */
   below?: boolean
+  /** If set, flip the menu above the chip when there is less than this much room below. */
+  minRoomBelow?: number
 }) {
   const [at, setAt] = useState<{ right: number; bottom?: number; top?: number; byKeys: boolean } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
@@ -483,7 +485,8 @@ export function ChipMenu(props: {
     const r = button.current?.getBoundingClientRect()
     if (!r) return
     back.current = document.activeElement instanceof HTMLElement && document.activeElement !== button.current ? document.activeElement : null
-    setAt(props.below ? { right: window.innerWidth - r.right, top: r.bottom + 4, byKeys } : { right: window.innerWidth - r.right, bottom: window.innerHeight - r.top + 4, byKeys })
+    const below = props.below && window.innerHeight - r.bottom >= (props.minRoomBelow ?? 0)
+    setAt(below ? { right: window.innerWidth - r.right, top: r.bottom + 4, byKeys } : { right: window.innerWidth - r.right, bottom: window.innerHeight - r.top + 4, byKeys })
     // The agent's settings may have changed since; read them again.
     props.onOpen?.()
   }
