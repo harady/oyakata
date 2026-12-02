@@ -745,6 +745,22 @@ try {
     return existsSync(folder) ? readdirSync(folder).map((dir) => join(folder, dir, draft.name)) : []
   }
 
+  // A locally attached file can disappear while the same composer is still open.
+  const moved = join(work, 'moved-note.txt')
+  writeFileSync(moved, 'Use the saved copy')
+  await attach(page, moved)
+  await page.getByRole('button', { name: 'Remove moved-note.txt', exact: true }).waitFor()
+  const movedDraft = (await savedAttachments(page)).find((file) => file.name === 'moved-note.txt')
+  rmSync(moved)
+  await box.fill('Read the moved file')
+  await page.locator('.composer').getByRole('button', { name: 'Send', exact: true }).click()
+  check('a file removed before restart reaches the agent through its saved copy', await until(() => {
+    const prompt = existsSync(movedPrompt) ? readFileSync(movedPrompt, 'utf8') : ''
+    return sentPathsFor(movedDraft).some((path) => prompt.includes(path) && existsSync(path) && readFileSync(path, 'utf8') === 'Use the saved copy')
+  }, 30_000))
+  check('the accepted file is removed from the draft', await until(() => !existsSync(movedDraft.path)))
+  await turnEnded()
+
   const longPaste = 'First line\n' + '資料の行\n'.repeat(3000)
   const pasteText = (text, inline = false) => box.evaluate((el, { text, inline, mac }) => {
     const keys = { key: 'V', ctrlKey: !mac, metaKey: mac, shiftKey: true, bubbles: true }
@@ -775,22 +791,6 @@ try {
   await pasted.click()
   check('removing the attached paste clears its copy', await until(async () => (await savedAttachments(page)).length === 0))
   await box.fill('')
-
-  // A locally attached file can disappear while the same composer is still open.
-  const moved = join(work, 'moved-note.txt')
-  writeFileSync(moved, 'Use the saved copy')
-  await attach(page, moved)
-  await page.getByRole('button', { name: 'Remove moved-note.txt', exact: true }).waitFor()
-  const movedDraft = (await savedAttachments(page)).find((file) => file.name === 'moved-note.txt')
-  rmSync(moved)
-  await box.fill('Read the moved file')
-  await page.locator('.composer').getByRole('button', { name: 'Send', exact: true }).click()
-  check('a file removed before restart reaches the agent through its saved copy', await until(() => {
-    const prompt = existsSync(movedPrompt) ? readFileSync(movedPrompt, 'utf8') : ''
-    return sentPathsFor(movedDraft).some((path) => prompt.includes(path) && existsSync(path) && readFileSync(path, 'utf8') === 'Use the saved copy')
-  }, 30_000))
-  check('the accepted file is removed from the draft', await until(() => !existsSync(movedDraft.path)))
-  await turnEnded()
 
   // Unsent files and pasted images are restored from snapshots, even if the original is gone.
   await attach(page, source)
