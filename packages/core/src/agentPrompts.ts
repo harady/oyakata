@@ -175,6 +175,15 @@ export function selectorOpen(lines: readonly string[]): boolean {
   return bottom.slice(-4).some((l) => l.includes('·') && SELECTOR_KEY.test(l))
 }
 
+/** Codex draws its composer near the bottom of its live screen, above its status and shortcuts. */
+export function codexInputEmpty(lines: readonly string[]): boolean | null {
+  const bottom = lines.filter((line) => line.trim()).slice(-5)
+  const prompt = bottom.reverse().find((line) => /^\s*›(?:\s|$)/.test(line))
+  if (prompt === undefined || /^\s*›\s*\d+\./.test(prompt)) return null
+  // As for Claude Code, the caller leaves out the faint example drawn in an empty box.
+  return prompt.trim() === '›'
+}
+
 /**
  * Whether Claude Code's input box at the bottom of the screen is empty: nothing typed
  * after its "❯" between the two rules. `lines` must leave out faint text, as the box

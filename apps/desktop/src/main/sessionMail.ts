@@ -3,8 +3,9 @@
 // draws its terminal (one made again, unseen, if the window was folded), only while that agent is
 // at rest. Until then it is held here, in order, one session's after another's: a message held is
 // typed once the agent's turn ends, and the next once the turn that one started has ended too.
-// Several held for one session go in together, as one message, and a sender told its message was
-// held is told once it goes in. A Codex chat (run through its app-server) takes a message in the
+// Several held for one session go in together, as one message, except to Codex running in a terminal,
+// where each waits for its own turn. A sender told its message was held is told once it goes in.
+// A Codex chat (run through its app-server) takes a message in the
 // middle of its turn, as its chat does: there it goes in at once, as Codex works, not once the
 // turn is over. One whose receiver stops first is not delivered, and its sender is told so the
 // same way.
@@ -46,6 +47,7 @@ import {
   sessionMailTooOldText,
   sessionMailUnsureText,
   sessionReadRefusal,
+  usesCodexAppServer,
   sessionReportOf,
   sessionReportText,
   sessionSendPermission,
@@ -469,7 +471,9 @@ async function deliver(sessionId: string): Promise<boolean> {
     started.delete(sessionId)
   }
   typing.add(sessionId)
-  const batch = queue.slice(0, sessionMailBatch(queue.map((m) => m.text)))
+  const receiver = p.state()?.sessions.find((s) => s.id === sessionId)
+  const terminalCodex = receiver?.vendor === 'codex' && !usesCodexAppServer(receiver)
+  const batch = queue.slice(0, terminalCodex ? 1 : sessionMailBatch(queue.map((m) => m.text)))
   const text = sessionMailBundleText(batch.map((m) => m.text))
   // Given mid-turn, it may go in before its answer comes: kept in the file as not known meanwhile,
   // so the app going before the answer never gives it again.
@@ -502,7 +506,6 @@ async function deliver(sessionId: string): Promise<boolean> {
       // Another agent's words, or word of what an agent asked for: the turn they start is for it.
       // A shell's message among them is a person's. Words that join a turn under way (mid-turn,
       // below) leave that turn whose it was.
-      const receiver = p.state()?.sessions.find((s) => s.id === sessionId)
       if (receiver && promptsAreTold(receiver) && batch.every((m) => !isPersonsPrompt(m.text))) p.delegated(sessionId)
     }
     settle(sessionId, batch, midTurn)
