@@ -376,6 +376,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Pin to the top': '上に固定する',
   Unarchive: 'アーカイブから戻す',
   Archive: 'アーカイブする',
+  'Archived "{title}"': '「{title}」をアーカイブしました',
   'Back to the list': '一覧に戻す',
   'Out of the list and every workbench; it stops': '一覧とすべてのワークベンチから外し、止めます',
   'Remove…': '削除…',
