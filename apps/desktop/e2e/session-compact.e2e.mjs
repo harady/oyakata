@@ -13,6 +13,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { advanceMainTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -245,7 +246,7 @@ try {
   )
 
   // A Codex chat: its compaction, as the chat's /compact; what to keep is not passed (it takes none).
-  await sleep(61_000)
+  await advanceMainTime(app, 61_000)
   const codex = await as('s_helper', 'session', 'compact', 'Codex chat', 'the plan')
   check(
     'a Codex chat at rest is compacted at once, saying it takes no "what to keep"',

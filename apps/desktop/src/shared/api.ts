@@ -122,6 +122,11 @@ export type RemoveWorktreeResult =
   | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' | 'kept' }
   | { ok: false; reason: 'changes' | 'error'; error?: string }
 
+export interface TerminalSize {
+  cols: number
+  rows: number
+}
+
 export interface SpawnRequest {
   sessionId: string
   vendor: VendorId
@@ -145,6 +150,8 @@ export interface SpawnRequest {
   env?: Record<string, string>
   /** A plain shell session: the shell to start, and its arguments, instead of the default one. */
   shell?: { file: string; args: string[] }
+  /** The worktree a setup shell is preparing. */
+  worktreeSetup?: SessionWorktree
   /**
    * Take up the terminal a session host left running for this session (see `adoptable`) instead of
    * starting one; the reply is not ok when there is none any more.
@@ -338,6 +345,7 @@ export interface OyakataApi {
   onWorkbenchesElsewhere(listener: (workbenchIds: string[]) => void): () => void
   /** Shows a session in the window that shows the workbench, bringing that window to the front. */
   showSessionInWindow(workbenchId: string, sessionId: string): void
+  onConversationHistoryMove(listener: (step: -1 | 1) => void): () => void
   /**
    * The sessions whose terminal this window looks after, of those it draws: what is done to a
    * terminal unasked is done by one window only. Told when it changes.
@@ -456,6 +464,8 @@ export interface OyakataApi {
   defaultPermission(vendor: VendorId, cwd: string): Promise<DefaultPermission>
   /** Of these commands, the ones whose program is here (by its first word), looked for all at once. */
   findAgents(commands: string[], force?: boolean): Promise<string[]>
+  /** Whether Windows has a Linux distribution available to start as a shell. */
+  hasWindowsWslShell(): Promise<boolean>
   /**
    * Subscription usage for the usage bar. Vendors are asked with the given
    * commands; `force` asks again now instead of using a recent reading.
@@ -484,6 +494,7 @@ export interface OyakataApi {
   setFileEdits(dirty: boolean, saving: boolean): void
   /** Marks a session unread or read; the main process keeps the mark. */
   setUnread(sessionId: string, on: boolean): void
+  clearUnread(): void
   /** The unread marks and each session's last activity, as the main process keeps them, on each change. */
   onAttention(listener: (marks: AttentionMarks) => void): () => void
   /** Where a dropped or pasted file is on this computer; empty when it has no file (a pasted screenshot). */
@@ -545,7 +556,7 @@ export interface OyakataApi {
    * session stopped first), by Claude Code's own rewind of files. `output`: what it said.
    */
   rewindClaudeFiles(req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }): Promise<{ ok: boolean; output: string }>
-  onData(listener: (sessionId: string, data: string, again: boolean) => void): () => void
+  onData(listener: (sessionId: string, data: string, again: boolean, size?: TerminalSize) => void): () => void
   /** `error`: why a stream-mode session's process failed, when it said. */
   onExit(listener: (sessionId: string, exitCode: number, error?: string, tail?: string) => void): () => void
   /** A message from the chat to a stream-mode session. False when it is not running. */
