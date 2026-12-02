@@ -1313,6 +1313,8 @@ export function typeMail(sessionId: string, text: string, vendor: string, midTur
 const INTO_TURN_HOLD_MS = 10 * 60_000
 /** How often the box is looked at meanwhile. */
 const INTO_TURN_LOOK_MS = 250
+/** How long keys pressed as a screen over the box goes are given to show in the box. */
+const KEYS_SHOWN_MS = 1500
 
 /**
  * Types a message from another session into Claude Code's input box while it works, and sends it:
@@ -1322,8 +1324,9 @@ const INTO_TURN_LOOK_MS = 250
  * the box (a permission prompt or a question, opened since), as Enter would answer that. It goes
  * once the box is back with the message in it; never once someone types there meanwhile (it would
  * send their words with it). Keys pressed while such a screen is over the box may answer it: they
- * count as that only if, once the box is back, it is drawn just as it was before, to a space between
- * two words (keys pressed as the screen goes, into the box, show in it); otherwise, or with nothing
+ * count as that only if, once the box is back and they have had a moment to show, it is drawn just as
+ * it was before, to a space between two words (keys pressed as the screen goes, into the box, show in
+ * it, if a moment later from an agent at work); otherwise, or with nothing
  * seen in it before, where they went is not known, and it is never sent. A space typed at the end of
  * a row shows nowhere, so is not told apart; with the terminal made narrower or wider meanwhile, the
  * box wraps anew and it is not sent either.
@@ -1383,15 +1386,19 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
       // As drawn, spaces and line breaks among its words too: a space typed between two of them is
       // someone's words in it.
       const holds = box === null ? undefined : (claudeInputDrawn(boxLines) ?? undefined)
-      if (typedOver && !covered && !(box === true && entered)) {
-        // The box back: the keys answered the screen only if it holds just what it held before.
+      // The box back: the keys answered the screen only if it holds just what it held before. Judged
+      // once they have all had time to show (drawn a moment after the screen goes, by an agent at
+      // work), the screen drawn since the last of them; till then, nothing is pressed.
+      const lastKey = lastInputAt.get(sessionId) ?? 0
+      const keysShown = (outputAt.get(sessionId) ?? 0) > lastKey && Date.now() - lastKey >= KEYS_SHOWN_MS
+      if (typedOver && !covered && !(box === true && entered) && keysShown) {
         if (held === undefined || holds === undefined || holds !== held) return end('unsure')
         typedOver = false
       }
       if (box === false && !open && !typedOver) held = holds
       // Just pressed: given a moment to go before Enter is pressed again.
       const going = entered > 0 && Date.now() - enteredAt < SUBMIT_CHECK_MS
-      seen = box === false && !open && !going ? seen + 1 : 0
+      seen = box === false && !open && !going && !typedOver ? seen + 1 : 0
       // Seen so twice in a row, so the paste has been taken in whole. Pressed again once, should
       // the first Enter have come too soon.
       if (seen >= 2) {
