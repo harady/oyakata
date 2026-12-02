@@ -145,18 +145,20 @@ export interface Appearance {
   fontFamily: string
   /** The space a line takes, as a multiple of its text's height. */
   lineHeight: number
+  padding: number
   cursor: 'block' | 'bar' | 'underline'
   cursorBlink: boolean
 }
 
-let appearance: Appearance = { theme: 'light', fontSize: 13, scrollback: 5000, fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace', lineHeight: 1, cursor: 'block', cursorBlink: true }
+let appearance: Appearance = { theme: 'light', fontSize: 13, scrollback: 5000, fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace', lineHeight: 1, padding: 0, cursor: 'block', cursorBlink: true }
 
 /** Applies the theme, text, lines kept and cursor to every terminal, shown or parked. */
 export function setAppearance(next: Appearance): void {
   const same = (Object.keys(next) as (keyof Appearance)[]).every((k) => next[k] === appearance[k])
   if (same) return
-  // What changes the size of a cell changes how many fit in the pane.
-  const resized = next.fontSize !== appearance.fontSize || next.fontFamily !== appearance.fontFamily || next.lineHeight !== appearance.lineHeight
+  // Fit again when the cells or the space for them change.
+  const resized = next.fontSize !== appearance.fontSize || next.fontFamily !== appearance.fontFamily || next.lineHeight !== appearance.lineHeight || next.padding !== appearance.padding
+  if (next.padding !== appearance.padding) document.documentElement.style.setProperty('--terminal-padding', `${next.padding}px`)
   appearance = next
   for (const e of entries.values()) {
     const d = e.drawing
