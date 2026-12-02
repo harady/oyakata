@@ -74,7 +74,6 @@ import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, rangeOfChatMatch, type ChatFindMatch } from './chatFind'
-import { MenuItem } from './agents'
 
 /**
  * A session's conversation as read so far, and where in its file the reading got to. Kept while
@@ -1571,7 +1570,6 @@ const STEER_AFTER_MS = 1500
 
 const transcriptViews = new Map<string, TranscriptView>()
 const TRANSCRIPT_VIEW_CHANGED = 'oyakata-transcript-view-changed'
-const TRANSCRIPT_VIEW_LABEL = { normal: 'Normal', thinking: 'Thinking summaries', verbose: 'Verbose' } as const
 
 function onTranscriptViewChanged(onChange: () => void): () => void {
   window.addEventListener(TRANSCRIPT_VIEW_CHANGED, onChange)
@@ -1598,22 +1596,10 @@ export function cycleTranscriptView(session: Session): void {
   setTranscriptView(session.id, choices[(choices.indexOf(current) + 1) % choices.length]!)
 }
 
-export function TranscriptViewItems(props: { session: Session; onClose: () => void }) {
-  const { session, onClose } = props
+export function useTranscriptViewOptions(session: Session) {
   const { items } = useConversation(session)
   const view = useTranscriptView(session.id)
-  return (
-    <>
-      <p className="menu-note">{t('Transcript view')} · Ctrl+O</p>
-      {availableTranscriptViews(items).map((choice) => (
-        <MenuItem key={choice} label={t(TRANSCRIPT_VIEW_LABEL[choice])} checked={view === choice} onPick={() => {
-          setTranscriptView(session.id, choice)
-          onClose()
-        }} />
-      ))}
-      <hr />
-    </>
-  )
+  return { view, choices: availableTranscriptViews(items), select: (choice: TranscriptView) => setTranscriptView(session.id, choice) }
 }
 
 export function ChatView(props: {

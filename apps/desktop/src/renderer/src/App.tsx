@@ -193,7 +193,7 @@ import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu
 import { fileManagerName, openFileWith, openPdf, OPEN_PDF_EVENT, useEditors } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
-import { addToChatDraft, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, TranscriptViewItems, type RewindRequest } from './chat'
+import { addToChatDraft, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
 import { ChecksMark } from './checks'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
@@ -3034,6 +3034,24 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
  * or as its terminal (two views of the same running agent), and closing the tab.
  */
 type ContinueIn = 'chat' | 'terminal' | 'fork-chat' | 'change-worktree'
+
+const TRANSCRIPT_VIEW_LABEL = { normal: 'Normal', thinking: 'Thinking summaries', verbose: 'Verbose' } as const
+
+function TranscriptViewItems(props: { session: Session; onClose: () => void }) {
+  const { view, choices, select } = useTranscriptViewOptions(props.session)
+  return (
+    <>
+      <p className="menu-note">{t('Transcript view')} · Ctrl+O</p>
+      {choices.map((choice) => (
+        <MenuItem key={choice} label={t(TRANSCRIPT_VIEW_LABEL[choice])} checked={view === choice} onPick={() => {
+          select(choice)
+          props.onClose()
+        }} />
+      ))}
+      <hr />
+    </>
+  )
+}
 
 function TabMenu(props: {
   at: { x: number; y: number }
