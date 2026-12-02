@@ -363,6 +363,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Close all editor tabs': 'エディターのタブをすべて閉じる',
   'Next tab': '次のタブ',
   'Previous tab': '前のタブ',
+  'Next tab of the same kind': '同じ種類の次のタブ',
+  'Previous tab of the same kind': '同じ種類の前のタブ',
   'Back to the tab shown before': '直前に見ていたタブへ',
   'Show as chat or terminal': 'チャットとターミナルを切り替える',
   'Choose the model': 'モデルを選ぶ',

@@ -110,6 +110,22 @@ try {
   at = await shown('Control+Tab', 's_beta')
   check('and again to the one before that', at === 's_beta', at)
 
+  await shown('Control+Shift+BracketRight', 's_claude')
+  await page.keyboard.press('Control+Shift+F11')
+  await page.locator('.chat').waitFor({ timeout: 5_000 })
+  await page.keyboard.press('Control+Alt+BracketRight')
+  await settle(page)
+  check('the only chat stays open when cycling tabs of its kind', mainPane().sessionId === 's_claude')
+  await shown('Control+Shift+BracketLeft', 's_beta')
+  at = await shown('Control+Alt+BracketRight', 's_alpha')
+  check('Ctrl+Alt+] wraps around and skips the chat tab', at === 's_alpha', at)
+  at = await shown('Control+Alt+BracketLeft', 's_beta')
+  check('Ctrl+Alt+[ wraps backward to the previous terminal tab', at === 's_beta', at)
+  await shown('Control+Shift+BracketRight', 's_claude')
+  await page.keyboard.press('Control+Shift+F11')
+  await page.locator('.chat').waitFor({ state: 'detached', timeout: 5_000 })
+  await shown('Control+Shift+BracketLeft', 's_beta')
+
   // Panes: split right and down, close the focused one.
   await page.keyboard.press('Control+Backslash')
   check('Ctrl+\\ splits the pane right', await until(() => panes(mainPane()).length === 2 && mainPane().direction === 'row'))
