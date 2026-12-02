@@ -86,9 +86,10 @@ export interface MailParts {
    * Gives the agent a message in the middle of its turn: whether it took it, refused it, or has said
    * neither for a while ('unknown'); what it says after that, or its stopping first, goes to `later`.
    * 'later': it could not be given just now (Claude Code's input box not free), but may be in a
-   * while, as the turn goes on.
+   * while, as the turn goes on. 'left': typed into Claude Code's input box, but never seen sent
+   * from there (it may yet be, with someone's words).
    */
-  steer?(sessionId: string, text: string, later: (what: 'taken' | 'refused' | 'stopped') => void): Promise<'taken' | 'refused' | 'unknown' | 'later'>
+  steer?(sessionId: string, text: string, later: (what: 'taken' | 'refused' | 'stopped') => void): Promise<'taken' | 'refused' | 'unknown' | 'later' | 'left'>
   /** Types one of the agent's own commands (its /compact) and sends it, if it is at rest at its prompt now. */
   command?(sessionId: string, text: string): Promise<boolean>
 }
@@ -389,7 +390,7 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   if (typed) return { ok: true, message: `Sent to "${target.title}"` }
   // Told it is held: an agent is told again once it goes in (a shell is not: it would run as a command).
   mail.toldHeld = true
-  const why = ahead ? `after ${ahead} message${ahead === 1 ? '' : 's'} before it` : waitingFor(p.status(target.id), waitsForTurn(target.id), notNow.get(target.id)?.why, steerLater.has(target.id))
+  const why = ahead ? `after ${ahead} message${ahead === 1 ? '' : 's'} before it` : waitingFor(p.status(target.id), waitsForTurn(target.id), notNow.get(target.id)?.why, steerLater.has(target.id) || typing.has(target.id))
   return { ok: true, message: `Held for "${target.title}": typed in ${why}${caller.vendor === 'shell' ? '' : '; this session is told when it is'}` }
 }
 
@@ -499,11 +500,17 @@ async function deliver(sessionId: string): Promise<boolean> {
   } else if (result === 'later') {
     // Its input box not free just now: given into the turn a while later, or once it is over.
     heldLong(sessionId, held.get(sessionId) ?? [], status)
+  } else if (result === 'left') {
+    // In its input box, never seen sent: never given again (it may yet go, with someone's words),
+    // its sender told it may not have gone in.
+    takeOut(sessionId, batch)
+    tellUnsure(sessionId, batch, 'left')
   } else if (midTurn) {
-    // Not taken mid-turn (the turn ended meanwhile, say): it goes once the turn is over.
+    // Not taken mid-turn (the turn ended meanwhile, or its agent before Enter): it goes once the
+    // turn is over (or, its agent gone, its sender is told it was not delivered).
     noSteer.add(sessionId)
   }
-  const typed = result === 'taken' || result === 'unknown'
+  const typed = result === 'taken' || result === 'unknown' || result === 'left'
   if (typed) letGo(sessionId)
   else if (!midTurn) stillHeld(sessionId)
   if (held.has(sessionId) || compactions.has(sessionId)) later(sessionId, typed ? (midTurn ? 0 : TURN_START_MS) : result === 'later' ? MID_TURN_AGAIN_MS : AGAIN_MS)
@@ -572,7 +579,7 @@ function tellWentIn(sessionId: string, batch: readonly Held[]): void {
 }
 
 /** Each sender of these is told its message may not have gone in (see sessionMailUnsureText). */
-function tellUnsure(sessionId: string, mails: readonly Pick<Held, 'from' | 'at'>[], why: 'stopped' | 'restarted'): void {
+function tellUnsure(sessionId: string, mails: readonly Pick<Held, 'from' | 'at'>[], why: 'stopped' | 'restarted' | 'left'): void {
   const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
   for (const m of mails) {
     if (!m.from || m.from.id === sessionId) continue

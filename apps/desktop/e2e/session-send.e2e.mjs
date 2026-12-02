@@ -61,6 +61,7 @@ if (who === 'claude') box()
 else process.stdout.write('> ')
 let buf = ''
 let working = false
+let dieOnPaste = false
 // What was pasted since the last Enter: an Enter on an empty input (the app presses it again
 // when nothing seems to have happened) does nothing, as in the real agents.
 let pasted = ''
@@ -75,6 +76,8 @@ process.stdin.on('data', (d) => {
     pasted = buf.slice(0, end).replace(/^[\\s\\S]*\\x1b\\[200~/, '')
     appendFileSync(out('paste'), pasted + '\\n----\\n')
     buf = buf.slice(end + 6)
+    // Told to: it ends as soon as something is pasted, before any Enter.
+    if (dieOnPaste) process.exit(0)
     // Shown in its input box, as Claude Code shows what is typed there.
     if (who === 'claude') box(pasted)
   }
@@ -148,6 +151,7 @@ setInterval(() => {
     box()
   }
   if (what === 'exit') process.exit(0)
+  if (what === 'die-on-paste') dieOnPaste = true
 }, 100)
 `,
 )
@@ -416,25 +420,34 @@ try {
   check('once the choice is made, it goes in', await until(() => read('claude', 'paste').includes('Behind the choice'), 20_000), read('claude', 'paste').slice(-300))
   check('and Codex is told it did', await until(() => /your message to the session "Lead" \(sent at [^)]*held while it was busy\) has been typed in there now/.test(read('codex', 'paste')), 20_000), read('codex', 'paste').slice(-300))
 
-  // Held for one that stops first (at work, its input box covered): not delivered, and its sender
-  // (an agent) is told so.
+  // One that stops first, as it works, the message typed into its input box and Enter not pressed
+  // yet: never said to have gone in; held, not delivered, and its sender (an agent) told so.
   await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
   cue('claude', 'work')
   await until(async () => (await statusOf('Lead')) === 'Working')
-  cue('claude', 'menu')
+  cue('claude', 'die-on-paste')
+  await sleep(500)
+  const entersBefore = read('claude', 'enter').length
+  const wentIn = () => (read('codex', 'paste').match(/your message to the session "Lead" \([^)]*\) has been typed in there now/g) ?? []).length
+  const wentInBefore = wentIn()
   // The console's 3 a minute are spent: once a minute has passed, Codex is asked again, and its
-  // answer to Lead, at work, is held.
+  // answer to Lead, at work, is typed in.
   await advanceMainTime(app, 61_000)
   const again = await send('--to', 'Codex lane', 'answer please')
   check('after a minute, messages go again', again.ok, JSON.stringify(again))
-  check('the answer is held while Lead works', await until(() => (read('codex', 'sent').match(/Held for "Lead"/g) ?? []).length === 1, 20_000), read('codex', 'sent'))
-  cue('claude', 'exit')
+  check('the answer is typed into Lead as it works', await until(() => (read('claude', 'paste').match(/codex says hi/g) ?? []).length === 2, 30_000), read('claude', 'paste').slice(-300))
+  check(
+    'Lead ends before its Enter: the answer is held, never said to have gone into the turn',
+    (await until(() => (read('codex', 'sent').match(/Held for "Lead"/g) ?? []).length === 1, 20_000)) && !read('codex', 'sent').includes('Sent to "Lead", into the turn'),
+    read('codex', 'sent'),
+  )
   check(
     'Lead stops first: its sender is told the message was not delivered',
     await until(() => read('codex', 'paste').includes('[Oyakata: your message to the session "Lead" was not delivered: it stopped before it could take it.]'), 45_000),
     read('codex', 'paste').slice(-300),
   )
-  check('and Lead never got it', (read('claude', 'paste').match(/codex says hi/g) ?? []).length === 1)
+  check('nor told it went in', wentIn() === wentInBefore, String(wentIn()))
+  check('and Lead never got it: no Enter after it', read('claude', 'enter').length === entersBefore)
   check('the one watching was told once only', (read('codex', 'paste').match(/you watch finished its turn/g) ?? []).length === 1, String((read('codex', 'paste').match(/you watch finished its turn/g) ?? []).length))
 
   // A session started with --report tells the one that started it when it finishes a turn, with its answer.

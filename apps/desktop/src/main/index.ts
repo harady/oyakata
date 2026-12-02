@@ -722,10 +722,16 @@ const phoneChats = new Map<string, string[]>()
  * take it (phone:acts), each with what to call once it is done.
  */
 const phoneQueue = new Map<number, { n: number; sessionId: string; act: MobileAct | SessionMailAct | SessionCommandAct }[]>()
-const phoneDone = new Map<number, (ok: boolean, why?: MailNotNow) => void>()
+const phoneDone = new Map<number, (ok: boolean | 'unsure', why?: MailNotNow) => void>()
 let phoneActs = 0
 /** How long a phone's act may take before it counts as not done. */
 const PHONE_ACT_MS = 20_000
+/**
+ * How long a message given into Claude Code's turn under way may take: its window waits to see it
+ * sent, a screen of Claude Code's own over its input box meanwhile, up to ten minutes (see
+ * typeIntoTurn in the window's terminalPool.ts).
+ */
+const INTO_TURN_ACT_MS = 11 * 60_000
 
 /**
  * The window whose page does a phone's act in a session's terminal: the one looking after it, else
@@ -747,6 +753,14 @@ function windowForPhone(sessionId: string): AppWindow | null {
  * A message from another session not typed in: `notTyped` hears why, as the page says.
  */
 function phoneAct(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, notTyped?: (why: MailNotNow) => void): Promise<boolean> {
+  return actInWindow(sessionId, act, PHONE_ACT_MS, false, notTyped).then((ok) => ok === true)
+}
+
+/**
+ * The same, done, not done, or 'unsure': a message typed into Claude Code's input box as it works,
+ * never seen sent from there. Not answered within `ms`: `none`.
+ */
+function actInWindow(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, ms: number, none: false | 'unsure', notTyped?: (why: MailNotNow) => void): Promise<boolean | 'unsure'> {
   const w = windowForPhone(sessionId)
   if (!w) return Promise.resolve(false)
   // A window not shown (closed to its icon, or made for this) is not folded while it does it, and
@@ -755,14 +769,14 @@ function phoneAct(sessionId: string, act: MobileAct | SessionMailAct | SessionCo
   if (unseen) stopFolding()
   return new Promise((resolve) => {
     const n = ++phoneActs
-    const done = (ok: boolean, why?: MailNotNow) => {
+    const done = (ok: boolean | 'unsure', why?: MailNotNow) => {
       clearTimeout(timer)
       phoneDone.delete(n)
-      if (!ok && why) notTyped?.(why)
+      if (ok === false && why) notTyped?.(why)
       if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && ![...phoneDone.keys()].length) foldLater()
       resolve(ok)
     }
-    const timer = setTimeout(() => done(false), PHONE_ACT_MS)
+    const timer = setTimeout(() => done(none), ms)
     phoneDone.set(n, done)
     phoneQueue.set(w.pageId, [...(phoneQueue.get(w.pageId) ?? []), { n, sessionId, act }])
     if (!w.win.webContents.isLoading()) w.win.webContents.send('phone:acts-waiting')
@@ -959,7 +973,7 @@ function registerIpc(): void {
     return acts
   })
   ipcMain.on('phone:act-done', (_e, n: unknown, ok: unknown, why: unknown) => {
-    if (typeof n === 'number') phoneDone.get(n)?.(ok === true, isMailNotNow(why) ? why : undefined)
+    if (typeof n === 'number') phoneDone.get(n)?.(ok === true || ok === 'unsure' ? ok : false, isMailNotNow(why) ? why : undefined)
   })
   // Scheduled tasks: their runs this page is to start, taken once; each started; and the tasks.
   ipcMain.handle('scheduled:starts', (e) => {
@@ -2721,10 +2735,14 @@ app.whenReady().then(async () => {
       steer: (id, text, later) => {
         if (isCodexServerSession(id)) return codexServerSteer(id, text, later)
         if (isStreamSession(id)) return Promise.resolve(streamSend(id, text, []) ? 'taken' : 'refused')
-        // Its input box not free just now (someone's words in it, a screen of its own over it): tried
-        // again a while later, as it works on. Its turn over (or a question of its own): as usual.
+        // Taken once the window has seen it sent from the input box. Its input box not free just now
+        // (someone's words in it, a screen of its own over it): tried again a while later, as it
+        // works on. Its turn over, or its agent gone before Enter: as usual. Typed in, never seen
+        // sent: never given again.
         let why: MailNotNow | undefined
-        return phoneAct(id, { kind: 'mail', text, midTurn: true }, (w) => (why = w)).then((ok) => (ok ? 'taken' : why && why !== 'not-at-rest' ? 'later' : 'refused'))
+        return actInWindow(id, { kind: 'mail', text, midTurn: true }, INTO_TURN_ACT_MS, 'unsure', (w) => (why = w)).then((ok) =>
+          ok === true ? 'taken' : ok === 'unsure' ? 'left' : why && why !== 'not-at-rest' ? 'later' : 'refused',
+        )
       },
     },
     join(app.getPath('userData'), 'held-messages.json'),

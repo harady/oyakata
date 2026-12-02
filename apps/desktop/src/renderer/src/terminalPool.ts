@@ -1181,7 +1181,7 @@ const MAIL_AFTER_INPUT_MS = 5000
  * and why is kept for it (see mailNotTypedWhy). `midTurn`: into the turn under way instead, while
  * Claude Code in a terminal works (see typeIntoTurn).
  */
-export function typeMail(sessionId: string, text: string, vendor: string, midTurn = false): boolean | Promise<boolean> {
+export function typeMail(sessionId: string, text: string, vendor: string, midTurn = false): boolean | Promise<boolean | 'unsure'> {
   const why = mailNotNow(sessionId, vendor, midTurn)
   if (why) {
     mailNotTyped.set(sessionId, { why, at: Date.now() })
@@ -1203,45 +1203,65 @@ const INTO_TURN_LOOK_MS = 250
  * seconds) later: Enter waits till the box shows it, and while a screen of Claude Code's own covers
  * the box (a permission prompt or a question, opened since), as Enter would answer that. It goes
  * once the box is back with the message in it; never once someone types there meanwhile (it would
- * send their words with it).
+ * send their words with it). Keys pressed while such a screen is over the box answer it, and do not
+ * count.
+ *
+ * Done once it is seen sent (the box empty after Enter); false if its agent ends before Enter (it
+ * was never sent: why is kept, as typeMail keeps it); 'unsure' if it may be left in the box, never
+ * seen sent (someone typed there, the box stayed covered too long, Enter did not send it, or its
+ * terminal was drawn afresh), so that it is never given again.
  */
-function typeIntoTurn(sessionId: string, text: string, vendor: string): boolean {
+function typeIntoTurn(sessionId: string, text: string, vendor: string): false | Promise<boolean | 'unsure'> {
   const e = entries.get(sessionId)
   const d = e?.drawing
   const paste = chatPastes(vendor, text, [])[0]
   if (!e || !d?.opened || replaying(d) || !paste) return false
   d.term.paste(paste)
   const pastedAt = Date.now()
-  // What was last typed there by this: anything typed after it is someone else's.
+  // What was last typed there by this, or answered on a screen over the box: anything typed after it is someone else's.
   let ours = pastedAt
   const wait = SUBMIT_AFTER_MS + (paste.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(paste.length / 40))
   inputFreeAt.set(sessionId, pastedAt + wait + SUBMIT_AFTER_MS)
-  // Times Enter was pressed, and times in a row the box was seen holding the message, free for it.
+  // Times Enter was pressed; times in a row the box was seen holding the message, free for it; and
+  // whether a screen of Claude Code's own was over the box when last looked at.
   let entered = 0
   let seen = 0
-  const look = () => {
-    if (entries.get(sessionId) !== e || e.drawing !== d || e.status === 'exited') return
-    if ((lastInputAt.get(sessionId) ?? 0) > ours || composing.has(sessionId)) return
-    const box = claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true }))
-    // Empty after Enter: taken in.
-    if (box === true && entered) return
-    const free = box === false && !selectorOpen(screenLines(sessionId)) && e.status !== 'needs-approval'
-    seen = free ? seen + 1 : 0
-    // Seen so twice in a row, so the paste has been taken in whole. Pressed again once, should
-    // the first Enter have come too soon.
-    if (seen >= 2) {
-      if (entered === 2) return
-      d.term.input('\r', true)
-      ours = Date.now()
-      entered++
-      seen = 0
-      setTimeout(look, SUBMIT_CHECK_MS)
-      return
+  let covered = false
+  return new Promise((resolve) => {
+    const end = (outcome: boolean | 'unsure') => {
+      if (outcome === false) mailNotTyped.set(sessionId, { why: 'not-at-rest', at: Date.now() })
+      resolve(outcome)
     }
-    if (Date.now() - pastedAt < INTO_TURN_HOLD_MS) setTimeout(look, INTO_TURN_LOOK_MS)
-  }
-  setTimeout(look, wait)
-  return true
+    const look = () => {
+      // Its agent gone: before Enter, the message went with it, never sent.
+      if (e.status === 'exited') return end(entered ? 'unsure' : false)
+      if (entries.get(sessionId) !== e || e.drawing !== d) return end('unsure')
+      if ((lastInputAt.get(sessionId) ?? 0) > ours || composing.has(sessionId)) {
+        if (!covered || composing.has(sessionId)) return end('unsure')
+        ours = lastInputAt.get(sessionId) ?? ours
+      }
+      const box = claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true }))
+      // Empty after Enter: taken in.
+      if (box === true && entered) return end(true)
+      const open = selectorOpen(screenLines(sessionId)) || e.status === 'needs-approval'
+      covered = box === null || open
+      seen = box === false && !open ? seen + 1 : 0
+      // Seen so twice in a row, so the paste has been taken in whole. Pressed again once, should
+      // the first Enter have come too soon.
+      if (seen >= 2) {
+        if (entered === 2) return end('unsure')
+        d.term.input('\r', true)
+        ours = Date.now()
+        entered++
+        seen = 0
+        setTimeout(look, SUBMIT_CHECK_MS)
+        return
+      }
+      if (Date.now() - pastedAt < INTO_TURN_HOLD_MS) setTimeout(look, INTO_TURN_LOOK_MS)
+      else end('unsure')
+    }
+    setTimeout(look, wait)
+  })
 }
 
 /**
