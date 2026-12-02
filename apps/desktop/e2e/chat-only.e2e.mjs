@@ -13,8 +13,8 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
+import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
@@ -33,6 +33,7 @@ mkdirSync(join(work, '資料'), { recursive: true })
 writeFileSync(join(work, '資料', 'intro.md'), '# Introduction\n')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
+const movedPrompt = join(userData, 'moved-prompt.txt')
 const appTemp = join(userData, 'tmp')
 mkdirSync(appTemp, { recursive: true })
 
@@ -197,6 +198,7 @@ if (!args.includes('-p')) {
       if (m.type !== 'user') continue
       const text = m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
       const images = m.message.content.filter((c) => c.type === 'image').length
+      if (text.endsWith('Read the moved file')) appendFileSync(${JSON.stringify(movedPrompt)}, text)
       record({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: m.message.content } })
       await hook('UserPromptSubmit', { prompt: text })
       if (text === 'background work') {
@@ -337,7 +339,7 @@ const until = async (fn, ms = 15000) => {
 }
 const launches = () => (existsSync(argsLog) ? readFileSync(argsLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
 
-const app = await electron.launch({
+const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
   env: {
@@ -352,6 +354,7 @@ const app = await electron.launch({
     TMPDIR: appTemp,
   },
 })
+let app = await launch()
 try {
   const page = await app.firstWindow()
   await page.waitForSelector('.chat', { timeout: 40000 })
@@ -362,6 +365,33 @@ try {
   check('a new conversation gets its ID at the start', first.includes('--session-id'), JSON.stringify(first))
   check('with the app’s hooks', first.includes('--settings'))
   check('it shows as a chat, with no terminal', (await page.locator('.pane .xterm:visible').count()) === 0)
+
+  const chatTitle = page.locator('.pane .tab.on .tab-rename')
+  const originalTitle = await chatTitle.innerText()
+  await chatTitle.click()
+  const titleInput = page.getByRole('textbox', { name: 'Session name' })
+  check('one click on the selected chat title opens its name for editing', await titleInput.inputValue() === originalTitle)
+  const renameShot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'chat-only-rename-title.png'), Buffer.from(renameShot, 'base64'))
+  await titleInput.fill('A name to leave unsaved')
+  await titleInput.press('Escape')
+  check('Escape cancels renaming from the title', await until(async () =>
+    (await titleInput.count()) === 0 && await chatTitle.innerText() === originalTitle))
+  check('the title regains keyboard focus after Escape', await until(() =>
+    chatTitle.evaluate((el) => el === document.activeElement)))
+  await page.keyboard.press('Enter')
+  await titleInput.fill('Project review')
+  await titleInput.press('Enter')
+  check('the name changes in the title and on disk', await until(async () =>
+    await chatTitle.innerText() === 'Project review' &&
+    JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')?.title === 'Project review'))
+  check('the renamed title regains keyboard focus after Enter', await until(() =>
+    chatTitle.evaluate((el) => el === document.activeElement)))
 
   const box = page.locator('.composer textarea')
   await box.type('Read @chapt')
@@ -701,6 +731,123 @@ try {
   check('a turn begun meanwhile closes the menu', await until(async () => (await rewindMenu.count()) === 0 && (await page.locator('.composer .stop').count()) === 1))
   check('and Rewind to here waits for the chat to be idle', await page.locator('.chat-rewind-button').first().isDisabled())
   await page.locator('.composer .stop').click()
+  await turnEnded()
+
+  const sessionId = 's_chat'
+  const source = join(work, 'draft-note.txt')
+  writeFileSync(source, 'Notes to read later')
+  const attach = (view, path) => view.evaluate(({ sessionId, path }) => {
+    window.dispatchEvent(new CustomEvent('oyakata:attach-to-chat', { detail: { sessionId, paths: [path] } }))
+  }, { sessionId, path })
+  const savedAttachments = (view) => view.evaluate((id) => window.oyakata.draftAttachments(id), sessionId)
+  const sentPathsFor = (draft) => {
+    const folder = join(userData, 'sent-draft-attachments', basename(dirname(dirname(draft.path))))
+    return existsSync(folder) ? readdirSync(folder).map((dir) => join(folder, dir, draft.name)) : []
+  }
+
+  // A locally attached file can disappear while the same composer is still open.
+  const moved = join(work, 'moved-note.txt')
+  writeFileSync(moved, 'Use the saved copy')
+  await attach(page, moved)
+  await page.getByRole('button', { name: 'Remove moved-note.txt', exact: true }).waitFor()
+  const movedDraft = (await savedAttachments(page)).find((file) => file.name === 'moved-note.txt')
+  rmSync(moved)
+  await box.fill('Read the moved file')
+  await page.locator('.composer').getByRole('button', { name: 'Send', exact: true }).click()
+  check('a file removed before restart reaches the agent through its saved copy', await until(() => {
+    const prompt = existsSync(movedPrompt) ? readFileSync(movedPrompt, 'utf8') : ''
+    return sentPathsFor(movedDraft).some((path) => prompt.includes(path) && existsSync(path) && readFileSync(path, 'utf8') === 'Use the saved copy')
+  }, 30_000))
+  check('the accepted file is removed from the draft', await until(() => !existsSync(movedDraft.path)))
+  await turnEnded()
+
+  // Unsent files and pasted images are restored from snapshots, even if the original is gone.
+  await attach(page, source)
+  await box.waitFor()
+  await box.evaluate((el) => {
+    const png = atob('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC')
+    const clipboardData = new DataTransfer()
+    clipboardData.items.add(new File([Uint8Array.from(png, (c) => c.charCodeAt(0))], 'clipboard.png', { type: 'image/png' }))
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  })
+  const attachments = page.locator('.composer-attachments .attachment')
+  check('a file and clipboard image are copied into the draft', await until(async () => (await attachments.count()) === 2))
+  await box.fill('Read the attached draft')
+  const copies = await savedAttachments(page)
+  const draftFile = copies.find((a) => a.name === 'draft-note.txt')
+  const draftImage = copies.find((a) => a.image)
+  check('the file copy contains the selected bytes', !!draftFile && readFileSync(draftFile.path, 'utf8') === 'Notes to read later')
+  rmSync(source)
+
+  const oversized = join(work, 'oversized.bin')
+  writeFileSync(oversized, '')
+  truncateSync(oversized, 20 * 1024 * 1024 + 1)
+  check('the draft store refuses an oversized file', await page.evaluate(({ sessionId, oversized }) =>
+    window.oyakata.addDraftAttachment(sessionId, { path: oversized }), { sessionId, oversized }) === null)
+
+  const agedSource = join(work, 'expired.txt')
+  writeFileSync(agedSource, 'Old draft')
+  const oldCopy = await page.evaluate(({ sessionId, agedSource }) =>
+    window.oyakata.addDraftAttachment(sessionId, { path: agedSource }), { sessionId, agedSource })
+  const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000)
+  utimesSync(oldCopy.path, eightDaysAgo, eightDaysAgo)
+  await app.close()
+  app = await launch()
+  const again = await app.firstWindow()
+  const restored = again.locator('.chat[data-session-id="s_chat"]')
+  const restoredBox = restored.locator('.composer textarea')
+  check('the unsent text, file and image return after restarting the app', await until(async () =>
+    await restoredBox.inputValue() === 'Read the attached draft' &&
+    await restored.locator('.composer-attachments .attachment-name').innerText() === 'draft-note.txt' &&
+    await restored.locator('.composer-attachments img').count() === 1))
+  check('a draft past its expiry is removed from disk', !existsSync(oldCopy.path))
+  const draftShot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'chat-restored-draft-attachments.png'), Buffer.from(draftShot, 'base64'))
+
+  // When a send fails after preparation, its copy is discarded and the draft stays available.
+  const unsentCopy = await again.evaluate(({ sessionId, id }) => window.oyakata.prepareDraftAttachment(sessionId, id),
+    { sessionId, id: draftFile.id })
+  await again.evaluate(({ sessionId, id }) => window.oyakata.finishDraftSend(sessionId, [id], false),
+    { sessionId, id: unsentCopy.id })
+  check('a failed send discards its prepared copy and retains the draft', !existsSync(unsentCopy.path) && existsSync(draftFile.path))
+
+  // The file is still readable at the path given to the agent after the draft has been cleared.
+  // Drafts may have loaded before the restarted agent is ready to receive a message.
+  await restored.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 40_000 })
+  check('the restored image reaches the agent', await until(async () =>
+    (await restored.locator('.chat-list').innerText()).includes('(with 1 image)'), 30_000),
+    (await restored.locator('.composer').innerText()).slice(-250))
+  check('accepted attachments are removed from the draft store', await until(async () =>
+    (await savedAttachments(again)).length === 0 && !existsSync(draftFile.path) && !existsSync(draftImage.path)))
+  check('a distinct sent copy preserves the original filename and bytes',
+    sentPathsFor(draftFile).some((path) => existsSync(path) && readFileSync(path, 'utf8') === 'Notes to read later'))
+
+  await attach(again, agedSource)
+  const remove = restored.getByRole('button', { name: 'Remove expired.txt' })
+  await remove.waitFor()
+  const removed = (await savedAttachments(again)).find((file) => file.name === 'expired.txt')
+  await remove.click()
+  check('removing the attachment also deletes its draft copy', await until(() => !existsSync(removed.path)))
+  await attach(again, agedSource)
+  await remove.waitFor()
+  const closed = (await savedAttachments(again)).find((file) => file.name === 'expired.txt')
+  again.on('dialog', (dialog) => void dialog.accept())
+  // The handed-off session can have the same title. Name the selected tab before using its
+  // sidebar action so it is the session that actually owns this draft.
+  const title = 'Draft attachments session'
+  const selectedTab = again.locator('.pane .tab.on')
+  await selectedTab.dblclick()
+  const rename = selectedTab.getByRole('textbox', { name: 'Session name' })
+  await rename.fill(title)
+  await rename.press('Enter')
+  await again.locator('.sidebar .session').getByText(title, { exact: true }).hover()
+  await again.getByRole('button', { name: 'Remove ' + title, exact: true }).click()
+  check('stopping and removing the session deletes its draft copies', await until(() => !existsSync(closed.path)))
 } finally {
   await app.close().catch(() => {})
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })

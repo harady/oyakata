@@ -10,7 +10,7 @@ export interface PastConversationList {
 type PastConversationDetails = { firstPrompt: string; turns: PastTurn[]; folderThere: boolean } | null
 export type HistoryResponse = PastConversationList | PastConversationDetails
 export type HistoryRequest =
-  | { kind: 'list'; limit: unknown; fresh: unknown }
+  | { kind: 'list'; limit: unknown; fresh: unknown; vendors?: unknown }
   | { kind: 'details'; file: unknown; vendor: unknown }
 
 let worker: Worker | null = null
@@ -55,8 +55,8 @@ async function ask(request: HistoryRequest): Promise<HistoryResponse | undefined
   }
 }
 
-export async function listPastConversations(limit: unknown, fresh: unknown): Promise<PastConversationList> {
-  const result = await ask({ kind: 'list', limit, fresh })
+export async function listPastConversations(limit: unknown, fresh: unknown, vendors?: unknown): Promise<PastConversationList> {
+  const result = await ask({ kind: 'list', limit, fresh, vendors })
   return result && 'conversations' in result ? result : { conversations: [], more: false }
 }
 
