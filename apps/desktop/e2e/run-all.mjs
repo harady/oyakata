@@ -27,7 +27,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { watchConsoleWindows } from './consoleWindows.mjs'
-import { endLeftovers, SWEEP_PARENT } from './testData.mjs'
+import { CLEANUP_REPORT, endLeftovers, SWEEP_PARENT } from './testData.mjs'
 import { takeTurn } from './turn.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -53,15 +53,25 @@ for (const [i, name] of chosen.entries()) {
   console.log(`\n=== ${name} (${i + 1} of ${chosen.length})`)
   const t0 = Date.now()
   const uncaughtFile = join(tmpdir(), `oyakata-e2e-uncaught-${process.pid}-${i}.log`)
+  const cleanupFile = join(tmpdir(), `oyakata-e2e-cleanup-${process.pid}-${i}.log`)
   rmSync(uncaughtFile, { force: true })
+  rmSync(cleanupFile, { force: true })
   const run = spawnSync(process.execPath, [join(here, name)], {
     stdio: 'inherit',
     cwd: join(here, '..'),
-    env: { ...process.env, OYAKATA_E2E_UNCAUGHT: uncaughtFile, [SWEEP_PARENT]: swept ? String(process.pid) : '' },
+    env: {
+      ...process.env,
+      OYAKATA_E2E_UNCAUGHT: uncaughtFile,
+      [CLEANUP_REPORT]: cleanupFile,
+      [SWEEP_PARENT]: swept ? String(process.pid) : '',
+    },
   })
   const seconds = Math.round((Date.now() - t0) / 1000)
-  // A check ended by a signal (as by a timeout) could not end what it started.
-  swept = endLeftovers() === 0
+  // A check ended by a signal could not sweep. One that ran its own cleanup can report
+  // a clean sweep of both its folders and old checks without a second process snapshot.
+  const sweptByChild = run.status === 0 && existsSync(cleanupFile) && readFileSync(cleanupFile, 'utf8') === String(run.pid)
+  rmSync(cleanupFile, { force: true })
+  swept = sweptByChild || endLeftovers() === 0
   // What showed up to a moment after it ended (a window it caused as it closed).
   if (windows) await new Promise((r) => setTimeout(r, 300))
   const shown = windows?.take() ?? []
