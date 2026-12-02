@@ -249,7 +249,13 @@ export function ScheduledPage(props: {
             {s?.kind === 'cron' && <p className="hint">{t('Minute, hour, day of the month, month, day of the week (0 is Sunday), in this computer’s time.')}</p>}
             {s?.kind === 'manual' && <p className="hint">{t('No time is set: it runs only when you press Run now.')}</p>}
           </fieldset>
-          {problem && <p className="scheduled-problem">{problem}</p>}
+          {isNew && (
+            <label className="check">
+              <input type="checkbox" checked={!draft.enabled} onChange={(e) => change({ enabled: !e.target.checked })} />
+              {t('Create it paused')}
+            </label>
+          )}
+          {problem &&<p className="scheduled-problem">{problem}</p>}
           <div className="scheduled-actions">
             <button className="primary" onClick={() => void save()}>
               {t('Save')}

@@ -1138,6 +1138,7 @@ export const ja: Readonly<Record<string, string>> = {
   Manual: '手動',
   'Runs when you press Run now': '「今すぐ実行」を押したときだけ',
   'No time is set: it runs only when you press Run now.': '時刻は決めません。「今すぐ実行」を押したときだけ動きます。',
+  'Create it paused': '止めた状態で作る',
   'Pause task': '予定を止める',
   'Resume task': '予定を再開する',
   Sun: '日',
