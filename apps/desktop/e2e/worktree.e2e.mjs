@@ -583,7 +583,7 @@ try {
   await page.keyboard.press('Escape')
   await page.getByRole('textbox', { name: 'Command to run' }).fill('echo retry-ready')
   await page.locator('.new-page .start').click()
-  await page.getByRole('tab', { name: 'In the repository', exact: true }).click()
+  await page.locator('.sidebar .session', { hasText: 'In the repository' }).click()
   const failedDraft = page.getByRole('list', { name: 'New worktrees' }).getByRole('button', { name: /Try once more.*Worktree creation failed/ })
   await failedDraft.waitFor({ timeout: GIT_CHAIN_MS })
   await failedDraft.click()
