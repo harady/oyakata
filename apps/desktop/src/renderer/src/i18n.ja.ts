@@ -383,6 +383,8 @@ export const ja: Readonly<Record<string, string>> = {
   'New line': '改行',
   'Send, and have the agent read it now': '送って、すぐに読んでもらう',
   'Have the agent read the queued messages now': '順番待ちの文をすぐ読んでもらう',
+  'Add a note on the change shown (with the diff in focus)': '表示中の変更にメモを付ける（差分にフォーカスがあるとき）',
+  'Send the notes to the agent working in the folder (with the changes in focus)': 'メモをそのフォルダのエージェントへ送る（変更にフォーカスがあるとき）',
   'Stop the agent': 'エージェントを止める',
   'Open the list of commands and skills': 'コマンドとスキルの一覧を出す',
   'Mention a file in the folder': 'フォルダのファイルを指定する',

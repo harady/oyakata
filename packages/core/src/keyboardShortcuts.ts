@@ -87,6 +87,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'sideBar', keys: 'Ctrl+Shift+L', label: 'Show or hide the files, changes and history', group: 'Panes' },
   { id: 'copyTreeRelativePath', keys: 'Ctrl+Alt+Shift+C', label: 'Copy relative path from the file tree', group: 'Panes' },
   { id: 'changes', keys: 'Ctrl+Shift+D', label: 'Show the changes of the session', group: 'Panes' },
+  { keys: 'Ctrl+Shift+A', label: 'Add a note on the change shown (with the diff in focus)', group: 'Panes' },
+  { keys: 'Ctrl+Enter', label: 'Send the notes to the agent working in the folder (with the changes in focus)', group: 'Panes' },
   { id: 'toggleView', keys: 'Ctrl+Shift+F11', label: 'Show as chat or terminal', group: 'Chat' },
   { id: 'cycleTranscriptView', keys: 'Ctrl+O', label: 'Cycle the conversation view', group: 'Chat' },
   { id: 'modelMenu', keys: 'Ctrl+Shift+I', label: 'Choose the model', group: 'Chat' },
