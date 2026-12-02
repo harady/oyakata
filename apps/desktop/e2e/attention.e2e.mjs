@@ -206,6 +206,7 @@ try {
   await openSettings()
   await finishDelivery().selectOption('sound')
   check('completion and requests have separate delivery choices', (await needsDelivery().inputValue()) === 'system')
+  await page.locator('[data-setting="notifications"]').scrollIntoViewIfNeeded()
   await shot('attention-4-delivery.png')
   await page.keyboard.press('Escape')
   check('the Sound only choice is saved', await until(page, async () => saved().settings.notifyFinished === 'sound'))
