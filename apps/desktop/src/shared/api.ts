@@ -192,6 +192,8 @@ export type UpdateStatus =
   | { kind: 'ready'; version: string }
   | { kind: 'failed'; message: string }
 
+export type StageChangeResult = 'ok' | 'filtered' | 'failed'
+
 export interface ImageChange {
   /** null for an absent side; 'unavailable' for a side too large or unreadable. */
   before: string | null
@@ -322,6 +324,8 @@ export interface OyakataApi {
   branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope, branch?: string): Promise<BranchChanges>
   /** Local branches of the session's repository available for comparison. */
   comparisonBranches(folder: string): Promise<string[]>
+  /** Stage or unstage a file listed under uncommitted changes. */
+  stageChangeFile(folder: string, stage: boolean, path: string, oldPath?: string): Promise<StageChangeResult>
   /** One folder of a session's folder (`sub` from its top, '' for the top); null when it cannot be read. */
   folderEntries(folder: string, sub: string): Promise<FolderListing | null>
   /** Copies files and folders dropped from the file manager into a folder of a session's folder, writing over nothing; null when it is not one. */

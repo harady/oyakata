@@ -9,7 +9,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { appendFileSync, mkdirSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -234,25 +234,90 @@ try {
   const elsewhere = await page.evaluate((f) => window.oyakata.branchChanges(f), join(userData, 'other'))
   check('a folder that is no session’s is not looked at', elsewhere.uncommitted.length === 0 && elsewhere.committed.length === 0)
 
+  writeFileSync(join(tree, 'deleted.txt'), 'A file to delete.\n')
+  writeFileSync(join(tree, 'old-name.txt'), 'A file to move.\n')
+  git(tree, 'add', 'deleted.txt', 'old-name.txt')
+  git(tree, 'commit', '-qm', 'Files for staging')
+  rmSync(join(tree, 'deleted.txt'))
+  git(tree, 'mv', 'old-name.txt', 'new-name.txt')
   writeFileSync(join(tree, 'README.md'), '# app\n\nStaged line.\n')
   git(tree, 'add', 'README.md')
   writeFileSync(join(tree, 'README.md'), '# app\n\nWorking copy line.\n')
-  writeFileSync(join(tree, 'untracked-after-stage.txt'), 'A new file.\n')
+  writeFileSync(join(tree, 'untracked-after-stage[1].txt'), 'A new file.\n')
+  writeFileSync(join(tree, 'untracked-after-stage1.txt'), 'An unrelated new file.\n')
   const scope = frame.getByRole('combobox', { name: 'Show uncommitted changes' })
   await scope.selectOption('staged')
   const staged = group('Staged changes')
-  await staged.getByRole('button', { name: /README\.md/ }).click()
+  await staged.locator('.changes-file-row', { hasText: 'README.md' }).click()
   check('the staged view reads what is in the index and leaves out untracked files', await until(page, async () => {
     const text = await staged.innerText()
-    return text.includes('Staged line.') && !text.includes('Working copy line.') && !text.includes('untracked-after-stage.txt')
+    return text.includes('Staged line.') && !text.includes('Working copy line.') && !text.includes('untracked-after-stage[1].txt')
   }))
   await scope.selectOption('unstaged')
   const unstaged = group('Unstaged changes')
-  await unstaged.getByRole('button', { name: /README\.md/ }).click()
+  await unstaged.locator('.changes-file-row', { hasText: 'README.md' }).click()
   check('the unstaged view compares the same file with the index and includes untracked files', await until(page, async () => {
     const text = await unstaged.innerText()
-    return text.includes('Staged line.') && text.includes('Working copy line.') && text.includes('untracked-after-stage.txt')
+    return text.includes('Staged line.') && text.includes('Working copy line.') && text.includes('untracked-after-stage[1].txt')
   }))
+  await shot('changes-stage-file.png')
+
+  const stageFile = (name) => unstaged.getByRole('button', { name: `Stage ${name}`, exact: true })
+  const unstageFile = (name) => staged.getByRole('button', { name: `Unstage ${name}`, exact: true })
+  const indexOf = (name) => git(tree, 'show', `:${name}`)
+  const workOf = (name) => readFileSync(join(tree, name), 'utf8')
+  const hooks = join(userData, 'hooks')
+  mkdirSync(hooks)
+  const indexHook = join(hooks, 'post-index-change')
+  writeFileSync(indexHook, `#!/bin/sh\nnode '${slash(marker)}' '${slash(marks)}' index-hook\n`)
+  chmodSync(indexHook, 0o755)
+  git(repo, 'config', 'core.hooksPath', hooks)
+  await stageFile('README.md').click()
+  await stageFile('README.md').waitFor({ state: 'detached' })
+  check('staging a partially staged file replaces just its index version',
+    indexOf('README.md').includes('Working copy line.') && workOf('README.md').includes('Working copy line.') &&
+    git(tree, 'diff', '--cached', '--name-status', '-M').includes('old-name.txt\tnew-name.txt'))
+  await stageFile('untracked-after-stage[1].txt').click()
+  await stageFile('untracked-after-stage[1].txt').waitFor({ state: 'detached' })
+  check('staging a new file uses its literal name', indexOf('untracked-after-stage[1].txt') === 'A new file.' &&
+    (await stageFile('untracked-after-stage1.txt').count()) === 1)
+  await stageFile('deleted.txt').click()
+  await stageFile('deleted.txt').waitFor({ state: 'detached' })
+  check('staging a deletion records it without recreating the file', git(tree, 'diff', '--cached', '--name-status', '--', 'deleted.txt') === 'D\tdeleted.txt' &&
+    !existsSync(join(tree, 'deleted.txt')))
+
+  appendFileSync(join(repo, '.git', 'info', 'attributes'), '*.filtered filter=mark\n')
+  git(repo, 'config', 'filter.mark.clean', `node '${slash(marker)}' '${slash(marks)}' clean`)
+  writeFileSync(join(tree, 'new.filtered'), 'Use the filter in the terminal.\n')
+  const tryStage = (folder, file) => page.evaluate(([f, p]) => window.oyakata.stageChangeFile(f, true, p), [folder, file])
+  check('a folder outside the session and paths outside the repository are refused',
+    await tryStage(join(userData, 'other'), 'README.md') === 'failed' && await tryStage(tree, '../outside.txt') === 'failed')
+  check('the stage action leaves conversion filters for the terminal', await tryStage(tree, 'new.filtered') === 'filtered' &&
+    !git(tree, 'ls-files', '--', 'new.filtered'))
+  await scope.selectOption('staged')
+  await unstageFile('README.md').click()
+  await unstageFile('README.md').waitFor({ state: 'detached' })
+  check('unstaging restores the index to HEAD and keeps the working copy', indexOf('README.md').includes('One line.') &&
+    workOf('README.md').includes('Working copy line.'))
+  await unstageFile('untracked-after-stage[1].txt').click()
+  await unstageFile('untracked-after-stage[1].txt').waitFor({ state: 'detached' })
+  check('unstaging a new file leaves it in the working folder', !git(tree, 'ls-files', '--', ':(literal)untracked-after-stage[1].txt') &&
+    workOf('untracked-after-stage[1].txt') === 'A new file.\n')
+  await unstageFile('deleted.txt').click()
+  await unstageFile('deleted.txt').waitFor({ state: 'detached' })
+  check('unstaging a deletion restores only the index entry', indexOf('deleted.txt') === 'A file to delete.' && !existsSync(join(tree, 'deleted.txt')))
+  await unstageFile('new-name.txt').click()
+  await unstageFile('new-name.txt').waitFor({ state: 'detached' })
+  check('unstaging a rename resets both paths in the index together', indexOf('old-name.txt') === 'A file to move.' &&
+    !git(tree, 'ls-files', '--', 'new-name.txt') && workOf('new-name.txt') === 'A file to move.\n' && !existsSync(join(tree, 'old-name.txt')))
+  mkdirSync(join(tree, 'deleted.txt'))
+  writeFileSync(join(tree, 'deleted.txt', 'child.txt'), 'Leave this untracked.\n')
+  await scope.selectOption('unstaged')
+  await stageFile('deleted.txt').click()
+  await stageFile('deleted.txt').waitFor({ state: 'detached' })
+  check('a file replaced by a directory does not stage its children', git(tree, 'diff', '--cached', '--name-only') === 'deleted.txt')
+  check('index updates run neither the hook nor the filter named by the repository', readdirSync(marks).length === 0, readdirSync(marks).join(','))
+  git(repo, 'config', '--unset', 'core.hooksPath')
   await scope.selectOption('all')
 
   // A repository with no remote counts what its branch committed from its own main.
