@@ -34,7 +34,7 @@ const server = createServer((req, res) => {
     res.end(`h1 { color: ${stylesheetColor}; }`)
     return
   }
-  const name = req.url === '/save-report' ? 'report.txt' : req.url === '/cancel-report' ? 'cancel.txt' : null
+  const name = { '/save-report': 'report.txt', '/cancel-report': 'cancel.txt', '/save-runnable': 'sample.cmd' }[req.url]
   if (name) {
     res.writeHead(200, {
       'content-type': 'application/octet-stream',
@@ -47,7 +47,7 @@ const server = createServer((req, res) => {
     return
   }
   const pages = {
-    '/': page('Home page', '<a id="next" href="/second">Second</a> <a id="away" href="/opened" target="_blank">Opened</a> <a id="save-report" href="/save-report" download>Save report</a> <a id="cancel-report" href="/cancel-report" download>Cancel report</a>'),
+    '/': page('Home page', '<a id="next" href="/second">Second</a> <a id="away" href="/opened" target="_blank">Opened</a> <a id="save-report" href="/save-report" download>Save report</a> <a id="cancel-report" href="/cancel-report" download>Cancel report</a> <a id="save-runnable" href="/save-runnable" download>Save sample</a>'),
     '/second': page('Second page', ''),
     '/opened': page('Opened page', ''),
     '/cached': '<!doctype html><title>Cached page</title><link rel="stylesheet" href="/cache.css"><h1>Cached page</h1>',
@@ -255,6 +255,7 @@ try {
   const downloads = {
     'report.txt': join(userData, 'downloads', 'report.txt'),
     'cancel.txt': join(userData, 'downloads', 'cancel.txt'),
+    'sample.cmd': join(userData, 'downloads', 'sample.cmd'),
   }
   await app.evaluate(({ session, shell }, paths) => {
     session.fromPartition('persist:oyakata-browser').prependListener('will-download', (event, item) => {
@@ -292,6 +293,25 @@ try {
   check('Cancel stops the in-progress download', await until(win, async () => await cancelled.getByText('Cancelled', { exact: true }).isVisible() && !pendingDownloads.has('cancel.txt')))
   await cancelled.getByRole('button', { name: 'Dismiss download' }).click()
   check('Dismiss hides the download row', await until(win, async () => (await cancelled.count()) === 0))
+
+  // An inert fixture wearing a runnable suffix can only be shown in its folder.
+  await inPage(home, 'document.getElementById("save-runnable").click()')
+  const runnable = shelf.getByRole('listitem').filter({ hasText: 'sample.cmd' })
+  await runnable.getByRole('progressbar').waitFor()
+  pendingDownloads.get('sample.cmd')()
+  await runnable.getByText('Completed', { exact: true }).waitFor()
+  check('a runnable download has only the folder action', !(await runnable.getByRole('button', { name: 'Open', exact: true }).isVisible()) &&
+    await runnable.getByRole('button', { name: 'Show in folder' }).isVisible())
+  const homeGuest = await app.evaluate(({ webContents }, url) => webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)?.id, home)
+  check('the main process also refuses to open a runnable download', await win.evaluate(async (guestId) => {
+    const row = (await window.oyakata.browserDownloads(guestId)).find((entry) => entry.name === 'sample.cmd')
+    return row && !await window.oyakata.actOnBrowserDownload(guestId, row.id, 'open')
+  }, homeGuest))
+  await runnable.getByRole('button', { name: 'Show in folder' }).click()
+  check('the runnable download is passed only to the folder action', await until(win, async () => {
+    const calls = (await app.evaluate(() => globalThis.fixtureShellCalls)).filter(([, path]) => path === downloads['sample.cmd'])
+    return JSON.stringify(calls) === JSON.stringify([['reveal', downloads['sample.cmd']]])
+  }))
 
   // An HTML file the agent made: from its link, in the app's browser.
   const fileMenu = await openFromTerminal('report.html')

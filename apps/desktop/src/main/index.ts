@@ -65,7 +65,6 @@ import {
   parseSettings,
   themeSetting,
   parseClaudeStatusLineInfo,
-  runsWhenOpened,
   isNetworkPath,
   keepAwakeMode,
   type AppSettings,
@@ -126,7 +125,7 @@ import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimit
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
 import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
-import { registerFileIpc, sessionPdfUrl } from './files'
+import { localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from './files'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
 import {
@@ -341,12 +340,6 @@ function savedSettings(): AppSettings {
   } catch {
     return {}
   }
-}
-
-/** The extensions Windows runs as programs on this computer (PATHEXT), read each time it may have changed. */
-function runnableExtensions(): string[] {
-  if (process.platform !== 'win32') return []
-  return (process.env.PATHEXT ?? '').split(';').filter((e) => /^\.?\w{1,12}$/.test(e))
 }
 
 /**
@@ -1196,8 +1189,7 @@ function registerIpc(): void {
         () => `${editor.label} could not be opened`,
       )
     }
-    const executable = process.platform !== 'win32' && (found.mode & 0o111) !== 0
-    const onlyShow = found.isFile() && (runsWhenOpened(full, runnableExtensions()) || executable)
+    const onlyShow = found.isFile() && localFileRunsWhenOpened(full, found.mode)
     // A test run opens nothing on the computer; it notes what it would have done.
     if (hiddenWindow) {
       ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: onlyShow ? 'shown in its folder' : 'opened' }

@@ -10,6 +10,7 @@ export interface BrowserDownload {
   received: number
   total: number
   status: 'progressing' | 'completed' | 'cancelled' | 'interrupted'
+  mayOpen?: boolean
 }
 
 export type BrowserDownloadAction = 'cancel' | 'open' | 'reveal' | 'dismiss'
