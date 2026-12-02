@@ -206,13 +206,18 @@ try {
   await until(page, async () => (await pointAt('apps')) !== null)
   const filePoint = await pointAt('apps')
   const host = page.locator('.pane .term-host').first()
+  const fileEditors = await page.evaluate(() => window.oyakata.editors())
   await page.mouse.move(filePoint.x, filePoint.y)
   check('a file the output names is a link', await until(page, async () => (await host.getAttribute('title')) === 'Ctrl+click to open', 4000))
   await page.mouse.click(filePoint.x, filePoint.y, { button: 'right' })
   const linkMenu = page.locator('.link-menu')
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
+  await linkMenu.getByText('Open in VS Code', { exact: true }).waitFor({ timeout: 4000 })
   const fileItems = await linkMenu.locator('.mi-label').allInnerTexts()
-  check('right-click offers the file actions and quick commands', fileItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Copy,Copy path,Copy relative path,Copy file name,Quick commands…`, fileItems.join(','))
+  const revealFile = process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder'
+  const editorActions = fileEditors.map((editor) => `Open in ${editor.label}`)
+  const expectedFileItems = ['Open file', ...editorActions, revealFile, 'Copy', 'Copy path', 'Copy relative path', 'Copy file name', 'Quick commands…']
+  check('right-click offers the file actions and quick commands', fileItems.join(',') === expectedFileItems.join(','), fileItems.join(','))
   await linkMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
   check('Copy path copies its full path', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === join(repo, 'apps', 'desktop', 'package.json'), await app.evaluate(() => globalThis.oyakataTestClipboard))
   // Back over the link (the menu took the pointer), then its menu again.
