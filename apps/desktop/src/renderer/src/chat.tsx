@@ -73,7 +73,7 @@ import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from 
 import { ATTACH_EVENT, AttachmentList, useFileDrop, type PendingAttachment } from './attachments'
 import { draftFiles, sendWithAttachments, useSessionAttachments } from './draftAttachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
-import { STILL } from './spin'
+import { STILL, useWorkingMark } from './spin'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, rangeOfChatMatch, type ChatFindMatch } from './chatFind'
 
@@ -617,10 +617,11 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compac
   const since = props.compactingSince ?? (requested ? turnStart : compactSince.current ?? turnStart)
   const doing = props.asking ? t('Waiting for your answer') : last?.kind === 'tool' && last.result === undefined ? `${last.name} ${last.summary}`.trim() : t('Thinking')
   const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000))
+  const mark = useWorkingMark('twinkle')
   return (
     <p className="chat-working" role="status" ref={ref}>
       {/* Twinkles from the page's one clock for it (spin.ts). */}
-      <span className="chat-working-mark" aria-hidden="true">
+      <span className="chat-working-mark" aria-hidden="true" ref={mark}>
         {STILL}
       </span>
       {compacting ? (
@@ -1775,7 +1776,7 @@ export function ChatView(props: {
     const order = nextNoted()
     setSent((list) => [...list, { id: nextSent.current++, text, files, before, order }])
   }
-  const waiting = unshownMessages(sent, items)
+  const waiting = useMemo(() => unshownMessages(sent, items), [sent, items])
   const previousPrompt = () => {
     const pending = waiting.findLast((message) => !message.begun && !message.text.startsWith('[Oyakata:'))
     if (pending) return pending.text
@@ -1791,7 +1792,7 @@ export function ChatView(props: {
   useEffect(() => {
     if (compactionSince !== null) setSent((list) => beginCompaction(list, compactionSince))
   }, [compactionSince, sent])
-  const begun = waiting.filter((m) => m.begun)
+  const begun = useMemo(() => waiting.filter((m) => m.begun), [waiting])
   // The first message of a session just started waits for its agent to be ready (see
   // sendWhenReady): shown at once, as any message sent from the box is, until the conversation
   // has it.
@@ -1852,6 +1853,9 @@ export function ChatView(props: {
   const end = Math.min(start + CHAT_WINDOW, blocks.length)
   const onPage = lastStart ? blocks.slice(start, end) : blocks
   const rowHeight = estimatedRow ?? CHAT_ESTIMATED_ROW
+  const showEmpty = (items.length === 0 || !loaded) && !streamingText.length && !begun.length
+  const showWorking = busy || compacting || streaming.compactingSince !== undefined
+  const compactionError = streaming.compactionError
   const windowStart = (index: number) => Math.max(0, Math.min(lastStart, index - CHAT_OVERSCAN))
   const blockElement = (index: number) => listRef.current?.children[index + Number(beforeRef.current !== null)] as HTMLElement | undefined
   const spaceHeight = (count: number) => `calc(${count * rowHeight}px - var(--chat-row-gap))`
@@ -1867,14 +1871,18 @@ export function ChatView(props: {
     setEstimatedRow(Math.round(Math.max(24, Math.min(average, 256))))
   }, [loaded, lastStart, estimatedRow, start, onPage.length])
 
-  // After each change: the newest in view while following the end; else the block being read
-  // where it was.
+  // When the conversation changes: the newest in view while following the end; else the block
+  // being read where it was.
   const keepView = () => {
     const el = listRef.current
     if (!el) return
     if (stick.current) {
-      el.scrollTop = el.scrollHeight
-      lastTop.current = el.scrollTop
+      const top = el.scrollTop
+      const bottom = Math.max(0, el.scrollHeight - el.clientHeight)
+      if (Math.abs(bottom - top) >= 1) {
+        el.scrollTop = bottom
+        lastTop.current = el.scrollTop
+      } else lastTop.current = top
       return
     }
     // A scrollbar drag can land in empty space. Once that part is drawn, put its estimated
@@ -1900,7 +1908,7 @@ export function ChatView(props: {
       }
     }
   }
-  useLayoutEffect(keepView)
+  useLayoutEffect(keepView, [session.id, blocks, start, end, rowHeight, showEmpty, streamingText, begun, showWorking, compactionError])
   // Shown again: back where it was read, when it was not following the end. Once the whole
   // conversation is in (a long one comes oldest first): looked for in part of it, the block read
   // was not there, and the view stayed days back.
@@ -1944,6 +1952,7 @@ export function ChatView(props: {
     if (!el || typeof ResizeObserver === 'undefined') return
     const watch = new ResizeObserver(() => keepViewNow.current())
     const blockOf = (node: Node): node is Element => node instanceof Element && node !== beforeRef.current && node !== afterRef.current
+    watch.observe(el, { box: 'border-box' })
     for (const child of el.children) if (blockOf(child)) watch.observe(child, { box: 'border-box' })
     const changes = new MutationObserver((records) => {
       for (const r of records) {
@@ -2095,7 +2104,7 @@ export function ChatView(props: {
           readAtScroll(el)
         }}
       >
-        {(items.length === 0 || !loaded) && !streamingText.length && !begun.length ? (
+        {showEmpty ? (
           // The first message on its way: the agent is starting, not waiting to be written to.
           <p className="chat-empty">
             {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
@@ -2115,10 +2124,10 @@ export function ChatView(props: {
             <MessageText text={text} />
           </div>
         ))}
-        {streaming.compactionError && (
-          <p className="chat-empty" role="alert">{t('Could not compact the conversation: {error}', { error: t(streaming.compactionError) })}</p>
+        {compactionError && (
+          <p className="chat-empty" role="alert">{t('Could not compact the conversation: {error}', { error: t(compactionError) })}</p>
         )}
-        {(busy || compacting || streaming.compactingSince !== undefined) && (
+        {showWorking && (
           <WorkingRow
             items={items}
             asking={status === 'needs-approval'}

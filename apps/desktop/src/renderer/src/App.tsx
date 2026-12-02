@@ -215,6 +215,7 @@ import { FileEditor, setEditorLook } from './fileEditor'
 import { ScheduledPage } from './scheduled'
 import { SignInBar } from './signIn'
 import { WorktreeSetupBar } from './worktreeSetupBar'
+import { useWorkingMark } from './spin'
 import type { DraftWorktreeAttempt } from './newSession'
 
 // The chat view talks to the terminals drawn in this window.
@@ -3497,9 +3498,10 @@ function TabMenu(props: {
 /** Status in words, color and a shape, so it never relies on color alone. */
 function StatusBadge(props: { status: SessionStatus; short?: boolean }) {
   const label = (props.short ? STATUS_SHORT_LABEL : STATUS_LABEL)[props.status]
+  const mark = useWorkingMark('turn', props.status === 'working' || props.status === 'background')
   return (
     <span className={`status st-${props.status}`} title={t(STATUS_LABEL[props.status])}>
-      <span className="st-icon" aria-hidden="true">
+      <span className="st-icon" aria-hidden="true" ref={mark}>
         {STATUS_ICON[props.status]}
       </span>
       {t(label)}
@@ -4332,9 +4334,10 @@ function tabIndexAt(e: ReactDragEvent<HTMLElement>, count: number): number {
 /** The status of a tab as a symbol only; the words are in its tooltip and the pane's badge. */
 function TabStatus(props: { status: SessionStatus }) {
   const { status } = props
+  const mark = useWorkingMark('turn', status === 'working' || status === 'background')
   if (status === 'not-started' || status === 'running') return null
   return (
-    <span className={`tab-status ts-${status}`} title={t(STATUS_LABEL[status])} aria-label={t(STATUS_LABEL[status])}>
+    <span className={`tab-status ts-${status}`} title={t(STATUS_LABEL[status])} aria-label={t(STATUS_LABEL[status])} ref={mark}>
       {STATUS_ICON[status]}
     </span>
   )
