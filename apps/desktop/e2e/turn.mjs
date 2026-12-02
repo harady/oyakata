@@ -8,13 +8,15 @@
 // (commands), named for its process ID. A run starts when all of these hold, counting those
 // running and those waiting ahead of it:
 //
-// - fewer than OYAKATA_HEAVY_MAX runs of any kind (4 by default);
-// - for checks, fewer than OYAKATA_E2E_MAX_RUNS runs of checks: by default 3 with at least
-//   twice the free memory wanted (16 GB), else 2;
+// - room within 3 heavy places: a build uses 2, any other run uses 1;
+// - for checks, room within 2 runs of checks;
 // - for a run of all the checks, no other run of all of them;
 // - at least OYAKATA_E2E_MIN_FREE_GB of memory (8 by default) free (a quarter of all the
 //   memory, on a computer with less than 32 GB);
-// - the processors less than OYAKATA_CPU_MAX percent busy (70 by default) over the last seconds.
+// - the processors less than 70 percent busy over the last seconds.
+//
+// OYAKATA_HEAVY_MAX, OYAKATA_E2E_MAX_RUNS and OYAKATA_CPU_MAX can lower those limits.
+// A build runs alone if the heavy limit is one.
 //
 // Until then it waits, saying why once a minute, for up to OYAKATA_E2E_WAIT_MIN minutes (60 by
 // default), and then gives up. Runs of some checks and commands go ahead of a run of all the
@@ -26,7 +28,7 @@
 // - OYAKATA_E2E_TURN=0: no waiting (a computer that runs nothing else).
 //
 // `run-all.mjs` takes one turn for all its checks, and its checks run within it. A check run on
-// its own (`node e2e/<name>.e2e.mjs`) takes its own turn, through tempFolder (testData.mjs).
+// its own (`node e2e/<name>.e2e.mjs`) takes its own turn.
 // Whatever a run with a turn starts runs within that turn.
 // On Windows these processes run at BelowNormal or lower, which their children inherit.
 
@@ -163,10 +165,14 @@ function giveBack() {
 export function takeTurn(label, kind = 'checks') {
   if (process.platform === 'win32' && getPriority() < PRIORITY_BELOW_NORMAL) setPriority(PRIORITY_BELOW_NORMAL)
   if (mine || process.env[HELD] || process.env.OYAKATA_E2E_TURN === '0') return
-  const maxHeavy = number('OYAKATA_HEAVY_MAX', 4)
+  const maxHeavy = Math.min(3, Math.max(1, Math.floor(number('OYAKATA_HEAVY_MAX', 3))))
+  const maxChecks = Math.min(2, Math.max(1, Math.floor(number('OYAKATA_E2E_MAX_RUNS', 2))))
   // 8 GB, or a quarter of the memory on a computer with less than 32 GB.
   const minFree = number('OYAKATA_E2E_MIN_FREE_GB', Math.min(8, totalmem() / 4 / 1024 ** 3)) * 1024 ** 3
-  const maxCpu = number('OYAKATA_CPU_MAX', 70) / 100
+  const maxCpu = Math.min(70, number('OYAKATA_CPU_MAX', 70))
+  // The label is also in tickets from older working copies, so their builds count too.
+  const places = (t) => t.kind === 'command' && t.label === 'build' ? Math.min(2, maxHeavy) : 1
+  const occupied = (taken) => taken.reduce((used, t) => used + places(t), 0)
   const limit = number('OYAKATA_E2E_WAIT_MIN', 60) * 60_000
   // How often it looks again (shorter only for this gate's own test).
   const lookMs = number('OYAKATA_TURN_LOOK_MS', 2_000)
@@ -176,21 +182,20 @@ export function takeTurn(label, kind = 'checks') {
   process.on('exit', giveBack)
   const started = Date.now()
   let said = 0
-  let times = cpuTimes()
-  const loads = []
+  const samples = [cpuTimes()]
   for (;;) {
     pause(lookMs)
     const now = cpuTimes()
-    loads.push(1 - (now.idle - times.idle) / Math.max(1, now.all - times.all))
-    times = now
-    if (loads.length > LOAD_LOOKS) loads.shift()
-    const load = loads.reduce((a, b) => a + b, 0) / loads.length
+    samples.push(now)
+    if (samples.length > LOAD_LOOKS + 1) samples.shift()
+    const elapsed = now.all - samples[0].all
+    const idle = now.idle - samples[0].idle
+    const load = elapsed > 0 ? ((elapsed - idle) * 100) / elapsed : 100
     const free = freemem()
-    const maxChecks = number('OYAKATA_E2E_MAX_RUNS', free >= 2 * minFree ? 3 : 2)
     const others = tickets().filter((t) => t.pid !== process.pid)
     /** Whether there is room for a run beside those that have places. */
     const fits = (t, taken) =>
-      taken.length < maxHeavy &&
+      occupied(taken) + places(t) <= maxHeavy &&
       (t.kind === 'command' || taken.filter((o) => o.kind !== 'command').length < maxChecks) &&
       (t.kind !== 'all' || !taken.some((o) => o.kind === 'all'))
     // Those running, then those waiting ahead that there is room for, take their places.
@@ -218,9 +223,9 @@ export function takeTurn(label, kind = 'checks') {
     }
     if (waited >= said) {
       const why = []
-      if (!room) why.push(`${taken.length} running or ahead (at most ${maxHeavy} heavy runs, ${maxChecks} of the checks, 1 of all of them): ${taken.map((t) => `${t.pid} ${t.label}`).join(', ')}`)
+      if (!room) why.push(`${occupied(taken)} of ${maxHeavy} heavy places in use or ahead (builds use ${Math.min(2, maxHeavy)}, at most ${maxChecks} runs of checks, 1 of all of them): ${taken.map((t) => `${t.pid} ${t.label}`).join(', ')}`)
       if (free < minFree) why.push(`${(free / 1024 ** 3).toFixed(1)} GB of memory free, ${(minFree / 1024 ** 3).toFixed(0)} GB wanted (OYAKATA_E2E_MIN_FREE_GB)`)
-      if (load >= maxCpu) why.push(`the processors are ${Math.round(load * 100)}% busy (OYAKATA_CPU_MAX=${Math.round(maxCpu * 100)})`)
+      if (load >= maxCpu) why.push(`the processors are ${Math.round(load)}% busy (OYAKATA_CPU_MAX=${maxCpu})`)
       console.log(`Waiting for a turn to run ${what} (${Math.round(waited / 60_000)} min so far): ${why.join('; ')}`)
       said += 60_000
     }
