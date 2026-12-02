@@ -3,7 +3,7 @@
 #
 # The macOS files are not built here: an unsigned app cannot update itself on macOS, and the
 # signing certificate stays on the Mac that signs. That Mac adds them to the same draft with
-# `APPLE_KEYCHAIN_PROFILE=<profile> GH_TOKEN=<token> pnpm release:mac:signed`. Then the draft is
+# `APPLE_KEYCHAIN_PROFILE=<profile> GH_TOKEN=<token> pnpm --filter @oyakata/desktop release:mac:signed`. Then the draft is
 # published by hand (`gh release edit v<version> --draft=false`), and installed copies update
 # from it.
 #
