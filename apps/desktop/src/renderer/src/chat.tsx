@@ -2130,6 +2130,7 @@ export function ChatView(props: {
 
 // Unsent text stays with its session across tabs, views and restarts in this app's local storage.
 const DRAFTS_KEY = 'oyakata.chatDrafts'
+const draftCarets = new Map<string, number>()
 // A reservation can still be in flight when the session's composer is reopened.
 const queueingDrafts = new Set<string>()
 const queueingListeners = new Set<() => void>()
@@ -2162,6 +2163,7 @@ function draftText(sessionId: string): string {
 const CHAT_DRAFT_EVENT = 'oyakata:chat-draft'
 interface ChatDraftUpdate {
   sessionId: string
+  caret?: number
   clearAttachments?: boolean
 }
 
@@ -2171,11 +2173,29 @@ interface ChatDraftUpdate {
  */
 export function addToChatDraft(sessionId: string, text: string): void {
   const now = draftText(sessionId)
-  saveDraftText(sessionId, now.trim() ? `${now.replace(/\s+$/, '')}\n\n${text}` : text)
+  const value = now.trim() ? `${now.replace(/\s+$/, '')}\n\n${text}` : text
+  saveDraftText(sessionId, value)
+  if (value.trim()) draftCarets.set(sessionId, value.length)
   window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId } }))
 }
 
+/** Adds a file and line reference at the draft's last caret, keeping the rest of the draft. */
+export function insertChatReference(sessionId: string, reference: string): void {
+  const text = draftText(sessionId)
+  const at = Math.min(draftCarets.get(sessionId) ?? text.length, text.length)
+  const before = text.slice(0, at)
+  const after = text.slice(at)
+  const lead = before && !/\s$/.test(before) ? ' ' : ''
+  const tail = after && !/^\s/.test(after) ? ' ' : ''
+  const inserted = before + lead + reference + tail
+  const caret = inserted.length
+  saveDraftText(sessionId, inserted + after)
+  draftCarets.set(sessionId, caret)
+  window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId, caret } }))
+}
+
 function saveDraftText(sessionId: string, text: string): void {
+  if (!text.trim()) draftCarets.delete(sessionId)
   try {
     const drafts = readDrafts()
     if (text.trim()) drafts[sessionId] = text
@@ -2228,6 +2248,17 @@ function Composer(props: {
   approvals.useChatShown(session.id)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
   const picker = usePicker(session, text, setText, ref, codex)
+  const pickerCaretAt = picker.caretAt
+  const rememberCaret = (box: HTMLTextAreaElement) => {
+    if (!box.value.trim()) return
+    draftCarets.set(session.id, box.selectionDirection === 'backward' ? box.selectionStart : box.selectionEnd)
+  }
+  useLayoutEffect(() => {
+    const caret = draftCarets.get(session.id)
+    if (caret === undefined) return
+    ref.current?.setSelectionRange(caret, caret)
+    pickerCaretAt(caret)
+  }, [session.id, pickerCaretAt])
   const followUps = useCodexFollowUps(session.id, codex)
   const [followUpError, setFollowUpError] = useState(false)
   const queueing = useSyncExternalStore(subscribeQueueing, () => queueingDrafts.has(session.id))
@@ -2267,17 +2298,19 @@ function Composer(props: {
       const value = draftText(session.id)
       setTextState(value)
       if (update.clearAttachments) return
+      const caret = update.caret ?? value.length
+      pickerCaretAt(caret)
       requestAnimationFrame(() => {
         const box = ref.current
         if (!box || box.value !== value) return
         box.focus()
-        box.setSelectionRange(value.length, value.length)
-        box.scrollTop = box.scrollHeight
+        box.setSelectionRange(caret, caret)
+        if (update.caret === undefined) box.scrollTop = box.scrollHeight
       })
     }
     window.addEventListener(CHAT_DRAFT_EVENT, put)
     return () => window.removeEventListener(CHAT_DRAFT_EVENT, put)
-  }, [session.id])
+  }, [session.id, pickerCaretAt])
   // Kept current after each render, so a quote is added to the draft as it is now.
   useEffect(() => {
     props.addQuote.current = (quote: string) => {
@@ -2591,9 +2624,14 @@ function Composer(props: {
           aria-label={t('Message {agent}', { agent: label })}
           onChange={(e) => {
             setText(e.target.value)
+            rememberCaret(e.currentTarget)
             picker.onCaret()
           }}
-          onSelect={picker.onCaret}
+          onBlur={(e) => rememberCaret(e.currentTarget)}
+          onSelect={(e) => {
+            rememberCaret(e.currentTarget)
+            picker.onCaret()
+          }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
