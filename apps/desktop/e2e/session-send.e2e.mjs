@@ -1,6 +1,7 @@
 // End-to-end check of `oyakata session list` and `oyakata session send`: a message typed into
-// another session's agent once it is at rest, held while it works, answered from a Codex session,
-// and its sender told when the one it was held for stopped. Drives a build of the app with Playwright.
+// another session's agent once it is at rest, or into the turn Claude Code is working on (held while
+// its input box is covered), answered from a Codex session, and its sender told when the one it was
+// held for stopped. Drives a build of the app with Playwright.
 //
 //   pnpm build && pnpm e2e session-send
 //
@@ -48,10 +49,12 @@ const hook = (name, more = {}) => {
   const url = hooks[name]?.[0]?.hooks?.[0]?.url
   return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: conversation, ...more }) }).catch(() => {}) : Promise.resolve()
 }
-const box = () => {
+// Its input box: empty (a faint example in it), or showing what was typed into it.
+const box = (typed = '') => {
   const width = process.stdout.columns || 80
   const rule = '\\u2500'.repeat(width)
-  process.stdout.write('\\r\\n' + rule + '\\u276f ' + '\\x1b[2mTry "fix typecheck errors"\\x1b[22m' + '\\r\\n' + rule + '  [model]\\r\\n')
+  const inside = typed ? typed.split(/[\\r\\n]/)[0].slice(0, width - 4) : '\\x1b[2mTry "fix typecheck errors"\\x1b[22m'
+  process.stdout.write('\\r\\n' + rule + '\\u276f ' + inside + '\\r\\n' + rule + '  [model]\\r\\n')
 }
 process.stdout.write('\\x1b[?2004h' + who + ' stand-in ready\\r\\n')
 if (who === 'claude') box()
@@ -72,6 +75,8 @@ process.stdin.on('data', (d) => {
     pasted = buf.slice(0, end).replace(/^[\\s\\S]*\\x1b\\[200~/, '')
     appendFileSync(out('paste'), pasted + '\\n----\\n')
     buf = buf.slice(end + 6)
+    // Shown in its input box, as Claude Code shows what is typed there.
+    if (who === 'claude') box(pasted)
   }
   if (!buf.includes('\\r')) return
   buf = ''
@@ -79,6 +84,14 @@ process.stdin.on('data', (d) => {
   const last = pasted
   pasted = ''
   appendFileSync(out('enter'), 'enter\\n')
+  // Sent while it works: queued, taken into the turn under way (no turn of its own), as Claude
+  // Code takes a message sent meanwhile; its input box empty again.
+  if (who === 'claude' && working) {
+    appendFileSync(out('queued'), last + '\\n----\\n')
+    process.stdout.write('\\r\\n  queued\\r\\n')
+    box()
+    return
+  }
   process.stdout.write('\\r\\n(got ' + last.length + ' characters)\\r\\n')
   if (who === 'claude') {
     // Started to report (by the Codex stand-in, with --report): its conversation is written where
@@ -95,7 +108,7 @@ process.stdin.on('data', (d) => {
     }
     // A turn: it starts, and ends at once unless it was told to work on.
     void hook('UserPromptSubmit', { prompt: last }).then(() => {
-      if (!working) setTimeout(() => void hook('Stop').then(box), ends)
+      if (!working) setTimeout(() => void hook('Stop').then(() => box()), ends)
     })
   } else {
     // Asked to watch Lead (a session it did not start), it does so before it sends.
@@ -122,13 +135,13 @@ setInterval(() => {
   }
   if (what === 'stop') {
     working = false
-    void hook('Stop').then(box)
+    void hook('Stop').then(() => box())
   }
-  // At rest, a notice with choices of its own in place of its input box, as Claude Code shows one;
-  // 'close' answers it, and the input box is back.
+  // A notice with choices of its own in place of its input box, as Claude Code shows one (at rest,
+  // or over its box as it works); 'close' answers it, and the input box is back.
   if (what === 'menu') {
     const width = process.stdout.columns || 80
-    process.stdout.write('\\x1b[2J\\x1b[H' + '\\u2500'.repeat(width - 30) + '  A new default for you\\r\\n\\r\\n  Something changed; pick one.\\r\\n\\r\\n  \\u276f Apply\\r\\n    Keep as it is\\r\\n\\r\\n  Enter to confirm \\u00b7 Esc to close\\r\\n')
+    process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H' + '\\u2500'.repeat(width - 30) + '  A new default for you\\r\\n\\r\\n  Something changed; pick one.\\r\\n\\r\\n  \\u276f Apply\\r\\n    Keep as it is\\r\\n\\r\\n  Enter to confirm \\u00b7 Esc to close\\r\\n')
   }
   if (what === 'close') {
     process.stdout.write('\\x1b[2J\\x1b[H')
@@ -315,15 +328,24 @@ try {
   const itself = await send('--to', 'Console', 'hi')
   check('a session cannot send to itself', !itself.ok && /itself/.test(itself.message), JSON.stringify(itself))
 
-  // While the agent works, the message is held, and typed in once its turn is over.
+  // While Claude Code works, a screen of its own over its input box: the message is held, saying
+  // so; once the box is back, it goes into the turn under way, as one sent meanwhile.
   cue('claude', 'work')
   check('the Claude stand-in works', await until(async () => (await statusOf('Lead')) === 'Working'), String(await statusOf('Lead')))
+  cue('claude', 'menu')
+  await sleep(1000)
   const held = await send('--to', 'Lead', '--message', 'Wait for me')
-  check('a message to an agent at work is held, saying so', held.ok && held.message.startsWith('Held for "Lead": typed in once its turn is over'), JSON.stringify(held))
+  check(
+    'a message to Claude Code at work, its input box covered, is held, saying so',
+    held.ok && held.message.startsWith('Held for "Lead": typed in once its input box is free (into the turn it is working on) or its turn is over'),
+    JSON.stringify(held),
+  )
   await page.waitForTimeout(2500)
-  check('nothing is typed while it works', !read('claude', 'paste').includes('Wait for me'))
+  check('nothing is typed over the screen', !read('claude', 'paste').includes('Wait for me'))
+  cue('claude', 'close')
+  check('once its box is back, it is typed in and sent, as it works on', await until(() => read('claude', 'queued').includes('Wait for me'), 30_000), read('claude', 'paste').slice(0, 300))
+  check('into the turn under way: no turn of its own', (await statusOf('Lead')) === 'Working', String(await statusOf('Lead')))
   cue('claude', 'stop')
-  check('once its turn is over, it is typed in and sent', await until(() => read('claude', 'paste').includes('Wait for me') && read('claude', 'enter').length > 0), read('claude', 'paste').slice(0, 300))
 
   // An agent answers with the command: Codex to the Claude stand-in, as from the Codex session,
   // watching it first (a session it did not start), to be told when the turn it starts is over.
@@ -351,6 +373,13 @@ try {
   await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
   cue('claude', 'work')
   await until(async () => (await statusOf('Lead')) === 'Working')
+  // At work, its input box free: a message goes into the turn under way at once, the answer saying
+  // so. A minute on, so the console's messages sent above count no more.
+  await advanceMainTime(app, 61_000)
+  const joined = await send('--to', 'Lead', '--message', 'Join the turn')
+  check('a message to Claude Code at work goes into the turn it is working on', joined.ok && joined.message === 'Sent to "Lead", into the turn it is working on', JSON.stringify(joined))
+  check('typed into its input box and sent with Enter once it shows there', await until(() => read('claude', 'queued').includes('Join the turn')), read('claude', 'paste').slice(-300))
+  check('once only', (read('claude', 'paste').match(/Join the turn/g) ?? []).length === 1)
   cue('claude', 'stop')
   const watchedFromShell = await command('session', 'watch', 'Lead')
   check('a shell cannot watch (what it is told would run as a command)', !watchedFromShell.ok && /a shell cannot watch/.test(watchedFromShell.message), JSON.stringify(watchedFromShell))
@@ -387,10 +416,12 @@ try {
   check('once the choice is made, it goes in', await until(() => read('claude', 'paste').includes('Behind the choice'), 20_000), read('claude', 'paste').slice(-300))
   check('and Codex is told it did', await until(() => /your message to the session "Lead" \(sent at [^)]*held while it was busy\) has been typed in there now/.test(read('codex', 'paste')), 20_000), read('codex', 'paste').slice(-300))
 
-  // Held for one that stops first: not delivered, and its sender (an agent) is told so.
+  // Held for one that stops first (at work, its input box covered): not delivered, and its sender
+  // (an agent) is told so.
   await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
   cue('claude', 'work')
   await until(async () => (await statusOf('Lead')) === 'Working')
+  cue('claude', 'menu')
   // The console's 3 a minute are spent: once a minute has passed, Codex is asked again, and its
   // answer to Lead, at work, is held.
   await advanceMainTime(app, 61_000)

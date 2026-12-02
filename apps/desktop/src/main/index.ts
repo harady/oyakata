@@ -2712,9 +2712,18 @@ app.whenReady().then(async () => {
       type: (id, text) => phoneAct(id, { kind: 'mail', text }, (why) => mailNotTaken(id, why)),
       command: (id, text) => phoneAct(id, { kind: 'command', text }),
       delegated: (id, plain) => delegated.asked(id, plain),
-      // A Codex chat takes a message into the turn under way, as its chat's send does: no window needed.
-      midTurn: codexServerTurnUnderWay,
-      steer: codexServerSteer,
+      // A Codex chat takes a message into the turn under way, as its chat's send does: no window
+      // needed. So does Claude Code, as it does one a person sends while it works: written to its
+      // stream as a chat, typed into its input box (by the window) in a terminal.
+      midTurn: (id) => codexServerTurnUnderWay(id) || parseState(appState())?.sessions.find((s) => s.id === id)?.vendor === 'claude',
+      steer: (id, text, later) => {
+        if (isCodexServerSession(id)) return codexServerSteer(id, text, later)
+        if (isStreamSession(id)) return Promise.resolve(streamSend(id, text, []) ? 'taken' : 'refused')
+        // Its input box not free just now (someone's words in it, a screen of its own over it): tried
+        // again a while later, as it works on. Its turn over (or a question of its own): as usual.
+        let why: MailNotNow | undefined
+        return phoneAct(id, { kind: 'mail', text, midTurn: true }, (w) => (why = w)).then((ok) => (ok ? 'taken' : why && why !== 'not-at-rest' ? 'later' : 'refused'))
+      },
     },
     join(app.getPath('userData'), 'held-messages.json'),
   )

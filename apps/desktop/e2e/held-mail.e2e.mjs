@@ -91,9 +91,11 @@ setInterval(() => {
   if (!existsSync(cue)) return
   const what = readFileSync(cue, 'utf8').trim()
   rmSync(cue)
+  // A long turn, its input box covered meanwhile (a screen of its own over it): what is sent for
+  // it waits for the turn's end (session-send checks one going into a turn as it works).
   if (what === 'work') {
     working = true
-    process.stdout.write('\\r\\nworking...\\r\\n')
+    process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[Hworking...\\r\\n')
     void hook('UserPromptSubmit')
   }
   if (what === 'stop') {
@@ -211,7 +213,7 @@ try {
     cue('claude', 'work')
     check('Lead works', await until(async () => (await statusOf(run.page, 'Lead')) === 'Working'), String(await statusOf(run.page, 'Lead')))
     const held = await asCodex('session', 'send', '--to', 'Lead', '--message', 'Kept across a restart')
-    check('a message to Lead at work is held, no longer saying it is lost if the app quits', held.ok && held.message === 'Held for "Lead": typed in once its turn is over; this session is told when it is', JSON.stringify(held))
+    check('a message to Lead at work is held, no longer saying it is lost if the app quits', held.ok && held.message === 'Held for "Lead": typed in once its input box is free (into the turn it is working on) or its turn is over; this session is told when it is', JSON.stringify(held))
     check(
       'it is kept in the data folder',
       await until(() => heldNow()?.length === 1 && heldNow()[0].to === 's_lead' && heldNow()[0].from?.id === 's_codex' && heldNow()[0].text.endsWith('Kept across a restart')),

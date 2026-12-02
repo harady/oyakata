@@ -150,9 +150,11 @@ setInterval(() => {
   if (!existsSync(cue)) return
   const what = readFileSync(cue, 'utf8').trim()
   rmSync(cue)
+  // A long turn, its input box covered meanwhile (a screen of its own over it): what is sent for
+  // it waits for the turn's end (session-send checks one going into a turn as it works).
   if (what === 'work') {
     working = true
-    process.stdout.write('\\r\\nworking...\\r\\n')
+    process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[Hworking...\\r\\n')
     void hook('UserPromptSubmit')
   }
   if (what === 'stop') {
@@ -228,7 +230,7 @@ try {
   cue('s_lead', 'work')
   check('Lead works', await until(async () => (await statusOf('Lead')) === 'Working'), String(await statusOf('Lead')))
   const one = await send('s_helper', 'Lead', 'bundle one')
-  check('held, the sender (an agent) told it will hear when it goes in', one.ok && one.message === 'Held for "Lead": typed in once its turn is over; this session is told when it is', JSON.stringify(one))
+  check('held, the sender (an agent) told it will hear when it goes in', one.ok && one.message === 'Held for "Lead": typed in once its input box is free (into the turn it is working on) or its turn is over; this session is told when it is', JSON.stringify(one))
   const two = await send('s_helper', 'Lead', 'bundle two')
   check('a second held after it', two.ok && two.message.startsWith('Held for "Lead": typed in after 1 message before it'), JSON.stringify(two))
   const three = await send('s_other', 'Lead', 'bundle three')

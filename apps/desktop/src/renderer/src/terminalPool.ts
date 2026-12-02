@@ -1177,16 +1177,70 @@ const MAIL_AFTER_INPUT_MS = 5000
  * rest at its prompt now: its turn over, its screen drawn and still, no selector of its own open,
  * nothing typed there lately or being put together, and (Claude Code) its input box empty, so the
  * message never takes in someone's half-written words. False when not now: the app tries again,
- * and why is kept for it (see mailNotTypedWhy).
+ * and why is kept for it (see mailNotTypedWhy). `midTurn`: into the turn under way instead, while
+ * Claude Code in a terminal works (see typeIntoTurn).
  */
-export function typeMail(sessionId: string, text: string, vendor: string): boolean | Promise<boolean> {
-  const why = mailNotNow(sessionId, vendor)
+export function typeMail(sessionId: string, text: string, vendor: string, midTurn = false): boolean | Promise<boolean> {
+  const why = mailNotNow(sessionId, vendor, midTurn)
   if (why) {
     mailNotTyped.set(sessionId, { why, at: Date.now() })
     return false
   }
   mailNotTyped.delete(sessionId)
-  return sendMessage(sessionId, text, vendor)
+  return midTurn ? typeIntoTurn(sessionId, text, vendor) : sendMessage(sessionId, text, vendor)
+}
+
+/** How long a message typed into a turn may wait in the box for Enter, a screen of Claude Code's own over it (see typeIntoTurn). */
+const INTO_TURN_HOLD_MS = 10 * 60_000
+/** How often the box is looked at meanwhile. */
+const INTO_TURN_LOOK_MS = 250
+
+/**
+ * Types a message from another session into Claude Code's input box while it works, and sends it:
+ * Claude Code takes it into the turn at its next step, as one a person sends meanwhile. Only into
+ * its empty box (see mailNotNow). At work, Claude Code shows a paste in its box only a moment (a few
+ * seconds) later: Enter waits till the box shows it, and while a screen of Claude Code's own covers
+ * the box (a permission prompt or a question, opened since), as Enter would answer that. It goes
+ * once the box is back with the message in it; never once someone types there meanwhile (it would
+ * send their words with it).
+ */
+function typeIntoTurn(sessionId: string, text: string, vendor: string): boolean {
+  const e = entries.get(sessionId)
+  const d = e?.drawing
+  const paste = chatPastes(vendor, text, [])[0]
+  if (!e || !d?.opened || replaying(d) || !paste) return false
+  d.term.paste(paste)
+  const pastedAt = Date.now()
+  // What was last typed there by this: anything typed after it is someone else's.
+  let ours = pastedAt
+  const wait = SUBMIT_AFTER_MS + (paste.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(paste.length / 40))
+  inputFreeAt.set(sessionId, pastedAt + wait + SUBMIT_AFTER_MS)
+  // Times Enter was pressed, and times in a row the box was seen holding the message, free for it.
+  let entered = 0
+  let seen = 0
+  const look = () => {
+    if (entries.get(sessionId) !== e || e.drawing !== d || e.status === 'exited') return
+    if ((lastInputAt.get(sessionId) ?? 0) > ours || composing.has(sessionId)) return
+    const box = claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true }))
+    // Empty after Enter: taken in.
+    if (box === true && entered) return
+    const free = box === false && !selectorOpen(screenLines(sessionId)) && e.status !== 'needs-approval'
+    seen = free ? seen + 1 : 0
+    // Seen so twice in a row, so the paste has been taken in whole. Pressed again once, should
+    // the first Enter have come too soon.
+    if (seen >= 2) {
+      if (entered === 2) return
+      d.term.input('\r', true)
+      ours = Date.now()
+      entered++
+      seen = 0
+      setTimeout(look, SUBMIT_CHECK_MS)
+      return
+    }
+    if (Date.now() - pastedAt < INTO_TURN_HOLD_MS) setTimeout(look, INTO_TURN_LOOK_MS)
+  }
+  setTimeout(look, wait)
+  return true
 }
 
 /**
@@ -1208,10 +1262,14 @@ export function mailNotTypedWhy(sessionId: string, since: number): MailNotNow | 
   return last && last.at >= since ? last.why : undefined
 }
 
-/** Why the agent cannot take a message from another session now; null when it can (see typeMail). */
-function mailNotNow(sessionId: string, vendor: string): MailNotNow | null {
+/**
+ * Why the agent cannot take a message from another session now; null when it can (see typeMail).
+ * `midTurn`: into the turn under way, only Claude Code in a terminal at work: 'not-at-rest' says it
+ * is not (its turn over, a question of its own asked).
+ */
+function mailNotNow(sessionId: string, vendor: string, midTurn = false): MailNotNow | null {
   const e = entries.get(sessionId)
-  if (!e || !['waiting', 'running', 'quiet', 'background'].includes(e.status)) return 'not-at-rest'
+  if (!e || !(midTurn ? e.status === 'working' && vendor === 'claude' && !e.stream : ['waiting', 'running', 'quiet', 'background'].includes(e.status))) return 'not-at-rest'
   if (inputWithin(sessionId, MAIL_AFTER_INPUT_MS)) return 'typing'
   if (composing.has(sessionId)) return 'composing'
   if (firstMessages.has(sessionId)) return 'first-message'
@@ -1222,6 +1280,8 @@ function mailNotNow(sessionId: string, vendor: string): MailNotNow | null {
   if (selectorOpen(lines)) return 'menu'
   const empty = vendor === 'claude' ? claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) : null
   if (vendor === 'claude' && empty !== true) return empty === false ? 'draft' : 'no-input-box'
+  // At work, its screen never keeps still (what it is doing is drawn as it goes): its empty box will do.
+  if (midTurn) return null
   if (Date.now() - (outputAt.get(sessionId) ?? 0) < (empty ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS)) return 'changing'
   return null
 }
