@@ -75,7 +75,9 @@ import { draftFiles, sendWithAttachments, useSessionAttachments } from './draftA
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
 import { ChatTasks } from './chatTasks'
+import type { CodexSideReply } from '../../shared/api'
 import { ChatFind, rangeOfChatMatch, type ChatFindMatch } from './chatFind'
+import type { DiffHit } from './changesFind'
 
 /**
  * A session's conversation as read so far, and where in its file the reading got to. Kept while
@@ -1032,15 +1034,25 @@ export interface DiffLineNotes {
  * and turns line numbers and wrapping on and off. With `notes`, a line of the file as changed
  * takes a note (its + in the margin), shown under it.
  */
-export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNotes }) {
+export function DiffView(props: {
+  lines: readonly DiffLine[]
+  notes?: DiffLineNotes
+  lineControls?: ReadonlyMap<number, ReactNode>
+  ignoreTrim?: boolean
+  trimUnavailable?: boolean
+  onToggleIgnoreTrim?: () => void
+  findMatch?: DiffHit
+}) {
   const prefs = useDiffPrefs()
   const ref = useRef<HTMLPreElement>(null)
+  const mark = useRef<HTMLElement>(null)
   const [chosen, setAt] = useState(-1)
   const runs = changeRuns(props.lines)
   // The lines can be replaced (an edit's result brings its line numbers) with fewer changes.
   const at = chosen < runs.length ? chosen : -1
   const known = props.lines.some((l) => l.oldNo !== undefined || l.newNo !== undefined)
   const numbers = known && prefs.numbers
+  useLayoutEffect(() => { mark.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [props.findMatch])
   if (!props.lines.length) return null
   const go = (step: 1 | -1) => {
     if (!runs.length) return
@@ -1079,7 +1091,23 @@ export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNo
         <button className="mini" aria-pressed={prefs.wrap} title={t('Wrap long lines')} aria-label={t('Wrap long lines')} onClick={() => setDiffPrefs({ ...prefs, wrap: !prefs.wrap })}>
           ↩
         </button>
+        {props.onToggleIgnoreTrim && (
+          <button
+            className="mini"
+            disabled={props.trimUnavailable}
+            aria-pressed={props.ignoreTrim}
+            title={t('Hide changes to leading and trailing whitespace')}
+            aria-label={t('Hide changes to leading and trailing whitespace')}
+            onClick={props.onToggleIgnoreTrim}
+          >¶</button>
+        )}
       </div>
+      {props.trimUnavailable && (
+        <p className="changes-note">{t('This diff is truncated. Hiding whitespace-only changes is unavailable.')}</p>
+      )}
+      {props.ignoreTrim && runs.length === 0 && (
+        <p className="changes-note">{t('Only leading or trailing whitespace changed.')}</p>
+      )}
       <pre
         ref={ref}
         className={`diff ${prefs.wrap ? '' : 'nowrap'} ${numbers ? 'numbered' : ''}`}
@@ -1109,6 +1137,7 @@ export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNo
             </span>
           ) : (
             <span key={i} className={`diff-line ${l.kind} ${current && i >= current.start && i < current.end ? 'current' : ''}`}>
+              {props.lineControls?.get(i)}
               {props.notes && l.newNo !== undefined && (
                 <button
                   type="button"
@@ -1124,7 +1153,12 @@ export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNo
                   <span className="diff-no">{l.newNo ?? ''}</span>
                 </>
               )}
-              {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '} {l.text}
+              {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}
+              {' '}{props.findMatch?.line === i ? <>
+                {l.text.slice(0, props.findMatch.start)}
+                <mark className="diff-find-hit" ref={mark}>{l.text.slice(props.findMatch.start, props.findMatch.end)}</mark>
+                {l.text.slice(props.findMatch.end)}
+              </> : l.text}
               {'\n'}
               {/* Inside the line, so the lines stay the diff's children one for one (stepping through changes counts them). */}
               {props.notes?.under(l)}
@@ -2294,6 +2328,53 @@ function Composer(props: {
   approvals.useChatShown(session.id)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
   const picker = usePicker(session, text, setText, ref, codex)
+  const askCodexSideQuestion = chatTerminal().askCodexSideQuestion
+  const localSide = session.vendor === 'codex' && !!askCodexSideQuestion
+  const codexSideDraft = localSide && /^\/(?:side|btw)(?:\s+([\s\S]*))?$/.exec(text.trim())
+  const claudeSideDraft = session.vendor === 'claude' && /^\/btw(?:\s|$)/.test(text.trim())
+  const [sideOpen, setSideOpen] = useState(false)
+  const [sideText, setSideText] = useState('')
+  const [sideReply, setSideReply] = useState<CodexSideReply>()
+  const [sideError, setSideError] = useState<string>()
+  const [sidePending, setSidePending] = useState(false)
+  const sideRequest = useRef<string | null>(null)
+  const cancelSide = useCallback(() => {
+    if (sideRequest.current) chatTerminal().cancelCodexSideQuestion?.(session.id, sideRequest.current)
+    sideRequest.current = null
+  }, [session.id])
+  useEffect(() => {
+    setSideOpen(false)
+    setSideText('')
+    setSideReply(undefined)
+    setSidePending(false)
+    return cancelSide
+  }, [session.vendorSessionId, cancelSide])
+
+  const askSide = async (question: string) => {
+    if (!askCodexSideQuestion || !question.trim() || sideRequest.current) return
+    const id = crypto.randomUUID()
+    sideRequest.current = id
+    setSideReply(undefined)
+    setSidePending(true)
+    let reply: CodexSideReply
+    try {
+      reply = await askCodexSideQuestion(session, id, question)
+    } catch {
+      reply = { ok: false, error: 'failed' }
+    }
+    if (sideRequest.current !== id) return
+    sideRequest.current = null
+    setSidePending(false)
+    setSideReply(reply)
+  }
+  const closeSide = () => {
+    cancelSide()
+    setSideOpen(false)
+    setSideText('')
+    setSideReply(undefined)
+    setSidePending(false)
+    ref.current?.focus()
+  }
   const followUps = useCodexFollowUps(session.id, codex)
   const [followUpError, setFollowUpError] = useState(false)
   const queueing = useSyncExternalStore(subscribeQueueing, () => queueingDrafts.has(session.id))
@@ -2375,11 +2456,11 @@ function Composer(props: {
 
   // A selector the agent opened in its terminal (a command's menu, a dialog) would take in
   // whatever is sent, so nothing is sent until it is answered there.
-  const [choosing, lookForSelector] = useTerminalSelector(session.id, running && !approval && status !== 'needs-approval')
+  const [choosing, lookForSelector] = useTerminalSelector(session.id, running && !runsChatOnly(session) && !approval && status !== 'needs-approval')
 
   const attachments = props.attachments
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
-  const canSend = hasMessage && !choosing
+  const canSend = hasMessage && (!choosing || !!codexSideDraft)
   const showStatus = codex && attachments.length === 0 && text.trim() === '/status'
   const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
     !showStatus && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length)
@@ -2430,7 +2511,27 @@ function Composer(props: {
    */
   const send = async (anyway = false): Promise<boolean> => {
     // Looked at again now: a screen may have opened since the last look.
-    if (sending.current || queueingDrafts.has(session.id) || !hasMessage || (!anyway && lookForSelector())) return false
+    if (sending.current || queueingDrafts.has(session.id) || !hasMessage) return false
+    setSideError(undefined)
+    if ((codexSideDraft || claudeSideDraft) && (attachments.length || props.attachmentsLoading)) {
+      setSideError('Send a side question without attachments.')
+      return false
+    }
+    if (codexSideDraft) {
+      if (sideRequest.current) return false
+      const question = codexSideDraft[1]?.trim() ?? ''
+      setSideOpen(true)
+      setSideText(question)
+      setSideReply(undefined)
+      setText('')
+      if (question) void askSide(question)
+      return false
+    }
+    if (claudeSideDraft && !props.onShowTerminal) {
+      setSideError('Claude Code side questions are available in the terminal.')
+      return false
+    }
+    if (!anyway && lookForSelector()) return false
     if (props.attachmentsLoading) {
       setSendQueued(true)
       return false
@@ -2465,13 +2566,15 @@ function Composer(props: {
       setPlanError(undefined)
       lastSentAt.current = Date.now()
       // Codex's compaction is an operation on the conversation, not a message it will record.
-      if (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length)) props.onSent(text.trim(), attachments.length)
+      if (!claudeSideDraft && (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length))) {
+        props.onSent(text.trim(), attachments.length)
+      }
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
       if (draftText(session.id) === text) setText('')
       props.onDiscardAttachments(attachments)
       setFailed(false)
-      return true
+      return !claudeSideDraft
     }
     setFailed(true)
     return false
@@ -2651,6 +2754,42 @@ function Composer(props: {
       {codex && <CodexFollowUpList entries={followUps} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
       {codex && followUpError && <div className="composer-note ask" role="alert">{t('Could not update the queued follow-up.')}</div>}
       {props.attachmentsError && <div className="composer-note ask" role="status">{t('Some draft attachments could not be saved or removed.')}</div>}
+      {sideError && <div className="composer-note ask" role="alert">{t(sideError)}</div>}
+      {sideOpen && (
+        <section className="side-question" aria-label={t('Side question')} onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
+          event.preventDefault()
+          event.stopPropagation()
+          closeSide()
+        }}>
+          <header><strong>{t('Side question')}</strong><button type="button" className="mini" aria-label={t('Close side question')} onClick={closeSide}>×</button></header>
+          <form onSubmit={(event) => { event.preventDefault(); void askSide(sideText) }}>
+            <textarea
+              aria-label={t('Ask a side question')}
+              autoFocus
+              rows={2}
+              maxLength={8000}
+              value={sideText}
+              disabled={sidePending}
+              onChange={(event) => setSideText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+                event.preventDefault()
+                void askSide(sideText)
+              }}
+            />
+            <button type="submit" className="primary" disabled={sidePending || !sideText.trim()}>{t('Ask')}</button>
+          </form>
+          {sidePending && <p role="status">{t('Answering the side question…')}</p>}
+          {sideReply?.ok && <MessageText text={sideReply.answer} />}
+          {sideReply && !sideReply.ok && (
+            <p role="alert">{t(sideReply.error === 'not-ready'
+              ? 'Wait for Codex to save the conversation, then ask again.'
+              : sideReply.error === 'stopped' ? 'The side question stopped.'
+                : 'Could not answer the side question.')}</p>
+          )}
+        </section>
+      )}
       <div className="composer-box">
         <PickerList picker={picker} />
         <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
@@ -2685,6 +2824,7 @@ function Composer(props: {
           onChange={(e) => {
             rememberCaret(e.currentTarget)
             setText(e.target.value)
+            setSideError(undefined)
             picker.onCaret()
           }}
           onSelect={(e) => {
@@ -2699,7 +2839,7 @@ function Composer(props: {
           }}
           onPaste={onPaste}
         />
-        {canQueue && <button className="mini" disabled={queueing} title={t('Queue for the next turn')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}
+        {canQueue && !codexSideDraft && !claudeSideDraft && <button className="mini" disabled={queueing} title={t('Queue for the next turn')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
         {working && !hasMessage ? (
           <button className="primary send stop" onClick={() => chatTerminal().sendEscape(session.id)} aria-label={t('Stop')} title={t('Stops the current turn (Esc)')}>
@@ -2715,7 +2855,7 @@ function Composer(props: {
   )
 }
 
-/** How often the terminal's screen is looked at for a selector the agent is waiting on. */
+/** The minimum time between reads while terminal output keeps arriving. */
 const SELECTOR_LOOK_MS = 600
 
 /**
@@ -2725,19 +2865,31 @@ const SELECTOR_LOOK_MS = 600
  */
 function useTerminalSelector(sessionId: string, watching: boolean): [boolean, () => boolean] {
   const [open, setOpen] = useState(false)
+  const terminal = chatTerminal()
   useEffect(() => {
-    if (!watching) {
+    if (!watching || !terminal.onScreenChange) {
       setOpen(false)
       return
     }
-    const look = () => setOpen(selectorOpen(chatTerminal().screenLines(sessionId)))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let lastRead = 0
+    const look = () => {
+      timer = undefined
+      lastRead = performance.now()
+      setOpen(selectorOpen(terminal.screenLines(sessionId)))
+    }
+    const off = terminal.onScreenChange(sessionId, () => {
+      timer ??= setTimeout(look, Math.max(0, SELECTOR_LOOK_MS - (performance.now() - lastRead)))
+    })
     look()
-    const timer = setInterval(look, SELECTOR_LOOK_MS)
-    return () => clearInterval(timer)
-  }, [sessionId, watching])
+    return () => {
+      off()
+      clearTimeout(timer)
+    }
+  }, [sessionId, terminal, watching])
   const lookNow = () => {
-    if (!watching) return false
-    const now = selectorOpen(chatTerminal().screenLines(sessionId))
+    if (!watching || !terminal.onScreenChange) return false
+    const now = selectorOpen(terminal.screenLines(sessionId))
     setOpen(now)
     return now
   }
