@@ -30,8 +30,6 @@ const BASE = tmpdir()
 const mine = []
 /** How long something in a folder with no owner written down runs before it is taken as left over. */
 const UNOWNED_AGE_S = 20 * 60
-/** How old a folder with no owner written down is before it is taken as left over (when nothing runs in it). */
-const UNOWNED_FOLDER_AGE_MS = 24 * 60 * 60 * 1000
 
 /** Removes a folder, as far as it can (a file still held is left, and taken up next time). */
 const removeFolder = (folder) => {
@@ -199,9 +197,9 @@ export function endLeftovers() {
 }
 
 /**
- * Removes the folders of checks that have gone (their owner is no longer running, or, with no owner
- * written down, they are a day old) and that nothing runs in. One that something ran in a moment ago
- * is left for the next time, when it has ended.
+ * Removes the folders of checks that have gone (the owner written in them is no longer running) and
+ * that nothing runs in. One with no owner written is left. One that something ran in a moment ago is
+ * left for the next time, when it has ended.
  */
 function removeLeftFolders(all) {
   let names
@@ -218,11 +216,12 @@ function removeLeftFolders(all) {
     try {
       owner = Number(readFileSync(join(folder, OWNER_FILE), 'utf8').trim()) || 0
     } catch {
-      // Made before owners were written down, or just now by a check yet to write it.
+      // Made before owners were written down, just now by a check yet to write it, or not a
+      // check's at all: the temporary folder is shared, so only one known to be a check's is removed.
     }
+    if (!owner) continue
     try {
-      if (!statSync(folder).isDirectory()) continue
-      if (owner ? alive(owner) : Date.now() - statSync(folder).mtimeMs < UNOWNED_FOLDER_AGE_MS) continue
+      if (!statSync(folder).isDirectory() || alive(owner)) continue
     } catch {
       continue
     }
