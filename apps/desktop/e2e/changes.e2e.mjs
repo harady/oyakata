@@ -341,6 +341,7 @@ try {
   check('a file replaced by a directory does not stage its children', git(tree, 'diff', '--cached', '--name-only') === 'deleted.txt')
   check('index updates run neither the hook nor the filter named by the repository', readdirSync(marks).length === 0, readdirSync(marks).join(','))
   git(repo, 'config', '--unset', 'core.hooksPath')
+  await scope.selectOption('all')
 
   // A stale button must not apply a nearby hunk even if its immediate context still matches.
   const hunkFile = 'hunks[1].txt'
