@@ -767,8 +767,11 @@ try {
   check('a failed send discards its prepared copy and retains the draft', !existsSync(unsentCopy.path) && existsSync(draftFile.path))
 
   // The file is still readable at the path given to the agent after the draft has been cleared.
-  await restoredBox.press('Enter')
-  check('the restored image reaches the agent', await until(async () => (await restored.locator('.chat-list').innerText()).includes('(with 1 image)')))
+  // Drafts may have loaded before the restarted agent is ready to receive a message.
+  await restored.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 40_000 })
+  check('the restored image reaches the agent', await until(async () =>
+    (await restored.locator('.chat-list').innerText()).includes('(with 1 image)'), 30_000),
+    (await restored.locator('.composer').innerText()).slice(-250))
   check('accepted attachments are removed from the draft store', await until(async () =>
     (await savedAttachments(again)).length === 0 && !existsSync(draftFile.path) && !existsSync(draftImage.path)))
   const sentFolder = join(userData, 'sent-draft-attachments', basename(dirname(dirname(draftFile.path))))
@@ -779,12 +782,12 @@ try {
   await attach(again, agedSource)
   const remove = restored.getByRole('button', { name: 'Remove expired.txt' })
   await remove.waitFor()
-  const removed = (await savedAttachments(again))[0]
+  const removed = (await savedAttachments(again)).find((file) => file.name === 'expired.txt')
   await remove.click()
   check('removing the attachment also deletes its draft copy', await until(() => !existsSync(removed.path)))
   await attach(again, agedSource)
   await remove.waitFor()
-  const closed = (await savedAttachments(again))[0]
+  const closed = (await savedAttachments(again)).find((file) => file.name === 'expired.txt')
   again.on('dialog', (dialog) => void dialog.accept())
   // The handed-off session can have the same title. Name the selected tab before using its
   // sidebar action so it is the session that actually owns this draft.
