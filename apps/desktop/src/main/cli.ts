@@ -134,6 +134,14 @@ export function handleCli(
       if (request.kind === 'session-new' && reply.ok && reply.started) started(reply.started, sessionId, request)
       return { ok: reply.ok, message: reply.message }
     })
+  if (parsed.kind === 'open') {
+    // A file named as it is typed in a shell: from where the command runs. It must be a file that is there.
+    const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined
+    if (!isAbsolute(parsed.file) && !from) return Promise.resolve({ ok: false, message: 'oyakata: give the file as a full path' })
+    const file = isAbsolute(parsed.file) ? resolve(parsed.file) : resolve(from!, parsed.file)
+    if (isNetworkPath(file)) return Promise.resolve({ ok: false, message: 'oyakata: the file cannot be on the network' })
+    return isFile(file).then((there) => (there ? fromWindow({ ...parsed, file }) : { ok: false, message: `oyakata: not a file that is there: ${file}` }))
+  }
   if (parsed.kind === 'session-new' && parsed.cwd !== undefined) {
     // A folder given as it is typed in a shell: from where the command runs. It must be there.
     const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined
@@ -170,6 +178,15 @@ async function readMessageFile(file: string): Promise<string | CliReply> {
     return checkedMessage(await readFile(file, 'utf8'))
   } catch {
     return { ok: false, message: `oyakata: the file cannot be read: ${file}` }
+  }
+}
+
+/** Whether a path is a file that is there. */
+async function isFile(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isFile()
+  } catch {
+    return false
   }
 }
 

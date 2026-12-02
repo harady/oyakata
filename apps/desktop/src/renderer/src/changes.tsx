@@ -105,6 +105,7 @@ export function ChangesChip(props: { folder: string; trigger: unknown; shown: bo
 
 /** A folder's changes in two groups, each file opening its diff in place. */
 export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string }) {
+  const sending = useRef(false)
   const [scope, setScope] = useState<UncommittedScope>('all')
   const [choice, setChoice] = useState<{ folder: string; branch: string }>()
   const [options, setOptions] = useState<{ folder: string; branches: string[] }>()
@@ -138,8 +139,30 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const title = t(scope === 'staged' ? 'Staged changes' : scope === 'unstaged' ? 'Unstaged changes' : 'Not committed')
   const committed = !branch ? changes : compared?.folder === folder && compared.branch === branch ? compared.changes : undefined
   const empty = !branch && !changes.uncommitted.length && !changes.committed.length
+  const notes = props.notes
   return (
-    <div className="changes-view">
+    <div
+      className="changes-view"
+      onKeyDown={(e) => {
+        // Ctrl+Enter sends the notes still to send, to the one agent working in the folder (with
+        // several, the Send notes menu asks which). Only with the keys on the changes themselves:
+        // a box being written in, a button or a field keeps its own Enter.
+        if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.defaultPrevented) return
+        // Held down, the key repeats: one press sends once, and not again before the first answer.
+        if (e.repeat || sending.current) {
+          if (e.repeat) e.preventDefault()
+          return
+        }
+        if (e.nativeEvent.isComposing || e.keyCode === 229 || !(e.target instanceof HTMLElement) || e.target.closest('textarea, input, select, button, [contenteditable]')) return
+        const unsent = notes?.notes.filter((n) => n.sentAt === undefined) ?? []
+        if (!notes || notes.targets.length !== 1 || !unsent.length) return
+        e.preventDefault()
+        sending.current = true
+        void Promise.resolve(notes.send(notes.targets[0]!.id, unsent.map((n) => n.id))).finally(() => {
+          sending.current = false
+        })
+      }}
+    >
       {props.reviewSessionId && (
         <ChangesReview key={props.reviewSessionId + ':' + props.folder} sessionId={props.reviewSessionId} folder={props.folder} busy={props.busy} />
       )}

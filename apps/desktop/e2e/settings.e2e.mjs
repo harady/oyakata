@@ -204,6 +204,20 @@ try {
   check('more can be chosen', (await scrollback.getByRole('radio', { checked: true }).innerText()) === '10,000 lines')
   await shot('settings-2-dark.png')
 
+  const interfaceFont = modal.getByRole('textbox', { name: 'Interface font' })
+  const editorFont = modal.getByRole('textbox', { name: 'Editor font' })
+  await interfaceFont.fill('Georgia')
+  await interfaceFont.press('Enter')
+  check('the interface font applies immediately', (await page.evaluate(() => getComputedStyle(document.body).fontFamily)).startsWith('Georgia'))
+  await modal.locator('[data-setting="app-font"]').getByRole('button', { name: 'Reset' }).click()
+  check('reset restores the system font', (await interfaceFont.inputValue()) === '' &&
+    !(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).startsWith('Georgia'))
+  await interfaceFont.fill('Arial')
+  await interfaceFont.press('Enter')
+  await editorFont.fill('Courier New')
+  await editorFont.press('Enter')
+  await shot('settings-5-fonts.png')
+
   // New sessions: the agent the New session page starts with, and that agent's defaults.
   await modal.locator('.settings-nav').getByRole('button', { name: 'New sessions' }).click()
   const startIn = modal.getByLabel('Start sessions in')
@@ -216,6 +230,8 @@ try {
   await shot('settings-3-new-sessions.png')
   await page.waitForTimeout(500)
   const s = saved().settings
+  check('interface and editor fonts persist independently of the terminal', s.appFontFamily === 'Arial' &&
+    s.editorFontFamily === 'Courier New' && s.terminalFontFamily === undefined)
   check('choosing terminal is saved', s.defaultSessionView === 'terminal')
   check('everything is saved at once', s.theme === 'dark' && s.terminalFontSize === 15 && s.terminalScrollback === 10000 && s.defaultVendor === 'codex', JSON.stringify(s))
   check(
@@ -297,6 +313,8 @@ try {
     check('and the page is given the theme and draws dark from the start', start.asked === 'dark' && start.theme === 'dark' && brightness(start.background) < 48, JSON.stringify(start))
     // Reloading from the ☰ menu tells the page the theme in use then, not the one it started with.
     await first.getByRole('button', { name: 'Settings' }).click()
+    check('both font choices survive an app restart', (await first.getByRole('textbox', { name: 'Interface font' }).inputValue()) === 'Arial' &&
+      (await first.getByRole('textbox', { name: 'Editor font' }).inputValue()) === 'Courier New')
     await first.locator('.modal.settings').getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Light' }).click()
     await first.waitForFunction(() => document.documentElement.dataset.theme === 'light')
     await first.keyboard.press('Escape')
