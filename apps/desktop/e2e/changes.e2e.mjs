@@ -364,6 +364,48 @@ try {
   git(repo, 'config', '--unset', 'core.hooksPath')
   await scope.selectOption('all')
 
+  // A stale button must not apply a nearby hunk even if its immediate context still matches.
+  const hunkFile = 'hunks[1].txt'
+  const hunkPath = join(tree, hunkFile)
+  const originalLines = Array.from({ length: 30 }, (_, i) => `original line ${i + 1}`)
+  const contents = (first, last, middle = originalLines[15]) => originalLines.map((line, i) =>
+    i === 0 ? first : i === 15 ? middle : i === 29 ? last : line).join('\n') + '\n'
+  const initial = contents(originalLines[0], originalLines[29])
+  writeFileSync(hunkPath, initial)
+  git(tree, 'add', '--', `:(literal)${hunkFile}`)
+  git(tree, 'commit', '-qm', 'Tracked text for hunk staging', '--only', '--', `:(literal)${hunkFile}`)
+  const toStage = contents('first edit', 'last edit')
+  writeFileSync(hunkPath, toStage)
+  const rendered = (scope) => page.evaluate(([folder, file, scope]) =>
+    window.oyakata.changeDiff(folder, 'uncommitted', file, undefined, scope), [tree, hunkFile, scope])
+  const applyHunk = (scope, revision, hunk) => page.evaluate(([folder, scope, file, revision, hunk]) =>
+    window.oyakata.stageDiffHunk(folder, scope, file, revision, hunk), [tree, scope, hunkFile, revision, hunk])
+  const indexText = () => git(tree, 'show', `:${hunkFile}`)
+  const stale = await rendered('unstaged')
+  writeFileSync(hunkPath, contents('first edit', 'last edit', 'another edit'))
+  check('an old hunk revision is refused even when its own context has not changed',
+    await applyHunk('unstaged', stale?.hunkRevision, 0) === 'stale' && indexText() === initial.trimEnd())
+  writeFileSync(hunkPath, toStage)
+  await scope.selectOption('unstaged')
+  const hunkRow = (section) => section.locator('.changes-file', { has: page.getByText(hunkFile, { exact: true }) })
+  await hunkRow(unstaged).locator('.changes-file-row').click()
+  const stageFirst = hunkRow(unstaged).getByRole('button', { name: 'Stage hunk from line 1' })
+  await stageFirst.waitFor()
+  await shot('changes-stage-hunk.png')
+  await stageFirst.click()
+  check('staging the first hunk leaves the rest of the file out of the index', await until(page, async () =>
+    indexText() === contents('first edit', originalLines[29]).trimEnd() && workOf(hunkFile) === toStage))
+  const lastOnly = await rendered('unstaged')
+  check('the remaining hunk can be staged separately', await applyHunk('unstaged', lastOnly?.hunkRevision, 0) === 'ok')
+  await scope.selectOption('staged')
+  await hunkRow(staged).locator('.changes-file-row').click()
+  await hunkRow(staged).getByRole('button', { name: 'Unstage hunk from line 1' }).click()
+  check('unstaging one hunk leaves the other staged and the working text intact', await until(page, async () =>
+    indexText() === contents(originalLines[0], 'last edit').trimEnd() && workOf(hunkFile) === toStage))
+  git(tree, 'restore', '--staged', '--', `:(literal)${hunkFile}`)
+  writeFileSync(hunkPath, initial)
+  await scope.selectOption('all')
+
   // A repository with no remote counts what its branch committed from its own main.
   // The sidebar, open, follows the tab shown.
   await page.locator('.pane .tab', { hasText: 'No remote' }).click()
