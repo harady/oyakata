@@ -130,7 +130,7 @@ import {
   renameSession,
   cleanName,
   allowsSkippingPermissions,
-  launchToStart,
+  launchToStartAfterReading,
   applyCliRequest,
   addStartedSession,
   isFolderIn,
@@ -781,8 +781,15 @@ export function App() {
     } else {
       worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
     }
-    const wanted = task.vendor === 'shell' ? undefined : { ...newSessionDefaults(current.settings, task.vendor), ...task.launch }
-    const launch = task.vendor === 'shell' ? undefined : launchToStart(current.settings, task.vendor, wanted, await window.oyakata.defaultPermission(task.vendor, cwd))
+    const wantedWith = (settings: AppState['settings']) => ({ ...newSessionDefaults(settings, task.vendor), ...task.launch })
+    const launch =
+      task.vendor === 'shell'
+        ? undefined
+        : await launchToStartAfterReading(
+            task.vendor,
+            () => window.oyakata.defaultPermission(task.vendor, cwd),
+            () => ({ settings: (stateRef.current ?? current).settings, launch: wantedWith((stateRef.current ?? current).settings) }),
+          )
     const view = newSessionView(current.settings, task.vendor)
     const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now(), view }
     const { session } = addStartedSession(stateRef.current ?? current, '', input)
@@ -1248,9 +1255,13 @@ export function App() {
         if (found) worktree = { ...found, cwd: session.cwd }
       }
       // With running without asking forbidden, an agent that starts in that mode by itself is told one.
-      const current = stateRef.current?.sessions.find((s) => s.id === session.id)
-      const pinned = launchToStart(stateRef.current?.settings, session.vendor, current?.launch, await window.oyakata.defaultPermission(session.vendor, worktree?.cwd ?? session.cwd))
-      if (pinned !== current?.launch) update((s) => updateDraft(s, session.id, { launch: pinned }))
+
+      const pinned = await launchToStartAfterReading(
+        session.vendor,
+        () => window.oyakata.defaultPermission(session.vendor, worktree?.cwd ?? session.cwd),
+        () => ({ settings: stateRef.current?.settings, launch: stateRef.current?.sessions.find((s) => s.id === session.id)?.launch }),
+      )
+      if (pinned !== stateRef.current?.sessions.find((s) => s.id === session.id)?.launch) update((s) => updateDraft(s, session.id, { launch: pinned }))
       update((s) => startDraft(s, session.id, { message, view, worktree }))
       // Before the pane draws the session, so one that waits for it does not start first.
       if (useWorktree && worktree) setUpWorktree(session.id, [worktree.root, session.cwd], worktree.branch)

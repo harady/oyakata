@@ -343,6 +343,20 @@ export function launchToStart(
   return pinPermissionAwayFromSkipping(settings, vendor, withoutForbiddenPermission(settings, launch), defaults)
 }
 
+/**
+ * `launchToStart`, decided on what the settings and the options are once the agent's own default
+ * is read: `latest` is asked after the reading, so a change made while it was read counts.
+ */
+export async function launchToStartAfterReading(
+  vendor: VendorId,
+  readDefaults: () => Promise<{ runs?: string } | undefined>,
+  latest: () => { settings: AppSettings | undefined; launch: LaunchOptions | undefined },
+): Promise<LaunchOptions | undefined> {
+  const defaults = await readDefaults()
+  const { settings, launch } = latest()
+  return launchToStart(settings, vendor, launch, defaults)
+}
+
 /** The options a new session for this agent starts with, before the user changes them. */
 export function newSessionDefaults(settings: AppSettings | undefined, vendor: VendorId): LaunchOptions {
   return withoutForbiddenPermission(settings, settings?.newSessionDefaults?.[vendor]) ?? {}

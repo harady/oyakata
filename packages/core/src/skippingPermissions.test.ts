@@ -4,6 +4,7 @@ import {
   addSession,
   createInitialState,
   launchToStart,
+  launchToStartAfterReading,
   allowsSkippingPermissions,
   newSessionDefaults,
   offeredPermissionChoices,
@@ -78,6 +79,24 @@ test('a saved mode that never asks and an agent whose own default never asks bot
   // Allowed: nothing changes.
   const on = createInitialState()
   assert.deepEqual(launchToStart(on.settings, 'claude', { permission: 'bypassPermissions' }, own), { permission: 'bypassPermissions' })
+})
+
+test('a setting changed while the agent’s own default is read still counts', async () => {
+  let settings = createInitialState().settings
+  const read = async () => {
+    // Turned off while it is read.
+    settings = updateSettings({ ...createInitialState(), settings }, { allowSkippingPermissions: false }).settings
+    return { runs: 'bypassPermissions' }
+  }
+  const launch = await launchToStartAfterReading('claude', read, () => ({ settings, launch: { permission: 'bypassPermissions' } }))
+  assert.deepEqual(launch, { permission: 'manual' })
+  // Turned on while it is read: nothing is taken out.
+  let on: typeof settings = { allowSkippingPermissions: false }
+  const readOn = async () => {
+    on = {}
+    return { runs: 'bypassPermissions' }
+  }
+  assert.deepEqual(await launchToStartAfterReading('claude', readOn, () => ({ settings: on, launch: { permission: 'bypassPermissions' } })), { permission: 'bypassPermissions' })
 })
 
 test('a mode saved before skipping was turned off is not started: defaults, new sessions and drafts', () => {
