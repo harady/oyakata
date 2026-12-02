@@ -35,6 +35,7 @@ import {
   TERMINAL_CURSOR_CHOICES,
   terminalLook,
   THEME_CHOICES,
+  cleanAccentColor,
   LANGUAGE_CHOICES,
   languageSetting,
   themeSetting,
@@ -85,6 +86,8 @@ type SettingNames = string | readonly [name: string, ...aliases: string[]]
 const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
   general: {
     theme: 'Theme',
+    'accent-color': 'Accent color',
+    'interface-density': ['Interface density', 'Compact spacing'],
     language: 'Language',
     'app-font': 'Interface font',
     'editor-font': 'Editor font',
@@ -270,6 +273,29 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
             </button>
           ))}
         </div>
+      </div>
+      <div className="setting" {...settingTarget('accent-color')}>
+        <label className="setting-name" htmlFor="accent-color">{t('Accent color')}</label>
+        <select id="accent-color" value={props.settings?.accentColor ?? ''}
+          onChange={(e) => {
+            const accentColor = cleanAccentColor(e.currentTarget.value)
+            props.update((s) => updateSettings(s, { accentColor }))
+          }}>
+          <option value="">{t('Default')}</option>
+          <option value="blue">{t('Blue')}</option>
+          <option value="purple">{t('Purple')}</option>
+        </select>
+      </div>
+      <div className="setting" {...settingTarget('interface-density')}>
+        <label className="setting-name" htmlFor="interface-density">{t('Interface density')}</label>
+        <select id="interface-density" value={props.settings?.interfaceDensity ?? ''}
+          onChange={(e) => {
+            const interfaceDensity = e.currentTarget.value === 'compact' ? 'compact' : undefined
+            props.update((s) => updateSettings(s, { interfaceDensity }))
+          }}>
+          <option value="">{t('Standard')}</option>
+          <option value="compact">{t('Compact spacing')}</option>
+        </select>
       </div>
       <div className="setting" {...settingTarget('language')}>
         <span className="setting-name" id="language-label">

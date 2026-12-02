@@ -217,26 +217,29 @@ import { EditorJumpContext, FileEditor, setEditorLook, type EditorJump } from '.
 import { ScheduledPage } from './scheduled'
 import { SignInBar } from './signIn'
 import { WorktreeSetupBar } from './worktreeSetupBar'
+import { useWorkingMark } from './spin'
 import type { DraftWorktreeAttempt } from './newSession'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
 
-/** Whether the system is in dark mode, kept current. */
-function useSystemDark(): boolean {
-  const [dark, setDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
+/** Whether a system appearance preference matches, kept current. */
+function useSystemAppearance(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
   useEffect(() => {
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const onChange = () => setDark(mq.matches)
+    const mq = window.matchMedia(query)
+    const onChange = () => setMatches(mq.matches)
     mq.addEventListener('change', onChange)
+    onChange()
     return () => mq.removeEventListener('change', onChange)
-  }, [])
-  return dark
+  }, [query])
+  return matches
 }
 
 /** Draws the app, the window frame and every terminal in the chosen theme and text size. */
 function useAppearance(settings: AppState['settings'] | undefined, loaded: boolean): void {
-  const systemDark = useSystemDark()
+  const systemDark = useSystemAppearance('(prefers-color-scheme: dark)')
+  const forcedColors = useSystemAppearance('(forced-colors: active)')
   const setting = themeSetting(settings)
   // Until the saved state is read, the theme the window was made in (see main.tsx), not the
   // system's: the two differ when the app is set apart from the system.
@@ -246,6 +249,15 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
   const scrollback = terminalScrollback(settings)
   const { fontFamily, lineHeight, padding, cursor, cursorBlink } = terminalLook(settings)
   const appFont = cleanFontFamily(settings?.appFontFamily)
+  const accent = settings?.accentColor
+  const density = settings?.interfaceDensity
+  useEffect(() => {
+    const root = document.documentElement
+    if (accent) root.dataset.accent = accent
+    else delete root.dataset.accent
+    if (density) root.dataset.density = density
+    else delete root.dataset.density
+  }, [accent, density])
   useEffect(() => {
     const root = document.documentElement.style
     if (appFont) root.setProperty('--app-font', `${appFont}, var(--default-app-font)`)
@@ -256,8 +268,11 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
   }, [setting, loaded])
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    terminals.setAppearance({ theme, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink })
-  }, [theme, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink])
+    document.documentElement.dataset.editorTheme = forcedColors
+      ? (systemDark ? 'hc-black' : 'hc-light')
+      : (theme === 'dark' ? 'vs-dark' : 'vs')
+    terminals.setAppearance({ theme, forcedColors, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink })
+  }, [theme, systemDark, forcedColors, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink])
   // The chat view's text and code sizes, as CSS variables the chat's styles use.
   const chat = CHAT_TEXT_SIZES[chatTextSize(settings)]
   useEffect(() => {
@@ -1460,6 +1475,7 @@ export function App() {
       )
       if (pinned !== stateRef.current?.sessions.find((s) => s.id === session.id)?.launch) update((s) => updateDraft(s, session.id, { launch: pinned }))
       update((s) => startDraft(s, session.id, { message, view, worktree }))
+      if (session.launch?.model) window.oyakata.rememberModel(session.vendor, session.launch.model)
       // Before the pane draws the session, so one that waits for it does not start first.
       if (useWorktree && worktree) setUpWorktree(session.id, worktree, session.cwd)
       // The first message, with its attached files, goes in once the agent has started and gone quiet.
@@ -1640,6 +1656,11 @@ export function App() {
     },
     // Stamped now, so a later `/rename` in the agent still wins (see applyChosenNames).
     onRename: (session: Session, title: string) => update((s) => renameSession(s, session.id, title, Date.now())),
+    onToggleChatPin: (id: string) => update((s) => {
+      const target = s.sessions.find((item) => item.id === id)
+      return target && !target.archived ? setSessionPinned(s, id, !target.pinned) : s
+    }),
+    recentModels: state.settings?.recentModels,
     onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => {
       update((s) => setLaunchOptions(s, session.id, launch, permissionChosen))
       const next = setLaunchOptions(state, session.id, launch, permissionChosen).sessions.find((s) => s.id === session.id)!
@@ -1909,7 +1930,9 @@ export function App() {
       shownSession && !shownSession.draft && (shownSession.vendor === 'codex' || (!(shownSession.view === 'chat' && hasChatView(shownSession.vendor)) && !runsChatOnly(shownSession)))
         ? () => setSearch((s) => ({ sessionId: shownSession.id, n: (s?.sessionId === shownSession.id ? s.n : 0) + 1 }))
         : undefined,
-    modelMenu: openChip('model'),
+    modelMenu: shownSession && !shownSession.draft && !folderGone(shownSession) && hasLaunchOptions(shownSession.vendor)
+      ? openChip('model')
+      : undefined,
     effortMenu: openChip('effort'),
     permissionMenu: openChip('permission'),
   } satisfies Partial<Record<ShortcutId, () => void>>)
@@ -2135,9 +2158,11 @@ type PaneProps = {
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
   shownFor: (vendor: VendorId) => boolean
+  recentModels?: NonNullable<AppState['settings']>['recentModels']
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
+  onToggleChatPin: (sessionId: string) => void
   onActivate: (paneId: string, sessionId: string) => void
   onCloseTab: (paneId: string, sessionId: string) => void
   onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom') => void
@@ -2227,9 +2252,11 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onHandOff={props.onHandOff}
         commandFor={props.commandFor}
         shownFor={props.shownFor}
+        recentModels={props.recentModels}
         onApplyOptions={props.onApplyOptions}
         onSetView={props.onSetView}
         onRename={props.onRename}
+        onToggleChatPin={props.onToggleChatPin}
         folderGone={session ? props.folderGone(session) : false}
         onRemove={props.onRemove}
         onMakeWorktreeAgain={props.onMakeWorktreeAgain}
@@ -3645,9 +3672,10 @@ function TabMenu(props: {
 /** Status in words, color and a shape, so it never relies on color alone. */
 function StatusBadge(props: { status: SessionStatus; short?: boolean }) {
   const label = (props.short ? STATUS_SHORT_LABEL : STATUS_LABEL)[props.status]
+  const mark = useWorkingMark('turn', props.status === 'working' || props.status === 'background')
   return (
     <span className={`status st-${props.status}`} title={t(STATUS_LABEL[props.status])}>
-      <span className="st-icon" aria-hidden="true">
+      <span className="st-icon" aria-hidden="true" ref={mark}>
         {STATUS_ICON[props.status]}
       </span>
       {t(label)}
@@ -3845,9 +3873,11 @@ function Pane(props: {
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
   shownFor: (vendor: VendorId) => boolean
+  recentModels?: NonNullable<AppState['settings']>['recentModels']
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
+  onToggleChatPin: (sessionId: string) => void
   /** The shown session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
   folderGone: boolean
   onRemove: (session: Session) => void
@@ -3883,6 +3913,7 @@ function Pane(props: {
   const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
   // The tab whose name is being edited in place, as a workbench's is.
   const [renaming, setRenaming] = useState<string | null>(null)
+  const renameFocus = useRef<HTMLElement | null>(null)
   const [fileTools, setFileTools] = useState<HTMLDivElement | null>(null)
   const closeTabMenu = useCallback(() => setTabMenu(null), [])
   const menuSession = tabMenu ? props.tabs.find((tab) => tab.id === tabMenu.sessionId) : undefined
@@ -4142,6 +4173,7 @@ function Pane(props: {
             onBlur={(e) => {
               // An unchanged name is not a new choice (it would outrank a later /rename).
               if (cleanName(e.currentTarget.value) !== tab.title) props.onRename(tab, e.currentTarget.value)
+              renameFocus.current = null
               setRenaming(null)
             }}
             onKeyDown={(e) => {
@@ -4152,11 +4184,14 @@ function Pane(props: {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return
               if (e.key !== 'Enter' && e.key !== 'Escape') return
               const tabElement = e.currentTarget.parentElement
+              const backToChat = renameFocus.current
+              renameFocus.current = null
               if (e.key === 'Enter') e.currentTarget.blur()
               else setRenaming(null)
               // Restore focus to the title button once it replaces the name input.
               setTimeout(() => {
-                if (renameFromTitle) tabElement?.querySelector<HTMLButtonElement>('.tab-rename')?.focus()
+                if (backToChat?.isConnected) backToChat.focus()
+                else if (renameFromTitle) tabElement?.querySelector<HTMLButtonElement>('.tab-rename')?.focus()
                 else terminals.focusSession(tab.id)
               }, 0)
             }}
@@ -4388,10 +4423,23 @@ function Pane(props: {
           {!gone && (!isDraft || chat) && (
             <div
               className="pane-main"
-              onKeyDown={chat && !isDraft && session.vendor === 'codex' && session.cwd ? (event) => {
-                if (event.defaultPrevented || matchShortcut(event.nativeEvent) !== 'copyChatWorkingDirectory') return
+              onKeyDown={chat && !isDraft ? (event) => {
                 const target = event.target
-                if (!(target instanceof Element) || !event.currentTarget.contains(target)) return
+                if (event.defaultPrevented || !(target instanceof Element) || !event.currentTarget.contains(target)) return
+                const id = matchShortcut(event.nativeEvent)
+                if (id === 'pinChat' || id === 'renameChat') {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  if (!event.repeat) {
+                    if (id === 'pinChat') props.onToggleChatPin(session.id)
+                    else {
+                      renameFocus.current = target instanceof HTMLElement ? target : null
+                      setRenaming(session.id)
+                    }
+                  }
+                  return
+                }
+                if (id !== 'copyChatWorkingDirectory' || session.vendor !== 'codex' || !session.cwd) return
                 if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.selectionStart !== target.selectionEnd) return
                 if (window.getSelection()?.isCollapsed === false) return
                 event.preventDefault()
@@ -4420,6 +4468,7 @@ function Pane(props: {
                 session={session}
                 status={props.status}
                 command={props.commandFor(session.vendor)}
+                recentModels={props.recentModels?.[session.vendor]}
                 onApply={(launch, restart, permissionChosen) => props.onApplyOptions(session, launch, restart, permissionChosen)}
               />
             </footer>
@@ -4490,9 +4539,10 @@ function tabIndexAt(e: ReactDragEvent<HTMLElement>, count: number): number {
 /** The status of a tab as a symbol only; the words are in its tooltip and the pane's badge. */
 function TabStatus(props: { status: SessionStatus }) {
   const { status } = props
+  const mark = useWorkingMark('turn', status === 'working' || status === 'background')
   if (status === 'not-started' || status === 'running') return null
   return (
-    <span className={`tab-status ts-${status}`} title={t(STATUS_LABEL[status])} aria-label={t(STATUS_LABEL[status])}>
+    <span className={`tab-status ts-${status}`} title={t(STATUS_LABEL[status])} aria-label={t(STATUS_LABEL[status])} ref={mark}>
       {STATUS_ICON[status]}
     </span>
   )

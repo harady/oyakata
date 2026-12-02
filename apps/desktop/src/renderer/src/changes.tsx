@@ -493,19 +493,21 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   // The line a note is being written on, if any.
   const [writing, setWriting] = useState<DiffLine | null>(null)
   const fileNotes = notes ? notes.notes.filter((n) => n.group === props.group && n.file === file.path) : []
-  // Keep a loaded patch only as long as the list entry it came from is current.
-  const observed = file
-  const [liveDiff, setDiff] = useState<{ observed: typeof observed; result: ChangePatch | null }>()
-  const diff = recorded === undefined ? liveDiff?.observed === observed ? liveDiff.result : undefined : recorded
+  const requestKey = JSON.stringify([props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison])
+  const [liveDiff, setDiff] = useState<{ requestKey: string; file: BranchFile; result: ChangePatch | null }>()
+  const sameDiff = liveDiff?.requestKey === requestKey ? liveDiff : undefined
+  const fresh = sameDiff?.file === file
+  // Keep the editor mounted when a list refresh rereads the same diff. Mutating Git still needs a fresh patch.
+  const diff = recorded === undefined ? sameDiff?.result ?? (fresh ? null : undefined) : recorded
   useEffect(() => {
     if (!shown || image || recorded !== undefined) return
     let live = true
-    const settle = (result: ChangePatch | null) => { if (live) setDiff({ observed, result }) }
+    const settle = (result: ChangePatch | null) => { if (live) setDiff({ requestKey, file, result }) }
     void window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison).then(settle, () => settle(null))
     return () => {
       live = false
     }
-  }, [shown, props.folder, props.group, props.scope, props.comparison, file.path, file.oldPath, observed, image, recorded])
+  }, [shown, props.folder, props.group, props.scope, props.comparison, file, requestKey, image, recorded])
   const truncated = !!diff && diff.lines.filter((line) => line.kind === 'add' || line.kind === 'del').length < diff.added + diff.removed
   const hideTrim = ignoreTrim && !truncated
   const lines = useMemo(() => diff && (hideTrim ? withoutTrimChanges(diff.lines) : diff.lines), [diff, hideTrim])
@@ -570,7 +572,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
               trimUnavailable={truncated}
               onToggleIgnoreTrim={() => setIgnoreTrim((hidden) => !hidden)}
               findMatch={hit}
-              lineControls={!hideTrim && indexAction ? hunkControls(file, diff, indexAction) : undefined}
+              lineControls={fresh && !hideTrim && indexAction ? hunkControls(file, diff, indexAction) : undefined}
               notes={
                 notes && {
                   onAdd: (line) => setWriting(line),
