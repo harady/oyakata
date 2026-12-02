@@ -3,6 +3,19 @@
 
 import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
 
+export interface BrowserDownload {
+  id: string
+  name: string
+  path: string
+  received: number
+  total: number
+  status: 'progressing' | 'completed' | 'cancelled' | 'interrupted'
+  mayOpen?: boolean
+}
+
+export type BrowserDownloadAction = 'cancel' | 'open' | 'reveal' | 'dismiss'
+export type BrowserSiteDataResult = 'cleared' | 'site-changed' | 'failed'
+
 /** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
 export interface MobileStatus {
   open: boolean
@@ -139,7 +152,7 @@ export interface SpawnRequest {
    * A chat-only agent's startup. The command is found and started with no shell.
    * Codex may start from a copy of another conversation.
    */
-  stream?: Omit<ClaudeStreamStart, 'settingsFile'> & { fork?: string }
+  stream?: Omit<ClaudeStreamStart, 'settingsFile'> & { fork?: string; beforeTurn?: string }
 }
 
 export interface CodexFollowUp {
@@ -318,8 +331,10 @@ export interface OyakataApi {
   gitHead(folder: string): Promise<GitHead | null>
   /** Of these folders, the ones that are not there. */
   missingFolders(folders: string[]): Promise<string[]>
-  /** What a session's folder has changed: not committed yet, and committed on its branch since it left its base. */
-  branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope): Promise<BranchChanges>
+  /** Working changes and commits since the usual base, or only commits when a local comparison branch is given. */
+  branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope, branch?: string): Promise<BranchChanges>
+  /** Local branches of the session's repository available for comparison. */
+  comparisonBranches(folder: string): Promise<string[]>
   /** One folder of a session's folder (`sub` from its top, '' for the top); null when it cannot be read. */
   folderEntries(folder: string, sub: string): Promise<FolderListing | null>
   /** Copies files and folders dropped from the file manager into a folder of a session's folder, writing over nothing; null when it is not one. */
@@ -338,9 +353,9 @@ export interface OyakataApi {
   /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
   /** The two image versions for one file in this changes view. */
-  changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope): Promise<ImageChange | null>
+  changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, branch?: string): Promise<ImageChange | null>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
-  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope): Promise<RecordedPatch | null>
+  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, branch?: string): Promise<RecordedPatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
@@ -356,6 +371,10 @@ export interface OyakataApi {
   /** The branches a new worktree may start from (and be on), and those checked out in a worktree already. */
   /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */
   onBrowserOpen(cb: (url: string) => void): () => void
+  browserDownloads(guestId: number): Promise<BrowserDownload[]>
+  onBrowserDownloads(cb: (guestId: number, rows: BrowserDownload[]) => void): () => void
+  actOnBrowserDownload(guestId: number, id: string, action: BrowserDownloadAction): Promise<boolean>
+  clearBrowserSiteData(guestId: number, origin: string, cookies: boolean): Promise<BrowserSiteDataResult>
   worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[]; inUse: string[] } | null>
   /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
   worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>
