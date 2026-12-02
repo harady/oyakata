@@ -771,7 +771,7 @@ function ModelMenu(props: {
             role="dialog"
             aria-label={t('Other model')}
             onKeyDown={(e) => {
-              if (e.key !== 'ArrowLeft' || e.isComposing || !(e.target instanceof HTMLButtonElement) || !e.target.matches('.menu-item')) return
+              if (e.key !== 'ArrowLeft' || e.nativeEvent.isComposing || !(e.target instanceof HTMLButtonElement) || !e.target.matches('.menu-item')) return
               e.preventDefault()
               e.stopPropagation()
               setSub(null)
