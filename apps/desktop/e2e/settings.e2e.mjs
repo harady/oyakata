@@ -141,6 +141,21 @@ try {
     (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'New sessions' &&
     (await modal.locator('[data-setting="session-view"]:focus').count()) === 1 &&
     (await search.inputValue()) === '')
+  const waitUntil = async (fn) => {
+    for (let i = 0; i < 40; i++) {
+      if (fn()) return true
+      await page.waitForTimeout(200)
+    }
+    return false
+  }
+  // Running without asking is allowed (nothing stored) until the Agents setting is turned off.
+  await modal.getByRole('button', { name: 'Agents', exact: true }).click()
+  const allowSkipping = modal.getByRole('checkbox', { name: 'Allow agents to run without asking' })
+  check('running without asking is allowed by default', (await allowSkipping.isChecked()) && saved().settings?.allowSkippingPermissions === undefined)
+  await allowSkipping.uncheck()
+  check('turning it off is kept, as false', await waitUntil(() => saved().settings?.allowSkippingPermissions === false))
+  await allowSkipping.check()
+  check('and on again keeps nothing', await waitUntil(() => saved().settings?.allowSkippingPermissions === undefined))
   await modal.getByRole('button', { name: 'General', exact: true }).click()
   for (const label of ['When you quit', 'Install a downloaded update']) {
     await search.fill(label)

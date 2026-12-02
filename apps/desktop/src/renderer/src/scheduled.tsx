@@ -8,13 +8,13 @@ import {
   newId,
   nextDue,
   parseCron,
-  permissionChoices,
   VENDORS,
   type Schedule,
   type ScheduledRun,
   type ScheduledTask,
   type VendorId,
 } from '@oyakata/core'
+import { offeredPermissions } from './agents'
 import { t } from './i18n'
 
 type Kind = Schedule['kind']
@@ -156,7 +156,7 @@ export function ScheduledPage(props: { folders: string[]; chosen: string | null;
               {t('Permission')}
               <select value={draft.launch?.permission ?? ''} onChange={(e) => change({ launch: e.target.value ? { ...draft.launch, permission: e.target.value } : undefined })}>
                 <option value="">{t('Default')}</option>
-                {permissionChoices(draft.vendor).map((p) => (
+                {offeredPermissions(draft.vendor, draft.launch?.permission).map((p) => (
                   <option key={p.id} value={p.id}>
                     {t(p.label)}
                   </option>

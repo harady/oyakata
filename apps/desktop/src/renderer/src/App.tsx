@@ -129,6 +129,7 @@ import {
   renameWorkbench,
   renameSession,
   cleanName,
+  allowsSkippingPermissions,
   applyCliRequest,
   addStartedSession,
   isFolderIn,
@@ -181,7 +182,7 @@ import type { AppInfo, UpdateStatus } from '../../shared/api'
 import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
-import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
+import { MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips, setSkippingAllowed } from './agents'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
@@ -918,7 +919,7 @@ export function App() {
       window.oyakata.defaultPermission(caller.vendor, caller.cwd),
       window.oyakata.defaultPermission(vendor, request.cwd ?? caller.cwd),
     ])
-    const permission = sessionNewPermission(caller, request, defaults, { caller: callerDefault, started: startedDefault })
+    const permission = sessionNewPermission(caller, request, defaults, { caller: callerDefault, started: startedDefault }, allowsSkippingPermissions(current.settings))
     if ('error' in permission) return { ok: false, message: permission.error }
     let cwd = request.cwd ?? caller.cwd
     // One given with --cwd was found there already; the caller's own may have gone since.
@@ -1604,6 +1605,7 @@ export function App() {
   const openChip = (which: 'model' | 'effort' | 'permission') => () => {
     if (shownSession && !shownSession.draft) window.dispatchEvent(new CustomEvent(OPEN_CHIP_EVENT, { detail: { sessionId: shownSession.id, which } }))
   }
+  setSkippingAllowed(allowsSkippingPermissions(state.settings))
   for (const key of Object.keys(shortcutActions)) delete shortcutActions[key as ShortcutId]
   Object.assign(shortcutActions, {
     newSession: () => openNew(),

@@ -170,6 +170,15 @@ export function permissionChoices(vendor: VendorId): PermissionChoice[] {
 }
 
 /**
+ * The permission modes to offer: all of them, or, with `allowSkipping` off (see
+ * AppSettings.allowSkippingPermissions), none that never asks. `keep`: a mode already chosen,
+ * still shown, so a menu does not lose what a session runs in.
+ */
+export function offeredPermissionChoices(vendor: VendorId, allowSkipping: boolean, keep?: string): PermissionChoice[] {
+  return permissionChoices(vendor).filter((p) => allowSkipping || p.id === keep || (PERMISSION_LEVELS[p.id] ?? 4) < 4)
+}
+
+/**
  * How much a permission choice lets an agent do without asking: 0 changes nothing, 1 asks
  * before edits and commands, 2 edits unasked, 3 decides itself what to ask, 4 never asks.
  */

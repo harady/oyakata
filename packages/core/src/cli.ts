@@ -280,11 +280,13 @@ export function sessionNewPermission(
   request: Pick<SessionNewRequest, 'agent' | 'permission' | 'message' | 'callerEnded'>,
   defaults: LaunchOptions,
   agentDefaults: { caller?: DefaultPermission; started?: DefaultPermission } = {},
+  /** Off: nothing that never asks may be started (see AppSettings.allowSkippingPermissions). */
+  allowSkipping = true,
 ): { permission?: string; note?: string } | { error: string } {
   // Where the agent has ended, its shell runs the command: no more than asking first, and no
   // more than the agent might (a plan mode's stays changing nothing).
   const level = sessionPermissionLevel(caller, agentDefaults.caller)
-  const limit = request.callerEnded ? Math.min(level, 1) : level
+  const limit = Math.min(request.callerEnded ? Math.min(level, 1) : level, allowSkipping ? 4 : 3)
   if (request.agent === 'shell') {
     if (request.permission) return { error: 'oyakata: a shell takes no --permission' }
     if (request.message && limit < 4) {
