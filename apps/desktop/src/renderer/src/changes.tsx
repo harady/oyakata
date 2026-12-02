@@ -459,7 +459,9 @@ function ImageComparison({ folder, group, scope, comparison, file }: { folder: s
         onChange={(e) => setPosition(e.currentTarget.valueAsNumber)} />}
     </div>}
     {layered ? <div className="change-image-layers">
-      <img src={before} alt={t('Before')} />
+      <img src={before} alt={t('Before')} style={mode === 'swipe'
+        ? { clipPath: `inset(0 0 0 ${position}%)` }
+        : undefined} />
       <img src={after} alt={t('After')} style={mode === 'swipe'
         ? { clipPath: `inset(0 ${100 - position}% 0 0)` }
         : { opacity: position / 100 }} />
