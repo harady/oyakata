@@ -1667,15 +1667,27 @@ export function App() {
           onGoTo={goTo}
           onNew={(cwd) => openNew({ cwd })}
           onScheduled={openScheduled}
-          onShow={(id) => {
+          onShow={(id, split) => {
             // Already held by a pane here: show that tab. Otherwise open it as a tab in the focused pane.
             const holder = paneHolding(wb.layout, id)
+            if (split && holder?.sessionId !== id && findPane(wb.layout, focusedId)?.sessionId) {
+              const splitBeside = (l: LayoutNode) => dropSession(l, id, focusedId, 'right', paneHolding(l, id)?.id)
+              const next = splitBeside(wb.layout)
+              const pane = paneHolding(next, id)
+              if (next !== wb.layout && pane) {
+                changeLayout((l) => l === wb.layout ? next : splitBeside(l))
+                setFocusedPaneId(pane.id)
+                focusView(id)
+                return
+              }
+            }
             if (holder) {
               changeLayout((l) => activateTab(l, holder.id, id))
               setFocusedPaneId(holder.id)
             } else {
               changeLayout((l) => setPaneSession(l, focusedId, id))
             }
+            if (split) focusView(id)
           }}
           onRemove={(id) => void removeWithWorktree(id)}
           onRemoveWorkbench={(id) => closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))}
@@ -2219,7 +2231,7 @@ function Sidebar(props: {
   onNew: (cwd?: string) => void
   /** Opens the scheduled tasks' page. */
   onScheduled: () => void
-  onShow: (id: string) => void
+  onShow: (id: string, split?: boolean) => void
   onRemove: (id: string) => void
   onRemoveWorkbench: (id: string) => void
   /** Puts a session away (it stops), or brings it back to the list. */
@@ -2564,9 +2576,9 @@ function Sidebar(props: {
                               data-vendor={s.vendor}
                               onClick={(e) => {
                                 // React also receives a click before the double-click event. Show the session only once.
-                                if (e.detail < 2) props.onShow(s.id)
+                                if (e.detail < 2) props.onShow(s.id, e.altKey)
                               }}
-                              onDoubleClick={() => setRenaming(s.id)}
+                              onDoubleClick={(e) => { if (!e.altKey) setRenaming(s.id) }}
                               onContextMenu={(e) => {
                                 e.preventDefault()
                                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
@@ -2696,6 +2708,7 @@ function Sidebar(props: {
         <SessionRowMenu
           at={rowMenu}
           session={menuSession}
+          onSplit={() => props.onShow(menuSession.id, true)}
           pullRequest={props.pullRequestOf(menuSession)}
           onRename={() => setRenaming(menuSession.id)}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
@@ -2819,6 +2832,7 @@ function SessionRowMenu(props: {
   at: { x: number; y: number }
   session: Session
   pullRequest?: PullRequest
+  onSplit: () => void
   onRename: () => void
   onToggleRead: () => void
   onTogglePin: () => void
@@ -2849,6 +2863,7 @@ function SessionRowMenu(props: {
         {!session.archived && <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />}
         {!session.archived && <MenuItem label={session.unread ? t('Mark as read') : t('Mark as unread')} onPick={pick(props.onToggleRead)} />}
         {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
+        {!session.archived && <MenuItem label={t('Open in split view')} hint={t(window.oyakata.platform === 'darwin' ? 'Option+click' : 'Alt+click')} onPick={pick(props.onSplit)} />}
         {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}
         {pullRequest && worktree && (
           <>
