@@ -7,10 +7,11 @@
 // written over (see copyIntoFolder).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { markFor, parseFileMarks, type FileMark, type FileMarks, type FolderListing } from '@oyakata/core'
+import { markFor, matchShortcut, parseFileMarks, type FileMark, type FileMarks, type FolderListing } from '@oyakata/core'
 import { openFile, watchFolder } from './files'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
+import { pathsOf } from './terminalSearch'
 
 /** The folders opened in each folder's tree, kept while the app runs (a tree shown again opens as it was). */
 const openedIn = new Map<string, Set<string>>()
@@ -197,6 +198,14 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
   const onKey = (e: KeyboardEvent) => {
     const at = Math.max(0, rows.findIndex((r) => r.path === focused))
     const row = rows[at]
+    if (matchShortcut(e.nativeEvent) === 'copyTreeRelativePath') {
+      if (row && !row.more) {
+        e.preventDefault()
+        const { relative } = pathsOf(joinPath(folder, row.path), folder)
+        if (relative && !e.repeat) void window.oyakata.copyText(relative)
+      }
+      return
+    }
     let next: string | undefined
     if (e.key === 'ArrowDown') next = rows[Math.min(rows.length - 1, at + 1)]?.path
     else if (e.key === 'ArrowUp') next = rows[Math.max(0, at - 1)]?.path
@@ -241,6 +250,7 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
             role="treeitem"
             aria-level={row.depth + 1}
             aria-expanded={row.folder ? opened.has(row.path) : undefined}
+            aria-keyshortcuts={row.more ? undefined : 'Control+Alt+Shift+C'}
             tabIndex={row.path === tabbable ? 0 : -1}
             className={`file-row${row.mark ? ` mark-${row.mark}` : ''}${row.more ? ' more' : ''}${row.folder && dropAt === row.path ? ' drop-into' : ''}`}
             style={{ paddingLeft: 6 + row.depth * 12 }}

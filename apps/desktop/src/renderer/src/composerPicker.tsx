@@ -3,8 +3,8 @@
 // Enter or Tab picks, Esc closes. The ＋ menu attaches files or starts either
 // picker. The lists come from the main process and are kept while the box is shown.
 
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { applyPick, builtInCommands, enterPicksCommand, messageOpensOwnScreen, pickerTrigger,groupCommands, rankFiles, runsChatOnly, type CommandItem, type PickerTrigger, type Session } from '@oyakata/core'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { applyPick, builtInCommands, enterPicksCommand, messageOpensOwnScreen, pickerTrigger,groupCommands, rankFiles, runsChatOnly, withFolderMentions, type CommandItem, type PickerTrigger, type Session } from '@oyakata/core'
 import { t } from './i18n'
 
 /** A folder's file list is read again when the picker opens after this long. */
@@ -13,6 +13,7 @@ const FILES_FRESH_MS = 30_000
 type Item = { key: string; token: string; label: string; detail?: string; kind: 'command' | 'skill' | 'file'; opensInTerminal?: boolean }
 
 export interface Picker {
+  includeFolders: boolean
   trigger: PickerTrigger | null
   items: Item[]
   index: number
@@ -37,6 +38,8 @@ export function usePicker(session: Session, text: string, setText: (value: strin
   const [dismissed, setDismissed] = useState<string | null>(null)
   const [commands, setCommands] = useState<CommandItem[] | null>(null)
   const [files, setFiles] = useState<string[] | null>(null)
+  const includeFolders = session.vendor === 'claude'
+  const paths = useMemo(() => files && includeFolders ? withFolderMentions(files) : files, [files, includeFolders])
   const filesAt = useRef(0)
 
   // Esc closes the picker until the text changes.
@@ -80,7 +83,12 @@ export function usePicker(session: Session, text: string, setText: (value: strin
       opensInTerminal: c.opensInTerminal,
     }))
   } else if (trigger?.kind === 'file') {
-    items = rankFiles(files ?? [], trigger.query).map((path) => ({ key: `file:${path}`, token: `@${path}`, label: path, kind: 'file' }))
+    items = rankFiles(paths ?? [], trigger.query).map((path) => ({
+      key: `file:${path}`,
+      token: `@${path.endsWith('/') ? path.slice(0, -1) : path}`,
+      label: path,
+      kind: 'file',
+    }))
   }
   const open = trigger !== null && items.length > 0
   const at = Math.min(index ?? preferred, Math.max(0, items.length - 1))
@@ -111,6 +119,7 @@ export function usePicker(session: Session, text: string, setText: (value: strin
   })
 
   return {
+    includeFolders,
     trigger: open ? trigger : null,
     items: open ? items : [],
     index: at,
@@ -161,7 +170,7 @@ export function PickerList(props: { picker: Picker }) {
   }, [picker.index])
   if (!picker.trigger) return null
   return (
-    <ul className="picker" role="listbox" ref={list} aria-label={picker.trigger.kind === 'file' ? t('Files') : t('Commands and skills')}>
+    <ul className="picker" role="listbox" ref={list} aria-label={picker.trigger.kind === 'file' ? t(picker.includeFolders ? 'Files and folders' : 'Files') : t('Commands and skills')}>
       {picker.items.map((item, i) => (
         <Fragment key={item.key}>
           {item.kind !== 'file' && item.kind !== picker.items[i - 1]?.kind && (
@@ -190,7 +199,7 @@ export function PickerList(props: { picker: Picker }) {
 }
 
 /** The ＋ at the left of the message box: attach files, or start the `/` or `@` picker. */
-export function PlusMenu(props: { disabled: boolean; onAttach: () => void; onInsert: (sigil: '/' | '@') => void }) {
+export function PlusMenu(props: { disabled: boolean; includeFolders: boolean; onAttach: () => void; onInsert: (sigil: '/' | '@') => void }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -222,7 +231,7 @@ export function PlusMenu(props: { disabled: boolean; onAttach: () => void; onIns
             {t('Commands and skills')} <kbd>/</kbd>
           </li>
           <li role="menuitem" onClick={choose(() => props.onInsert('@'))}>
-            {t('Mention a file')} <kbd>@</kbd>
+            {t(props.includeFolders ? 'Mention a file or folder' : 'Mention a file')} <kbd>@</kbd>
           </li>
         </ul>
       )}

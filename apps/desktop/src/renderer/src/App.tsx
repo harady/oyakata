@@ -1025,11 +1025,24 @@ export function App() {
       if (box && !box.disabled) box.focus()
       else terminals.focusSession(id)
     }, 0)
-  const cycle = (step: 1 | -1) => {
-    const next = cycleTab(wb.layout, focusedId, step)
+  const tabKind = (id: string) => {
+    if (isFileTab(id)) return 'file'
+    if (isHtmlPreviewTab(id)) return 'preview'
+    if (isWebTab(id)) return 'browser'
+    if (isScheduledTab(id)) return 'scheduled'
+    const session = sessionsById.get(id)
+    if (!session || session.draft) return 'draft'
+    return showsChat(session) ? 'chat' : 'terminal'
+  }
+  const cycle = (step: 1 | -1, sameKind = false) => {
+    const current = findPane(wb.layout, focusedId)?.sessionId
+    if (!current) return
+    const kind = tabKind(current)
+    const include = sameKind ? (id: string) => tabKind(id) === kind : undefined
+    const next = cycleTab(wb.layout, focusedId, step, include)
     const shown = findPane(next, focusedId)?.sessionId
     if (next === wb.layout || !shown) return
-    changeLayout((l) => cycleTab(l, focusedId, step))
+    changeLayout((l) => cycleTab(l, focusedId, step, include))
     focusView(shown)
   }
   // The focused pane's tabs, most recently shown first.
@@ -1201,8 +1214,10 @@ export function App() {
     folders,
     onNewHere: (paneId: string) => openNew({ paneId }),
     defaultSessionView: defaultSessionView(state.settings),
+    defaultSessionAgent: defaultVendor(state.settings),
     onDraftVendor: (session: Session, vendor: VendorId) =>
       update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor) })),
+    onSetDefaultAgent: (vendor: VendorId) => update((s) => updateSettings(s, { defaultVendor: vendor })),
     onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
@@ -1628,6 +1643,8 @@ export function App() {
     },
     nextTab: () => cycle(1),
     previousTab: () => cycle(-1),
+    nextSameKindTab: () => cycle(1, true),
+    previousSameKindTab: () => cycle(-1, true),
     recentTab: () => {
       // Back to the tab shown before; with none yet (just started), on to the next one.
       const tabs = focusedPane ? tabsOf(focusedPane) : []
@@ -1676,15 +1693,27 @@ export function App() {
           onGoTo={goTo}
           onNew={(cwd) => openNew({ cwd })}
           onScheduled={openScheduled}
-          onShow={(id) => {
+          onShow={(id, split) => {
             // Already held by a pane here: show that tab. Otherwise open it as a tab in the focused pane.
             const holder = paneHolding(wb.layout, id)
+            if (split && holder?.sessionId !== id && findPane(wb.layout, focusedId)?.sessionId) {
+              const splitBeside = (l: LayoutNode) => dropSession(l, id, focusedId, 'right', paneHolding(l, id)?.id)
+              const next = splitBeside(wb.layout)
+              const pane = paneHolding(next, id)
+              if (next !== wb.layout && pane) {
+                changeLayout((l) => l === wb.layout ? next : splitBeside(l))
+                setFocusedPaneId(pane.id)
+                focusView(id)
+                return
+              }
+            }
             if (holder) {
               changeLayout((l) => activateTab(l, holder.id, id))
               setFocusedPaneId(holder.id)
             } else {
               changeLayout((l) => setPaneSession(l, focusedId, id))
             }
+            if (split) focusView(id)
           }}
           onRemove={(id) => void removeWithWorktree(id)}
           onRemoveWorkbench={(id) => closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))}
@@ -1781,7 +1810,9 @@ type PaneProps = {
   folders: string[]
   onNewHere: (paneId: string) => void
   defaultSessionView: SessionView
+  defaultSessionAgent: VendorId
   onDraftVendor: (session: Session, vendor: VendorId) => void
+  onSetDefaultAgent: (vendor: VendorId) => void
   onDraftFolder: (session: Session, cwd: string) => void
   onDraftOptions: (session: Session, launch: LaunchOptions) => void
   /** Starts a draft; resolves to why it could not (making its worktree failed), or null. */
@@ -1849,7 +1880,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'onDraftVendor' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 function LayoutView(props: PaneProps & { node: LayoutNode }) {
@@ -2228,7 +2259,7 @@ function Sidebar(props: {
   onNew: (cwd?: string) => void
   /** Opens the scheduled tasks' page. */
   onScheduled: () => void
-  onShow: (id: string) => void
+  onShow: (id: string, split?: boolean) => void
   onRemove: (id: string) => void
   onRemoveWorkbench: (id: string) => void
   /** Puts a session away (it stops), or brings it back to the list. */
@@ -2573,9 +2604,9 @@ function Sidebar(props: {
                               data-vendor={s.vendor}
                               onClick={(e) => {
                                 // React also receives a click before the double-click event. Show the session only once.
-                                if (e.detail < 2) props.onShow(s.id)
+                                if (e.detail < 2) props.onShow(s.id, e.altKey)
                               }}
-                              onDoubleClick={() => setRenaming(s.id)}
+                              onDoubleClick={(e) => { if (!e.altKey) setRenaming(s.id) }}
                               onContextMenu={(e) => {
                                 e.preventDefault()
                                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
@@ -2705,6 +2736,7 @@ function Sidebar(props: {
         <SessionRowMenu
           at={rowMenu}
           session={menuSession}
+          onSplit={() => props.onShow(menuSession.id, true)}
           pullRequest={props.pullRequestOf(menuSession)}
           onRename={() => setRenaming(menuSession.id)}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
@@ -2828,6 +2860,7 @@ function SessionRowMenu(props: {
   at: { x: number; y: number }
   session: Session
   pullRequest?: PullRequest
+  onSplit: () => void
   onRename: () => void
   onToggleRead: () => void
   onTogglePin: () => void
@@ -2858,6 +2891,7 @@ function SessionRowMenu(props: {
         {!session.archived && <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />}
         {!session.archived && <MenuItem label={session.unread ? t('Mark as read') : t('Mark as unread')} onPick={pick(props.onToggleRead)} />}
         {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
+        {!session.archived && <MenuItem label={t('Open in split view')} hint={t(window.oyakata.platform === 'darwin' ? 'Option+click' : 'Alt+click')} onPick={pick(props.onSplit)} />}
         {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}
         {pullRequest && worktree && (
           <>
@@ -3219,6 +3253,10 @@ function dropSideAt(e: ReactDragEvent<HTMLElement>, allowEdges: boolean): DropSi
 }
 
 /** The folder a session runs in: its worktree's, or the one it was started in. */
+function showsChat(session: Session | null | undefined): boolean {
+  return !!session && ((session.view === 'chat' && hasChatView(session.vendor)) || runsChatOnly(session))
+}
+
 function sessionFolder(session: Session): string {
   return session.worktree?.path ?? session.cwd
 }
@@ -3431,7 +3469,7 @@ function Pane(props: {
   // A pane with other tabs can take its own dragged tab on an edge (to split).
   const acceptsDrop = props.drag !== null && (!isSource || tabbed)
   // A chat-only session (Claude Code's stream mode) is always a chat: it has no terminal.
-  const chat = (session?.view === 'chat' && hasChatView(session.vendor)) || (!!session && runsChatOnly(session))
+  const chat = showsChat(session)
   // Back from the chat: the terminal was hidden, so fit and redraw it.
   useEffect(() => {
     if (session && !session.draft && !chat) terminals.showSession(session.id)
@@ -3819,10 +3857,12 @@ function Pane(props: {
               key={session.id}
               session={session}
               defaultView={props.draft.defaultSessionView}
+              defaultAgent={props.draft.defaultSessionAgent}
               folders={props.draft.folders}
               commandFor={props.commandFor}
               shownFor={props.shownFor}
               onPickVendor={(vendor) => props.draft.onDraftVendor(session, vendor)}
+              onSetDefaultAgent={props.draft.onSetDefaultAgent}
               onPickFolder={(cwd) => props.draft.onDraftFolder(session, cwd)}
               onOptions={(launch) => props.draft.onDraftOptions(session, launch)}
               onStart={(message, view, attachments, useWorktree, choice) => props.draft.onDraftStart(session, message, view, attachments, useWorktree, choice)}

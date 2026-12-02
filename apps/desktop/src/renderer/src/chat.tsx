@@ -2460,6 +2460,7 @@ function Composer(props: {
         <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
         {!chatTerminal().remote && (
         <PlusMenu
+          includeFolders={picker.includeFolders}
           disabled={!running}
           onAttach={() => void window.oyakata.pickFiles().then(props.onAddPaths)}
           onInsert={(sigil) => {
