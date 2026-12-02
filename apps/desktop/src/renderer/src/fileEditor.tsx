@@ -102,6 +102,8 @@ export function FileEditor(props: {
     return () => cancelAnimationFrame(frame)
   }, [jump, complete, state])
   const [dirty, setDirty] = useState(false)
+  // How the file's lines end (as it was read: the editor keeps them as they are, and saves them so).
+  const [crlf, setCrlf] = useState(false)
   const [problem, setProblem] = useState<EditorDocument['problem']>(null)
   const [automatic, setAutomatic] = useState(autoSave)
   const onEdited = useRef(props.onEdited)
@@ -175,6 +177,10 @@ export function FileEditor(props: {
         wasDirty = file.dirty
       }
       cleanups.push(file.attach(sync))
+      const readEnding = () => setCrlf(file.model.getEOL() === '\r\n')
+      readEnding()
+      const endingWatch = file.model.onDidChangeContent(readEnding)
+      cleanups.push(() => endingWatch.dispose())
       sync()
       setDoc(file)
       setState('ready')
@@ -209,6 +215,16 @@ export function FileEditor(props: {
     <div className="file-editor">
       {doc && props.tools && createPortal(
         <>
+          {!protectedFile && (
+            <button
+              className="mini"
+              title={t('Line endings: press to switch to {other}', { other: crlf ? 'LF' : 'CRLF' })}
+              aria-label={t('Line endings: press to switch to {other}', { other: crlf ? 'LF' : 'CRLF' })}
+              onClick={() => void loadMonaco().then((api) => doc.model.pushEOL(crlf ? api.editor.EndOfLineSequence.LF : api.editor.EndOfLineSequence.CRLF))}
+            >
+              {crlf ? 'CRLF' : 'LF'}
+            </button>
+          )}
           {canPreview && <button className="mini" aria-pressed={preview} onClick={() => setPreview(!preview)}>{preview ? t('Show source') : t('Preview')}</button>}
           <ChipMenu below className="icon" label="⋯" ariaLabel={t('File editor options')} title={t('File editor options')}>
           {(close) => (
