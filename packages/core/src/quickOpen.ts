@@ -22,12 +22,16 @@ function scoreWord(path: string, base: string, word: string): number | null {
   return 3 + gaps - inBase / word.length
 }
 
+function searchablePath(text: string): string {
+  return text.toLowerCase().normalize('NFC').replace(/\\/g, '/')
+}
+
 /**
  * The files matching what was typed, best first, as paths relative to the folder. With nothing
  * typed: the files opened lately (`recent`, latest first), then the rest by path.
  */
 export function quickOpenFiles(paths: readonly string[], query: string, recent: readonly string[] = [], limit = 50): string[] {
-  const words = query.toLowerCase().replace(/\\/g, '/').split(/\s+/).filter(Boolean)
+  const words = searchablePath(query).split(/\s+/).filter(Boolean)
   const lately = new Map(recent.map((p, i) => [p, i]))
   if (!words.length) {
     const known = new Set(paths)
@@ -37,7 +41,7 @@ export function quickOpenFiles(paths: readonly string[], query: string, recent: 
   }
   const found: Array<{ path: string; score: number }> = []
   for (const path of paths) {
-    const p = path.toLowerCase().replace(/\\/g, '/')
+    const p = searchablePath(path)
     const base = p.slice(p.lastIndexOf('/') + 1)
     let score = 0
     for (const word of words) {

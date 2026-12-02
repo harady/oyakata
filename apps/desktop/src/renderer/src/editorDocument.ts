@@ -77,6 +77,11 @@ export class EditorDocument {
     this.known = read.text
     this.bom = read.bom === true
     this.model = api.editor.createModel(read.text, undefined, api.Uri.file(path))
+    const name = path.split(/[/\\]/).at(-1)?.toLowerCase() ?? ''
+    // Preserve Monaco's known extensions and leave Docker's ignore files as plain text.
+    if (this.model.getLanguageId() === 'plaintext' && name.startsWith('dockerfile.') && !name.endsWith('.dockerignore')) {
+      api.editor.setModelLanguage(this.model, 'dockerfile')
+    }
     this.savedVersion = this.model.getAlternativeVersionId()
     documents.set(path, this)
     this.model.onDidChangeContent(() => {
