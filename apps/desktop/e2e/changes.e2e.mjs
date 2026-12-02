@@ -146,6 +146,27 @@ try {
   check('a changed file shows what was taken out and put in', await readmeDiff.waitFor({ timeout: 5000 }).then(async () => /One line\.[\s\S]*One line, changed\./.test(await readmeDiff.textContent()), () => false))
   await shot('changes-1-frame.png')
 
+  // Open diffs use the same font as the file editor and update in place.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.locator('.modal.settings')
+  const changeFont = async (name, font) => {
+    const input = settings.getByRole('textbox', { name, exact: true })
+    await input.fill(font)
+    await input.press('Enter')
+  }
+  const code = committedDiff.locator('.diff-line.add').first()
+  const diffUses = (font) => until(page, () => code.evaluate((el, expected) => getComputedStyle(el).fontFamily.includes(expected), font))
+  await changeFont('Terminal font', 'Lucida Console')
+  check('an unset editor font follows the terminal font in diffs', await diffUses('Lucida Console'))
+  await changeFont('Editor font', 'Courier New')
+  check('an open diff applies the editor font immediately', await diffUses('Courier New'))
+  await page.keyboard.press('Escape')
+  await shot('changes-4-editor-font.png')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await settings.locator('[data-setting="editor-font"]').getByRole('button', { name: 'Reset' }).click()
+  check('reset makes the open diff follow the terminal font again', await diffUses('Lucida Console'))
+  await page.keyboard.press('Escape')
+
   // Looked at again when the window comes back: a commit made meanwhile moves the file over.
   git(tree, 'add', 'notes.md')
   git(tree, 'commit', '-q', '-m', 'notes')
