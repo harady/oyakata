@@ -212,7 +212,7 @@ try {
   const linkMenu = page.locator('.link-menu')
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const fileItems = await linkMenu.locator('.mi-label').allInnerTexts()
-  check('right-click offers the file actions and quick commands', fileItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Copy,Copy path,Copy relative path,Quick commands…`, fileItems.join(','))
+  check('right-click offers the file actions and quick commands', fileItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Copy,Copy path,Copy relative path,Copy file name,Quick commands…`, fileItems.join(','))
   await linkMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
   check('Copy path copies its full path', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === join(repo, 'apps', 'desktop', 'package.json'), await app.evaluate(() => globalThis.oyakataTestClipboard))
   // Back over the link (the menu took the pointer), then its menu again.
