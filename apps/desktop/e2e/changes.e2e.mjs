@@ -417,7 +417,15 @@ try {
   await rootImage.waitFor()
   check('a historical image comes from the chosen commit after its removal from HEAD',
     (await rootImage.getAttribute('src')).endsWith(beforeImage) && (await root.getByRole('img', { name: 'Before' }).count()) === 0)
+  const changePath = (path) => page.evaluate(([folder, file]) => window.oyakata.changeFilePath(folder, file), [tree, path])
+  check('a deleted historical file has no working copy to open', await changePath('icon.png') === null)
+  check('a change path outside the session folder is refused', await changePath('../outside.txt') === null)
   await comparison.selectOption('')
+  const changedFile = uncommitted.locator('.changes-file', { has: page.getByText('feature.ts', { exact: true }) })
+  await changedFile.locator('.changes-file-row').click()
+  await changedFile.getByRole('button', { name: 'Open file', exact: true }).click()
+  check('the file action opens its working copy in the existing editor',
+    await page.locator('.pane .tab[aria-selected="true"]', { hasText: 'feature.ts' }).waitFor({ timeout: 8000 }).then(() => true, () => false))
   await page.locator('.right-side-head button', { hasText: '×' }).click()
   check('× closes the sidebar', await frame.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
 } finally {

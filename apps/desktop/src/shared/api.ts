@@ -363,6 +363,8 @@ export interface OyakataApi {
   closeHtmlPreview(token: string): void
   /** A file of a session's folder as text to edit (see TextFile). */
   readTextFile(path: string): Promise<TextFile>
+  /** Resolve a diff path to a file that still exists in this session's working folder. */
+  changeFilePath(folder: string, path: string): Promise<string | null>
   /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
   /** The two image versions for one file in this changes view. */
