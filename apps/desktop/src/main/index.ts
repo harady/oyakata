@@ -2836,7 +2836,18 @@ app.whenReady().then(async () => {
       console.error('Could not start the status hook server:', err)
     }
   })
-  startAttention({ looking: (id) => openWindows().some((w) => w.shown.has(id) && inFront(w.win)), notify: showNotification, changed: attentionChanged, language: () => uiLanguage })
+  startAttention({
+    looking: (id) => openWindows().some((w) => w.shown.has(id) && inFront(w.win)),
+    notify: showNotification,
+    sound: () => {
+      if (hiddenWindow) {
+        const tested = globalThis as { oyakataTestNotificationSounds?: number }
+        tested.oyakataTestNotificationSounds = (tested.oyakataTestNotificationSounds ?? 0) + 1
+      } else shell.beep()
+    },
+    changed: attentionChanged,
+    language: () => uiLanguage,
+  })
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
   cleanAttachments(app.getPath('userData'))
