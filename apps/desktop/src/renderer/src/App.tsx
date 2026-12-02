@@ -1023,11 +1023,24 @@ export function App() {
       if (box && !box.disabled) box.focus()
       else terminals.focusSession(id)
     }, 0)
-  const cycle = (step: 1 | -1) => {
-    const next = cycleTab(wb.layout, focusedId, step)
+  const tabKind = (id: string) => {
+    if (isFileTab(id)) return 'file'
+    if (isHtmlPreviewTab(id)) return 'preview'
+    if (isWebTab(id)) return 'browser'
+    if (isScheduledTab(id)) return 'scheduled'
+    const session = sessionsById.get(id)
+    if (!session || session.draft) return 'draft'
+    return showsChat(session) ? 'chat' : 'terminal'
+  }
+  const cycle = (step: 1 | -1, sameKind = false) => {
+    const current = findPane(wb.layout, focusedId)?.sessionId
+    if (!current) return
+    const kind = tabKind(current)
+    const include = sameKind ? (id: string) => tabKind(id) === kind : undefined
+    const next = cycleTab(wb.layout, focusedId, step, include)
     const shown = findPane(next, focusedId)?.sessionId
     if (next === wb.layout || !shown) return
-    changeLayout((l) => cycleTab(l, focusedId, step))
+    changeLayout((l) => cycleTab(l, focusedId, step, include))
     focusView(shown)
   }
   // The focused pane's tabs, most recently shown first.
@@ -1619,6 +1632,8 @@ export function App() {
     },
     nextTab: () => cycle(1),
     previousTab: () => cycle(-1),
+    nextSameKindTab: () => cycle(1, true),
+    previousSameKindTab: () => cycle(-1, true),
     recentTab: () => {
       // Back to the tab shown before; with none yet (just started), on to the next one.
       const tabs = focusedPane ? tabsOf(focusedPane) : []
@@ -3210,6 +3225,10 @@ function dropSideAt(e: ReactDragEvent<HTMLElement>, allowEdges: boolean): DropSi
 }
 
 /** The folder a session runs in: its worktree's, or the one it was started in. */
+function showsChat(session: Session | null | undefined): boolean {
+  return !!session && ((session.view === 'chat' && hasChatView(session.vendor)) || runsChatOnly(session))
+}
+
 function sessionFolder(session: Session): string {
   return session.worktree?.path ?? session.cwd
 }
@@ -3422,7 +3441,7 @@ function Pane(props: {
   // A pane with other tabs can take its own dragged tab on an edge (to split).
   const acceptsDrop = props.drag !== null && (!isSource || tabbed)
   // A chat-only session (Claude Code's stream mode) is always a chat: it has no terminal.
-  const chat = (session?.view === 'chat' && hasChatView(session.vendor)) || (!!session && runsChatOnly(session))
+  const chat = showsChat(session)
   // Back from the chat: the terminal was hidden, so fit and redraw it.
   useEffect(() => {
     if (session && !session.draft && !chat) terminals.showSession(session.id)
