@@ -18,7 +18,7 @@ export type ChatBlock = ChatItem | ChatToolRun
  * The conversation as shown: two or more tool calls in a row become one run;
  * a lone call stays a call of its own.
  */
-export function groupToolRuns(items: readonly ChatItem[]): ChatBlock[] {
+export function groupToolRuns(items: readonly ChatItem[], hideThinking = false): ChatBlock[] {
   const out: ChatBlock[] = []
   let run: ChatTool[] = []
   const flush = () => {
@@ -27,6 +27,7 @@ export function groupToolRuns(items: readonly ChatItem[]): ChatBlock[] {
     run = []
   }
   for (const item of items) {
+    if (hideThinking && item.kind === 'thinking') continue
     if (item.kind === 'tool') run.push(item)
     else {
       flush()
@@ -48,8 +49,7 @@ export interface ChatTurnSteps {
 export type TranscriptView = 'normal' | 'thinking' | 'verbose'
 
 function presentTurns(items: readonly ChatItem[], active: boolean, keepOpen: boolean, view?: TranscriptView): ChatShown[] {
-  const visible = view === 'normal' ? items.filter((item) => item.kind !== 'thinking') : items
-  const blocks = view === 'verbose' ? visible : groupToolRuns(visible)
+  const blocks = view === 'verbose' ? items : groupToolRuns(items, view === 'normal')
   return foldFinishedTurns(blocks, active, keepOpen, view)
 }
 /**
@@ -64,17 +64,19 @@ export function shownConversation(items: readonly ChatItem[], lastTurnActive: bo
   // The last turn starts at `last - 1` (its user message), or there is only one turn.
   const split = Math.max(0, last - 1)
   // The turns worked out last time, as they were: those finished since are worked out and added.
-  const kept = cache.view === view && cache.items.length <= split && cache.items.every((item, i) => item === items[i])
+  const earlier = cache.items
+  let kept = cache.view === view && earlier.length <= split
+  for (let i = 0; kept && i < earlier.length; i++) kept = earlier[i] === items[i]
   if (!kept) {
     cache.view = view
     cache.items = items.slice(0, split)
     cache.shown = presentTurns(cache.items, false, false, view)
-  } else if (cache.items.length < split) {
-    const added = items.slice(cache.items.length, split)
-    cache.items = items.slice(0, split)
-    cache.shown = [...cache.shown, ...presentTurns(added, false, false, view)]
+  } else if (earlier.length < split) {
+    const added = items.slice(earlier.length, split)
+    for (const item of added) earlier.push(item)
+    for (const block of presentTurns(added, false, false, view)) cache.shown.push(block)
   }
-  return [...cache.shown, ...presentTurns(items.slice(split), lastTurnActive, keepLastOpen, view)]
+  return cache.shown.concat(presentTurns(items.slice(split), lastTurnActive, keepLastOpen, view))
 }
 export interface ShownCache {
   items: ChatItem[]

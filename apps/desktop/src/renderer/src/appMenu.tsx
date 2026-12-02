@@ -23,7 +23,7 @@ export function AppMenu(props: { onNewSession: () => void; onJump: () => void; o
       name: t('File'),
       items: [
         { label: t('New session'), keys: 'Ctrl+N', run: props.onNewSession },
-        { label: t('Jump to a session…'), keys: 'Ctrl+Shift+J', run: props.onJump },
+        { label: t('Jump to a session…'), keys: 'Ctrl+J', run: props.onJump },
         // Only while the pane in use shows a session's folder.
         ...(props.onQuickOpen ? [{ label: t('Open a file…'), keys: 'Ctrl+P', run: props.onQuickOpen }] : []),
         'separator',

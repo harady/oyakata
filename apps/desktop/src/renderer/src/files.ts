@@ -6,7 +6,7 @@ import { isImageFile, isPdfFile, type ChatAttachment } from '@oyakata/core'
 import { useEffect, useState } from 'react'
 import { t } from './i18n'
 
-const PASTED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+export const PASTED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
 export interface DroppedFile extends ChatAttachment {
   name: string
@@ -36,6 +36,14 @@ export interface ShownImage {
 }
 export const SHOW_IMAGE_EVENT = 'oyakata:show-image'
 export const OPEN_PDF_EVENT = 'oyakata:open-pdf'
+export const OPEN_CHAT_EDITOR_EVENT = 'oyakata:open-chat-editor-file'
+
+/** The conversation and pane that asked to open a path. */
+export interface ChatFileOrigin {
+  workbenchId: string
+  paneId: string
+  sessionId: string
+}
 
 /** Images the app shows itself; other files open in the program the system picks. */
 const VIEWABLE_IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
@@ -54,17 +62,23 @@ export async function openPdf(path: string, cwd?: string): Promise<boolean> {
 }
 
 /**
- * Opens a file the chat names: an edited file, or a path in a message. This is the one
- * way the app opens a file. An image or local PDF can be shown in the app. Other files open in
- * the program the system picks. A relative path is taken from the
- * session's folder. Resolves to why it could not, or '' when it did.
+ * Opens a file the chat or terminal names. Images and local PDFs use their viewers. From a
+ * chat, a text file in that session's folder opens in the editor. Otherwise use the app the
+ * system picks. A relative path is taken from the session's folder.
  */
-export async function openFile(path: string, cwd?: string): Promise<string> {
+export async function openFile(path: string, cwd?: string, origin?: ChatFileOrigin): Promise<string> {
   if (isPdfFile(path) && await openPdf(path, cwd)) return ''
   if (VIEWABLE_IMAGE.test(path)) {
     const url = await window.oyakata.imageFile(path, cwd).catch(() => null)
     if (url) {
       window.dispatchEvent(new CustomEvent<ShownImage>(SHOW_IMAGE_EVENT, { detail: { path, cwd, url } }))
+      return ''
+    }
+  }
+  if (origin && cwd) {
+    const editorPath = await window.oyakata.chatEditorPath(path, cwd).catch(() => null)
+    if (editorPath) {
+      window.dispatchEvent(new CustomEvent(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath, origin } }))
       return ''
     }
   }

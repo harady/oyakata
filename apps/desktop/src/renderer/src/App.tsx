@@ -161,7 +161,7 @@ import {
   startDraft,
   updateDraft,
   STATUS_LABEL,
-  STATUS_GROUPS,
+  STATUS_FILTERS,
   STATUS_SHORT_LABEL,
   pullRequestAsked,
   vendorById,
@@ -196,7 +196,7 @@ import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, OPEN_IN_BR
 import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
-import { fileManagerName, openFileWith, openPdf, OPEN_PDF_EVENT, useEditors } from './files'
+import { fileManagerName, openFileWith, openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, useEditors, type ChatFileOrigin } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
 import { addToChatDraft, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
@@ -816,15 +816,22 @@ export function App() {
   }
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
   const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
+  const openChatEditorRef = useRef<(path: string, origin: ChatFileOrigin) => void>(() => {})
   useEffect(() => {
     const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''))
     const pdf = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
     window.addEventListener(OPEN_IN_BROWSER_EVENT, asked)
     window.addEventListener(OPEN_PDF_EVENT, pdf)
+    const chatFile = (e: Event) => {
+      const { editorPath, origin } = (e as CustomEvent<{ editorPath: string; origin: ChatFileOrigin }>).detail
+      openChatEditorRef.current(editorPath, origin)
+    }
+    window.addEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
     const off = window.oyakata.onBrowserOpen((url) => openPageRef.current(url))
     return () => {
       window.removeEventListener(OPEN_IN_BROWSER_EVENT, asked)
       window.removeEventListener(OPEN_PDF_EVENT, pdf)
+      window.removeEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
       off()
     }
   }, [])
@@ -1169,7 +1176,7 @@ export function App() {
         },
       }
     : undefined
-  const previewHtmlBeside = (path: string) => {
+  const previewHtmlBeside = (path: string, sessionId?: string) => {
     const tab = htmlPreviewTabId(path)
     const holder = paneHolding(wb.layout, tab)
     if (holder) {
@@ -1177,8 +1184,9 @@ export function App() {
       setFocusedPaneId(holder.id)
       return
     }
-    const placed = splitPane(wb.layout, focusedId, 'right', tab)
-    changeLayout(layout => layout === wb.layout ? placed.layout : splitPane(layout, focusedId, 'right', tab).layout)
+    const sourceId = (sessionId && paneHolding(wb.layout, sessionId)?.id) || focusedId
+    const placed = splitPane(wb.layout, sourceId, 'right', tab)
+    changeLayout(layout => layout === wb.layout ? placed.layout : splitPane(layout, sourceId, 'right', tab).layout)
     setFocusedPaneId(placed.paneId)
   }
   /**
@@ -1208,6 +1216,12 @@ export function App() {
     if (isPdfFile(path)) {
       void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
     } else openEditorTab(path, keep)
+  }
+  openChatEditorRef.current = (path, origin) => {
+    // File checks can finish after the person has switched to another conversation or workbench.
+    if (origin.workbenchId !== wb.id || origin.paneId !== focusedId || findPane(wb.layout, focusedId)?.sessionId !== origin.sessionId) return
+    if (/\.html?$/i.test(path)) previewHtmlBeside(path)
+    else openEditorTab(path, false)
   }
   /** A file only looked at becomes one kept open (edited, or pressed twice). */
   const keepFile = (id: string) =>
@@ -1250,6 +1264,7 @@ export function App() {
   const folders = recentFolders(state.sessions)
 
   const paneProps = {
+    workbenchId: wb.id,
     scheduledChosen,
     onChooseScheduled: setScheduledChosen,
     onOpenSession: (id: string) => showSessionRef.current(id),
@@ -1272,8 +1287,11 @@ export function App() {
         // On a branch that is there (worked on as it is), or on a new one.
         if (choice?.mode === 'branch' && !choice.branch) return t('Choose the branch to work on.')
         if (choice?.mode === 'pullRequest' && !pullRequestAsked(choice.pullRequest)) return t('Type a pull request’s number (#42) or its address.')
-        const chosen =
-          choice?.mode === 'branch' ? { branch: choice.branch } : choice?.mode === 'pullRequest' ? { pullRequest: choice.pullRequest } : { name: choice?.name, from: choice?.from }
+        const chosen = choice?.mode === 'branch'
+          ? { branch: choice.branch }
+          : choice?.mode === 'pullRequest'
+            ? { pullRequest: choice.pullRequest }
+            : { name: choice?.name, from: choice?.from, commit: choice?.commit }
         const made = await window.oyakata.createWorktree(session.cwd, { ...worktreeOptions(stateRef.current?.settings), ...chosen })
         if (!made.ok) return t(made.error)
         // Closed while it was being made: nothing of it is left behind.
@@ -1815,7 +1833,7 @@ export function App() {
       {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
       {linkMenu && <TerminalLinkMenu
         {...linkMenu}
-        onPreviewHtml={previewHtmlBeside}
+        onPreviewHtml={(path) => previewHtmlBeside(path, linkTerminalId)}
         chatSession={linkMenu.link.sessionId || shownHere}
         onQuickCommands={linkTerminalId ? () => setQuickCommandsTarget({ sessionId: linkTerminalId, x: linkMenu.x, y: linkMenu.y, mode: 'insert' }) : undefined}
         onClose={closeLinkMenu}
@@ -1863,6 +1881,7 @@ export function App() {
 }
 
 type PaneProps = {
+  workbenchId: string
   sessionsById: Map<string, Session>
   /** The scheduled task chosen on its page ('new' for one being made), or none. */
   scheduledChosen: string | null
@@ -1955,12 +1974,13 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
       <Pane
         key={node.id}
         paneId={node.id}
+        workbenchId={props.workbenchId}
         session={session}
         tabIds={tabIds}
         shownFile={node.sessionId && (isFileTab(node.sessionId) || isHtmlPreviewTab(node.sessionId)) ? node.sessionId : null}
         shownPage={node.sessionId && isWebTab(node.sessionId) && props.pagesById.has(webTabPage(node.sessionId)) ? node.sessionId : null}
         shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
-        scheduled={{ folders: props.folders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession }}
+        scheduled={{ folders: props.folders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, commandFor: props.commandFor }}
         pagesById={props.pagesById}
         recentLocalPages={props.recentLocalPages}
         onVisitBrowserAddress={props.onVisitBrowserAddress}
@@ -3009,7 +3029,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
   }, [at])
   const set = (patch: Partial<ListView>) => props.onChange({ ...view, ...patch })
   const byName = view.sortBy === 'name'
-  const filter = STATUS_GROUPS.find((g) => g.key === view.statusFilter)
+  const filter = STATUS_FILTERS.find((g) => g.key === view.statusFilter)
   return (
     <div className="list-view-tools" ref={ref}>
       {filter && (
@@ -3057,7 +3077,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
           <MenuList>
             <p className="menu-heading">{t('Filter by status')}</p>
             <MenuItem label={t('All sessions')} checked={view.statusFilter === undefined} onPick={() => set({ statusFilter: undefined })} />
-            {STATUS_GROUPS.map((g) => (
+            {STATUS_FILTERS.map((g) => (
               <MenuItem key={g.key} label={t(g.label)} checked={view.statusFilter === g.key} onPick={() => set({ statusFilter: g.key })} />
             ))}
             <hr />
@@ -3425,6 +3445,7 @@ let panesShown = false
 
 function Pane(props: {
   paneId: string
+  workbenchId: string
   session: Session | null
   /** Every session the pane holds, in tab order. Two or more show as tabs. */
   tabs: Session[]
@@ -3997,6 +4018,8 @@ function Pane(props: {
               {chat && <ChatView
                 key={session.id}
                 session={session}
+                paneId={props.paneId}
+                workbenchId={props.workbenchId}
                 status={props.status}
                 searchRequest={session.vendor === 'codex' ? props.searchRequest : 0}
                 onCloseSearch={props.onCloseSearch}
