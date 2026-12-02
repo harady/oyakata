@@ -1,8 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { isTerminalYenKey } from './keyboardShortcuts.ts'
 import { closeOtherTabs, closeTabsBeside, findPane, matchShortcut, pane, repeatsWhileHeld, SHORTCUTS, setPaneSession, tabsOf, type KeyPress, type LayoutNode } from './index.ts'
 
 const press = (key: string, code: string, mods: Partial<KeyPress> = {}): KeyPress => ({ key, code, ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, ...mods })
+
+test('the terminal remaps only the physical Yen key when it types an unmodified Yen sign', () => {
+  const yen = press('¥', 'IntlYen', { ctrlKey: false })
+  assert.equal(isTerminalYenKey(yen), true)
+  for (const change of [{ code: 'KeyY' }, { key: '|' }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { metaKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+    assert.equal(isTerminalYenKey({ ...yen, ...change }), false)
+  }
+})
 
 test('each shortcut is matched by its keys', () => {
   assert.equal(matchShortcut(press('n', 'KeyN')), 'newSession')
