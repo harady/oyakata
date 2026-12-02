@@ -71,6 +71,7 @@ interface Drawing {
   opened: boolean
   awaitingReplay: boolean
   replaying: boolean
+  replayCompleted?: true
   linesBack: number
 }
 
@@ -268,6 +269,7 @@ function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boole
     if (e.drawing !== d) return
     if (again) {
       d.replaying = false
+      d.replayCompleted = true
       safeFit(d)
       if (d.linesBack) d.term.scrollLines(-d.linesBack)
       d.linesBack = 0
@@ -563,6 +565,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   e.released = undefined
   e.exit = undefined
   d.awaitingReplay = false
+  d.replayCompleted = undefined
   startedIn.set(session.id, session.cwd)
   setChildren(session.id, NO_CHILDREN)
   // A new process: what it says about itself starts over.
@@ -1213,7 +1216,10 @@ const mailNotTyped = new Map<string, { why: MailNotNow; at: number }>()
 export function mailNotTypedWhy(sessionId: string, since: number): MailNotNow | undefined {
   const last = mailNotTyped.get(sessionId)
   if (!last || last.at < since) return undefined
-  if (last.why === 'no-input-box') replayHiddenMailScreen(sessionId)
+  // A blank screen can still be waiting for its first output. Only retry if the replay finished.
+  if (last.why === 'no-input-box' || (last.why === 'drawing' && entries.get(sessionId)?.drawing?.replayCompleted)) {
+    replayHiddenMailScreen(sessionId)
+  }
   return last.why
 }
 
