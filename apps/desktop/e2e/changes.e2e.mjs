@@ -233,6 +233,16 @@ try {
   await terminalFind.waitFor()
   check('a shortcut inside the terminal still opens terminal search', await find.count() === 0)
   await terminalFind.press('Escape')
+  const collapse = frame.getByRole('button', { name: 'Collapse all diffs' })
+  check('several files are open before collapsing them together', await frame.locator('.changes-file.open').count() === 3)
+  await shot('changes-collapse-all.png', frame)
+  await collapse.click()
+  await collapse.waitFor({ state: 'hidden' })
+  check('collapse all closes the open diffs in both sections', await frame.locator('.changes-file.open').count() === 0)
+  check('focus stays in the Changes list after collapsing diffs', await frame.locator('.changes-file-row').first().evaluate(
+    (el) => document.activeElement === el))
+  await group('since origin/main').getByRole('button', { name: /feature\.ts/ }).click()
+  await committedDiff.waitFor()
 
   // Open diffs use the same font as the file editor and update in place.
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
