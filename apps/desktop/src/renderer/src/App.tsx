@@ -222,21 +222,23 @@ import type { DraftWorktreeAttempt } from './newSession'
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
 
-/** Whether the system is in dark mode, kept current. */
-function useSystemDark(): boolean {
-  const [dark, setDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
+/** Whether a system appearance preference matches, kept current. */
+function useSystemAppearance(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
   useEffect(() => {
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const onChange = () => setDark(mq.matches)
+    const mq = window.matchMedia(query)
+    const onChange = () => setMatches(mq.matches)
     mq.addEventListener('change', onChange)
+    onChange()
     return () => mq.removeEventListener('change', onChange)
-  }, [])
-  return dark
+  }, [query])
+  return matches
 }
 
 /** Draws the app, the window frame and every terminal in the chosen theme and text size. */
 function useAppearance(settings: AppState['settings'] | undefined, loaded: boolean): void {
-  const systemDark = useSystemDark()
+  const systemDark = useSystemAppearance('(prefers-color-scheme: dark)')
+  const forcedColors = useSystemAppearance('(forced-colors: active)')
   const setting = themeSetting(settings)
   // Until the saved state is read, the theme the window was made in (see main.tsx), not the
   // system's: the two differ when the app is set apart from the system.
@@ -256,8 +258,11 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
   }, [setting, loaded])
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    terminals.setAppearance({ theme, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink })
-  }, [theme, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink])
+    document.documentElement.dataset.editorTheme = forcedColors
+      ? (systemDark ? 'hc-black' : 'hc-light')
+      : (theme === 'dark' ? 'vs-dark' : 'vs')
+    terminals.setAppearance({ theme, forcedColors, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink })
+  }, [theme, systemDark, forcedColors, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink])
   // The chat view's text and code sizes, as CSS variables the chat's styles use.
   const chat = CHAT_TEXT_SIZES[chatTextSize(settings)]
   useEffect(() => {

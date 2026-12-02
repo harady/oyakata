@@ -485,6 +485,16 @@ try {
   const secondHunk = hunkDiff.getByRole('button', { name: 'Stage hunk from line 27' })
   check('the second hunk control still belongs to its original row', await secondHunk.evaluate((button) =>
     button.closest('.diff-line').textContent.includes('original line 27')))
+  const otherFile = join(tree, 'unrelated-context-refresh.txt')
+  writeFileSync(otherFile, 'An unrelated edit.\n')
+  check('the changes list updates while unchanged lines are revealed', await until(page, async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    return unstaged.getByText('unrelated-context-refresh.txt', { exact: true }).isVisible()
+  }))
+  // Hunk actions appear only once this patch has finished reloading.
+  await stageFirst.waitFor()
+  check('rereading the same diff after an unrelated edit keeps the revealed lines',
+    (await contextLine.count()) === 1 && (await revealMiddle.count()) === 0)
   await hunkDiff.press('Control+f')
   await find.fill('original line 16')
   check('search includes revealed lines', await until(page, async () => (await hunkDiff.locator('mark').textContent()) === 'original line 16'))
@@ -493,6 +503,10 @@ try {
   await stageFirst.click()
   check('staging the first hunk leaves the rest of the file out of the index', await until(page, async () =>
     indexText() === contents('first edit', originalLines[29]).trimEnd() && workOf(hunkFile) === toStage))
+  await stageFirst.waitFor({ state: 'detached' })
+  await secondHunk.waitFor()
+  check('when the diff itself changes the old revealed rows are cleared', await contextLine.count() === 0)
+  rmSync(otherFile)
   const lastOnly = await rendered('unstaged')
   check('the remaining hunk can be staged separately', await applyHunk('unstaged', lastOnly?.hunkRevision, 0) === 'ok')
   await scope.selectOption('staged')

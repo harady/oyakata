@@ -406,7 +406,8 @@ function hunkControls(file: BranchFile, diff: ChangePatch, action: IndexAction):
 }
 
 type ContextState = {
-  diff: RecordedPatch
+  requestKey: string
+  revision: string
   revealed: ReadonlyMap<number, readonly DiffLine[]>
   waiting?: number
   failed?: number
@@ -493,45 +494,48 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   // The line a note is being written on, if any.
   const [writing, setWriting] = useState<DiffLine | null>(null)
   const fileNotes = notes ? notes.notes.filter((n) => n.group === props.group && n.file === file.path) : []
-  // Keep a loaded patch only as long as the list entry it came from is current.
-  const observed = file
-  const [liveDiff, setDiff] = useState<{ observed: typeof observed; result: ChangePatch | null }>()
-  const diff = recorded === undefined ? liveDiff?.observed === observed ? liveDiff.result : undefined : recorded
+  const requestKey = JSON.stringify([props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison])
+  const [liveDiff, setDiff] = useState<{ requestKey: string; file: BranchFile; result: ChangePatch | null }>()
+  const sameDiff = liveDiff?.requestKey === requestKey ? liveDiff : undefined
+  const fresh = sameDiff?.file === file
+  // Keep the editor mounted when a list refresh rereads the same diff. Mutating Git still needs a fresh patch.
+  const diff = recorded === undefined ? sameDiff?.result ?? (fresh ? null : undefined) : recorded
   useEffect(() => {
     if (!shown || image || recorded !== undefined) return
     let live = true
-    const settle = (result: ChangePatch | null) => { if (live) setDiff({ observed, result }) }
+    const settle = (result: ChangePatch | null) => { if (live) setDiff({ requestKey, file, result }) }
     void window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison).then(settle, () => settle(null))
     return () => {
       live = false
     }
-  }, [shown, props.folder, props.group, props.scope, props.comparison, file.path, file.oldPath, observed, image, recorded])
+  }, [shown, props.folder, props.group, props.scope, props.comparison, file, requestKey, image, recorded])
   const truncated = !!diff && diff.lines.filter((line) => line.kind === 'add' || line.kind === 'del').length < diff.added + diff.removed
   const hideTrim = ignoreTrim && !truncated
   const baseLines = useMemo(() => diff && (hideTrim ? withoutTrimChanges(diff.lines) : diff.lines), [diff, hideTrim])
-  const unchanged = !hideTrim && recorded === undefined && liveDiff?.observed === observed ? liveDiff.result?.unchanged : undefined
+  const unchanged = !hideTrim && recorded === undefined ? sameDiff?.result?.unchanged : undefined
   const [context, setContext] = useState<ContextState>()
-  const visibleContext = context && context.diff === diff ? context : undefined
+  // A list refresh can reread the same patch. Keep the expansion for that exact file and revision.
+  const visibleContext = context?.requestKey === requestKey && context.revision === unchanged?.revision ? context : undefined
   const revealed = visibleContext?.revealed
   const rows = useMemo(() => baseLines && unchanged ? displayContext(baseLines, unchanged.gaps, revealed) : undefined, [baseLines, unchanged, revealed])
   const lines = rows?.lines ?? baseLines
   const showUnchanged = async (row: number) => {
     if (!diff || !unchanged || visibleContext?.waiting !== undefined) return
     const previous = revealed?.get(row) ?? []
-    const waiting: ContextState = { diff, revealed: revealed ?? new Map(), waiting: row }
+    const waiting: ContextState = { requestKey, revision: unchanged.revision, revealed: revealed ?? new Map(), waiting: row }
     setContext(waiting)
     const result = await window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison,
       { revision: unchanged.revision, row, shown: previous.length }).catch(() => null)
     setContext((current) => {
       if (current !== waiting) return current
       const extra = result?.revealed
-      if (!extra?.length) return { diff, revealed: waiting.revealed, failed: row }
+      if (!extra?.length) return { requestKey, revision: unchanged.revision, revealed: waiting.revealed, failed: row }
       const updated = new Map(waiting.revealed)
       updated.set(row, row === 0 ? [...extra, ...previous] : [...previous, ...extra])
-      return { diff, revealed: updated }
+      return { requestKey, revision: unchanged.revision, revealed: updated }
     })
   }
-  let controls = !hideTrim && indexAction && diff ? hunkControls(file, diff, indexAction) : undefined
+  let controls = fresh && !hideTrim && indexAction && diff ? hunkControls(file, diff, indexAction) : undefined
   if (rows) {
     const mapped = new Map<number, ReactNode>()
     for (const [row, control] of controls ?? []) {

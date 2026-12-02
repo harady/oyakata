@@ -499,6 +499,7 @@ export const ja: Readonly<Record<string, string>> = {
   'This file was changed on disk. Your edits are kept here until you choose.': 'このファイルはディスク上で書き換えられました。選ぶまで、ここでの変更はそのまま残します。',
   'This document is too large to preview. Open the source to read it.': 'この文書はプレビューには大きすぎます。原文で確認してください。',
   Preview: 'プレビュー',
+  'Line endings: press to switch to {other}': '行末：押すと {other} に切り替え',
   'Front matter': 'フロントマター',
   Contents: '目次',
   'This file changes how the agent runs, so it is shown to read only.': 'このファイルはエージェントの動きを変えるので、読むだけにしています。',

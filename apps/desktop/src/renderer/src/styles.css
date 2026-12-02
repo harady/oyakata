@@ -1139,6 +1139,9 @@ button.p-branch:hover { text-decoration: underline; }
 .palette-project-menu { margin: 0 10px 8px; max-height: 180px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 .palette-empty { padding: 10px 16px; color: var(--muted); }
 
+/* The terminal already reads the OS palette for its text and selection. */
+@media (forced-colors: active) { .xterm { forced-color-adjust: none; } }
+
 /* Finding text in a terminal (Ctrl+F): a box over its top right corner, right under the tabs. */
 .terminal-search { position: absolute; right: 14px; margin-top: 6px; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 3px 4px 3px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px var(--shadow); }
 .terminal-search input { width: 180px; border: 0; outline: 0; background: transparent; font: inherit; font-size: 12px; color: var(--ink); }
