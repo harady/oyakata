@@ -2,6 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 // First of the app's own: it counts the window's calls to every handler set up after it.
 import { startProfile } from './debugProfile'
 import { editorById, editorUrl, installedEditors } from './editors'
+import { openLocalPath, openUrl, revealPath } from './outsideApp'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
@@ -1185,7 +1186,7 @@ function registerIpc(): void {
   ipcMain.handle('pr:open', (_e, root: unknown, branch: unknown) => {
     const page = pullRequestPage(root, branch)
     if (!page) return false
-    void shell.openExternal(page)
+    void openUrl(page)
     return true
   })
   // Worktrees for sessions (see worktrees.ts).
@@ -1235,7 +1236,7 @@ function registerIpc(): void {
   // An image a tool gave, in the program the system picks (to save it, edit it, zoom in).
   ipcMain.handle('chat-image:open', async (_e, address: unknown) => {
     const file = chatImageFile(address)
-    return file ? shell.openPath(file) : 'Not an image of the chat'
+    return file ? openLocalPath(file, { path: file, how: 'opened' }) : 'Not an image of the chat'
   })
   // The code editors installed here, to open a file or a session's folder in.
   ipcMain.handle('editors:list', () => installedEditors(hiddenWindow).map(({ id, label }) => ({ id, label })))
@@ -1253,30 +1254,21 @@ function registerIpc(): void {
     // An editor: `editor` is VS Code, `editor:<id>` one of the others (see editors.ts).
     const editor = how === 'editor' ? editorById('vscode') : typeof how === 'string' && how.startsWith('editor:') ? editorById(how.slice(7)) : undefined
     if (how === 'reveal' || editor) {
-      if (hiddenWindow) {
-        ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: editor ? `opened in ${editor.label}` : 'shown in its folder' }
-        return ''
-      }
       if (!editor) {
-        shell.showItemInFolder(full)
+        revealPath(full)
         return ''
       }
-      return shell.openExternal(editorUrl(editor, full)).then(
+      return openUrl(editorUrl(editor, full), { path: full, how: `opened in ${editor.label}` }).then(
         () => '',
         () => `${editor.label} could not be opened`,
       )
     }
     const onlyShow = found.isFile() && localFileRunsWhenOpened(full, found.mode)
-    // A test run opens nothing on the computer; it notes what it would have done.
-    if (hiddenWindow) {
-      ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: onlyShow ? 'shown in its folder' : 'opened' }
-      return ''
-    }
     if (onlyShow) {
-      shell.showItemInFolder(full)
+      revealPath(full)
       return ''
     }
-    return shell.openPath(full)
+    return openLocalPath(full, { path: full, how: 'opened' })
   })
   ipcMain.handle('dialog:pickFiles', async (e) => {
     const w = BrowserWindow.fromWebContents(e.sender)
@@ -2069,16 +2061,13 @@ function runMenuAction(action: unknown, w: BrowserWindow | null): void {
     case 'about':
       void showAbout(w)
       return
-    // In a test run, what would open is noted instead (no window of the system's may show).
     case 'logs':
-      if (hiddenWindow) (globalThis as { oyakataTestOpened?: string }).oyakataTestOpened = logsFolder()
-      else void shell.openPath(logsFolder())
+      void openLocalPath(logsFolder())
       return
     case 'reportProblem': {
       const url = problemReportUrl(aboutFacts())
       if (!url) return
-      if (hiddenWindow) (globalThis as { oyakataTestOpened?: string }).oyakataTestOpened = url
-      else void shell.openExternal(url)
+      void openUrl(url)
       return
     }
   }
@@ -2129,7 +2118,7 @@ async function showAbout(w: BrowserWindow): Promise<void> {
     noLink: true,
   })
   if (response === 1) clipboard.writeText(text)
-  if (response === 2) void shell.openExternal(REPOSITORY_URL)
+  if (response === 2) void openUrl(REPOSITORY_URL)
 }
 
 /**
@@ -2257,7 +2246,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
 
   // Open links from terminals in the user's browser, never inside the app.
   page.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+    if (/^https?:\/\//.test(url)) void openUrl(url)
     return { action: 'deny' }
   })
 

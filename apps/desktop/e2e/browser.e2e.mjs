@@ -327,9 +327,9 @@ try {
       if (path) item.setSavePath(path)
       else event.preventDefault()
     })
-    globalThis.fixtureShellCalls = []
-    shell.openPath = async (path) => { globalThis.fixtureShellCalls.push(['open', path]); return '' }
-    shell.showItemInFolder = (path) => { globalThis.fixtureShellCalls.push(['reveal', path]) }
+    shell.openPath = () => { throw new Error('A hidden download tried to open a file through the OS') }
+    shell.showItemInFolder = () => { throw new Error('A hidden download tried to show a folder through the OS') }
+    shell.openExternal = () => { throw new Error('A hidden page tried to open a URL through the OS') }
   }, downloads)
   const homePane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Home page' }) })
   const shelf = homePane.getByRole('list', { name: 'Downloads' })
@@ -348,12 +348,24 @@ try {
   pendingDownloads.get('report.txt')()
   await report.getByText('Completed', { exact: true }).waitFor()
   check('a completed download reaches the chosen file', readFileSync(downloads['report.txt']).equals(downloadPayload))
+  const recordedOpen = () => app.evaluate(() => globalThis.oyakataTestOpened)
+  const recordedFile = async (path, how) => {
+    const opened = await recordedOpen()
+    return opened?.path === path && opened.how === how
+  }
   await report.getByRole('button', { name: 'Open', exact: true }).click()
+  check('a hidden run records opening the actual downloaded file', await until(win, () => recordedFile(downloads['report.txt'], 'opened')))
   await report.getByRole('button', { name: 'Show in folder' }).click()
-  check('Open and Show in folder act on the actual downloaded file', await until(win, async () => {
-    const calls = await app.evaluate(() => globalThis.fixtureShellCalls)
-    return JSON.stringify(calls) === JSON.stringify([['open', downloads['report.txt']], ['reveal', downloads['report.txt']]])
-  }))
+  check('a hidden run records showing the actual downloaded file in its folder', await until(win, () => recordedFile(downloads['report.txt'], 'shown in its folder')))
+  await homePane.getByRole('button', { name: 'Open in your browser' }).click()
+  check('opening the page externally is recorded without launching the browser', await until(win, async () => (await recordedOpen()) === home))
+  const imageName = '3'.repeat(64) + '.png'
+  mkdirSync(join(userData, 'chat-images'), { recursive: true })
+  const imagePath = join(userData, 'chat-images', imageName)
+  writeFileSync(imagePath, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=', 'base64'))
+  const imageOpenError = await win.evaluate((address) => window.oyakata.openChatImage(address), `oyakata-image://chat/${imageName}`)
+  check('opening a chat image in another app is recorded without invoking the OS',
+    imageOpenError === '' && await recordedFile(imagePath, 'opened'))
   await inPage(home, 'document.getElementById("cancel-report").click()')
   const cancelled = shelf.getByRole('listitem').filter({ hasText: 'cancel.txt' })
   await cancelled.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -375,10 +387,7 @@ try {
     return row && !await window.oyakata.actOnBrowserDownload(guestId, row.id, 'open')
   }, homeGuest))
   await runnable.getByRole('button', { name: 'Show in folder' }).click()
-  check('the runnable download is passed only to the folder action', await until(win, async () => {
-    const calls = (await app.evaluate(() => globalThis.fixtureShellCalls)).filter(([, path]) => path === downloads['sample.cmd'])
-    return JSON.stringify(calls) === JSON.stringify([['reveal', downloads['sample.cmd']]])
-  }))
+  check('the runnable download is passed only to the folder action', await until(win, () => recordedFile(downloads['sample.cmd'], 'shown in its folder')))
 
   // An HTML file the agent made: from its link, in the app's browser.
   const fileMenu = await openFromTerminal('report.html')
