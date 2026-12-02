@@ -393,6 +393,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Back to the tab shown before': '直前に見ていたタブへ',
   'Show as chat or terminal': 'チャットとターミナルを切り替える',
   'Cycle the conversation view': '会話の表示モードを切り替える',
+  'Copy working directory (Codex chat)': '作業フォルダのパスをコピー（Codex チャット）',
   'Transcript view': '会話の表示モード',
   Normal: '標準',
   'Thinking summaries': '思考の要約',
