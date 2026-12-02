@@ -864,6 +864,8 @@ export const ja: Readonly<Record<string, string>> = {
 
   // New session page
   Agent: 'エージェント',
+  'Agent options': 'エージェントの操作',
+  'Set as default': '既定にする',
   'Choose a folder…': 'フォルダを選ぶ…',
   'A command to run (optional)': '実行するコマンド（省略可）',
   'Describe a task for {agent} (optional)': '{agent} にタスクを説明するか、質問を入力（省略可）',
