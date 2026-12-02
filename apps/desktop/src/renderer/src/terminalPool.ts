@@ -78,6 +78,8 @@ interface Drawing {
   replaying: boolean
   replayCompleted?: true
   linesBack: number
+  /** A Ctrl+C in the idle Claude Code composer, awaiting its next live draw. */
+  claudeDraftCancelAt?: number
 }
 
 interface Entry {
@@ -306,6 +308,7 @@ function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boole
   if (again) {
     d.awaitingReplay = false
     d.replaying = true
+    d.claudeDraftCancelAt = undefined
     // A hidden view may have opened at xterm's default size. Decode positions and wraps at the PTY's size.
     if (size && (d.term.cols !== size.cols || d.term.rows !== size.rows)) d.term.resize(size.cols, size.rows)
   } else if (d.awaitingReplay) {
@@ -580,8 +583,14 @@ function makeDrawing(session: Session, e: Entry): Drawing {
   term.onData((data) => {
     if (!mutedReplies && d.replaying) return
     window.oyakata.write(session.id, data)
-    lastInputAt.set(session.id, Date.now())
+    const at = Date.now()
+    lastInputAt.set(session.id, at)
     if (e.vendor === 'claude') {
+      d.claudeDraftCancelAt = undefined
+      if (data === '\x03' && e.claudeDraftEdited && (e.status === 'waiting' || e.status === 'quiet') && !composing.has(session.id)) {
+        const lines = screenLines(session.id, 40, { currentScreen: true })
+        if (claudeInputTyped(lines) && !selectorOpen(lines)) d.claudeDraftCancelAt = at
+      }
       if (data === '\r') e.claudeEnterPending = true
       else if ((!e.claudeDraftEdited || e.claudeEnterPending) && e.status !== 'needs-approval') {
         const key = data.codePointAt(0) ?? 0
@@ -639,6 +648,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   e.exit = undefined
   d.awaitingReplay = false
   d.replayCompleted = undefined
+  d.claudeDraftCancelAt = undefined
   startedIn.set(session.id, session.cwd)
   setChildren(session.id, NO_CHILDREN)
   // A new process: what it says about itself starts over.
@@ -1493,10 +1503,19 @@ function mailNotNow(sessionId: string, vendor: string, midTurn = false): MailNot
   if (selectorOpen(lines)) return 'menu'
   if (hasInputBox) {
     const text = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
-    const empty = vendor === 'claude'
-      ? claudeInputEmpty(text, !e.claudeDraftEdited && claudeCursorAtPromptStart(e.drawing))
-      : codexInputEmpty(text, lines)
-    if (vendor === 'claude' && empty && claudeInputTyped(text) === '') e.claudeDraftEdited = undefined
+    let empty: boolean | null
+    if (vendor === 'claude') {
+      const cancelAt = e.drawing.claudeDraftCancelAt
+      const redrawnAfterCancel = cancelAt !== undefined && (outputAt.get(sessionId) ?? 0) > cancelAt
+      empty = claudeInputEmpty(text, (!e.claudeDraftEdited || redrawnAfterCancel) && claudeCursorAtPromptStart(e.drawing))
+      if (empty && (redrawnAfterCancel || claudeInputTyped(text) === '')) {
+        e.claudeDraftEdited = undefined
+        e.claudeEnterPending = undefined
+        e.drawing.claudeDraftCancelAt = undefined
+      }
+    } else {
+      empty = codexInputEmpty(text, lines)
+    }
     if (empty !== true) return empty === false ? 'draft' : 'no-input-box'
   }
   // At work, its screen never keeps still (what it is doing is drawn as it goes): its empty box will do.

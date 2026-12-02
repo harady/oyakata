@@ -20,7 +20,7 @@ mkdirSync(sender)
 for (const { cwd } of receivers) mkdirSync(cwd)
 const script = join(userData, 'stand-in.mjs')
 writeFileSync(script, String.raw`
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 
 const [kind, ...args] = process.argv.slice(2)
@@ -57,6 +57,10 @@ if (kind === 'claude') {
       appendFileSync('submitted', input + '\n')
       input = ''
       void hook('UserPromptSubmit').then(() => hook('Stop')).then(draw)
+    } else if (plain && input === '\x03') {
+      rmSync('draft', { force: true })
+      input = ''
+      draw()
     } else if (plain && input === example) {
       // Someone typed the same words and moved to the start: the screen looks exactly like a hint.
       writeFileSync('draft', input)
@@ -165,8 +169,21 @@ try {
     body: JSON.stringify({ session: 's-sender', args: ['session', 'send', '--to', plain.title, '--message', 'Wait for the draft.'] }),
   }).then((r) => r.json())
   assert.match(draftReply.message, /has words in it that were not sent/, 'an actual draft still holds mail')
-  assert.doesNotMatch(readFileSync(join(plain.cwd, 'submitted'), 'utf8'), /Wait for the draft\./)
+  const draft = join(plain.cwd, 'draft')
+  const arrived = () => readFileSync(join(plain.cwd, 'submitted'), 'utf8').includes('Wait for the draft.')
+  assert(!arrived(), 'the message was not sent with the draft')
   console.log('A real draft that looks like the unstyled example holds mail.')
+  await page.keyboard.press('Control+C')
+  assert(await until(() => !existsSync(draft)), 'Ctrl+C cleared the draft')
+  await page.keyboard.type('Try "fix typecheck errors"')
+  assert(await until(() => existsSync(draft)), 'typing again made a new draft')
+  await page.clock.fastForward(5_000)
+  assert(!(await until(arrived, 3_000)), 'a new draft still holds the message after Ctrl+C')
+  await page.keyboard.press('Control+C')
+  assert(await until(() => !existsSync(draft)), 'Ctrl+C cleared the new draft')
+  await page.clock.fastForward(5_000)
+  assert(await until(arrived), 'the pending message arrives after Ctrl+C without anyone submitting a draft')
+  console.log('Held mail reaches the colorless composer after its draft is cleared.')
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
