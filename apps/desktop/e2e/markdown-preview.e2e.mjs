@@ -21,6 +21,8 @@ mkdirSync(work, { recursive: true })
 writeFileSync(join(work, 'with-front.md'), '---\ntitle: Release notes\ntags: [a, b]\n---\n# Heading\n\nBody text.\n')
 const filler = Array.from({ length: 60 }, (_, i) => `Line ${i} of the text.\n`).join('\n')
 writeFileSync(join(work, 'long.md'), `# Guide\n\n${filler}\n## Second part\n\n${filler}\n### Detail\n\n${filler}\n## Last part\n\nThe end.\n`)
+writeFileSync(join(work, 'flow.md'), '# Flow\n\n```mermaid\ngraph TD\n  A[Start] --> B[Done]\n```\n\nNot finished:\n\n```mermaid\ngraph TD\n  A -->\n```\n')
+writeFileSync(join(work, 'chart.mmd'), 'graph TD\n  X[Begin] --> Y[End]\n')
 writeFileSync(join(work, 'plain.md'), '# Only a heading\n\n---\n\nA rule above, not front matter.\n')
 
 writeFileSync(
@@ -91,6 +93,14 @@ try {
   await row('plain.md').click()
   await page.getByRole('button', { name: 'Preview', exact: true }).click({ timeout: 3000 }).catch(() => {})
   check('a rule that does not begin the file is left in the text', await until(page, async () => (await preview.locator('h1').innerText()) === 'Only a heading' && (await preview.locator('details.front-matter').count()) === 0 && (await preview.locator('hr').count()) === 1))
+
+  // A mermaid block in a page, and a .mmd file, are drawn as diagrams; one that cannot be drawn stays as its text.
+  await row('flow.md').click()
+  await page.getByRole('button', { name: 'Preview', exact: true }).click({ timeout: 3000 }).catch(() => {})
+  check('a mermaid block in a page is drawn as a diagram', await until(page, async () => (await preview.locator('.diagram svg').count()) === 1 && (await preview.locator('.diagram').first().innerText()).includes('Start'), 20000))
+  check('one that cannot be drawn shows as its text', await until(page, async () => (await preview.locator('pre', { hasText: 'A -->' }).count()) === 1))
+  await row('chart.mmd').click()
+  check('a .mmd file opens as its diagram', await until(page, async () => (await preview.locator('.diagram svg').count()) === 1 && (await preview.locator('.diagram').first().innerText()).includes('Begin'), 20000))
 } finally {
   await app.close().catch(() => {})
 }

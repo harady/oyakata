@@ -136,3 +136,18 @@ test('arguments reach the command as they were given', async () => {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
 })
+
+test('a performance turn waits through the requested quiet interval', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'oyakata-turn-'))
+  try {
+    const work = join(folder, 'sample.mjs')
+    writeFileSync(work, "console.log('sample started')\n")
+    const started = performance.now()
+    const out = await through(folder, ['node', work], { OYAKATA_TURN_QUIET_MS: '500' })
+    assert.match(out, /waiting for 0.5s of low CPU load/)
+    assert.match(out, /sample started/)
+    assert.ok(performance.now() - started >= 500)
+  } finally {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})

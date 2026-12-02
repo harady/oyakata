@@ -1,0 +1,24 @@
+// All paths and URLs opened through the OS go here. Hidden runs record the request without
+// sending it to the OS, which can show a window even when the app itself is hidden.
+import { shell } from 'electron'
+
+type OpenRecord = string | { path: string; how: string }
+
+function recordHiddenOpen(value: OpenRecord): boolean {
+  if (process.env.OYAKATA_HIDDEN !== '1') return false
+  const fixture = globalThis as { oyakataTestOpened?: OpenRecord }
+  fixture.oyakataTestOpened = value
+  return true
+}
+
+export function openLocalPath(path: string, recorded: OpenRecord = path): Promise<string> {
+  return recordHiddenOpen(recorded) ? Promise.resolve('') : shell.openPath(path)
+}
+
+export function openUrl(url: string, recorded: OpenRecord = url): Promise<void> {
+  return recordHiddenOpen(recorded) ? Promise.resolve() : shell.openExternal(url)
+}
+
+export function revealPath(path: string): void {
+  if (!recordHiddenOpen({ path, how: 'shown in its folder' })) shell.showItemInFolder(path)
+}

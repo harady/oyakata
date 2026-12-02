@@ -1,6 +1,6 @@
 // The visited conversations of a window, including visits across workbenches.
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,7 +14,7 @@ writeFileSync(standIn, "process.stdout.write('stand-in agent ready\\r\\n'); proc
 const session = (id, title) => ({ id, title, vendor: 'claude', view: 'terminal', cwd: userData, createdAt: 1 })
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
-  sessions: [session('s_alpha', 'Conversation alpha'), session('s_beta', 'Conversation beta'), session('s_docs', 'Conversation docs')],
+  sessions: [session('s_alpha', 'Conversation alpha'), session('s_beta', 'Conversation beta'), session('s_docs', 'Conversation docs'), { ...session('s_chat', 'Conversation chat'), view: 'chat' }],
   workbenches: [
     { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_alpha', tabs: ['s_alpha', 's_beta'] } },
     { id: 'wb_docs', name: 'Docs', layout: { kind: 'pane', id: 'p_docs', sessionId: 's_docs' } },
@@ -121,6 +121,24 @@ try {
     await expectTab('alpha')
     console.log('PASS folding from the second pane preserves its forward history and both panes')
   }
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.keyboard.press('Control+J')
+  const latestJump = page.locator('.jump-palette input')
+  await latestJump.fill('Conversation chat')
+  await page.getByRole('option', { name: /Conversation chat/ }).click()
+  await expectTab('chat')
+  const arrival = page.locator('.pane-arrival')
+  await arrival.waitFor({ timeout: 5_000 })
+  assert.match(await arrival.evaluate((ring) => ring.closest('.pane').querySelector('.tab.on').textContent), /Conversation chat/)
+  assert.equal(await arrival.evaluate((ring) => getComputedStyle(ring).animationName), 'none')
+  assert.equal(await page.locator('.pane-arrival').count(), 1)
+  const snapshots = resolve(appDir, '../../.scratch/e2e')
+  mkdirSync(snapshots, { recursive: true })
+  const png = await app.evaluate(async ({ BrowserWindow }) =>
+    (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'))
+  writeFileSync(join(snapshots, 'navigation-arrival.png'), Buffer.from(png, 'base64'))
+  await arrival.waitFor({ state: 'detached', timeout: 5000 })
+  console.log('PASS a palette jump marks only its chat pane briefly, with no animation under reduced motion')
 } finally {
   await app.close()
 }
