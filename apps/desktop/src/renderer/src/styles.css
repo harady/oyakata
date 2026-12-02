@@ -836,6 +836,10 @@ button.p-branch:hover { text-decoration: underline; }
 .pick-item[aria-checked='true'] { background: var(--accent-soft); }
 .pick-item.more { color: var(--muted); border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; margin-top: 2px; }
 .pick-item.agent.missing .pi-label { color: var(--muted); }
+/* What to do next for the agent chosen, under the list. */
+.agent-next { margin: 8px 4px 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.agent-next a { color: var(--accent, inherit); }
+.agent-next .link-button { padding: 0 2px; text-decoration: underline; }
 /* Other well-known agents not found here, folded away below the list. */
 .other-agents { margin-top: 6px; font-size: 12px; }
 .other-agents > summary { cursor: pointer; color: var(--muted); padding: 2px 4px; }

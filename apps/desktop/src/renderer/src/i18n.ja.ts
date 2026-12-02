@@ -373,6 +373,9 @@ export const ja: Readonly<Record<string, string>> = {
   Notifications: '通知',
   'When an agent finishes': 'エージェントが終わったとき',
   'When an agent needs you': 'エージェントが返事を待っているとき',
+  'System notification': 'システム通知',
+  'Sound only': '音だけ',
+  'Unread mark only': '未読の印だけ',
   'Not for the session you are looking at while Oyakata is in front. Unread sessions are bold and counted on the taskbar.':
     '親方を前に出して見ているセッションは通知しません。未読のセッションは太字になり、タスクバーにその数が出ます。',
   'Not for the session you are looking at while Oyakata is in front. Unread sessions are bold and counted on the Dock.':
@@ -963,6 +966,12 @@ export const ja: Readonly<Record<string, string>> = {
   Found: 'あり',
   'Started in a terminal; their status is told from it. They show in the New session page once found.': 'ターミナルで動かし、状態は画面の動きから見ます。入っていると分かれば、新しいセッションの画面に出ます。',
   'Not signed in': 'サインインしていません',
+  'Could not check': '確かめられませんでした',
+  'Setup guide': '公式の手順',
+  'Run {command} in a terminal to sign in.': 'ターミナルで {command} を実行して、サインインしてください。',
+  'Sign in to {program} in a terminal.': 'ターミナルで {program} にサインインしてください。',
+  '{program} is not installed here.': 'この PC には {program} が入っていません。',
+  'Could not check {program}.': '{program} が使えるか確かめられませんでした。',
   'Runs {command}': '{command} を実行します',
 
   // Settings
@@ -1067,6 +1076,9 @@ export const ja: Readonly<Record<string, string>> = {
   'Subscription usage. Click for details.': 'サブスクリプションの使用量。クリックで詳しく見られます。',
   'Subscription usage': 'サブスクリプションの使用量',
   'Status bar': 'ステータスバー',
+  'Usage display': '使用量の表示形式',
+  Compact: '簡易',
+  Detailed: '詳細',
   Usage: '使用量',
   Show: '表示',
   Used: '使用済み',

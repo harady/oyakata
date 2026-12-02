@@ -76,7 +76,6 @@ import {
   unarchiveSession,
   stampArchived,
   archivedWorktreesToRemove,
-  notifies,
   unreadCount,
   withAttentionMarks,
   followAgentChange,

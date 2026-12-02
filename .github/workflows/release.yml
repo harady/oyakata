@@ -1,6 +1,11 @@
-# Builds the installers and publishes them as a GitHub Release when a version tag (v0.0.2, ...)
-# is pushed. Installed copies update from these releases. The tag must match
-# apps/desktop/package.json "version".
+# Builds the Windows and Linux installers and adds them to a draft GitHub Release when a version
+# tag (v0.0.2, ...) is pushed. The tag must match apps/desktop/package.json "version".
+#
+# The macOS files are not built here: an unsigned app cannot update itself on macOS, and the
+# signing certificate stays on the Mac that signs. That Mac adds them to the same draft with
+# `APPLE_KEYCHAIN_PROFILE=<profile> GH_TOKEN=<token> pnpm --filter @oyakata/desktop release:mac:signed`. Then the draft is
+# published by hand (`gh release edit v<version> --draft=false`), and installed copies update
+# from it.
 #
 # Run by hand (Actions > Release > Run workflow), it only builds, for the systems chosen, and
 # keeps the files as the run's artifacts: a way to check the macOS and Linux builds.
@@ -31,7 +36,7 @@ jobs:
             script: release
           - system: macos
             runner: macos-latest
-            script: release:mac
+            script: dist:mac # never on a tag (see the top)
           - system: linux
             runner: ubuntu-latest
             script: release:linux
@@ -47,7 +52,10 @@ jobs:
           EVENT: ${{ github.event_name }}
           SYSTEM: ${{ matrix.system }}
         run: |
-          if [ "$EVENT" = workflow_dispatch ] && [[ ",${SYSTEMS// /}," != *",$SYSTEM,"* ]]; then
+          # A release's macOS files come from the Mac that signs them (see the top).
+          if [ "$EVENT" = push ] && [ "$SYSTEM" = macos ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = workflow_dispatch ] && [[ ",${SYSTEMS// /}," != *",$SYSTEM,"* ]]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
