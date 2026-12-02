@@ -13,6 +13,7 @@ export interface BrowserDownload {
 }
 
 export type BrowserDownloadAction = 'cancel' | 'open' | 'reveal' | 'dismiss'
+export type BrowserSiteDataResult = 'cleared' | 'site-changed' | 'failed'
 
 /** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
 export interface MobileStatus {
@@ -370,6 +371,7 @@ export interface OyakataApi {
   browserDownloads(guestId: number): Promise<BrowserDownload[]>
   onBrowserDownloads(cb: (guestId: number, rows: BrowserDownload[]) => void): () => void
   actOnBrowserDownload(guestId: number, id: string, action: BrowserDownloadAction): Promise<boolean>
+  clearBrowserSiteData(guestId: number, origin: string, cookies: boolean): Promise<BrowserSiteDataResult>
   worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[]; inUse: string[] } | null>
   /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
   worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>
