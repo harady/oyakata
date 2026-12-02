@@ -97,6 +97,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'closePane', keys: 'Ctrl+Shift+W', label: 'Close pane', group: 'Panes' },
   { id: 'evenPanes', keys: 'Ctrl+Shift+B', label: 'Make the panes the same size', group: 'Panes' },
   { keys: 'Ctrl+L / Cmd+L', label: 'Go to line in the editor', group: 'Panes' },
+  { keys: 'Alt+K', label: 'Reference selection in chat', group: 'Panes' },
   { keys: 'Ctrl+Shift+C / Shift+Cmd+C', label: 'Copy page URL (browser)', group: 'Panes' },
   { id: 'findInTerminal', keys: 'Ctrl+F', label: 'Find in the pane', group: 'Panes' },
   { id: 'sideBar', keys: 'Ctrl+Shift+L', label: 'Show or hide the files, changes and history', group: 'Panes' },

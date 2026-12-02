@@ -163,6 +163,12 @@ export class EditorDocument {
     reportFileEdits()
   }
 
+  /** A saved line range is useful only while the editor still shows the text on disk. */
+  async matchesSavedFile(): Promise<boolean> {
+    const read = await window.oyakata.readTextFile(this.path).catch(() => null)
+    return read !== null && 'text' in read && read.text === this.known
+  }
+
   /** Taking the disk is explicit. Typing again while the read is pending keeps those edits. */
   refresh(take = false) {
     const version = this.version

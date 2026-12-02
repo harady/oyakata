@@ -353,6 +353,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Click to bring it back and show it': '押すと一覧に戻して開きます',
   Session: 'セッション',
   'Mark as read': '既読にする',
+  'Reference selection in chat': '選択範囲をチャットで参照',
   'Pin or unpin the focused chat': '表示中のチャットをピン留め・解除',
   'Mark as unread': '未読にする',
   'Mark all sessions as read': 'すべてのセッションを既読にする',
