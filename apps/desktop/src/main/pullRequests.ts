@@ -197,7 +197,7 @@ function readChecks(root: string, n: number): Promise<PullRequestCheck[] | null>
     // gh ends with an error code while checks fail or run; its JSON is what it says.
     const checks = parsePullRequestChecks(r.out)
     if (checks.length || /^\s*\[/.test(r.out)) return checks
-    return /no checks reported/i.test(r.err) ? [] : null
+    return r.failed && /no checks reported/i.test(r.err) ? [] : null
   })
 }
 
