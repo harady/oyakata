@@ -73,8 +73,11 @@ export interface MailParts {
   status(sessionId: string): SessionStatus | undefined
   /** Whether the session's agent has ended, its shell left open (see AGENT_ENDED_MARK). */
   agentEnded(sessionId: string): boolean
-  /** Types a message into a session's agent and sends it, if it is at rest at its prompt now. */
-  type(sessionId: string, text: string): Promise<boolean>
+  /**
+   * Types a message into a session's agent and sends it, if it is at rest at its prompt now.
+   * 'unsure': its window took it and never said what became of it (it may have been typed in).
+   */
+  type(sessionId: string, text: string): Promise<boolean | 'unsure'>
   /** The session is at work for another agent from here (see core's DelegatedTurns). */
   delegated(sessionId: string, plain?: number): void
   /**
@@ -86,8 +89,8 @@ export interface MailParts {
    * Gives the agent a message in the middle of its turn: whether it took it, refused it, or has said
    * neither for a while ('unknown'); what it says after that, or its stopping first, goes to `later`.
    * 'later': it could not be given just now (Claude Code's input box not free), but may be in a
-   * while, as the turn goes on. 'left': typed into Claude Code's input box, but never seen sent
-   * from there (it may yet be, with someone's words).
+   * while, as the turn goes on. 'left': maybe typed into Claude Code's input box, but never seen
+   * sent from there (it may yet be, with someone's words), or its window never said.
    */
   steer?(sessionId: string, text: string, later: (what: 'taken' | 'refused' | 'stopped') => void): Promise<'taken' | 'refused' | 'unknown' | 'later' | 'left'>
   /** Types one of the agent's own commands (its /compact) and sends it, if it is at rest at its prompt now. */
@@ -469,11 +472,12 @@ async function deliver(sessionId: string): Promise<boolean> {
     ? await Promise.resolve()
         .then(() => p.steer!(sessionId, text, (what) => answeredLater(sessionId, batch, what)))
         .catch(() => 'refused' as const)
-    : (await Promise.resolve()
-          .then(() => p.type(sessionId, text))
-          .catch(() => false))
-      ? 'taken'
-      : 'refused'
+    : await Promise.resolve()
+        .then(() => p.type(sessionId, text))
+        .then(
+          (ok) => (ok === true ? ('taken' as const) : ok === 'unsure' ? ('left' as const) : ('refused' as const)),
+          () => 'refused' as const,
+        )
   typing.delete(sessionId)
   if (midTurn) {
     for (const m of batch) steering.delete(m)
@@ -501,8 +505,10 @@ async function deliver(sessionId: string): Promise<boolean> {
     // Its input box not free just now: given into the turn a while later, or once it is over.
     heldLong(sessionId, held.get(sessionId) ?? [], status)
   } else if (result === 'left') {
-    // In its input box, never seen sent: never given again (it may yet go, with someone's words),
-    // its sender told it may not have gone in.
+    // Maybe typed in, never seen sent (left in its input box, or its window never said): never
+    // given again (it may yet go, with someone's words), its sender told it may not have gone in.
+    // At rest, what comes next waits for the turn it may have started.
+    if (!midTurn) started.set(sessionId, { at: Date.now(), left: false })
     takeOut(sessionId, batch)
     tellUnsure(sessionId, batch, 'left')
   } else if (midTurn) {

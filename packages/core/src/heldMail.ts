@@ -143,7 +143,7 @@ export function sessionMailDeliveredText(to: Pick<Session, 'title'>, count: numb
 export function sessionMailUnsureText(to: Pick<Session, 'title'>, sentAt: string, why: 'stopped' | 'restarted' | 'left'): string {
   const what =
     why === 'left'
-      ? 'it was typed into its input box, but not seen sent from there (someone typed there meanwhile, or a screen of its own stayed over the box)'
+      ? 'it may have been typed into its input box, but was not seen sent from there'
       : `${why === 'stopped' ? 'the session stopped' : 'Oyakata restarted'} before it said it took it`
   return (
     `[Oyakata: your message to the session ${JSON.stringify(to.title)} (sent at ${sentAt}) may not have gone in: ` +

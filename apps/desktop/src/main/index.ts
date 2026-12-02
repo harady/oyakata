@@ -98,6 +98,7 @@ import type { AgentEvent, AppInfo, CodexWorktreeResult, SpawnRequest, StatusSour
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
+import { WindowActs } from './windowActs'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { stopHiddenRuns } from './hiddenRun'
@@ -716,16 +717,15 @@ function chatsShownChanged(): void {
 /** The sessions each phone shows as a chat now (see mobile.ts). */
 const phoneChats = new Map<string, string[]>()
 
+/** How long a phone's act may take before it counts as not done (or unsure, once its page took it). */
+const PHONE_ACT_MS = 20_000
 /**
  * What a phone asked to be done in a session's terminal (see MobileAct), and messages from other
  * sessions to type in (see sessionMail.ts), waiting for the page of the window that does it to
- * take it (phone:acts), each with what to call once it is done.
+ * take it (phone:acts), each answered once (phone:act-done). Not taken within PHONE_ACT_MS (the
+ * page still loading, say), one is taken back, never done later (see WindowActs).
  */
-const phoneQueue = new Map<number, { n: number; sessionId: string; act: MobileAct | SessionMailAct | SessionCommandAct }[]>()
-const phoneDone = new Map<number, (ok: boolean | 'unsure', why?: MailNotNow) => void>()
-let phoneActs = 0
-/** How long a phone's act may take before it counts as not done. */
-const PHONE_ACT_MS = 20_000
+const phoneActs = new WindowActs<MobileAct | SessionMailAct | SessionCommandAct, MailNotNow>(PHONE_ACT_MS)
 /**
  * How long a message given into Claude Code's turn under way may take: its window waits to see it
  * sent, a screen of Claude Code's own over its input box meanwhile, up to ten minutes (see
@@ -753,34 +753,29 @@ function windowForPhone(sessionId: string): AppWindow | null {
  * A message from another session not typed in: `notTyped` hears why, as the page says.
  */
 function phoneAct(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, notTyped?: (why: MailNotNow) => void): Promise<boolean> {
-  return actInWindow(sessionId, act, PHONE_ACT_MS, false, notTyped).then((ok) => ok === true)
+  return actInWindow(sessionId, act, PHONE_ACT_MS, notTyped).then((ok) => ok === true)
 }
 
 /**
- * The same, done, not done, or 'unsure': a message typed into Claude Code's input box as it works,
- * never seen sent from there. Not answered within `ms`: `none`.
+ * The same, done, not done, or 'unsure': maybe done, never said so (a message typed into Claude
+ * Code's input box as it works, never seen sent from there). Not taken by its page within the
+ * usual time: not done (it is taken back, never to be done later). Taken, not answered within
+ * `ms`: 'unsure'. Its page gone first: the same, at once.
  */
-function actInWindow(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, ms: number, none: false | 'unsure', notTyped?: (why: MailNotNow) => void): Promise<boolean | 'unsure'> {
+function actInWindow(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, ms: number, notTyped?: (why: MailNotNow) => void): Promise<boolean | 'unsure'> {
   const w = windowForPhone(sessionId)
   if (!w) return Promise.resolve(false)
   // A window not shown (closed to its icon, or made for this) is not folded while it does it, and
   // folds a while after.
   const unseen = !w.win.isVisible()
   if (unseen) stopFolding()
-  return new Promise((resolve) => {
-    const n = ++phoneActs
-    const done = (ok: boolean | 'unsure', why?: MailNotNow) => {
-      clearTimeout(timer)
-      phoneDone.delete(n)
-      if (ok === false && why) notTyped?.(why)
-      if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && ![...phoneDone.keys()].length) foldLater()
-      resolve(ok)
-    }
-    const timer = setTimeout(() => done(none), ms)
-    phoneDone.set(n, done)
-    phoneQueue.set(w.pageId, [...(phoneQueue.get(w.pageId) ?? []), { n, sessionId, act }])
-    if (!w.win.webContents.isLoading()) w.win.webContents.send('phone:acts-waiting')
+  const asked = phoneActs.ask(w.pageId, sessionId, act, ms).then(({ ok, why }) => {
+    if (ok === false && why) notTyped?.(why)
+    if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && !phoneActs.size) foldLater()
+    return ok
   })
+  if (!w.win.webContents.isLoading()) w.win.webContents.send('phone:acts-waiting')
+  return asked
 }
 
 // Scheduled tasks' runs, started by a window's page (see scheduledTasks.ts): queued for it to take
@@ -802,7 +797,7 @@ function startScheduledRun(task: ScheduledTask): Promise<ScheduledStart> {
     const done = (result: ScheduledStart) => {
       clearTimeout(timer)
       scheduledDone.delete(n)
-      if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && !scheduledDone.size && !phoneDone.size) foldLater()
+      if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && !scheduledDone.size && !phoneActs.size) foldLater()
       resolve(result)
     }
     const timer = setTimeout(() => done({ ok: false, error: 'The window did not start it in time' }), SCHEDULED_START_MS)
@@ -967,13 +962,9 @@ function registerIpc(): void {
   })
   ipcMain.handle('window:elsewhere', (e) => shownElsewhere(windowOf(e.sender)))
   // A phone's acts this page is to do (see phoneAct), taken once; and each done.
-  ipcMain.handle('phone:acts', (e) => {
-    const acts = phoneQueue.get(e.sender.id) ?? []
-    phoneQueue.delete(e.sender.id)
-    return acts
-  })
+  ipcMain.handle('phone:acts', (e) => phoneActs.take(e.sender.id))
   ipcMain.on('phone:act-done', (_e, n: unknown, ok: unknown, why: unknown) => {
-    if (typeof n === 'number') phoneDone.get(n)?.(ok === true || ok === 'unsure' ? ok : false, isMailNotNow(why) ? why : undefined)
+    if (typeof n === 'number') phoneActs.answer(n, ok === true || ok === 'unsure' ? ok : false, isMailNotNow(why) ? why : undefined)
   })
   // Scheduled tasks: their runs this page is to start, taken once; each started; and the tasks.
   ipcMain.handle('scheduled:starts', (e) => {
@@ -2226,8 +2217,9 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     chatsShownChanged()
     dropViewer(me.pageId)
     unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
-    // What a phone asked it to do and it did not take counts as not done (see phoneAct).
-    phoneQueue.delete(me.pageId)
+    // What a phone asked it to do and it did not take counts as not done; what it took and never
+    // answered, as unsure (see WindowActs).
+    phoneActs.pageGone(me.pageId)
   })
   return w
 }
@@ -2725,7 +2717,7 @@ app.whenReady().then(async () => {
       // it up to type in it.
       status: (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
       agentEnded: agentEndedHere,
-      type: (id, text) => phoneAct(id, { kind: 'mail', text }, (why) => mailNotTaken(id, why)),
+      type: (id, text) => actInWindow(id, { kind: 'mail', text }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
       command: (id, text) => phoneAct(id, { kind: 'command', text }),
       delegated: (id, plain) => delegated.asked(id, plain),
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window
@@ -2740,7 +2732,7 @@ app.whenReady().then(async () => {
         // works on. Its turn over, or its agent gone before Enter: as usual. Typed in, never seen
         // sent: never given again.
         let why: MailNotNow | undefined
-        return actInWindow(id, { kind: 'mail', text, midTurn: true }, INTO_TURN_ACT_MS, 'unsure', (w) => (why = w)).then((ok) =>
+        return actInWindow(id, { kind: 'mail', text, midTurn: true }, INTO_TURN_ACT_MS, (w) => (why = w)).then((ok) =>
           ok === true ? 'taken' : ok === 'unsure' ? 'left' : why && why !== 'not-at-rest' ? 'later' : 'refused',
         )
       },
