@@ -251,8 +251,13 @@ if (!args.includes('-p')) {
         out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input, tool_use_id: 'toolu_' + rid, requires_user_interaction: true } })
       } else if (text === 'plan') {
         const rid = 'r' + ++n
+        const input = { plan: '# The plan\\n1. Write hello.txt' }
         asked.set(rid, 'plan')
-        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input: { plan: '# The plan\\n1. Write hello.txt' }, tool_use_id: 'toolu_' + rid } })
+        record({ type: 'assistant', uuid: 'plan' + rid, message: { id: 'msg_plan' + rid, role: 'assistant', content: [
+          { type: 'tool_use', id: 'older_' + rid, name: 'ExitPlanMode', input: { plan: 'Older plan' } },
+          { type: 'tool_use', id: 'toolu_' + rid, name: 'ExitPlanMode', input },
+        ] } })
+        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input, tool_use_id: 'toolu_' + rid } })
       } else if (text === 'write') {
         // As Claude Code does in its stream mode, both its hook and the stream are asked. The hook
         // is asked first here, so what it was told is known (it must not hold the prompt).
@@ -528,6 +533,21 @@ try {
   check('the plan is shown', (await plan.innerText()).includes('Write hello.txt'))
   await plan.getByRole('button', { name: 'Yes, and auto-accept edits' }).click()
   check('approving it goes back to the stream, in the mode chosen', await until(async () => (await page.locator('.chat-list').innerText()).includes('Plan approved (acceptEdits).')), (await page.locator('.chat-list').innerText()).slice(-400))
+  const latestPlan = page.locator('.composer .task-panel').filter({ hasText: 'Latest plan' })
+  await latestPlan.waitFor()
+  check('the latest plan can be reopened above the prompt after approval', !(await latestPlan.locator('.task-panel-body').isVisible()))
+  await latestPlan.locator('summary').click()
+  check('the disclosure shows the newest plan as Markdown', (await latestPlan.getByRole('heading', { name: 'The plan' }).isVisible()) &&
+    (await latestPlan.locator('.task-panel-body').innerText()).includes('Write hello.txt') &&
+    !(await latestPlan.locator('.task-panel-body').innerText()).includes('Older plan'))
+  const planShot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'chat-latest-plan.png'), Buffer.from(planShot, 'base64'))
+  await latestPlan.locator('summary').click()
 
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
