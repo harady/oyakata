@@ -75,6 +75,8 @@ import { draftFiles, sendWithAttachments, useSessionAttachments } from './draftA
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
 import { ChatTasks } from './chatTasks'
+import { askCodexSideQuestion } from './terminalPool'
+import type { CodexSideReply } from '../../shared/api'
 import { ChatFind, rangeOfChatMatch, type ChatFindMatch } from './chatFind'
 
 /**
@@ -2228,6 +2230,52 @@ function Composer(props: {
   approvals.useChatShown(session.id)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
   const picker = usePicker(session, text, setText, ref, codex)
+  const localSide = session.vendor === 'codex' && !chatTerminal().remote
+  const codexSideDraft = localSide && /^\/(?:side|btw)(?:\s+([\s\S]*))?$/.exec(text.trim())
+  const claudeSideDraft = session.vendor === 'claude' && /^\/btw(?:\s|$)/.test(text.trim())
+  const [sideOpen, setSideOpen] = useState(false)
+  const [sideText, setSideText] = useState('')
+  const [sideReply, setSideReply] = useState<CodexSideReply>()
+  const [sideError, setSideError] = useState<string>()
+  const [sidePending, setSidePending] = useState(false)
+  const sideRequest = useRef<string | null>(null)
+  const cancelSide = useCallback(() => {
+    if (sideRequest.current) window.oyakata.cancelCodexSideQuestion(session.id, sideRequest.current)
+    sideRequest.current = null
+  }, [session.id])
+  useEffect(() => {
+    setSideOpen(false)
+    setSideText('')
+    setSideReply(undefined)
+    setSidePending(false)
+    return cancelSide
+  }, [session.vendorSessionId, cancelSide])
+
+  const askSide = async (question: string) => {
+    if (!question.trim() || sideRequest.current) return
+    const id = crypto.randomUUID()
+    sideRequest.current = id
+    setSideReply(undefined)
+    setSidePending(true)
+    let reply: CodexSideReply
+    try {
+      reply = await askCodexSideQuestion(session, id, question)
+    } catch {
+      reply = { ok: false, error: 'failed' }
+    }
+    if (sideRequest.current !== id) return
+    sideRequest.current = null
+    setSidePending(false)
+    setSideReply(reply)
+  }
+  const closeSide = () => {
+    cancelSide()
+    setSideOpen(false)
+    setSideText('')
+    setSideReply(undefined)
+    setSidePending(false)
+    ref.current?.focus()
+  }
   const followUps = useCodexFollowUps(session.id, codex)
   const [followUpError, setFollowUpError] = useState(false)
   const queueing = useSyncExternalStore(subscribeQueueing, () => queueingDrafts.has(session.id))
@@ -2300,7 +2348,7 @@ function Composer(props: {
 
   const attachments = props.attachments
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
-  const canSend = hasMessage && !choosing
+  const canSend = hasMessage && (!choosing || !!codexSideDraft)
   const showStatus = codex && attachments.length === 0 && text.trim() === '/status'
   const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
     !showStatus && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length)
@@ -2351,7 +2399,27 @@ function Composer(props: {
    */
   const send = async (anyway = false): Promise<boolean> => {
     // Looked at again now: a screen may have opened since the last look.
-    if (sending.current || queueingDrafts.has(session.id) || !hasMessage || (!anyway && lookForSelector())) return false
+    if (sending.current || queueingDrafts.has(session.id) || !hasMessage) return false
+    setSideError(undefined)
+    if (codexSideDraft) {
+      if (attachments.length || props.attachmentsLoading) {
+        setSideError('Send a side question without attachments.')
+        return false
+      }
+      if (sideRequest.current) return false
+      const question = codexSideDraft[1]?.trim() ?? ''
+      setSideOpen(true)
+      setSideText(question)
+      setSideReply(undefined)
+      setText('')
+      if (question) void askSide(question)
+      return false
+    }
+    if (claudeSideDraft && !props.onShowTerminal) {
+      setSideError('Claude Code side questions are available in the terminal.')
+      return false
+    }
+    if (!anyway && lookForSelector()) return false
     if (props.attachmentsLoading) {
       setSendQueued(true)
       return false
@@ -2386,13 +2454,15 @@ function Composer(props: {
       setPlanError(undefined)
       lastSentAt.current = Date.now()
       // Codex's compaction is an operation on the conversation, not a message it will record.
-      if (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length)) props.onSent(text.trim(), attachments.length)
+      if (!claudeSideDraft && (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length))) {
+        props.onSent(text.trim(), attachments.length)
+      }
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
       if (draftText(session.id) === text) setText('')
       props.onDiscardAttachments(attachments)
       setFailed(false)
-      return true
+      return !claudeSideDraft
     }
     setFailed(true)
     return false
@@ -2559,6 +2629,42 @@ function Composer(props: {
       {codex && <CodexFollowUpList entries={followUps} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
       {codex && followUpError && <div className="composer-note ask" role="alert">{t('Could not update the queued follow-up.')}</div>}
       {props.attachmentsError && <div className="composer-note ask" role="status">{t('Some draft attachments could not be saved or removed.')}</div>}
+      {sideError && <div className="composer-note ask" role="alert">{t(sideError)}</div>}
+      {sideOpen && (
+        <section className="side-question" aria-label={t('Side question')} onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
+          event.preventDefault()
+          event.stopPropagation()
+          closeSide()
+        }}>
+          <header><strong>{t('Side question')}</strong><button type="button" className="mini" aria-label={t('Close side question')} onClick={closeSide}>×</button></header>
+          <form onSubmit={(event) => { event.preventDefault(); void askSide(sideText) }}>
+            <textarea
+              aria-label={t('Ask a side question')}
+              autoFocus
+              rows={2}
+              maxLength={8000}
+              value={sideText}
+              disabled={sidePending}
+              onChange={(event) => setSideText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+                event.preventDefault()
+                void askSide(sideText)
+              }}
+            />
+            <button type="submit" className="primary" disabled={sidePending || !sideText.trim()}>{t('Ask')}</button>
+          </form>
+          {sidePending && <p role="status">{t('Answering the side question…')}</p>}
+          {sideReply?.ok && <MessageText text={sideReply.answer} />}
+          {sideReply && !sideReply.ok && (
+            <p role="alert">{t(sideReply.error === 'not-ready'
+              ? 'Wait for Codex to save the conversation, then ask again.'
+              : sideReply.error === 'stopped' ? 'The side question stopped.'
+                : 'Could not answer the side question.')}</p>
+          )}
+        </section>
+      )}
       <div className="composer-box">
         <PickerList picker={picker} />
         <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
@@ -2597,7 +2703,7 @@ function Composer(props: {
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
-        {canQueue && <button className="mini" disabled={queueing} title={t('Queue for the next turn')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}
+        {canQueue && !codexSideDraft && !claudeSideDraft && <button className="mini" disabled={queueing} title={t('Queue for the next turn')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
         {working && !hasMessage ? (
           <button className="primary send stop" onClick={() => chatTerminal().sendEscape(session.id)} aria-label={t('Stop')} title={t('Stops the current turn (Esc)')}>

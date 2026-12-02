@@ -44,6 +44,8 @@ const finishFirstCompaction = join(userData, 'finish-first-compaction')
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
 const FORK = '0a0b0c0d-1111-7222-8333-944455566678'
 const REWOUND = '0a0b0c0d-1111-7222-8333-944455566679'
+const SIDE = '0a0b0c0d-1111-7222-8333-944455566680'
+const rejectEphemeral = join(userData, 'reject-ephemeral')
 const permissionMethod = 'item/permissions/requestApproval'
 const requestedAccess = {
   network: { enabled: true },
@@ -117,9 +119,17 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
     } else if (m.method === 'thread/read') {
       const active = turn || existsSync(${JSON.stringify(activeOnRead)})
       const status = m.params.threadId !== threadId ? 'notLoaded' : active ? 'active' : 'idle'
-      out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), status: { type: status } } } })
+      out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), modelProvider: 'stand-in', status: { type: status } } } })
+    } else if (m.method === 'config/read') {
+      out({ id: m.id, result: { config: { mcp_servers: { sample: { enabled: true } } } } })
     } else if (m.method === 'thread/fork') {
       const source = rollout(m.params.threadId)
+      if (m.params.ephemeral) {
+        const ephemeral = !existsSync(${JSON.stringify(rejectEphemeral)})
+        threadId = '${SIDE}'
+        out({ id: m.id, result: { thread: { id: threadId, ephemeral, path: ephemeral ? null : rollout(threadId) }, model: m.params.model, modelProvider: 'stand-in', sandbox: { type: 'readOnly' }, approvalPolicy: 'never' } })
+        continue
+      }
       if (m.params.beforeTurnId) {
         const lines = readFileSync(source, 'utf8').trimEnd().split('\\n')
         const at = lines.findIndex((line) => {
@@ -187,6 +197,12 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       const started = { id: m.id, result: { turn: { id: turn, status: 'inProgress' } } }
       if (!lateStart) out(started)
       out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
+      if (threadId === '${SIDE}') {
+        out({ method: 'item/completed', params: { threadId, turnId: turn, item: { type: 'agentMessage', text: 'Side answer only', phase: 'final_answer' } } })
+        out({ method: 'turn/completed', params: { threadId, turn: { id: turn, status: 'completed' } } })
+        continue
+      }
+      if (text === 'hello') appendFileSync(file, JSON.stringify({ type: 'turn_context', payload: { model: 'stand-in' } }) + '\\n')
       recordEvent({ type: 'task_started', turn_id: turn })
       const images = m.params.input.filter((x) => x.type === 'localImage').length
       // The turn ID stays unique when a new stand-in resumes the conversation.
@@ -388,6 +404,35 @@ try {
   check('status shows the current rate limit from the usage bar', await until(() => contextMenu.getByText('Week · 35% used').isVisible()))
   await page.screenshot({ path: join(shotsDir, 'codex-status.png') })
   await page.keyboard.press('Escape')
+
+  const originalRollout = join(codexHome, 'sessions', '2026', '11', '30', 'rollout-2026-11-30T09-00-00-' + THREAD + '.jsonl')
+  const originalBytes = readFileSync(originalRollout)
+  const side = page.getByRole('region', { name: 'Side question' })
+  await box.fill('/side')
+  await box.press('Enter')
+  await side.getByRole('textbox', { name: 'Ask a side question' }).fill('Which sample was it?')
+  await side.getByRole('button', { name: 'Ask', exact: true }).click()
+  check('the answer appears in a separate side panel', await until(() => side.getByText('Side answer only', { exact: true }).isVisible()))
+  const sideFork = sent().find(m => m.method === 'thread/fork' && m.params.ephemeral)
+  const sideTurn = sent().find(m => m.method === 'turn/start' && m.params.threadId === SIDE)
+  check('the fork uses the same model and a read-only sandbox with no approvals or configured MCP tools',
+    sideFork?.params.threadId === THREAD && sideFork.params.model === 'stand-in' && sideFork.params.sandbox === 'read-only' &&
+    sideFork.params.approvalPolicy === 'never' && sideFork.params.config.mcp_servers.sample.enabled === false &&
+    sideFork.params.config['features.shell_tool'] === false && sideTurn?.params.sandboxPolicy.type === 'readOnly')
+  check('the side question and answer never enter the original record or rendered conversation',
+    originalBytes.equals(readFileSync(originalRollout)) && !(await page.locator('.chat-list').innerText()).includes('Side answer only') &&
+    !sent().some(m => m.params?.threadId === THREAD && m.params.input?.some(input => input.text?.includes('Which sample was it?'))))
+  check('the fork is unsubscribed after its answer', await until(() => sent().some(m => m.method === 'thread/unsubscribe' && m.params.threadId === SIDE)))
+  await capture('codex-side-question.png')
+  await side.getByRole('button', { name: 'Close side question' }).click()
+  writeFileSync(rejectEphemeral, '')
+  await box.fill('/side another question')
+  await box.press('Enter')
+  check('an unsupported fork sends no side turn and never falls back to the main chat', await until(() => side.getByRole('alert').isVisible()) &&
+    sent().filter(m => m.method === 'turn/start' && m.params.threadId === SIDE).length === 1 &&
+    !sent().some(m => m.params?.threadId === THREAD && m.params.input?.some(input => input.text?.includes('another question'))))
+  await side.getByRole('button', { name: 'Close side question' }).click()
+  rmSync(rejectEphemeral)
 
   const compactRequests = () => sent().filter((m) => m.method === 'thread/compact/start')
   const compacting = page.getByText('Compacting the session', { exact: true })
@@ -736,7 +781,7 @@ try {
   check('the fork menu explains that files are shared', (await menu.innerText()).includes('Both chats use the same files.'))
   await capture('codex-chat-fork-menu.png')
   await menu.getByText('Fork conversation', { exact: true }).click()
-  const forkRequest = () => sent().find((m) => m.method === 'thread/fork')
+  const forkRequest = () => sent().find((m) => m.method === 'thread/fork' && !m.params.ephemeral)
   check('a fork asks to copy the original conversation in the same folder', await until(() => forkRequest()?.params.threadId === THREAD && forkRequest()?.params.cwd === work))
   check('the new tab has a distinct title', await until(async () => (await page.locator('.pane .tab.on').innerText()).includes('Codex chat only (fork)')))
   const sessions = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions

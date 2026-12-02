@@ -257,6 +257,8 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('pty:exit', handler)
   },
   streamSend: (sessionId, text, attachments) => ipcRenderer.invoke('stream:send', sessionId, text, attachments),
+  codexSideQuestion: (req) => ipcRenderer.invoke('codex:side-question', req),
+  cancelCodexSideQuestion: (sessionId, id) => ipcRenderer.send('codex:side-question:cancel', sessionId, id),
   codexPlanMode: (sessionId, toggle) => ipcRenderer.invoke('codex:plan-mode', sessionId, toggle),
   codexFollowUps: (sessionId) => ipcRenderer.invoke('codex:follow-ups', sessionId),
   editCodexFollowUp: (sessionId, edit) => ipcRenderer.invoke('codex:follow-up-edit', sessionId, edit),

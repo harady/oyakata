@@ -632,6 +632,13 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   }
 }
 
+export function askCodexSideQuestion(session: Session, id: string, question: string) {
+  return window.oyakata.codexSideQuestion({
+    id, sessionId: session.id, threadId: session.vendorSessionId ?? '',
+    model: infoOf(session.id)?.model ?? session.launch?.model ?? '', question,
+  })
+}
+
 /**
  * Starts a chat-only session: Claude Code in its stream mode, its conversation continued or given
  * an ID now; or Codex through its app-server, its conversation continued or one it names.
