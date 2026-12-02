@@ -171,6 +171,15 @@ async function fileInSession(path: unknown, fromFolder?: string): Promise<string
   }
 }
 
+/** A diff names a file from the repository root; open only a live file in this session's folder. */
+async function changeFilePath(folder: unknown, path: unknown): Promise<string | null> {
+  if (!folderOk(folder) || typeof path !== 'string' || !insidePath(path)) return null
+  const repo = await repoOf(folder)
+  if (!repo) return null
+  const file = join(repo.top, path)
+  return await fileInSession(file, folder) ? file : null
+}
+
 /** A Markdown image relative to its document, read only inside the same session folder. */
 async function documentImage(document: unknown, ref: unknown): Promise<string | null> {
   if (typeof document !== 'string' || typeof ref !== 'string' || !ref || /^[\\/]|[:\0]/.test(ref)) return null
@@ -332,6 +341,7 @@ export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:copyIn', (_e, folder: unknown, sub: unknown, sources: unknown) => copyIntoFolder(folder, sub, sources))
   ipcMain.handle('files:document-image', (_e, document: unknown, ref: unknown) => documentImage(document, ref).catch(() => null))
   ipcMain.handle('files:read', (_e, path: unknown) => readTextFile(path))
+  ipcMain.handle('files:change-path', (_e, folder: unknown, path: unknown) => changeFilePath(folder, path))
   ipcMain.handle('files:write', (_e, path: unknown, text: unknown, expected: unknown, bom: unknown) => writeTextFile(path, text, expected, bom))
   ipcMain.handle('files:list', (_e, folder: unknown, sub: unknown) => folderEntries(folder, sub))
   ipcMain.handle('files:status', (_e, folder: unknown) => folderStatus(folder))

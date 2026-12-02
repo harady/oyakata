@@ -10,7 +10,7 @@
 // as before: whatever writes it (the window, or this when no window does), they are written as
 // they are kept here (`withAttention`).
 
-import { attentionFrom, DelegatedTurns, notifies, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type SessionStatus, type VendorId } from '@oyakata/core'
+import { attentionFrom, DelegatedTurns, notificationDelivery, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type SessionStatus, type VendorId } from '@oyakata/core'
 import { basename } from 'node:path'
 
 /** What is known of a session, from the app's state. */
@@ -47,6 +47,7 @@ let hooks: {
   /** Whether the person can see the session now (shown, with the window in front). */
   looking: (sessionId: string) => boolean
   notify: (note: AttentionNote) => void
+  sound: () => void
   /** The marks changed: the window is told, and the state written. */
   changed: () => void
   language: () => 'en' | 'ja'
@@ -130,10 +131,15 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
 }
 
 function notifyOf(sessionId: string, session: SessionFacts, reason: Attention): void {
-  if (!hooks || !notifies(settings, reason)) return
+  const delivery = notificationDelivery(settings, reason)
+  if (!hooks || delivery === 'unread') return
   const now = Date.now()
   if (now - (lastNotified.get(sessionId) ?? 0) < NOTIFY_AGAIN_AFTER_MS) return
   lastNotified.set(sessionId, now)
+  if (delivery === 'sound') {
+    hooks.sound()
+    return
+  }
   const ja = hooks.language() === 'ja'
   const agent = vendorById(session.vendor).label
   const what = reason === 'finished' ? (ja ? `${agent} が終わりました` : `${agent} finished`) : ja ? `${agent} が返事を待っています` : `${agent} needs you`

@@ -69,6 +69,8 @@ export interface GitRun {
   optional?: boolean
   /** Read a bounded image blob without decoding its bytes as text. */
   base64Limit?: number
+  /** Use the object store on disk without fetching missing objects. */
+  localObjectsOnly?: boolean
 }
 
 /** Runs git in a folder. Never asks for a password: a remote that wants one is skipped. */
@@ -90,7 +92,8 @@ export function git(cwd: string, args: string[], timeout = 20_000, input?: strin
         timeout,
         maxBuffer: run.base64Limit ?? 64 * 1024 * 1024,
         encoding: run.base64Limit ? 'base64' : 'utf8',
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never',
+          ...(run.localObjectsOnly ? { GIT_NO_LAZY_FETCH: '1' } : {}) },
       },
       (err, stdout, stderr) => done({ ok: !err, out: String(stdout), err: String(stderr || err?.message || '') }),
     )

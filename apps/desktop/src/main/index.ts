@@ -108,7 +108,7 @@ import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
-import { branchChanges, changeDiff, changeImages, comparisonBranches, setSessionFolders } from './changes'
+import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, setSessionFolders, stageChangeFile } from './changes'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
@@ -122,6 +122,7 @@ import { attentionMarks, delegated, noteState, noteStatus, seen, setUnread, star
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
 import { keepMailForNextStart, mailNotTaken, mailSessionStopped, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
+import { firstRunSeen, isFirstRun, noteFirstRun } from './firstRun'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { claudeVersion } from './claudeVersion'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
@@ -887,6 +888,9 @@ function registerIpc(): void {
   ipcMain.on('update:installOnQuit', (_e, on: unknown) => setInstallOnQuit(on !== false))
   ipcMain.on('awake:mode', (_e, mode: unknown) => setKeepAwakeMode(keepAwakeMode(parseSettings({ keepAwake: mode }))))
   ipcMain.handle('awake:status', () => keepAwakeStatus())
+  // The guide to a first session: shown on the first run only, until seen (see firstRun.ts).
+  ipcMain.handle('first-run:get', () => isFirstRun(app.getPath('userData'), statePath()))
+  ipcMain.handle('first-run:seen', () => firstRunSeen(app.getPath('userData')))
 
   // The app's state is the main process's: read from its file once, kept here, and given to each
   // page as it loads (a page loaded again, or after its window was folded, gets it as it is now,
@@ -1127,10 +1131,12 @@ function registerIpc(): void {
     return full ? imagePreview(full) : null
   })
   // What a session's folder has changed (see changes.ts). Only read.
-  ipcMain.handle('changes:list', (_e, folder, scope, branch) => branchChanges(folder, scope, branch))
+  ipcMain.handle('changes:list', (_e, folder, scope, comparison) => branchChanges(folder, scope, comparison))
   ipcMain.handle('changes:branches', (_e, folder) => comparisonBranches(folder))
-  ipcMain.handle('changes:images', (_e, folder, group, path, oldPath, scope, branch) => changeImages(folder, group, path, oldPath, scope, branch))
-  ipcMain.handle('changes:diff', (_e, folder, group, path, oldPath, scope, branch) => changeDiff(folder, group, path, oldPath ?? undefined, scope, branch))
+  ipcMain.handle('changes:commits', (_e, folder) => comparisonCommits(folder))
+  ipcMain.handle('changes:stage', (_e, folder, stage, path, oldPath) => stageChangeFile(folder, stage, path, oldPath))
+  ipcMain.handle('changes:images', (_e, folder, group, path, oldPath, scope, comparison) => changeImages(folder, group, path, oldPath, scope, comparison))
+  ipcMain.handle('changes:diff', (_e, folder, group, path, oldPath, scope, comparison) => changeDiff(folder, group, path, oldPath ?? undefined, scope, comparison))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
   ipcMain.handle('pr:list', (_e, roots: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : []))
@@ -2296,6 +2302,8 @@ let stateTimer: ReturnType<typeof setTimeout> | null = null
 /** The state, read from its file the first time. */
 function appState(): unknown {
   if (stateNow === undefined) {
+    // Before anything is written: whether this is the first run (see firstRun.ts).
+    noteFirstRun(app.getPath('userData'), statePath())
     let read: unknown = null
     try {
       // New session pages written before are not opened again: nothing was started on them.
@@ -2836,7 +2844,18 @@ app.whenReady().then(async () => {
       console.error('Could not start the status hook server:', err)
     }
   })
-  startAttention({ looking: (id) => openWindows().some((w) => w.shown.has(id) && inFront(w.win)), notify: showNotification, changed: attentionChanged, language: () => uiLanguage })
+  startAttention({
+    looking: (id) => openWindows().some((w) => w.shown.has(id) && inFront(w.win)),
+    notify: showNotification,
+    sound: () => {
+      if (hiddenWindow) {
+        const tested = globalThis as { oyakataTestNotificationSounds?: number }
+        tested.oyakataTestNotificationSounds = (tested.oyakataTestNotificationSounds ?? 0) + 1
+      } else shell.beep()
+    },
+    changed: attentionChanged,
+    language: () => uiLanguage,
+  })
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
   cleanAttachments(app.getPath('userData'))
