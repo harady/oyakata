@@ -10,9 +10,15 @@ import { copyFile, cp, lstat, open, readdir, readFile, realpath, stat, writeFile
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { IpcMain, WebContents } from 'electron'
-import { copyName, insidePath, isNetworkPath, isPdfFile, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
+import { copyName, insidePath, isNetworkPath, isPdfFile, runsWhenOpened, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, sessionFolderHolding } from './changes'
 import { readBoundedFile } from './readBoundedFile'
+
+/** A local file that could execute when opened is only shown in its folder. */
+export function localFileRunsWhenOpened(path: string, mode: number): boolean {
+  const runnable = process.platform === 'win32' ? (process.env.PATHEXT ?? '').split(';').filter((ext) => /^\.?\w{1,12}$/.test(ext)) : []
+  return runsWhenOpened(path, runnable) || (process.platform !== 'win32' && (mode & 0o111) !== 0)
+}
 
 /** Most rows one folder shows; a bigger one says there are more. */
 const ENTRIES_MAX = 5000
