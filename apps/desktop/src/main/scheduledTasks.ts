@@ -7,7 +7,8 @@
 import { powerMonitor } from 'electron'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { addRuns, cleanLaunchOptions, decideDue, nextDue, parseSchedule, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import { addRuns, cleanLaunchOptions, cleanPrecheck, decideDue, nextDue, parseSchedule, quoteShellArg, sessionEnv, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import { runHidden } from './hiddenRun'
 
 /** What starting a run gave: the session it started, or why it did not. */
 export type ScheduledStart = { ok: true; sessionId: string } | { ok: false; error: string }
@@ -19,6 +20,8 @@ interface Saved {
   checkedAt: Record<string, number>
 }
 
+/** How long a task's check may take: it is meant to be a cheap look, not work. */
+const PRECHECK_MS = 30_000
 /** The longest the timer is set for: a clock changed meanwhile is caught up with by then. */
 const LONGEST_WAIT_MS = 6 * 60 * 60_000
 let file = ''
@@ -63,6 +66,7 @@ export function parseTask(value: unknown): ScheduledTask | null {
     prompt: t.prompt.slice(0, 20_000),
     ...(launch ? { launch } : {}),
     ...(t.worktree === true ? { worktree: true } : {}),
+    ...(cleanPrecheck(t.precheck) ? { precheck: cleanPrecheck(t.precheck) } : {}),
     createdAt: typeof t.createdAt === 'number' ? t.createdAt : Date.now(),
   }
 }
@@ -129,7 +133,7 @@ export async function lookNow(now = Date.now()): Promise<void> {
       // Never back: a clock set back does not make the times since then due again.
       saved.checkedAt[task.id] = Math.max(since, now)
       if (decision.skipped.length) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], decision.skipped)
-      if (decision.run !== null) await run(task, decision.run)
+      if (decision.run !== null) await run(task, decision.run, true)
     }
     // With no task, nothing is written (nor is any timer set).
     if (saved.tasks.length) save()
@@ -138,7 +142,38 @@ export async function lookNow(now = Date.now()): Promise<void> {
   }
 }
 
-async function run(task: ScheduledTask, dueAt: number): Promise<ScheduledRun> {
+/**
+ * Runs a task's check in its folder, in the user's shell (it is what the user wrote for the task):
+ * null when it passed, else how it ended. Its output is not kept.
+ */
+function checkFailure(task: ScheduledTask): Promise<string | null> {
+  if (!task.precheck) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    // Elsewhere the line is run as the shell's own command (`exec`), which would end a line of
+    // several commands after the first: so it is given to a shell as one argument.
+    const line = process.platform === 'win32' ? task.precheck! : `/bin/sh -c ${quoteShellArg(task.precheck!, process.platform)}`
+    const check = runHidden(line, { cwd: task.cwd, env: { ...sessionEnv(process.env), NO_COLOR: '1' } })
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      check.kill()
+    }, PRECHECK_MS)
+    check.onData(() => {})
+    check.onExit((code) => {
+      clearTimeout(timer)
+      resolve(timedOut ? `did not end in ${PRECHECK_MS / 1000} seconds` : code === 0 ? null : code === null ? 'could not start' : `exit code ${code}`)
+    })
+  })
+}
+
+/** `check`: a run the schedule asked for looks at the task's check first; one asked for by hand does not. */
+async function run(task: ScheduledTask, dueAt: number, check = false): Promise<ScheduledRun> {
+  const failed = check ? await checkFailure(task) : null
+  if (failed !== null) {
+    const skipped: ScheduledRun = { taskId: task.id, dueAt, at: Date.now(), status: 'skipped-check', detail: failed }
+    saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [skipped])
+    return skipped
+  }
   let started: ScheduledStart
   try {
     started = await startRun(task)

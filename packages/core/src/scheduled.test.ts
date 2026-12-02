@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addRuns, decideDue, dueBetween, nextDue, parseCron, parseSchedule, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
+import { addRuns, cleanPrecheck, decideDue, dueBetween, nextDue, parseCron, parseSchedule, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
 
 // Local times, so the checks read the same in any time zone. 2026-12-07 is a Monday.
 const at = (y: number, mo: number, d: number, h = 0, mi = 0, s = 0) => new Date(y, mo - 1, d, h, mi, s).getTime()
@@ -89,4 +89,11 @@ test('a task keeps its latest runs only', () => {
   assert.equal(many.length, SCHEDULED_RUNS_KEPT)
   assert.deepEqual(many.slice(-2).map((r) => r.dueAt), [1000, 1001])
   assert.equal(many[0]!.dueAt, 2)
+})
+
+test("a task's check is kept as one trimmed line, or dropped when empty", () => {
+  assert.equal(cleanPrecheck('  git diff --quiet  '), 'git diff --quiet')
+  assert.equal(cleanPrecheck('a' + String.fromCharCode(13, 10) + 'b'), 'a b')
+  assert.equal(cleanPrecheck('   '), undefined)
+  assert.equal(cleanPrecheck(5), undefined)
 })

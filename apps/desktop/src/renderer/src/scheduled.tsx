@@ -58,6 +58,7 @@ const RUN_WORDS: Record<ScheduledRun['status'], string> = {
   started: 'Ran',
   'skipped-running': 'Skipped: the previous run was still going',
   'skipped-missed': 'Skipped: missed while Oyakata was not running or the computer slept',
+  'skipped-check': 'Skipped: its check did not pass',
   failed: 'Failed',
 }
 
@@ -199,6 +200,16 @@ export function ScheduledPage(props: {
             <input type="checkbox" checked={draft.worktree === true} onChange={(e) => change({ worktree: e.target.checked || undefined })} />
             {t('Each run in a new worktree')}
           </label>
+          {draft.schedule.kind !== 'manual' && (
+            <label>
+              {t('Check before each run')}
+              <input
+                value={draft.precheck ?? ''}
+                placeholder={t('A command: if it fails, the run is skipped (optional)')}
+                onChange={(e) => change({ precheck: e.target.value || undefined })}
+              />
+            </label>
+          )}
           <fieldset className="scheduled-when">
             <legend>{t('When')}</legend>
             <div className="scheduled-row">

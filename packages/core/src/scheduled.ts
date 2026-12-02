@@ -37,6 +37,11 @@ export interface ScheduledTask {
   launch?: LaunchOptions
   /** Each run in a new git worktree of the folder's repository. */
   worktree?: boolean
+  /**
+   * A short command run in the folder before each scheduled run: one that ends with an error (or
+   * does not end in time) skips that run. "Run now" does not look at it.
+   */
+  precheck?: string
   createdAt: number
 }
 
@@ -47,6 +52,8 @@ export type ScheduledRunStatus =
   | 'skipped-running'
   /** Not started: missed while the app was not running or the computer slept, and not the latest missed. */
   | 'skipped-missed'
+  /** Not started: its check (`precheck`) did not pass (`detail` says how it ended). */
+  | 'skipped-check'
   /** Starting its session failed (`detail` says why). */
   | 'failed'
 
@@ -64,6 +71,8 @@ export interface ScheduledRun {
 
 /** Missed times older than this are not run, only recorded as skipped. */
 export const SCHEDULED_CATCH_UP_MS = 7 * 24 * 60 * 60 * 1000
+/** The longest a task's check can be, in characters. */
+export const SCHEDULED_PRECHECK_MAX = 1000
 /** Runs kept per task: the oldest go first. */
 export const SCHEDULED_RUNS_KEPT = 50
 /** How many missed times are recorded one by one; more are counted in one record. */
@@ -271,6 +280,13 @@ export function decideDue(task: Pick<ScheduledTask, 'id' | 'enabled' | 'schedule
     return { run: null, skipped }
   }
   return { run: latest, skipped }
+}
+
+/** A task's check as saved or typed: one line, trimmed; undefined when nothing is left. */
+export function cleanPrecheck(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const line = value.replace(/\s*[\r\n]+\s*/g, ' ').trim().slice(0, SCHEDULED_PRECHECK_MAX)
+  return line || undefined
 }
 
 /** A task's runs with these added, newest last, keeping only the latest SCHEDULED_RUNS_KEPT. */
