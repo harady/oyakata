@@ -20,6 +20,7 @@ import {
   askAnswerKeys,
   shownConversation,
   type ShownCache,
+  type TranscriptView,
   formatChatQuote,
   type ChangedFile,
   filesChangedSince,
@@ -883,13 +884,18 @@ function blockKey(block: { kind: string; id: string }): string {
 }
 
 export function keptChatViews(): unknown {
-  return { views: [...chatViews], open: [...openRows] }
+  return { views: [...chatViews], open: [...openRows], transcriptViews: [...transcriptViews] }
 }
 
 export function restoreChatViews(kept: unknown): void {
-  const k = kept as { views?: unknown; open?: unknown } | null
+  const k = kept as { views?: unknown; open?: unknown; transcriptViews?: unknown } | null
   if (!k || typeof k !== 'object') return
   if (Array.isArray(k.open)) for (const e of k.open) if (Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'boolean' && !openRows.has(e[0])) openRows.set(e[0], e[1])
+  if (Array.isArray(k.transcriptViews)) {
+    for (const entry of k.transcriptViews) {
+      if (Array.isArray(entry) && typeof entry[0] === 'string' && (entry[1] === 'thinking' || entry[1] === 'verbose')) transcriptViews.set(entry[0], entry[1])
+    }
+  }
   if (!Array.isArray(k.views)) return
   for (const entry of k.views) {
     if (!Array.isArray(entry) || typeof entry[0] !== 'string') continue
@@ -1562,6 +1568,40 @@ const sentCards = new Map<string, SentMessage[]>()
 /** After Ctrl+Enter, time for the message to reach the agent's queue before Esc steers it in. */
 const STEER_AFTER_MS = 1500
 
+const transcriptViews = new Map<string, TranscriptView>()
+const TRANSCRIPT_VIEW_CHANGED = 'oyakata-transcript-view-changed'
+
+function onTranscriptViewChanged(onChange: () => void): () => void {
+  window.addEventListener(TRANSCRIPT_VIEW_CHANGED, onChange)
+  return () => window.removeEventListener(TRANSCRIPT_VIEW_CHANGED, onChange)
+}
+
+function useTranscriptView(sessionId: string): TranscriptView {
+  return useSyncExternalStore(onTranscriptViewChanged, () => transcriptViews.get(sessionId) ?? 'normal')
+}
+
+function setTranscriptView(sessionId: string, view: TranscriptView): void {
+  if (view === 'normal') transcriptViews.delete(sessionId)
+  else transcriptViews.set(sessionId, view)
+  window.dispatchEvent(new Event(TRANSCRIPT_VIEW_CHANGED))
+}
+
+function availableTranscriptViews(items: readonly ChatItem[]): readonly TranscriptView[] {
+  return items.some((item) => item.kind === 'thinking') ? ['normal', 'thinking', 'verbose'] : ['normal', 'verbose']
+}
+
+export function cycleTranscriptView(session: Session): void {
+  const choices = availableTranscriptViews(conversationFor(session).view.items)
+  const current = transcriptViews.get(session.id) ?? 'normal'
+  setTranscriptView(session.id, choices[(choices.indexOf(current) + 1) % choices.length]!)
+}
+
+export function useTranscriptViewOptions(session: Session) {
+  const { items } = useConversation(session)
+  const view = useTranscriptView(session.id)
+  return { view, choices: availableTranscriptViews(items), select: (choice: TranscriptView) => setTranscriptView(session.id, choice) }
+}
+
 export function ChatView(props: {
   session: Session
   status: SessionStatus
@@ -1573,6 +1613,8 @@ export function ChatView(props: {
 }) {
   const { session, status, onRewind } = props
   const { items, loaded } = useConversation(session)
+  const transcriptView = useTranscriptView(session.id)
+  const view = session.vendor === 'claude' ? transcriptView : undefined
   // Offered for a chat-only Claude Code session with a conversation, at rest between turns.
   const rewindBusy = status === 'working' || status === 'needs-approval' || status === 'background'
   const itemsNow = useRef(items)
@@ -1730,7 +1772,7 @@ export function ChatView(props: {
   }, [busy])
   // The turns before the last one are worked out once, not on every line added (see shownConversation).
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
-  const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current, sawWorking), [shownItems, busy, sawWorking])
+  const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current, sawWorking, view), [shownItems, busy, sawWorking, view])
   const todos = useMemo(() => latestTodos(items), [items])
   const plan = useMemo(() => {
     if (session.vendor !== 'claude') return
