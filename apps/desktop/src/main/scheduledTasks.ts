@@ -224,6 +224,12 @@ async function run(task: ScheduledTask, dueAt: number, check = false): Promise<S
   const record: ScheduledRun = started.ok
     ? { taskId: task.id, dueAt, at: Date.now(), status: 'started', sessionId: started.sessionId, ...(check ? {} : { manual: true }) }
     : { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: started.error }
+  // Removed while it was being started: its record has nowhere to go, but the session it started
+  // still works, so it keeps its place until it ends.
+  if (!saved.tasks.some((x) => x.id === task.id)) {
+    if (started.ok && check) saved.orphans = { ...saved.orphans, [started.sessionId]: record.at }
+    return record
+  }
   saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
   return record
 }
