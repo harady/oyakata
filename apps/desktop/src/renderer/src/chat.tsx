@@ -841,7 +841,8 @@ function PlainToolRow(props: { tool: ChatTool }) {
 const ChatFolder = createContext('')
 
 /** The user's messages Send now brought into a turn, marked as such. */
-const SentNow = createContext<ReadonlySet<string>>(new Set())
+const NO_STEERED_MESSAGES: ReadonlySet<string> = new Set()
+const SentNow = createContext(NO_STEERED_MESSAGES)
 const ChatFindTarget = createContext<string | undefined>(undefined)
 /**
  * Rows the person opened or closed (a tool call, a turn's steps, its changes), by their block: one
@@ -1149,13 +1150,14 @@ function runSentence(kinds: readonly { kind: ToolKind; count: number }[]): strin
  * still going while it works. It opens to list the calls.
  */
 /** One thing in the conversation as shown: a message, a tool call, a run of calls, or a folded turn's work. */
-function ShownBlock(props: { block: ChatShown }) {
+// Older blocks keep the same object as the conversation grows. The language can change independently.
+const ShownBlock = memo(function ShownBlock(props: { block: ChatShown; language: ReturnType<typeof currentLanguage> }) {
   const { block } = props
   if (block.kind === 'turn-steps') return <TurnStepsRow steps={block} />
   if (block.kind === 'turn-changes') return <TurnChangesCard id={block.id} files={block.files} toolIds={block.toolIds} cut={block.cut} />
   if (block.kind === 'tool-run') return <ToolRunRow run={block} />
   return <ChatMessage item={block} />
-}
+})
 
 /**
  * The work of a finished turn before its answer (the agent's notes and its tool calls), as
@@ -1180,7 +1182,7 @@ function TurnStepsRow(props: { steps: ChatTurnSteps }) {
         </summary>
         <div className="turn-steps-body">
           {blocks.map((block) => (
-            <ShownBlock key={`${block.kind}:${block.id}`} block={block} />
+            <ShownBlock key={`${block.kind}:${block.id}`} block={block} language={currentLanguage()} />
           ))}
         </div>
       </details>
@@ -1966,7 +1968,7 @@ export function ChatView(props: {
   return (
     <ChatFolder.Provider value={session.cwd}>
     <ReadWhole.Provider value={readWholeHere}>
-    <SentNow.Provider value={steered.messages}>
+    <SentNow.Provider value={steered.messages.size ? steered.messages : NO_STEERED_MESSAGES}>
     <Rewind.Provider value={rewind}>
     <FollowLatest.Provider value={followLatest}>
     <ChatFindTarget.Provider value={searchMatch?.itemId}>
@@ -2022,12 +2024,12 @@ export function ChatView(props: {
         ) : (
           <>
             {start > 0 && <div ref={beforeRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(start) }} />}
-            {onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} />)}
+            {onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} language={currentLanguage()} />)}
             {end < blocks.length && <div ref={afterRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(blocks.length - end) }} />}
           </>
         )}
         {begun.map((m) => (
-          <ShownBlock key={`sent:${m.id}`} block={{ kind: 'user', id: `sent:${m.id}`, text: m.text, images: [] }} />
+          <ShownBlock key={`sent:${m.id}`} block={{ kind: 'user', id: `sent:${m.id}`, text: m.text, images: [] }} language={currentLanguage()} />
         ))}
         {streamingText.map((text, i) => (
           <div key={`streaming:${i}`} className="chat-streaming">
