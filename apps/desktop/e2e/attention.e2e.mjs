@@ -176,6 +176,27 @@ try {
   check('an agent that needs the user notifies', await until(page, async () => (await notifications()).length === 2))
   check('saying so', (await notifications())[1]?.title === 'Other work - Claude needs you', JSON.stringify((await notifications())[1]))
 
+  const markElsewhere = () => page.evaluate(() => {
+    window.oyakata.setUnread('s_other', true)
+    window.oyakata.setUnread('s_docs', true)
+  })
+  await markElsewhere()
+  check('unread sessions in both workbenches are counted', await until(page, async () => (await badge()) === 2))
+  await page.locator('.pane .xterm:visible').click()
+  await page.waitForFunction(() => Boolean(document.activeElement?.closest('.xterm')))
+  await page.keyboard.press('Shift+Escape')
+  check('Shift+Esc leaves the unread marks alone in the terminal', (await badge()) === 2)
+  await page.locator('.pane .tab.on').focus()
+  await page.keyboard.press('Shift+Escape')
+  const allRead = async () => (await badge()) === 0 && !sessionOf('s_other').unread && !sessionOf('s_docs').unread
+  check('Shift+Esc clears the marks and the taskbar count across workbenches', await until(page, allRead))
+  await markElsewhere()
+  await until(page, async () => (await badge()) === 2)
+  await page.keyboard.press('Control+Slash')
+  await page.getByRole('dialog', { name: 'Keyboard shortcuts' }).getByRole('button', { name: 'Mark all sessions as read' }).click()
+  check('the shortcut sheet can mark all sessions read too', await until(page, allRead))
+  await page.keyboard.press('Escape')
+
   cue('s_main', 'turn')
   check('the current session has finished', await until(page, async () => (await row('Main work').innerText()).includes('Done')))
   await page.keyboard.press('Control+j')

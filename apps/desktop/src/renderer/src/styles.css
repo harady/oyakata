@@ -1071,6 +1071,7 @@ button.p-branch:hover { text-decoration: underline; }
 .shortcut-row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--off-soft); }
 .shortcut-row dt { min-width: 0; }
 .shortcut-row dd { margin: 0; flex-shrink: 0; }
+.shortcut-action { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
 .palette kbd { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--field); color: var(--ink); }
 .palette-input { margin: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 8px 12px; font: inherit; font-size: 14px; outline: 0; }
 .palette-input:focus { border-color: var(--focus); }

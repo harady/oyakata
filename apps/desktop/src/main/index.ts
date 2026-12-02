@@ -118,7 +118,7 @@ import { copyFileToClipboard } from './fileClipboard'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
-import { attentionMarks, delegated, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
+import { attentionMarks, clearUnread, delegated, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
 import { keepMailForNextStart, mailNotTaken, mailSessionStopped, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
@@ -1044,6 +1044,9 @@ function registerIpc(): void {
   })
   ipcMain.on('attention:set-unread', (_e, sessionId: unknown, on: unknown) => {
     if (typeof sessionId === 'string') setUnread(sessionId, on === true)
+  })
+  ipcMain.on('attention:clear-unread', (e) => {
+    if (windowOf(e.sender)) clearUnread()
   })
   // A session finished or needs the user: the computer's own notification. Clicking it shows
   // the window and the session. A test run keeps them in the app instead.
