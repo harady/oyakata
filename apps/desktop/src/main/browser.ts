@@ -69,9 +69,9 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void, 
       } else if (input.shift && key === 't') {
         event.preventDefault()
         if (!input.isAutoRepeat && !page.isDestroyed()) page.send('browser:reopen')
-      } else if (!input.shift && key === 'f') {
+      } else if (!input.shift && (key === 'f' || key === 'l')) {
         event.preventDefault()
-        if (!input.isAutoRepeat && !page.isDestroyed()) page.send('browser:find', guest.id)
+        if (!input.isAutoRepeat && !page.isDestroyed()) page.send('browser:shortcut', guest.id, key === 'f' ? 'find' : 'address')
       }
     })
     guest.setWindowOpenHandler(({ url }) => {

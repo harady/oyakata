@@ -440,7 +440,7 @@ export interface OyakataApi {
   /** The branches a new worktree may start from (and be on), and those checked out in a worktree already. */
   /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */
   onBrowserOpen(cb: (url: string) => void): () => void
-  onBrowserFind(cb: (guestId: number) => void): () => void
+  onBrowserShortcut(cb: (guestId: number, action: 'find' | 'address') => void): () => void
   /** Ctrl+Shift+T pressed inside a page: the app reopens the last closed page. */
   onBrowserReopen(cb: () => void): () => void
   browserDownloads(guestId: number): Promise<BrowserDownload[]>
