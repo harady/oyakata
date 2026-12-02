@@ -558,7 +558,7 @@ export function ChipMenu(props: {
  * 1 to 9 pick the item with that number, right opens a submenu and left goes back from it.
  */
 export function menuKeys(e: KeyboardEvent): void {
-  if (e.ctrlKey || e.altKey || e.metaKey) return
+  if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.keyCode === 229) return
   // Typing in a box of the menu (a model ID) is typing: its digits pick nothing.
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
   const current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -766,14 +766,27 @@ function ModelMenu(props: {
       <div className="submenu-anchor">
         <MenuItem label={t('Other model')} arrow expanded={sub === 'other'} onPick={() => setSub('other')} onHover={() => setSub('other')} />
         {sub === 'other' && (
-          <div className="options-menu submenu" role="dialog" aria-label={t('Other model')}>
+          <div
+            className="options-menu submenu"
+            role="dialog"
+            aria-label={t('Other model')}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowLeft' || e.nativeEvent.isComposing || !(e.target instanceof HTMLButtonElement) || !e.target.matches('.menu-item')) return
+              e.preventDefault()
+              e.stopPropagation()
+              setSub(null)
+              e.currentTarget.parentElement?.querySelector<HTMLElement>(':scope > .menu-item')?.focus()
+            }}
+          >
             {others.length > 0 && (
-              <MenuList>
-                {others.map((m) => (
-                  <MenuItem key={m.id} label={t(m.label)} checked={launch.model === m.id} onPick={() => pickModel(m.id)} />
-                ))}
+              <>
+                <div className="menu-list" role="menu" aria-label={t('Other model')}>
+                  {others.map((m, i) => (
+                    <MenuItem key={m.id} label={t(m.label)} digit={i + 1} checked={launch.model === m.id} onPick={() => pickModel(m.id)} />
+                  ))}
+                </div>
                 <hr />
-              </MenuList>
+              </>
             )}
             <form
               className="menu-form"
