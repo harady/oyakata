@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   activeWorkbench,
   defaultSessionView,
@@ -76,7 +76,6 @@ import {
   unarchiveSession,
   stampArchived,
   archivedWorktreesToRemove,
-  notifies,
   unreadCount,
   withAttentionMarks,
   followAgentChange,
@@ -186,7 +185,7 @@ import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
 import { isCompacting } from './compacting'
-import { menuKeys, MenuItem, MenuList, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
+import { MenuItem, MenuList, menuKeys, OPEN_CHIP_EVENT, SessionOptionsChips } from './agents'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
@@ -199,6 +198,7 @@ import { fileManagerName, openFileWith, openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PD
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
 import { addToChatDraft, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
+import { attachDroppedFiles } from './draftAttachments'
 import { ChecksMark } from './checks'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
@@ -213,6 +213,7 @@ import { FileEditor, setEditorLook } from './fileEditor'
 import { ScheduledPage } from './scheduled'
 import { SignInBar } from './signIn'
 import { WorktreeSetupBar } from './worktreeSetupBar'
+import type { DraftWorktreeAttempt } from './newSession'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
@@ -388,6 +389,7 @@ function closeFileTabs(
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
+  const [worktreeAttempts, setWorktreeAttempts] = useState<ReadonlyMap<string, DraftWorktreeAttempt>>(() => new Map())
   // Sessions a rewind is under way for (see onRewind): one at a time each.
   const rewinding = useRef(new Set<string>())
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null)
@@ -659,6 +661,14 @@ export function App() {
   // Remember each session's vendor conversation so the next launch resumes it.
   const stateRef = useRef<AppState | null>(null)
   stateRef.current = state
+  useEffect(() => {
+    setWorktreeAttempts((current) => {
+      if (!current.size) return current
+      const drafts = new Set(state?.sessions.filter((s) => s.draft).map((s) => s.id))
+      if ([...current.keys()].every((id) => drafts.has(id))) return current
+      return new Map([...current].filter(([id]) => drafts.has(id)))
+    })
+  }, [state?.sessions])
 
   // Archived sessions' own worktrees, a month on (see archivedWorktreesToRemove): taken away only
   // when nothing would be lost (no changes, no ignored file differing, no commit only it has; not
@@ -1225,6 +1235,7 @@ export function App() {
       launch: newSessionDefaults(state.settings, vendor),
       cwd: opts.cwd ?? (paneCwd || undefined),
       fallbackCwd: recentFolders(state.sessions)[0],
+      preservedDrafts: new Set(worktreeAttempts.keys()),
       paneId: opts.paneId,
       focusedPaneId: focusedId,
     }
@@ -1235,6 +1246,14 @@ export function App() {
     if (holder) setFocusedPaneId(holder.id)
   }
   const folders = recentFolders(state.sessions)
+  const keepWorktreeAttempt = (id: string, attempt?: DraftWorktreeAttempt) => {
+    setWorktreeAttempts((before) => {
+      const after = new Map(before)
+      if (attempt) after.set(id, attempt)
+      else after.delete(id)
+      return after
+    })
+  }
 
   const paneProps = {
     workbenchId: wb.id,
@@ -1245,6 +1264,7 @@ export function App() {
     folders,
     onNewHere: (paneId: string) => openNew({ paneId }),
     defaultSessionView: defaultSessionView(state.settings),
+    worktreeAttempts,
     defaultSessionAgent: defaultVendor(state.settings),
     onDraftVendor: (session: Session, vendor: VendorId) =>
       update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor) })),
@@ -1252,7 +1272,7 @@ export function App() {
     onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
-    onDraftStart: async (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue): Promise<string | null> => {
+    onDraftStart: async (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue): Promise<string | null> => {
       if (!session.cwd) return null
       // In a worktree of its own: made first, and the session runs there. A failure is said on the page.
       let worktree: (SessionWorktree & { cwd: string }) | undefined
@@ -1265,13 +1285,22 @@ export function App() {
           : choice?.mode === 'pullRequest'
             ? { pullRequest: choice.pullRequest }
             : { name: choice?.name, from: choice?.from, commit: choice?.commit }
+        if (worktreeAttempts.get(session.id)?.creating) return null
+        const attempt = { message, view, attachments, choice, creating: true }
+        keepWorktreeAttempt(session.id, attempt)
         const made = await window.oyakata.createWorktree(session.cwd, { ...worktreeOptions(stateRef.current?.settings), ...chosen })
-        if (!made.ok) return t(made.error)
-        // Closed while it was being made: nothing of it is left behind.
+          .catch(() => ({ ok: false, error: 'Could not create the worktree.' } as const))
+        // Closing the draft cancels the launch, even if Git has already begun making the checkout.
         if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
-          void window.oyakata.removeWorktree(made.root, made.path, made.branch, { discardChanges: true, dropBranch: true })
+          if (made.ok) void window.oyakata.removeWorktree(made.root, made.path, made.branch, { dropBranch: true })
           return null
         }
+        if (!made.ok) {
+          const error = t(made.error)
+          keepWorktreeAttempt(session.id, { ...attempt, creating: false, error })
+          return error
+        }
+        keepWorktreeAttempt(session.id)
         worktree = { cwd: made.cwd, root: made.root, path: made.path, branch: made.branch, ...(made.keepsBranch ? { keepsBranch: true as const } : {}) }
       } else {
         // A folder in a worktree there already: the session keeps which repository and branch it is
@@ -1733,8 +1762,15 @@ export function App() {
         <Sidebar
           state={state}
           statuses={statuses}
+          worktreeAttempts={worktreeAttempts}
+          onShowDraft={(id) => showSessionRef.current(id)}
           elsewhere={elsewhere}
           onGoTo={goTo}
+          onDropFiles={(id, files, workbenchId) => {
+            attachDroppedFiles(id, files)
+            if (workbenchId) goTo(id, workbenchId)
+            else showSessionRef.current(id)
+          }}
           onNew={(cwd) => openNew({ cwd })}
           onScheduled={openScheduled}
           onShow={(id, split) => {
@@ -1824,7 +1860,11 @@ export function App() {
             update((s) => existingId && !s.settings?.quickCommands?.[id] ? s : setQuickCommand(s, id, command))
           }}
           onDelete={(id) => update((s) => setQuickCommand(s, id))}
-          onCopyOutput={quickCommandsTarget.mode === 'insert' ? () => terminals.copyRecentOutput(quickCommandsSession.id) : undefined}
+          terminalOutput={quickCommandsTarget.mode === 'insert' ? {
+            copyRecent: () => terminals.copyRecentOutput(quickCommandsSession.id),
+            selectAll: () => terminals.selectTerminalOutput(quickCommandsSession.id),
+            jumpToLatest: () => terminals.jumpToTerminalLatest(quickCommandsSession.id),
+          } : undefined}
           onClose={closeQuickCommands}
         />
       )}
@@ -1856,12 +1896,13 @@ type PaneProps = {
   onNewHere: (paneId: string) => void
   defaultSessionView: SessionView
   defaultSessionAgent: VendorId
+  worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>
   onDraftVendor: (session: Session, vendor: VendorId) => void
   onSetDefaultAgent: (vendor: VendorId) => void
   onDraftFolder: (session: Session, cwd: string) => void
   onDraftOptions: (session: Session, launch: LaunchOptions) => void
   /** Starts a draft; resolves to why it could not (making its worktree failed), or null. */
-  onDraftStart: (session: Session, message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
+  onDraftStart: (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
   onDraftWorktree: (session: Session, on: boolean) => void
   onDraftCancel: (session: Session) => void
   /** Whether a session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
@@ -1925,7 +1966,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'worktreeAttempts'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 function LayoutView(props: PaneProps & { node: LayoutNode }) {
@@ -2292,6 +2333,8 @@ function AttentionDot(props: { sessions: Session[]; statuses: Record<string, Ses
 
 function Sidebar(props: {
   state: AppState
+  worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>
+  onShowDraft: (id: string) => void
   statuses: Record<string, SessionStatus>
   /** Whether a session's worktree was taken away outside the app. */
   folderGone: (session: Session) => boolean
@@ -2320,6 +2363,7 @@ function Sidebar(props: {
   elsewhere: ReadonlySet<string>
   /** Shows a session in a workbench holding it (its window, when another window shows it). */
   onGoTo: (sessionId: string, workbenchId: string) => void
+  onDropFiles: (sessionId: string, files: File[], workbenchId?: string) => void
 }) {
   // The subagents running under each session: listed under it.
   useSyncExternalStore(terminals.onChildren, terminals.childrenVersion)
@@ -2353,9 +2397,57 @@ function Sidebar(props: {
   const statusOf = (id: string) => props.statuses[id] ?? terminals.statusOf(id)
   // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
   const { listed, archived } = listedSessions(props.state.sessions)
-  const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
+  const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id))
+  const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; keyboardFrom?: HTMLButtonElement } | null>(null)
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
   const [renaming, setRenaming] = useState<string | null>(null)
+  const sessionList = useRef<HTMLElement>(null)
+  const renameReturn = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (renaming !== null || renameReturn.current === null) return
+    const id = renameReturn.current
+    renameReturn.current = null
+    sessionList.current?.querySelector<HTMLButtonElement>(`button.session[data-session-id="${CSS.escape(id)}"]`)?.focus()
+  }, [renaming])
+  const sessionKeys = (e: ReactKeyboardEvent<HTMLButtonElement>, id: string, canRename = false) => {
+    if (e.defaultPrevented || e.target !== e.currentTarget || e.nativeEvent.isComposing || e.keyCode === 229 ||
+      e.ctrlKey || e.metaKey || e.altKey) return
+    if (canRename && e.key === 'F2' && !e.shiftKey) {
+      e.preventDefault()
+      if (!e.repeat) setRenaming(id)
+    } else if ((e.key === 'F10' && e.shiftKey) || (e.key === 'ContextMenu' && !e.shiftKey)) {
+      e.preventDefault()
+      if (e.repeat) return
+      const row = e.currentTarget
+      const { left, bottom } = row.getBoundingClientRect()
+      setRowMenu({ sessionId: id, x: left, y: bottom, keyboardFrom: row })
+    }
+  }
+  const [fileDropRow, setFileDropRow] = useState<string | null>(null)
+  const fileDrop = (session: Session, workbenchId?: string) => {
+    if (session.draft || session.archived || !showsChat(session) || props.folderGone(session)) return {}
+    const row = `${workbenchId ?? 'projects'}:${session.id}`
+    return {
+      'data-file-drop': fileDropRow === row || undefined,
+      onDragOver: (e: ReactDragEvent<HTMLButtonElement>) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'copy'
+        setFileDropRow(row)
+      },
+      onDragLeave: (e: ReactDragEvent<HTMLButtonElement>) => {
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return
+        setFileDropRow((current) => current === row ? null : current)
+      },
+      onDrop: (e: ReactDragEvent<HTMLButtonElement>) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setFileDropRow(null)
+        const files = Array.from(e.dataTransfer.files)
+        if (files.length) props.onDropFiles(session.id, files, workbenchId)
+      },
+    }
+  }
   const menuSession = rowMenu ? props.state.sessions.find((s) => s.id === rowMenu.sessionId) : undefined
   const listContext = { platform: window.oyakata.platform, statusOf, startOfToday: new Date().setHours(0, 0, 0, 0) }
   const groups = groupSessions(listed, listView, listContext)
@@ -2497,9 +2589,13 @@ function Sidebar(props: {
                       <li key={s.id}>
                         <button
                           className={`session ${s.unread ? 'unread' : ''}`}
+                          data-session-id={s.id}
                           data-vendor={s.vendor}
                           title={`${s.title}\n${t('Click to show it in this workbench')}`}
+                          aria-keyshortcuts="Shift+F10 ContextMenu"
+                          {...fileDrop(s, w.id)}
                           onClick={() => props.onGoTo(s.id, w.id)}
+                          onKeyDown={(e) => sessionKeys(e, s.id)}
                           onContextMenu={(e) => {
                             e.preventDefault()
                             setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
@@ -2521,8 +2617,26 @@ function Sidebar(props: {
         )}
       </section>
 
+      {worktreeDrafts.length > 0 && (
+        <ul className="sessions" aria-label={t('New worktrees')}>
+          {worktreeDrafts.map((s) => {
+            const attempt = props.worktreeAttempts.get(s.id)!
+            const label = attempt.creating ? t('Making a worktree…') : t('Worktree creation failed')
+            return (
+              <li key={s.id}>
+                <button className="session" title={s.cwd} onClick={() => props.onShowDraft(s.id)}>
+                  <BranchIcon />
+                  <span className="s-title">{attempt.choice?.name.trim() || folderName(s.cwd)}</span>
+                  <span className="worktree-draft-status">{label}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
       {/* Sessions, grouped by project by default. */}
-      <section className="side-section" aria-label={t('Sessions')}>
+      <section className="side-section" aria-label={t('Sessions')} ref={sessionList}>
         <div className="section-head">
           <button className="section-toggle" aria-expanded={!isFolded('section:sessions')} onClick={() => toggleFolded('section:sessions')}>
             <span className="chevron" aria-hidden="true">
@@ -2632,9 +2746,12 @@ function Sidebar(props: {
                                 }}
                                 onKeyDown={(e) => {
                                   if (e.nativeEvent.isComposing || e.keyCode === 229) return
-                                  if (e.key === 'Enter') e.currentTarget.blur()
-                                  if (e.key === 'Escape') {
+                                  if (e.key === 'Enter') {
+                                    renameReturn.current = s.id
+                                    e.currentTarget.blur()
+                                  } else if (e.key === 'Escape') {
                                     e.stopPropagation()
+                                    renameReturn.current = s.id
                                     setRenaming(null)
                                   }
                                 }}
@@ -2647,12 +2764,16 @@ function Sidebar(props: {
                           <li>
                             <button
                               className={`session ${s.unread ? 'unread' : ''}`}
+                              data-session-id={s.id}
                               data-vendor={s.vendor}
+                              aria-keyshortcuts="F2 Shift+F10 ContextMenu"
+                              {...fileDrop(s)}
                               onClick={(e) => {
                                 // React also receives a click before the double-click event. Show the session only once.
                                 if (e.detail < 2) props.onShow(s.id, e.altKey)
                               }}
                               onDoubleClick={(e) => { if (!e.altKey) setRenaming(s.id) }}
+                              onKeyDown={(e) => sessionKeys(e, s.id, true)}
                               onContextMenu={(e) => {
                                 e.preventDefault()
                                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
@@ -2781,6 +2902,7 @@ function Sidebar(props: {
       {rowMenu && menuSession && (
         <SessionRowMenu
           at={rowMenu}
+          keyboardFrom={rowMenu.keyboardFrom}
           session={menuSession}
           onSplit={() => props.onShow(menuSession.id, true)}
           pullRequest={props.pullRequestOf(menuSession)}
@@ -2830,13 +2952,14 @@ function WindowIcon(props: { className?: string; label: string }) {
 }
 
 /** Closes a menu on Esc (taken first: it must not reach a terminal, where it would stop the agent) or a click outside it. */
-function useMenuDismiss(ref: React.RefObject<HTMLDivElement | null>, onClose: () => void): void {
+function useMenuDismiss(ref: React.RefObject<HTMLDivElement | null>, onClose: () => void, keyboardFrom?: HTMLElement): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
       e.preventDefault()
       e.stopPropagation()
       onClose()
+      keyboardFrom?.focus()
     }
     const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
     window.addEventListener('keydown', onKey, true)
@@ -2845,7 +2968,7 @@ function useMenuDismiss(ref: React.RefObject<HTMLDivElement | null>, onClose: ()
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('mousedown', onDown, true)
     }
-  }, [ref, onClose])
+  }, [ref, onClose, keyboardFrom])
 }
 
 /** A workbench's menu in the sidebar (right-click on its row). */
@@ -2904,6 +3027,7 @@ function WorkbenchRowMenu(props: {
 /** A session's menu in the sidebar (right-click on its row). */
 function SessionRowMenu(props: {
   at: { x: number; y: number }
+  keyboardFrom?: HTMLButtonElement
   session: Session
   pullRequest?: PullRequest
   onSplit: () => void
@@ -2916,7 +3040,10 @@ function SessionRowMenu(props: {
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
-  useMenuDismiss(ref, onClose)
+  useMenuDismiss(ref, onClose, props.keyboardFrom)
+  useLayoutEffect(() => {
+    if (props.keyboardFrom) ref.current?.querySelector<HTMLElement>('.menu-item')?.focus()
+  }, [props.keyboardFrom])
   const pick = (fn: () => void) => () => {
     onClose()
     fn()
@@ -2932,6 +3059,7 @@ function SessionRowMenu(props: {
       aria-label={t('Session')}
       style={{ left: Math.max(8, Math.min(props.at.x, window.innerWidth - 248)), top, maxHeight: `calc(100vh - ${top + 8}px)`, overflowY: 'auto' }}
       onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => menuKeys(e.nativeEvent)}
     >
       <MenuList>
         {!session.archived && <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />}
@@ -3756,6 +3884,7 @@ function Pane(props: {
     if (!tab) return null
     const st = props.statusOf(tab.id)
     const on = tab.id === shownTab
+    const renameFromTitle = on && !tab.draft && tab.vendor === 'claude' && showsChat(tab)
     return (
       <div
         key={tab.id}
@@ -3809,12 +3938,28 @@ function Pane(props: {
               // Enter and Esc in the middle of a Japanese (IME) conversion belong to the conversion.
               if (e.nativeEvent.isComposing || e.keyCode === 229) return
               if (e.key !== 'Enter' && e.key !== 'Escape') return
+              const tabElement = e.currentTarget.parentElement
               if (e.key === 'Enter') e.currentTarget.blur()
               else setRenaming(null)
-              // The keyboard goes back to the session, as after any click on its tab.
-              setTimeout(() => terminals.focusSession(tab.id), 0)
+              // Restore focus to the title button once it replaces the name input.
+              setTimeout(() => {
+                if (renameFromTitle) tabElement?.querySelector<HTMLButtonElement>('.tab-rename')?.focus()
+                else terminals.focusSession(tab.id)
+              }, 0)
             }}
           />
+        ) : renameFromTitle ? (
+          <button
+            type="button"
+            className="tab-title tab-rename"
+            title={t('Rename…')}
+            onClick={(e) => {
+              e.stopPropagation()
+              setRenaming(tab.id)
+            }}
+          >
+            {tab.title}
+          </button>
         ) : (
           <span className="tab-title">{tab.draft ? t('New session') : tab.title}</span>
         )}
@@ -3985,6 +4130,7 @@ function Pane(props: {
             <NewSessionPage
               key={session.id}
               session={session}
+              attempt={props.draft.worktreeAttempts.get(session.id)}
               defaultView={props.draft.defaultSessionView}
               defaultAgent={props.draft.defaultSessionAgent}
               folders={props.draft.folders}

@@ -178,7 +178,7 @@ try {
   for (let i = 0; i < 50 && !(saidEnv = await envSaid()); i++) await page.waitForTimeout(200)
   check('the terminal names itself to the programs in it (TERM_PROGRAM, FORCE_HYPERLINK, COLORTERM)', saidEnv)
 
-  // Links in the output: a file that is there, and a web address. Right-click offers a copy.
+  // Links in the output: right-click a file or click a web address to see its actions.
   const echoedLine ='apps/desktop/package.json https://example.com/docs'
   await page.keyboard.type(`echo ${echoedLine}\r`)
   // Where a piece of the echoed line is drawn on the screen.
@@ -226,11 +226,11 @@ try {
   check('Copy relative path copies it from the session’s folder', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === join('apps', 'desktop', 'package.json'), await app.evaluate(() => globalThis.oyakataTestClipboard))
   const urlPoint = await pointAt('https')
   await page.mouse.move(urlPoint.x, urlPoint.y)
-  await settle(page, 400)
-  await page.mouse.click(urlPoint.x, urlPoint.y, { button: 'right' })
+  await until(page, async () => (await host.getAttribute('title')) === 'Click for link actions', 4000)
+  await page.mouse.click(urlPoint.x, urlPoint.y)
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const urlItems = await linkMenu.locator('.mi-label').allInnerTexts()
-  check('a web address offers its link actions and quick commands', urlItems.join(',') === 'Open link,Open in Oyakata,Copy link,Quick commands…', urlItems.join(','))
+  check('clicking a web address offers its link actions and quick commands', urlItems.join(',') === 'Open link,Open in Oyakata,Copy link,Quick commands…', urlItems.join(','))
   await linkMenu.locator('.menu-item', { hasText: 'Copy link' }).click()
   check('Copy link copies it', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 'https://example.com/docs')
   // Ctrl+click opens a file; one that would run when opened (a script, a program) is only shown in its folder.

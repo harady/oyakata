@@ -313,7 +313,10 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: [{ id: 's_chat', vendor: 'claude', cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true }],
+    sessions: [
+      { id: 's_chat', vendor: 'claude', cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true },
+      { id: 's_shell', vendor: 'shell', cwd: work, title: 'Shell', createdAt: 2 },
+    ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } }],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: 'claude' } },
@@ -365,6 +368,33 @@ try {
   check('a new conversation gets its ID at the start', first.includes('--session-id'), JSON.stringify(first))
   check('with the app’s hooks', first.includes('--settings'))
   check('it shows as a chat, with no terminal', (await page.locator('.pane .xterm:visible').count()) === 0)
+
+  const chatTitle = page.locator('.pane .tab.on .tab-rename')
+  const originalTitle = await chatTitle.innerText()
+  await chatTitle.click()
+  const titleInput = page.getByRole('textbox', { name: 'Session name' })
+  check('one click on the selected chat title opens its name for editing', await titleInput.inputValue() === originalTitle)
+  const renameShot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'chat-only-rename-title.png'), Buffer.from(renameShot, 'base64'))
+  await titleInput.fill('A name to leave unsaved')
+  await titleInput.press('Escape')
+  check('Escape cancels renaming from the title', await until(async () =>
+    (await titleInput.count()) === 0 && await chatTitle.innerText() === originalTitle))
+  check('the title regains keyboard focus after Escape', await until(() =>
+    chatTitle.evaluate((el) => el === document.activeElement)))
+  await page.keyboard.press('Enter')
+  await titleInput.fill('Project review')
+  await titleInput.press('Enter')
+  check('the name changes in the title and on disk', await until(async () =>
+    await chatTitle.innerText() === 'Project review' &&
+    JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')?.title === 'Project review'))
+  check('the renamed title regains keyboard focus after Enter', await until(() =>
+    chatTitle.evaluate((el) => el === document.activeElement)))
 
   const box = page.locator('.composer textarea')
   await box.type('Read @chapt')
@@ -718,6 +748,48 @@ try {
     return existsSync(folder) ? readdirSync(folder).map((dir) => join(folder, dir, draft.name)) : []
   }
 
+  // A sidebar drop works when the destination chat's composer is not mounted.
+  await box.fill('Keep this draft')
+  const sidebar = page.locator('section.side-section[aria-label="Sessions"]')
+  const shellRow = sidebar.locator('.session[data-session-id="s_shell"]')
+  const chatRow = sidebar.locator('.session[data-session-id="s_chat"]')
+  await shellRow.click()
+  await page.locator('.pane .tab.on', { hasText: 'Shell' }).waitFor()
+  await page.locator('.chat').waitFor({ state: 'hidden' })
+  await page.evaluate(() => {
+    const input = document.createElement('input')
+    input.id = 'sidebar-drop-file'
+    input.type = 'file'
+    input.hidden = true
+    document.body.append(input)
+  })
+  await page.locator('#sidebar-drop-file').setInputFiles(source)
+  const dragOn = (row, type) => row.evaluate((el, type) => {
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(document.querySelector('#sidebar-drop-file').files[0])
+    return !el.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }))
+  }, type)
+  check('a shell row does not accept a file drop into a chat', !(await dragOn(shellRow, 'dragover')))
+  check('dragging a file onto a sidebar chat marks its row', await dragOn(chatRow, 'dragover') && await chatRow.getAttribute('data-file-drop') === 'true')
+  const { x, y, width, height } = await chatRow.boundingBox()
+  const rowShot = await app.evaluate(async ({ BrowserWindow }, area) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((done) => setTimeout(done, 250))
+    return (await wc.capturePage(area)).toPNG().toString('base64')
+  }, { x: Math.floor(x), y: Math.floor(y), width: Math.ceil(width), height: Math.ceil(height) })
+  writeFileSync(join(shotsDir, 'sidebar-chat-file-drop.png'), Buffer.from(rowShot, 'base64'))
+  await dragOn(chatRow, 'drop')
+  await page.locator('#sidebar-drop-file').evaluate((el) => el.remove())
+  const dropped = page.getByRole('button', { name: 'Remove draft-note.txt', exact: true })
+  await dropped.waitFor()
+  check('dropping opens that chat and attaches without sending its draft', await box.inputValue() === 'Keep this draft' &&
+    (await savedAttachments(page)).length === 1 &&
+    await page.locator('.chat-user', { hasText: 'Keep this draft' }).count() === 0)
+  await dropped.click()
+  check('the dropped file can be removed from the draft', await until(async () => (await savedAttachments(page)).length === 0))
+  await box.fill('')
+
   // A locally attached file can disappear while the same composer is still open.
   const moved = join(work, 'moved-note.txt')
   writeFileSync(moved, 'Use the saved copy')
@@ -733,6 +805,37 @@ try {
   }, 30_000))
   check('the accepted file is removed from the draft', await until(() => !existsSync(movedDraft.path)))
   await turnEnded()
+
+  const longPaste = 'First line\n' + '資料の行\n'.repeat(3000)
+  const pasteText = (text, inline = false) => box.evaluate((el, { text, inline, mac }) => {
+    const keys = { key: 'V', ctrlKey: !mac, metaKey: mac, shiftKey: true, bubbles: true }
+    if (inline) el.dispatchEvent(new KeyboardEvent('keydown', keys))
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', text)
+    const handled = !el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+    if (inline) el.dispatchEvent(new KeyboardEvent('keyup', keys))
+    return handled
+  }, { text, inline, mac: process.platform === 'darwin' })
+  check('a short text paste keeps the normal inline behavior', !(await pasteText('short example')))
+  check('the alternate paste shortcut keeps long text inline', !(await pasteText(longPaste, true)))
+  await box.fill('Existing draft')
+  check('a long UTF-8 paste goes to an attachment', await pasteText(longPaste))
+  const pasted = page.getByRole('button', { name: 'Remove pasted.txt', exact: true })
+  await pasted.waitFor()
+  const pastedDraft = (await savedAttachments(page)).find((file) => file.name === 'pasted.txt')
+  check('clipboard text is saved intact with the existing draft', !!pastedDraft && !pastedDraft.image &&
+    readFileSync(pastedDraft.path, 'utf8') === longPaste && await box.inputValue() === 'Existing draft')
+  const { x: clipX, y: clipY, width: clipWidth, height: clipHeight } = await page.locator('.composer-box').boundingBox()
+  const pasteShot = await app.evaluate(async ({ BrowserWindow }, area) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((done) => setTimeout(done, 250))
+    return (await wc.capturePage(area)).toPNG().toString('base64')
+  }, { x: Math.floor(clipX), y: Math.floor(clipY), width: Math.ceil(clipWidth), height: Math.ceil(clipHeight) })
+  writeFileSync(join(shotsDir, 'long-paste-attachment.png'), Buffer.from(pasteShot, 'base64'))
+  await pasted.click()
+  check('removing the attached paste clears its copy', await until(async () => (await savedAttachments(page)).length === 0))
+  await box.fill('')
 
   // Unsent files and pasted images are restored from snapshots, even if the original is gone.
   await attach(page, source)

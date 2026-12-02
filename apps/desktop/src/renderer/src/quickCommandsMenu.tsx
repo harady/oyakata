@@ -16,7 +16,11 @@ export function QuickCommandsMenu(props: {
   onUse: (command: QuickCommand) => boolean
   onSave: (id: string | undefined, command: QuickCommand) => void
   onDelete: (id: string) => void
-  onCopyOutput?: () => void
+  terminalOutput?: {
+    copyRecent: () => void
+    selectAll: () => void
+    jumpToLatest: () => void
+  }
   onClose: () => void
 }) {
   const { x, y, mode } = props.target
@@ -35,7 +39,11 @@ export function QuickCommandsMenu(props: {
   useLayoutEffect(() => {
     if (!editing) menu.current?.querySelector<HTMLButtonElement>('button')?.focus()
   }, [editing, count])
-  const { onClose } = props
+  const { onClose, terminalOutput } = props
+  const pick = (action: () => void) => () => {
+    onClose()
+    action()
+  }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return
@@ -80,8 +88,12 @@ export function QuickCommandsMenu(props: {
         </form>
       ) : (
         <>
-          {props.onCopyOutput && (
-            <button className="menu-item" onClick={() => { props.onCopyOutput?.(); onClose() }}>{t('Copy recent output')}</button>
+          {terminalOutput && (
+            <>
+              <button className="menu-item" onClick={pick(terminalOutput.copyRecent)}>{t('Copy recent output')}</button>
+              <button className="menu-item" onClick={pick(terminalOutput.selectAll)}>{t('Select all')}</button>
+              <button className="menu-item" onClick={pick(terminalOutput.jumpToLatest)}>{t('Jump to latest')}</button>
+            </>
           )}
           {props.commands.map(([id, saved]) => (
             <div className="quick-command-row" key={id}>
