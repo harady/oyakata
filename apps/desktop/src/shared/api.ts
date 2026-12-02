@@ -407,6 +407,8 @@ export interface OyakataApi {
   defaultPermission(vendor: VendorId, cwd: string): Promise<DefaultPermission>
   /** Of these commands, the ones whose program is here (by its first word), looked for all at once. */
   findAgents(commands: string[], force?: boolean): Promise<string[]>
+  /** Whether Windows has a Linux distribution available to start as a shell. */
+  hasWindowsWslShell(): Promise<boolean>
   /**
    * Subscription usage for the usage bar. Vendors are asked with the given
    * commands; `force` asks again now instead of using a recent reading.

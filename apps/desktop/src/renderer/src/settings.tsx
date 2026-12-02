@@ -765,18 +765,51 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
  */
 function ShellRow(props: { settings: AppSettings | undefined; update: Update }) {
   const [draft, setDraft] = useState(props.settings?.shell ?? '')
-  const save = () => props.update((s) => setShellCommand(s, draft))
+  const [wsl, setWsl] = useState(false)
+  const windows = window.oyakata.platform === 'win32'
+  useEffect(() => {
+    if (!windows) return
+    let live = true
+    void window.oyakata.hasWindowsWslShell().then((available) => {
+      if (live) setWsl(available)
+    })
+    return () => { live = false }
+  }, [windows])
+  const presets = [
+    { command: '', label: 'System default' },
+    { command: 'powershell.exe -NoLogo', label: 'Windows PowerShell' },
+    { command: 'cmd.exe', label: 'Command Prompt' },
+    ...(wsl ? [{ command: 'wsl.exe', label: 'WSL' }] : []),
+  ]
+  const isPreset = presets.some((preset) => preset.command === draft)
+  const save = (command: string) => props.update((s) => setShellCommand(s, command))
   return (
     <li className="agent-row shell-row" {...settingTarget('agent-shell')}>
+      {windows && (
+        <label>
+          <span className="agent-name">{t('Shell preset')}</span>
+          <select
+            value={isPreset ? draft : 'custom'}
+            onChange={(e) => {
+              const command = e.currentTarget.value
+              setDraft(command)
+              save(command)
+            }}
+          >
+            {presets.map(({ command, label }) => <option key={command} value={command}>{t(label)}</option>)}
+            {!isPreset && <option value="custom" disabled>{t('Custom command')}</option>}
+          </select>
+        </label>
+      )}
       <label>
         <span className="agent-name">{t(vendorById('shell').label)}</span>
         <input
           value={draft}
-          placeholder={window.oyakata.platform === 'win32' ? 'powershell.exe -NoLogo' : '$SHELL -l'}
+          placeholder={windows ? 'powershell.exe -NoLogo' : '$SHELL -l'}
           spellCheck={false}
           aria-label={t('Shell and its arguments')}
           onChange={(e) => setDraft(e.target.value)}
-          onBlur={save}
+          onBlur={() => save(draft)}
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
       </label>

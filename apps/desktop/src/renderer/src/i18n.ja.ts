@@ -268,6 +268,11 @@ export const ja: Readonly<Record<string, string>> = {
   'Codex could not finish compaction.': 'Codex が圧縮を完了できませんでした。',
   'See what fills it': '中身の内訳を見る',
   'Shell and its arguments': 'シェルとその引数',
+  'Shell preset': 'シェルの選択',
+  'System default': 'システムの既定',
+  'Windows PowerShell': 'Windows PowerShell',
+  'Command Prompt': 'コマンド プロンプト',
+  'Custom command': 'カスタム コマンド',
   'The shell Shell sessions start, with its arguments; a path with spaces goes in quotes. New Shell sessions use it; agents start in the default shell.':
     'シェルのセッションで起動するシェルと、その引数です。空白を含むパスは引用符で囲みます。新しいシェルのセッションから使われます（エージェントは既定のシェルで起動します）。',
   'Find in the terminal': 'ターミナルの中を検索',
