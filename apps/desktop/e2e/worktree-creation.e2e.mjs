@@ -11,7 +11,9 @@ import { tempFolder } from './testData.mjs'
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const userData = tempFolder()
 const repo = join(userData, 'project')
+const secondary = join(userData, 'secondary')
 mkdirSync(repo)
+mkdirSync(secondary)
 const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: repo, encoding: 'utf8', windowsHide: true })
 const branch = 'worktree-try-once-more'
 git('init', '-q', '-b', 'main')
@@ -23,7 +25,10 @@ writeFileSync(standIn, "process.stdout.write('Ready\\r\\n> ')\nprocess.stdin.res
 const statePath = join(userData, 'state.json')
 writeFileSync(statePath, JSON.stringify({
   version: 2,
-  sessions: [{ id: 's_repo', vendor: 'shell', cwd: repo, title: 'Repository shell', createdAt: 1 }],
+  sessions: [
+    { id: 's_repo', vendor: 'shell', cwd: repo, title: 'Repository shell', createdAt: 1 },
+    { id: 's_secondary', vendor: 'shell', cwd: secondary, title: 'Secondary shell', createdAt: 2 },
+  ],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_repo' } }],
   activeWorkbenchId: 'wb_main',
   settings: { defaultVendor: 'shell', shell: '"' + process.execPath + '" "' + standIn + '"' },
@@ -36,7 +41,8 @@ const app = await electron.launch({
 
 try {
   const page = await app.firstWindow()
-  await page.locator('.side-new').click()
+  await page.locator('.sidebar .project-head', { hasText: 'project' }).hover()
+  await page.getByRole('button', { name: 'New session in project', exact: true }).click()
   await page.locator('.new-page .worktree-chip').click()
   const menu = page.getByRole('menu', { name: 'Worktree', exact: true })
   await menu.getByRole('menuitemradio', { name: /^New worktree/ }).click()
@@ -49,7 +55,18 @@ try {
   await page.locator('.new-page').waitFor({ state: 'hidden' })
 
   const drafts = page.getByRole('list', { name: 'New worktrees' })
-  await drafts.getByRole('button', { name: /Try once more.*Worktree creation failed/ }).click({ timeout: 30_000 })
+  const failedDraft = drafts.getByRole('button', { name: /Try once more.*Worktree creation failed/ })
+  await failedDraft.waitFor({ timeout: 30_000 })
+  const selectedFolder = page.getByRole('radiogroup', { name: 'Folder', exact: true }).getByRole('radio', { checked: true })
+  await page.locator('.sidebar .project-head', { hasText: 'secondary' }).hover()
+  await page.getByRole('button', { name: 'New session in secondary', exact: true }).click()
+  assert.equal(await selectedFolder.getAttribute('title'), secondary)
+  assert.equal(await command.inputValue(), '')
+  assert.equal(await page.locator('.new-page').getByRole('alert').count(), 0)
+  console.log('PASS Another project opens a fresh draft without the failed attempt')
+
+  await failedDraft.click()
+  assert.equal(await selectedFolder.getAttribute('title'), repo)
   assert.equal(await command.inputValue(), 'echo retry-ready')
   assert.match(await page.getByRole('alert').innerText(), /try-once-more is taken/i)
   console.log('PASS A failed worktree is reachable from the sidebar with its original input')

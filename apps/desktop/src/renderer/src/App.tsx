@@ -1234,7 +1234,7 @@ export function App() {
       launch: newSessionDefaults(state.settings, vendor),
       cwd: opts.cwd ?? (paneCwd || undefined),
       fallbackCwd: recentFolders(state.sessions)[0],
-      busyDrafts: new Set([...worktreeAttempts].filter(([, attempt]) => attempt.creating).map(([id]) => id)),
+      preservedDrafts: new Set(worktreeAttempts.keys()),
       paneId: opts.paneId,
       focusedPaneId: focusedId,
     }
