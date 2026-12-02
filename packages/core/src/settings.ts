@@ -63,6 +63,7 @@ export const TERMINAL_FONT_SIZE = { min: 10, max: 22, default: 13 } as const
 export const TERMINAL_FONT_FAMILY_DEFAULT = 'Cascadia Mono, Consolas, Menlo, monospace'
 /** The space a terminal's line takes, as a multiple of its text's height. */
 export const TERMINAL_LINE_HEIGHT = { min: 1, max: 2, step: 0.1, default: 1 } as const
+export const TERMINAL_PADDING = { min: 0, max: 24, step: 4, default: 0 } as const
 export type TerminalCursor = 'block' | 'bar' | 'underline'
 export const TERMINAL_CURSOR_CHOICES: readonly { id: TerminalCursor; label: string }[] = [
   { id: 'block', label: 'Block' },
@@ -104,6 +105,8 @@ export interface AppSettings {
   terminalFontFamily?: string
   /** The terminals' line spacing (see TERMINAL_LINE_HEIGHT). Missing means the default. */
   terminalLineHeight?: number
+  /** Extra space around the terminal in pixels. Missing means no extra padding. */
+  terminalPadding?: number
   /** The terminals' cursor shape. Missing means a block. */
   terminalCursor?: 'bar' | 'underline'
   /** The terminals' cursor blinks unless turned off; only `false` is stored. */
@@ -226,11 +229,12 @@ export function terminalScrollback(settings: AppSettings | undefined): number {
   return isScrollbackChoice(settings?.terminalScrollback) ? settings.terminalScrollback : DEFAULT_TERMINAL_SCROLLBACK
 }
 
-/** The terminals' fonts, line spacing and cursor, as set or by default. */
-export function terminalLook(settings: AppSettings | undefined): { fontFamily: string; lineHeight: number; cursor: TerminalCursor; cursorBlink: boolean } {
+/** The terminals' fonts, line spacing, padding and cursor, as set or by default. */
+export function terminalLook(settings: AppSettings | undefined): { fontFamily: string; lineHeight: number; padding: number; cursor: TerminalCursor; cursorBlink: boolean } {
   return {
     fontFamily: cleanFontFamily(settings?.terminalFontFamily) ?? TERMINAL_FONT_FAMILY_DEFAULT,
     lineHeight: cleanLineHeight(settings?.terminalLineHeight) ?? TERMINAL_LINE_HEIGHT.default,
+    padding: cleanTerminalPadding(settings?.terminalPadding) ?? TERMINAL_PADDING.default,
     cursor: settings?.terminalCursor === 'bar' || settings?.terminalCursor === 'underline' ? settings.terminalCursor : 'block',
     cursorBlink: settings?.terminalCursorBlink !== false,
   }
@@ -247,6 +251,11 @@ function cleanFontFamily(value: unknown): string | undefined {
 function cleanLineHeight(value: unknown): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
   return Math.round(Math.min(TERMINAL_LINE_HEIGHT.max, Math.max(TERMINAL_LINE_HEIGHT.min, value)) * 10) / 10
+}
+
+function cleanTerminalPadding(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
+  return Math.min(TERMINAL_PADDING.max, Math.max(TERMINAL_PADDING.min, Math.round(value)))
 }
 
 /** Whether the file editor wraps long lines (see AppSettings.editorWordWrap). */
@@ -307,6 +316,7 @@ export function updateSettings(
   patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'terminalScrollback' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
     terminalFontFamily?: string
     terminalLineHeight?: number
+    terminalPadding?: number
     terminalCursor?: TerminalCursor
     terminalCursorBlink?: boolean
     editorWordWrap?: boolean
@@ -351,6 +361,11 @@ export function updateSettings(
     const height = cleanLineHeight(patch.terminalLineHeight)
     if (height !== undefined && height !== TERMINAL_LINE_HEIGHT.default) next.terminalLineHeight = height
     else delete next.terminalLineHeight
+  }
+  if ('terminalPadding' in patch) {
+    const padding = cleanTerminalPadding(patch.terminalPadding)
+    if (padding !== undefined && padding !== TERMINAL_PADDING.default) next.terminalPadding = padding
+    else delete next.terminalPadding
   }
   if ('terminalCursor' in patch) {
     if (patch.terminalCursor === 'bar' || patch.terminalCursor === 'underline') next.terminalCursor = patch.terminalCursor
@@ -578,6 +593,8 @@ export function parseSettings(raw: unknown): AppSettings {
   if (family && family !== TERMINAL_FONT_FAMILY_DEFAULT) settings.terminalFontFamily = family
   const height = cleanLineHeight(r.terminalLineHeight)
   if (height !== undefined && height !== TERMINAL_LINE_HEIGHT.default) settings.terminalLineHeight = height
+  const padding = cleanTerminalPadding(r.terminalPadding)
+  if (padding !== undefined && padding !== TERMINAL_PADDING.default) settings.terminalPadding = padding
   if (r.terminalCursor === 'bar' || r.terminalCursor === 'underline') settings.terminalCursor = r.terminalCursor
   if (r.terminalCursorBlink === false) settings.terminalCursorBlink = false
   if (r.editorWordWrap === false) settings.editorWordWrap = false

@@ -62,9 +62,12 @@ try {
       const rows = document.querySelector('.pane .xterm-rows')
       const row = rows?.querySelector(':scope > div')
       const cursor = document.querySelector('.pane .xterm-cursor')
+      const host = rows?.closest('.term-host')
       return {
         font: rows ? getComputedStyle(rows).fontFamily : '',
         rowHeight: row ? row.getBoundingClientRect().height : 0,
+        padding: host ? getComputedStyle(host).paddingLeft : '',
+        inset: host && row ? row.getBoundingClientRect().left - host.getBoundingClientRect().left : 0,
         cursor: cursor ? [...cursor.classList].find((c) => /^xterm-cursor-(bar|underline|block)$/.test(c)) ?? 'xterm-cursor-block' : '',
       }
     })
@@ -76,6 +79,7 @@ try {
   const dialog = page.locator('.settings')
   await dialog.getByRole('radio', { name: 'Bar' }).click()
   await dialog.getByRole('group', { name: 'Terminal line spacing' }).getByRole('button', { name: 'More' }).click()
+  await dialog.getByRole('group', { name: 'Terminal padding' }).getByRole('button', { name: 'More' }).click()
   await dialog.getByRole('group', { name: 'Terminal line spacing' }).getByRole('button', { name: 'More' }).click()
   const font = dialog.getByRole('textbox', { name: 'Terminal font' })
   await font.fill('Consolas, monospace')
@@ -89,13 +93,15 @@ try {
   check('the terminal takes the font at once', /Consolas/.test(after.font), after.font)
   check('and the cursor', after.cursor === 'xterm-cursor-bar', after.cursor)
   check('and the line spacing (its rows taller)', after.rowHeight > before.rowHeight * 1.1, `${before.rowHeight} → ${after.rowHeight}`)
+  check('padding moves the terminal grid and is saved', before.padding === '0px' && after.padding === '4px' && after.inset > before.inset && saved().terminalPadding === 4, JSON.stringify(after))
 
   // Back to the defaults: nothing is kept of them.
   await page.getByRole('button', { name: 'Settings' }).first().click()
   await dialog.getByRole('radio', { name: 'Block' }).click()
   await dialog.getByRole('group', { name: 'Terminal line spacing' }).getByRole('button', { name: 'Reset' }).click()
+  await dialog.getByRole('group', { name: 'Terminal padding' }).getByRole('button', { name: 'Reset' }).click()
   await dialog.locator('.setting', { has: page.getByRole('textbox', { name: 'Terminal font' }) }).getByRole('button', { name: 'Reset' }).click()
-  check('back to the defaults, nothing of them is kept', await until(() => !('terminalCursor' in saved()) && !('terminalLineHeight' in saved()) && !('terminalFontFamily' in saved())), JSON.stringify(saved()))
+  check('back to the defaults, nothing of them is kept', await until(() => !('terminalCursor' in saved()) && !('terminalLineHeight' in saved()) && !('terminalPadding' in saved()) && !('terminalFontFamily' in saved())), JSON.stringify(saved()))
 } finally {
   await app.close()
   await sleep(1000)

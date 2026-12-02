@@ -30,6 +30,7 @@ import {
   TERMINAL_FONT_SIZE,
   TERMINAL_FONT_FAMILY_DEFAULT,
   TERMINAL_LINE_HEIGHT,
+  TERMINAL_PADDING,
   TERMINAL_CURSOR_CHOICES,
   terminalLook,
   THEME_CHOICES,
@@ -81,6 +82,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'terminal-text-size': 'Terminal text size',
     'terminal-font': 'Terminal font',
     'terminal-line-spacing': 'Terminal line spacing',
+    'terminal-padding': 'Terminal padding',
     'terminal-cursor': 'Terminal cursor',
     'terminal-scrollback': 'Terminal scrollback',
     'terminal-clipboard': 'Terminal clipboard',
@@ -796,12 +798,13 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
   )
 }
 
-/** The terminals' font, line spacing and cursor, below their text size. */
+/** The terminals' font, line spacing, padding and cursor, below their text size. */
 function TerminalLookSettings(props: { settings: AppSettings | undefined; update: Update }) {
   const look = terminalLook(props.settings)
   const [font, setFont] = useState(props.settings?.terminalFontFamily ?? '')
   const saveFont = (family: string) => props.update((s) => updateSettings(s, { terminalFontFamily: family }))
   const setHeight = (terminalLineHeight: number) => props.update((s) => updateSettings(s, { terminalLineHeight }))
+  const setPadding = (terminalPadding: number) => props.update((s) => updateSettings(s, { terminalPadding }))
   const step = TERMINAL_LINE_HEIGHT.step
   return (
     <>
@@ -847,6 +850,25 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
           </button>
           {look.lineHeight !== TERMINAL_LINE_HEIGHT.default && (
             <button className="link" onClick={() => setHeight(TERMINAL_LINE_HEIGHT.default)}>
+              {t('Reset')}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="setting" {...settingTarget('terminal-padding')}>
+        <span className="setting-name" id="term-padding-label">
+          {t('Terminal padding')}
+        </span>
+        <div className="stepper" role="group" aria-labelledby="term-padding-label">
+          <button aria-label={t('Less')} disabled={look.padding <= TERMINAL_PADDING.min} onClick={() => setPadding(look.padding - TERMINAL_PADDING.step)}>
+            −
+          </button>
+          <output aria-live="polite">{look.padding}px</output>
+          <button aria-label={t('More')} disabled={look.padding >= TERMINAL_PADDING.max} onClick={() => setPadding(look.padding + TERMINAL_PADDING.step)}>
+            ＋
+          </button>
+          {look.padding !== TERMINAL_PADDING.default && (
+            <button className="link" onClick={() => setPadding(TERMINAL_PADDING.default)}>
               {t('Reset')}
             </button>
           )}

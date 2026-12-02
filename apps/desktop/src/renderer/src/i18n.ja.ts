@@ -940,6 +940,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Terminal text size': 'ターミナルの文字の大きさ',
   'Terminal font': 'ターミナルの字体',
   'Terminal line spacing': 'ターミナルの行の高さ',
+  'Terminal padding': 'ターミナルの余白',
   Less: '狭く',
   More: '広く',
   'Terminal cursor': 'ターミナルのカーソル',
