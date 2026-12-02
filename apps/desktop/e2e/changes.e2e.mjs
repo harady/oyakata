@@ -418,6 +418,39 @@ try {
   check('a historical image comes from the chosen commit after its removal from HEAD',
     (await rootImage.getAttribute('src')).endsWith(beforeImage) && (await root.getByRole('img', { name: 'Before' }).count()) === 0)
   await comparison.selectOption('')
+
+  // A stale button must not apply a nearby hunk even if its immediate context still matches.
+  const hunkFile = 'hunks[1].txt'
+  const hunkPath = join(tree, hunkFile)
+  const originalLines = Array.from({ length: 30 }, (_, i) => `original line ${i + 1}`)
+  const contents = (first, last, middle = originalLines[15]) => originalLines.map((line, i) =>
+    i === 0 ? first : i === 15 ? middle : i === 29 ? last : line).join('\n') + '\n'
+  const initial = contents(originalLines[0], originalLines[29])
+  writeFileSync(hunkPath, initial)
+  git(tree, 'add', '--', `:(literal)${hunkFile}`)
+  git(tree, 'commit', '-qm', 'Tracked text for hunk staging', '--only', '--', `:(literal)${hunkFile}`)
+  const toStage = contents('first edit', 'last edit')
+  writeFileSync(hunkPath, toStage)
+  const rendered = (scope) => page.evaluate(([folder, file, scope]) =>
+    window.oyakata.changeDiff(folder, 'uncommitted', file, undefined, scope), [tree, hunkFile, scope])
+  const applyHunk = (scope, revision, hunk) => page.evaluate(([folder, scope, file, revision, hunk]) =>
+    window.oyakata.stageDiffHunk(folder, scope, file, revision, hunk), [tree, scope, hunkFile, revision, hunk])
+  const indexText = () => git(tree, 'show', `:${hunkFile}`)
+  const stale = await rendered('unstaged')
+  writeFileSync(hunkPath, contents('first edit', 'last edit', 'another edit'))
+  check('an old hunk revision is refused even when its own context has not changed',
+    await applyHunk('unstaged', stale?.hunkRevision, 0) === 'stale' && indexText() === initial.trimEnd())
+  writeFileSync(hunkPath, toStage)
+  const textDiff = await rendered('unstaged')
+  check('staging the first hunk leaves the rest of the file out of the index',
+    await applyHunk('unstaged', textDiff?.hunkRevision, 0) === 'ok' &&
+    indexText() === contents('first edit', originalLines[29]).trimEnd() && workOf(hunkFile) === toStage)
+  const lastOnly = await rendered('unstaged')
+  check('the remaining hunk can be staged separately', await applyHunk('unstaged', lastOnly?.hunkRevision, 0) === 'ok')
+  const stagedText = await rendered('staged')
+  check('unstaging one hunk leaves the other staged and the working text intact',
+    await applyHunk('staged', stagedText?.hunkRevision, 0) === 'ok' &&
+    indexText() === contents(originalLines[0], 'last edit').trimEnd() && workOf(hunkFile) === toStage)
   await page.locator('.right-side-head button', { hasText: '×' }).click()
   check('× closes the sidebar', await frame.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
 } finally {
