@@ -194,12 +194,12 @@ import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
-import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
+import { pathsOf, TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
 import { fileManagerName, openFileWith, openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, useEditors, type ChatFileOrigin } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
-import { addToChatDraft, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
+import { addToChatDraft, insertChatReference, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
 import { attachDroppedFiles } from './draftAttachments'
 import { ChecksMark } from './checks'
 import { UsageBar } from './usage'
@@ -398,6 +398,7 @@ export function App() {
   // Sessions a rewind is under way for (see onRewind): one at a time each.
   const rewinding = useRef(new Set<string>())
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null)
+  const recentChats = useRef(new Map<string, string[]>()).current
   // The task chosen on the scheduled tasks' page (see scheduled.tsx); kept while its tab is closed.
   const [scheduledChosen, setScheduledChosen] = useState<string | null>(null)
   const [drag, setDrag] = useState<DragSource | null>(null)
@@ -1154,6 +1155,22 @@ export function App() {
     if (order[0] !== shownHere) recentTabs.set(focusedId, [shownHere, ...order.filter((id) => id !== shownHere)].slice(0, 20))
   }
   const shownSession = shownHere ? sessionsById.get(shownHere) : undefined
+  const chats = recentChats.get(wb.id) ?? []
+  if (shownSession && !shownSession.draft && showsChat(shownSession) && chats[0] !== shownSession.id) {
+    recentChats.set(wb.id, [shownSession.id, ...chats.filter((id) => id !== shownSession.id)].slice(0, 20))
+  }
+  const linkedChat = (recentChats.get(wb.id) ?? []).map((id) => sessionsById.get(id)).find((s) =>
+    s && !s.archived && !folderGone(s) && showsChat(s) && paneHolding(wb.layout, s.id))
+  const referenceFile = (path: string) => {
+    if (!linkedChat) return undefined
+    const relative = pathsOf(path, sessionFolder(linkedChat)).relative
+    if (!relative) return undefined
+    return (first: number, last: number) => {
+      const range = first === last ? `L${first}` : `L${first}-${last}`
+      insertChatReference(linkedChat.id, `@${relative.replaceAll('\\', '/')}#${range}`)
+      goTo(linkedChat.id, wb.id)
+    }
+  }
   // The right sidebar shows the folder of the pane in use: of a session started, and there.
   /** The session's folder a file is in (the innermost), to watch it while the file is open. */
   const folderOfFile = (path: string): string | null => {
@@ -1608,6 +1625,7 @@ export function App() {
     previewFiles,
     onKeepFile: keepFile,
     folderOfFile,
+    referenceFile,
     pagesById,
     recentLocalPages: wb.recentLocalPages,
     onVisitBrowserAddress: (address: string) => update((s) => rememberLocalBrowserPage(s, wb.id, address)),
@@ -2074,6 +2092,7 @@ type PaneProps = {
   onKeepFile: (id: string) => void
   /** The session's folder a file is in. */
   folderOfFile: (path: string) => string | null
+  referenceFile: (path: string) => ((firstLine: number, lastLine: number) => void) | undefined
   /** The pages of the app's browser, by ID (see browser.tsx). */
   pagesById: ReadonlyMap<string, BrowserPage>
   recentLocalPages?: readonly string[]
@@ -2110,6 +2129,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         previewFiles={props.previewFiles}
         onKeepFile={props.onKeepFile}
         folderOfFile={props.folderOfFile}
+        referenceFile={props.referenceFile}
         tabs={tabsOf(node).flatMap((id) => props.sessionsById.get(id) ?? [])}
         statusOf={props.statusOf}
         status={session ? props.statusOf(session.id) : 'not-started'}
@@ -3725,6 +3745,7 @@ function Pane(props: {
   previewFiles: ReadonlySet<string>
   onKeepFile: (id: string) => void
   folderOfFile: (path: string) => string | null
+  referenceFile: (path: string) => ((firstLine: number, lastLine: number) => void) | undefined
 }) {
   // A pane just made (split off, or opened) comes in with a short fade; not the ones there at the start.
   const [fresh] = useState(() => panesShown && !seenPanes.has(props.paneId))
@@ -4088,7 +4109,14 @@ function Pane(props: {
           {shownFile && isHtmlPreviewTab(shownFile) ? (
             <HtmlPreview key={shownFile} path={htmlPreviewPath(shownFile)} />
           ) : shownFile ? (
-            <FileEditor key={shownFile} tools={fileTools} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
+            <FileEditor
+              key={shownFile}
+              tools={fileTools}
+              path={fileTabPath(shownFile)}
+              folder={props.folderOfFile(fileTabPath(shownFile))}
+              onReference={props.referenceFile(fileTabPath(shownFile))}
+              onEdited={() => props.onKeepFile(shownFile)}
+            />
           ) : shownPage ? (
             <div className="web-body">
               <BrowserBar
