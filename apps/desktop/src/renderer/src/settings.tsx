@@ -7,6 +7,7 @@ import {
   defaultVendor,
   defaultSessionView,
   hasLaunchOptions,
+  allowsSkippingPermissions,
   installsUpdatesOnQuit,
   notificationDelivery,
   newSessionDefaults,
@@ -92,6 +93,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'terminal-cursor': 'Terminal cursor',
     'terminal-scrollback': 'Terminal scrollback',
     'terminal-clipboard': 'Terminal clipboard',
+    ...(window.oyakata.platform === 'darwin' ? { 'terminal-yen-key': 'Japanese yen key' } : {}),
     'chat-text-size': 'Chat text size',
     'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
     notifications: 'Notifications',
@@ -112,6 +114,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
   },
   agents: {
     ...Object.fromEntries(VENDORS.map((v) => [`agent-${v.id}`, vendorProgram(v.id)])),
+    'allow-skipping-permissions': ['Permissions', 'Allow agents to run without asking'],
     'other-agents': 'Other agents',
   },
   phone: { phone: 'Open Oyakata on the phone' },
@@ -343,6 +346,19 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
         </div>
       </div>
       <p className="hint setting-note">{t('Editors, tmux and agents copy this way. They are never let read the clipboard.')}</p>
+      {window.oyakata.platform === 'darwin' && (
+        <div className="setting" {...settingTarget('terminal-yen-key')}>
+          <span className="setting-name">{t('Japanese yen key')}</span>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={props.settings?.terminalYenBackslash === true}
+              onChange={(e) => props.update((s) => updateSettings(s, { terminalYenBackslash: e.target.checked }))}
+            />
+            {t('Send a backslash from the yen key in terminals')}
+          </label>
+        </div>
+      )}
       <div className="setting" {...settingTarget('chat-text-size')}>
         <span className="setting-name" id="chat-text-label">
           {t('Chat text size')}
@@ -596,6 +612,7 @@ function WorktreeSetupSettings(props: { state: AppState; update: Update }) {
     <>
       <h3 className="setting-group" {...settingTarget('worktree-setup')}>{t('Setup command for new worktrees')}</h3>
       <p className="hint">{t('Runs in a terminal in each new worktree of the project, such as installing what it needs.')}</p>
+      <p className="hint">{t('The command receives OYAKATA_ROOT_PATH (main checkout), OYAKATA_WORKTREE_PATH (new checkout), and OYAKATA_WORKTREE_NAME (folder name).')}</p>
       {sorted.length === 0 && <p className="hint">{t('Projects show here once they have a session, or one being set up on the New session page.')}</p>}
       {sorted.map((folder) => (
         <SetupRow key={projectKey(folder, platform)} folder={folder} settings={props.state.settings} update={props.update} />
@@ -666,6 +683,20 @@ function AgentsGroup(props: { settings: AppSettings | undefined; update: Update 
       <h2>{t('Agents')}</h2>
       <p className="hint">
         {t('The command each agent starts with, as you would type it in a terminal. Leave it empty for the default.')}
+      </p>
+      <div className="setting" {...settingTarget('allow-skipping-permissions')}>
+        <span className="setting-name">{t('Permissions')}</span>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={allowsSkippingPermissions(props.settings)}
+            onChange={(e) => props.update((s) => updateSettings(s, { allowSkippingPermissions: e.target.checked }))}
+          />
+          {t('Allow agents to run without asking')}
+        </label>
+      </div>
+      <p className="hint setting-note">
+        {t('Turned off, the mode that never asks (Bypass permissions, Full access) is not offered, and a session started by another session cannot use it. Sessions already running in it keep their mode.')}
       </p>
       <ul className="agent-rows">
         {AGENT_VENDORS.map((v) => (
@@ -771,18 +802,51 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
  */
 function ShellRow(props: { settings: AppSettings | undefined; update: Update }) {
   const [draft, setDraft] = useState(props.settings?.shell ?? '')
-  const save = () => props.update((s) => setShellCommand(s, draft))
+  const [wsl, setWsl] = useState(false)
+  const windows = window.oyakata.platform === 'win32'
+  useEffect(() => {
+    if (!windows) return
+    let live = true
+    void window.oyakata.hasWindowsWslShell().then((available) => {
+      if (live) setWsl(available)
+    })
+    return () => { live = false }
+  }, [windows])
+  const presets = [
+    { command: '', label: 'System default' },
+    { command: 'powershell.exe -NoLogo', label: 'Windows PowerShell' },
+    { command: 'cmd.exe', label: 'Command Prompt' },
+    ...(wsl ? [{ command: 'wsl.exe', label: 'WSL' }] : []),
+  ]
+  const isPreset = presets.some((preset) => preset.command === draft)
+  const save = (command: string) => props.update((s) => setShellCommand(s, command))
   return (
     <li className="agent-row shell-row" {...settingTarget('agent-shell')}>
+      {windows && (
+        <label>
+          <span className="agent-name">{t('Shell preset')}</span>
+          <select
+            value={isPreset ? draft : 'custom'}
+            onChange={(e) => {
+              const command = e.currentTarget.value
+              setDraft(command)
+              save(command)
+            }}
+          >
+            {presets.map(({ command, label }) => <option key={command} value={command}>{t(label)}</option>)}
+            {!isPreset && <option value="custom" disabled>{t('Custom command')}</option>}
+          </select>
+        </label>
+      )}
       <label>
         <span className="agent-name">{t(vendorById('shell').label)}</span>
         <input
           value={draft}
-          placeholder={window.oyakata.platform === 'win32' ? 'powershell.exe -NoLogo' : '$SHELL -l'}
+          placeholder={windows ? 'powershell.exe -NoLogo' : '$SHELL -l'}
           spellCheck={false}
           aria-label={t('Shell and its arguments')}
           onChange={(e) => setDraft(e.target.value)}
-          onBlur={save}
+          onBlur={() => save(draft)}
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
       </label>

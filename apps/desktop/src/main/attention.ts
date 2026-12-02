@@ -156,6 +156,13 @@ export function setUnread(sessionId: string, on: boolean): void {
   hooks?.changed()
 }
 
+/** Mark all sessions read together, without changing their statuses. */
+export function clearUnread(): void {
+  if (!unread.size) return
+  unread.clear()
+  hooks?.changed()
+}
+
 /** The person can see these sessions now: they are read. */
 export function seen(sessionIds: readonly string[]): void {
   let changed = false
