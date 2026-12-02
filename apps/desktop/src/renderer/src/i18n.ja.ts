@@ -286,6 +286,7 @@ export const ja: Readonly<Record<string, string>> = {
   'The file could not be put on the clipboard.': 'ファイルをクリップボードに入れられませんでした。',
   'Copy path': 'パスをコピー',
   'Copy relative path': '相対パスをコピー',
+  'Copy relative path from the file tree': 'ファイルツリーの相対パスをコピー',
   'Copy file name': 'ファイル名をコピー',
   'Attach to chat': 'チャットに添付',
   'The files could not be copied here.': 'ここにはコピーできませんでした。',
