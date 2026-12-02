@@ -228,6 +228,26 @@ try {
     (await sheet.getByRole('status').innerText()) === 'No keyboard shortcuts found')
   await shortcutSearch.clear()
   check('clearing the search restores all shortcuts', (await shortcutRows.count()) === shortcutCount)
+  const byKey = sheet.getByRole('button', { name: 'Search by keystroke' })
+  await byKey.click()
+  const keyBox = sheet.getByRole('textbox', { name: 'Press a shortcut' })
+  await page.keyboard.press('Control+KeyW')
+  check('a pressed key looks up its action without closing the tab',
+    (await keyBox.inputValue()) === 'Ctrl+W' && (await shortcutRows.count()) === 1 &&
+    (await shortcutRows.first().innerText()).includes('Close tab'))
+  await page.keyboard.press('Control+Enter')
+  check('a shared shortcut lists both actions', (await shortcutRows.count()) === 2)
+  await page.keyboard.press('F11')
+  check('a window shortcut is looked up without changing full screen',
+    (await keyBox.inputValue()) === 'F11' && !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen())))
+  await page.keyboard.press('Escape')
+  check('Escape can be looked up while capturing keys', (await keyBox.inputValue()) === 'Esc' &&
+    (await shortcutRows.first().innerText()).includes('Stop the agent'))
+  await shot('keys-keystroke-search.png')
+  await page.keyboard.press('Tab')
+  check('Tab can reach the mode toggle', await byKey.evaluate((button) => button === document.activeElement))
+  await byKey.click()
+  check('switching back restores text search', await shortcutSearch.isVisible() && (await shortcutRows.count()) === shortcutCount)
   await page.keyboard.press('Escape')
   check('Esc closes it', (await sheet.count()) === 0)
 

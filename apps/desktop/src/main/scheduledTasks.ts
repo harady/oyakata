@@ -194,10 +194,17 @@ export function scheduledTasks(): { tasks: ScheduledTask[]; runs: Record<string,
 }
 
 /** Adds a task, or replaces the one with its ID. It is looked at from now: nothing before it runs. */
-export function saveScheduledTask(value: unknown): ScheduledTask | null {
-  const task = parseTask(value)
-  if (!task) return null
-  const at = saved.tasks.findIndex((t) => t.id === task.id)
+/**
+ * Saves a task. An edit of the form (`editing`) keeps whether the task is paused as it is now, and
+ * does not bring back a task removed meanwhile: Pause, Resume and Remove may have happened while the
+ * form was being saved.
+ */
+export function saveScheduledTask(value: unknown, editing = false): ScheduledTask | null {
+  const parsed = parseTask(value)
+  if (!parsed) return null
+  const at = saved.tasks.findIndex((t) => t.id === parsed.id)
+  if (editing && at < 0) return null
+  const task = editing ? { ...parsed, enabled: saved.tasks[at]!.enabled } : parsed
   saved.tasks = at < 0 ? [...saved.tasks, task] : saved.tasks.map((t, i) => (i === at ? task : t))
   saved.checkedAt[task.id] = Date.now()
   save()

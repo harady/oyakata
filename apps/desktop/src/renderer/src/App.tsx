@@ -73,6 +73,7 @@ import {
   closeTabsBeside,
   listedSessions,
   setSessionPinned,
+  setSessionUnread,
   unarchiveSession,
   stampArchived,
   archivedWorktreesToRemove,
@@ -194,12 +195,12 @@ import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
-import { TerminalLinkMenu, TerminalSearch } from './terminalSearch'
+import { pathsOf, TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
-import { fileManagerName, openFileWith, openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, useEditors, type ChatFileOrigin } from './files'
+import { fileManagerName, openFileWith, openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, useEditors, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
-import { addToChatDraft, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
+import { addToChatDraft, insertChatReference, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
 import { attachDroppedFiles } from './draftAttachments'
 import { ChecksMark } from './checks'
 import { UsageBar } from './usage'
@@ -211,7 +212,7 @@ import { ChangesChip } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves } from './editorDocument'
 import { HtmlPreview } from './htmlPreview'
-import { FileEditor, setEditorLook } from './fileEditor'
+import { EditorJumpContext, FileEditor, setEditorLook, type EditorJump } from './fileEditor'
 import { ScheduledPage } from './scheduled'
 import { SignInBar } from './signIn'
 import { WorktreeSetupBar } from './worktreeSetupBar'
@@ -392,11 +393,21 @@ type CommandPreview = { sessionId: string; shellId: string; workbenchId: string;
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
+  const [archiveUndo, setArchiveUndo] = useState<{ session: Session; at: number } | null>(null)
+  useEffect(() => {
+    if (!archiveUndo) return
+    const timeout = window.setTimeout(() => setArchiveUndo(null), 5000)
+    return () => window.clearTimeout(timeout)
+  }, [archiveUndo])
+  const canUndoArchive = archiveUndo && state?.sessions.some((session) =>
+    session.id === archiveUndo.session.id && session.archived && session.archivedAt === archiveUndo.at,
+  )
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
   const [worktreeAttempts, setWorktreeAttempts] = useState<ReadonlyMap<string, DraftWorktreeAttempt>>(() => new Map())
   // Sessions a rewind is under way for (see onRewind): one at a time each.
   const rewinding = useRef(new Set<string>())
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null)
+  const recentChats = useRef(new Map<string, string[]>()).current
   // The task chosen on the scheduled tasks' page (see scheduled.tsx); kept while its tab is closed.
   const [scheduledChosen, setScheduledChosen] = useState<string | null>(null)
   const [drag, setDrag] = useState<DragSource | null>(null)
@@ -404,6 +415,18 @@ export function App() {
   const side = useSide()
   // Files opened by a single press in the list, only looked at: the next one opens in their place.
   const [previewFiles, setPreviewFiles] = useState<ReadonlySet<string>>(new Set())
+  const [editorJump, setEditorJump] = useState<EditorJump | null>(null)
+  const completeEditorJump = useCallback((request: EditorJump) => {
+    setEditorJump((current) => current === request ? null : current)
+  }, [])
+  useLayoutEffect(() => {
+    if (!state || !editorJump) return
+    const workbench = activeWorkbench(state)
+    if (workbench.id !== editorJump.workbenchId ||
+        findPane(workbench.layout, editorJump.paneId)?.sessionId !== fileTabId(editorJump.path)) {
+      completeEditorJump(editorJump)
+    }
+  }, [completeEditorJump, editorJump, state])
   const [showSettings, setShowSettings] = useState(false)
   const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | null>(null)
@@ -419,7 +442,7 @@ export function App() {
   })), [focusedPaneId, visits])
   // The session being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
-  const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string } | null>(null)
+  const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string; fromChat?: boolean } | null>(null)
   const [quickCommandsTarget, setQuickCommandsTarget] = useState<QuickCommandsTarget | null>(null)
   // A preview belongs to the conversation that launched the shell, in this window only.
   const [commandPreviews, setCommandPreviews] = useState<CommandPreview[]>([])
@@ -858,15 +881,14 @@ export function App() {
   }
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
   const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
-  const openChatEditorRef = useRef<(path: string, origin: ChatFileOrigin) => void>(() => {})
+  const openChatEditorRef = useRef<(file: OpenChatEditor) => void>(() => {})
   useEffect(() => {
     const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''))
     const pdf = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
     window.addEventListener(OPEN_IN_BROWSER_EVENT, asked)
     window.addEventListener(OPEN_PDF_EVENT, pdf)
     const chatFile = (e: Event) => {
-      const { editorPath, origin } = (e as CustomEvent<{ editorPath: string; origin: ChatFileOrigin }>).detail
-      openChatEditorRef.current(editorPath, origin)
+      openChatEditorRef.current((e as CustomEvent<OpenChatEditor>).detail)
     }
     window.addEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
     const off = window.oyakata.onBrowserOpen((url) => openPageRef.current(url))
@@ -1153,6 +1175,22 @@ export function App() {
     if (order[0] !== shownHere) recentTabs.set(focusedId, [shownHere, ...order.filter((id) => id !== shownHere)].slice(0, 20))
   }
   const shownSession = shownHere ? sessionsById.get(shownHere) : undefined
+  const chats = recentChats.get(wb.id) ?? []
+  if (shownSession && !shownSession.draft && showsChat(shownSession) && chats[0] !== shownSession.id) {
+    recentChats.set(wb.id, [shownSession.id, ...chats.filter((id) => id !== shownSession.id)].slice(0, 20))
+  }
+  const linkedChat = (recentChats.get(wb.id) ?? []).map((id) => sessionsById.get(id)).find((s) =>
+    s && !s.archived && !folderGone(s) && showsChat(s) && paneHolding(wb.layout, s.id))
+  const referenceFile = (path: string) => {
+    if (!linkedChat) return undefined
+    const relative = pathsOf(path, sessionFolder(linkedChat)).relative
+    if (!relative) return undefined
+    return (first: number, last: number) => {
+      const range = first === last ? `L${first}` : `L${first}-${last}`
+      insertChatReference(linkedChat.id, `@${relative.replaceAll('\\', '/')}#${range}`)
+      goTo(linkedChat.id, wb.id)
+    }
+  }
   // The right sidebar shows the folder of the pane in use: of a session started, and there.
   /** The session's folder a file is in (the innermost), to watch it while the file is open. */
   const folderOfFile = (path: string): string | null => {
@@ -1261,17 +1299,21 @@ export function App() {
       else if (!holder) next.add(id)
       return next
     })
+    return target.id
   }
   const openFileTab = (path: string, keep: boolean) => {
     if (isPdfFile(path)) {
       void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
     } else openEditorTab(path, keep)
   }
-  openChatEditorRef.current = (path, origin) => {
+  openChatEditorRef.current = ({ editorPath: path, origin, position }) => {
     // File checks can finish after the person has switched to another conversation or workbench.
     if (origin.workbenchId !== wb.id || origin.paneId !== focusedId || findPane(wb.layout, focusedId)?.sessionId !== origin.sessionId) return
-    if (/\.html?$/i.test(path)) previewHtmlBeside(path)
-    else openEditorTab(path, false)
+    if (!position && /\.html?$/i.test(path)) previewHtmlBeside(path)
+    else {
+      const paneId = openEditorTab(path, false)
+      setEditorJump(position && paneId ? { path, position, workbenchId: wb.id, paneId } : null)
+    }
   }
   /** A file only looked at becomes one kept open (edited, or pressed twice). */
   const keepFile = (id: string) =>
@@ -1607,6 +1649,7 @@ export function App() {
     previewFiles,
     onKeepFile: keepFile,
     folderOfFile,
+    referenceFile,
     pagesById,
     recentLocalPages: wb.recentLocalPages,
     onVisitBrowserAddress: (address: string) => update((s) => rememberLocalBrowserPage(s, wb.id, address)),
@@ -1728,9 +1771,10 @@ export function App() {
     onResume: (c: PastConversation) => void resumeConversation(c),
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
   }
-  /** Opens a web page (or a file) in the app's browser, as a tab of the pane in use; an empty one to type an address in. */
-  const openPage = (url: string, reuse = false, paneId = focusedId) => {
+  /** Opens an address in the built-in browser, in a pane or beside it. */
+  const openPage = (url: string, reuse = false, paneId = focusedId, beside = false) => {
     const id = newId('w')
+    const tab = webTabId(id)
     // A PDF opened again from the chat or files keeps the viewer and its place in the document.
     const findPage = (layout: LayoutNode, pages: readonly BrowserPage[]) => {
       for (const page of pages) {
@@ -1748,7 +1792,9 @@ export function App() {
         if (found) return updateLayout(s, wb.id, (l) => activateTab(l, found.pane, found.tab))
       }
       const opened = openBrowserPage(s, url, id)
-      return updateLayout(opened.state, wb.id, (l) => setPaneSession(l, paneId, webTabId(opened.page.id)))
+      return updateLayout(opened.state, wb.id, (layout) => beside
+        ? splitPane(layout, paneId, 'right', tab).layout
+        : setPaneSession(layout, paneId, tab))
     })
     setFocusedPaneId((reuse ? findPage(wb.layout, shownPages)?.pane : undefined) ?? paneId)
   }
@@ -1905,10 +1951,13 @@ export function App() {
           onRemoveWorkbench={(id) => closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))}
           onArchive={(id) => {
             const working = terminals.mayBeWorking(id)
-            const title = state.sessions.find((s) => s.id === id)?.title ?? ''
-            if (working && !confirm(t('"{title}" is working. Archive it anyway? It stops.', { title }))) return
+            const session = state.sessions.find((s) => s.id === id)
+            if (!session || session.archived) return
+            if (working && !confirm(t('"{title}" is working. Archive it anyway? It stops.', { title: session.title ?? '' }))) return
+            const at = Date.now()
             terminals.dispose(id)
-            update((s) => archiveSession(s, id))
+            update((s) => archiveSession(s, id, at))
+            setArchiveUndo({ session, at })
           }}
           onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
           folderGone={folderGone}
@@ -1921,7 +1970,12 @@ export function App() {
           onSwitch={() => setFocusedPaneId(null)}
         />
         <main className="layout-root">
-          <LayoutView node={wb.layout} {...paneProps} />
+          <EditorJumpContext.Provider value={{
+            request: editorJump,
+            complete: completeEditorJump,
+          }}>
+            <LayoutView node={wb.layout} {...paneProps} />
+          </EditorJumpContext.Provider>
         </main>
         {side.open && <RightSidebar
           folder={sideFolder}
@@ -1940,6 +1994,7 @@ export function App() {
       {linkMenu && <TerminalLinkMenu
         {...linkMenu}
         onPreviewHtml={(path) => previewHtmlBeside(path, linkTerminalId)}
+        onOpenBrowser={linkMenu.fromChat && linkMenu.link.kind === 'url' ? (url) => openPage(url, false, focusedId, true) : undefined}
         chatSession={linkMenu.link.sessionId || shownHere}
         onQuickCommands={linkTerminalId ? () => setQuickCommandsTarget({ sessionId: linkTerminalId, x: linkMenu.x, y: linkMenu.y, mode: 'insert' }) : undefined}
         onClose={closeLinkMenu}
@@ -1990,6 +2045,20 @@ export function App() {
         />
       )}
       {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} onOpen={(path) => openFileTab(path, true)} onClose={() => setOverlay(null)} />}
+      {canUndoArchive && (
+        <div className="archive-undo">
+          <span role="status">{t('Archived "{title}"', { title: archiveUndo.session.title ?? '' })}</span>
+          <button type="button" className="mini" onClick={() => {
+            const { session: { id, pinned, unread }, at } = archiveUndo
+            setArchiveUndo(null)
+            update((s) => {
+              if (!s.sessions.some((session) => session.id === id && session.archived && session.archivedAt === at)) return s
+              const restored = unarchiveSession(s, id)
+              return setSessionUnread(setSessionPinned(restored, id, !!pinned), id, !!unread)
+            })
+          }}>{t('Undo')}</button>
+        </div>
+      )}
     </div>
   )
 }
@@ -2069,6 +2138,7 @@ type PaneProps = {
   onKeepFile: (id: string) => void
   /** The session's folder a file is in. */
   folderOfFile: (path: string) => string | null
+  referenceFile: (path: string) => ((firstLine: number, lastLine: number) => void) | undefined
   /** The pages of the app's browser, by ID (see browser.tsx). */
   pagesById: ReadonlyMap<string, BrowserPage>
   recentLocalPages?: readonly string[]
@@ -2105,6 +2175,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         previewFiles={props.previewFiles}
         onKeepFile={props.onKeepFile}
         folderOfFile={props.folderOfFile}
+        referenceFile={props.referenceFile}
         tabs={tabsOf(node).flatMap((id) => props.sessionsById.get(id) ?? [])}
         statusOf={props.statusOf}
         status={session ? props.statusOf(session.id) : 'not-started'}
@@ -3187,6 +3258,7 @@ function SessionRowMenu(props: {
               onPick={pick(() => void window.oyakata.openPullRequest(worktree.root, worktree.branch))}
             />
             <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
+            <MenuItem label={t('Copy pull request number')} onPick={pick(() => window.oyakata.copyText('#' + pullRequest.number))} />
           </>
         )}
         <MenuItem
@@ -3719,6 +3791,7 @@ function Pane(props: {
   previewFiles: ReadonlySet<string>
   onKeepFile: (id: string) => void
   folderOfFile: (path: string) => string | null
+  referenceFile: (path: string) => ((firstLine: number, lastLine: number) => void) | undefined
 }) {
   // A pane just made (split off, or opened) comes in with a short fade; not the ones there at the start.
   const [fresh] = useState(() => panesShown && !seenPanes.has(props.paneId))
@@ -4082,7 +4155,16 @@ function Pane(props: {
           {shownFile && isHtmlPreviewTab(shownFile) ? (
             <HtmlPreview key={shownFile} path={htmlPreviewPath(shownFile)} />
           ) : shownFile ? (
-            <FileEditor key={shownFile} tools={fileTools} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
+            <FileEditor
+              key={shownFile}
+              tools={fileTools}
+              paneId={props.paneId}
+              workbenchId={props.workbenchId}
+              path={fileTabPath(shownFile)}
+              folder={props.folderOfFile(fileTabPath(shownFile))}
+              onReference={props.referenceFile(fileTabPath(shownFile))}
+              onEdited={() => props.onKeepFile(shownFile)}
+            />
           ) : shownPage ? (
             <div className="web-body">
               <BrowserBar

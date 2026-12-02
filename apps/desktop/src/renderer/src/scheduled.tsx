@@ -98,6 +98,18 @@ export function ScheduledPage(props: {
     // Not again when the saved list changes under an edit in progress.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.chosen, saved?.id])
+  // Whether the folder is in a git repository: a new worktree per run is only offered there.
+  const [inGit, setInGit] = useState<boolean | null>(null)
+  const draftFolder = draft?.cwd ?? ''
+  useEffect(() => {
+    setInGit(null)
+    if (!draftFolder) return
+    let current = true
+    void window.oyakata.listWorktrees(draftFolder).then((found) => current && setInGit(found !== null))
+    return () => {
+      current = false
+    }
+  }, [draftFolder])
   const runs = draft ? (list.runs[draft.id] ?? []).slice().reverse() : []
   const isNew = !!draft && !list.tasks.some((x) => x.id === draft.id)
   const change = (patch: Partial<ScheduledTask>) => setDraft((d) => (d ? { ...d, ...patch } : d))
@@ -123,7 +135,9 @@ export function ScheduledPage(props: {
     if (!draft.cwd) return setProblem(t('Choose a folder.'))
     if (draft.schedule.kind === 'cron' && !parseCron(draft.schedule.expression)) return setProblem(t('That is not a cron line of five fields.'))
     // Whether it is paused is changed by Pause and Resume, not by saving the rest.
-    const done = await window.oyakata.saveScheduledTask({ ...draft, launch: cleanLaunchOptions(draft.launch), enabled: saved ? saved.enabled : draft.enabled })
+    // Looked at again now: the earlier look may not have ended (or was for another folder).
+    const repository = draft.worktree ? (await window.oyakata.listWorktrees(draft.cwd)) !== null : false
+    const done = await window.oyakata.saveScheduledTask({ ...draft, launch: cleanLaunchOptions(draft.launch), worktree: repository ? true : undefined }, !!saved)
     if (!done) return setProblem(t('It could not be saved.'))
     setProblem('')
     props.onChoose(done.id)
@@ -196,10 +210,12 @@ export function ScheduledPage(props: {
             </label>
             <button onClick={() => void window.oyakata.pickFolder().then((f) => f && change({ cwd: f }))}>{t('Other folder…')}</button>
           </div>
+          {(inGit === true || draft.worktree === true) && (
           <label className="check">
             <input type="checkbox" checked={draft.worktree === true} onChange={(e) => change({ worktree: e.target.checked || undefined })} />
             {t('Each run in a new worktree')}
           </label>
+          )}
           {draft.schedule.kind !== 'manual' && (
             <label>
               {t('Check before each run')}

@@ -324,6 +324,25 @@ try {
   check('clicking an archived session brings it back and shows it', await until(page, async () => !sessionOf('s_shell').archived && (saved().workbenches[0].layout.tabs ?? []).includes('s_shell')))
   check('and the archived group goes', (await page.locator('.project.archived').count()) === 0)
 
+  await page.locator('.pane .tab', { hasText: 'Other work' }).click()
+  menu = await openMenu('Renamed shell')
+  await menu.locator('.menu-item', { hasText: 'Pin to the top' }).click()
+  menu = await openMenu('Renamed shell')
+  await menu.locator('.menu-item', { hasText: 'Mark as unread' }).click()
+  check('its pin and unread mark are set before archiving', await until(page, async () => sessionOf('s_shell').pinned && sessionOf('s_shell').unread))
+  menu = await openMenu('Renamed shell')
+  await menu.locator('.menu-item', { hasText: 'Archive' }).click()
+  const undo = page.locator('.archive-undo')
+  await undo.getByRole('button', { name: 'Undo' }).waitFor()
+  await shot('attention-archive-undo.png')
+  await undo.getByRole('button', { name: 'Undo' }).click()
+  check('undo restores the archived session with its pin and unread mark', await until(page, async () => {
+    const row = sessionOf('s_shell')
+    return !row.archived && row.pinned && row.unread
+  }))
+  check('undo keeps the previously archived tab closed', !(saved().workbenches[0].layout.tabs ?? []).includes('s_shell'))
+  check('the undo action disappears once used', (await undo.count()) === 0)
+
   // A notification of a session archived since brings it back and shows it.
   menu = await openMenu('Renamed shell')
   await menu.locator('.menu-item', { hasText: 'Archive' }).click()
