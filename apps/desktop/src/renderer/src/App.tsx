@@ -84,6 +84,7 @@ import {
   moveTab,
   paneHolding,
   tabsOf,
+  matchShortcut,
   type JumpItem,
   type SessionWorktree,
   type ShortcutId,
@@ -129,6 +130,7 @@ import {
   renameWorkbench,
   renameSession,
   cleanName,
+  addFileTab,
   applyCliRequest,
   addStartedSession,
   isFolderIn,
@@ -866,6 +868,11 @@ export function App() {
         }
         const current = stateRef.current
         if (!current) return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: the app is still loading' })
+        if (request.kind === 'open') {
+          const { reply } = addFileTab(current, sessionId, request.file)
+          if (reply.ok) update((s) => addFileTab(s, sessionId, request.file).state)
+          return window.oyakata.answerCli(id, reply)
+        }
         const now = Date.now()
         const { reply } = applyCliRequest(current, sessionId, request, now)
         if (reply.ok) update((s) => applyCliRequest(s, sessionId, request, now).state)
@@ -3918,7 +3925,19 @@ function Pane(props: {
           )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!gone && (!isDraft || chat) && (
-            <div className="pane-main">
+            <div
+              className="pane-main"
+              onKeyDown={chat && !isDraft && session.vendor === 'codex' && session.cwd ? (event) => {
+                if (event.defaultPrevented || matchShortcut(event.nativeEvent) !== 'copyChatWorkingDirectory') return
+                const target = event.target
+                if (!(target instanceof Element) || !event.currentTarget.contains(target)) return
+                if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.selectionStart !== target.selectionEnd) return
+                if (window.getSelection()?.isCollapsed === false) return
+                event.preventDefault()
+                event.stopPropagation()
+                if (!event.repeat) window.oyakata.copyText(session.cwd)
+              } : undefined}
+            >
               {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
               {chat && <ChatView
                 key={session.id}
