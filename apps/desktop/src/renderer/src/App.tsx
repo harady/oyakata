@@ -100,6 +100,7 @@ import {
   hasChatView,
   hasLaunchOptions,
   newSessionDefaults,
+  FILE_PATH_DRAG,
   resolvedTheme,
   resolvedLanguage,
   setLaunchOptions,
@@ -4451,7 +4452,29 @@ function Pane(props: {
                 if (!event.repeat) window.oyakata.copyText(session.cwd)
               } : undefined}
             >
-              {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
+              {!isDraft && (
+                <div
+                  className={`pane-body ${chat ? 'hidden' : ''}`}
+                  ref={bodyRef}
+                  onDragOver={(e) => {
+                    if (!e.dataTransfer.types.includes(FILE_PATH_DRAG)) return
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = 'copy'
+                  }}
+                  onDrop={(e) => {
+                    const dropped = e.dataTransfer.getData(FILE_PATH_DRAG)
+                    if (!dropped || !session) return
+                    // A file from the file tree: its path is written where the cursor is, as typed.
+                    e.preventDefault()
+                    e.stopPropagation()
+                    // A path that would press Enter when pasted (a line break in its name) is not written.
+                    const typed = terminals.typedPath(session, dropped)
+                    if (typed === null) return
+                    terminals.pasteWithoutSending(session.id, typed)
+                    terminals.focusSession(session.id)
+                  }}
+                />
+              )}
               {chat && <ChatView
                 key={session.id}
                 session={session}
