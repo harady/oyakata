@@ -83,6 +83,45 @@ try {
   await page.waitForSelector('.sidebar')
   check('someone who has used the app is not on the first run', (await page.evaluate(() => window.oyakata.firstRun())) === false)
   check('and nothing is written for it', !existsSync(join(used, 'first-run.json')))
+  await app.close()
+
+  // The New session page says it beside each agent.
+  const listed = join(root, 'listed')
+  const work = join(root, 'work')
+  mkdirSync(listed)
+  mkdirSync(work)
+  writeFileSync(
+    join(listed, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      chosenPermissions: true,
+      sessions: [{ id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 }],
+      workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_one' } }],
+      activeWorkbenchId: 'wb',
+      settings: { commands: { claude: signedIn, codex: codexSignedOut, grok: hangs, antigravity: missing } },
+    }),
+  )
+  app = await launch(listed)
+  page = await app.firstWindow()
+  await page.waitForSelector('.pane .xterm')
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  const agents = page.locator('.new-page').getByRole('radiogroup', { name: 'Agent' })
+  const hint = (name) => agents.getByRole('radio', { name: new RegExp(name) }).locator('.pi-hint').allTextContents()
+  // The one that gives no answer is told last (its check waits for it).
+  await agents.getByRole('radio', { name: /Grok/ }).filter({ hasText: 'Could not check' }).waitFor({ timeout: 40000 }).catch(() => {})
+  check('one ready says nothing more', !(await hint('Claude')).some((h) => /sign|install|check/i.test(h)), (await hint('Claude')).join(','))
+  check('one signed out says so', (await hint('Codex')).includes('Not signed in'))
+  check('one whose check gives no answer says it could not be checked', (await hint('Grok')).includes('Could not check'))
+  check('one not here says it is not installed', (await hint('Antigravity')).includes('Not installed'))
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  const shots = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+  mkdirSync(shots, { recursive: true })
+  writeFileSync(join(shots, 'first-run-agents.png'), Buffer.from(png, 'base64'))
 } finally {
   await app.close().catch(() => {})
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })

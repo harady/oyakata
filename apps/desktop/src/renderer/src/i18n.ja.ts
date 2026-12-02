@@ -899,6 +899,7 @@ export const ja: Readonly<Record<string, string>> = {
   Found: 'あり',
   'Started in a terminal; their status is told from it. They show in the New session page once found.': 'ターミナルで動かし、状態は画面の動きから見ます。入っていると分かれば、新しいセッションの画面に出ます。',
   'Not signed in': 'サインインしていません',
+  'Could not check': '確かめられませんでした',
   'Runs {command}': '{command} を実行します',
 
   // Settings

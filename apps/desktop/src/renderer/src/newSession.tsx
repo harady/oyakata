@@ -17,6 +17,7 @@ import {
   VENDORS,
   vendorById,
   worktreeNameFrom,
+  type AgentReadiness,
   type ChatAttachment,
   type LaunchOptions,
   type PullRequestToWorkOn,
@@ -484,7 +485,6 @@ function PullRequestChoice(props: { folder: string | undefined; text: string; on
   )
 }
 
-/** One agent in the list, with whether it is installed and signed in, in words. */
 /**
  * The other well-known agents whose program is here (by the command each starts with), looked
  * for all at once; null until known.
@@ -540,6 +540,17 @@ function DefaultAgentMenu(props: { anchor: HTMLButtonElement; onClose: () => voi
   )
 }
 
+/** Whether an agent can be started now, in words beside it (nothing when it can). */
+const READINESS_NOTE: Record<AgentReadiness, () => string> = {
+  ready: () => '',
+  'needs-sign-in': () => t('Not signed in'),
+  'not-installed': () => t('Not installed'),
+  // Its own check gave no answer: it may still start, so it is not called missing.
+  unknown: () => t('Could not check'),
+  checking: () => t('Checking…'),
+}
+
+/** One agent in the list, with whether it can be started now, in words. */
 function AgentOption(props: { vendor: VendorId; command: string; checked: boolean; isDefault: boolean; onPick: () => void; onMenu: (anchor: HTMLButtonElement) => void }) {
   const { check } = useAgentCheck(props.vendor, props.command, undefined, true)
   const v = vendorById(props.vendor)
@@ -548,13 +559,7 @@ function AgentOption(props: { vendor: VendorId; command: string; checked: boolea
       ? t('A plain terminal')
       : !hasLaunchOptions(props.vendor)
         ? ''
-        : !check
-          ? t('Checking…')
-          : check.installed === false
-            ? t('Not installed')
-            : check.signIn === 'signed-out'
-              ? t('Not signed in')
-              : ''
+        : READINESS_NOTE[check?.readiness ?? 'checking']()
   return (
     <button
       className={`pick-item agent ${check?.installed === false && props.vendor !== 'shell' && hasLaunchOptions(props.vendor) ? 'missing' : ''}`}
