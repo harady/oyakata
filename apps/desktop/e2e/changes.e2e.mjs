@@ -441,16 +441,22 @@ try {
   check('an old hunk revision is refused even when its own context has not changed',
     await applyHunk('unstaged', stale?.hunkRevision, 0) === 'stale' && indexText() === initial.trimEnd())
   writeFileSync(hunkPath, toStage)
-  const textDiff = await rendered('unstaged')
-  check('staging the first hunk leaves the rest of the file out of the index',
-    await applyHunk('unstaged', textDiff?.hunkRevision, 0) === 'ok' &&
-    indexText() === contents('first edit', originalLines[29]).trimEnd() && workOf(hunkFile) === toStage)
+  await scope.selectOption('unstaged')
+  const hunkRow = (section) => section.locator('.changes-file', { has: page.getByText(hunkFile, { exact: true }) })
+  await hunkRow(unstaged).locator('.changes-file-row').click()
+  const stageFirst = hunkRow(unstaged).getByRole('button', { name: 'Stage hunk from line 1' })
+  await stageFirst.waitFor()
+  await shot('changes-stage-hunk.png')
+  await stageFirst.click()
+  check('staging the first hunk leaves the rest of the file out of the index', await until(page, async () =>
+    indexText() === contents('first edit', originalLines[29]).trimEnd() && workOf(hunkFile) === toStage))
   const lastOnly = await rendered('unstaged')
   check('the remaining hunk can be staged separately', await applyHunk('unstaged', lastOnly?.hunkRevision, 0) === 'ok')
-  const stagedText = await rendered('staged')
-  check('unstaging one hunk leaves the other staged and the working text intact',
-    await applyHunk('staged', stagedText?.hunkRevision, 0) === 'ok' &&
-    indexText() === contents(originalLines[0], 'last edit').trimEnd() && workOf(hunkFile) === toStage)
+  await scope.selectOption('staged')
+  await hunkRow(staged).locator('.changes-file-row').click()
+  await hunkRow(staged).getByRole('button', { name: 'Unstage hunk from line 1' }).click()
+  check('unstaging one hunk leaves the other staged and the working text intact', await until(page, async () =>
+    indexText() === contents(originalLines[0], 'last edit').trimEnd() && workOf(hunkFile) === toStage))
   await page.locator('.right-side-head button', { hasText: '×' }).click()
   check('× closes the sidebar', await frame.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
 } finally {

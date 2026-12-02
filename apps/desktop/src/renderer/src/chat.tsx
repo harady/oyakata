@@ -990,7 +990,7 @@ export interface DiffLineNotes {
  * and turns line numbers and wrapping on and off. With `notes`, a line of the file as changed
  * takes a note (its + in the margin), shown under it.
  */
-export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNotes }) {
+export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNotes; lineControls?: ReadonlyMap<number, ReactNode> }) {
   const prefs = useDiffPrefs()
   const ref = useRef<HTMLPreElement>(null)
   const [chosen, setAt] = useState(-1)
@@ -1056,6 +1056,7 @@ export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNo
             </span>
           ) : (
             <span key={i} className={`diff-line ${l.kind} ${current && i >= current.start && i < current.end ? 'current' : ''}`}>
+              {props.lineControls?.get(i)}
               {props.notes && l.newNo !== undefined && (
                 <button
                   type="button"

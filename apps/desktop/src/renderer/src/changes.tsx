@@ -3,12 +3,12 @@
 // shown in the right sidebar (rightSidebar.tsx). A line of a diff takes a note for an agent
 // (diffNotes.tsx); the notes are sent together from the bar above the changes.
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chat'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
 import { t } from './i18n'
-import type { ChangesComparison, CodexReviewResult, ComparisonCommit, ImageChange } from '../../shared/api'
+import type { ChangePatch, ChangesComparison, CodexReviewResult, ComparisonCommit, ImageChange } from '../../shared/api'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
 
@@ -164,15 +164,20 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     return () => { live = false }
   }, [folder, comparison, comparisonRefresh])
   const title = t(scope === 'staged' ? 'Staged changes' : scope === 'unstaged' ? 'Unstaged changes' : 'Not committed')
-  const updateIndex = async (file: BranchFile) => {
-    if (indexPending) return
+  const updateIndex = async (file: BranchFile, hunk?: SelectedHunk) => {
+    if (scope === 'all' || indexPending) return
     setIndexPending(true)
     setIndexError(undefined)
     try {
-      const result = await window.oyakata.stageChangeFile(folder, scope === 'unstaged', file.path, file.oldPath).catch(() => 'failed' as const)
-      if (result !== 'ok') setIndexError({ folder, scope, message: result === 'filtered'
-        ? t('Use the terminal to stage this file because it has a Git filter.')
-        : t('Could not change the staging for {file}.', { file: file.path }) })
+      const change = hunk ? window.oyakata.stageDiffHunk(folder, scope, file.path, hunk.revision, hunk.index)
+        : window.oyakata.stageChangeFile(folder, scope === 'unstaged', file.path, file.oldPath)
+      const result = await change.catch(() => 'failed' as const)
+      if (result !== 'ok') {
+        const message = result === 'filtered' ? t('Use the terminal to stage this file because it has a Git filter.')
+          : result === 'stale' ? t('The diff changed. Review it and try again.')
+          : t('Could not change the staging for {file}.', { file: file.path })
+        setIndexError({ folder, scope, message })
+      }
       refreshChanges(folder)
     } finally {
       setIndexPending(false)
@@ -313,7 +318,25 @@ function ChangesReview(props: { sessionId: string; folder: string; busy: boolean
   )
 }
 
-type IndexAction = { stage: boolean; pending: boolean; run: (file: BranchFile) => void }
+type SelectedHunk = { revision: string; index: number }
+type IndexAction = { stage: boolean; pending: boolean; run: (file: BranchFile, hunk?: SelectedHunk) => void }
+
+function hunkControls(file: BranchFile, diff: ChangePatch, action: IndexAction): ReadonlyMap<number, ReactNode> | undefined {
+  const revision = diff.hunkRevision
+  if (!revision) return undefined
+  const controls = new Map<number, ReactNode>()
+  diff.lines.forEach((line, offset) => {
+    if (line.kind === 'gap' || (offset && diff.lines[offset - 1]?.kind !== 'gap')) return
+    const index = controls.size
+    const label = t(action.stage ? 'Stage hunk from line {line}' : 'Unstage hunk from line {line}', { line: line.newNo ?? line.oldNo ?? 1 })
+    controls.set(offset, <span className="changes-hunk-control">
+      <button className="mini" aria-label={label} title={label} disabled={action.pending} onClick={() => action.run(file, { revision, index })}>
+        {t(action.stage ? 'Stage hunk' : 'Unstage hunk')}
+      </button>
+    </span>)
+  })
+  return controls
+}
 
 function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction }) {
   if (!props.files.length) return null
@@ -358,7 +381,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   // The line a note is being written on, if any.
   const [writing, setWriting] = useState<DiffLine | null>(null)
   const fileNotes = notes ? notes.notes.filter((n) => n.group === props.group && n.file === file.path) : []
-  const [diff, setDiff] = useState<RecordedPatch | null | undefined>(undefined)
+  const [diff, setDiff] = useState<ChangePatch | null | undefined>(undefined)
   // In an alternate comparison the base or HEAD can move without changing the counts.
   const observed = props.comparison || indexAction ? file : `${file.added}/${file.removed}`
   useEffect(() => {
@@ -405,6 +428,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
           <>
             <DiffView
               lines={diff.lines}
+              lineControls={indexAction && hunkControls(file, diff, indexAction)}
               notes={
                 notes && {
                   onAdd: (line) => setWriting(line),
