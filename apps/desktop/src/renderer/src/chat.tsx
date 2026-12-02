@@ -2248,6 +2248,12 @@ function Composer(props: {
   approvals.useChatShown(session.id)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
   const picker = usePicker(session, text, setText, ref, codex)
+  const followUps = useCodexFollowUps(session.id, codex)
+  const [followUpError, setFollowUpError] = useState(false)
+  const queueing = useSyncExternalStore(subscribeQueueing, () => queueingDrafts.has(session.id))
+  const [planMode, setPlanMode] = useState(false)
+  const [planError, setPlanError] = useState<string>()
+  const changingMode = useRef(false)
   const pickerCaretAt = picker.caretAt
   const rememberCaret = (box: HTMLTextAreaElement) => {
     if (!box.value.trim()) return
@@ -2259,12 +2265,6 @@ function Composer(props: {
     ref.current?.setSelectionRange(caret, caret)
     pickerCaretAt(caret)
   }, [session.id, pickerCaretAt])
-  const followUps = useCodexFollowUps(session.id, codex)
-  const [followUpError, setFollowUpError] = useState(false)
-  const queueing = useSyncExternalStore(subscribeQueueing, () => queueingDrafts.has(session.id))
-  const [planMode, setPlanMode] = useState(false)
-  const [planError, setPlanError] = useState<string>()
-  const changingMode = useRef(false)
   useEffect(() => {
     if (!codex) return
     let live = true
@@ -2623,8 +2623,8 @@ function Composer(props: {
           disabled={!running}
           aria-label={t('Message {agent}', { agent: label })}
           onChange={(e) => {
-            setText(e.target.value)
             rememberCaret(e.currentTarget)
+            setText(e.target.value)
             picker.onCaret()
           }}
           onBlur={(e) => rememberCaret(e.currentTarget)}
