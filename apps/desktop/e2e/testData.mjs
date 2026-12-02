@@ -253,9 +253,15 @@ function cleanUp() {
     console.log('Could not list the processes, so this check\'s folders are left for a later check to remove.')
     return
   }
-  // Nor is one removed under a process still running in it after being ended.
+  // Nor is one removed under any process still running in it after being ended (a child whose
+  // parent ended first among them): looked at again, all of them, not only the topmost.
+  const now = left.length || found.length ? processes() : []
+  if (!now) {
+    console.log('Could not list the processes, so this check\'s folders are left for a later check to remove.')
+    return
+  }
   for (const folder of mine) {
-    if (left.some((p) => within(p.cmd, folder))) continue
+    if (now.some((p) => p.pid !== process.pid && within(p.cmd, folder))) continue
     removeFolder(folder)
   }
 }
