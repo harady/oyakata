@@ -10,6 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Clipboa
 import {
   folderName,
   canStartAsChat,
+  cleanCommitId,
   newSessionView,
   hasLaunchOptions,
   isFolderIn,
@@ -17,7 +18,6 @@ import {
   VENDORS,
   vendorById,
   worktreeNameFrom,
-  type ChatAttachment,
   type LaunchOptions,
   type PullRequestToWorkOn,
   type Session,
@@ -26,12 +26,22 @@ import {
 } from '@oyakata/core'
 import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
-import { AttachmentList, useAttachments, useFileDrop } from './attachments'
+import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { t } from './i18n'
 import type { WorktreeList } from '../../shared/api'
 
+export interface DraftWorktreeAttempt {
+  creating: boolean
+  error?: string
+  message: string
+  view: SessionView
+  attachments: readonly PendingAttachment[]
+  choice?: WorktreeChoiceValue
+}
+
 export function NewSessionPage(props: {
   session: Session
+  attempt?: DraftWorktreeAttempt
   defaultView: SessionView
   defaultAgent: VendorId
   /** Folders of earlier sessions, most recent first. */
@@ -44,12 +54,12 @@ export function NewSessionPage(props: {
   onPickFolder: (cwd: string) => void
   onOptions: (launch: LaunchOptions) => void
   /** Starts the session; resolves to why it could not (its worktree could not be made), or null. */
-  onStart: (message: string, view: SessionView, attachments: readonly ChatAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
+  onStart: (message: string, view: SessionView, attachments: readonly PendingAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
   onToggleWorktree: (on: boolean) => void
 }) {
-  const { session } = props
+  const { session, attempt } = props
   const [defaultMenu, setDefaultMenu] = useState<{ vendor: VendorId; anchor: HTMLButtonElement } | null>(null)
-  const [text, setText] = useState('')
+  const [text, setText] = useState(attempt?.message ?? '')
   const ref = useRef<HTMLTextAreaElement>(null)
   const label = vendorById(session.vendor).label
   const chat = canStartAsChat(session.vendor)
@@ -58,10 +68,14 @@ export function NewSessionPage(props: {
   const viewLabel = (view: SessionView) => view === 'chat' ? t('Start chat') : t('Start in the terminal')
   const shell = session.vendor === 'shell'
   const ready = Boolean(session.cwd)
+  const [folderQuery, setFolderQuery] = useState('')
   const folders = session.cwd && !props.folders.includes(session.cwd) ? [session.cwd, ...props.folders] : props.folders
+  const asSearchText = (path: string) => path.replace(/\\/g, '/').toLowerCase()
+  const folderNeedle = asSearchText(folderQuery.trim())
+  const matchingFolders = folders.filter((folder) => asSearchText(folder).includes(folderNeedle))
   // Files for the agent to start with. A plain shell takes none (a pasted path would run as a
   // command): files given to it are refused, and said so.
-  const { attachments, loading, addFiles, remove } = useAttachments()
+  const { attachments, loading, addFiles, remove } = useAttachments(attempt?.attachments)
   const [refused, setRefused] = useState(false)
   const takeFiles = (files: File[]) => {
     if (shell) setRefused(true)
@@ -84,10 +98,13 @@ export function NewSessionPage(props: {
     if (cwd) void window.oyakata.listWorktrees(cwd).then((list) => asked === listed.current && setTrees(list))
   }, [])
   useEffect(() => listTrees(session.cwd, true), [session.cwd, listTrees])
-  // A new worktree's name and the branch it starts from, as chosen in its menu (unset: chosen for it).
-  const [choice, setChoice] = useState<WorktreeChoiceValue>({ name: '', from: '' })
+  // A new worktree's name and starting point, as chosen in its menu (unset: chosen for it).
+  const [choice, setChoice] = useState<WorktreeChoiceValue>(attempt?.choice ?? { name: '', from: '' })
   const [points, setPoints] = useState<StartingPoints | null>(null)
+  const choiceFolder = useRef(session.cwd)
   useEffect(() => {
+    if (choiceFolder.current === session.cwd) return
+    choiceFolder.current = session.cwd
     setChoice({ name: '', from: '' })
     setPoints(null)
   }, [session.cwd])
@@ -107,19 +124,22 @@ export function NewSessionPage(props: {
   // Making the worktree takes a moment (the default branch is fetched first).
   const [starting, setStarting] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
+  const failure = failed ?? attempt?.error
 
-  useEffect(() => ref.current?.focus(), [])
+  useEffect(() => {
+    if (!attempt?.creating) ref.current?.focus()
+  }, [attempt?.creating])
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
     el.style.height = 'auto'
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`
-  }, [text])
+  }, [text, attempt?.creating])
 
   // A new worktree asked for, and whether the folder is in git still being found out: starting waits.
   const checking = Boolean(session.useWorktree) && repository === undefined
   const start = (view: SessionView) => {
-    if (!ready || starting) return
+    if (!ready || starting || attempt?.creating) return
     if (checking || (loading && !shell)) return setQueued(view)
     setFailed(null)
     setStarting(true)
@@ -146,9 +166,17 @@ export function NewSessionPage(props: {
     e.preventDefault()
     takeFiles(pasted)
   }
-  const chooseFolder = () => void window.oyakata.pickFolder().then((p) => p && props.onPickFolder(p))
+  const chooseFolder = () => void window.oyakata.pickFolder().then((p) => {
+    if (!p) return
+    props.onPickFolder(p)
+    setFolderQuery('')
+  })
   const foundExtras = useFoundExtras(props.commandFor)
   const missingExtras = foundExtras ? VENDORS.filter((v) => v.extra && !foundExtras.has(v.id) && v.id !== session.vendor) : []
+
+  if (attempt?.creating) {
+    return <div className="new-page worktree-creating" role="status"><BranchIcon />{t('Making a worktree…')}</div>
+  }
 
   return (
     <div className={`new-page${dropping ? ' dropping' : ''}`} {...dropHandlers}>
@@ -193,15 +221,34 @@ export function NewSessionPage(props: {
           )}
           <section className="new-card" aria-label={t('Folder')}>
             <h3>{t('Folder')}</h3>
+            {(folders.length > 1 || folderQuery) && (
+              <input
+                type="search"
+                className="pick-filter"
+                aria-label={t('Filter folders')}
+                placeholder={t('Filter folders')}
+                value={folderQuery}
+                onChange={(e) => setFolderQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229 || !folderNeedle || !matchingFolders[0]) return
+                  e.preventDefault()
+                  props.onPickFolder(matchingFolders[0])
+                  setFolderQuery('')
+                }}
+              />
+            )}
             <div className="pick-list" role="radiogroup" aria-label={t('Folder')}>
-              {folders.map((f) => (
+              {matchingFolders.map((f) => (
                 <button
                   key={f}
                   className="pick-item"
                   role="radio"
                   aria-checked={f === session.cwd}
                   title={f}
-                  onClick={() => props.onPickFolder(f)}
+                  onClick={() => {
+                    props.onPickFolder(f)
+                    setFolderQuery('')
+                  }}
                 >
                   <span className="pi-text">
                     <span className="pi-label">{folderName(f)}</span>
@@ -214,6 +261,7 @@ export function NewSessionPage(props: {
                   )}
                 </button>
               ))}
+              {folderNeedle && matchingFolders.length === 0 && <p className="hint" role="status">{t('No matching folders')}</p>}
               <button className="pick-item more" onClick={chooseFolder}>
                 <span className="pi-text">
                   <span className="pi-label">{t('Choose a folder…')}</span>
@@ -234,9 +282,12 @@ export function NewSessionPage(props: {
             {t('Files cannot be attached to a shell.')}
           </div>
         )}
-        {failed && (
-          <div className="composer-note ask" role="alert">
-            {t('The worktree could not be made: {error}', { error: failed })}
+        {failure && (
+          <div className="composer-note ask">
+            <span role="alert">{t('The worktree could not be made: {error}', { error: failure })}</span>
+            {attempt?.error && worktree && (
+              <button className="mini" disabled={starting} onClick={() => start(attempt.view)}>{t('Retry')}</button>
+            )}
           </div>
         )}
         <div className="composer-box">
@@ -346,12 +397,13 @@ export function NewSessionPage(props: {
 }
 
 /**
- * A new worktree's name and the branch it starts from; empty is "chosen for it". Or a branch that
+ * A new worktree's name and the branch or commit it starts from. Or a branch that
  * is there, to work on as it is (`branch`), or a GitHub pull request's (`pullRequest`, as typed).
  */
 export interface WorktreeChoiceValue {
   name: string
   from: string
+  commit?: string
   /** What the worktree is on, when not a new branch. */
   mode?: 'branch' | 'pullRequest'
   branch?: string
@@ -363,7 +415,7 @@ const LISTED_BRANCHES = 30
 
 /**
  * A new worktree's branch, in the worktree menu below New worktree: a new one (its name, optional,
- * one is chosen; and the branch it starts from, the remote's default branch unless another is
+ * one is chosen; and its starting point, the remote's default branch unless a branch or commit is
  * picked), or one that is there, worked on as it is. Keys typed here stay here: the menu's own
  * keys (digits, arrows) do not take them.
  */
@@ -375,15 +427,26 @@ function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoi
   const plain = worktreeNameFrom(props.value.name)
   const onBranch = props.value.mode === 'branch'
   const def = props.points?.default ?? null
-  const chosen = onBranch ? (props.value.branch ?? null) : props.value.from || def
+  const chosen = onBranch ? (props.value.branch ?? null) : props.value.commit ? null : props.value.from || def
   // To work on as it is, only a branch no worktree has checked out (those are listed below, under
   // the worktrees there already); a remote's, when no worktree has its local branch of that name.
   const inUse = new Set(props.points?.inUse ?? [])
   const free = (b: string) => !inUse.has(b) && !inUse.has(b.replace(/^[\w.-]+\//, ''))
   const all = (props.points?.branches ?? []).filter((b) => !onBranch || free(b))
   const ordered = def && !onBranch ? [def, ...all.filter((b) => b !== def)] : all
-  const found = ordered.filter((b) => b.toLowerCase().includes(query.trim().toLowerCase())).slice(0, LISTED_BRANCHES)
-  const pick = (b: string) => props.onChange(onBranch ? { ...props.value, branch: b } : { ...props.value, from: b === def ? '' : b })
+  const search = query.trim().toLowerCase()
+  const found = ordered.filter((b) => b.toLowerCase().includes(search)).slice(0, LISTED_BRANCHES)
+  const typedCommit = onBranch ? undefined : cleanCommitId(search)
+  const commit = typedCommit ?? (!onBranch && !search ? props.value.commit : undefined)
+  const pick = (b: string) => props.onChange(onBranch ? { ...props.value, branch: b } : { ...props.value, from: b === def ? '' : b, commit: undefined })
+  const pickCommit = (id: string) => props.onChange({ ...props.value, from: '', commit: id })
+  const searchKeys = (e: KeyboardEvent<HTMLInputElement>) => {
+    keep(e)
+    if (typedCommit && e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+      e.preventDefault()
+      pickCommit(typedCommit)
+    }
+  }
   return (
     <div className="worktree-choice" onMouseDown={(e) => e.stopPropagation()}>
       <div className="wc-mode" role="radiogroup" aria-label={t('Branch for this worktree')}>
@@ -417,15 +480,20 @@ function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoi
       )}
       <div className="wc-field">
         <span className="wc-label">{onBranch ? t('Branch') : t('Create from')}</span>
-        <input value={query} placeholder={t('Search branches…')} spellCheck={false} aria-label={t('Search branches')} onChange={(e) => setQuery(e.target.value)} onKeyDown={keep} />
+        <input value={query} placeholder={onBranch ? t('Search branches…') : t('Search branches or paste a commit ID…')} spellCheck={false} aria-label={onBranch ? t('Search branches') : t('Search branches or enter a commit ID')} onChange={(e) => setQuery(e.target.value)} onKeyDown={searchKeys} />
       </div>
       <div className="wc-branches" role="listbox" aria-label={onBranch ? t('Branch') : t('Create from')}>
+        {commit && (
+          <button type="button" role="option" aria-selected={commit === props.value.commit} className={commit === props.value.commit ? 'on' : ''} onClick={() => pickCommit(commit)}>
+            {t('Commit {id}', { id: commit })}
+          </button>
+        )}
         {found.map((b) => (
           <button key={b} type="button" role="option" aria-selected={b === chosen} className={b === chosen ? 'on' : ''} onClick={() => pick(b)}>
             {b === def && !onBranch ? t('{ref} (default)', { ref: b }) : b}
           </button>
         ))}
-        {found.length === 0 && <p className="wc-hint">{props.points ? t('No branches found.') : t('Checking…')}</p>}
+        {!commit && found.length === 0 && <p className="wc-hint">{props.points ? t('No branches found.') : t('Checking…')}</p>}
       </div>
         </>
       )}

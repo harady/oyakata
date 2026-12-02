@@ -102,6 +102,10 @@ export interface AppSettings {
   terminalFontSize?: number
   /** The terminals' fonts (a CSS font list). Missing means TERMINAL_FONT_FAMILY_DEFAULT. */
   terminalFontFamily?: string
+  /** The interface's fonts. Missing uses the system font stack. */
+  appFontFamily?: string
+  /** The file editor's fonts. Missing follows the terminal font. */
+  editorFontFamily?: string
   /** The terminals' line spacing (see TERMINAL_LINE_HEIGHT). Missing means the default. */
   terminalLineHeight?: number
   /** The terminals' cursor shape. Missing means a block. */
@@ -239,7 +243,7 @@ export function terminalLook(settings: AppSettings | undefined): { fontFamily: s
 }
 
 /** A font list as typed: one line, no more than a few hundred characters, nothing that ends a CSS value. */
-function cleanFontFamily(value: unknown): string | undefined {
+export function cleanFontFamily(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const v = value.trim()
   if (!v || v.length > 300 || /[;{}<>\\\u0000-\u001f]/.test(v)) return undefined
@@ -308,6 +312,8 @@ export function updateSettings(
   state: AppState,
   patch: Partial<Pick<AppSettings, 'theme' | 'terminalFontSize' | 'terminalScrollback' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
     terminalFontFamily?: string
+    appFontFamily?: string
+    editorFontFamily?: string
     terminalLineHeight?: number
     terminalCursor?: TerminalCursor
     terminalCursorBlink?: boolean
@@ -349,6 +355,12 @@ export function updateSettings(
     const family = cleanFontFamily(patch.terminalFontFamily)
     if (family && family !== TERMINAL_FONT_FAMILY_DEFAULT) next.terminalFontFamily = family
     else delete next.terminalFontFamily
+  }
+  for (const key of ['appFontFamily', 'editorFontFamily'] as const) {
+    if (!(key in patch)) continue
+    const family = cleanFontFamily(patch[key])
+    if (family) next[key] = family
+    else delete next[key]
   }
   if ('terminalLineHeight' in patch) {
     const height = cleanLineHeight(patch.terminalLineHeight)
@@ -583,6 +595,10 @@ export function parseSettings(raw: unknown): AppSettings {
   }
   const family = cleanFontFamily(r.terminalFontFamily)
   if (family && family !== TERMINAL_FONT_FAMILY_DEFAULT) settings.terminalFontFamily = family
+  for (const key of ['appFontFamily', 'editorFontFamily'] as const) {
+    const custom = cleanFontFamily(r[key])
+    if (custom) settings[key] = custom
+  }
   const height = cleanLineHeight(r.terminalLineHeight)
   if (height !== undefined && height !== TERMINAL_LINE_HEIGHT.default) settings.terminalLineHeight = height
   if (r.terminalCursor === 'bar' || r.terminalCursor === 'underline') settings.terminalCursor = r.terminalCursor

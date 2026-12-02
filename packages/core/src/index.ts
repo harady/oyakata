@@ -238,6 +238,7 @@ import {
   panesOf,
   parseLayout,
   placeBeside,
+  splitPane,
   closePane,
   placeSession,
   sessionsInLayout,
@@ -401,23 +402,25 @@ export function handOffSession(
 
 /**
  * A shell in a session's folder. A tab goes just after that session's tab, even when it is
- * inactive. A shell for sign-in or worktree setup goes in its own pane, if the session is shown.
+ * inactive. A split can name an edge and a new pane ID. A shell for sign-in or worktree setup
+ * goes in its own pane, if the session is shown.
  */
 export function shellBeside(
   state: AppState,
   fromSessionId: string,
-  options: { title?: string; id?: string; asTab?: boolean } = {},
+  options: { title?: string; id?: string; asTab?: boolean; split?: { side: 'right' | 'bottom'; paneId: string } } = {},
 ): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
   if (!from) return null
   const pane = paneHolding(activeWorkbench(state).layout, from.id)
-  const { id = newId('s'), title = defaultTitle('shell', from.cwd), asTab } = options
-  if (asTab && (!pane || from.draft || !from.cwd)) return null
+  const { id = newId('s'), title = defaultTitle('shell', from.cwd), asTab, split } = options
+  if ((asTab || split) && (!pane || from.draft || !from.cwd)) return null
   const session: Session = { id, vendor: 'shell', cwd: from.cwd, title, createdAt: Date.now(), ...(from.worktree ? { worktree: from.worktree } : {}) }
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const place = (layout: LayoutNode) => {
     if (!pane) return layout
     if (asTab) return setPaneSession(layout, pane.id, id, tabsOf(pane).indexOf(from.id) + 1)
+    if (split) return splitPane(layout, pane.id, split.side, id, split.paneId).layout
     return placeBeside(layout, from.id, id)
   }
   return { state: updateLayout(withSession, state.activeWorkbenchId, place), session }
@@ -532,11 +535,13 @@ export function openDraft(
     launch?: LaunchOptions
     paneId?: string
     focusedPaneId?: string
+    /** Drafts kept for a running or failed worktree attempt, with their original folder and options. */
+    preservedDrafts?: ReadonlySet<string>
   },
   id: string = newId('s'),
 ): { state: AppState; session: Session } {
   const wb = activeWorkbench(state)
-  const drafts = new Set(state.sessions.filter((s) => s.draft).map((s) => s.id))
+  const drafts = new Set(state.sessions.filter((s) => s.draft && !input.preservedDrafts?.has(s.id)).map((s) => s.id))
   const target = input.paneId ? findPane(wb.layout, input.paneId) : null
   const reusable = (target ? tabsOf(target) : sessionsInLayout(wb.layout)).find((sid) => drafts.has(sid))
   if (reusable) {
