@@ -380,6 +380,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Keyboard shortcuts': 'キーボードショートカット',
   'Back in conversation history': '閲覧した会話を戻る',
   'Forward in conversation history': '閲覧した会話を進む',
+  'Search keyboard shortcuts': 'キーボードショートカットを検索',
+  'No keyboard shortcuts found': '該当するキーボードショートカットが見つかりません',
   'Jump to a session': 'セッションへ移動',
   'Needs attention': '確認待ち',
   'Jump to a session…': 'セッションへ移動…',
