@@ -3211,6 +3211,7 @@ function SessionRowMenu(props: {
               onPick={pick(() => void window.oyakata.openPullRequest(worktree.root, worktree.branch))}
             />
             <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
+            <MenuItem label={t('Copy pull request number')} onPick={pick(() => window.oyakata.copyText('#' + pullRequest.number))} />
           </>
         )}
         <MenuItem
