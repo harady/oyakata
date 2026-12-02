@@ -346,6 +346,7 @@ export const ja: Readonly<Record<string, string>> = {
   Session: 'セッション',
   'Mark as read': '既読にする',
   'Pin or unpin the focused chat': '表示中のチャットをピン留め・解除',
+  'Rename the focused chat': '表示中のチャットの名前を編集',
   'Mark as unread': '未読にする',
   Unpin: '固定を外す',
   'Pin to the top': '上に固定する',
