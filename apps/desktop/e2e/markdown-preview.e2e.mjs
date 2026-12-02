@@ -72,6 +72,16 @@ try {
   }))
   await outline.locator('button', { hasText: 'Second part' }).click()
   check('pressing one goes to that heading', await until(page, async () => preview.evaluate((p) => p.scrollTop > 200)))
+  // With OYAKATA_SHOT set, a picture of the page is saved there (for a pull request).
+  if (process.env.OYAKATA_SHOT) {
+    const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents
+      wc.invalidate()
+      await new Promise((r) => setTimeout(r, 400))
+      return (await wc.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(process.env.OYAKATA_SHOT, Buffer.from(b64, 'base64'))
+  }
 
   await row('plain.md').click()
   await page.getByRole('button', { name: 'Preview', exact: true }).click({ timeout: 3000 }).catch(() => {})
