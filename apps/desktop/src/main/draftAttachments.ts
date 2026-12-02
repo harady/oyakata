@@ -89,7 +89,7 @@ export class DraftAttachments {
         name = basename(path)
         content = bytes
       } else {
-        const extension = pastedImageExtension(mime)
+        const extension = mime === 'text/plain' ? 'txt' : pastedImageExtension(mime)
         if (!extension || !(data instanceof Uint8Array) || !data.byteLength || data.byteLength > room) return null
         name = 'pasted.' + extension
         id = 'pasted-' + id
