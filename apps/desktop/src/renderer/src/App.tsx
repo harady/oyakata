@@ -498,13 +498,14 @@ export function App() {
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
   // A new worktree's setup command, when its project has one: run in a shell beside the session
   // that works there (see terminals.runSetup).
-  const setUpWorktree = (sessionId: string, folders: readonly string[], branch: string) => {
+  const setUpWorktree = (sessionId: string, tree: SessionWorktree, from?: string) => {
     const settings = stateRef.current?.settings
-    const setup = worktreeSetup(settings, folders, window.oyakata.platform)
+    const setup = worktreeSetup(settings, from ? [tree.root, from] : [tree.root], window.oyakata.platform)
     if (!setup) return
     const shellId = newId('s')
-    terminals.runSetup(sessionId, shellId, setupLaunch(setup.command, window.oyakata.platform, shellLaunch(settings)), setup.wait === true)
-    update((s) => shellBeside(s, sessionId, { title: t('Setup: {branch}', { branch }), id: shellId })?.state ?? s)
+    const launch = setupLaunch(setup.command, window.oyakata.platform, shellLaunch(settings))
+    terminals.runSetup(sessionId, shellId, { ...launch, worktree: tree }, setup.wait === true)
+    update((s) => shellBeside(s, sessionId, { title: t('Setup: {branch}', { branch: tree.branch }), id: shellId })?.state ?? s)
   }
   // Succeeded: its shell has nothing more to show.
   useEffect(
@@ -785,7 +786,7 @@ export function App() {
     const { session } = addStartedSession(stateRef.current ?? current, '', input)
     update((s) => addStartedSession(s, '', input).state)
     window.oyakata.setUnread(session.id, true)
-    if (task.worktree && worktree) setUpWorktree(session.id, [worktree.root, task.cwd], worktree.branch)
+    if (task.worktree && worktree) setUpWorktree(session.id, worktree, task.cwd)
     terminals.startHidden(session)
     terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [] })
     if (!document.hasFocus()) {
@@ -951,7 +952,7 @@ export function App() {
     update((s) => addStartedSession(s, callerId, input).state)
     // Unread until it is looked at: the main process keeps the mark.
     window.oyakata.setUnread(session.id, true)
-    if (request.worktree === 'new' && worktree) setUpWorktree(session.id, [worktree.root, request.cwd ?? caller.cwd], worktree.branch)
+    if (request.worktree === 'new' && worktree) setUpWorktree(session.id, worktree, request.cwd ?? caller.cwd)
     terminals.startHidden(session)
     if (request.message) terminals.sendWhenReady(session.id, request.message, undefined, { vendor, attachments: [] })
     // Seen at once in the window (an unread tab and row); from elsewhere, said by the computer too.
@@ -1246,7 +1247,7 @@ export function App() {
       }
       update((s) => startDraft(s, session.id, { message, view, worktree }))
       // Before the pane draws the session, so one that waits for it does not start first.
-      if (useWorktree && worktree) setUpWorktree(session.id, [worktree.root, session.cwd], worktree.branch)
+      if (useWorktree && worktree) setUpWorktree(session.id, worktree, session.cwd)
       // The first message, with its attached files, goes in once the agent has started and gone quiet.
       if (message.trim() || attachments.length) terminals.sendWhenReady(session.id, message, undefined, { vendor: session.vendor, attachments })
       else setTimeout(() => terminals.focusSession(session.id), 0)
@@ -1262,7 +1263,7 @@ export function App() {
       if (!tree) return null
       const made = await window.oyakata.makeWorktreeAgain(tree.root, tree.path, tree.branch)
       if (!made.ok) return made.error
-      setUpWorktree(session.id, [tree.root], tree.branch)
+      setUpWorktree(session.id, tree)
       // Its folder is back: the session starts again, as for any folder that comes back.
       setGoneFolders((before) => {
         const next = new Set(before)

@@ -10,7 +10,7 @@ import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
@@ -37,7 +37,11 @@ if (existsSync(${JSON.stringify(failing)})) {
   console.log('the setup broke')
   process.exit(3)
 }
-writeFileSync('setup-done.txt', 'done')
+writeFileSync('setup-done.txt', JSON.stringify({
+  root: process.env.OYAKATA_ROOT_PATH,
+  path: process.env.OYAKATA_WORKTREE_PATH,
+  name: process.env.OYAKATA_WORKTREE_NAME,
+}))
 `,
 )
 git(repo, 'add', 'setup.mjs')
@@ -114,6 +118,12 @@ const startInWorktree = async () => {
   return made
 }
 const ran = (session, name) => existsSync(join(session.cwd, name))
+const setupEnvMatches = (session) => {
+  if (!ran(session, 'setup-done.txt')) return false
+  const found = JSON.parse(readFileSync(join(session.cwd, 'setup-done.txt'), 'utf8'))
+  const { root, path } = session.worktree
+  return found.root === root && found.path === path && found.name === basename(path)
+}
 
 try {
   await page.waitForSelector('.pane .xterm')
@@ -125,6 +135,7 @@ try {
   await shot('worktree-setup-1-running.png')
   check('then the agent starts', await until(() => ran(first, 'agent-started.txt')))
   check('after the setup, in the new worktree', ran(first, 'setup-done.txt') && statSync(join(first.cwd, 'agent-started.txt')).mtimeMs >= statSync(join(first.cwd, 'setup-done.txt')).mtimeMs)
+  check('the setup gets the main checkout, the new checkout and its name', setupEnvMatches(first))
   check('the setup’s terminal and its pane go', await until(async () => setupShells().length === 0 && (await page.locator('.pane').count()) === 1), `${setupShells().length} shells, ${await page.locator('.pane').count()} panes`)
   check('and the bar goes', (await bar.count()) === 0)
 
@@ -137,6 +148,7 @@ try {
   rmSync(failing)
   await bar.getByRole('button', { name: 'Run it again' }).click()
   check('run again and succeeding, the agent starts', await until(() => ran(second, 'agent-started.txt') && ran(second, 'setup-done.txt')))
+  check('setup retries keep the same worktree variables', setupEnvMatches(second))
   check('and the setup’s terminal goes', await until(() => setupShells().length === 0))
 
   // It fails, and the agent is started all the same.

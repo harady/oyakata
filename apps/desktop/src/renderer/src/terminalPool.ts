@@ -47,6 +47,7 @@ import {
   type AppSettings,
   type Session,
   type SessionStatus,
+  type SessionWorktree,
   childrenAfter,
   describeChild,
   type AgentChild,
@@ -604,6 +605,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   }
   const commandShell = commandShells.get(session.id)
   commandShells.delete(session.id)
+  const setupShell = setupShells.get(session.id)
   const res = await window.oyakata.spawn({
     sessionId: session.id,
     vendor: session.vendor,
@@ -618,7 +620,8 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
-    shell: session.vendor === 'shell' ? (commandShell ?? setupShells.get(session.id) ?? shellLaunch(settingsSource())) : undefined,
+    shell: session.vendor === 'shell' ? (commandShell ?? setupShell ?? shellLaunch(settingsSource())) : undefined,
+    worktreeSetup: setupShell?.worktree,
     env: vendorEnv(settingsSource(), session.vendor),
   })
   if (res.ok) {
@@ -780,7 +783,8 @@ export function startInTurn(sessions: readonly Session[]): void {
 /** Sessions that start once their new worktree's setup is done (see runSetup). */
 const held = new Set<string>()
 /** The shells that run a setup command in place of a shell. */
-const setupShells = new Map<string, { file: string; args: string[] }>()
+type SetupShell = { file: string; args: string[]; worktree: SessionWorktree }
+const setupShells = new Map<string, SetupShell>()
 const commandShells = new Map<string, { file: string; args: string[] }>()
 const setupDoneListeners = new Set<(shellId: string) => void>()
 
@@ -807,7 +811,7 @@ function release(sessionId: string): void {
  * Runs a new worktree's setup command in a shell session (listed a moment after this is called),
  * its session's agent starting once it succeeds when `waiting`, else at once.
  */
-export function runSetup(sessionId: string, shellId: string, launch: { file: string; args: string[] }, waiting: boolean): void {
+export function runSetup(sessionId: string, shellId: string, launch: SetupShell, waiting: boolean): void {
   if (waiting) held.add(sessionId)
   setupShells.set(shellId, launch)
   noteSetup(sessionId, { state: 'running', shellId, waiting })

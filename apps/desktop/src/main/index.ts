@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir, release, type } from 'node:os'
-import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import {
   applyStatePatch,
   isStatePatch,
@@ -36,6 +36,7 @@ import {
   isValidVendorSessionId,
   cleanCodexTurnOverrides,
   cleanStartingPoint,
+  isFolderIn,
   claudeStreamArgs,
   claudeRewindFilesArgs,
   CLAUDE_FILE_CHECKPOINTS_ENV,
@@ -1482,6 +1483,15 @@ function registerIpc(): void {
     const command = withAgentGuide(hooked, req)
     // The user's own variables for this agent, under the app's (its command, the terminal's).
     const env = { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...terminalEnv(app.getVersion()) }
+    if (req.vendor === 'shell' && req.worktreeSetup) {
+      const { root, path, branch } = req.worktreeSetup
+      const made = madeWorktree(root, path, branch)
+      if (made && isFolderIn(cwd, made.path)) {
+        env.OYAKATA_ROOT_PATH = made.root
+        env.OYAKATA_WORKTREE_PATH = made.path
+        env.OYAKATA_WORKTREE_NAME = basename(made.path)
+      }
+    }
     const direct = req.vendor === 'shell' ? null : await withoutShell(command, env)
     const { file, args } = direct ?? shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
     const stopped = stops.get(req.sessionId) ?? 0
