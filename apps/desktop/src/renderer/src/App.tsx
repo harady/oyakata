@@ -1249,7 +1249,7 @@ export function App() {
       }
       // With running without asking forbidden, an agent that starts in that mode by itself is told one.
       const current = stateRef.current?.sessions.find((s) => s.id === session.id)
-      const pinned = launchToStart(stateRef.current?.settings, session.vendor, current?.launch, await window.oyakata.defaultPermission(session.vendor, session.cwd))
+      const pinned = launchToStart(stateRef.current?.settings, session.vendor, current?.launch, await window.oyakata.defaultPermission(session.vendor, worktree?.cwd ?? session.cwd))
       if (pinned !== current?.launch) update((s) => updateDraft(s, session.id, { launch: pinned }))
       update((s) => startDraft(s, session.id, { message, view, worktree }))
       // Before the pane draws the session, so one that waits for it does not start first.
