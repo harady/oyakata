@@ -93,6 +93,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'terminal-cursor': 'Terminal cursor',
     'terminal-scrollback': 'Terminal scrollback',
     'terminal-clipboard': 'Terminal clipboard',
+    ...(window.oyakata.platform === 'darwin' ? { 'terminal-yen-key': 'Japanese yen key' } : {}),
     'chat-text-size': 'Chat text size',
     'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
     notifications: 'Notifications',
@@ -345,6 +346,19 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
         </div>
       </div>
       <p className="hint setting-note">{t('Editors, tmux and agents copy this way. They are never let read the clipboard.')}</p>
+      {window.oyakata.platform === 'darwin' && (
+        <div className="setting" {...settingTarget('terminal-yen-key')}>
+          <span className="setting-name">{t('Japanese yen key')}</span>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={props.settings?.terminalYenBackslash === true}
+              onChange={(e) => props.update((s) => updateSettings(s, { terminalYenBackslash: e.target.checked }))}
+            />
+            {t('Send a backslash from the yen key in terminals')}
+          </label>
+        </div>
+      )}
       <div className="setting" {...settingTarget('chat-text-size')}>
         <span className="setting-name" id="chat-text-label">
           {t('Chat text size')}

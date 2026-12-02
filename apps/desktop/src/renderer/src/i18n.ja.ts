@@ -1003,6 +1003,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Terminal scrollback': 'ターミナルの巻き戻し',
   'Each terminal keeps this many lines to scroll back to. More use more memory.': 'ターミナル 1 本ごとに、上へ戻って読める行数です。多いほどメモリを使います。',
   'Terminal clipboard': 'ターミナルのクリップボード',
+  'Japanese yen key': '日本語キーボードの円記号キー',
+  'Send a backslash from the yen key in terminals': 'ターミナルで円記号キーからバックスラッシュを送る',
   'Let programs in a terminal copy to the clipboard (OSC 52)': 'ターミナルの中のプログラムがクリップボードにコピーできる（OSC 52）',
   'Editors, tmux and agents copy this way. They are never let read the clipboard.': 'エディタ・tmux・エージェントがこの方法でコピーします。クリップボードを読むことはできません。',
   'Chat text size': 'チャットの文字の大きさ',

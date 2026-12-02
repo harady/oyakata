@@ -18,6 +18,7 @@ import {
   findPathsInLine,
   mergeAgentInfo,
   shellLaunch,
+  isTerminalYenKey,
   osc52Text,
   terminalClipboardWrites,
   terminalDropPastes,
@@ -519,6 +520,14 @@ function makeDrawing(session: Session, e: Entry): Drawing {
   // Words being put together with an IME are not in the terminal yet; nothing is typed over them.
   host.addEventListener('compositionstart', () => composing.add(session.id))
   host.addEventListener('compositionend', () => composing.delete(session.id))
+  if (window.oyakata.platform === 'darwin') {
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== 'keydown' || !settingsSource()?.terminalYenBackslash || composing.has(session.id) || !isTerminalYenKey(e)) return true
+      e.preventDefault()
+      term.input('\\', true)
+      return false
+    })
+  }
   const mutedReplies = muteReplayReplies(term, () => replaying(d))
   term.onData((data) => {
     if (!mutedReplies && d.replaying) return

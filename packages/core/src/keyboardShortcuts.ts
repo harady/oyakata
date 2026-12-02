@@ -21,6 +21,12 @@ export interface KeyPress {
   getModifierState?(key: string): boolean
 }
 
+/** The physical Yen key typing a Yen sign, without a shortcut or input method. */
+export function isTerminalYenKey(e: KeyPress): boolean {
+  return e.code === 'IntlYen' && (e.key === '¥' || e.key === '￥') &&
+    !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && !e.isComposing && e.keyCode !== 229
+}
+
 export type ShortcutId =
   | 'newSession'
   | 'newTerminalTab'

@@ -123,6 +123,8 @@ export interface AppSettings {
    * clipboard (OSC 52). On unless turned off; only `false` is stored.
    */
   terminalClipboardWrites?: false
+  /** The unmodified Japanese Yen key sends a backslash in macOS terminals. */
+  terminalYenBackslash?: true
   /** Text size in the chat view. Missing means standard; only `large` is stored. */
   chatTextSize?: 'large'
   /** The app's language. Missing means the system's language (Japanese for Japanese, English otherwise). */
@@ -386,6 +388,7 @@ export function updateSettings(
     installUpdatesOnQuit?: boolean
     notifyFinished?: boolean | 'sound'
     terminalClipboardWrites?: boolean
+    terminalYenBackslash?: boolean
     notifyNeedsYou?: boolean | 'sound'
     mobile?: boolean
     language?: LanguageSetting
@@ -477,6 +480,10 @@ export function updateSettings(
   if ('terminalClipboardWrites' in patch) {
     if (patch.terminalClipboardWrites === false) next.terminalClipboardWrites = false
     else delete next.terminalClipboardWrites
+  }
+  if ('terminalYenBackslash' in patch) {
+    if (patch.terminalYenBackslash === true) next.terminalYenBackslash = true
+    else delete next.terminalYenBackslash
   }
   if ('mobile' in patch) {
     if (patch.mobile === true) next.mobile = true
@@ -693,6 +700,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
   if (r.notifyFinished === false || r.notifyFinished === 'sound') settings.notifyFinished = r.notifyFinished
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
+  if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
   if (r.notifyNeedsYou === false || r.notifyNeedsYou === 'sound') settings.notifyNeedsYou = r.notifyNeedsYou
   if (r.mobile === true) settings.mobile = true
 
