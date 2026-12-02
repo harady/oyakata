@@ -9,16 +9,17 @@
 //   pnpm build && node e2e/perf-load.mjs [--save]
 
 import { _electron as electron } from 'playwright-core'
-import { createRequire } from 'node:module'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { perfTarget } from './perf-target.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const baselineFile = join(appDir, 'e2e', 'perf-load-baseline.json')
 const save = process.argv.includes('--save')
-const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const sample = process.argv.includes('--sample')
+if (sample && save) throw new Error('A comparison sample cannot save a baseline.')
 const MB = 40
 const CHATS = 4
 
@@ -67,7 +68,8 @@ const sessions = Array.from({ length: CHATS }, (_, i) => ({ id: `s${i}`, vendor:
 const layout = { kind: 'split', id: 'n', direction: 'row', sizes: sessions.map(() => 1 / CHATS), children: sessions.map((s, i) => ({ kind: 'pane', id: `p${i}`, sessionId: s.id })) }
 writeFileSync(join(userData, 'state.json'), JSON.stringify({ version: 2, sessions, workbenches: [{ id: 'wb', name: 'Main', layout }], activeWorkbenchId: 'wb', settings: { commands: { claude: `node '${fake}'` } } }))
 
-const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig } })
+const target = perfTarget(appDir, userData)
+const app = await electron.launch({ ...target, env: { ...target.env, CLAUDE_CONFIG_DIR: claudeConfig, CODEX_HOME: join(userData, 'codex-home'), GROK_HOME: join(userData, 'grok-home'), OYAKATA_ANTIGRAVITY_HOME: join(userData, 'antigravity-home') } })
 const metrics = () => app.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, cpu: m.cpu.cumulativeCPUUsage ?? 0, memoryKb: m.memory.workingSetSize })))
 let writer = null
 const result = {}
@@ -87,14 +89,18 @@ try {
   await page.waitForTimeout(15_000)
   const after = await metrics()
   const secs = (Date.now() - started) / 1000
-  result.growingCpu = Math.round(
-    after.filter((m) => m.type === 'Tab').reduce((n, m) => n + Math.max(0, m.cpu - (before.find((b) => b.pid === m.pid)?.cpu ?? m.cpu)), 0) / secs * 100,
-  )
+  result.growingCpu =
+    after.filter((m) => m.type === 'Tab').reduce((n, m) => n + Math.max(0, m.cpu - (before.find((b) => b.pid === m.pid)?.cpu ?? m.cpu)), 0) / secs * 100
 } finally {
   if (writer) clearInterval(writer)
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
+if (sample) {
+  console.log(`PERF-LOAD-SAMPLE\t${JSON.stringify(result)}`)
+  process.exit(0)
+}
+result.growingCpu = Math.round(result.growingCpu)
 
 const baseline = existsSync(baselineFile) ? JSON.parse(readFileSync(baselineFile, 'utf8')) : null
 let failed = 0

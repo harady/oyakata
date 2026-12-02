@@ -15,6 +15,8 @@
 // - at least OYAKATA_E2E_MIN_FREE_GB of memory (8 by default) free (a quarter of all the
 //   memory, on a computer with less than 32 GB);
 // - the processors less than OYAKATA_CPU_MAX percent busy (85 by default) over the last seconds.
+//   OYAKATA_TURN_QUIET_MS can additionally require that load and free memory stay in range
+//   for that long before starting a measurement.
 //
 // Until then it waits, saying why once a minute, for up to OYAKATA_E2E_WAIT_MIN minutes (60 by
 // default), and then gives up. Runs of some checks and commands go ahead of a run of all the
@@ -163,6 +165,7 @@ export function takeTurn(label, kind = 'checks') {
   // 8 GB, or a quarter of the memory on a computer with less than 32 GB.
   const minFree = number('OYAKATA_E2E_MIN_FREE_GB', Math.min(8, totalmem() / 4 / 1024 ** 3)) * 1024 ** 3
   const maxCpu = number('OYAKATA_CPU_MAX', 85) / 100
+  const quietMs = number('OYAKATA_TURN_QUIET_MS', 0)
   const limit = number('OYAKATA_E2E_WAIT_MIN', 60) * 60_000
   // How often it looks again (shorter only for this gate's own test).
   const lookMs = number('OYAKATA_TURN_LOOK_MS', 2_000)
@@ -173,15 +176,21 @@ export function takeTurn(label, kind = 'checks') {
   const started = Date.now()
   let said = 0
   let times = cpuTimes()
+  let lookedAt = Date.now()
+  let quietFor = 0
   const loads = []
   for (;;) {
     pause(lookMs)
     const now = cpuTimes()
-    loads.push(1 - (now.idle - times.idle) / Math.max(1, now.all - times.all))
+    const sampleLoad = 1 - (now.idle - times.idle) / Math.max(1, now.all - times.all)
+    loads.push(sampleLoad)
     times = now
     if (loads.length > LOAD_LOOKS) loads.shift()
     const load = loads.reduce((a, b) => a + b, 0) / loads.length
     const free = freemem()
+    const checkedAt = Date.now()
+    quietFor = free >= minFree && sampleLoad < maxCpu ? quietFor + checkedAt - lookedAt : 0
+    lookedAt = checkedAt
     const maxChecks = number('OYAKATA_E2E_MAX_RUNS', free >= 2 * minFree ? 3 : 2)
     const others = tickets().filter((t) => t.pid !== process.pid)
     /** Whether there is room for a run beside those that have places. */
@@ -195,7 +204,7 @@ export function takeTurn(label, kind = 'checks') {
       if (fits(t, taken)) taken.push(t)
     }
     const room = fits(mine, taken)
-    if (room && free >= minFree && load < maxCpu) {
+    if (room && free >= minFree && load < maxCpu && quietFor >= quietMs) {
       mine.running = true
       write(mine)
       // Another that looked at the same moment may have taken the same room. Each says it runs
@@ -217,6 +226,7 @@ export function takeTurn(label, kind = 'checks') {
       if (!room) why.push(`${taken.length} running or ahead (at most ${maxHeavy} heavy runs, ${maxChecks} of the checks, 1 of all of them): ${taken.map((t) => `${t.pid} ${t.label}`).join(', ')}`)
       if (free < minFree) why.push(`${(free / 1024 ** 3).toFixed(1)} GB of memory free, ${(minFree / 1024 ** 3).toFixed(0)} GB wanted (OYAKATA_E2E_MIN_FREE_GB)`)
       if (load >= maxCpu) why.push(`the processors are ${Math.round(load * 100)}% busy (OYAKATA_CPU_MAX=${Math.round(maxCpu * 100)})`)
+      if (quietFor < quietMs) why.push(`waiting for ${quietMs / 1_000}s of low CPU load and enough free memory`)
       console.log(`Waiting for a turn to run ${what} (${Math.round(waited / 60_000)} min so far): ${why.join('; ')}`)
       said += 60_000
     }

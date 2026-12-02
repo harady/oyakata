@@ -92,6 +92,38 @@ const shot = async (name) => {
 
 try {
   await page.waitForSelector('.pane .xterm')
+  await page.emulateMedia({ forcedColors: 'active', colorScheme: 'dark' })
+  const systemText = () => page.evaluate(() => {
+    const rows = document.querySelector('.pane .xterm .xterm-rows')
+    if (!rows) return false
+    const sample = document.createElement('span')
+    sample.style.cssText = 'position:fixed;visibility:hidden;forced-color-adjust:none;color:CanvasText'
+    document.body.appendChild(sample)
+    const foreground = getComputedStyle(sample).color
+    sample.remove()
+    return [...document.querySelectorAll('.pane .xterm style')].some((style) =>
+      [...(style.sheet?.cssRules ?? [])].some((rule) => rule.selectorText?.endsWith('.xterm-rows') && rule.style.color === foreground))
+  })
+  check('the existing terminal uses the system text color in forced colors', await until(page, systemText))
+  await page.waitForFunction(() => !!document.querySelector('.pane .xterm .xterm-rows')?.textContent.trim())
+  await page.locator('.pane .xterm').click({ button: 'right', position: { x: 40, y: 16 } })
+  await page.locator('.quick-commands-menu').getByRole('button', { name: 'Select all', exact: true }).click()
+  check('the drawn terminal selection uses the system highlight background and text', await until(page, () => page.evaluate(() => {
+    const terminal = document.querySelector('.pane .xterm')
+    const selection = terminal?.querySelector('.xterm-selection > div')
+    if (!terminal || !selection) return false
+    const sample = document.createElement('span')
+    sample.style.cssText = 'position:fixed;visibility:hidden;forced-color-adjust:none;background:Highlight;color:HighlightText'
+    document.body.appendChild(sample)
+    const expected = getComputedStyle(sample)
+    const matched = getComputedStyle(selection).backgroundColor === expected.backgroundColor &&
+      [...terminal.querySelectorAll('.xterm-rows span')].some((cell) =>
+        cell.textContent.trim() && getComputedStyle(cell).color === expected.color)
+    sample.remove()
+    return matched
+  })))
+  await shot('editor-terminal-forced-selection.png')
+  await page.emulateMedia({ forcedColors: 'none', colorScheme: 'no-preference' })
   await page.locator('.pane').click({ position: { x: 40, y: 80 } })
   await page.keyboard.press('Control+Shift+L')
   const side = page.locator('.right-side')
@@ -109,6 +141,12 @@ try {
   check('only looked at: its name slanted', (await fileTabs.first().getAttribute('class')).includes('preview'))
   check('the sidebar stays on the session’s folder', (await side.locator('.right-side-folder').textContent()) === 'work')
   check('the session’s tab stays beside it', (await page.locator('.pane .tab', { hasText: 'Work' }).count()) === 1)
+  await page.emulateMedia({ forcedColors: 'active' })
+  const editorElement = page.locator('.pane .file-editor .monaco-editor')
+  check('an open editor follows system forced colors', await until(page, async () => /hc-(black|light)/.test(await editorElement.getAttribute('class') ?? '')))
+  await shot('editor-forced-colors.png')
+  await page.emulateMedia({ forcedColors: 'none' })
+  check('leaving system forced colors restores the editor theme', await until(page, async () => !/hc-(black|light)/.test(await editorElement.getAttribute('class') ?? '')))
   await shot('editor-1-open.png')
   await page.locator('.pane .file-editor .view-line').first().click()
   const goToLine = process.platform === 'darwin' ? 'Meta+KeyL' : 'Control+KeyL'

@@ -301,6 +301,7 @@ export interface OyakataApi {
   keepAwakeStatus(): Promise<KeepAwakeStatus>
   onKeepAwakeStatus(listener: (status: KeepAwakeStatus) => void): () => void
   loadState(): Promise<unknown>
+  rememberModel(vendor: VendorId, model: string): void
   /** Whether the guide to a first session is shown: the first run with this data folder, until seen. */
   firstRun(): Promise<boolean>
   /** The guide seen or put off: not shown again. */

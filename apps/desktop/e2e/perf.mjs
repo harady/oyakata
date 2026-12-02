@@ -16,17 +16,18 @@
 
 import { _electron as electron } from 'playwright-core'
 import { spawnSync } from 'node:child_process'
-import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { cpus } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { perfTarget } from './perf-target.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const baselineFile = join(appDir, 'e2e', 'perf-baseline.json')
-const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const save = process.argv.includes('--save')
+const sample = process.argv.includes('--sample')
+if (sample && save) throw new Error('A comparison sample cannot save a baseline.')
 const RUNS = 3
 const SESSIONS = 20
 const HISTORY_FILES = 3_000
@@ -254,10 +255,10 @@ async function measureOnce({ work, claudeConfig, codexHome }) {
   try {
     setUp(userData, work)
     const started = Date.now()
+    const target = perfTarget(appDir, userData)
     app = await electron.launch({
-      executablePath: electronPath,
-      args: [appDir],
-      env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, CODEX_HOME: codexHome, GROK_HOME: join(userData, 'grok-home'), OYAKATA_ANTIGRAVITY_HOME: join(userData, 'antigravity-home') },
+      ...target,
+      env: { ...target.env, CLAUDE_CONFIG_DIR: claudeConfig, CODEX_HOME: codexHome, GROK_HOME: join(userData, 'grok-home'), OYAKATA_ANTIGRAVITY_HOME: join(userData, 'antigravity-home') },
     })
     const page = await app.firstWindow()
     await page.waitForFunction((n) => document.querySelectorAll('.sidebar .session').length >= n && document.querySelector('.pane .xterm'), SESSIONS, { timeout: 60_000 })
@@ -363,15 +364,18 @@ const judge = (result) =>
 const ROUNDS = 3
 const runs = []
 let verdicts = []
+// On Windows tempFolder points TEMP and TMP at the history fixture, which is gone when load starts.
+const tempEnv = { TEMP: process.env.TEMP, TMP: process.env.TMP }
 const fixture = tempFolder('perf-history-')
 try {
   const history = setUpHistory(fixture)
-  for (let round_ = 1; round_ <= ROUNDS; round_++) {
-    for (let i = 0; i < RUNS; i++) {
+  for (let round_ = 1; round_ <= (sample ? 1 : ROUNDS); round_++) {
+    for (let i = 0; i < (sample ? 1 : RUNS); i++) {
       const r = await measureOnce(history)
       runs.push(r)
       console.log(`run ${runs.length}: ${JSON.stringify(Object.fromEntries(Object.entries(r).map(([k, v]) => [k, round(v, k === 'idleCpu' ? 2 : 0)])))}`)
     }
+    if (sample) break
     verdicts = judge(summarize(runs))
     // A longest stall already over the limit cannot be reduced by more samples.
     const stalled = verdicts.some(({ key, overLimit }) => key === 'historyStallMs' && overLimit)
@@ -380,6 +384,13 @@ try {
   }
 } finally {
   rmSync(fixture, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+}
+const runLoad = () => spawnSync(process.execPath, [join(appDir, 'e2e', 'perf-load.mjs'), ...process.argv.slice(2)], {
+  stdio: 'inherit', windowsHide: true, env: { ...process.env, ...tempEnv },
+})
+if (sample) {
+  console.log(`PERF-SAMPLE\t${JSON.stringify(runs[0])}`)
+  process.exit(runLoad().status ?? 1)
 }
 const result = summarize(runs)
 let failed = 0
@@ -401,5 +412,5 @@ console.log(failed ? `${failed} failed` : 'all passed')
 if (save && hardFailure) process.exit(1)
 // Then the weight of long working sessions shown as chats (see perf-load.mjs), with the same options.
 console.log('\nLong working sessions shown as chats:')
-const load = spawnSync(process.execPath, [join(appDir, 'e2e', 'perf-load.mjs'), ...process.argv.slice(2)], { stdio: 'inherit' })
+const load = runLoad()
 process.exit(hardFailure || ((failed || load.status !== 0) && !save) ? 1 : 0)
