@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { FileLinkPosition } from '@oyakata/core'
 import { createPortal } from 'react-dom'
 import { ChipMenu, MenuItem } from './agents'
 import { autoSave, EditorDocument, setAutoSave } from './editorDocument'
@@ -50,19 +51,53 @@ export function setEditorLook(next: EditorLook, onToggleWrap: () => void): void 
   for (const e of open) e.updateOptions(optionsOf(look))
 }
 
+export interface EditorJump {
+  path: string
+  position: FileLinkPosition
+  workbenchId: string
+  paneId: string
+}
+
+export const EditorJumpContext = createContext<{ request: EditorJump | null; complete: (request: EditorJump) => void }>({
+  request: null,
+  complete: () => {},
+})
+
 export function FileEditor(props: {
   path: string
   folder: string | null
+  workbenchId: string
+  paneId: string
   tools: HTMLElement | null
   onEdited: () => void
   onReference?: (firstLine: number, lastLine: number) => void
 }) {
   const { path, folder } = props
+  const { request, complete } = useContext(EditorJumpContext)
+  const jump = request?.path === path && request.workbenchId === props.workbenchId && request.paneId === props.paneId ? request : null
+  const activeEditor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
   const canPreview = /\.(?:md|markdown|mdown|mkd|csv|tsv|ipynb)$/i.test(path)
   const [preview, setPreview] = useState(() => /\.(?:[ct]sv|ipynb)$/i.test(path))
   const box = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'large' | 'unreadable'>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
+  useLayoutEffect(() => {
+    if (!jump || state === 'loading') return
+    const editor = activeEditor.current
+    const model = editor?.getModel()
+    if (!editor || !model) return complete(jump)
+    setPreview(false)
+    // A document preview must be replaced before the editor can measure and focus its text.
+    const frame = requestAnimationFrame(() => {
+      const at = model.validatePosition({ lineNumber: jump.position.line, column: jump.position.column })
+      editor.layout()
+      editor.focus()
+      editor.setPosition(at)
+      editor.revealPositionInCenterIfOutsideViewport(at)
+      complete(jump)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [jump, complete, state])
   const [dirty, setDirty] = useState(false)
   const [problem, setProblem] = useState<EditorDocument['problem']>(null)
   const [automatic, setAutomatic] = useState(autoSave)
@@ -95,8 +130,10 @@ export function FileEditor(props: {
         renderLineHighlight: 'line',
         ...optionsOf(look),
       })
+      activeEditor.current = editor
       open.add(editor)
       cleanups.push(() => {
+        activeEditor.current = null
         open.delete(editor)
         editor.dispose()
       })
