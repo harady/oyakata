@@ -86,6 +86,15 @@ export function folderOk(folder: unknown): folder is string {
   return typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) && sessionFolders.some((f) => sameFolder(f, folder))
 }
 
+/** Only local references can be chosen as an alternate base. List them independently of remotes. */
+export async function comparisonBranches(folder: unknown): Promise<string[]> {
+  if (!folderOk(folder)) return []
+  const repo = await repoOf(folder)
+  if (!repo) return []
+  const found = await gitIn(repo, ['for-each-ref', '--sort=-committerdate', '--format=%(refname:strip=2)', 'refs/heads'], 10_000)
+  return found.ok ? found.out.split(/\r?\n/).filter(Boolean) : []
+}
+
 /**
  * The branch the committed changes are counted from: the remote's default branch as already
  * known here (`origin/main`), else a local main or master (a repository with no remote).
@@ -105,6 +114,28 @@ async function mergeBaseOf(repo: Repo, base: string): Promise<string | null> {
   const found = await gitIn(repo, ['merge-base', base, 'HEAD'], 10_000)
   const sha = found.out.trim()
   return found.ok && /^[0-9a-f]{40,64}$/.test(sha) ? sha : null
+}
+
+/** A named comparison uses an exact local branch, resolved to an object ID before comparing. */
+async function comparisonBase(repo: Repo, branch?: unknown): Promise<{ label: string; ancestor: string } | null> {
+  if (branch === undefined) {
+    const base = await baseOf(repo)
+    const ancestor = base && await mergeBaseOf(repo, base)
+    return base && ancestor ? { label: base, ancestor } : null
+  }
+  if (typeof branch !== 'string' || !branch || branch.length > 1024 || branch.includes('\0')) return null
+  const ref = await gitIn(repo, ['show-ref', '--verify', '--hash', '--', `refs/heads/${branch}`], 10_000)
+  const id = ref.out.trim()
+  if (!ref.ok || !/^[0-9a-f]{40,64}$/.test(id)) return null
+  const ancestor = await mergeBaseOf(repo, id)
+  return ancestor ? { label: branch, ancestor } : null
+}
+
+async function committedChanges(repo: Repo, branch?: unknown): Promise<Pick<BranchChanges, 'committed' | 'base'>> {
+  const base = await comparisonBase(repo, branch)
+  if (!base) return { committed: [], base: null }
+  const out = await gitIn(repo, ['diff', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', base.ancestor, 'HEAD', '--'])
+  return out.ok ? { committed: parseNumstat(out.out), base: base.label } : { committed: [], base: null }
 }
 
 /**
@@ -140,16 +171,17 @@ function uncommittedArgs(scope: unknown): string[] {
 }
 
 /** The changes of a session's folder. None outside git, or when git cannot tell. */
-export async function branchChanges(folder: unknown, scope?: unknown): Promise<BranchChanges> {
+export async function branchChanges(folder: unknown, scope?: unknown, branch?: unknown): Promise<BranchChanges> {
   if (!folderOk(folder)) return NONE
   const repo = await repoOf(folder)
   if (!repo) return NONE
   // A repository with no commit yet has nothing to count against.
   if (!(await gitIn(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], 10_000)).ok) return NONE
-  const [tracked, untracked, base] = await Promise.all([
+  if (branch !== undefined) return { uncommitted: [], ...await committedChanges(repo, branch) }
+  const [tracked, untracked, committed] = await Promise.all([
     gitIn(repo, ['diff', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...uncommittedArgs(scope), '--']),
     scope === 'staged' ? null : newFiles(repo),
-    baseOf(repo),
+    committedChanges(repo),
   ])
   const uncommitted: BranchFile[] = tracked.ok ? parseNumstat(tracked.out) : []
   let read = 0
@@ -164,17 +196,11 @@ export async function branchChanges(folder: unknown, scope?: unknown): Promise<B
     }
     uncommitted.push(file)
   }
-  let committed: BranchFile[] = []
-  const mergeBase = base ? await mergeBaseOf(repo, base) : null
-  if (mergeBase) {
-    const out = await gitIn(repo, ['diff', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', mergeBase, 'HEAD', '--'])
-    if (out.ok) committed = parseNumstat(out.out)
-  }
-  return { uncommitted, committed, base: mergeBase ? base : null, ...((untracked?.length ?? 0) > NEW_FILES_MAX ? { more: true as const } : {}) }
+  return { uncommitted, ...committed, ...((untracked?.length ?? 0) > NEW_FILES_MAX ? { more: true as const } : {}) }
 }
 
 /** One file's change in one of the groups, as lines; null when it cannot be shown line by line. */
-export async function changeDiff(folder: unknown, group: unknown, path: unknown, oldPath?: unknown, scope?: unknown): Promise<RecordedPatch | null> {
+export async function changeDiff(folder: unknown, group: unknown, path: unknown, oldPath?: unknown, scope?: unknown, branch?: unknown): Promise<RecordedPatch | null> {
   if (!folderOk(folder) || (group !== 'uncommitted' && group !== 'committed') || typeof path !== 'string' || !insidePath(path)) return null
   if (oldPath !== undefined && (typeof oldPath !== 'string' || !insidePath(oldPath))) return null
   const repo = await repoOf(folder)
@@ -182,10 +208,9 @@ export async function changeDiff(folder: unknown, group: unknown, path: unknown,
   const paths = oldPath ? [oldPath, path] : [path]
   let range = uncommittedArgs(scope)
   if ((group as ChangeGroup) === 'committed') {
-    const base = await baseOf(repo)
-    const mergeBase = base ? await mergeBaseOf(repo, base) : null
-    if (!mergeBase) return null
-    range = [mergeBase, 'HEAD']
+    const base = await comparisonBase(repo, branch)
+    if (!base) return null
+    range = [base.ancestor, 'HEAD']
   } else if (scope !== 'staged') {
     // A new file git does not know yet: read only one git lists as such (not an ignored one).
     const known = await newFiles(repo)
@@ -250,7 +275,7 @@ async function workingImage(repo: Repo, folder: string, path: string): Promise<s
   }
 }
 
-export async function changeImages(folder: unknown, group: unknown, path: unknown, oldPath: unknown, scope?: unknown): Promise<ImageChange | null> {
+export async function changeImages(folder: unknown, group: unknown, path: unknown, oldPath: unknown, scope?: unknown, branch?: unknown): Promise<ImageChange | null> {
   if (!folderOk(folder) || !imagePath(path) || (oldPath !== undefined && !imagePath(oldPath))) return null
   if (group !== 'committed' && group !== 'uncommitted') return null
   const repo = await repoOf(folder)
@@ -258,10 +283,9 @@ export async function changeImages(folder: unknown, group: unknown, path: unknow
   if (!repo || ![fromPath, path].every((p) => insidePath(toSlash(relative(folder, join(repo.top, p)))))) return null
   let from = 'HEAD'
   if (group === 'committed') {
-    const base = await baseOf(repo)
-    const ancestor = base && await mergeBaseOf(repo, base)
-    if (!ancestor) return null
-    from = ancestor
+    const base = await comparisonBase(repo, branch)
+    if (!base) return null
+    from = base.ancestor
   }
   const staged = group === 'uncommitted' && scope === 'staged'
   const unstaged = group === 'uncommitted' && scope === 'unstaged'

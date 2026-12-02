@@ -38,9 +38,21 @@ git(repo, 'remote', 'add', 'origin', remote)
 git(repo, 'push', '-q', 'origin', 'main')
 const tree = join(repo, '.claude', 'worktrees', 'feature')
 git(repo, 'worktree', 'add', '-q', '-b', 'feature/changes', tree, 'main')
-writeFileSync(join(tree, 'feature.ts'), 'export const a = 1\nexport const b = 2\nexport const c = 3\n')
+writeFileSync(join(tree, 'feature.ts'), 'export const a = 1\n')
 git(tree, 'add', 'feature.ts')
 git(tree, 'commit', '-q', '-m', 'feature')
+git(tree, 'branch', 'review-base')
+appendFileSync(join(tree, 'feature.ts'), 'export const b = 2\nexport const c = 3\n')
+git(tree, 'add', 'feature.ts')
+git(tree, 'commit', '-q', '-m', 'finish feature')
+const newer = execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit-tree', 'HEAD^{tree}', '-m', 'Fresher remote references'], {
+  cwd: tree, encoding: 'utf8', windowsHide: true,
+  env: { ...process.env, GIT_AUTHOR_DATE: '2099-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2099-01-01T00:00:00Z' },
+}).trim()
+execFileSync('git', ['update-ref', '--stdin'], {
+  cwd: repo, windowsHide: true,
+  input: Array.from({ length: 501 }, (_, i) => `create refs/remotes/origin/sample-${i} ${newer}\n`).join(''),
+})
 writeFileSync(join(tree, 'README.md'), '# app\n\nOne line, changed.\n')
 writeFileSync(join(tree, 'notes.md'), 'first note\nsecond note\n')
 // An ignored file, never to be read for the page.
@@ -138,6 +150,24 @@ try {
   check('a file opens its diff in place', await committedDiff.waitFor({ timeout: 5000 }).then(() => true, () => false))
   const added = await committedDiff.locator('.diff-line.add, .add').allTextContents()
   check('with the lines the branch added', added.join('|').includes('export const c = 3'), added.join('|'))
+  const comparison = frame.getByRole('combobox', { name: 'Compare committed changes with' })
+  await comparison.locator('option[value="review-base"]').waitFor({ state: 'attached' })
+  const options = await comparison.locator('option').allTextContents()
+  check('hundreds of newer remote references cannot hide local comparison branches', options.includes('main') &&
+    !options.some((name) => name.includes('sample-')))
+  await comparison.selectOption('review-base')
+  const compared = group('since review-base')
+  await compared.getByRole('button', { name: /feature\.ts/ }).click()
+  await compared.locator('.diff-box').waitFor()
+  const comparedAdds = await compared.locator('.diff-line.add').allTextContents()
+  check('the chosen branch is the base for both counts and file diffs',
+    (await compared.locator('.changes-nums').textContent()).replace(/\s+/g, '') === '+2−0' &&
+    comparedAdds.some((line) => line.includes('export const c = 3')) && !comparedAdds.some((line) => line.includes('export const a = 1')))
+  check('comparison leaves the checkout and working changes intact',
+    git(tree, 'branch', '--show-current') === 'feature/changes' && (await uncommitted.getByRole('button', { name: /README\.md/ }).count()) === 1)
+  await comparison.selectOption('')
+  await group('since origin/main').getByRole('button', { name: /feature\.ts/ }).click()
+  await committedDiff.waitFor()
   await uncommitted.locator('.changes-file-row', { hasText: 'notes.md' }).click()
   const newDiff = uncommitted.locator('.changes-file.open', { hasText: 'notes.md' }).locator('.diff-box')
   check('a new file shows all its lines as added', await newDiff.waitFor({ timeout: 5000 }).then(async () => (await newDiff.textContent()).includes('second note'), () => false))
@@ -170,15 +200,31 @@ try {
   // Looked at again when the window comes back: a commit made meanwhile moves the file over.
   git(tree, 'add', 'notes.md')
   git(tree, 'commit', '-q', '-m', 'notes')
+  git(tree, 'branch', 'fresh-comparison', 'review-base')
   appendFileSync(join(tree, 'feature.ts'), 'export const d = 4\n')
   // The window coming back looks again at most every few seconds.
   await page.waitForTimeout(5500)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  check('a new local branch appears after refocusing without closing Changes',
+    await comparison.locator('option[value="fresh-comparison"]').waitFor({ state: 'attached', timeout: 5000 }).then(() => true, () => false))
   check(
     'looked at again when the window comes back',
     await until(page, async () => (await committed.locator('.changes-name').allTextContents()).sort().join(',') === 'feature.ts,notes.md' && (await uncommitted.locator('.changes-name').allTextContents()).sort().join(',') === (linked ? 'README.md,feature.ts,linked.txt' : 'README.md,feature.ts')),
     (await committed.locator('.changes-name').allTextContents()).join(',') + ' / ' + (await uncommitted.locator('.changes-name').allTextContents()).join(','),
   )
+
+  await comparison.selectOption('fresh-comparison')
+  await group('since fresh-comparison').waitFor()
+  git(tree, 'branch', '-D', 'fresh-comparison')
+  await page.waitForTimeout(5500)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  check('after the selected branch is deleted, both the selector and the list return to the default', await until(page, async () =>
+    (await comparison.inputValue()) === '' &&
+    (await comparison.locator('option[value="fresh-comparison"]').count()) === 0 &&
+    (await group('since origin/main').locator('.changes-name').allTextContents()).sort().join(',') === 'feature.ts,notes.md'))
+  await group('since origin/main').getByRole('button', { name: /feature\.ts/ }).click()
+  check('opening a file again uses the default base', await until(page, async () =>
+    (await committedDiff.locator('.diff-line.add').allTextContents()).some((line) => line.includes('export const a = 1'))))
 
   // Ctrl+Shift+D hides and shows them. The tab menu does not repeat the command.
   await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
