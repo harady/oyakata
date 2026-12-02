@@ -94,6 +94,7 @@ import {
   parseListView,
   type GroupBy,
   type ListView,
+  type SessionGroup,
   type SortBy,
   defaultVendor,
   hasChatView,
@@ -216,26 +217,29 @@ import { EditorJumpContext, FileEditor, setEditorLook, type EditorJump } from '.
 import { ScheduledPage } from './scheduled'
 import { SignInBar } from './signIn'
 import { WorktreeSetupBar } from './worktreeSetupBar'
+import { useWorkingMark } from './spin'
 import type { DraftWorktreeAttempt } from './newSession'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
 
-/** Whether the system is in dark mode, kept current. */
-function useSystemDark(): boolean {
-  const [dark, setDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
+/** Whether a system appearance preference matches, kept current. */
+function useSystemAppearance(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
   useEffect(() => {
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const onChange = () => setDark(mq.matches)
+    const mq = window.matchMedia(query)
+    const onChange = () => setMatches(mq.matches)
     mq.addEventListener('change', onChange)
+    onChange()
     return () => mq.removeEventListener('change', onChange)
-  }, [])
-  return dark
+  }, [query])
+  return matches
 }
 
 /** Draws the app, the window frame and every terminal in the chosen theme and text size. */
 function useAppearance(settings: AppState['settings'] | undefined, loaded: boolean): void {
-  const systemDark = useSystemDark()
+  const systemDark = useSystemAppearance('(prefers-color-scheme: dark)')
+  const forcedColors = useSystemAppearance('(forced-colors: active)')
   const setting = themeSetting(settings)
   // Until the saved state is read, the theme the window was made in (see main.tsx), not the
   // system's: the two differ when the app is set apart from the system.
@@ -243,8 +247,17 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
   const theme = loaded ? resolvedTheme(settings, systemDark) : startTheme
   const fontSize = terminalFontSize(settings)
   const scrollback = terminalScrollback(settings)
-  const { fontFamily, lineHeight, cursor, cursorBlink } = terminalLook(settings)
+  const { fontFamily, lineHeight, padding, cursor, cursorBlink } = terminalLook(settings)
   const appFont = cleanFontFamily(settings?.appFontFamily)
+  const accent = settings?.accentColor
+  const density = settings?.interfaceDensity
+  useEffect(() => {
+    const root = document.documentElement
+    if (accent) root.dataset.accent = accent
+    else delete root.dataset.accent
+    if (density) root.dataset.density = density
+    else delete root.dataset.density
+  }, [accent, density])
   useEffect(() => {
     const root = document.documentElement.style
     if (appFont) root.setProperty('--app-font', `${appFont}, var(--default-app-font)`)
@@ -255,8 +268,11 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
   }, [setting, loaded])
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    terminals.setAppearance({ theme, fontSize, scrollback, fontFamily, lineHeight, cursor, cursorBlink })
-  }, [theme, fontSize, scrollback, fontFamily, lineHeight, cursor, cursorBlink])
+    document.documentElement.dataset.editorTheme = forcedColors
+      ? (systemDark ? 'hc-black' : 'hc-light')
+      : (theme === 'dark' ? 'vs-dark' : 'vs')
+    terminals.setAppearance({ theme, forcedColors, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink })
+  }, [theme, systemDark, forcedColors, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink])
   // The chat view's text and code sizes, as CSS variables the chat's styles use.
   const chat = CHAT_TEXT_SIZES[chatTextSize(settings)]
   useEffect(() => {
@@ -407,6 +423,12 @@ export function App() {
   // Sessions a rewind is under way for (see onRewind): one at a time each.
   const rewinding = useRef(new Set<string>())
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null)
+  const [jumpArrival, setJumpArrival] = useState<{ id: string; count: number } | null>(null)
+  useEffect(() => {
+    if (!jumpArrival) return
+    const timeout = window.setTimeout(() => setJumpArrival(null), 1000)
+    return () => window.clearTimeout(timeout)
+  }, [jumpArrival])
   const recentChats = useRef(new Map<string, string[]>()).current
   // The task chosen on the scheduled tasks' page (see scheduled.tsx); kept while its tab is closed.
   const [scheduledChosen, setScheduledChosen] = useState<string | null>(null)
@@ -431,8 +453,8 @@ export function App() {
   const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | null>(null)
   // A notification was clicked: show its session (set below, once the state is loaded).
-  const showSessionRef = useRef<(id: string) => void>(() => {})
-  useEffect(() => window.oyakata.onNotificationClick((id) => showSessionRef.current(id)), [])
+  const showSessionRef = useRef<(id: string, highlight?: boolean) => void>(() => {})
+  useEffect(() => window.oyakata.onNotificationClick((id, highlight) => showSessionRef.current(id, highlight)), [])
   // The main process keeps these views in memory while the window is folded to its icon.
   const [visits] = useState(() => new ConversationVisits())
   useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded({
@@ -1119,6 +1141,21 @@ export function App() {
   useLayoutEffect(() => {
     if (activeId && conversationId) visits.record(activeId, conversationId)
   }, [activeId, conversationId, visits])
+  // The first time the app is opened (no work saved before), the new session page is opened, with
+  // which agents are ready to use: a first session is one step away. Once; closing it puts it off.
+  // (openNew is made below, once the state is there.)
+  const openNewRef = useRef<(() => void) | null>(null)
+  const firstRunAsked = useRef(false)
+  const shown = !!state && !!activePane
+  useEffect(() => {
+    if (!shown || firstRunAsked.current) return
+    firstRunAsked.current = true
+    void window.oyakata.firstRun().then((first) => {
+      if (!first || stateRef.current?.sessions.length || !openNewRef.current) return
+      openNewRef.current()
+      void window.oyakata.firstRunSeen()
+    })
+  }, [shown])
 
   if (!state || !active || !activePane) return <div className="loading">{t('Loading…')}</div>
   // Every text below is drawn in this language (see i18n.ts).
@@ -1354,6 +1391,7 @@ export function App() {
     const holder = paneHolding(activeWorkbench(opened.state).layout, opened.session.id)
     if (holder) setFocusedPaneId(holder.id)
   }
+  openNewRef.current = openNew
   const folders = recentFolders(state.sessions)
   const keepWorktreeAttempt = (id: string, attempt?: DraftWorktreeAttempt) => {
     setWorktreeAttempts((before) => {
@@ -1443,6 +1481,7 @@ export function App() {
       )
       if (pinned !== stateRef.current?.sessions.find((s) => s.id === session.id)?.launch) update((s) => updateDraft(s, session.id, { launch: pinned }))
       update((s) => startDraft(s, session.id, { message, view, worktree }))
+      if (session.launch?.model) window.oyakata.rememberModel(session.vendor, session.launch.model)
       // Before the pane draws the session, so one that waits for it does not start first.
       if (useWorktree && worktree) setUpWorktree(session.id, worktree, session.cwd)
       // The first message, with its attached files, goes in once the agent has started and gone quiet.
@@ -1623,6 +1662,11 @@ export function App() {
     },
     // Stamped now, so a later `/rename` in the agent still wins (see applyChosenNames).
     onRename: (session: Session, title: string) => update((s) => renameSession(s, session.id, title, Date.now())),
+    onToggleChatPin: (id: string) => update((s) => {
+      const target = s.sessions.find((item) => item.id === id)
+      return target && !target.archived ? setSessionPinned(s, id, !target.pinned) : s
+    }),
+    recentModels: state.settings?.recentModels,
     onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => {
       update((s) => setLaunchOptions(s, session.id, launch, permissionChosen))
       const next = setLaunchOptions(state, session.id, launch, permissionChosen).sessions.find((s) => s.id === session.id)!
@@ -1648,6 +1692,7 @@ export function App() {
     canClosePane: panesOf(wb.layout).length > 1,
     previewFiles,
     onKeepFile: keepFile,
+    jumpArrival,
     folderOfFile,
     referenceFile,
     pagesById,
@@ -1657,13 +1702,13 @@ export function App() {
     onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
 
-  showSessionRef.current = (id) => {
+  showSessionRef.current = (id, highlight = false) => {
     // Archived since it was notified: brought back to the list first, as clicking it in the archive does.
     if (state.sessions.find((s) => s.id === id)?.archived) update((s) => unarchiveSession(s, id))
     const holding = state.workbenches.find((w) => w.id === state.activeWorkbenchId && paneHolding(w.layout, id)) ?? state.workbenches.find((w) => paneHolding(w.layout, id))
     const session = state.sessions.find((s) => s.id === id)
     if (!session) return
-    jumpTo({ session, status: statuses[id] ?? terminals.statusOf(id), workbenchId: holding?.id ?? null, workbenchName: holding?.name ?? '' })
+    jumpTo({ session, status: statuses[id] ?? terminals.statusOf(id), workbenchId: holding?.id ?? null, workbenchName: holding?.name ?? '' }, highlight)
   }
 
   /**
@@ -1721,7 +1766,7 @@ export function App() {
   }
 
   /** Shows a session found in the jump palette: where a workbench holds it, else in the focused pane. */
-  const jumpTo = (item: JumpItem) => goTo(item.session.id, item.workbenchId)
+  const jumpTo = (item: JumpItem, highlight = true) => goTo(item.session.id, item.workbenchId, highlight && showsChat(item.session))
   /**
    * Asks a session's agent to fix its pull request's failing checks: the message (the checks, the
    * ends of their logs) is put in the session's box, shown, and not sent; the person reads it over
@@ -1806,10 +1851,11 @@ export function App() {
     setFocusedPaneId(holder ? holder.id : focusedId)
   }
   /** Shows a session in a workbench holding it (switching to it), else in the focused pane. */
-  const goTo = (id: string, workbenchId: string | null) => {
+  const goTo = (id: string, workbenchId: string | null, highlight = false) => {
     const target = state.workbenches.find((w) => w.id === workbenchId) ?? wb
     // Its workbench is in another window: that window comes to the front, and shows it.
-    if (target.id !== wb.id && elsewhere.has(target.id)) return window.oyakata.showSessionInWindow(target.id, id)
+    if (target.id !== wb.id && elsewhere.has(target.id)) return window.oyakata.showSessionInWindow(target.id, id, highlight)
+    if (highlight) setJumpArrival((last) => ({ id, count: (last?.count ?? 0) + 1 }))
     const holder = paneHolding(target.layout, id)
     update((s) => updateLayout(target.id === s.activeWorkbenchId ? s : setActiveWorkbench(s, target.id), target.id, (l) => (holder ? activateTab(l, holder.id, id) : setPaneSession(l, focusedId, id))))
     setFocusedPaneId(holder ? holder.id : focusedId)
@@ -1892,7 +1938,9 @@ export function App() {
       shownSession && !shownSession.draft && (shownSession.vendor === 'codex' || (!(shownSession.view === 'chat' && hasChatView(shownSession.vendor)) && !runsChatOnly(shownSession)))
         ? () => setSearch((s) => ({ sessionId: shownSession.id, n: (s?.sessionId === shownSession.id ? s.n : 0) + 1 }))
         : undefined,
-    modelMenu: openChip('model'),
+    modelMenu: shownSession && !shownSession.draft && !folderGone(shownSession) && hasLaunchOptions(shownSession.vendor)
+      ? openChip('model')
+      : undefined,
     effortMenu: openChip('effort'),
     permissionMenu: openChip('permission'),
   } satisfies Partial<Record<ShortcutId, () => void>>)
@@ -2117,9 +2165,11 @@ type PaneProps = {
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
   shownFor: (vendor: VendorId) => boolean
+  recentModels?: NonNullable<AppState['settings']>['recentModels']
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
+  onToggleChatPin: (sessionId: string) => void
   onActivate: (paneId: string, sessionId: string) => void
   onCloseTab: (paneId: string, sessionId: string) => void
   onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom') => void
@@ -2136,6 +2186,7 @@ type PaneProps = {
   /** Files open only to be looked at: the next file opened takes their place (see openFileTab). */
   previewFiles: ReadonlySet<string>
   onKeepFile: (id: string) => void
+  jumpArrival: { id: string; count: number } | null
   /** The session's folder a file is in. */
   folderOfFile: (path: string) => string | null
   referenceFile: (path: string) => ((firstLine: number, lastLine: number) => void) | undefined
@@ -2174,6 +2225,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         pageNotes={props.pageNotes}
         previewFiles={props.previewFiles}
         onKeepFile={props.onKeepFile}
+        jumpArrival={props.jumpArrival}
         folderOfFile={props.folderOfFile}
         referenceFile={props.referenceFile}
         tabs={tabsOf(node).flatMap((id) => props.sessionsById.get(id) ?? [])}
@@ -2209,9 +2261,11 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onHandOff={props.onHandOff}
         commandFor={props.commandFor}
         shownFor={props.shownFor}
+        recentModels={props.recentModels}
         onApplyOptions={props.onApplyOptions}
         onSetView={props.onSetView}
         onRename={props.onRename}
+        onToggleChatPin={props.onToggleChatPin}
         folderGone={session ? props.folderGone(session) : false}
         onRemove={props.onRemove}
         onMakeWorktreeAgain={props.onMakeWorktreeAgain}
@@ -2632,11 +2686,9 @@ function Sidebar(props: {
     }
   }
   const menuSession = rowMenu ? props.state.sessions.find((s) => s.id === rowMenu.sessionId) : undefined
-  const groups = groupSessions(listed, listView, {
-    platform: window.oyakata.platform,
-    statusOf,
-    startOfToday: new Date().setHours(0, 0, 0, 0),
-  })
+  const listContext = { platform: window.oyakata.platform, statusOf, startOfToday: new Date().setHours(0, 0, 0, 0) }
+  const groups = groupSessions(listed, listView, listContext)
+  const projectChoices = () => groupSessions(listed, { ...DEFAULT_LIST_VIEW, sortBy: 'name', ascending: true }, listContext)
   if (listView.groupBy === 'folder' && projectOrder.length) {
     const ranks = new Map(projectOrder.map((key, i) => [key, i]))
     const rank = (key: string) => ranks.get(key) ?? ranks.size
@@ -2829,7 +2881,7 @@ function Sidebar(props: {
             </span>
             <span className="section-name">{listView.groupBy === 'folder' ? t('Projects') : t('Sessions')}</span>
           </button>
-          <ListViewMenu view={listView} onChange={changeListView} resetProjectOrder={projectOrder.length ? () => saveProjectOrder([]) : undefined} />
+          <ListViewMenu view={listView} onChange={changeListView} projectChoices={projectChoices} resetProjectOrder={projectOrder.length ? () => saveProjectOrder([]) : undefined} />
           <button className="head-action" title={t('New session')} aria-label={t('New session in a folder')} onClick={open}>
             ＋
           </button>
@@ -2837,7 +2889,9 @@ function Sidebar(props: {
         {!isFolded('section:sessions') && (
           <>
             {listed.length === 0 && <p className="hint">{t('No sessions yet.')}</p>}
-            {listed.length > 0 && groups.length === 0 && listView.statusFilter && <p className="hint">{t('No sessions match this status.')}</p>}
+            {listed.length > 0 && groups.length === 0 && (
+              <p className="hint">{t(listView.projectFilter ? 'No sessions match these filters.' : 'No sessions match this status.')}</p>
+            )}
             {groups.map((g, index) => {
               const folded = g.label !== '' && isFolded(g.key)
               // Folder names are the user's own; status and date headings are the app's words.
@@ -3282,9 +3336,16 @@ const GROUP_BY_LABEL: Record<GroupBy, () => string> = {
 const SORT_BY_LABEL: Record<SortBy, () => string> = { updated: () => t('Last updated'), created: () => t('Created'), name: () => t('Name') }
 
 /** The ⚙ on the sessions heading: how they are grouped, sorted and filtered. */
-function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => void; resetProjectOrder?: () => void }) {
+function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => void; projectChoices: () => SessionGroup[]; resetProjectOrder?: () => void }) {
   const { view } = props
+  const [choosingProject, setChoosingProject] = useState(false)
+  const choices = choosingProject || view.projectFilter ? props.projectChoices() : []
+  const projectLabel = view.projectFilter && (choices.find((group) => group.key === view.projectFilter)?.label ?? folderName(view.projectFilter))
   const [at, setAt] = useState<{ left: number; offset: number; above: boolean } | null>(null)
+  const close = useCallback(() => {
+    setChoosingProject(false)
+    setAt(null)
+  }, [])
   const ref = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -3292,22 +3353,49 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
       e.stopPropagation()
-      setAt(null)
-      trigger.current?.focus()
+      if (choosingProject) setChoosingProject(false)
+      else {
+        close()
+        trigger.current?.focus()
+      }
     }
-    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setAt(null)
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && close()
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('mousedown', onDown, true)
     return () => {
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('mousedown', onDown, true)
     }
-  }, [at])
+  }, [at, choosingProject, close])
+  useLayoutEffect(() => {
+    if (!at) return
+    const selector = choosingProject ? '.project-filter-back' : '.list-view-menu button'
+    ref.current?.querySelector<HTMLButtonElement>(selector)?.focus()
+  }, [at, choosingProject])
   const set = (patch: Partial<ListView>) => props.onChange({ ...view, ...patch })
+  const pickProject = (projectFilter?: string) => {
+    set({ projectFilter })
+    close()
+    trigger.current?.focus()
+  }
   const byName = view.sortBy === 'name'
   const filter = STATUS_FILTERS.find((g) => g.key === view.statusFilter)
   return (
     <div className="list-view-tools" ref={ref}>
+      {projectLabel && (
+        <button
+          className="session-filter"
+          aria-label={t('Clear project filter ({project})', { project: projectLabel })}
+          title={t('Clear project filter ({project})', { project: projectLabel })}
+          onClick={() => {
+            set({ projectFilter: undefined })
+            trigger.current?.focus()
+          }}
+        >
+          <span>{projectLabel}</span>
+          <span aria-hidden="true">×</span>
+        </button>
+      )}
       {filter && (
         <button
           className="session-filter"
@@ -3330,7 +3418,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
         aria-haspopup="menu"
         aria-expanded={at !== null}
         onClick={(e) => {
-          if (at) return setAt(null)
+          if (at) return close()
           const r = e.currentTarget.getBoundingClientRect()
           const below = window.innerHeight - r.bottom
           const above = below < 520 && r.top > below
@@ -3347,10 +3435,29 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
         <div
           className="options-menu list-view-menu"
           role="menu"
-          aria-label={t('Group, sort and filter')}
+          aria-label={t(choosingProject ? 'Filter by project' : 'Group, sort and filter')}
+          onKeyDown={(event) => menuKeys(event.nativeEvent)}
           style={{ left: at.left, [at.above ? 'bottom' : 'top']: at.offset, maxHeight: `calc(100vh - ${at.offset + 8}px)` }}
         >
-          <MenuList>
+          {choosingProject ? (
+            <MenuList>
+              <button className="menu-item project-filter-back" role="menuitem" onClick={() => setChoosingProject(false)}>
+                ‹ {t('Back to filters')}
+              </button>
+              <MenuItem label={t('All projects')} checked={view.projectFilter === undefined} onPick={() => pickProject()} />
+              {choices.map((group) => (
+                <MenuItem
+                  key={group.key}
+                  label={group.label}
+                  detail={group.detail}
+                  checked={view.projectFilter === group.key}
+                  onPick={() => pickProject(group.key)}
+                />
+              ))}
+            </MenuList>
+          ) : <MenuList>
+            <MenuItem label={t('Filter by project')} hint={projectLabel || undefined} arrow onPick={() => setChoosingProject(true)} />
+            <hr />
             <p className="menu-heading">{t('Filter by status')}</p>
             <MenuItem label={t('All sessions')} checked={view.statusFilter === undefined} onPick={() => set({ statusFilter: undefined })} />
             {STATUS_FILTERS.map((g) => (
@@ -3377,7 +3484,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
               onClick={() => {
                 props.onChange(DEFAULT_LIST_VIEW)
                 props.resetProjectOrder?.()
-                setAt(null)
+                close()
                 trigger.current?.focus()
               }}
             >
@@ -3385,7 +3492,7 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
                 <span className="mi-label">{t('Reset to default')}</span>
               </span>
             </button>
-          </MenuList>
+          </MenuList>}
         </div>
       )}
     </div>
@@ -3565,9 +3672,10 @@ function TabMenu(props: {
 /** Status in words, color and a shape, so it never relies on color alone. */
 function StatusBadge(props: { status: SessionStatus; short?: boolean }) {
   const label = (props.short ? STATUS_SHORT_LABEL : STATUS_LABEL)[props.status]
+  const mark = useWorkingMark('turn', props.status === 'working' || props.status === 'background')
   return (
     <span className={`status st-${props.status}`} title={t(STATUS_LABEL[props.status])}>
-      <span className="st-icon" aria-hidden="true">
+      <span className="st-icon" aria-hidden="true" ref={mark}>
         {STATUS_ICON[props.status]}
       </span>
       {t(label)}
@@ -3765,9 +3873,11 @@ function Pane(props: {
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
   shownFor: (vendor: VendorId) => boolean
+  recentModels?: NonNullable<AppState['settings']>['recentModels']
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
+  onToggleChatPin: (sessionId: string) => void
   /** The shown session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
   folderGone: boolean
   onRemove: (session: Session) => void
@@ -3790,6 +3900,7 @@ function Pane(props: {
   pageNotes: PageNotesActions
   previewFiles: ReadonlySet<string>
   onKeepFile: (id: string) => void
+  jumpArrival: { id: string; count: number } | null
   folderOfFile: (path: string) => string | null
   referenceFile: (path: string) => ((firstLine: number, lastLine: number) => void) | undefined
 }) {
@@ -3803,6 +3914,7 @@ function Pane(props: {
   const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
   // The tab whose name is being edited in place, as a workbench's is.
   const [renaming, setRenaming] = useState<string | null>(null)
+  const renameFocus = useRef<HTMLElement | null>(null)
   const [fileTools, setFileTools] = useState<HTMLDivElement | null>(null)
   const closeTabMenu = useCallback(() => setTabMenu(null), [])
   const menuSession = tabMenu ? props.tabs.find((tab) => tab.id === tabMenu.sessionId) : undefined
@@ -4062,6 +4174,7 @@ function Pane(props: {
             onBlur={(e) => {
               // An unchanged name is not a new choice (it would outrank a later /rename).
               if (cleanName(e.currentTarget.value) !== tab.title) props.onRename(tab, e.currentTarget.value)
+              renameFocus.current = null
               setRenaming(null)
             }}
             onKeyDown={(e) => {
@@ -4072,11 +4185,14 @@ function Pane(props: {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return
               if (e.key !== 'Enter' && e.key !== 'Escape') return
               const tabElement = e.currentTarget.parentElement
+              const backToChat = renameFocus.current
+              renameFocus.current = null
               if (e.key === 'Enter') e.currentTarget.blur()
               else setRenaming(null)
               // Restore focus to the title button once it replaces the name input.
               setTimeout(() => {
-                if (renameFromTitle) tabElement?.querySelector<HTMLButtonElement>('.tab-rename')?.focus()
+                if (backToChat?.isConnected) backToChat.focus()
+                else if (renameFromTitle) tabElement?.querySelector<HTMLButtonElement>('.tab-rename')?.focus()
                 else terminals.focusSession(tab.id)
               }, 0)
             }}
@@ -4121,6 +4237,9 @@ function Pane(props: {
         if (session && !isDraft) terminals.focusSession(session.id)
       }}
     >
+      {props.focused && props.jumpArrival && props.jumpArrival.id === session?.id && (
+        <span className="pane-arrival" aria-hidden="true" key={props.jumpArrival.count} />
+      )}
       {tabMenu && menuSession && (
         <TabMenu
           at={tabMenu}
@@ -4308,10 +4427,23 @@ function Pane(props: {
           {!gone && (!isDraft || chat) && (
             <div
               className="pane-main"
-              onKeyDown={chat && !isDraft && session.vendor === 'codex' && session.cwd ? (event) => {
-                if (event.defaultPrevented || matchShortcut(event.nativeEvent) !== 'copyChatWorkingDirectory') return
+              onKeyDown={chat && !isDraft ? (event) => {
                 const target = event.target
-                if (!(target instanceof Element) || !event.currentTarget.contains(target)) return
+                if (event.defaultPrevented || !(target instanceof Element) || !event.currentTarget.contains(target)) return
+                const id = matchShortcut(event.nativeEvent)
+                if (id === 'pinChat' || id === 'renameChat') {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  if (!event.repeat) {
+                    if (id === 'pinChat') props.onToggleChatPin(session.id)
+                    else {
+                      renameFocus.current = target instanceof HTMLElement ? target : null
+                      setRenaming(session.id)
+                    }
+                  }
+                  return
+                }
+                if (id !== 'copyChatWorkingDirectory' || session.vendor !== 'codex' || !session.cwd) return
                 if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.selectionStart !== target.selectionEnd) return
                 if (window.getSelection()?.isCollapsed === false) return
                 event.preventDefault()
@@ -4340,6 +4472,7 @@ function Pane(props: {
                 session={session}
                 status={props.status}
                 command={props.commandFor(session.vendor)}
+                recentModels={props.recentModels?.[session.vendor]}
                 onApply={(launch, restart, permissionChosen) => props.onApplyOptions(session, launch, restart, permissionChosen)}
               />
             </footer>
@@ -4410,9 +4543,10 @@ function tabIndexAt(e: ReactDragEvent<HTMLElement>, count: number): number {
 /** The status of a tab as a symbol only; the words are in its tooltip and the pane's badge. */
 function TabStatus(props: { status: SessionStatus }) {
   const { status } = props
+  const mark = useWorkingMark('turn', status === 'working' || status === 'background')
   if (status === 'not-started' || status === 'running') return null
   return (
-    <span className={`tab-status ts-${status}`} title={t(STATUS_LABEL[status])} aria-label={t(STATUS_LABEL[status])}>
+    <span className={`tab-status ts-${status}`} title={t(STATUS_LABEL[status])} aria-label={t(STATUS_LABEL[status])} ref={mark}>
       {STATUS_ICON[status]}
     </span>
   )

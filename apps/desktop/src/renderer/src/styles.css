@@ -1,6 +1,6 @@
 /*
- * A plain grey palette with a near-black accent: primary buttons are black, a choice is a light grey fill, and
- * colour is left to the agents and to the status of a session.
+ * The default grey palette uses a neutral accent. Agent and session status colors are separate
+ * from the optional interface accents.
  */
 :root {
   --bg: #f7f7f7;
@@ -88,6 +88,24 @@
   --v-shell-soft: #262626;
   color-scheme: dark;
 }
+
+@media (forced-colors: none) {
+  :root[data-accent='blue'] {
+    --accent: var(--run);
+    --accent-soft: var(--run-soft);
+  }
+  :root[data-accent='purple'] {
+    --accent: var(--work);
+    --accent-soft: var(--work-soft);
+  }
+}
+
+/* Compact spacing fits more rows in the lists while keeping text and pane content at their current size. */
+:root[data-density='compact'] .project { margin-top: 5px; }
+:root[data-density='compact'] :is(.session, .workbench) { min-height: 24px; padding-block: 3px; }
+:root[data-density='compact'] .file-row { padding-block: 1px; }
+:root[data-density='compact'] .changes-file-row { padding-block: 2px; }
+:root[data-density='compact'] .history-head { padding-block: 3px; }
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; background: var(--bg); }
@@ -220,6 +238,9 @@ body.resizing-col, body.resizing-col * { cursor: col-resize !important; user-sel
 body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-select: none; }
 .pane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
 .pane.focused { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+.pane-arrival { position: absolute; inset: 0; z-index: 7; border-radius: inherit; border: 2px solid var(--accent); pointer-events: none; animation: pane-arrival 1s ease-out both; }
+@keyframes pane-arrival { from, 25% { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pane-arrival { animation: none; } }
 .pane-head { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--head); min-width: 0; }
 /* A pane takes its agent's color: a strip along the top, and the frame when it has focus. */
 [data-vendor='claude'] { --agent: var(--v-claude); --agent-soft: var(--v-claude-soft); }
@@ -340,7 +361,13 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-nums { margin-left: auto; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .changes-file .diff-box { margin: 2px 6px 8px; }
 .changes-hunk-control { display: flex; justify-content: flex-end; margin: 2px 0; }
-.term-host { width: 100%; height: 100%; }
+/* The fit add-on measures the computed width and height of this box. Leave room for its padding. */
+.term-host {
+  box-sizing: content-box;
+  width: calc(100% - 2 * var(--terminal-padding, 0px));
+  height: calc(100% - 2 * var(--terminal-padding, 0px));
+  padding: var(--terminal-padding, 0px);
+}
 .pane-empty { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--muted); padding: 12px; text-align: center; }
 
 /* Vendor launch options */
@@ -469,6 +496,19 @@ button.p-branch:hover { text-decoration: underline; }
 .document-pages { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .file-preview img { max-width: 100%; }
 .file-preview pre { white-space: pre-wrap; }
+/* When the pane is too narrow for both, the text keeps its width and the contents go above it. */
+.file-preview.with-outline { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 18px; }
+.file-preview .md-outline { position: sticky; top: 0; flex: 0 1 190px; max-height: 100%; overflow: auto; display: flex; flex-direction: column; border-right: 1px solid var(--line); padding-right: 6px; }
+.file-preview .md-outline-item { text-align: left; border: 0; background: none; padding: 2px 8px; color: var(--muted); font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-preview .md-outline-item:hover { color: var(--ink); }
+.file-preview .md-body { flex: 1 1 280px; min-width: 0; }
+.file-preview.with-outline { container-type: inline-size; }
+@container (max-width: 560px) {
+  .file-preview .md-outline { position: static; flex: 1 1 100%; max-height: 9em; border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 6px; }
+}
+.file-preview .front-matter { margin: 0 0 12px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); }
+.file-preview .front-matter summary { cursor: pointer; font-size: 12px; }
+.file-preview .front-matter pre { margin: 6px 0 0; font-size: 12px; }
 .pane-head > div:has(> .chip-wrap) { display: flex; align-items: center; gap: 4px; }
 .file-editor-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--ask-soft); color: var(--ink); font-size: 12px; }
 .file-editor-bar > span { flex: 1; min-width: 12em; }
@@ -493,7 +533,8 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-task-meta { color: var(--muted); font-size: 11px; }
 .chat-task-detail { padding: 4px 6px 8px; }
 .chat-task-detail pre { margin: 0; max-height: 116px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
-.chat-list { --chat-row-gap: 10px; position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; padding: 12px 16px 6px; display: flex; flex-direction: column; gap: var(--chat-row-gap); }
+/* The pane gives the list its size. Changes in its scrolling rows stay inside it. */
+.chat-list { --chat-row-gap: 10px; position: relative; flex: 1; min-height: 0; contain: strict; overflow-y: auto; overflow-anchor: none; padding: 12px 16px 6px; display: flex; flex-direction: column; gap: var(--chat-row-gap); }
 .chat-history-space { flex: none; }
 /* Back to the latest, shown while reading above: a round button over the bottom of the conversation. */
 .chat-latest-dock { position: relative; height: 0; }
@@ -689,7 +730,7 @@ button.p-branch:hover { text-decoration: underline; }
 .quick-command-row .mi-detail { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quick-command-form { display: grid; gap: 8px; padding: 4px 8px 8px; }
 .quick-command-form label { display: grid; gap: 3px; font-size: 12px; }
-.quick-command-form input { min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: var(--ink); }
+.quick-command-form :is(input, select) { min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: var(--ink); }
 .quick-command-buttons { display: flex; justify-content: flex-end; gap: 6px; }
 .menu-list hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
 .menu-item { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; border-radius: 6px; padding: 6px 8px; text-align: left; }
@@ -1120,6 +1161,9 @@ button.p-branch:hover { text-decoration: underline; }
 .palette-project-menu { margin: 0 10px 8px; max-height: 180px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 .palette-empty { padding: 10px 16px; color: var(--muted); }
 
+/* The terminal already reads the OS palette for its text and selection. */
+@media (forced-colors: active) { .xterm { forced-color-adjust: none; } }
+
 /* Finding text in a terminal (Ctrl+F): a box over its top right corner, right under the tabs. */
 .terminal-search { position: absolute; right: 14px; margin-top: 6px; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 3px 4px 3px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px var(--shadow); }
 .terminal-search input { width: 180px; border: 0; outline: 0; background: transparent; font: inherit; font-size: 12px; color: var(--ink); }
@@ -1191,6 +1235,9 @@ button.p-branch:hover { text-decoration: underline; }
 .web-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .web-slot { flex: 1; min-height: 0; }
 .web-bar { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-bottom: 1px solid var(--line); background: var(--head); }
+.web-controls { position: relative; }
+.web-find { right: 6px; max-width: calc(100% - 12px); box-sizing: border-box; }
+.web-find input { min-width: 0; }
 .web-bar .mini { min-width: 24px; height: 22px; }
 .web-address { display: flex; align-items: center; flex: 1; min-width: 0; height: 22px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
 .web-address input { flex: 1; min-width: 0; height: 100%; border: 0; padding: 0 8px; font-size: 12px; background: transparent; color: inherit; outline: none; }

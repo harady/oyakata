@@ -23,9 +23,15 @@ const git = (...args) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c'
 git('init', '-q', '-b', 'main')
 git('commit', '-q', '--allow-empty', '-m', 'initial')
 git('worktree', 'add', '-q', '-b', 'feature', tree, 'main')
+const marker = (file) => process.platform === 'win32'
+  ? `Set-Content -LiteralPath '${file}' -Value (Get-Location).Path`
+  : `pwd > '${file}'`
 writeFileSync(stateFile, JSON.stringify({
   version: 2,
   chosenPermissions: true,
+  settings: { quickCommands: {
+    quick_legacy: { folder: project, name: 'Legacy command', command: marker('legacy.txt') },
+  } },
   sessions: [
     { id: 's_root', vendor: 'shell', cwd: project, title: 'Project', createdAt: 1 },
     { id: 's_tree', vendor: 'shell', cwd: tree, title: 'Worktree', createdAt: 2, existingWorktree: { root: project, path: tree, branch: 'feature' } },
@@ -39,9 +45,6 @@ const launch = () => electron.launch({
   args: [appDir],
   env: { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
 })
-const marker = (file) => process.platform === 'win32'
-  ? `Set-Content -LiteralPath '${file}' -Value (Get-Location).Path`
-  : `pwd > '${file}'`
 const saved = () => Object.values(JSON.parse(readFileSync(stateFile, 'utf8')).settings?.quickCommands ?? {})
 const until = async (fn, timeout = 15000) => {
   const end = Date.now() + timeout
@@ -77,7 +80,23 @@ try {
     writeFileSync(join(shots, name), Buffer.from(picture, 'base64'))
   }
 
+  await throughTab('Other')
+  assert.equal(await menu().getByRole('button', { name: 'Run Legacy command' }).count(), 0, 'a command without a scope stays in its original project')
+  await page.keyboard.press('Escape')
+  await throughTab('Worktree')
+  await menu().getByRole('button', { name: 'Run Legacy command' }).click()
+  const legacyRun = join(tree, 'legacy.txt')
+  assert(await until(() => existsSync(legacyRun) && readFileSync(legacyRun, 'utf8').trim() === tree), 'an existing project command runs from a linked worktree')
   await throughTab('Project')
+  await menu().getByRole('button', { name: 'Edit Legacy command' }).click()
+  assert.equal(await menu().getByLabel('Command scope').inputValue(), 'project', 'a command without the new setting edits as a project command')
+  await menu().getByRole('button', { name: 'Save', exact: true }).click()
+  assert(await until(() => saved().length === 1 && saved()[0].folder === project && !('global' in saved()[0])), 'saving keeps the legacy project command in its existing form')
+  page.once('dialog', (dialog) => dialog.accept())
+  await menu().getByRole('button', { name: 'Delete Legacy command' }).click()
+  assert(await until(() => saved().length === 0), 'the old command can also be deleted')
+  console.log('PASS a saved project command without the new setting keeps its scope and runs')
+
   assert.equal(await menu().getByRole('button', { name: 'Select all', exact: true }).count(), 0)
   assert.equal(await menu().getByRole('button', { name: 'Jump to latest' }).count(), 0)
   await menu().getByRole('button', { name: 'Add command…' }).click()
@@ -91,8 +110,20 @@ try {
   await page.keyboard.press('Escape')
   await throughTab('Other')
   assert.equal(await menu().getByRole('button', { name: 'Run Record folder' }).count(), 0, 'unrelated projects have their own list')
-  await page.keyboard.press('Escape')
+  await menu().getByRole('button', { name: 'Add command…' }).click()
+  await menu().getByRole('textbox', { name: 'Name', exact: true }).fill('Record any folder')
+  await menu().getByRole('textbox', { name: 'Shell command' }).fill(marker('global.txt'))
+  await menu().getByLabel('Command scope').selectOption('global')
+  const previewAddress = 'http://localhost:3210/'
+  await menu().getByRole('textbox', { name: 'Local preview address' }).fill(previewAddress)
+  await menu().getByRole('button', { name: 'Save', exact: true }).click()
+  assert(await until(() => saved().some((c) => c.name === 'Record any folder' && c.global === true &&
+    c.folder === undefined && c.previewUrl === previewAddress)), 'the command and its preview address are saved for all projects')
+  await menu().getByRole('button', { name: 'Run Record any folder' }).click()
+  const globalRun = join(other, 'global.txt')
+  assert(await until(() => existsSync(globalRun) && readFileSync(globalRun, 'utf8').trim() === other), 'the global command uses the folder it was run from')
   await throughTab('Worktree')
+  assert.equal(await menu().getByRole('button', { name: 'Run Record any folder' }).count(), 1, 'another project has the global command as well')
   await menu().getByRole('button', { name: 'Run Record folder' }).click()
   await tab('Record folder').waitFor()
   assert.equal(await page.locator('.layout-root .pane').count(), 1, 'the command opens a tab in the same pane')
@@ -159,8 +190,11 @@ try {
   await menu().getByRole('button', { name: 'Run Record from terminal' }).waitFor()
   page.once('dialog', (dialog) => dialog.accept())
   await menu().getByRole('button', { name: 'Delete Record from terminal' }).click()
-  assert(await until(() => saved().length === 0), 'deletion is saved')
+  assert(await until(() => saved().length === 1 && saved()[0].global === true), 'only the project command was deleted')
   assert.equal(await menu().getByRole('button', { name: 'Run Record from terminal' }).count(), 0)
+  await menu().getByRole('button', { name: 'Edit Record any folder' }).click()
+  assert.equal(await menu().getByLabel('Command scope').inputValue(), 'global', 'the saved scope is restored when editing')
+  assert.equal(await menu().getByRole('textbox', { name: 'Local preview address' }).inputValue(), previewAddress, 'the saved preview address is restored when editing')
   console.log('PASS the edited command survives an app restart and can be deleted')
 } finally {
   await app?.close()

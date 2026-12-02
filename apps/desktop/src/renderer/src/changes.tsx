@@ -405,6 +405,40 @@ function hunkControls(file: BranchFile, diff: ChangePatch, action: IndexAction):
   return controls
 }
 
+type ContextState = {
+  requestKey: string
+  revision: string
+  revealed: ReadonlyMap<number, readonly DiffLine[]>
+  waiting?: number
+  failed?: number
+}
+
+function displayContext(base: readonly DiffLine[], gaps: NonNullable<ChangePatch['unchanged']>['gaps'], revealed?: ContextState['revealed']) {
+  const byRow = new Map(gaps.map((gap) => [gap.row, gap.count]))
+  const lines: DiffLine[] = []
+  const originalRows = new Map<number, number>()
+  const gapRows: { row: number; at: number; count: number }[] = []
+  const addGap = (row: number, count: number) => {
+    if (count <= 0) return
+    gapRows.push({ row, at: lines.length, count })
+    lines.push({ kind: 'gap', text: '' })
+  }
+  for (let row = 0; row <= base.length; row++) {
+    const count = byRow.get(row)
+    const extra = revealed?.get(row) ?? []
+    if (count !== undefined) {
+      if (row === 0) addGap(row, count - extra.length)
+      lines.push(...extra)
+      if (row !== 0) addGap(row, count - extra.length)
+    }
+    const line = base[row]
+    if (!line || (line.kind === 'gap' && count !== undefined)) continue
+    originalRows.set(row, lines.length)
+    lines.push(line)
+  }
+  return { lines, originalRows, gapRows }
+}
+
 function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; patches?: ReadonlyMap<string, RecordedPatch | null>; operations?: ReadonlyMap<string, TurnDiffOperation>; onOpenFile?: (path: string, keep: boolean) => void }) {
   if (!props.files.length) return null
   return (
@@ -460,22 +494,64 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   // The line a note is being written on, if any.
   const [writing, setWriting] = useState<DiffLine | null>(null)
   const fileNotes = notes ? notes.notes.filter((n) => n.group === props.group && n.file === file.path) : []
-  // Keep a loaded patch only as long as the list entry it came from is current.
-  const observed = file
-  const [liveDiff, setDiff] = useState<{ observed: typeof observed; result: ChangePatch | null }>()
-  const diff = recorded === undefined ? liveDiff?.observed === observed ? liveDiff.result : undefined : recorded
+  const requestKey = JSON.stringify([props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison])
+  const [liveDiff, setDiff] = useState<{ requestKey: string; file: BranchFile; result: ChangePatch | null }>()
+  const sameDiff = liveDiff?.requestKey === requestKey ? liveDiff : undefined
+  const fresh = sameDiff?.file === file
+  // Keep the editor mounted when a list refresh rereads the same diff. Mutating Git still needs a fresh patch.
+  const diff = recorded === undefined ? sameDiff?.result ?? (fresh ? null : undefined) : recorded
   useEffect(() => {
     if (!shown || image || recorded !== undefined) return
     let live = true
-    const settle = (result: ChangePatch | null) => { if (live) setDiff({ observed, result }) }
+    const settle = (result: ChangePatch | null) => { if (live) setDiff({ requestKey, file, result }) }
     void window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison).then(settle, () => settle(null))
     return () => {
       live = false
     }
-  }, [shown, props.folder, props.group, props.scope, props.comparison, file.path, file.oldPath, observed, image, recorded])
+  }, [shown, props.folder, props.group, props.scope, props.comparison, file, requestKey, image, recorded])
   const truncated = !!diff && diff.lines.filter((line) => line.kind === 'add' || line.kind === 'del').length < diff.added + diff.removed
   const hideTrim = ignoreTrim && !truncated
-  const lines = useMemo(() => diff && (hideTrim ? withoutTrimChanges(diff.lines) : diff.lines), [diff, hideTrim])
+  const baseLines = useMemo(() => diff && (hideTrim ? withoutTrimChanges(diff.lines) : diff.lines), [diff, hideTrim])
+  const unchanged = !hideTrim && recorded === undefined ? sameDiff?.result?.unchanged : undefined
+  const [context, setContext] = useState<ContextState>()
+  // A list refresh can reread the same patch. Keep the expansion for that exact file and revision.
+  const visibleContext = context?.requestKey === requestKey && context.revision === unchanged?.revision ? context : undefined
+  const revealed = visibleContext?.revealed
+  const rows = useMemo(() => baseLines && unchanged ? displayContext(baseLines, unchanged.gaps, revealed) : undefined, [baseLines, unchanged, revealed])
+  const lines = rows?.lines ?? baseLines
+  const showUnchanged = async (row: number) => {
+    if (!diff || !unchanged || visibleContext?.waiting !== undefined) return
+    const previous = revealed?.get(row) ?? []
+    const waiting: ContextState = { requestKey, revision: unchanged.revision, revealed: revealed ?? new Map(), waiting: row }
+    setContext(waiting)
+    const result = await window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison,
+      { revision: unchanged.revision, row, shown: previous.length }).catch(() => null)
+    setContext((current) => {
+      if (current !== waiting) return current
+      const extra = result?.revealed
+      if (!extra?.length) return { requestKey, revision: unchanged.revision, revealed: waiting.revealed, failed: row }
+      const updated = new Map(waiting.revealed)
+      updated.set(row, row === 0 ? [...extra, ...previous] : [...previous, ...extra])
+      return { requestKey, revision: unchanged.revision, revealed: updated }
+    })
+  }
+  let controls = fresh && !hideTrim && indexAction && diff ? hunkControls(file, diff, indexAction) : undefined
+  if (rows) {
+    const mapped = new Map<number, ReactNode>()
+    for (const [row, control] of controls ?? []) {
+      const at = rows.originalRows.get(row)
+      if (at !== undefined) mapped.set(at, control)
+    }
+    for (const gap of rows.gapRows) {
+      mapped.set(gap.at, <button type="button" className="mini"
+        disabled={visibleContext?.waiting !== undefined}
+        onClick={() => void showUnchanged(gap.row)}>
+        {visibleContext?.waiting === gap.row ? t('Loading…') : visibleContext?.failed === gap.row ? t('Could not show unchanged lines. Try again.') :
+          t('Show unchanged lines ({n} hidden)', { n: gap.count })}
+      </button>)
+    }
+    controls = mapped
+  }
   const find = useContext(ChangesFindContext)
   const register = find?.register
   const registerOpen = find?.registerOpen
@@ -529,7 +605,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
               trimUnavailable={truncated}
               onToggleIgnoreTrim={() => setIgnoreTrim((hidden) => !hidden)}
               findMatch={hit}
-              lineControls={!hideTrim && indexAction ? hunkControls(file, diff, indexAction) : undefined}
+              lineControls={controls}
               notes={
                 notes && {
                   onAdd: (line) => setWriting(line),

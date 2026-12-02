@@ -31,9 +31,11 @@ import {
   TERMINAL_FONT_SIZE,
   TERMINAL_FONT_FAMILY_DEFAULT,
   TERMINAL_LINE_HEIGHT,
+  TERMINAL_PADDING,
   TERMINAL_CURSOR_CHOICES,
   terminalLook,
   THEME_CHOICES,
+  cleanAccentColor,
   LANGUAGE_CHOICES,
   languageSetting,
   themeSetting,
@@ -84,12 +86,15 @@ type SettingNames = string | readonly [name: string, ...aliases: string[]]
 const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
   general: {
     theme: 'Theme',
+    'accent-color': 'Accent color',
+    'interface-density': ['Interface density', 'Compact spacing'],
     language: 'Language',
     'app-font': 'Interface font',
     'editor-font': 'Editor font',
     'terminal-text-size': 'Terminal text size',
     'terminal-font': 'Terminal font',
     'terminal-line-spacing': 'Terminal line spacing',
+    'terminal-padding': 'Terminal padding',
     'terminal-cursor': 'Terminal cursor',
     'terminal-scrollback': 'Terminal scrollback',
     'terminal-clipboard': 'Terminal clipboard',
@@ -268,6 +273,29 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
             </button>
           ))}
         </div>
+      </div>
+      <div className="setting" {...settingTarget('accent-color')}>
+        <label className="setting-name" htmlFor="accent-color">{t('Accent color')}</label>
+        <select id="accent-color" value={props.settings?.accentColor ?? ''}
+          onChange={(e) => {
+            const accentColor = cleanAccentColor(e.currentTarget.value)
+            props.update((s) => updateSettings(s, { accentColor }))
+          }}>
+          <option value="">{t('Default')}</option>
+          <option value="blue">{t('Blue')}</option>
+          <option value="purple">{t('Purple')}</option>
+        </select>
+      </div>
+      <div className="setting" {...settingTarget('interface-density')}>
+        <label className="setting-name" htmlFor="interface-density">{t('Interface density')}</label>
+        <select id="interface-density" value={props.settings?.interfaceDensity ?? ''}
+          onChange={(e) => {
+            const interfaceDensity = e.currentTarget.value === 'compact' ? 'compact' : undefined
+            props.update((s) => updateSettings(s, { interfaceDensity }))
+          }}>
+          <option value="">{t('Standard')}</option>
+          <option value="compact">{t('Compact spacing')}</option>
+        </select>
       </div>
       <div className="setting" {...settingTarget('language')}>
         <span className="setting-name" id="language-label">
@@ -911,7 +939,6 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
   )
 }
 
-/** The terminals' font, line spacing and cursor, below their text size. */
 function FontFamilySetting(props: { id: string; label: string; value?: string; placeholder: string; save: (value: string) => void }) {
   const [draft, setDraft] = useState<string | null>(null)
   return (
@@ -939,9 +966,11 @@ function FontFamilySetting(props: { id: string; label: string; value?: string; p
   )
 }
 
+/** The terminals' font, line spacing, padding and cursor, below their text size. */
 function TerminalLookSettings(props: { settings: AppSettings | undefined; update: Update }) {
   const look = terminalLook(props.settings)
   const setHeight = (terminalLineHeight: number) => props.update((s) => updateSettings(s, { terminalLineHeight }))
+  const setPadding = (terminalPadding: number) => props.update((s) => updateSettings(s, { terminalPadding }))
   const step = TERMINAL_LINE_HEIGHT.step
   return (
     <>
@@ -961,6 +990,25 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
           </button>
           {look.lineHeight !== TERMINAL_LINE_HEIGHT.default && (
             <button className="link" onClick={() => setHeight(TERMINAL_LINE_HEIGHT.default)}>
+              {t('Reset')}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="setting" {...settingTarget('terminal-padding')}>
+        <span className="setting-name" id="term-padding-label">
+          {t('Terminal padding')}
+        </span>
+        <div className="stepper" role="group" aria-labelledby="term-padding-label">
+          <button aria-label={t('Less')} disabled={look.padding <= TERMINAL_PADDING.min} onClick={() => setPadding(look.padding - TERMINAL_PADDING.step)}>
+            −
+          </button>
+          <output aria-live="polite">{look.padding}px</output>
+          <button aria-label={t('More')} disabled={look.padding >= TERMINAL_PADDING.max} onClick={() => setPadding(look.padding + TERMINAL_PADDING.step)}>
+            ＋
+          </button>
+          {look.padding !== TERMINAL_PADDING.default && (
+            <button className="link" onClick={() => setPadding(TERMINAL_PADDING.default)}>
               {t('Reset')}
             </button>
           )}

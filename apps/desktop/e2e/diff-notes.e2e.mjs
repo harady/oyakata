@@ -21,15 +21,20 @@ const userData = tempFolder()
 mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
-// A repository: src/loader.ts committed, then two lines added to it.
+// A repository: src/loader.ts with two added lines, and a longer file with a change in its middle.
 const repo = join(userData, 'app')
 mkdirSync(join(repo, 'src'), { recursive: true })
 const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: repo, encoding: 'utf8' }).trim()
 git('init', '-q', '-b', 'main')
 writeFileSync(join(repo, 'src', 'loader.ts'), 'export function load() {\n  return read()\n}\n')
-git('add', 'src/loader.ts')
+const longPath = join(repo, 'src', 'long-context.txt')
+const longLines = Array.from({ length: 90 }, (_, i) => `Original line ${i + 1}`)
+writeFileSync(longPath, longLines.join('\n') + '\n')
+git('add', 'src/loader.ts', 'src/long-context.txt')
 git('commit', '-q', '-m', 'first')
 writeFileSync(join(repo, 'src', 'loader.ts'), 'export function load() {\n  const limit = 10\n  return read()\n}\nlog(limit)\n')
+longLines[49] = 'Changed line 50'
+writeFileSync(longPath, longLines.join('\n') + '\n')
 
 // The stand-in: draws a prompt, then writes what is pasted into it (paste markers taken off) to a file named after its agent.
 const fake = join(userData, 'fake-agent.mjs')
@@ -101,6 +106,20 @@ try {
   await page.locator('.side-toggle').click()
   const side = page.locator('.right-side')
   await side.getByRole('tab', { name: 'Changes' }).click()
+  const contextRow = side.locator('.changes-file', { hasText: 'long-context.txt' })
+  await contextRow.locator('.changes-file-row').click()
+  const changedLine = contextRow.locator('.diff-line.add', { hasText: 'Changed line 50' })
+  await changedLine.hover()
+  await changedLine.getByRole('button', { name: 'Add a note on line 50' }).click()
+  const contextDraft = changedLine.getByRole('textbox', { name: 'Note' })
+  await contextDraft.fill('Keep this draft when lines above it are revealed')
+  await contextDraft.evaluate((input) => { input.dataset.beforeReveal = 'true' })
+  await contextRow.getByRole('button', { name: 'Show unchanged lines (46 hidden)' }).click()
+  await contextRow.locator('.diff-line.ctx', { hasText: 'Original line 20' }).waitFor()
+  check('revealing earlier unchanged lines keeps the same note editor and its draft', await contextDraft.evaluate((input) =>
+    input.dataset.beforeReveal === 'true' && input.value === 'Keep this draft when lines above it are revealed'))
+  await contextDraft.press('Escape')
+  await contextRow.locator('.changes-file-row').click()
   const row = side.locator('.changes-file', { hasText: 'loader.ts' })
   await row.waitFor({ timeout: 15000 })
   await row.locator('.changes-file-row').click()
@@ -114,6 +133,21 @@ try {
   await add(2).click()
   const box = row.getByRole('textbox', { name: 'Note' })
   await box.fill('Use a named constant')
+  await box.evaluate((input) => { input.dataset.beforeRefresh = 'true' })
+  writeFileSync(join(repo, 'unrelated.txt'), 'Another file changed\n')
+  const refreshed = await until(page, async () => {
+    // Simulate returning to the window without moving the real focus. Recent reads are throttled.
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    return side.getByText('unrelated.txt', { exact: true }).isVisible()
+  })
+  check('the changes list picks up the unrelated file', refreshed)
+  const editorAfterRefresh = await box.evaluate((input) => ({
+    same: input.dataset.beforeRefresh === 'true',
+    focused: document.activeElement === input,
+    text: input.value,
+  }))
+  check('refreshing the changes list keeps the unsaved note and its focus',
+    editorAfterRefresh.same && editorAfterRefresh.focused && editorAfterRefresh.text === 'Use a named constant', JSON.stringify(editorAfterRefresh))
   await box.press('Control+Enter')
   check('the note shows under its line', await until(page, async () => (await diff.locator('.diff-line', { hasText: 'const limit = 10' }).locator('.diff-note-body').innerText().catch(() => '')) === 'Use a named constant'))
   // Esc leaves a note unwritten, and reaches nothing else.

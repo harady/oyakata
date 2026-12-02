@@ -10,7 +10,7 @@ import { addedFile, insidePath, isNetworkPath, parseNumstat, parseUnifiedDiff, t
 import { HUNK_TEXT_MAX, indexedDiff, indexedHunkPatch } from './indexedHunk'
 import { readBoundedFile } from './readBoundedFile'
 import { git } from './worktrees'
-import type { ChangePatch, ComparisonCommit, ImageChange, StageChangeResult, StageHunkResult } from '../shared/api'
+import type { ChangeContextRequest, ChangePatch, ComparisonCommit, ImageChange, StageChangeResult, StageHunkResult } from '../shared/api'
 
 /** A repository's folder (its top, or a worktree's) and its git folder. */
 export interface Repo {
@@ -318,8 +318,53 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
   return { uncommitted, ...committed, ...((untracked?.length ?? 0) > NEW_FILES_MAX ? { more: true as const } : {}) }
 }
 
+const CONTEXT_BATCH = 50
+
+/** Read only the original blob of the exact diff; it cannot change while we count or reveal lines. */
+async function withUnchangedLines(repo: Repo, patch: ChangePatch | null, diff: ReturnType<typeof indexedDiff>, request: unknown): Promise<ChangePatch | null> {
+  const fallback = request === undefined ? patch : null
+  if (!patch || !diff || patch.lines.filter((line) => line.kind === 'add' || line.kind === 'del').length !== patch.added + patch.removed) return fallback
+  const asked = request as Partial<ChangeContextRequest> | null | undefined
+  if (request !== undefined && asked?.revision !== diff.revision) return null
+  const size = await gitIn(repo, ['cat-file', '-s', diff.before])
+  if (!size.ok || !/^\d+$/.test(size.out.trim()) || Number(size.out.trim()) > HUNK_TEXT_MAX) return fallback
+  const original = await gitIn(repo, ['cat-file', 'blob', diff.before])
+  if (!original.ok || /[\0\uFFFD]/.test(original.out)) return fallback
+  const text = original.out.split('\n')
+  if (text.at(-1) === '') text.pop()
+  const gaps: { row: number; count: number; old: number; next: number }[] = []
+  let old = 0
+  let next = 0
+  for (const [row, line] of patch.lines.entries()) {
+    if (line.oldNo !== undefined && line.newNo !== undefined) {
+      const count = line.oldNo - old - 1
+      if (count > 0 && count === line.newNo - next - 1) {
+        gaps.push({ row: patch.lines[row - 1]?.kind === 'gap' ? row - 1 : row, count, old: old + 1, next: next + 1 })
+      }
+    }
+    old = line.oldNo ?? old
+    next = line.newNo ?? next
+  }
+  if (text.length > old) gaps.push({ row: patch.lines.length, count: text.length - old, old: old + 1, next: next + 1 })
+  if (request === undefined) {
+    if (!gaps.length) return patch
+    return { ...patch, unchanged: { revision: diff.revision, gaps: gaps.map(({ row, count }) => ({ row, count })) } }
+  }
+  if (!asked || typeof asked.shown !== 'number' || !Number.isSafeInteger(asked.shown) || asked.shown < 0) return null
+  const gap = gaps.find((candidate) => candidate.row === asked.row)
+  if (!gap || asked.shown >= gap.count) return null
+  const length = Math.min(gap.count - asked.shown, CONTEXT_BATCH)
+  // In the first gap, reveal the lines closest to the hunk first.
+  const offset = gap.row === 0 ? gap.count - asked.shown - length : asked.shown
+  const oldStart = gap.old + offset
+  const newStart = gap.next + offset
+  return { ...patch, revealed: text.slice(oldStart - 1, oldStart - 1 + length).map((line, i) => ({
+    kind: 'ctx', text: line.replace(/\r$/, ''), oldNo: oldStart + i, newNo: newStart + i,
+  })) }
+}
+
 /** One file's change in one of the groups, as lines; null when it cannot be shown line by line. */
-export async function changeDiff(folder: unknown, group: unknown, path: unknown, oldPath?: unknown, scope?: unknown, comparison?: unknown): Promise<ChangePatch | null> {
+export async function changeDiff(folder: unknown, group: unknown, path: unknown, oldPath?: unknown, scope?: unknown, comparison?: unknown, context?: unknown): Promise<ChangePatch | null> {
   if (!folderOk(folder) || (group !== 'uncommitted' && group !== 'committed') || typeof path !== 'string' || !insidePath(path)) return null
   if (oldPath !== undefined && (typeof oldPath !== 'string' || !insidePath(oldPath))) return null
   const repo = await repoOf(folder)
@@ -328,24 +373,25 @@ export async function changeDiff(folder: unknown, group: unknown, path: unknown,
   if ((group as ChangeGroup) === 'committed') {
     const range = await committedRange(repo, comparison)
     if (!range) return null
-    const out = await gitIn(repo, committedDiff(range, ['-U3', '-p'], paths))
-    return out.ok ? parseUnifiedDiff(out.out) : null
+    const out = await gitIn(repo, committedDiff(range, ['--full-index', '-U3', '-p'], paths))
+    return out.ok ? withUnchangedLines(repo, parseUnifiedDiff(out.out), indexedDiff(out.out), context) : null
   }
   if (scope !== 'staged') {
     // A new file git does not know yet: read only one git lists as such (not an ignored one).
     const known = await newFiles(repo)
-    if (known?.includes(path)) {
+      if (known?.includes(path)) {
+        if (context !== undefined) return null
       const text = await newFileText(repo.top, path)
       return text === null || text === 'binary' ? null : addedFile(text)
     }
   }
   const indexScope = oldPath === undefined && indexPath(path) && (scope === 'staged' || scope === 'unstaged') ? scope : null
   const out = await gitIn(repo, indexScope ? indexDiffArgs(indexScope, path)
-    : ['diff', '-M', '--no-color', '--no-ext-diff', '--no-textconv', '-U3', ...uncommittedArgs(scope), '--', ...paths])
+    : ['diff', '-M', '--full-index', '--no-color', '--no-ext-diff', '--no-textconv', '-U3', ...uncommittedArgs(scope), '--', ...paths])
   if (!out.ok) return null
-  const patch = parseUnifiedDiff(out.out)
-  if (!patch || !indexScope) return patch
   const diff = indexedDiff(out.out)
+  const patch = await withUnchangedLines(repo, parseUnifiedDiff(out.out), diff, context)
+  if (!patch || !indexScope || context !== undefined) return patch
   if (!diff) return patch
   const preimage = await hunkPreimage(repo, indexScope, diff)
   return preimage === 'too-large' ? { ...patch, hunkTooLarge: true }
