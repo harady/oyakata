@@ -575,6 +575,26 @@ try {
   await page.locator('.new-page .start').click()
   check('a name taken already is refused, saying so', await until(page, async () => /fix-login-bug is taken/.test(await page.locator('.new-page').innerText()), GIT_CHAIN_MS), (await page.locator('.new-page').innerText()).slice(-300))
 
+  // A failed attempt stays reachable after working in another tab, with what it was started with.
+  const retryBranch = 'worktree-try-once-more'
+  git(repo, 'branch', retryBranch, 'main')
+  await worktreeChip.click()
+  await worktreeMenu.getByRole('textbox', { name: 'Worktree name' }).fill('Try once more')
+  await page.keyboard.press('Escape')
+  await page.getByRole('textbox', { name: 'Command to run' }).fill('echo retry-ready')
+  await page.locator('.new-page .start').click()
+  await page.getByRole('tab', { name: 'In the repository', exact: true }).click()
+  const failedDraft = page.getByRole('list', { name: 'New worktrees' }).getByRole('button', { name: /Try once more.*Worktree creation failed/ })
+  await failedDraft.waitFor({ timeout: GIT_CHAIN_MS })
+  await failedDraft.click()
+  check('the failed worktree can be found in the sidebar and opens with the original command', await page.getByRole('textbox', { name: 'Command to run' }).inputValue() === 'echo retry-ready')
+  await shot('worktree-7a-retry.png')
+  git(repo, 'branch', '-d', retryBranch)
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  check('retry makes the requested worktree and turns the draft into a session', await until(page, async () =>
+    saved().sessions.some((session) => session.worktree?.branch === retryBranch && session.title === 'echo retry-ready'), GIT_CHAIN_MS))
+  check('a successful retry clears its failure row', (await failedDraft.count()) === 0)
+
   // A branch that is there, worked on as it is: new commits go on it, and it stays when the session goes.
   git(repo, 'branch', 'topic/docs', 'main')
   await newSessionIn('In the repository')

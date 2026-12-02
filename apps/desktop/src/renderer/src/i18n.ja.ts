@@ -539,6 +539,10 @@ export const ja: Readonly<Record<string, string>> = {
   'Choose the folder…': 'フォルダを選ぶ…',
   'A worktree needs a folder in a git repository': '作業ブランチは、git のリポジトリのフォルダでだけ使えます',
   'Making a worktree…': '作業ブランチを作っています…',
+  'New worktrees': '新しい作業ブランチ',
+  'Worktree creation failed': '作業ブランチを作れませんでした',
+  'Retry': '再試行',
+  'Could not create the worktree.': '作業ブランチを作れませんでした。',
   'The worktree could not be made: {error}': '作業ブランチを作れませんでした：{error}',
   'Stop and remove "{title}"? Its worktree and the branch {branch} are deleted too.':
     '「{title}」を止めて削除しますか？ 作業ブランチのフォルダと、ブランチ {branch} も消えます。',

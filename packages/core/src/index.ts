@@ -530,11 +530,13 @@ export function openDraft(
     launch?: LaunchOptions
     paneId?: string
     focusedPaneId?: string
+    /** Drafts already making a worktree must finish with the folder and options they started with. */
+    busyDrafts?: ReadonlySet<string>
   },
   id: string = newId('s'),
 ): { state: AppState; session: Session } {
   const wb = activeWorkbench(state)
-  const drafts = new Set(state.sessions.filter((s) => s.draft).map((s) => s.id))
+  const drafts = new Set(state.sessions.filter((s) => s.draft && !input.busyDrafts?.has(s.id)).map((s) => s.id))
   const target = input.paneId ? findPane(wb.layout, input.paneId) : null
   const reusable = (target ? tabsOf(target) : sessionsInLayout(wb.layout)).find((sid) => drafts.has(sid))
   if (reusable) {
