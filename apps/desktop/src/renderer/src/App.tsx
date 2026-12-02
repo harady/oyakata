@@ -972,13 +972,18 @@ export function App() {
     }
     // Decided again on the settings as they are now and the agent's own default where it runs: a worktree
     // is another folder, and the settings may have changed while all this was read.
+    const ranIn = vendor === 'shell' ? {} : await window.oyakata.defaultPermission(vendor, cwd)
+    // Everything else is taken now, after the last wait, from one state.
     const latest = stateRef.current ?? current
     const latestDefaults = newSessionDefaults(latest.settings, vendor)
-    const ranIn = vendor === 'shell' ? {} : await window.oyakata.defaultPermission(vendor, cwd)
-    const finalPermission = sessionNewPermission(caller, request, latestDefaults, { caller: callerDefault, started: ranIn }, allowsSkippingPermissions((stateRef.current ?? current).settings))
-    if ('error' in finalPermission) return { ok: false, message: finalPermission.error }
+    const finalPermission = sessionNewPermission(caller, request, latestDefaults, { caller: callerDefault, started: ranIn }, allowsSkippingPermissions(latest.settings))
+    if ('error' in finalPermission) {
+      // A worktree made for this request is not left behind.
+      if (request.worktree === 'new' && worktree) void window.oyakata.removeWorktree(worktree.root, worktree.path, worktree.branch, { discardChanges: true, dropBranch: true })
+      return { ok: false, message: finalPermission.error }
+    }
     const launch = vendor === 'shell' ? undefined : { ...latestDefaults, ...(finalPermission.permission ? { permission: finalPermission.permission } : {}) }
-    const view = newSessionView(current.settings, vendor, request.view)
+    const view = newSessionView(latest.settings, vendor, request.view)
     const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now(), view }
     const { session } = addStartedSession(stateRef.current ?? current, callerId, input)
     update((s) => addStartedSession(s, callerId, input).state)
