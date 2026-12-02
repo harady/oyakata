@@ -52,7 +52,7 @@ import {
   type AgentChild,
   type MailNotNow,
 } from '@oyakata/core'
-import type { StatusSource } from '../../shared/api'
+import type { StatusSource, TerminalSize } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
 import { noteCompacting } from './compacting'
@@ -71,6 +71,7 @@ interface Drawing {
   opened: boolean
   awaitingReplay: boolean
   replaying: boolean
+  replayCompleted?: true
   linesBack: number
 }
 
@@ -94,6 +95,8 @@ interface Entry {
   stream: boolean
   /** Why its process failed, when it said (a stream-mode session's error output). */
   exitError?: string
+  /** A hidden screen was already replayed for held mail in this idle period. */
+  mailScreenReplayed?: true
 }
 
 type StatusListener = (sessionId: string, status: SessionStatus) => void
@@ -167,9 +170,9 @@ function poolElement(): HTMLDivElement {
 function wireIpc(): void {
   if (wired) return
   wired = true
-  window.oyakata.onData((id, data, again) => {
+  window.oyakata.onData((id, data, again, size) => {
     const e = entries.get(id)
-    if (e?.drawing) drawOutput(id, e, e.drawing, data, again)
+    if (e?.drawing) drawOutput(id, e, e.drawing, data, again, size)
   })
   window.oyakata.onExit((id, code, error, tail) => {
     noteCompacting(id, false)
@@ -250,10 +253,12 @@ function replaying(d: Drawing): boolean {
   return d.awaitingReplay || d.replaying
 }
 
-function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boolean): void {
+function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boolean, size?: TerminalSize): void {
   if (again) {
     d.awaitingReplay = false
     d.replaying = true
+    // A hidden view may have opened at xterm's default size. Decode positions and wraps at the PTY's size.
+    if (size && (d.term.cols !== size.cols || d.term.rows !== size.rows)) d.term.resize(size.cols, size.rows)
   } else if (d.awaitingReplay) {
     // Live data sent just before the page parked is also in the replay.
     return
@@ -264,6 +269,7 @@ function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boole
     if (e.drawing !== d) return
     if (again) {
       d.replaying = false
+      d.replayCompleted = true
       safeFit(d)
       if (d.linesBack) d.term.scrollLines(-d.linesBack)
       d.linesBack = 0
@@ -423,6 +429,7 @@ function setStatusElsewhere(id: string, status: SessionStatus): void {
 function setStatus(id: string, status: SessionStatus): void {
   const e = entries.get(id)
   if (!e) return
+  if (status !== e.status) e.mailScreenReplayed = undefined
   if (e.vendor === 'codex' && e.status === 'working' && (status === 'waiting' || status === 'quiet')) readCodexInfo(id)
   e.status = status
   if (status !== 'not-started') e.starting = false
@@ -520,7 +527,7 @@ function makeDrawing(session: Session, e: Entry): Drawing {
     // its process runs, which sees the same keys): a prompt open in the chat goes.
     if (data === '\x1b' || data === '\x03') window.oyakata.releaseApprovals(session.id)
   })
-  term.onResize(({ cols, rows }) => window.oyakata.resize(session.id, cols, rows))
+  term.onResize(({ cols, rows }) => { if (!replaying(d)) window.oyakata.resize(session.id, cols, rows) })
   // Files dropped on the terminal, or pasted into it, go in as their paths (an image on the
   // clipboard is saved first), as terminals do; nothing is sent.
   const typeFiles = (files: File[]) => {
@@ -558,6 +565,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   e.released = undefined
   e.exit = undefined
   d.awaitingReplay = false
+  d.replayCompleted = undefined
   startedIn.set(session.id, session.cwd)
   setChildren(session.id, NO_CHILDREN)
   // A new process: what it says about itself starts over.
@@ -720,6 +728,7 @@ function restoreDrawing(id: string, e: Entry, d: Drawing): void {
 /** Shows a session's terminal inside a pane container, starting it on first show. */
 export function attach(session: Session, container: HTMLElement): void {
   const e = ensure(session)
+  e.mailScreenReplayed = undefined
   const d = makeDrawing(session, e)
   container.appendChild(d.host)
   openTerminal(d)
@@ -1215,10 +1224,34 @@ export function typeAgentCommand(sessionId: string, command: string, vendor: str
 
 /** Why the last message from another session was not typed into each session, and when (see typeMail). */
 const mailNotTyped = new Map<string, { why: MailNotNow; at: number }>()
-/** Why a message from another session was not typed in, if it was looked at since `since`. */
+/** Reports the failed attempt and, for a hidden Claude screen, prepares a fresh view for the retry. */
 export function mailNotTypedWhy(sessionId: string, since: number): MailNotNow | undefined {
   const last = mailNotTyped.get(sessionId)
-  return last && last.at >= since ? last.why : undefined
+  if (!last || last.at < since) return undefined
+  // A blank screen can still be waiting for its first output. Only retry if the replay finished.
+  if (last.why === 'no-input-box' || (last.why === 'drawing' && entries.get(sessionId)?.drawing?.replayCompleted)) {
+    replayHiddenMailScreen(sessionId)
+  }
+  return last.why
+}
+
+/**
+ * A partial replay can leave an idle terminal's input box missing from its hidden view.
+ * Ask for its output and a fresh draw once. The next delivery goes through the same checks.
+ */
+function replayHiddenMailScreen(id: string): void {
+  const e = entries.get(id)
+  const d = e?.drawing
+  if (!e || e.vendor !== 'claude' || e.status === 'working' || !d?.opened || replaying(d) || !looksAfter(id) || e.mailScreenReplayed) return
+  if (d.host.parentElement !== pool && d.host.offsetParent !== null) return
+  if (Date.now() - (outputAt.get(id) ?? 0) < READY_AFTER_QUIET_MS) return
+  e.mailScreenReplayed = true
+  const { baseY, viewportY } = d.term.buffer.active
+  d.linesBack = baseY - viewportY
+  d.awaitingReplay = true
+  d.term.reset()
+  window.oyakata.releaseTerminalView(id)
+  window.oyakata.restoreTerminalView(id)
 }
 
 /** Why the agent cannot take a message from another session now; null when it can (see typeMail). */
@@ -1230,10 +1263,10 @@ function mailNotNow(sessionId: string, vendor: string): MailNotNow | null {
   if (firstMessages.has(sessionId)) return 'first-message'
   if (e.stream) return null
   if (!e.drawing?.opened || replaying(e.drawing)) return 'drawing'
-  const lines = screenLines(sessionId)
+  const lines = screenLines(sessionId, 40, { currentScreen: vendor === 'claude' })
   if (!lines.some((line) => line.trim())) return 'drawing'
   if (selectorOpen(lines)) return 'menu'
-  const empty = vendor === 'claude' ? claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) : null
+  const empty = vendor === 'claude' ? claudeInputEmpty(screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })) : null
   if (vendor === 'claude' && empty !== true) return empty === false ? 'draft' : 'no-input-box'
   if (Date.now() - (outputAt.get(sessionId) ?? 0) < (empty ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS)) return 'changing'
   return null
@@ -1329,7 +1362,7 @@ export function typeKeys(sessionId: string, steps: readonly KeyStep[]): boolean 
 }
 
 /** The last lines shown in a session's terminal, as text, to read the choices of a selector. */
-export function screenLines(sessionId: string, count = 40, options: { withoutDim?: boolean } = {}): string[] {
+export function screenLines(sessionId: string, count = 40, options: { withoutDim?: boolean; currentScreen?: boolean } = {}): string[] {
   const e = entries.get(sessionId)?.drawing
   if (!e?.opened || replaying(e)) return []
   const buffer = e.term.buffer.active
@@ -1348,7 +1381,8 @@ export function screenLines(sessionId: string, count = 40, options: { withoutDim
     return text.trimEnd()
   }
   // A screen the output has not filled yet ends in blank lines; those are left out.
-  for (let y = Math.max(0, end - count - e.term.rows); y < end; y++) {
+  // Sending to a terminal must never recognize a prompt that has scrolled off its live screen.
+  for (let y = Math.max(options.currentScreen ? buffer.baseY : 0, end - count - e.term.rows); y < end; y++) {
     const line = buffer.getLine(y)
     const text = read(line)
     // A line the terminal wrapped is joined back to the one it continues.
