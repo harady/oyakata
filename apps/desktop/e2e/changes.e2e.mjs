@@ -465,7 +465,21 @@ try {
     (await spaced.getByRole('button', { name: /Stage hunk from line/ }).count()) === 2 &&
     git(tree, 'show', `:${spacedFile}`) === initial.trimEnd()))
   await writeAfterGitRead(spacedPath, initial)
+  const reindented = 'reindented.txt'
+  const reindentedPath = join(tree, reindented)
+  const unindented = Array.from({ length: 320 }, (_, i) => `line ${i + 1}\n`)
+  writeFileSync(reindentedPath, unindented.join(''))
+  git(tree, 'add', '--', reindented)
+  git(tree, 'commit', '-qm', 'Tracked text for truncated diffs', '--only', '--', reindented)
+  writeFileSync(reindentedPath, unindented.map((line) => '  ' + line).join(''))
   await scope.selectOption('all')
+  const longDiff = uncommitted.locator('.changes-file', { has: page.getByText(reindented, { exact: true }) })
+  await longDiff.locator('.changes-file-row').click()
+  const largeToggle = longDiff.getByRole('button', { name: 'Hide changes to leading and trailing whitespace' })
+  check('a truncated 320-line indentation change explains why it cannot filter whitespace', await until(page, async () =>
+    (await longDiff.getByText('This diff is truncated. Hiding whitespace-only changes is unavailable.').isVisible()) &&
+    (await largeToggle.isDisabled()) && (await largeToggle.getAttribute('aria-pressed')) === 'false'))
+  await longDiff.locator('.changes-file-row').click()
   const bigFile = 'large tracked text.txt'
   const bigPath = join(tree, bigFile)
   const body = 'unchanged longer line\n'.repeat(52_000)

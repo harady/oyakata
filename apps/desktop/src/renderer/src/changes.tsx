@@ -473,7 +473,9 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
       live = false
     }
   }, [shown, props.folder, props.group, props.scope, props.comparison, file.path, file.oldPath, observed, image, recorded])
-  const lines = useMemo(() => diff && (ignoreTrim ? withoutTrimChanges(diff.lines) : diff.lines), [diff, ignoreTrim])
+  const truncated = !!diff && diff.lines.filter((line) => line.kind === 'add' || line.kind === 'del').length < diff.added + diff.removed
+  const hideTrim = ignoreTrim && !truncated
+  const lines = useMemo(() => diff && (hideTrim ? withoutTrimChanges(diff.lines) : diff.lines), [diff, hideTrim])
   const find = useContext(ChangesFindContext)
   const register = find?.register
   const hit = find?.match?.diff.row === row.current ? find?.match : undefined
@@ -519,10 +521,11 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
             {indexAction && 'hunkTooLarge' in diff && diff.hunkTooLarge === true && <p className="changes-note">{t('Hunk actions are unavailable when the index version exceeds 1 MiB.')}</p>}
             <DiffView
               lines={lines}
-              ignoreTrim={ignoreTrim}
+              ignoreTrim={hideTrim}
+              trimUnavailable={truncated}
               onToggleIgnoreTrim={() => setIgnoreTrim((hidden) => !hidden)}
               findMatch={hit}
-              lineControls={!ignoreTrim && indexAction ? hunkControls(file, diff, indexAction) : undefined}
+              lineControls={!hideTrim && indexAction ? hunkControls(file, diff, indexAction) : undefined}
               notes={
                 notes && {
                   onAdd: (line) => setWriting(line),
@@ -530,7 +533,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
                 }
               }
             />
-            {ignoreTrim && indexAction && <p className="changes-note">{t('Show all changes to stage or unstage hunks.')}</p>}
+            {hideTrim && indexAction && <p className="changes-note">{t('Show all changes to stage or unstage hunks.')}</p>}
             {notes && <MovedNotes lines={lines} notes={fileNotes} all={notes} />}
           </>
         ) : (

@@ -998,6 +998,7 @@ export function DiffView(props: {
   notes?: DiffLineNotes
   lineControls?: ReadonlyMap<number, ReactNode>
   ignoreTrim?: boolean
+  trimUnavailable?: boolean
   onToggleIgnoreTrim?: () => void
   findMatch?: DiffHit
 }) {
@@ -1052,6 +1053,7 @@ export function DiffView(props: {
         {props.onToggleIgnoreTrim && (
           <button
             className="mini"
+            disabled={props.trimUnavailable}
             aria-pressed={props.ignoreTrim}
             title={t('Hide changes to leading and trailing whitespace')}
             aria-label={t('Hide changes to leading and trailing whitespace')}
@@ -1059,6 +1061,9 @@ export function DiffView(props: {
           >¶</button>
         )}
       </div>
+      {props.trimUnavailable && (
+        <p className="changes-note">{t('This diff is truncated. Hiding whitespace-only changes is unavailable.')}</p>
+      )}
       {props.ignoreTrim && runs.length === 0 && (
         <p className="changes-note">{t('Only leading or trailing whitespace changed.')}</p>
       )}
