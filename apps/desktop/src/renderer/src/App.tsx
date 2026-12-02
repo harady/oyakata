@@ -31,6 +31,7 @@ import {
   SCHEDULED_TAB,
   openBrowserPage,
   setBrowserPage,
+  rememberLocalBrowserPage,
   webTabId,
   webTabPage,
   webTabsIn,
@@ -1423,6 +1424,8 @@ export function App() {
     onKeepFile: keepFile,
     folderOfFile,
     pagesById,
+    recentLocalPages: wb.recentLocalPages,
+    onVisitBrowserAddress: (address: string) => update((s) => rememberLocalBrowserPage(s, wb.id, address)),
     pageNotes: pageNotesSending,
     onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
@@ -1831,6 +1834,8 @@ type PaneProps = {
   folderOfFile: (path: string) => string | null
   /** The pages of the app's browser, by ID (see browser.tsx). */
   pagesById: ReadonlyMap<string, BrowserPage>
+  recentLocalPages?: readonly string[]
+  onVisitBrowserAddress: (address: string) => void
   pageNotes: PageNotesActions
 }
 
@@ -1855,6 +1860,8 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
         scheduled={{ folders: props.folders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession }}
         pagesById={props.pagesById}
+        recentLocalPages={props.recentLocalPages}
+        onVisitBrowserAddress={props.onVisitBrowserAddress}
         pageNotes={props.pageNotes}
         previewFiles={props.previewFiles}
         onKeepFile={props.onKeepFile}
@@ -3273,6 +3280,8 @@ function Pane(props: {
   shownScheduled: boolean
   scheduled: Parameters<typeof ScheduledPage>[0]
   pagesById: ReadonlyMap<string, BrowserPage>
+  recentLocalPages?: readonly string[]
+  onVisitBrowserAddress: (address: string) => void
   /** Where notes on parts of a page can go, and how (see pageNotes.tsx). */
   pageNotes: PageNotesActions
   previewFiles: ReadonlySet<string>
@@ -3627,7 +3636,14 @@ function Pane(props: {
             <FileEditor key={shownFile} tools={fileTools} path={fileTabPath(shownFile)} folder={props.folderOfFile(fileTabPath(shownFile))} onEdited={() => props.onKeepFile(shownFile)} />
           ) : shownPage ? (
             <div className="web-body">
-              <BrowserBar key={shownPage} pageId={webTabPage(shownPage)} initialUrl={props.pagesById.get(webTabPage(shownPage))?.url ?? ''} tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />} />
+              <BrowserBar
+                key={shownPage}
+                pageId={webTabPage(shownPage)}
+                initialUrl={props.pagesById.get(webTabPage(shownPage))?.url ?? ''}
+                recentLocalPages={props.recentLocalPages}
+                onVisitAddress={props.onVisitBrowserAddress}
+                tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />}
+              />
               <PageNotesTray pageId={webTabPage(shownPage)} notes={props.pageNotes} />
               <BrowserSlot pageId={webTabPage(shownPage)} />
             </div>

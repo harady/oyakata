@@ -1140,6 +1140,9 @@ button.p-branch:hover { text-decoration: underline; }
 .web-viewport-chip { flex: none; margin: 0 2px; padding: 0 4px; height: 16px; border: 0; border-radius: 4px; font-size: 10px; color: var(--ink); background: var(--off-soft); }
 .web-viewport-chip:hover { background: var(--accent-soft); }
 .web-bar .web-width-menu-button { min-width: 24px; height: 22px; padding: 0 4px; }
+.web-history { overflow-y: auto; }
+.web-history .web-history-option { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.web-history .web-history-option[aria-selected="true"] { background: var(--off-soft); }
 
 /* A pull request's checks (CI), beside its number in the sidebar, and their list */
 .s-checks { flex-shrink: 0; margin-left: 2px; padding: 0 3px; border: 0; border-radius: 4px; background: none; font-size: 10.5px; font-weight: 700; line-height: 1.4; cursor: pointer; }
