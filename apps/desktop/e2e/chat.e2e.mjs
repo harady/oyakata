@@ -216,9 +216,11 @@ process.stdin.on('data', (d) => {
     endBusy('Steered in')
     return
   }
-  // A file's path pasted on its own (a file dropped on the terminal) is shown as it arrived.
+  // Record image pastes at the agent, before they are submitted by an Enter.
   if (d.startsWith('\\x1b[200~') && d.endsWith('\\x1b[201~') && d.includes('.png')) {
-    process.stdout.write('pasted: ' + d.slice(6, -6) + '\\r\\n')
+    const paste = d.slice(6, -6)
+    process.stdout.write('pasted: ' + paste + '\\r\\n')
+    appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'terminal-pastes'), paste + '\\n')
   }
   buf += d
   let i
@@ -227,6 +229,7 @@ process.stdin.on('data', (d) => {
     buf = buf.slice(i + 1)
     const text = raw.replace(/\\x1b\\[20[01]~/g, '').trim()
     if (!text) continue
+    if (text.includes('.png')) appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'terminal-submits'), text + '\\n')
     // 'run[-how]: <command>' is a turn that runs a shell command, as an agent's tool does,
     // with the session's environment (so the oyakata command reaches the app). How it ends:
     // 'run' with an empty input box, as Claude Code draws it; 'run-draft' with words left
@@ -1041,18 +1044,27 @@ try {
   // Right-click: the same menu as a path in a terminal.
   const pathMenu = page.locator('.link-menu')
   const linkLabel = await pathsReply.locator('.file-link').nth(1).innerText()
+  const fileEditors = await page.evaluate(() => window.oyakata.editors())
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.waitFor({ timeout: 4000 }).catch(() => {})
+  await pathMenu.getByText('Open in VS Code', { exact: true }).waitFor({ timeout: 4000 })
   const pathItems = await pathMenu.locator('.mi-label').allInnerTexts()
-  check('right-click on a path offers to open it, open it in VS Code, show it in its folder, or copy it', pathItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Attach to chat,Copy,Copy path,Copy relative path,Copy file name`, pathItems.join(','))
+  const revealFile = process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder'
+  const editorActions = fileEditors.map((editor) => `Open in ${editor.label}`)
+  const expectedPathItems = ['Open file', ...editorActions, revealFile, 'Attach to chat', 'Copy', 'Copy path', 'Copy relative path', 'Copy file name']
+  check('right-click on a path offers each available editor with the other file actions', pathItems.join(',') === expectedPathItems.join(','), pathItems.join(','))
   await shot('chat-25b-path-menu.png')
-  await pathMenu.locator('.menu-item', { hasText: (process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder') }).click()
+  await pathMenu.getByText(revealFile, { exact: true }).click()
   const revealed = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
   check('Reveal shows it there', revealed?.how === 'shown in its folder' && /chat\.ts$/.test(revealed.path), JSON.stringify(revealed))
-  await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
-  await pathMenu.locator('.menu-item', { hasText: 'Open in VS Code' }).click()
-  const edited = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
-  check('Open in VS Code opens it there', edited?.how === 'opened in VS Code' && /chat\.ts$/.test(edited.path), JSON.stringify(edited))
+  for (const editor of fileEditors) {
+    await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
+    await pathMenu.getByText(`Open in ${editor.label}`, { exact: true }).click()
+    check(`Open in ${editor.label} opens it there`, await soon(async () => {
+      const edited = await app.evaluate(() => globalThis.oyakataTestOpened)
+      return edited?.how === `opened in ${editor.label}` && /chat\.ts$/.test(edited.path)
+    }))
+  }
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
   const copiedPath = await app.evaluate(() => globalThis.oyakataTestClipboard)
@@ -1080,7 +1092,9 @@ try {
   const toolFile = join(userData, 'tool.cmd')
   writeFileSync(notes, '# Notes\n')
   writeFileSync(toolFile, 'echo hi\r\n')
-  await box.fill(`Links: [the notes](${notes}), ${toolFile}, [the site](https://example.com/a.md) and [a share](//host/share/a.md)`)
+  // A loopback URL on a browser-blocked port lets the check open the tab without contacting a site.
+  const previewUrl = 'http://127.0.0.1:1/guide.md'
+  await box.fill(`Links: [the notes](${notes}), ${toolFile}, [the site](https://example.com/a.md), [the guide](${previewUrl}) and [a share](//host/share/a.md)`)
   await box.press('Enter')
   const linksReply = chat.locator('.md', { hasText: 'Echo: Links' }).last()
   await linksReply.waitFor({ timeout: 10_000 })
@@ -1095,6 +1109,25 @@ try {
   await linksReply.locator('.file-link').nth(1).click()
   const openedTool = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
   check('a program is only shown in its folder', openedTool?.how === 'shown in its folder' && /tool\.cmd$/.test(openedTool.path), JSON.stringify(openedTool))
+
+  const guide = linksReply.getByRole('link', { name: 'the guide', exact: true })
+  await guide.click({ button: 'right' })
+  await pathMenu.waitFor({ timeout: 4000 })
+  const webActions = await pathMenu.locator('.mi-label').allInnerTexts()
+  check('a web link offers the system browser, the built-in browser, and Copy link', webActions.join(',') === 'Open link,Open in Oyakata,Copy link', webActions.join(','))
+  await shot('chat-25c-web-link-menu.png')
+  await pathMenu.getByText('Copy link', { exact: true }).click()
+  check('Copy link copies the chat link address', await soon(async () => await app.evaluate(() => globalThis.oyakataTestClipboard) === previewUrl))
+  await guide.click({ button: 'right' })
+  await pathMenu.getByText('Open in Oyakata', { exact: true }).click()
+  const browserPane = page.locator('.pane').filter({ has: page.locator('.web-tab.on') })
+  await browserPane.waitFor({ timeout: 5000 })
+  const address = browserPane.getByRole('combobox', { name: 'Address' })
+  check('the built-in browser opens the exact address from the chat', await soon(async () => await address.inputValue() === previewUrl))
+  check('the chat stays open beside the browser', await chat.isVisible())
+  await shot('chat-25d-web-link-beside.png')
+  await browserPane.getByRole('button', { name: 'Close pane', exact: true }).click({ timeout: 5000 })
+  await guide.waitFor({ timeout: 5000 })
 
   // An image path opens in the app itself: fitted, its size shown, actual size on a click, Esc closes.
   // One too large to show opens in the program the system picks, as any other file.
@@ -1262,6 +1295,16 @@ try {
     .then(() => true, () => false)
   check('the agent got the message in its terminal, which is redrawn', reached, reached ? '' : await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.slice(0, 300)))
 
+  // Check what the agent receives: the viewport may keep an older line after opening the browser.
+  const readTerminalInput = (name) => {
+    const log = join(claudeConfig, name)
+    return existsSync(log) ? readFileSync(log, 'utf8') : ''
+  }
+  const pastedImages = () => readTerminalInput('terminal-pastes').split(/\r?\n/)
+    .map((line) => line.replace(/^"|"$/g, ''))
+    .filter((path) => path.startsWith(join(userData, 'attachments', 'pasted-')) && path.endsWith('.png') && existsSync(path))
+  const beforeFilePastes = pastedImages().length
+  const newImages = () => pastedImages().slice(beforeFilePastes)
   // Files dropped on the terminal, or an image pasted into it, go in as their paths.
   await page.evaluate((b64) => {
     const dt = new DataTransfer()
@@ -1270,22 +1313,25 @@ try {
     host.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }))
     host.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
   }, PNG)
-  const typedPath = await page
-    .waitForFunction(() => /pasted: .*attachments[\\/]pasted-.*\.png/.test(document.querySelector('.pane .xterm-rows')?.textContent ?? ''), null, { timeout: 15_000 })
-    .then(() => true, () => false)
-  check('a file dropped on the terminal goes in as its path, not sent', typedPath)
+  check('a file dropped on the terminal goes in as its path, not sent', await soon(() => {
+    const paths = newImages()
+    return paths.length === 1 && !readTerminalInput('terminal-submits').includes(paths[0])
+  }, 15_000))
   await page.evaluate((b64) => {
     const dt = new DataTransfer()
     dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], '', { type: 'image/png' }))
     document.querySelector('.pane .xterm-helper-textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
   }, PNG)
-  const pastedPath = await page
-    .waitForFunction(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/pasted: /g) ?? []).length >= 2, null, { timeout: 15_000 })
-    .then(() => true, () => false)
-  check('an image pasted into the terminal goes in as its saved path', pastedPath)
+  check('an image pasted into the terminal goes in as its own saved path', await soon(() => {
+    const paths = newImages()
+    return paths.length === 2 && paths[0] !== paths[1] && paths.every((path) => !readTerminalInput('terminal-submits').includes(path))
+  }, 15_000))
   // The pasted paths wait on the input line, as in any terminal; Enter sends them on.
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Enter')
+  const filePaths = newImages()
+  check('Enter on the terminal submits both paths', await soon(() =>
+    filePaths.length === 2 && filePaths.every((path) => readTerminalInput('terminal-submits').includes(path))))
 
   await showAs('Chat')
   // A permission prompt, answered from the chat.

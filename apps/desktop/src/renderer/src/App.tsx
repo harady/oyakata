@@ -419,7 +419,7 @@ export function App() {
   })), [focusedPaneId, visits])
   // The session being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
-  const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string } | null>(null)
+  const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string; fromChat?: boolean } | null>(null)
   const [quickCommandsTarget, setQuickCommandsTarget] = useState<QuickCommandsTarget | null>(null)
   // A preview belongs to the conversation that launched the shell, in this window only.
   const [commandPreviews, setCommandPreviews] = useState<CommandPreview[]>([])
@@ -1728,9 +1728,10 @@ export function App() {
     onResume: (c: PastConversation) => void resumeConversation(c),
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
   }
-  /** Opens a web page (or a file) in the app's browser, as a tab of the pane in use; an empty one to type an address in. */
-  const openPage = (url: string, reuse = false, paneId = focusedId) => {
+  /** Opens an address in the built-in browser, in a pane or beside it. */
+  const openPage = (url: string, reuse = false, paneId = focusedId, beside = false) => {
     const id = newId('w')
+    const tab = webTabId(id)
     // A PDF opened again from the chat or files keeps the viewer and its place in the document.
     const findPage = (layout: LayoutNode, pages: readonly BrowserPage[]) => {
       for (const page of pages) {
@@ -1748,7 +1749,9 @@ export function App() {
         if (found) return updateLayout(s, wb.id, (l) => activateTab(l, found.pane, found.tab))
       }
       const opened = openBrowserPage(s, url, id)
-      return updateLayout(opened.state, wb.id, (l) => setPaneSession(l, paneId, webTabId(opened.page.id)))
+      return updateLayout(opened.state, wb.id, (layout) => beside
+        ? splitPane(layout, paneId, 'right', tab).layout
+        : setPaneSession(layout, paneId, tab))
     })
     setFocusedPaneId((reuse ? findPage(wb.layout, shownPages)?.pane : undefined) ?? paneId)
   }
@@ -1940,6 +1943,7 @@ export function App() {
       {linkMenu && <TerminalLinkMenu
         {...linkMenu}
         onPreviewHtml={(path) => previewHtmlBeside(path, linkTerminalId)}
+        onOpenBrowser={linkMenu.fromChat && linkMenu.link.kind === 'url' ? (url) => openPage(url, false, focusedId, true) : undefined}
         chatSession={linkMenu.link.sessionId || shownHere}
         onQuickCommands={linkTerminalId ? () => setQuickCommandsTarget({ sessionId: linkTerminalId, x: linkMenu.x, y: linkMenu.y, mode: 'insert' }) : undefined}
         onClose={closeLinkMenu}
