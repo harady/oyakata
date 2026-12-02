@@ -86,12 +86,6 @@ If the app fails to start because the Electron binary is missing, run `node apps
 
 The agent CLIs are not bundled. Install and sign in to the ones you want (`claude`, `codex`, `grok`, ...) so that they run from a normal terminal first.
 
-### Comparing performance
-
-`pnpm perf:compare --previous <release-tag>` builds the tag and `HEAD` in temporary Git working trees. Use `--candidate <ref>` to choose another commit or `--runs <count>` to change the default of two samples per build. To compare unpacked Windows distributions, give `--previous-exe <path>` and `--candidate-exe <path>` instead, pointing to the two executables in their unpacked directories.
-
-The comparison drives both builds through the same hidden fixtures, alternating previous and candidate samples. Before each sample, the test gate waits for 30 seconds below 35% CPU with enough free memory (8 GiB by default, or a quarter of memory on smaller machines). The table shows the medians and percentage changes and marks changes over 20%. It leaves the saved performance baselines in place.
-
 Environment variables for development and testing:
 
 | Variable | Effect |
@@ -102,6 +96,12 @@ Environment variables for development and testing:
 | `OYAKATA_HIDDEN=1` | Keep the window off screen, out of the taskbar and unable to take focus (for automated checks). |
 | `OYAKATA_UPDATE_URL` | Installed app only: check this server for updates instead of GitHub Releases (a folder with electron-builder's `latest.yml` and installer). |
 | `OYAKATA_LANGUAGE` | Use this language tag as the system's (for example `en` or `ja-JP`). The e2e tests set `en`. |
+
+### Comparing performance
+
+`pnpm perf:compare --previous <release-tag>` builds the tag and `HEAD` in temporary Git working trees. Use `--candidate <ref>` to choose another commit or `--runs <count>` to change the default of two samples per build. To compare unpacked Windows distributions, give `--previous-exe <path>` and `--candidate-exe <path>` instead, pointing to the two executables in their unpacked directories.
+
+The comparison drives both builds through the same hidden fixtures, alternating previous and candidate samples. Before each sample, the test gate waits for 30 seconds below 35% CPU with enough free memory (8 GiB by default, or a quarter of memory on smaller machines). The table shows the medians and percentage changes and marks changes over 20%. It leaves the saved performance baselines in place.
 
 ### Layout
 
