@@ -71,7 +71,7 @@ export function NewSessionPage(props: {
   const folders = session.cwd && !props.folders.includes(session.cwd) ? [session.cwd, ...props.folders] : props.folders
   // Files for the agent to start with. A plain shell takes none (a pasted path would run as a
   // command): files given to it are refused, and said so.
-  const { attachments, loading, addFiles, remove } = useAttachments(() => [...(attempt?.attachments ?? [])])
+  const { attachments, loading, addFiles, remove } = useAttachments(attempt?.attachments)
   const [refused, setRefused] = useState(false)
   const takeFiles = (files: File[]) => {
     if (shell) setRefused(true)
