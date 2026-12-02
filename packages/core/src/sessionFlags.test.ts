@@ -77,7 +77,7 @@ test('the flags are kept across a restart, and only as true', () => {
   )
 })
 
-test('both notifications are on until turned off, and only off is stored', async () => {
+test('notification choices round-trip and resetting removes their overrides', async () => {
   const { notificationDelivery, parseSettings, updateSettings, createInitialState } = await import('./index.ts')
   assert.equal(notificationDelivery(undefined, 'finished'), 'system')
   const off = updateSettings(createInitialState(), { notifyFinished: false })
