@@ -405,8 +405,12 @@ export function App() {
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string) => void>(() => {})
   useEffect(() => window.oyakata.onNotificationClick((id) => showSessionRef.current(id)), [])
-  // About to be folded: what it keeps of its view goes to the main process (see restoreChatViews).
-  useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded(keptChatViews())), [])
+  // The main process keeps these views in memory while the window is folded to its icon.
+  const [visits] = useState(() => new ConversationVisits())
+  useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded({
+    chats: keptChatViews(),
+    visits: visits.snapshot(),
+  })), [visits])
   // The session being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string } | null>(null)
@@ -459,7 +463,12 @@ export function App() {
     return window.oyakata.onWorkbenchesElsewhere((ids) => setElsewhere(new Set(ids)))
   }, [])
   useEffect(() => {
-    const kept = window.oyakata.foldedView().then(restoreChatViews, () => {})
+    const kept = window.oyakata.foldedView().then((value) => {
+      const view = value as { chats?: unknown; visits?: unknown } | null
+      if (!view) return
+      restoreChatViews(view.chats)
+      visits.restore(view.visits)
+    }, () => {})
     void Promise.all([window.oyakata.loadState(), kept]).then(([raw]) => {
       const read = parseState(raw, { drafts: true })
       // A session host left running ends the terminals of sessions this state does not have; a
@@ -468,7 +477,7 @@ export function App() {
       follower.current = new StateFollower<unknown>(read ? raw : null)
       setState(read ?? createInitialState())
     })
-  }, [])
+  }, [visits])
   useEffect(() => {
     const offApplied = window.oyakata.onStateApplied((n) => follower.current?.applied(n))
     const offPatched = window.oyakata.onStatePatched((patch, n) => {
@@ -1029,7 +1038,6 @@ export function App() {
   }, [])
   // Each pane's tabs in the order they were last shown, for Ctrl+Tab.
   const recentTabs = useRef(new Map<string, string[]>()).current
-  const visits = useRef(new ConversationVisits()).current
   const active = state ? activeWorkbench(state) : null
   const activePane = active ? (focusedPaneId && findPane(active.layout, focusedPaneId)) || panesOf(active.layout)[0]! : null
   const activeId = active?.id

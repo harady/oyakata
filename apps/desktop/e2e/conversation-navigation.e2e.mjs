@@ -26,11 +26,11 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
 const app = await electron.launch({
   executablePath: createRequire(join(appDir, 'package.json'))('electron'),
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude') },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_FOLD_AFTER_MS: '250', CLAUDE_CONFIG_DIR: join(userData, 'claude') },
 })
 
 try {
-  const page = await app.firstWindow()
+  let page = await app.firstWindow()
   const selected = (name) => page.locator('.pane .tab.on', { hasText: `Conversation ${name}` })
   const expectTab = (name) => selected(name).waitFor({ timeout: 5_000 })
   const mouse = async (direction) => {
@@ -80,6 +80,20 @@ try {
   await expectTab('alpha')
   assert.equal(await betaTab.count(), 0, 'closed tabs are skipped')
   console.log('PASS keys and mouse visit conversations across workbenches, preserve terminal control input, and skip closed tabs')
+
+  if (process.platform === 'win32' || process.platform === 'darwin') {
+    const folded = page.waitForEvent('close', { timeout: 15_000 })
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+    await folded
+    const reopened = app.waitForEvent('window', { timeout: 15_000 })
+    await app.evaluate(() => globalThis.oyakataTestTray.open())
+    page = await reopened
+    await expectTab('alpha')
+    await selected('alpha').focus()
+    await page.keyboard.press('Control+BracketRight')
+    await expectTab('docs')
+    console.log('PASS the same window can still go forward after folding to the tray')
+  }
 } finally {
   await app.close()
 }
