@@ -429,6 +429,7 @@ export const ja: Readonly<Record<string, string>> = {
   'This document is too large to preview. Open the source to read it.': 'この文書はプレビューには大きすぎます。原文で確認してください。',
   Preview: 'プレビュー',
   'Front matter': 'フロントマター',
+  Contents: '目次',
   'This table is empty.': '空の表です。',
   'This table is too wide to preview. Open the source to read it.': '列数が多すぎるため、原文を開いてください。',
   'Previous page': '前のページ',

@@ -454,6 +454,11 @@ button.p-branch:hover { text-decoration: underline; }
 .document-pages { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .file-preview img { max-width: 100%; }
 .file-preview pre { white-space: pre-wrap; }
+.file-preview.with-outline { display: flex; align-items: flex-start; gap: 18px; }
+.file-preview .md-outline { position: sticky; top: 0; flex: 0 0 190px; max-height: 100%; overflow: auto; display: flex; flex-direction: column; border-right: 1px solid var(--line); padding-right: 6px; }
+.file-preview .md-outline-item { text-align: left; border: 0; background: none; padding: 2px 8px; color: var(--muted); font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-preview .md-outline-item:hover { color: var(--ink); }
+.file-preview .md-body { flex: 1; min-width: 0; }
 .file-preview .front-matter { margin: 0 0 12px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); }
 .file-preview .front-matter summary { cursor: pointer; font-size: 12px; }
 .file-preview .front-matter pre { margin: 6px 0 0; font-size: 12px; }

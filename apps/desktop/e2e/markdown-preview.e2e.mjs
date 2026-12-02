@@ -19,6 +19,8 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })
 writeFileSync(join(work, 'with-front.md'), '---\ntitle: Release notes\ntags: [a, b]\n---\n# Heading\n\nBody text.\n')
+const filler = Array.from({ length: 60 }, (_, i) => `Line ${i} of the text.\n`).join('\n')
+writeFileSync(join(work, 'long.md'), `# Guide\n\n${filler}\n## Second part\n\n${filler}\n### Detail\n\n${filler}\n## Last part\n\nThe end.\n`)
 writeFileSync(join(work, 'plain.md'), '# Only a heading\n\n---\n\nA rule above, not front matter.\n')
 
 writeFileSync(
@@ -58,6 +60,18 @@ try {
   check('the text after it is the page', await until(page, async () => (await preview.locator('h1').innerText()) === 'Heading' && !(await preview.innerText()).includes('---')))
   await preview.locator('details.front-matter summary').click()
   check('pressed, it folds away', await until(page, async () => (await preview.locator('details.front-matter[open]').count()) === 0))
+
+  // The headings, listed down the left; pressing one goes to it.
+  await row('long.md').click()
+  await page.getByRole('button', { name: 'Preview', exact: true }).click({ timeout: 3000 }).catch(() => {})
+  const outline = preview.locator('nav.md-outline')
+  check('a page with several headings lists them down the left', await until(page, async () => (await outline.locator('button').count()) === 4 && (await outline.locator('button').nth(1).innerText()) === 'Second part'))
+  check('a lower heading is indented under the higher one', await until(page, async () => {
+    const pad = (i) => outline.locator('button').nth(i).evaluate((b) => parseInt(getComputedStyle(b).paddingLeft, 10))
+    return (await pad(2)) > (await pad(1))
+  }))
+  await outline.locator('button', { hasText: 'Second part' }).click()
+  check('pressing one goes to that heading', await until(page, async () => preview.evaluate((p) => p.scrollTop > 200)))
 
   await row('plain.md').click()
   await page.getByRole('button', { name: 'Preview', exact: true }).click({ timeout: 3000 }).catch(() => {})
