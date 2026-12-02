@@ -1732,6 +1732,13 @@ export function ChatView(props: {
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
   const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current, sawWorking), [shownItems, busy, sawWorking])
   const todos = useMemo(() => latestTodos(items), [items])
+  const plan = useMemo(() => {
+    if (session.vendor !== 'claude') return
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i]
+      if (item?.kind === 'tool' && item.plan) return item.plan
+    }
+  }, [items, session.vendor])
   const lastStart = Math.max(0, blocks.length - CHAT_WINDOW)
   const start = from === null ? lastStart : Math.min(from, lastStart)
   const end = Math.min(start + CHAT_WINDOW, blocks.length)
@@ -2010,6 +2017,7 @@ export function ChatView(props: {
         onAddFiles={addFiles}
         onAddPaths={addPaths}
         todos={todos}
+        plan={plan}
         onRemoveAttachment={remove}
         onClearAttachments={clear}
         attachmentsLoading={attachmentsLoading}
@@ -2099,8 +2107,9 @@ function Composer(props: {
   attachments: readonly PendingAttachment[]
   onAddFiles: (files: readonly File[]) => void
   onAddPaths: (paths: readonly string[]) => void
-  /** The agent's latest task list, shown above the box while some of it is left. */
+  /** The agent's latest checklist and written plan. */
   todos: readonly ChatTodo[] | null
+  plan?: string
   onRemoveAttachment: (id: number) => void
   onClearAttachments: () => void
   /** Files dropped or pasted that are still being read; sending waits for them. */
@@ -2121,6 +2130,9 @@ function Composer(props: {
   const running = RUNNING.includes(status)
   const label = vendorById(session.vendor).label
   const approval = approvals.useApproval(session.id)
+  const plan = approval?.plan === undefined ? props.plan : undefined
+  const checklist = props.todos ?? []
+  const showChecklist = checklist.length > 0 && (session.vendor === 'codex' || checklist.some((todo) => todo.status !== 'completed'))
   approvals.useChatShown(session.id)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
   const picker = usePicker(session, text, setText, ref, codex)
@@ -2408,7 +2420,7 @@ function Composer(props: {
         </div>
       )}
       {failed && running && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
-      {props.todos && props.todos.some((t) => t.status !== 'completed') && <TaskPanel todos={props.todos} />}
+      {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}
       {props.sent.length > 0 && (
         <ul className="chat-sent" aria-label={t('Sent messages')}>
           {props.sent.map((m) => (
@@ -2528,30 +2540,35 @@ function useTerminalSelector(sessionId: string, watching: boolean): [boolean, ()
 const TODO_MARK: Record<ChatTodo['status'], string> = { completed: '✓', in_progress: '◐', pending: '○' }
 
 /**
- * The agent's task list, above the message box while some of it is left: folded, it says
- * how far along it is and what is being done; open, it lists every item.
+ * The latest plan and the agent's task list, above the message box.
+ * Both use the same read-only disclosure.
  */
-function TaskPanel(props: { todos: readonly ChatTodo[] }) {
-  const { todos } = props
+function TaskPanel(props: { plan?: string; todos: readonly ChatTodo[]; latest: boolean }) {
+  const { plan, todos, latest } = props
   const done = todos.filter((t) => t.status === 'completed').length
   const now = todos.find((t) => t.status === 'in_progress')
   return (
     <details className="task-panel">
       <summary>
-        <span className="task-panel-title">{t('Tasks')}</span>
-        <span className="task-panel-count">{t('{done} of {all} done', { done, all: todos.length })}</span>
+        <span className="task-panel-title">{t(latest ? 'Latest plan' : 'Tasks')}</span>
+        {todos.length > 0 && <span className="task-panel-count">{t('{done} of {all} done', { done, all: todos.length })}</span>}
         {now && <span className="task-panel-now">◐ {now.text}</span>}
       </summary>
-      <ul className="task-list">
-        {todos.map((todo, i) => (
-          <li key={i} className={`task ${todo.status}`}>
-            <span className="task-mark" aria-hidden>
-              {TODO_MARK[todo.status]}
-            </span>
-            <span className="task-text">{todo.text}</span>
-          </li>
-        ))}
-      </ul>
+      <div className="task-panel-body">
+        {plan && <MessageText text={plan} />}
+        {todos.length > 0 && (
+          <ul className="task-list">
+            {todos.map((todo, i) => (
+              <li key={i} className={`task ${todo.status}`}>
+                <span className="task-mark" aria-hidden>
+                  {TODO_MARK[todo.status]}
+                </span>
+                <span className="task-text">{todo.text}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </details>
   )
 }

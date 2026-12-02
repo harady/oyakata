@@ -420,6 +420,18 @@ try {
   check('find shows when no messages match', (await chat.locator('.ts-count').innerText()) === 'No results')
   await finder.press('Escape')
   check('Escape closes find and returns focus to the composer', (await finder.count()) === 0 && await box.evaluate((el) => document.activeElement === el))
+
+  const planEntries = [
+    item({ type: 'function_call', name: 'update_plan', arguments: JSON.stringify({ plan: [{ step: 'Read the docs', status: 'completed' }] }), call_id: 'call_plan' }),
+    item({ type: 'function_call_output', call_id: 'call_plan', output: 'Plan updated' }),
+  ]
+  appendFileSync(file, planEntries.map((entry) => JSON.stringify(entry)).join('\n') + '\n')
+  const latestPlan = chat.locator('.composer .task-panel')
+  await latestPlan.waitFor()
+  check('a completed plan remains above the prompt', (await latestPlan.locator('summary').innerText()).includes('Latest plan') &&
+    !(await latestPlan.locator('.task-panel-body').isVisible()))
+  await latestPlan.locator('summary').click()
+  check('opening the plan shows the completed step', await latestPlan.locator('.task.completed').getByText('Read the docs', { exact: true }).isVisible())
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
