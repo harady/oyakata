@@ -146,6 +146,7 @@ import {
   spawnTerminal,
   startsShellAfter,
   stopSessionHostAndWait,
+  stopSessionHostForUninstall,
   type HookHandlers,
   type Terminal,
 } from './sessionHost'
@@ -267,12 +268,15 @@ app.setName(productName)
 if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_USER_DATA)
 else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), devDataFolderName(app.getAppPath())))
 const isFirstInstance = app.requestSingleInstanceLock()
+const uninstalling = process.platform === 'win32' && app.isPackaged && process.argv.includes('--stop-session-host-for-uninstall')
 // The person's shell's PATH (macOS and Linux: see loginShellEnv.ts), asked for at once, while
 // Electron starts.
-const loginShellEnv = isFirstInstance ? takeLoginShellEnv() : Promise.resolve()
+const loginShellEnv = isFirstInstance && !uninstalling ? takeLoginShellEnv() : Promise.resolve()
 const LOGIN_SHELL_WAIT_MS = 3000
-if (!isFirstInstance) app.quit()
-else startLog(app.getVersion())
+if (!isFirstInstance) {
+  if (uninstalling) app.exit(1)
+  else app.quit()
+} else if (!uninstalling) startLog(app.getVersion())
 
 const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
 // A test run never shows the system's error box for an error nothing caught (it would be on the
@@ -2634,10 +2638,17 @@ function closeToTray(w: BrowserWindow): void {
   }
 }
 
-app.on('second-instance', () => showWindow())
+app.on('second-instance', () => {
+  if (!uninstalling) showWindow()
+})
 
 app.whenReady().then(async () => {
   if (!isFirstInstance) return
+  if (uninstalling) {
+    const stopped = await stopSessionHostForUninstall(app.getPath('userData'), hostHome()).catch(() => false)
+    app.exit(stopped ? 0 : 1)
+    return
+  }
   // Windows names notifications by this ID; the installer's shortcut carries the same one.
   if (process.platform === 'win32') app.setAppUserModelId(isDevBuild ? 'io.github.harady.oyakata.dev' : 'io.github.harady.oyakata')
   // A shell slow to start does not hold the window long; what starts after it is read uses its PATH.

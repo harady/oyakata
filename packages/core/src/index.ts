@@ -224,7 +224,7 @@ export * from './heldMail.ts'
 export * from './sessionCompact.ts'
 import { cleanName, cleanNote } from './names.ts'
 import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
-import { forgetClosedPages, parseBrowserPages, type BrowserPage } from './browserPages.ts'
+import { forgetClosedPages, parseBrowserPages, parseRecentLocalPages, type BrowserPage } from './browserPages.ts'
 import { parsePageNotes, type PageNote } from './pageNotes.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
@@ -254,6 +254,8 @@ export interface Workbench {
   id: string
   name: string
   layout: LayoutNode
+  /** Most recent loopback URLs opened from the address field, without query or fragment. */
+  recentLocalPages?: string[]
   /**
    * Put to sleep: its sessions' processes are stopped (their conversations kept, to go on), and they
    * do not start when the app opens. Opening the workbench wakes it.
@@ -822,9 +824,16 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
   const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
-  const workbenches = (s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown }[]).map((w): Workbench => {
+  const workbenches = (s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; recentLocalPages?: unknown }[]).map((w): Workbench => {
     const layout = (s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1)
-    return { id: w.id, name: w.name, layout: keepKnownSessions(layout, ids), ...(w.asleep === true ? { asleep: true } : {}) }
+    const recentLocalPages = parseRecentLocalPages(w.recentLocalPages)
+    return {
+      id: w.id,
+      name: w.name,
+      layout: keepKnownSessions(layout, ids),
+      ...(w.asleep === true ? { asleep: true } : {}),
+      ...(recentLocalPages.length ? { recentLocalPages } : {}),
+    }
   })
   const activeWorkbenchId = workbenches.some((w) => w.id === s.activeWorkbenchId)
     ? (s.activeWorkbenchId as string)

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  addWorkbench,
   browserAddress,
   closeTab,
   createInitialState,
@@ -10,6 +11,8 @@ import {
   isWebTab,
   openBrowserPage,
   parseState,
+  parseRecentLocalPages,
+  rememberLocalBrowserPage,
   savedState,
   sessionsInLayout,
   setBrowserPage,
@@ -34,6 +37,40 @@ test('what an address typed or a link is taken to mean', () => {
 test('a file’s address from its path', () => {
   assert.equal(fileAddress('C:\\Users\\me\\site\\report.html'), 'file:///C:/Users/me/site/report.html')
   assert.equal(fileAddress('/home/me/a b/#1.html'), 'file:///home/me/a%20b/%231.html')
+})
+
+test('recent local pages keep only distinct loopback paths, newest first, per workbench', () => {
+  let state = createInitialState()
+  const first = state.activeWorkbenchId
+  state = addWorkbench(state, 'Other')
+  const second = state.activeWorkbenchId
+  for (let i = 0; i < 21; i++) state = rememberLocalBrowserPage(state, first, `http://localhost:3000/route-${i}?key=sample#section`)
+  state = rememberLocalBrowserPage(state, first, 'http://localhost:3000/route-1')
+  state = rememberLocalBrowserPage(state, second, 'https://[::1]:443/another')
+  const afterRestart = parseState(JSON.parse(JSON.stringify(savedState(state))))!
+  const history = afterRestart.workbenches[0]!.recentLocalPages!
+  assert.equal(history.length, 20)
+  assert.equal(history[0], 'http://localhost:3000/route-1')
+  assert.equal(history[1], 'http://localhost:3000/route-20')
+  assert.ok(!history.includes('http://localhost:3000/route-0'))
+  assert.deepEqual(afterRestart.workbenches[1]!.recentLocalPages, ['https://[::1]/another'])
+  assert.equal(rememberLocalBrowserPage(state, first, 'https://example.com/localhost'), state)
+  assert.equal(rememberLocalBrowserPage(state, 'missing', 'http://localhost/'), state)
+})
+
+test('restored history excludes credentials, queries, fragments and addresses outside loopback', () => {
+  assert.deepEqual(parseRecentLocalPages([
+    null,
+    17,
+    'file:///example.html',
+    'http://0.0.0.0/path',
+    'https://localhost.example.test/a',
+    'http://localhost@192.168.0.1/a',
+    'https://username:password@localhost/path?token=example#fragment',
+    'https://localhost/path',
+    'http://127.0.0.1:1234/other',
+  ]), ['https://localhost/path', 'http://127.0.0.1:1234/other'])
+  assert.equal(parseState(savedState(createInitialState()))!.workbenches[0]!.recentLocalPages, undefined)
 })
 
 test('a page is opened as a tab, follows where it goes, and is let go with its tab', () => {
