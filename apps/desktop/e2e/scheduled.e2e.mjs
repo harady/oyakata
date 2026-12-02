@@ -130,6 +130,18 @@ try {
     sessions().some((s) => s.title === 'Chat check' && s.chatOnly === true) &&
     existsSync(chatPrompt) && readFileSync(chatPrompt, 'utf8').includes('Check the summary')))
 
+  // A new task can be made paused from the start: it is never on, even for a moment.
+  await page.locator('.scheduled-list button', { hasText: 'New task' }).click()
+  await page.locator('.scheduled-edit input').first().fill('Paused note')
+  await page.locator('.scheduled-edit textarea').fill('echo paused')
+  await page.locator('.scheduled-edit .check', { hasText: 'Create it paused' }).locator('input').check()
+  await page.locator('.scheduled-actions button', { hasText: 'Save' }).click()
+  const pausedNote = () => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).tasks.find((x) => x.name === 'Paused note')
+  check('a new task made paused is saved paused', await until(() => pausedNote()?.enabled === false), JSON.stringify(pausedNote()))
+  page.once('dialog', (d) => void d.accept())
+  await page.locator('.scheduled-actions button', { hasText: 'Remove' }).click()
+  check('and removed again', await until(() => !pausedNote()))
+
   // A task made on the page is saved (paused, so it does not run below), then removed.
   await page.locator('.scheduled-list button', { hasText: 'New task' }).click()
   await page.locator('.scheduled-edit input').first().fill('Daily note')
