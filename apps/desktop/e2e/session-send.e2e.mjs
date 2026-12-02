@@ -216,6 +216,13 @@ setInterval(() => {
   if (what === 'exit') process.exit(0)
   if (what === 'die-on-paste') dieOnPaste = true
   if (what === 'cover-on-enter') coverOnEnter = true
+  // The screen over its box answered elsewhere (as from the chat), no key pressed in the terminal:
+  // the box back as it was.
+  if (what === 'answered-elsewhere' && menuUp) {
+    menuUp = false
+    process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H')
+    box(pasted, byHand)
+  }
   // Its input box emptied (as a person clears it).
   if (what === 'clear-box') {
     pasted = ''
@@ -483,35 +490,35 @@ try {
   check('typed into its input box and sent with Enter once it shows there', await until(() => read('claude', 'queued').includes('Join the turn')), read('claude', 'paste').slice(-300))
   check('once only', (read('claude', 'paste').match(/Join the turn/g) ?? []).length === 1)
 
-  // A screen of its own comes over the box as Enter is pressed, the message left in the box. A
-  // person answers it with a key, and the box is back as it was: the message goes. Answered, and
-  // words typed into the box at once: where the keys went is not known for sure, so it is never
-  // sent with their words, nor typed in again.
+  // A screen of its own comes over the box as Enter is pressed, the message left in the box. Answered
+  // elsewhere (as from the chat), no key pressed in the terminal, and the box back as it was: the
+  // message goes. Answered with keys in the terminal, and words typed into the box at once (drawn
+  // there a moment later, as Claude Code at work does): where the keys went is not known for sure,
+  // so it is never sent, left in the box for them, nor typed in again.
   const leadKeys = page.locator('.pane').nth(1).locator('.xterm-helper-textarea')
   const covers = () => read('claude', 'covered').split('\n').filter(Boolean).length
   cue('claude', 'cover-on-enter')
   await sleep(MAIL_AFTER_INPUT_MS)
   const overAnswer = send('--to', 'Lead', '--message', 'Answered over')
   check('a screen of its own comes over the box as Enter is pressed', await until(() => covers() === 1, 20_000), read('claude', 'paste').slice(-200))
-  // A person answers once the screen shows, the app having seen it over the box by then (keys
-  // pressed before it has, it counts as typing into the box).
   await sleep(1500)
-  await leadKeys.focus()
-  await page.keyboard.type('1')
-  check('answered, the box back as it was: it goes into the turn', await until(() => read('claude', 'queued').includes('Answered over'), 20_000), read('claude', 'queued').slice(-200))
+  cue('claude', 'answered-elsewhere')
+  check('answered elsewhere, the box back as it was: it goes into the turn', await until(() => read('claude', 'queued').includes('Answered over'), 20_000), read('claude', 'queued').slice(-200))
   check('its sender is answered', (await overAnswer).ok, JSON.stringify(await overAnswer))
+  await until(() => !existsSync(out('claude', 'cue')), 5_000)
   cue('claude', 'cover-on-enter')
   await sleep(MAIL_AFTER_INPUT_MS)
   const typedOver = send('--to', 'Lead', '--message', 'Typed over')
   check('a screen comes over the box again', await until(() => covers() === 2, 20_000), read('claude', 'paste').slice(-200))
   const entersThen = read('claude', 'enter').length
+  // A person answers once the screen shows, the app having seen it over the box by then.
   await sleep(1500)
   await leadKeys.focus()
   await page.keyboard.type('1zz')
-  check('answered, and words typed into the box at once', await until(() => read('claude', 'answered').split('\n').filter(Boolean).length === 2, 10_000))
+  check('answered in the terminal, and words typed into the box at once', await until(() => read('claude', 'answered').split('\n').filter(Boolean).length === 1, 10_000))
   await typedOver
   await sleep(6000)
-  check('it is never sent with their words', read('claude', 'enter').length === entersThen && !read('claude', 'queued').includes('Typed over'), read('claude', 'queued').slice(-200))
+  check('it is never sent with their words, left in the box', read('claude', 'enter').length === entersThen && !read('claude', 'queued').includes('Typed over'), read('claude', 'queued').slice(-200))
   // One cue at a time: the stand-in reads it every tenth of a second.
   cue('claude', 'clear-box')
   await until(() => !existsSync(out('claude', 'cue')), 5_000)

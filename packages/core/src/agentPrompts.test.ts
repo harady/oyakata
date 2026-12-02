@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { askAnswered, askAnswerKeys, claudeInputDrawn, claudeInputEmpty, claudeInputTyped, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, selectorOpen } from './index.ts'
+import { askAnswered, askAnswerKeys, claudeInputEmpty, claudeInputTyped, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, selectorOpen } from './index.ts'
 
 const color = { question: 'Which color?', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }
 const toppings = { question: 'Which toppings?', options: [{ label: 'Egg' }, { label: 'Leek' }, { label: 'Pork' }], multiSelect: true }
@@ -77,20 +77,6 @@ test("what is typed in Claude Code's input box is read, its lines joined", () =>
   assert.equal(claudeInputTyped(['', ...inputBox('❯ [Pasted text #1 +3 lines]and mine')]), '[Pasted text #1 +3 lines]and mine')
   assert.equal(claudeInputTyped(['', rule, '❯ first line', 'second line', rule]), 'first linesecond line')
   assert.equal(claudeInputTyped(['  Select model', '  Enter to confirm · Esc to exit']), null)
-})
-
-test("Claude Code's input box as drawn tells a space or a line break among its words", () => {
-  const drawn = (...rows: string[]) => claudeInputDrawn(['● Working…', '', rule, ...rows, rule, '  ⏵⏵ accept edits on'])
-  // One box read twice reads alike; only the spaces at a row's end, which nothing shows, go.
-  assert.equal(drawn('❯ label=AB', '  and more'), drawn('❯ label=AB   ', '  and more'))
-  assert.equal(drawn('❯ label=AB', '  and more'), '❯ label=AB\n  and more')
-  // A space between two words, or the row a word wraps at, counts.
-  assert.notEqual(drawn('❯ label=A B'), drawn('❯ label=AB'))
-  assert.notEqual(drawn('❯ label=A', '  B'), drawn('❯ label=AB'))
-  assert.notEqual(drawn('❯ label=AB  x'), drawn('❯ label=AB x'))
-  // An empty row added in it (a line break typed at its end) counts as well.
-  assert.notEqual(drawn('❯ label=AB', ''), drawn('❯ label=AB'))
-  assert.equal(claudeInputDrawn(['  Select model', '  Enter to confirm · Esc to exit']), null)
 })
 
 test('an input box whose rules run the full width is read as well', () => {
