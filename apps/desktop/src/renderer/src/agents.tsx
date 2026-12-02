@@ -14,6 +14,7 @@ import {
   isValidOptionValue,
   permissionChoice,
   startLaunchOptions,
+  offeredPermissionChoices,
   permissionChoices,
   sameLaunchOptions,
   vendorById,
@@ -127,6 +128,14 @@ export function SignInNote(props: { vendor: VendorId; command: string; check: Ag
 }
 
 /** Model and effort for a new session. "Default" passes nothing to the vendor. */
+/** Whether an agent may be set to run without asking (see AppSettings.allowSkippingPermissions); set by the app as its settings change. */
+let skippingAllowed = true
+export function setSkippingAllowed(allowed: boolean): void {
+  skippingAllowed = allowed
+}
+/** The permission modes to offer a vendor now; `keep` is one already chosen, kept in the list. */
+export const offeredPermissions = (vendor: VendorId, keep?: string) => offeredPermissionChoices(vendor, skippingAllowed, keep)
+
 export function LaunchOptionFields(props: {
   vendor: VendorId
   check: AgentCheck | null
@@ -141,7 +150,7 @@ export function LaunchOptionFields(props: {
   const model = findModel(models, value.model || defaults?.model)
   const efforts = effortChoices(vendor, model)
   const effortDefault = defaultEffort(model, defaults)
-  const permissions = permissionChoices(vendor)
+  const permissions = offeredPermissions(vendor, value.permission)
   const permissionDefault = defaultPermissionName(vendor, defaults)
   return (
     <div className="launch-options">
@@ -230,7 +239,7 @@ export function SessionOptionsChips(props: {
     props.onApply(next, running, permissionChosen)
     return true
   }
-  const permissions = permissionChoices(session.vendor)
+  const permissions = offeredPermissions(session.vendor, launch.permission)
   const permission = permissionChoice(session.vendor, launch)
   // The chips name what the agent actually starts with, its own defaults included, as Claude Code's chips do.
   const { check, reread } = useAgentCheck(session.vendor, props.command, session.cwd)
