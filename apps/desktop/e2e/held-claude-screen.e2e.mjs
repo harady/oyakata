@@ -94,7 +94,7 @@ try {
   await app.evaluate(({ BrowserWindow, ipcMain }) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents
     const original = contents.send
-    const seen = { replays: 0, writesAtRecovery: undefined, writes: [] }
+    const seen = { replays: 0, writesAtRecovery: undefined, size: undefined, writes: [] }
     globalThis.heldScreenTest = seen
     ipcMain.on('pty:write', (_e, id, data) => { if (id === 's-receiver') seen.writes.push(data) })
     contents.send = function (channel, ...args) {
@@ -102,7 +102,10 @@ try {
         if (args[2]) {
           seen.replays++
           if (seen.replays === 1) args[1] = '\x1b[?2004h\x1b[2J\x1b[HIncomplete replay'
-          if (seen.replays === 2) seen.writesAtRecovery = seen.writes.length
+          if (seen.replays === 2) {
+            seen.writesAtRecovery = seen.writes.length
+            seen.size = args[3]
+          }
         } else if (seen.replays === 1) {
           // The automatic redraw after the first replay also failed to supply the prompt.
           return
@@ -122,6 +125,7 @@ try {
     'a held message should be pasted and submitted once the hidden terminal is restored')
   const seen = await app.evaluate(() => globalThis.heldScreenTest)
   assert.equal(seen.replays, 2, 'one retry obtains a fresh view')
+  assert(seen.size?.cols >= 2 && seen.size.rows >= 2, 'the replay carries the running terminal dimensions')
   assert.equal(seen.writesAtRecovery, 0, 'the app sent no input into the uncertain screen')
   assert.equal(seen.writes.join('').split(message).length - 1, 1, 'the message went in once')
   assert.doesNotMatch(await rows.textContent(), /Receiver ready/, 'the receiving terminal stayed in its other workbench')

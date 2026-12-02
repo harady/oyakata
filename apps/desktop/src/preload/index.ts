@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { StatePatch, AgentInfo, ApprovalRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
-import type { AgentEvent, BrowserDownload, KeepAwakeStatus, OyakataApi, StatusSource, UpdateStatus } from '../shared/api'
+import type { AgentEvent, BrowserDownload, KeepAwakeStatus, OyakataApi, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
   platform: process.platform,
@@ -247,7 +247,7 @@ const api: OyakataApi = {
   stopProcess: (sessionId) => ipcRenderer.invoke('pty:stop', sessionId),
   rewindClaudeFiles: (req) => ipcRenderer.invoke('claude:rewind-files', req),
   onData: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean) => listener(id, data, again)
+    const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean, size?: TerminalSize) => listener(id, data, again, size)
     ipcRenderer.on('pty:data', handler)
     return () => ipcRenderer.removeListener('pty:data', handler)
   },

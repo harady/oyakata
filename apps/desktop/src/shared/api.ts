@@ -122,6 +122,11 @@ export type RemoveWorktreeResult =
   | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' | 'kept' }
   | { ok: false; reason: 'changes' | 'error'; error?: string }
 
+export interface TerminalSize {
+  cols: number
+  rows: number
+}
+
 export interface SpawnRequest {
   sessionId: string
   vendor: VendorId
@@ -533,7 +538,7 @@ export interface OyakataApi {
    * session stopped first), by Claude Code's own rewind of files. `output`: what it said.
    */
   rewindClaudeFiles(req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }): Promise<{ ok: boolean; output: string }>
-  onData(listener: (sessionId: string, data: string, again: boolean) => void): () => void
+  onData(listener: (sessionId: string, data: string, again: boolean, size?: TerminalSize) => void): () => void
   /** `error`: why a stream-mode session's process failed, when it said. */
   onExit(listener: (sessionId: string, exitCode: number, error?: string, tail?: string) => void): () => void
   /** A message from the chat to a stream-mode session. False when it is not running. */

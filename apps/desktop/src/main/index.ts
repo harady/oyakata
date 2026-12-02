@@ -96,7 +96,7 @@ import {
   type ChatEntry,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
-import type { AgentEvent, AppInfo, CodexWorktreeResult, SpawnRequest, StatusSource, TailscaleState } from '../shared/api'
+import type { AgentEvent, AppInfo, CodexWorktreeResult, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
@@ -657,7 +657,7 @@ type ViewerState = 'live' | 'replay' | 'parked'
 const viewers = new Map<string, Map<number, ViewerState>>()
 
 /** Each running terminal's size, as last set (see pty:resize). */
-const terminalSizes = new Map<string, string>()
+const terminalSizes = new Map<string, TerminalSize>()
 
 /** A page draws a session's terminal: from now on (live), or anew from what it printed lately. */
 function addViewer(sessionId: string, pageId: number, waiting: boolean): void {
@@ -676,14 +676,16 @@ function dropViewer(pageId: number): void {
 }
 
 /** What a session's terminal printed: live, to the pages drawing it; again (lately), to those waiting for it. */
-function terminalOutput(sessionId: string, data: string, again: boolean): void {
+function terminalOutput(sessionId: string, data: string, again: boolean, size?: TerminalSize): void {
   const pages = viewers.get(sessionId)
   if (!pages) return
+  if (again && size && !terminalSizes.has(sessionId)) terminalSizes.set(sessionId, size)
+  const replaySize = again ? size ?? terminalSizes.get(sessionId) : undefined
   for (const [pageId, state] of pages) {
     if (state !== (again ? 'replay' : 'live')) continue
     const w = appWindows.get(pageId)
     if (!w || w.win.isDestroyed()) continue
-    w.win.webContents.send('pty:data', sessionId, data, again)
+    w.win.webContents.send('pty:data', sessionId, data, again, replaySize)
     if (again) pages.set(pageId, 'live')
   }
 }
@@ -1720,13 +1722,13 @@ function registerIpc(): void {
       ptys.set(req.sessionId, p)
       // Started at the page's size; one taken up from the session host is at the size it had.
       if (req.adopt) terminalSizes.delete(req.sessionId)
-      else terminalSizes.set(req.sessionId, `${Math.max(req.cols, 2)}x${Math.max(req.rows, 2)}`)
+      else terminalSizes.set(req.sessionId, { cols: Math.max(req.cols, 2), rows: Math.max(req.rows, 2) })
       statusSources.set(req.sessionId, statusSource)
       sessionFolders.set(req.sessionId, req.cwd)
       endedAgents.delete(req.sessionId)
       markTails.delete(req.sessionId)
       let replayClaudeTasks = req.adopt && req.vendor === 'claude'
-      p.onData((data, again) => {
+      p.onData((data, again, size) => {
         if (streamed) {
           if (!again) streamed(data)
           // When taking over a live Claude process, recover its task rows from the host's recent
@@ -1746,7 +1748,7 @@ function registerIpc(): void {
             markTails.delete(req.sessionId)
           } else markTails.set(req.sessionId, read.tail)
         }
-        terminalOutput(req.sessionId, data, again)
+        terminalOutput(req.sessionId, data, again, size)
       })
       p.onStatus((status) => {
         if (ptys.get(req.sessionId) !== p) return
@@ -1857,16 +1859,17 @@ function registerIpc(): void {
   // Windows drawing a terminal at different sizes: the last to say (the one in front) sets it,
   // and the size it has already is not set again (a terminal set to its size redraws).
   ipcMain.on('pty:resize', (_e, sessionId: string, cols: number, rows: number) => {
-    const size = `${Math.max(cols, 2)}x${Math.max(rows, 2)}`
-    if (terminalSizes.get(sessionId) === size || !ptys.has(sessionId)) return
+    const size = { cols: Math.max(cols, 2), rows: Math.max(rows, 2) }
+    const before = terminalSizes.get(sessionId)
+    if ((before?.cols === size.cols && before.rows === size.rows) || !ptys.has(sessionId)) return
     terminalSizes.set(sessionId, size)
     // A test run keeps each size set (globalThis.oyakataTestTerminalSizes).
     if (hiddenWindow) {
       const test = globalThis as { oyakataTestTerminalSizes?: Record<string, string[]> }
-      test.oyakataTestTerminalSizes = { ...test.oyakataTestTerminalSizes, [sessionId]: [...(test.oyakataTestTerminalSizes?.[sessionId] ?? []), size] }
+      test.oyakataTestTerminalSizes = { ...test.oyakataTestTerminalSizes, [sessionId]: [...(test.oyakataTestTerminalSizes?.[sessionId] ?? []), `${size.cols}x${size.rows}`] }
     }
     try {
-      ptys.get(sessionId)?.resize(Math.max(cols, 2), Math.max(rows, 2))
+      ptys.get(sessionId)?.resize(size.cols, size.rows)
     } catch {
       // The process may have exited between the resize and this call.
     }

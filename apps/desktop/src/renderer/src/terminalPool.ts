@@ -52,7 +52,7 @@ import {
   type AgentChild,
   type MailNotNow,
 } from '@oyakata/core'
-import type { StatusSource } from '../../shared/api'
+import type { StatusSource, TerminalSize } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
 import { noteCompacting } from './compacting'
@@ -169,9 +169,9 @@ function poolElement(): HTMLDivElement {
 function wireIpc(): void {
   if (wired) return
   wired = true
-  window.oyakata.onData((id, data, again) => {
+  window.oyakata.onData((id, data, again, size) => {
     const e = entries.get(id)
-    if (e?.drawing) drawOutput(id, e, e.drawing, data, again)
+    if (e?.drawing) drawOutput(id, e, e.drawing, data, again, size)
   })
   window.oyakata.onExit((id, code, error, tail) => {
     noteCompacting(id, false)
@@ -252,10 +252,12 @@ function replaying(d: Drawing): boolean {
   return d.awaitingReplay || d.replaying
 }
 
-function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boolean): void {
+function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boolean, size?: TerminalSize): void {
   if (again) {
     d.awaitingReplay = false
     d.replaying = true
+    // A hidden view may have opened at xterm's default size. Decode positions and wraps at the PTY's size.
+    if (size && (d.term.cols !== size.cols || d.term.rows !== size.rows)) d.term.resize(size.cols, size.rows)
   } else if (d.awaitingReplay) {
     // Live data sent just before the page parked is also in the replay.
     return
@@ -523,7 +525,7 @@ function makeDrawing(session: Session, e: Entry): Drawing {
     // its process runs, which sees the same keys): a prompt open in the chat goes.
     if (data === '\x1b' || data === '\x03') window.oyakata.releaseApprovals(session.id)
   })
-  term.onResize(({ cols, rows }) => window.oyakata.resize(session.id, cols, rows))
+  term.onResize(({ cols, rows }) => { if (!replaying(d)) window.oyakata.resize(session.id, cols, rows) })
   // Files dropped on the terminal, or pasted into it, go in as their paths (an image on the
   // clipboard is saved first), as terminals do; nothing is sent.
   const typeFiles = (files: File[]) => {
