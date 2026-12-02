@@ -271,7 +271,7 @@ try {
   check('the match opens the original path', await until(page, async () => (await editorText()).includes('Original path.')))
 
   await row('Dockerfile.dev').click()
-  const editorLanguage = () => page.locator('.file-editor .monaco-editor').getAttribute('data-mode-id')
+  const editorLanguage = () => page.locator('.file-editor-box').getAttribute('data-mode-id')
   check('a Dockerfile variant uses Dockerfile syntax', await until(page, async () => await editorLanguage() === 'dockerfile'))
   await row('Dockerfile.dev.dockerignore').click()
   check('a Dockerfile ignore list stays plain text', await until(page, async () => await editorLanguage() === 'plaintext'))
