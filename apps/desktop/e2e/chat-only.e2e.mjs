@@ -751,6 +751,13 @@ try {
     await restored.locator('.composer-attachments .attachment-name').innerText() === 'draft-note.txt' &&
     await restored.locator('.composer-attachments img').count() === 1))
   check('a draft past its expiry is removed from disk', !existsSync(oldCopy.path))
+  const draftShot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, 'chat-restored-draft-attachments.png'), Buffer.from(draftShot, 'base64'))
 
   // The file is still readable at the path given to the agent after the draft has been cleared.
   await restoredBox.press('Enter')
@@ -771,7 +778,9 @@ try {
   await remove.waitFor()
   const closed = (await savedAttachments(again))[0]
   again.on('dialog', (dialog) => void dialog.accept())
-  await again.locator('.sidebar [title="Stop and remove this session"]').first().click({ force: true })
+  const title = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((session) => session.id === sessionId).title
+  await again.locator('.sidebar .session').getByText(title, { exact: true }).first().hover()
+  await again.getByRole('button', { name: 'Remove ' + title, exact: true }).click()
   check('stopping and removing the session deletes its draft copies', await until(() => !existsSync(closed.path)))
 } finally {
   await app.close().catch(() => {})
