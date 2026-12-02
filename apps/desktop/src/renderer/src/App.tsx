@@ -109,6 +109,7 @@ import {
   terminalFontSize,
   terminalScrollback,
   terminalLook,
+  cleanFontFamily,
   editorWordWrap,
   updateSettings,
   themeSetting,
@@ -238,6 +239,12 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
   const fontSize = terminalFontSize(settings)
   const scrollback = terminalScrollback(settings)
   const { fontFamily, lineHeight, cursor, cursorBlink } = terminalLook(settings)
+  const appFont = cleanFontFamily(settings?.appFontFamily)
+  useEffect(() => {
+    const root = document.documentElement.style
+    if (appFont) root.setProperty('--app-font', `${appFont}, var(--default-app-font)`)
+    else root.removeProperty('--app-font')
+  }, [appFont])
   useEffect(() => {
     if (loaded) window.oyakata.setTheme(setting)
   }, [setting, loaded])
@@ -630,12 +637,14 @@ export function App() {
   // The unread marks and each session's last activity, as the main process keeps them.
   useEffect(() => window.oyakata.onAttention((marks) => update((s) => withAttentionMarks(s, marks))), [update])
   useAppearance(state?.settings, state !== null)
-  // The file editors take the terminals' font, and wrap long lines unless turned off (Alt+Z).
-  const editorFont = terminalLook(state?.settings).fontFamily
+  const editorFont = cleanFontFamily(state?.settings?.editorFontFamily) ?? terminalLook(state?.settings).fontFamily
   const editorWrap = editorWordWrap(state?.settings)
   useEffect(() => {
     setEditorLook({ fontFamily: editorFont, wordWrap: editorWrap }, () => update((s) => updateSettings(s, { editorWordWrap: !editorWordWrap(s.settings) })))
   }, [editorFont, editorWrap, update])
+  useEffect(() => {
+    document.documentElement.style.setProperty('--editor-font', editorFont)
+  }, [editorFont])
   // What the window shows (the sessions in the panes of its workbench): the main process reads
   // those the person can see, with the window in front, and notifies only of the others.
   const shownKey = state ? panesOf(activeWorkbench(state).layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])).join('\n') : ''
