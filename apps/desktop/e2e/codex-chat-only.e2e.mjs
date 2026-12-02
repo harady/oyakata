@@ -203,7 +203,11 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         ].join('\\n')
         note(added('outdated.txt', 'Earlier part of the turn'))
         const mode = ['diff --git a/mode only.sh b/mode only.sh', 'old mode 100644', 'new mode 100755', ''].join('\\n')
-        note(added('recorded notes.txt', 'A recorded change') + added('recorded second.txt', 'The second file') + mode)
+        const rename = ['diff --git a/a/old name.txt b/new name.txt', 'similarity index 100%', 'rename from a/old name.txt', 'rename to new name.txt', ''].join('\\n')
+        const empty = ['diff --git a/empty file.txt b/empty file.txt', 'new file mode 100644', 'index 0000000..e69de29', ''].join('\\n')
+        const deleted = ['diff --git a/deleted.txt b/deleted.txt', 'deleted file mode 100644', 'index e69de29..0000000', ''].join('\\n')
+        const copy = ['diff --git a/source.txt b/copy.txt', 'similarity index 100%', 'copy from source.txt', 'copy to copy.txt', ''].join('\\n')
+        note(added('recorded notes.txt', 'A recorded change') + added('recorded second.txt', 'The second file') + mode + rename + empty + deleted + copy)
         note(added('other thread.txt', 'From another conversation'), 'different-thread')
         previousDiffTurn = turn
         await reply('Here are the changes I recorded for this turn.')
@@ -834,10 +838,16 @@ try {
   const recorded = right.getByRole('region', { name: 'Last turn', exact: true })
   await recorded.waitFor()
   check('last turn uses the latest diff for this conversation, replacing any earlier update', await until(async () =>
-    (await recorded.locator('.changes-name').allTextContents()).join(',') === 'recorded notes.txt,recorded second.txt,mode only.sh'))
+    (await recorded.locator('.changes-name').allTextContents()).join(',') === 'recorded notes.txt,recorded second.txt,mode only.sh,new name.txt,empty file.txt,deleted.txt,copy.txt'))
   await recorded.getByRole('button', { name: /recorded notes.txt/ }).click()
   check('the recorded lines open in the existing diff view', await recorded.getByText('A recorded change', { exact: false }).isVisible())
   check('a mode-only change shows its file and change type', await recorded.locator('.changes-file', { hasText: 'mode only.sh' }).getByText('File mode changed').isVisible())
+  for (const [file, operation] of [['new name.txt', 'File renamed'], ['empty file.txt', 'File added'], ['deleted.txt', 'File deleted'], ['copy.txt', 'File copied']]) {
+    const row = recorded.locator('.changes-file', { has: page.getByText(file, { exact: true }) })
+    check(operation + ' is shown for ' + file + ' with no text hunks', await row.getByText(operation, { exact: true }).isVisible())
+  }
+  check('a header-only rename preserves the actual old path', await recorded.getByRole('button', { name: /new name\.txt/ }).getAttribute('title') === 'a/old name.txt → new name.txt')
+  check('recognized header-only changes are not marked unsupported', !(await right.getByText('Some changes in this turn cannot be shown.').isVisible()))
   await capture('codex-chat-last-turn.png')
   await originalTab.click()
   await comparison.selectOption({ label: 'Last turn' })
