@@ -32,6 +32,7 @@ const afterImage = 'iVBORw0KGgoAAAANSUhEUgAAAAwAAAAMCAIAAADZF8uwAAAAFUlEQVR4nGOY
 writeFileSync(join(repo, 'icon.png'), Buffer.from(beforeImage, 'base64'))
 git(repo, 'add', 'README.md', 'icon.png')
 git(repo, 'commit', '-q', '-m', 'first')
+const firstCommit = git(repo, 'rev-parse', 'HEAD')
 const remote = join(userData, 'origin.git')
 git(userData, 'init', '-q', '--bare', '-b', 'main', remote)
 git(repo, 'remote', 'add', 'origin', remote)
@@ -41,10 +42,12 @@ git(repo, 'worktree', 'add', '-q', '-b', 'feature/changes', tree, 'main')
 writeFileSync(join(tree, 'feature.ts'), 'export const a = 1\n')
 git(tree, 'add', 'feature.ts')
 git(tree, 'commit', '-q', '-m', 'feature')
+const featureCommit = git(tree, 'rev-parse', 'HEAD')
 git(tree, 'branch', 'review-base')
 appendFileSync(join(tree, 'feature.ts'), 'export const b = 2\nexport const c = 3\n')
 git(tree, 'add', 'feature.ts')
 git(tree, 'commit', '-q', '-m', 'finish feature')
+const finishCommit = git(tree, 'rev-parse', 'HEAD')
 const newer = execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit-tree', 'HEAD^{tree}', '-m', 'Fresher remote references'], {
   cwd: tree, encoding: 'utf8', windowsHide: true,
   env: { ...process.env, GIT_AUTHOR_DATE: '2099-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2099-01-01T00:00:00Z' },
@@ -165,6 +168,23 @@ try {
     comparedAdds.some((line) => line.includes('export const c = 3')) && !comparedAdds.some((line) => line.includes('export const a = 1')))
   check('comparison leaves the checkout and working changes intact',
     git(tree, 'branch', '--show-current') === 'feature/changes' && (await uncommitted.getByRole('button', { name: /README\.md/ }).count()) === 1)
+  const selectedCommit = (id) => group(`Changes in ${id.slice(0, 8)}`)
+  const chooseCommit = (id) => comparison.selectOption(`commit:${id}`)
+  check('recent commits appear in their own group with a short ID and subject',
+    (await comparison.locator('optgroup[label="Recent commits"] option').allTextContents()).includes(`${featureCommit.slice(0, 8)} feature`))
+  await chooseCommit(featureCommit)
+  await selectedCommit(featureCommit).locator('.changes-file-row').click()
+  await selectedCommit(featureCommit).locator('.diff-box').waitFor()
+  const featureAdds = await selectedCommit(featureCommit).locator('.diff-line.add').allTextContents()
+  check('the earlier commit has only its own line', featureAdds.length === 1 && featureAdds[0].includes('export const a = 1'))
+  await chooseCommit(finishCommit)
+  await selectedCommit(finishCommit).locator('.changes-file-row').click()
+  await selectedCommit(finishCommit).locator('.diff-box').waitFor()
+  const finishAdds = await selectedCommit(finishCommit).locator('.diff-line.add').allTextContents()
+  check('switching commits compares against each first parent', finishAdds.length === 2 &&
+    finishAdds.some((line) => line.includes('export const c = 3')) && !finishAdds.some((line) => line.includes('export const a = 1')))
+  check('selecting a commit keeps the current uncommitted list', await uncommitted.locator('.changes-file-row', { hasText: 'README.md' }).count() === 1)
+  await shot('changes-single-commit.png')
   await comparison.selectOption('')
   await group('since origin/main').getByRole('button', { name: /feature\.ts/ }).click()
   await committedDiff.waitFor()
@@ -383,6 +403,18 @@ try {
   const removedImage = await pairFor('committed', 'icon.png')
   check('a committed deletion has only its original image', removedImage?.before.endsWith(beforeImage) && removedImage.after === null)
   check('a committed addition uses its blob', (await pairFor('committed', 'new.png'))?.after.endsWith(afterImage))
+  await chooseCommit(firstCommit)
+  const root = selectedCommit(firstCommit)
+  await root.locator('.changes-file-row', { hasText: 'README.md' }).click()
+  await root.locator('.diff-box').waitFor()
+  check('the first commit is compared with an empty tree', (await root.locator('.changes-name').allTextContents()).sort().join(',') === 'README.md,icon.png' &&
+    (await root.locator('.diff-line.add').allTextContents()).some((line) => line.includes('One line.')))
+  await root.locator('.changes-file-row', { hasText: 'icon.png' }).click()
+  const rootImage = root.getByRole('img', { name: 'After' })
+  await rootImage.waitFor()
+  check('a historical image comes from the chosen commit after its removal from HEAD',
+    (await rootImage.getAttribute('src')).endsWith(beforeImage) && (await root.getByRole('img', { name: 'Before' }).count()) === 0)
+  await comparison.selectOption('')
   await page.locator('.right-side-head button', { hasText: '×' }).click()
   check('× closes the sidebar', await frame.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
 } finally {
