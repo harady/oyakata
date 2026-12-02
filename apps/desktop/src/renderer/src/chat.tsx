@@ -458,7 +458,7 @@ function showPathMenu(e: React.MouseEvent, path: string, folder: string): void {
 function showLinkMenu(e: React.MouseEvent, link: TerminalLink): void {
   e.preventDefault()
   e.stopPropagation()
-  window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY } }))
+  window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY, fromChat: true } }))
 }
 
 /** Tools whose one line is the file they work on. */

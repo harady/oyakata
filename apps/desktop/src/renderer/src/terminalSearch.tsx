@@ -119,6 +119,7 @@ export function TerminalLinkMenu(props: {
   y: number
   chatSession: string | null
   onPreviewHtml: (path: string) => void
+  onOpenBrowser?: (url: string) => void
   onQuickCommands?: () => void
   onClose: () => void
 }) {
@@ -174,7 +175,7 @@ export function TerminalLinkMenu(props: {
         <MenuItem label={isUrl ? t('Open link') : t('Open file')} detail={link.target} onPick={pick(() => terminals.openTerminalLink(link))} />
         {/* A web page, or an HTML file: in the app's browser too, beside the session. */}
         {previewable && <MenuItem label={t('Open preview to the side')} onPick={pick(() => props.onPreviewHtml(absolute))} />}
-        {inApp && <MenuItem label={t('Open in Oyakata')} onPick={pick(() => openInBrowser(inApp))} />}
+        {inApp && <MenuItem label={t('Open in Oyakata')} onPick={pick(() => (props.onOpenBrowser ?? openInBrowser)(inApp))} />}
         {!isUrl && editor && (
           <MenuItem label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => void openFileWith(link.target, link.cwd, `editor:${editor.id}`).then(sayWhy))} />
         )}

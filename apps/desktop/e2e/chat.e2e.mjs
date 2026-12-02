@@ -1069,14 +1069,16 @@ try {
   check('a web link offers the system browser, the built-in browser, and Copy link', webActions.join(',') === 'Open link,Open in Oyakata,Copy link', webActions.join(','))
   await shot('chat-25c-web-link-menu.png')
   await pathMenu.getByText('Copy link', { exact: true }).click()
-  check('Copy link copies the chat link address', await app.evaluate(() => globalThis.oyakataTestClipboard) === previewUrl)
+  check('Copy link copies the chat link address', await soon(async () => await app.evaluate(() => globalThis.oyakataTestClipboard) === previewUrl))
   await guide.click({ button: 'right' })
   await pathMenu.getByText('Open in Oyakata', { exact: true }).click()
   const browserTab = page.locator('.pane .web-tab.on')
   await browserTab.waitFor({ timeout: 5000 })
   const address = page.getByRole('combobox', { name: 'Address' })
   check('the built-in browser opens the exact address from the chat', await soon(async () => await address.inputValue() === previewUrl))
-  await browserTab.getByRole('button', { name: /^Close tab/ }).click()
+  check('the chat stays open beside the browser', await chat.isVisible())
+  await shot('chat-25d-web-link-beside.png')
+  await page.locator('.pane', { has: browserTab }).getByRole('button', { name: 'Close pane', exact: true }).click()
   await guide.waitFor({ timeout: 5000 })
 
   // An image path opens in the app itself: fitted, its size shown, actual size on a click, Esc closes.
