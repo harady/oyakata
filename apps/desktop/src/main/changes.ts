@@ -6,10 +6,11 @@
 import { lstat, readFile, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { addedFile, insidePath, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup, type RecordedPatch } from '@oyakata/core'
+import { addedFile, insidePath, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup } from '@oyakata/core'
+import { HUNK_TEXT_MAX, indexedDiff, indexedHunkPatch } from './indexedHunk'
 import { readBoundedFile } from './readBoundedFile'
 import { git } from './worktrees'
-import type { ComparisonCommit, ImageChange, StageChangeResult } from '../shared/api'
+import type { ChangePatch, ComparisonCommit, ImageChange, StageChangeResult, StageHunkResult } from '../shared/api'
 
 /** A repository's folder (its top, or a worktree's) and its git folder. */
 export interface Repo {
@@ -89,6 +90,26 @@ function indexPath(path: unknown): path is string {
     path.split('/').every((part) => part && part !== '.' && part.toLowerCase() !== '.git')
 }
 
+// Escape the last character as well as any metacharacters. A literal pathspec can match
+// descendants after a file becomes a directory, whereas this matches only the file itself.
+const exactIndexPathspec = (file: string) => `:(top,glob)${file.replace(/[\\*?\[]|.$/gsu, '\\$&')}`
+const NO_INDEX_HOOKS = ['-c', 'core.hooksPath=/dev/null']
+
+async function indexFilterOptions(repo: Repo, paths: string[]): Promise<string[] | 'filtered' | 'failed'> {
+  const attrs = await gitIn(repo, ['check-attr', '-z', '--stdin', 'filter'], undefined, paths.join('\0') + '\0')
+  if (!attrs.ok) return 'failed'
+  if (attrs.out.split('\0').some((value, i) => i % 3 === 2 && value !== 'unspecified' && value !== 'unset')) return 'filtered'
+  // Disable configured drivers if attributes change after checking them. A newly selected
+  // driver fails conversion rather than quietly omitting a required filter.
+  const config = await gitIn(repo, ['config', '--null', '--list', '--name-only'])
+  if (!config.ok) return 'failed'
+  const drivers = new Set(config.out.split('\0').flatMap((key) => {
+    const driver = /^(filter\..+)\.(?:clean|process)$/s.exec(key)?.[1]
+    return driver ? [driver] : []
+  }))
+  return [...drivers].flatMap((driver) => ['-c', `${driver}.clean=`, '-c', `${driver}.process=`, '-c', `${driver}.required=true`])
+}
+
 /** Update just the named file in the index, with both sides in the same operation for a rename. */
 export async function stageChangeFile(folder: unknown, stage: unknown, path: unknown, oldPath: unknown): Promise<StageChangeResult> {
   if (!folderOk(folder) || typeof stage !== 'boolean' || !indexPath(path)) return 'failed'
@@ -96,26 +117,52 @@ export async function stageChangeFile(folder: unknown, stage: unknown, path: unk
   const repo = await repoOf(folder)
   if (!repo) return 'failed'
   const paths = oldPath ? [oldPath, path] : [path]
-  const options = ['-c', 'core.hooksPath=/dev/null']
-  if (stage) {
-    const attrs = await gitIn(repo, ['check-attr', '-z', '--stdin', 'filter'], undefined, paths.join('\0') + '\0')
-    if (!attrs.ok) return 'failed'
-    if (attrs.out.split('\0').some((value, i) => i % 3 === 2 && value !== 'unspecified' && value !== 'unset')) return 'filtered'
-    // Keep configured drivers disabled even if an attributes file changes after the check.
-    // Make conversion fail rather than silently adding files without their required filter.
-    const config = await gitIn(repo, ['config', '--null', '--list', '--name-only'])
-    if (!config.ok) return 'failed'
-    const drivers = new Set(config.out.split('\0').flatMap((key) => {
-      const driver = /^(filter\..+)\.(?:clean|process)$/s.exec(key)?.[1]
-      return driver ? [driver] : []
-    }))
-    for (const driver of drivers) options.push('-c', `${driver}.clean=`, '-c', `${driver}.process=`, '-c', `${driver}.required=true`)
-  }
-  // Escape the last character as well as any metacharacters. An escaped glob matches a file,
-  // whereas a literal pathspec can also match its descendants after a file becomes a directory.
-  const exact = paths.map((file) => `:(top,glob)${file.replace(/[\\*?\[]|.$/gsu, '\\$&')}`)
-  const outcome = await gitIn(repo, [...options, ...(stage ? ['add'] : ['reset', '--no-refresh', 'HEAD']), '--', ...exact])
+  const filters = stage ? await indexFilterOptions(repo, paths) : []
+  if (typeof filters === 'string') return filters
+  const outcome = await gitIn(repo, [...NO_INDEX_HOOKS, ...filters, ...(stage ? ['add'] : ['reset', '--no-refresh', 'HEAD']),
+    '--', ...paths.map(exactIndexPathspec)])
   return outcome.ok ? 'ok' : 'failed'
+}
+
+type IndexDiffScope = 'staged' | 'unstaged'
+
+function indexDiffArgs(scope: IndexDiffScope, path: string): string[] {
+  return ['diff', '--full-index', '--no-renames', '--no-relative', '--src-prefix=a/', '--dst-prefix=b/',
+    '--no-color', '--no-ext-diff', '--no-textconv', '-U3', ...uncommittedArgs(scope), '--', exactIndexPathspec(path)]
+}
+
+/** Use the same immutable index preimage for eligibility and for the actual update. */
+async function hunkPreimage(repo: Repo, scope: IndexDiffScope, diff: { before: string; after: string }): Promise<string | 'too-large' | null> {
+  const blob = scope === 'staged' ? diff.after : diff.before
+  const size = await gitIn(repo, ['cat-file', '-s', blob])
+  if (!size.ok || !/^\d+$/.test(size.out.trim())) return null
+  return Number(size.out.trim()) > HUNK_TEXT_MAX ? 'too-large' : blob
+}
+
+export async function stageDiffHunk(folder: unknown, scope: unknown, path: unknown, revision: unknown, hunk: unknown): Promise<StageHunkResult> {
+  if (!folderOk(folder) || (scope !== 'staged' && scope !== 'unstaged') || !indexPath(path) ||
+    typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) || typeof hunk !== 'number' || !Number.isSafeInteger(hunk) || hunk < 0) return 'failed'
+  const repo = await repoOf(folder)
+  if (!repo) return 'failed'
+  const filters = scope === 'unstaged' ? await indexFilterOptions(repo, [path]) : []
+  if (typeof filters === 'string') return filters
+  const args = [...filters, ...indexDiffArgs(scope, path)]
+  const raw = await gitIn(repo, args)
+  const diff = raw.ok ? indexedDiff(raw.out) : null
+  if (!diff || diff.revision !== revision || hunk >= diff.hunks.length) return 'stale'
+  const blob = await hunkPreimage(repo, scope, diff)
+  if (blob === 'too-large') return blob
+  if (!blob) return 'failed'
+  const indexText = await gitIn(repo, ['cat-file', 'blob', blob])
+  const patch = indexText.ok ? indexedHunkPatch(diff, indexText.out, hunk, scope === 'staged') : null
+  if (!patch) return 'failed'
+  // Check the working side again after forming the patch. Git then locks the index and
+  // requires the entire index preimage, so it cannot apply a hunk shifted by another writer.
+  const current = await gitIn(repo, args)
+  if (!current.ok || current.out !== raw.out) return 'stale'
+  const applied = await gitIn(repo, [...NO_INDEX_HOOKS, '-c', 'apply.ignoreWhitespace=no',
+    'apply', '--cached', '--whitespace=nowarn', '-'], undefined, patch)
+  return applied.ok ? 'ok' : 'stale'
 }
 
 /** Only local references can be chosen as an alternate base. List them independently of remotes. */
@@ -272,7 +319,7 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
 }
 
 /** One file's change in one of the groups, as lines; null when it cannot be shown line by line. */
-export async function changeDiff(folder: unknown, group: unknown, path: unknown, oldPath?: unknown, scope?: unknown, comparison?: unknown): Promise<RecordedPatch | null> {
+export async function changeDiff(folder: unknown, group: unknown, path: unknown, oldPath?: unknown, scope?: unknown, comparison?: unknown): Promise<ChangePatch | null> {
   if (!folderOk(folder) || (group !== 'uncommitted' && group !== 'committed') || typeof path !== 'string' || !insidePath(path)) return null
   if (oldPath !== undefined && (typeof oldPath !== 'string' || !insidePath(oldPath))) return null
   const repo = await repoOf(folder)
@@ -292,8 +339,17 @@ export async function changeDiff(folder: unknown, group: unknown, path: unknown,
       return text === null || text === 'binary' ? null : addedFile(text)
     }
   }
-  const out = await gitIn(repo, ['diff', '-M', '--no-color', '--no-ext-diff', '--no-textconv', '-U3', ...uncommittedArgs(scope), '--', ...paths])
-  return out.ok ? parseUnifiedDiff(out.out) : null
+  const indexScope = oldPath === undefined && indexPath(path) && (scope === 'staged' || scope === 'unstaged') ? scope : null
+  const out = await gitIn(repo, indexScope ? indexDiffArgs(indexScope, path)
+    : ['diff', '-M', '--no-color', '--no-ext-diff', '--no-textconv', '-U3', ...uncommittedArgs(scope), '--', ...paths])
+  if (!out.ok) return null
+  const patch = parseUnifiedDiff(out.out)
+  if (!patch || !indexScope) return patch
+  const diff = indexedDiff(out.out)
+  if (!diff) return patch
+  const preimage = await hunkPreimage(repo, indexScope, diff)
+  return preimage === 'too-large' ? { ...patch, hunkTooLarge: true }
+    : preimage ? { ...patch, hunkRevision: diff.revision } : patch
 }
 
 const IMAGE_MAX = 4 * 1024 * 1024
