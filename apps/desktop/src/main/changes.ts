@@ -49,7 +49,7 @@ export function gitIn(repo: Repo, args: string[], timeout?: number, input?: stri
 }
 
 /** A path as git takes it from outside the folder: from its top, and as it is (no patterns). */
-const pathspec = (p: string) => `:(top,literal)${toSlash(p)}`
+const pathspec = (p: string) => `:(top,literal)${p}`
 
 /** A new file larger than this is counted and shown as one that cannot be read line by line. */
 const NEW_FILE_MAX = 1024 * 1024
@@ -84,7 +84,7 @@ export function folderOk(folder: unknown): folder is string {
 }
 
 function indexPath(path: unknown): path is string {
-  return typeof path === 'string' && insidePath(path) && !path.includes('\\') &&
+  return typeof path === 'string' && insidePath(path) && (process.platform !== 'win32' || !/[\\:]/.test(path)) &&
     path.split('/').every((part) => part && part !== '.' && part.toLowerCase() !== '.git')
 }
 
@@ -112,7 +112,7 @@ export async function stageChangeFile(folder: unknown, stage: unknown, path: unk
   }
   // Escape the last character as well as any metacharacters. An escaped glob matches a file,
   // whereas a literal pathspec can also match its descendants after a file becomes a directory.
-  const exact = paths.map((file) => `:(top,glob)${file.replace(/[*?\[]|.$/gsu, '\\$&')}`)
+  const exact = paths.map((file) => `:(top,glob)${file.replace(/[\\*?\[]|.$/gsu, '\\$&')}`)
   const outcome = await gitIn(repo, [...options, ...(stage ? ['add'] : ['reset', '--no-refresh', 'HEAD']), '--', ...exact])
   return outcome.ok ? 'ok' : 'failed'
 }
@@ -218,7 +218,7 @@ export async function branchChanges(folder: unknown, scope?: unknown, branch?: u
   let read = 0
   for (const path of (untracked ?? []).slice(0, NEW_FILES_MAX)) {
     const text = read < NEW_FILES_READ_MAX ? await newFileText(repo.top, path) : null
-    const file: BranchFile = { path: toSlash(path), added: 0, removed: 0, untracked: true }
+    const file: BranchFile = { path, added: 0, removed: 0, untracked: true }
     if (text === 'binary') file.binary = true
     else if (text === null) file.uncounted = true
     else {
@@ -245,7 +245,7 @@ export async function changeDiff(folder: unknown, group: unknown, path: unknown,
   } else if (scope !== 'staged') {
     // A new file git does not know yet: read only one git lists as such (not an ignored one).
     const known = await newFiles(repo)
-    if (known?.some((p) => toSlash(p) === toSlash(path))) {
+    if (known?.includes(path)) {
       const text = await newFileText(repo.top, path)
       return text === null || text === 'binary' ? null : addedFile(text)
     }
