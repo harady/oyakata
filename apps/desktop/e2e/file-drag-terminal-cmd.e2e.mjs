@@ -12,6 +12,12 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
+// Command Prompt exists on Windows only.
+if (process.platform !== 'win32') {
+  console.log('skipped: Windows only')
+  process.exit(0)
+}
+
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const userData = tempFolder()
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')

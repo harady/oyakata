@@ -105,6 +105,8 @@ interface Entry {
 type StatusListener = (sessionId: string, status: SessionStatus) => void
 
 const entries = new Map<string, Entry>()
+/** The shell each Shell session's terminal was started with (changing the setting does not change a running one). */
+const startedShells = new Map<string, string | undefined>()
 const statusListeners = new Set<StatusListener>()
 const screenListeners = new Map<string, Set<() => void>>()
 
@@ -666,6 +668,8 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   const commandShell = commandShells.get(session.id)
   commandShells.delete(session.id)
   const setupShell = setupShells.get(session.id)
+  const shell = session.vendor === 'shell' ? (commandShell ?? setupShell ?? shellLaunch(settingsSource())) : undefined
+  startedShells.set(session.id, shell?.file)
   const res = await window.oyakata.spawn({
     sessionId: session.id,
     vendor: session.vendor,
@@ -680,7 +684,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
-    shell: session.vendor === 'shell' ? (commandShell ?? setupShell ?? shellLaunch(settingsSource())) : undefined,
+    shell,
     worktreeSetup: setupShell?.worktree,
     env: vendorEnv(settingsSource(), session.vendor),
   })
@@ -1037,7 +1041,7 @@ const inputFreeAt = new Map<string, number>()
  */
 /** A file's path as it is typed into this session's terminal (quoted for the shell a Shell session runs), or null if it cannot be written safely. */
 export function typedPath(session: Session, path: string): string | null {
-  return pathForTerminal(path, window.oyakata.platform, session.vendor === 'shell' ? shellLaunch(settingsSource())?.file : undefined)
+  return pathForTerminal(path, window.oyakata.platform, session.vendor !== 'shell' ? undefined : startedShells.has(session.id) ? startedShells.get(session.id) : shellLaunch(settingsSource())?.file)
 }
 
 export function pasteWithoutSending(sessionId: string, text: string): boolean {
