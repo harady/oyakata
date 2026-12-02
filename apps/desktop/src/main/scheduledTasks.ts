@@ -18,6 +18,8 @@ interface Saved {
   runs: Record<string, ScheduledRun[]>
   /** When each task was last looked at: what was due since then is what is due now. */
   checkedAt: Record<string, number>
+  /** Runs due that wait for one at work to end (the time each was due): kept, so a restart does not lose them. */
+  waiting: Record<string, number>
 }
 
 /** How long a task's check may take: it is meant to be a cheap look, not work. */
@@ -31,14 +33,14 @@ const WAITING_LOOK_MS = 30_000
 /** The longest the timer is set for: a clock changed meanwhile is caught up with by then. */
 const LONGEST_WAIT_MS = 6 * 60 * 60_000
 let file = ''
-let saved: Saved = { tasks: [], runs: {}, checkedAt: {} }
+let saved: Saved = { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
 let startRun: (task: ScheduledTask) => Promise<ScheduledStart> = async () => ({ ok: false, error: 'Not ready' })
 let isWorking: (sessionId: string) => boolean = () => false
 let changed: () => void = () => {}
 let timer: ReturnType<typeof setTimeout> | null = null
 let looking = false
-/** Runs due that wait for one at work to end: oldest first, one for each task. */
-let waiting: { task: ScheduledTask; dueAt: number }[] = []
+/** The sessions the schedule started (not those of "Run now"): only these count toward MAX_RUNNING. */
+const scheduledSessions = new Set<string>()
 
 function load(): Saved {
   try {
@@ -50,9 +52,9 @@ function load(): Saved {
     const ids = new Set(tasks.map((t) => t.id))
     const keep = <T>(map: unknown): Record<string, T> =>
       Object.fromEntries(Object.entries(map && typeof map === 'object' ? (map as Record<string, T>) : {}).filter(([id]) => ids.has(id)))
-    return { tasks, runs: keep<ScheduledRun[]>(raw.runs), checkedAt: keep<number>(raw.checkedAt) }
+    return { tasks, runs: keep<ScheduledRun[]>(raw.runs), checkedAt: keep<number>(raw.checkedAt), waiting: keep<number>(raw.waiting) }
   } catch {
-    return { tasks: [], runs: {}, checkedAt: {} }
+    return { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
   }
 }
 
@@ -97,7 +99,7 @@ function save(): void {
  */
 export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void): void {
   file = join(dataDir, 'scheduled-tasks.json')
-  saved = existsSync(file) ? load() : { tasks: [], runs: {}, checkedAt: {} }
+  saved = existsSync(file) ? load() : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
   startRun = start
   isWorking = working
   changed = onChange
@@ -118,7 +120,8 @@ function setTimer(now = Date.now()): void {
   timer = null
   if (!file) return
   let next = Infinity
-  if (waiting.length) next = now + WAITING_LOOK_MS
+  const someWait = Object.keys(saved.waiting).length > 0
+  if (someWait) next = now + WAITING_LOOK_MS
   for (const task of saved.tasks) {
     if (!task.enabled) continue
     const due = nextDue(task.schedule, Math.max(saved.checkedAt[task.id] ?? task.createdAt, now - 60_000))
@@ -126,7 +129,7 @@ function setTimer(now = Date.now()): void {
   }
   if (next === Infinity) return
   // A few seconds into the minute it is due, so the minute has begun by the clock read then.
-  timer = setTimeout(() => void lookNow(), Math.min(Math.max(waiting.length && next === now + WAITING_LOOK_MS ? WAITING_LOOK_MS : next - now + 2_000, 1_000), LONGEST_WAIT_MS))
+  timer = setTimeout(() => void lookNow(), Math.min(Math.max(someWait && next === now + WAITING_LOOK_MS ? WAITING_LOOK_MS : next - now + 2_000, 1_000), LONGEST_WAIT_MS))
   timer.unref()
 }
 
@@ -143,7 +146,7 @@ export async function lookNow(now = Date.now()): Promise<void> {
       saved.checkedAt[task.id] = Math.max(since, now)
       if (decision.skipped.length) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], decision.skipped)
       // Its latest due time replaces an older one still waiting.
-      if (decision.run !== null) waiting = [...waiting.filter((w) => w.task.id !== task.id), { task, dueAt: decision.run }]
+      if (decision.run !== null) saved.waiting[task.id] = decision.run
     }
     await startWaiting()
     // With no task, nothing is written (nor is any timer set).
@@ -156,18 +159,22 @@ export async function lookNow(now = Date.now()): Promise<void> {
 /** How many tasks have a run still at work. */
 function runningCount(): number {
   return saved.tasks.filter((t) => {
-    const last = saved.runs[t.id]?.findLast((r) => r.status === 'started')
+    // The latest run the schedule started: one started by hand is not counted.
+    const last = saved.runs[t.id]?.findLast((r) => r.status === 'started' && !!r.sessionId && scheduledSessions.has(r.sessionId))
     return !!last?.sessionId && (Date.now() - last.at < SETTLE_MS || isWorking(last.sessionId))
   }).length
 }
 
 /** Starts the waiting runs, oldest first, while fewer than MAX_RUNNING are at work. */
 async function startWaiting(): Promise<void> {
-  while (waiting.length && runningCount() < MAX_RUNNING) {
-    const next = waiting.shift()!
+  while (runningCount() < MAX_RUNNING) {
+    // The one that was due first, not the first one listed.
+    const next = Object.entries(saved.waiting).sort((a, b) => a[1] - b[1])[0]
+    if (!next) return
+    delete saved.waiting[next[0]]
     // Removed or paused while it waited.
-    const task = saved.tasks.find((t) => t.id === next.task.id)
-    if (task?.enabled) await run(task, next.dueAt, true)
+    const task = saved.tasks.find((t) => t.id === next[0])
+    if (task?.enabled) await run(task, next[1], true)
   }
 }
 
@@ -211,6 +218,7 @@ async function run(task: ScheduledTask, dueAt: number, check = false): Promise<S
   } catch (err) {
     started = { ok: false, error: err instanceof Error ? err.message : String(err) }
   }
+  if (started.ok && check) scheduledSessions.add(started.sessionId)
   const record: ScheduledRun = started.ok
     ? { taskId: task.id, dueAt, at: Date.now(), status: 'started', sessionId: started.sessionId }
     : { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: started.error }
@@ -236,7 +244,7 @@ export function saveScheduledTask(value: unknown): ScheduledTask | null {
 export function removeScheduledTask(id: unknown): void {
   if (typeof id !== 'string') return
   saved.tasks = saved.tasks.filter((t) => t.id !== id)
-  waiting = waiting.filter((w) => w.task.id !== id)
+  delete saved.waiting[id]
   delete saved.runs[id]
   delete saved.checkedAt[id]
   save()

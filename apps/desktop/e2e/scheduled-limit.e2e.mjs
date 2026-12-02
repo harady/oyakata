@@ -52,10 +52,11 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 })
 `)
 const created = new Date(2026, 11, 7, 9, 30).getTime()
+const manual = (id) => ({ id, name: id, enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: work, prompt: 'Hold', createdAt: created })
 const task = (id) => ({ id, name: id, enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'claude', cwd: work, prompt: 'Hold', createdAt: created })
 writeFileSync(
   join(userData, 'scheduled-tasks.json'),
-  JSON.stringify({ tasks: [task('t-a'), task('t-b'), task('t-c')], runs: {}, checkedAt: { 't-a': created, 't-b': created, 't-c': created } }),
+  JSON.stringify({ tasks: [manual('t-m1'), manual('t-m2'), task('t-a'), task('t-b'), task('t-c')], runs: {}, checkedAt: { 't-a': created, 't-b': created, 't-c': created } }),
 )
 writeFileSync(
   join(userData, 'state.json'),
@@ -75,6 +76,10 @@ try {
   const page = await app.firstWindow({ timeout: 20_000 })
   await page.locator('.sidebar').waitFor({ timeout: 20_000 })
 
+  // Two started by hand are at work: they do not take the places of the scheduled ones.
+  await page.evaluate(() => window.oyakata.runScheduledTaskNow('t-m1'))
+  await page.evaluate(() => window.oyakata.runScheduledTaskNow('t-m2'))
+  check('two run by hand start', started('t-m1') === 1 && started('t-m2') === 1)
   await lookAt(new Date(2026, 11, 7, 10, 0, 20).getTime())
   check('two start', await until(() => started('t-a') === 1 && started('t-b') === 1), JSON.stringify([runsOf('t-a'), runsOf('t-b')]))
   await sleep(2000)
