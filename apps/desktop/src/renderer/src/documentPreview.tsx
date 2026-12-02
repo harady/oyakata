@@ -1,10 +1,11 @@
-import { useSyncExternalStore, useCallback, useEffect, useRef, useState } from 'react'
+import { isValidElement, useSyncExternalStore, useCallback, useEffect, useRef, useState } from 'react'
 import type { editor } from 'monaco-editor/editor/editor.api'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { splitFrontMatter } from '@oyakata/core'
 import { NotebookPreview } from './notebookPreview'
 import { TablePreview } from './tablePreview'
+import { Diagram } from './diagram'
 import { t } from './i18n'
 import { openFile } from './files'
 
@@ -39,6 +40,12 @@ function DocumentMarkdown({ text, path }: { text: string; path: string }) {
         try { void openFile(decodeURIComponent(href.split('#')[0]!), directory) } catch { /* Malformed link. */ }
       }}>{children}</a>
     },
+    // A ```mermaid block is drawn as the diagram; its text stays when it cannot be drawn.
+    pre: ({ children }) => {
+      const code = isValidElement<{ className?: string; children?: unknown }>(children) ? children : null
+      const source = typeof code?.props.children === 'string' ? code.props.children.replace(/\n$/, '') : ''
+      return /language-mermaid\b/.test(code?.props.className ?? '') && source ? <Diagram code={source} fallback={<pre>{children}</pre>} /> : <pre>{children}</pre>
+    },
     img: ({ alt, src }) => typeof src === 'string' ? <DocumentImage key={src} path={path} src={src} alt={alt ?? ''} /> : null,
   }}>{text}</Markdown></div>
 }
@@ -64,6 +71,8 @@ export default function DocumentPreview({ model, path }: { model: editor.ITextMo
     content = <p>{t('This document is too large to preview. Open the source to read it.')}</p>
   } else if (notebook) {
     content = <NotebookPreview text={text} />
+  } else if (/\.(?:mmd|mermaid)$/i.test(path)) {
+    content = <Diagram code={text} fallback={<pre>{text}</pre>} />
   } else if (/\.[ct]sv$/i.test(path)) {
     content = <TablePreview text={text} tabs={/\.tsv$/i.test(path)} />
   } else {
