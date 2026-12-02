@@ -979,9 +979,9 @@ export function App() {
     const finalPermission = sessionNewPermission(caller, request, latestDefaults, { caller: callerDefault, started: ranIn }, allowsSkippingPermissions(latest.settings))
     if ('error' in finalPermission) {
       // A worktree made for this request is not left behind. Taken away without discarding anything: work
-      // written in it since stays (and says so), as does an unmerged branch.
+      // written in it since stays (and says so); the branch goes only if git finds it merged, so commits made on it stay.
       if (request.worktree === 'new' && worktree) {
-        const removed = await window.oyakata.removeWorktree(worktree.root, worktree.path, worktree.branch, { dropBranch: true })
+        const removed = await window.oyakata.removeWorktree(worktree.root, worktree.path, worktree.branch)
         if (!removed.ok) return { ok: false, message: `${finalPermission.error} (the worktree made for it is still there: ${worktree.path})` }
       }
       return { ok: false, message: finalPermission.error }
