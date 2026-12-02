@@ -220,10 +220,23 @@ try {
   await shot('settings-4-form-defaults.png')
   await form.getByRole('radio', { name: /^Claude/ }).click()
   check('another agent starts from its own defaults', (await form.locator('.model-chip').innerText()) === 'Default model')
+  const shellChoice = form.getByRole('radio', { name: /^Shell/ })
+  await shellChoice.press('Shift+F10')
+  const agentMenu = form.getByRole('menu', { name: 'Agent options' })
+  check('the agent menu opens from the keyboard', await agentMenu.isVisible())
+  await page.keyboard.press('Escape')
+  check('Escape returns the focus to the agent row', !await agentMenu.isVisible() && await shellChoice.evaluate((el) => document.activeElement === el))
+  await shellChoice.click({ button: 'right' })
+  await shot('settings-4-agent-default.png')
+  await agentMenu.getByRole('menuitem', { name: 'Set as default' }).click()
+  check('making an agent the default leaves the open draft selected as it was', (await form.getByRole('radio', { name: /^Claude/ }).getAttribute('aria-checked')) === 'true')
   await page.locator('.pane', { has: form }).getByRole('button', { name: 'Cancel' }).click()
 
   // Back to the system theme.
   await page.getByRole('button', { name: 'Settings' }).click()
+  await modal.locator('.settings-nav').getByRole('button', { name: 'New sessions' }).click()
+  check('the default set from the form appears in Settings', (await modal.getByLabel('Agent', { exact: true }).inputValue()) === 'shell')
+  await modal.locator('.settings-nav').getByRole('button', { name: 'General' }).click()
   await modal.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Match the system' }).click()
   await page.waitForTimeout(500)
   check('returning to the system theme stores nothing', !('theme' in saved().settings))
@@ -286,6 +299,9 @@ try {
     await first.waitForURL(/theme=dark/, { timeout: 10_000 }).catch(() => {})
     await first.waitForSelector('.sidebar')
     check('a change reloaded at once is kept', new URL(first.url()).searchParams.get('theme') === 'dark' && (await first.evaluate(() => document.documentElement.dataset.theme)) === 'dark', first.url())
+    await first.getByRole('button', { name: '＋ New session', exact: true }).click()
+    check('the agent chosen as default is selected after the app restarts',
+      (await first.locator('.new-page').getByRole('radio', { name: /^Shell/ }).getAttribute('aria-checked')) === 'true')
   } finally {
     await again.close()
   }
