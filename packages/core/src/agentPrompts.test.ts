@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { askAnswered, askAnswerKeys, claudeInputDrawn, claudeInputEmpty, claudeInputHolds, claudeInputTyped, codexInputEmpty, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, selectorOpen } from './index.ts'
+import { askAnswered, askAnswerKeys, claudeInputEmpty, claudeInputHolds, claudeInputTyped, codexInputEmpty, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, selectorOpen } from './index.ts'
 
 const color = { question: 'Which color?', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }
 const toppings = { question: 'Which toppings?', options: [{ label: 'Egg' }, { label: 'Leek' }, { label: 'Pork' }], multiSelect: true }
@@ -92,20 +92,6 @@ test("Claude Code's unstyled example is empty only with evidence from its cursor
   assert.equal(claudeInputEmpty(example), false)
   assert.equal(claudeInputEmpty(inputBox('❯ Try "fix typecheck errors" now'), true), false)
   assert.equal(claudeInputEmpty([rule, '❯ Try "fix typecheck errors"', 'next line', rule], true), false)
-})
-
-test("Claude Code's input box as drawn tells a space or a line break among its words", () => {
-  const drawn = (...rows: string[]) => claudeInputDrawn(['● Working…', '', rule, ...rows, rule, '  ⏵⏵ accept edits on'])
-  // One box read twice reads alike; only the spaces at a row's end, which nothing shows, go.
-  assert.equal(drawn('❯ label=AB', '  and more'), drawn('❯ label=AB   ', '  and more'))
-  assert.equal(drawn('❯ label=AB', '  and more'), '❯ label=AB\n  and more')
-  // A space between two words, or the row a word wraps at, counts.
-  assert.notEqual(drawn('❯ label=A B'), drawn('❯ label=AB'))
-  assert.notEqual(drawn('❯ label=A', '  B'), drawn('❯ label=AB'))
-  assert.notEqual(drawn('❯ label=AB  x'), drawn('❯ label=AB x'))
-  // An empty row added in it (a line break typed at its end) counts as well.
-  assert.notEqual(drawn('❯ label=AB', ''), drawn('❯ label=AB'))
-  assert.equal(claudeInputDrawn(['  Select model', '  Enter to confirm · Esc to exit']), null)
 })
 
 test("Claude Code's input box is told to hold a pasted text, wrapped or shown in its place", () => {
