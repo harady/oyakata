@@ -9,10 +9,10 @@ function filePath(header: string | undefined): string | undefined {
   if (path === '/dev/null') return undefined
   if (!path.startsWith('"') || !path.endsWith('"')) return path.replace(/^[ab]\//, '')
   // Git quotes special characters and may encode UTF-8 bytes as octal escapes.
-  const quoted = path.slice(1, -1).replace(/(?:\\[0-7]{3})+/g, (bytes) =>
-    new TextDecoder().decode(Uint8Array.from(bytes.slice(1).split('\\'), (byte) => Number.parseInt(byte, 8))),
-  )
-  return quoted.replace(/^[ab]\//, '').replace(/\\(["\\])/g, '$1')
+  const quoted = path.slice(1, -1).replace(/\\["\\]|(?:\\[0-7]{3})+/g, (escaped) => escaped.length === 2
+    ? escaped[1]!
+    : new TextDecoder().decode(Uint8Array.from(escaped.slice(1).split('\\'), (byte) => Number.parseInt(byte, 8))))
+  return quoted.replace(/^[ab]\//, '')
 }
 
 /** The file list and patches from the snapshot the agent recorded for one turn. */

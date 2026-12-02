@@ -77,6 +77,7 @@ const recordEvent = (payload) => appendFileSync(file, JSON.stringify({ timestamp
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 let n = 0
 let turn = null
+let previousDiffTurn = null
 let held = null
 let compactions = 0
 const asked = new Map()
@@ -203,7 +204,11 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         note(added('outdated.txt', 'Earlier part of the turn'))
         note(added('recorded notes.txt', 'A recorded change') + added('recorded second.txt', 'The second file'))
         note(added('other thread.txt', 'From another conversation'), 'different-thread')
+        previousDiffTurn = turn
         await reply('Here are the changes I recorded for this turn.')
+      } else if (text === 'No files need changing' && previousDiffTurn) {
+        out({ method: 'turn/diff/updated', params: { threadId, turnId: previousDiffTurn, diff: 'A stale snapshot.' } })
+        await reply('No edits in this turn.')
       } else if (text === 'run') {
         asked.set(100 + n, 'run')
         out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })

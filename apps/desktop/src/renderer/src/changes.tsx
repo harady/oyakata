@@ -238,39 +238,39 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       )}
       {reviewSessionId ? comparePicker : null}
       {lastTurn ? <LastTurnChanges key={reviewSessionId + ':' + folder} sessionId={reviewSessionId} folder={folder} busy={props.busy} /> : <>
-      {props.notes && <NotesBar notes={props.notes} />}
-      <label className="changes-review">
-        {t('Show uncommitted changes')}
-          <select value={scope} onChange={(e) => { setIndexError(undefined); setScope(e.currentTarget.value as UncommittedScope) }}>
-          <option value="all">{t('All uncommitted changes')}</option>
-          <option value="staged">{t('Staged changes')}</option>
-          <option value="unstaged">{t('Unstaged changes')}</option>
-        </select>
-      </label>
-      {empty && <p className="changes-none">{t('No changes')}</p>}
-      {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
-      <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={changes.uncommitted} more={changes.more}
-        notes={scope === 'all' ? props.notes : undefined}
-        indexAction={scope === 'all' ? undefined : { stage: scope === 'unstaged', pending: indexPending, run: updateIndex }} />
-      {!reviewSessionId && comparePicker}
-      {comparison && !committed && <p className="changes-note" role="status">{t('Loading…')}</p>}
-      {comparison && committed && !committed.base && <p className="changes-note">{t(commit ? 'Could not show this commit.' : 'Could not compare with this branch.')}</p>}
-      {comparison && committed?.base && !committed.committed.length && <p className="changes-note">{t('No committed changes for this comparison.')}</p>}
-      {comparison && props.notes?.notes.some((note) => note.group === 'committed') && (
-        <p className="changes-note">{t('Review notes on committed changes are shown with the default comparison.')}</p>
-      )}
-      {committed && <ChangeGroupList
-        key={comparisonValue}
-        folder={props.folder}
-        group="committed"
-        comparison={comparison}
-        title={commit ? t('Changes in {commit}', { commit: commit.slice(0, 8) }) :
-          committed.base ? t('Committed on this branch (since {base})', { base: committed.base }) : t('Committed on this branch')}
-        files={committed.committed}
-        notes={comparison ? undefined : props.notes}
-      />}
-      {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
-      {!comparison && !changes.base && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
+        {props.notes && <NotesBar notes={props.notes} />}
+        <label className="changes-review">
+          {t('Show uncommitted changes')}
+            <select value={scope} onChange={(e) => { setIndexError(undefined); setScope(e.currentTarget.value as UncommittedScope) }}>
+            <option value="all">{t('All uncommitted changes')}</option>
+            <option value="staged">{t('Staged changes')}</option>
+            <option value="unstaged">{t('Unstaged changes')}</option>
+          </select>
+        </label>
+        {empty && <p className="changes-none">{t('No changes')}</p>}
+        {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
+        <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={changes.uncommitted} more={changes.more}
+          notes={scope === 'all' ? props.notes : undefined}
+          indexAction={scope === 'all' ? undefined : { stage: scope === 'unstaged', pending: indexPending, run: updateIndex }} />
+        {!reviewSessionId && comparePicker}
+        {comparison && !committed && <p className="changes-note" role="status">{t('Loading…')}</p>}
+        {comparison && committed && !committed.base && <p className="changes-note">{t(commit ? 'Could not show this commit.' : 'Could not compare with this branch.')}</p>}
+        {comparison && committed?.base && !committed.committed.length && <p className="changes-note">{t('No committed changes for this comparison.')}</p>}
+        {comparison && props.notes?.notes.some((note) => note.group === 'committed') && (
+          <p className="changes-note">{t('Review notes on committed changes are shown with the default comparison.')}</p>
+        )}
+        {committed && <ChangeGroupList
+          key={comparisonValue}
+          folder={props.folder}
+          group="committed"
+          comparison={comparison}
+          title={commit ? t('Changes in {commit}', { commit: commit.slice(0, 8) }) :
+            committed.base ? t('Committed on this branch (since {base})', { base: committed.base }) : t('Committed on this branch')}
+          files={committed.committed}
+          notes={comparison ? undefined : props.notes}
+        />}
+        {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
+        {!comparison && !changes.base && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
       </>}
     </div>
   )
