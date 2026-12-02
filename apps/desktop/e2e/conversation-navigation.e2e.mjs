@@ -58,6 +58,11 @@ try {
   assert.equal(await selected('docs').count(), 1, 'Ctrl+[ stays in the terminal')
   await mouse('backward')
   await expectTab('beta')
+  await terminal.click()
+  await page.waitForFunction(() => Boolean(document.activeElement?.closest('.xterm')))
+  await page.keyboard.press('Control+BracketRight')
+  assert.equal(await selected('beta').count(), 1, 'Ctrl+] stays in the terminal')
+  await selected('beta').focus()
   await page.keyboard.press('Control+BracketRight')
   await expectTab('docs')
 
@@ -74,7 +79,7 @@ try {
   await mouse('backward')
   await expectTab('alpha')
   assert.equal(await betaTab.count(), 0, 'closed tabs are skipped')
-  console.log('PASS keys and mouse visit conversations across workbenches, respect terminal Escape, and skip closed tabs')
+  console.log('PASS keys and mouse visit conversations across workbenches, preserve terminal control input, and skip closed tabs')
 } finally {
   await app.close()
 }

@@ -194,8 +194,9 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, () => void>>
     const onKey = (e: KeyboardEvent) => {
       const id = matchShortcut(e)
       if (!id) return
-      // Ctrl+[ is Escape in a terminal.
-      if (id === 'conversationBack' && e.target instanceof Element && e.target.closest('.xterm')) return
+      // The bracket chords are control input in a terminal (Escape and Group Separator).
+      if ((id === 'conversationBack' || id === 'conversationForward') &&
+          e.target instanceof Element && e.target.closest('.xterm')) return
       const windowAction = WINDOW_ACTIONS[id]
       // While a dialog or palette is open, keys act on it, not on the sessions behind it.
       if (!windowAction && document.querySelector('.modal-backdrop, .palette-overlay')) return
