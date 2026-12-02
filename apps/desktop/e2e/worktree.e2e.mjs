@@ -570,6 +570,7 @@ try {
   const startCommit = git(repo, 'rev-parse', 'main')
   const shortCommit = git(repo, 'rev-parse', '--short', startCommit)
   git(repo, 'branch', shortCommit, 'origin/main')
+  git(repo, 'branch', startCommit, 'origin/main')
   await newSessionIn('In the repository')
   await until(page, async () => worktreeChip.isEnabled())
   await worktreeChip.click()
@@ -589,6 +590,19 @@ try {
   await page.locator('.new-page .start').click()
   const fromCommit = () => saved().sessions.find((s) => s.worktree?.branch === 'worktree-from-commit')
   check('the worktree starts at the commit ID even when a branch has the same name', await until(page, async () => !!fromCommit(), GIT_CHAIN_MS) && git(fromCommit().worktree.path, 'rev-parse', 'HEAD') === startCommit)
+
+  // The full object ID may itself be the name of a branch pointing at a different commit.
+  await newSessionIn('In the repository')
+  await until(page, async () => worktreeChip.isEnabled())
+  await worktreeChip.click()
+  await worktreeMenu.locator('.menu-item', { hasText: 'New worktree' }).click()
+  await choice.getByRole('textbox', { name: 'Worktree name' }).fill('From full commit ID')
+  await searchStart().fill(startCommit)
+  await choice.getByRole('option', { name: `Commit ${startCommit}`, exact: true }).click()
+  await page.keyboard.press('Escape')
+  await page.locator('.new-page .start').click()
+  const fromFullId = () => saved().sessions.find((s) => s.worktree?.branch === 'worktree-from-full-commit-id')
+  check('the full commit ID takes precedence over a branch of the same name', await until(page, async () => !!fromFullId(), GIT_CHAIN_MS) && git(fromFullId().worktree.path, 'rev-parse', 'HEAD') === startCommit)
 
   // The same name again is refused, saying so; nothing is made.
   await newSessionIn('In the repository')

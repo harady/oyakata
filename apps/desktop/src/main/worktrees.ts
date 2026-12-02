@@ -309,7 +309,8 @@ async function chosenCommit(root: string, value: string): Promise<string | null>
   const object = match.out.trim()
   if (!match.ok || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(object)) return null
   const type = await git(root, ['cat-file', '-t', object], 10_000)
-  return type.ok && type.out.trim() === 'commit' ? object : null
+  // With a bare ID, worktree add can use a branch of that name instead of the resolved object.
+  return type.ok && type.out.trim() === 'commit' ? `${object}^{commit}` : null
 }
 
 /**
