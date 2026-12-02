@@ -22,8 +22,8 @@ export function windowsPathInWsl(path: string): string | null {
  *
  * `shell` is the program a Shell session was started with, when one was chosen: for Command
  * Prompt, where single quotes protect nothing, the quotes are double; WSL gets the path as WSL
- * reaches it. `null` means it is not known (a terminal taken over from before the app restarted):
- * then only a path that needs no quoting is written, since a wrong quote is worse than none.
+ * reaches it. `null` means it is not known: then only a path that needs no quoting and has no
+ * backslash is written, since a wrong quote is worse than none.
  *
  * A path with a line break or another control character in it gives null: pasted, it would press
  * Enter, and the drop must not run anything.
@@ -40,8 +40,9 @@ export function pathForTerminal(path: string, platform: string, shell?: string |
   const posix = platform !== 'win32' || program === 'wsl' || program === 'bash'
   // Command Prompt reads only double quotes (a file name on Windows cannot hold one).
   const special = program === 'cmd' ? /[\s&()[\]{}^=;!,`~$#|<>%@']/ : !posix ? /[\s"'&()[\]{}^=;!,`~$#|<>*?%@]/ : /[\s"'&()[\]{}^=;!,`~$#|<>*?%@\\]/
+  // Not known: a backslash may be a folder separator (PowerShell) or take a character away (Bash, WSL).
+  if (shell === null && (special.test(path) || path.includes('\\'))) return null
   if (!special.test(path)) return `${path} `
-  if (shell === null) return null
   if (program === 'cmd') return `"${path}" `
   return `${quoteShellArg(path, posix ? 'linux' : platform)} `
 }

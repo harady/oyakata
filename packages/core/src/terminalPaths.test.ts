@@ -45,7 +45,8 @@ test('in WSL a Windows path is written as WSL reaches it', () => {
 })
 
 test('when the shell is not known, only a path that needs no quoting is written', () => {
-  assert.equal(pathForTerminal('C:\\work\\plain.txt', 'win32', null), 'C:\\work\\plain.txt ')
+  assert.equal(pathForTerminal('C:\\work\\plain.txt', 'win32', null), null)
+  assert.equal(pathForTerminal('/work/plain.txt', 'linux', null), '/work/plain.txt ')
   assert.equal(pathForTerminal('C:\\work\\spaced name.txt', 'win32', null), null)
   assert.equal(pathForTerminal('/work/spaced name.txt', 'linux', null), null)
 })

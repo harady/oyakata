@@ -105,8 +105,25 @@ interface Entry {
 type StatusListener = (sessionId: string, status: SessionStatus) => void
 
 const entries = new Map<string, Entry>()
-/** The shell each Shell session's terminal was started with (changing the setting does not change a running one). One taken over from before the app restarted is not here: its shell is not known. */
-const startedShells = new Map<string, string | undefined>()
+/** The shell each Shell session's terminal was started with (changing the setting does not change a running one). One started before this was kept is not here: its shell is not known. */
+const STARTED_SHELLS_KEY = 'oyakata:started-shells'
+const startedShells = new Map<string, string | undefined>(
+  (() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(STARTED_SHELLS_KEY) ?? '[]')
+      return Array.isArray(saved) ? saved.filter((x): x is [string, string] => Array.isArray(x) && typeof x[0] === 'string' && typeof x[1] === 'string').map(([id, file]) => [id, file || undefined] as [string, string | undefined]) : []
+    } catch {
+      return []
+    }
+  })(),
+)
+/** Kept past a restart, since a terminal the session host kept running is taken over with the shell it has. */
+function rememberStartedShell(sessionId: string, file: string | undefined): void {
+  startedShells.set(sessionId, file)
+  try {
+    localStorage.setItem(STARTED_SHELLS_KEY, JSON.stringify([...startedShells].map(([id, f]) => [id, f ?? ''])))
+  } catch { /* Not kept: the shell is then not known after a restart. */ }
+}
 const statusListeners = new Set<StatusListener>()
 const screenListeners = new Map<string, Set<() => void>>()
 
@@ -669,7 +686,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   commandShells.delete(session.id)
   const setupShell = setupShells.get(session.id)
   const shell = session.vendor === 'shell' ? (commandShell ?? setupShell ?? shellLaunch(settingsSource())) : undefined
-  startedShells.set(session.id, shell?.file)
+  rememberStartedShell(session.id, shell?.file)
   const res = await window.oyakata.spawn({
     sessionId: session.id,
     vendor: session.vendor,
