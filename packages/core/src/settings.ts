@@ -9,7 +9,7 @@
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
 import { VENDORS, hasChatView, vendorById } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
-import { cleanLaunchOptions, hasLaunchOptions, type LaunchOptions } from './launch.ts'
+import { cleanLaunchOptions, hasLaunchOptions, PERMISSION_LEVELS, type LaunchOptions } from './launch.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
 import { parseQuickCommands, type QuickCommand } from './quickCommands.ts'
@@ -299,9 +299,20 @@ export function newSessionViewFields(settings: AppSettings | undefined, vendor: 
   return hasChatView(vendor) ? { view: 'chat', chatOnly: true } : { chatOnly: true }
 }
 
+/**
+ * Options for a session about to be started, with the mode that never asks taken out when the
+ * settings forbid it (see AppSettings.allowSkippingPermissions): the agent's own default stands
+ * in. Every way of starting a session (new page, schedule, draft, command) passes through this.
+ */
+export function withoutForbiddenPermission<T extends LaunchOptions | undefined>(settings: AppSettings | undefined, launch: T): T {
+  if (!launch?.permission || allowsSkippingPermissions(settings) || (PERMISSION_LEVELS[launch.permission] ?? 4) < 4) return launch
+  const { permission: _permission, ...rest } = launch
+  return (Object.keys(rest).length ? rest : undefined) as T
+}
+
 /** The options a new session for this agent starts with, before the user changes them. */
 export function newSessionDefaults(settings: AppSettings | undefined, vendor: VendorId): LaunchOptions {
-  return settings?.newSessionDefaults?.[vendor] ?? {}
+  return withoutForbiddenPermission(settings, settings?.newSessionDefaults?.[vendor]) ?? {}
 }
 
 /**

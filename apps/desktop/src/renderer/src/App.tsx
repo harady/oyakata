@@ -130,6 +130,7 @@ import {
   renameSession,
   cleanName,
   allowsSkippingPermissions,
+  withoutForbiddenPermission,
   applyCliRequest,
   addStartedSession,
   isFolderIn,
@@ -779,7 +780,7 @@ export function App() {
     } else {
       worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
     }
-    const launch = task.vendor === 'shell' ? undefined : { ...newSessionDefaults(current.settings, task.vendor), ...task.launch }
+    const launch = task.vendor === 'shell' ? undefined : withoutForbiddenPermission(current.settings, { ...newSessionDefaults(current.settings, task.vendor), ...task.launch })
     const view = newSessionView(current.settings, task.vendor)
     const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now(), view }
     const { session } = addStartedSession(stateRef.current ?? current, '', input)

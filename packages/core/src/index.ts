@@ -231,7 +231,7 @@ import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
-import { newSessionViewFields, parseSettings, type AppSettings } from './settings.ts'
+import { newSessionViewFields, parseSettings, withoutForbiddenPermission, type AppSettings } from './settings.ts'
 import {
   gridLayout,
   keepKnownSessions,
@@ -361,7 +361,7 @@ export function addSession(
     createdAt: Date.now(),
     ...newSessionViewFields(state.settings, input.vendor, input.view),
   }
-  const launch = input.vendor === 'shell' ? undefined : cleanLaunchOptions(input.launch)
+  const launch = input.vendor === 'shell' ? undefined : withoutForbiddenPermission(state.settings, cleanLaunchOptions(input.launch))
   if (launch) session.launch = launch
   if (launch?.permission) session.chosenPermission = launch.permission
   const withSession = { ...state, sessions: [...state.sessions, session] }
@@ -544,7 +544,7 @@ export function openDraft(
   }
   const cwd = input.cwd ?? input.fallbackCwd ?? ''
   const session: Session = { id, vendor: input.vendor, cwd, title: NEW_SESSION_TITLE, createdAt: Date.now(), draft: true }
-  const launch = input.vendor === 'shell' ? undefined : cleanLaunchOptions(input.launch)
+  const launch = input.vendor === 'shell' ? undefined : withoutForbiddenPermission(state.settings, cleanLaunchOptions(input.launch))
   if (launch) session.launch = launch
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const place = (l: LayoutNode): LayoutNode => {
@@ -570,7 +570,7 @@ export function updateDraft(state: AppState, id: string, patch: { vendor?: Vendo
       if (patch.useWorktree === true) next.useWorktree = true
       else if (patch.useWorktree === false) delete next.useWorktree
       if (patch.vendor || patch.launch) {
-        const launch = next.vendor === 'shell' ? undefined : cleanLaunchOptions(patch.launch)
+        const launch = next.vendor === 'shell' ? undefined : withoutForbiddenPermission(state.settings, cleanLaunchOptions(patch.launch))
         if (launch) next.launch = launch
         else delete next.launch
       }
@@ -611,7 +611,12 @@ export function startDraft(
         next.cwd = cwd
         next.worktree = worktree
       }
-      // What it starts with was chosen on the page (or is the settings' default).
+      // What it starts with was chosen on the page (or is the settings' default), unless forbidden since.
+      if (next.launch?.permission) {
+        const allowed = withoutForbiddenPermission(state.settings, next.launch)
+        if (allowed) next.launch = allowed
+        else delete next.launch
+      }
       if (next.launch?.permission) next.chosenPermission = next.launch.permission
       return next
     }),

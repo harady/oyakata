@@ -12,7 +12,7 @@ import { activateTab, paneHolding, sessionsInLayout, setPaneSession, tabsOf } fr
 import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
-import { canStartAsChat, newSessionViewFields } from './settings.ts'
+import { canStartAsChat, newSessionViewFields, withoutForbiddenPermission } from './settings.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
 import { OYAKATA_GUIDE } from './agentGuide.ts'
 import { SESSION_SEND_HELP, parseSessionRead,parseSessionSend, parseSessionWatch, type SessionListRequest, type SessionReadRequest, type SessionSendRequest, type SessionWatchRequest } from './sessionSend.ts'
@@ -369,7 +369,7 @@ export function addStartedSession(
   input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView },
 ): { state: AppState; session: Session } {
   const caller = state.sessions.find((s) => s.id === callerId)
-  const launch = input.vendor !== 'shell' ? input.launch : undefined
+  const launch = input.vendor !== 'shell' ? withoutForbiddenPermission(state.settings, input.launch) : undefined
   const session: Session = {
     id: input.id,
     vendor: input.vendor,

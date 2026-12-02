@@ -1,6 +1,19 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { allowsSkippingPermissions, offeredPermissionChoices, parseSettings, sessionNewPermission, updateSettings, type AppState, type Session } from './index.ts'
+import {
+  addSession,
+  createInitialState,
+  allowsSkippingPermissions,
+  newSessionDefaults,
+  offeredPermissionChoices,
+  openDraft,
+  parseSettings,
+  sessionNewPermission,
+  startDraft,
+  updateSettings,
+  type AppState,
+  type Session,
+} from './index.ts'
 
 const ids = (vendor: Parameters<typeof offeredPermissionChoices>[0], allow: boolean, keep?: string) => offeredPermissionChoices(vendor, allow, keep).map((p) => p.id)
 
@@ -37,4 +50,24 @@ test('a session started by another cannot be started in the mode that never asks
   // Without a mode asked, the app's own default is brought down under the line.
   const down = sessionNewPermission(caller, { agent: 'claude' }, { permission: 'bypassPermissions' }, {}, false)
   assert.ok('permission' in down && down.permission !== 'bypassPermissions')
+})
+
+test('a mode saved before skipping was turned off is not started: defaults, new sessions and drafts', () => {
+  const base = createInitialState()
+  const on: AppState = { ...base, settings: { newSessionDefaults: { claude: { permission: 'bypassPermissions', model: 'opus' } } } }
+  const off = updateSettings(on, { allowSkippingPermissions: false })
+  assert.equal(newSessionDefaults(on.settings, 'claude').permission, 'bypassPermissions')
+  assert.deepEqual(newSessionDefaults(off.settings, 'claude'), { model: 'opus' })
+  const kept = addSession(on, { vendor: 'claude', cwd: '/w', launch: { permission: 'bypassPermissions' } })
+  assert.equal(kept.session.launch?.permission, 'bypassPermissions')
+  const dropped = addSession(off, { vendor: 'claude', cwd: '/w', launch: { permission: 'bypassPermissions' } })
+  assert.equal(dropped.session.launch?.permission, undefined)
+  assert.equal(dropped.session.chosenPermission, undefined)
+  // A draft saved while allowed, started after it was turned off.
+  const draft = openDraft(on, { vendor: 'claude', cwd: '/w', launch: { permission: 'bypassPermissions' } }, 'd1')
+  assert.equal(draft.session.launch?.permission, 'bypassPermissions')
+  const started = startDraft({ ...draft.state, settings: off.settings }, 'd1')
+  const s = started.sessions.find((x) => x.id === 'd1')
+  assert.equal(s?.launch?.permission, undefined)
+  assert.equal(s?.chosenPermission, undefined)
 })
