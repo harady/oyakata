@@ -1577,6 +1577,7 @@ export function App() {
     projectFolder: shownSession && !shownSession.draft ? projectFolder(shownSession) : sideFolder,
     inApp: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && !s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
     onResume: (c: PastConversation) => void resumeConversation(c),
+    commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
   }
   /** Opens a web page (or a file) in the app's browser, as a tab of the pane in use; an empty one to type an address in. */
   const openPage = (url: string, reuse = false) => {
