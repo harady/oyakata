@@ -411,7 +411,10 @@ writeFileSync(
     version: 2,
     // A conversation to resume, as after an app restart.
     sessions: [{ id: 's_claude', vendor: 'claude', cwd: repo, title: 'Docs', createdAt: 0, vendorSessionId: '6f1e2d3c-4b5a-4987-8765-0123456789ab' }],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_claude' } }],
+    workbenches: [
+      { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_claude' } },
+      { id: 'wb_other', name: 'Other', layout: { kind: 'pane', id: 'p_2', sessionId: null } },
+    ],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: `node ${quote(fake)}` } },
   }),
@@ -964,8 +967,41 @@ try {
   check('a path that is not there stays words', (await pathsReply.innerText()).includes('docs/no-such-file.md'))
   await shot('chat-25-file-paths.png')
   await pathsReply.locator('.file-link').nth(1).click()
-  const opened = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
-  check('a click opens the file, found from the session’s folder', opened?.how === 'opened' && /packages[\\/]core[\\/]src[\\/]chat\.ts$/.test(opened.path), JSON.stringify(opened))
+  const editor = page.locator('.pane .file-editor .monaco-editor')
+  check('a click opens the file from the session’s folder in the editor', await soon(async () =>
+    (await page.locator('.pane .tab.on .tab-title').innerText()) === 'chat.ts' && (await editor.isVisible())))
+  await shot('chat-25a-file-editor.png')
+  await page.keyboard.press('Control+w')
+  await pathsReply.waitFor()
+
+  // Hold a file check until another workbench is on screen.
+  await app.evaluate(({ ipcMain }, checkedPath) => {
+    ipcMain.removeHandler('file:chat-editor-path')
+    ipcMain.handle('file:chat-editor-path', (_event, path) => {
+      if (!String(path).startsWith('packages/core/src/chat.ts')) return null
+      return new Promise((resolve) => {
+        globalThis.oyakataTestChatFileChecked = () => resolve(checkedPath)
+      })
+    })
+  }, join(repo, 'packages/core/src/chat.ts'))
+  await page.evaluate(() => {
+    window.addEventListener('oyakata:open-chat-editor-file', () => {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.body.dataset.chatFileChecked = 'yes'
+      }))
+    }, { once: true })
+  })
+  await pathsReply.locator('.file-link').nth(1).click()
+  check('the file check is pending', await soon(() => app.evaluate(() => Boolean(globalThis.oyakataTestChatFileChecked))))
+  const otherWorkbench = page.locator('.workbench', { has: page.getByText('Other', { exact: true }) })
+  await otherWorkbench.click()
+  check('another workbench is shown before the check finishes', await otherWorkbench.getAttribute('aria-current') === 'true')
+  await app.evaluate(() => globalThis.oyakataTestChatFileChecked?.())
+  const checkFinished = await page.waitForFunction(() => document.body.dataset.chatFileChecked === 'yes', null, { timeout: 5000 }).then(() => true, () => false)
+  check('a delayed file check does not open the file in another workbench', checkFinished && await page.locator('.pane .file-tab').count() === 0)
+  await page.locator('.workbench', { has: page.getByText('Main', { exact: true }) }).click()
+  await pathsReply.waitFor()
+
   // Right-click: the same menu as a path in a terminal.
   const pathMenu = page.locator('.link-menu')
   const linkLabel = await pathsReply.locator('.file-link').nth(1).innerText()

@@ -173,6 +173,7 @@ const known: Record<string, unknown> = {
   finishDraftSend: async () => {},
   onDraftAttachmentsChanged: () => () => {},
   imageFile: async () => null,
+  chatEditorPath: async () => null,
   imagePreview: async () => null,
   openFile: async () => '',
   fileExists: async () => false,
