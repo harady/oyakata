@@ -318,6 +318,7 @@ export const ja: Readonly<Record<string, string>> = {
   'A new worktree’s branch is named {example}. Worktrees already made stay where they are.': '新しい作業ブランチは {example} という名前になります。作ってあるものはそのままです。',
   'VS Code could not be opened': 'VS Code を開けませんでした',
   'Ctrl+click to open': 'Ctrl+クリックで開く',
+  'Click for link actions': 'クリックでリンクの操作を表示',
   '{n} unread': '未読 {n} 件',
   '{agent} finished': '{agent} が終わりました',
   '{agent} needs you': '{agent} が返事を待っています',
