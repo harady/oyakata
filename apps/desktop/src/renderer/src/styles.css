@@ -324,9 +324,11 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-group h3 { margin: 8px 10px 4px; font-size: 11px; font-weight: 700; color: var(--muted); }
 .changes-count { font-weight: 400; }
 .changes-group ul { list-style: none; margin: 0; padding: 0; }
-.changes-file-row { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 3px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.changes-file-row:hover, .changes-file.open > .changes-file-row { background: var(--accent-soft); }
-.changes-name { flex-shrink: 0; }
+.changes-file-heading { display: flex; align-items: center; }
+.changes-file-row { display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; padding: 3px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.changes-file-row:hover, .changes-file.open > .changes-file-heading { background: var(--accent-soft); }
+.changes-index-action, .changes-open-file { margin-right: 10px; }
+.changes-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changes-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); direction: rtl; text-align: left; }
 .changes-tag { flex-shrink: 0; padding: 0 4px; border-radius: 4px; background: var(--off-soft); color: var(--muted); font-size: 10px; }
 .changes-nums { margin-left: auto; flex-shrink: 0; font-variant-numeric: tabular-nums; }
@@ -752,6 +754,8 @@ button.p-branch:hover { text-decoration: underline; }
 .tab.drop-before::before, .tab-end.drop-before::before { content: ''; position: absolute; left: -1px; top: 3px; bottom: 3px; width: 2px; border-radius: 1px; background: var(--accent); }
 .tab-end { position: relative; flex: 1; min-width: 12px; }
 .tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tab-rename { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; white-space: nowrap; cursor: text; }
+.tab-rename:hover { text-decoration: underline; }
 .tab-edit { width: 14em; min-width: 6em; border: 1px solid var(--focus); border-radius: 5px; padding: 1px 5px; background: var(--field); color: var(--ink); font: inherit; }
 .tab-status { font-size: 11px; font-weight: 800; }
 .ts-needs-approval { color: var(--ask); }
@@ -820,15 +824,22 @@ button.p-branch:hover { text-decoration: underline; }
 
 /* The New session page: a page in the pane, with the agent picked from a list */
 .new-page { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.worktree-creating { justify-content: center; align-items: center; gap: 8px; color: var(--muted); }
+.worktree-draft-status { color: var(--muted); font-size: 11px; }
 .new-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 16px 12px 8px; }
 .new-picks { margin: auto; width: 100%; max-width: 640px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: start; }
 .new-card h3 { margin: 0 0 6px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .pick-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 4px; }
+.pick-filter { width: 100%; padding: 6px 8px; margin-bottom: 5px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; }
 .pick-item { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; border-radius: 6px; padding: 6px 8px; text-align: left; min-width: 0; }
 .pick-item:hover, .pick-item:focus-visible { background: var(--off-soft); outline: none; }
 .pick-item[aria-checked='true'] { background: var(--accent-soft); }
 .pick-item.more { color: var(--muted); border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; margin-top: 2px; }
 .pick-item.agent.missing .pi-label { color: var(--muted); }
+/* What to do next for the agent chosen, under the list. */
+.agent-next { margin: 8px 4px 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.agent-next a { color: var(--accent, inherit); }
+.agent-next .link-button { padding: 0 2px; text-decoration: underline; }
 /* Other well-known agents not found here, folded away below the list. */
 .other-agents { margin-top: 6px; font-size: 12px; }
 .other-agents > summary { cursor: pointer; color: var(--muted); padding: 2px 4px; }

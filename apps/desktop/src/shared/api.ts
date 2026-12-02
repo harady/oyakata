@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
+import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
 
 export interface BrowserDownload {
   id: string
@@ -58,6 +58,8 @@ export interface AgentCheck {
   /** null when it could not be told (no command, or the check timed out). */
   installed: boolean | null
   signIn: SignInState
+  /** What these come to: whether it can be started now (see agentReadiness). */
+  readiness: AgentReadiness
   models: ModelChoice[]
   /** The model, effort and permission mode it starts with when Oyakata passes none, as far as its files tell. */
   defaults: AgentDefaults
@@ -155,6 +157,20 @@ export interface SpawnRequest {
   stream?: Omit<ClaudeStreamStart, 'settingsFile'> & { fork?: string; beforeTurn?: string }
 }
 
+export const DRAFT_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024
+
+export interface DraftAttachment extends ChatAttachment {
+  id: string
+  name: string
+}
+
+export type DraftAttachmentSource = { path: string } | { data: Uint8Array; mime: string }
+
+export interface PreparedDraftAttachment {
+  id: string
+  path: string
+}
+
 export interface CodexFollowUp {
   id: number
   text: string
@@ -205,6 +221,15 @@ export type UpdateStatus =
   | { kind: 'ready'; version: string }
   | { kind: 'failed'; message: string }
 
+export type StageChangeResult = 'ok' | 'filtered' | 'failed'
+
+/** Where the committed list and its file diffs are read from. A string is a local branch name. */
+export type ChangesComparison = string | { commit: string }
+export interface ComparisonCommit {
+  id: string
+  subject: string
+}
+
 export interface ImageChange {
   /** null for an absent side; 'unavailable' for a side too large or unreadable. */
   before: string | null
@@ -246,6 +271,10 @@ export interface OyakataApi {
   keepAwakeStatus(): Promise<KeepAwakeStatus>
   onKeepAwakeStatus(listener: (status: KeepAwakeStatus) => void): () => void
   loadState(): Promise<unknown>
+  /** Whether the guide to a first session is shown: the first run with this data folder, until seen. */
+  firstRun(): Promise<boolean>
+  /** The guide seen or put off: not shown again. */
+  firstRunSeen(): Promise<void>
   /**
    * A change this window made to the state, as a patch (see core's statePatch.ts), numbered: the
    * main process keeps the state, and says when it has applied it (onStateApplied).
@@ -331,10 +360,14 @@ export interface OyakataApi {
   gitHead(folder: string): Promise<GitHead | null>
   /** Of these folders, the ones that are not there. */
   missingFolders(folders: string[]): Promise<string[]>
-  /** Working changes and commits since the usual base, or only commits when a local comparison branch is given. */
-  branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope, branch?: string): Promise<BranchChanges>
+  /** Working changes and commits since the usual base, or just the chosen committed comparison. */
+  branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<BranchChanges>
   /** Local branches of the session's repository available for comparison. */
   comparisonBranches(folder: string): Promise<string[]>
+  /** The recent commits reachable from the checked-out commit. */
+  comparisonCommits(folder: string): Promise<ComparisonCommit[]>
+  /** Stage or unstage a file listed under uncommitted changes. */
+  stageChangeFile(folder: string, stage: boolean, path: string, oldPath?: string): Promise<StageChangeResult>
   /** One folder of a session's folder (`sub` from its top, '' for the top); null when it cannot be read. */
   folderEntries(folder: string, sub: string): Promise<FolderListing | null>
   /** Copies files and folders dropped from the file manager into a folder of a session's folder, writing over nothing; null when it is not one. */
@@ -350,12 +383,14 @@ export interface OyakataApi {
   closeHtmlPreview(token: string): void
   /** A file of a session's folder as text to edit (see TextFile). */
   readTextFile(path: string): Promise<TextFile>
+  /** Resolve a diff path to a file that still exists in this session's working folder. */
+  changeFilePath(folder: string, path: string): Promise<string | null>
   /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
   /** The two image versions for one file in this changes view. */
-  changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, branch?: string): Promise<ImageChange | null>
+  changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ImageChange | null>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
-  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, branch?: string): Promise<RecordedPatch | null>
+  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<RecordedPatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
@@ -366,7 +401,7 @@ export interface OyakataApi {
   openPullRequest(root: string, branch: string): Promise<boolean>
   /** Makes a worktree for a new session started in a folder of a repository. */
   /** `options`: where it goes and what its branch starts with (the settings). */
-  createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string; branch?: string; pullRequest?: string }): Promise<CreateWorktreeResult>
+  createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string; commit?: string; branch?: string; pullRequest?: string }): Promise<CreateWorktreeResult>
   /** The branches a new worktree of the folder's repository may start from (newest first), and the default one; null outside a repository. */
   /** The branches a new worktree may start from (and be on), and those checked out in a worktree already. */
   /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */
@@ -393,6 +428,8 @@ export interface OyakataApi {
   removeWorktree(root: string, path: string, branch: string, options?: { discardChanges?: boolean; dropBranch?: boolean }): Promise<RemoveWorktreeResult>
   /** Whether a file is there (a relative path is taken from `cwd`); folders do not count. */
   fileExists(path: string, cwd?: string): Promise<boolean>
+  /** An editor-readable file in the session that names it, as an absolute path. */
+  chatEditorPath(path: string, cwd: string): Promise<string | null>
   /** An agent's commands and skills on disk, for the user and for a folder. */
   composerCommands(vendor: string, cwd: string): Promise<CommandItem[]>
   /** A folder's files, relative to it. */
@@ -443,6 +480,12 @@ export interface OyakataApi {
   pathForFile(file: File): string
   /** Saves a pasted image that has no file, and returns where; null when it is not an image this accepts. */
   saveAttachment(data: Uint8Array, mime: string): Promise<string | null>
+  draftAttachments(sessionId: string): Promise<DraftAttachment[]>
+  addDraftAttachment(sessionId: string, source: DraftAttachmentSource): Promise<DraftAttachment | null>
+  removeDraftAttachments(sessionId: string, ids: string[]): Promise<boolean>
+  prepareDraftAttachment(sessionId: string, id: string): Promise<PreparedDraftAttachment | null>
+  finishDraftSend(sessionId: string, ids: string[], sent: boolean): Promise<void>
+  onDraftAttachmentsChanged(listener: (sessionId: string, closed: boolean) => void): () => void
   /** A picture of a part of a page of the app's browser (its <webview>'s contents ID, where the part is in its view), saved: where, or null. */
   picturePagePart(webContentsId: number, rect: { x: number; y: number; width: number; height: number }): Promise<string | null>
   /** The name other Claude Code sessions send messages to for a conversation, or null when it is not running. */
