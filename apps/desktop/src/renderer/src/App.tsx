@@ -85,6 +85,8 @@ import {
   paneHolding,
   tabsOf,
   type JumpItem,
+  jumpItems,
+  needsAttention,
   type SessionWorktree,
   type ShortcutId,
   groupSessions,
@@ -1596,6 +1598,13 @@ export function App() {
       ? () => paneProps.onOpenShellTab(focusedId, shownSession.id)
       : undefined,
     jump: () => setOverlay('jump'),
+    nextAttentionSession: () => {
+      const items = jumpItems(state, paneProps.statusOf, '', shownHere).filter((item) => needsAttention(item.status))
+      if (!items.length) return
+      const current = items.findIndex((item) => item.session.id === shownHere)
+      const next = items[(current + 1) % items.length]!
+      if (next.session.id !== shownHere) jumpTo(next)
+    },
     // The files of the folder of the pane in use (none while it shows no session).
     quickOpen: () => {
       if (sideFolder) setOverlay('files')

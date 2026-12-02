@@ -41,6 +41,7 @@ export type ShortcutId =
   | 'effortMenu'
   | 'permissionMenu'
   | 'jump'
+  | 'nextAttentionSession'
   | 'quickOpen'
   | 'shortcuts'
   | 'settings'
@@ -66,6 +67,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'newSession', keys: 'Ctrl+N', label: 'New session', group: 'Sessions and tabs' },
   { id: 'newTerminalTab', keys: 'Ctrl+T', label: 'Open terminal here', group: 'Sessions and tabs' },
   { id: 'jump', keys: 'Ctrl+Shift+J', label: 'Jump to a session', group: 'Sessions and tabs' },
+  { id: 'nextAttentionSession', keys: 'Ctrl+Alt+A', label: 'Next session needing attention', group: 'Sessions and tabs' },
   { id: 'quickOpen', keys: 'Ctrl+P', label: 'Find a file of the session and open it', group: 'Sessions and tabs' },
   { id: 'closeTab', keys: 'Ctrl+W', label: 'Close tab (the session keeps running)', group: 'Sessions and tabs' },
   { id: 'closeEditorTabs', keys: 'Ctrl+Alt+W', label: 'Close all editor tabs', group: 'Sessions and tabs' },
@@ -122,6 +124,7 @@ export function repeatsWhileHeld(id: ShortcutId): boolean {
 export function matchShortcut(e: KeyPress): ShortcutId | null {
   if (e.metaKey || e.isComposing || e.keyCode === 229) return null
   const ctrl = e.ctrlKey
+  if (ctrl && e.altKey && !e.shiftKey && letter(e, 'a') && !e.getModifierState?.('AltGraph')) return 'nextAttentionSession'
   const shift = e.shiftKey
   if (e.altKey) return ctrl && !shift && letter(e, 'w') && !e.getModifierState?.('AltGraph') ? 'closeEditorTabs' : null
   if (!ctrl) {

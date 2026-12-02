@@ -175,8 +175,16 @@ try {
   check('an agent that needs the user notifies', await until(page, async () => (await notifications()).length === 2))
   check('saying so', (await notifications())[1]?.title === 'Other work - Claude needs you', JSON.stringify((await notifications())[1]))
 
+  cue('s_main', 'turn')
+  check('the current session has finished', await until(page, async () => (await row('Main work').innerText()).includes('Done')))
+  await page.keyboard.press('Control+Alt+KeyA')
+  check('Ctrl+Alt+A jumps to the session waiting for approval', await until(page, async () => saved().workbenches[0].layout.sessionId === 's_other'))
+  await page.keyboard.press('Control+Alt+KeyA')
+  check('pressing it again cycles to the other session awaiting attention', await until(page, async () => saved().workbenches[0].layout.sessionId === 's_main'))
+  await page.keyboard.press('Control+Alt+KeyA')
+  check('the attention cycle wraps to the first session', await until(page, async () => saved().workbenches[0].layout.sessionId === 's_other'))
+
   // Looking at it reads it.
-  await tab('Other work').click()
   check('showing the session reads it', await until(page, async () => !(await row('Other work').getAttribute('class')).includes('unread')))
   check('and the taskbar count goes', await until(page, async () => (await badge()) === 0))
 
