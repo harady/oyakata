@@ -10,11 +10,11 @@ export type SortBy = 'updated' | 'created' | 'name'
 
 export interface ListView {
   groupBy: GroupBy
+  /** Only show sessions belonging to this normalized project folder. */
+  projectFilter?: string
   sortBy: SortBy
   /** Oldest (or A) first when true. */
   ascending: boolean
-  /** Only show sessions belonging to this normalized project folder. */
-  projectFilter?: string
   statusFilter?: StatusGroup
 }
 
@@ -122,11 +122,11 @@ function compareSessions(view: ListView): (a: Session, b: Session) => number {
 }
 
 /** Filters and sorts the sessions, then groups them. Status and date groups have a fixed order. */
-export function groupSessions(sessions: readonly Session[], view: ListView, ctx: ListContext): SessionGroup[] {
+export function groupSessions(allSessions: readonly Session[], view: ListView, ctx: ListContext): SessionGroup[] {
   const project = view.projectFilter
-  const inProject = project ? sessions.filter((s) => projectKey(projectFolder(s), ctx.platform) === project) : sessions
+  const sessions = project ? allSessions.filter((s) => projectKey(projectFolder(s), ctx.platform) === project) : allSessions
   const filter: readonly SessionStatus[] | undefined = STATUS_GROUPS.find((g) => g.key === view.statusFilter)?.statuses
-  const sorted = (filter ? inProject.filter((s) => filter.includes(ctx.statusOf(s.id))) : [...inProject]).sort(compareSessions(view))
+  const sorted = (filter ? sessions.filter((s) => filter.includes(ctx.statusOf(s.id))) : [...sessions]).sort(compareSessions(view))
   if (view.groupBy === 'none') return sorted.length ? [{ key: 'all', label: '', sessions: sorted }] : []
 
   if (view.groupBy === 'status') {

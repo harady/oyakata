@@ -51,6 +51,13 @@ const check = (name, ok, detail = '') => {
 }
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
 const settle = (page) => page.waitForTimeout(500)
+const waitForSave = async (matches) => {
+  for (const end = Date.now() + 10_000; Date.now() < end;) {
+    if (matches(saved())) return true
+    await page.waitForTimeout(100)
+  }
+  return false
+}
 
 const app = await electron.launch({
   executablePath: electronPath,
@@ -111,15 +118,13 @@ try {
   await workbenchSection.locator('.workbench', { hasText: 'Review' }).dblclick()
   await workbenchSection.locator('.wb-edit').fill('Code review')
   await workbenchSection.locator('.wb-edit').press('Enter')
-  await settle(page)
-  check('double-click renames a workbench', saved().workbenches[1].name === 'Code review')
+  check('double-click renames a workbench', await waitForSave((state) => state.workbenches[1].name === 'Code review'))
   await workbenchSection.getByRole('button', { name: 'New workbench' }).click()
   await settle(page)
   check('＋ adds a workbench and switches to it', saved().workbenches.length === 3 && saved().activeWorkbenchId === saved().workbenches[2].id)
   await workbenchSection.locator('li', { hasText: 'Workbench 3' }).hover()
   await workbenchSection.getByRole('button', { name: 'Remove workbench Workbench 3' }).click()
-  await settle(page)
-  check('× removes a workbench', saved().workbenches.length === 2)
+  check('× removes a workbench', await waitForSave((state) => state.workbenches.length === 2))
   const asked = await questions.asked()
   check('it asked first, in the page, with no window of the system’s', asked.some((m) => m.includes('Workbench 3')) && systemWindows === 0, `${JSON.stringify(asked)} system windows: ${systemWindows}`)
 
@@ -209,9 +214,9 @@ try {
   await shot('sidebar-4-session-rename.png')
   await sessionName.fill('Renamed Beta')
   await sessionName.press('Enter')
-  await settle(page)
-  check('Enter saves the name on the row, the tab and disk', (await sessionRow('Renamed Beta').count()) === 1 &&
-    (await activeTabTitle()) === 'Renamed Beta' && saved().sessions.find((s) => s.id === 's_beta')?.title === 'Renamed Beta')
+  const renamed = await waitForSave((state) => state.sessions.find((s) => s.id === 's_beta')?.title === 'Renamed Beta')
+  check('Enter saves the name on the row, the tab and disk', renamed && (await sessionRow('Renamed Beta').count()) === 1 &&
+    (await activeTabTitle()) === 'Renamed Beta')
 
   await sessionRow('Renamed Beta').dblclick()
   await sessionName.fill('Discard this name')
