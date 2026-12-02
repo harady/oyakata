@@ -47,6 +47,8 @@ Antigravity has not been checked yet, so its status is estimated from the termin
 
 Each session remembers its vendor's conversation ID and resumes it the next time the app starts (`claude --resume <id>`, `codex resume <id>`, `grok --resume <id>`). For Codex, the ID is read from the session file Codex writes under `~/.codex/sessions` (or `$CODEX_HOME/sessions`). **New conversation** in the pane header starts over in the same folder.
 
+To open a local Claude Code conversation from your shell, close the conversation in that terminal, then run the Oyakata executable with `--resume-claude <conversation-id>`. Get the ID from Claude Code's `/status`. A conversation that is already open in Oyakata is shown in its existing tab.
+
 ## Install and update
 
 Windows: run `Oyakata-Setup-<version>.exe`. It installs for your user only (no administrator rights) and adds Start menu and desktop shortcuts. The installer is not code-signed yet, so Windows SmartScreen asks the first time; choose **More info**, then **Run anyway**.

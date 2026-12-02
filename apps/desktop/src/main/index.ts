@@ -9,8 +9,19 @@ import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir, release, type } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import {
+  activeWorkbench,
+  activateTab,
   applyStatePatch,
+  createInitialState,
+  diffState,
   isStatePatch,
+  paneHolding,
+  panesOf,
+  resumePastConversation,
+  savedState,
+  sessionOfConversation,
+  setPaneSession,
+  updateLayout,
   type StatePatch,
   type WindowPlace,
   parseState,
@@ -113,7 +124,8 @@ import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
 import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText } from './pullRequests'
-import { listPastConversations, pastConversationDetails } from './history'
+import { findPastClaudeConversation, listPastConversations, pastConversationDetails } from './history'
+import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from './claudeResume'
 import { copyFileToClipboard } from './fileClipboard'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
@@ -274,7 +286,8 @@ app.setName(productName)
 if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_USER_DATA)
 else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), devDataFolderName(app.getAppPath())))
 const draftAttachments = new DraftAttachments(app.getPath('userData'))
-const isFirstInstance = app.requestSingleInstanceLock()
+const launchResume = claudeResumeArg(process.argv.slice(process.defaultApp ? 2 : 1))
+const isFirstInstance = app.requestSingleInstanceLock(launchResume ? { claudeResume: launchResume.id ?? '' } : {})
 const uninstalling = process.platform === 'win32' && app.isPackaged && process.argv.includes('--stop-session-host-for-uninstall')
 // The person's shell's PATH (macOS and Linux: see loginShellEnv.ts), asked for at once, while
 // Electron starts.
@@ -2753,8 +2766,89 @@ function closeToTray(w: BrowserWindow): void {
   }
 }
 
-app.on('second-instance', () => {
-  if (!uninstalling) showWindow()
+const resumeRequests: (string | null)[] = launchResume ? [launchResume.id] : []
+let desktopStarted = false
+let resuming = false
+
+function resumeProblem(en: string, ja: string): void {
+  const message = uiLanguage === 'ja' ? ja : en
+  console.warn(message)
+  if (hiddenWindow) {
+    const tests = globalThis as { oyakataTestResumeProblems?: string[] }
+    tests.oyakataTestResumeProblems = [...(tests.oyakataTestResumeProblems ?? []), message]
+    return
+  }
+  void dialog.showMessageBox({ type: 'info', message })
+}
+
+async function resumeClaudeFromLaunch(id: string | null): Promise<void> {
+  if (!id) {
+    resumeProblem('Use --resume-claude with a Claude Code conversation ID.', '--resume-claude には Claude Code の会話 ID を指定してください。')
+    return
+  }
+  const known = sessionOfConversation(parseState(appState()) ?? createInitialState(), 'claude', id)
+  const existing = known && (isStreamSession(known.id) || (runsHere(known.id) && !agentEndedHere(known.id)))
+  const conversation = known ? { vendor: 'claude' as const, id, cwd: known.cwd, title: known.title } : await findPastClaudeConversation(id)
+  if (!conversation || !isAbsolute(conversation.cwd) || isNetworkPath(conversation.cwd)) {
+    resumeProblem('That local Claude Code conversation could not be found.', 'その Claude Code の会話はこの PC 上に見つかりませんでした。')
+    return
+  }
+  const tree = known ? null : await worktreeOf(conversation.cwd).catch(() => null)
+  if (!existing && await claudeConversationInUse(id)) {
+    resumeProblem('Close the Claude Code conversation in the other terminal before opening it here.', '別のターミナルで Claude Code の会話を閉じてから開いてください。')
+    return
+  }
+  const raw = appState()
+  const parsed = parseState(raw, { drafts: true })
+  const state = parsed ?? createInitialState()
+  const resumed = resumePastConversation(state, { ...conversation, ...(tree ? { worktree: tree } : {}) })
+  if (!resumed) return
+  const sessionId = resumed.session.id
+  const current = openWindows().find((w) => w.win === leadWindow())
+  const active = state.workbenches.find((w) => w.id === current?.workbenchId) ?? activeWorkbench(state)
+  const holder = state.workbenches.find((w) => paneHolding(w.layout, sessionId))
+  const target = paneHolding(active.layout, sessionId) ? active : holder ?? active
+  const pane = paneHolding(target.layout, sessionId) ?? panesOf(target.layout)[0]
+  if (!pane) return
+  const next = updateLayout(resumed.state, target.id, (layout) => holder
+    ? activateTab(layout, pane.id, sessionId)
+    : setPaneSession(layout, pane.id, sessionId))
+  const patch = diffState(parsed ? savedState(parsed) : raw, savedState(next))
+  if (patch) {
+    keepState(applyStatePatch(raw, patch))
+    for (const w of openWindows()) w.win.webContents.send('state:patched', patch, w.applied)
+  }
+  const destination = openWindows().find((w) => w.workbenchId === target.id) ?? current
+  if (destination) {
+    if (destination.workbenchId !== target.id) showWorkbenchIn(destination, target.id)
+    showWindow(destination.win)
+  } else {
+    openWorkbenchWindow(target.id)
+  }
+}
+
+async function drainClaudeResumeRequests(): Promise<void> {
+  if (!desktopStarted || resuming) return
+  resuming = true
+  try {
+    while (resumeRequests.length) {
+      try {
+        await resumeClaudeFromLaunch(resumeRequests.shift() ?? null)
+      } catch {
+        resumeProblem('The Claude Code conversation could not be opened.', 'Claude Code の会話を開けませんでした。')
+      }
+    }
+  } finally {
+    resuming = false
+  }
+}
+
+app.on('second-instance', (_event, _args, _cwd, data) => {
+  if (uninstalling) return
+  if (data && typeof data === 'object' && 'claudeResume' in data) {
+    resumeRequests.push(checkedClaudeResumeId(data.claudeResume))
+    void drainClaudeResumeRequests()
+  } else showWindow()
 })
 
 app.whenReady().then(async () => {
@@ -2958,6 +3052,8 @@ app.whenReady().then(async () => {
   startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved))
   startKeepAwake(keepAwakeMode(saved), (id) => ptys.has(id), (status) => send('awake:status', status))
   app.on('activate', () => showWindow())
+  desktopStarted = true
+  void drainClaudeResumeRequests()
 })
 
 /**
