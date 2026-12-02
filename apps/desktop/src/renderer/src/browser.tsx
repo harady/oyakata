@@ -36,6 +36,8 @@ interface WebviewElement extends HTMLElement {
   isLoading(): boolean
   executeJavaScript(code: string): Promise<unknown>
   getWebContentsId(): number
+  findInPage(text: string, options: { forward: boolean; findNext: boolean }): number
+  stopFindInPage(action: 'clearSelection'): void
 }
 
 /**
@@ -361,6 +363,91 @@ function ReloadButton(props: { disabled: boolean; onReload: (ignoreCache: boolea
   )
 }
 
+const FIND_EVENT = 'oyakata:find-in-browser'
+
+export function requestBrowserFind(target: EventTarget | null): boolean {
+  const body = target instanceof Element ? target.closest('.web-body') : null
+  const controls = body?.querySelector('.web-controls')
+  if (!controls) return false
+  controls.dispatchEvent(new Event(FIND_EVENT))
+  return true
+}
+
+interface PageMatch {
+  requestId: number
+  activeMatchOrdinal: number
+  matches: number
+  finalUpdate: boolean
+}
+
+function BrowserFind({ view, onClose }: { view: WebviewElement; onClose: () => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  const requestId = useRef<number | undefined>(undefined)
+  const [query, setQuery] = useState('')
+  const [match, setMatch] = useState<PageMatch>()
+  useLayoutEffect(() => {
+    input.current?.focus()
+    const receive = (event: Event) => {
+      const result = (event as Event & { result: PageMatch }).result
+      if (result.finalUpdate && result.requestId === requestId.current) setMatch(result)
+    }
+    const documentAddress = view.getURL().split('#', 1)[0]
+    const moveWithinDocument = (event: Event) => {
+      const { url, isMainFrame } = event as Event & { url?: string; isMainFrame?: boolean }
+      // Fragment links only scroll the current page. A client-side route can replace its content.
+      if (isMainFrame !== false && url && url.split('#', 1)[0] !== documentAddress) onClose()
+    }
+    view.addEventListener('found-in-page', receive)
+    view.addEventListener('did-navigate', onClose)
+    view.addEventListener('did-navigate-in-page', moveWithinDocument)
+    return () => {
+      view.removeEventListener('found-in-page', receive)
+      view.removeEventListener('did-navigate', onClose)
+      view.removeEventListener('did-navigate-in-page', moveWithinDocument)
+      if (view.isConnected) view.stopFindInPage('clearSelection')
+    }
+  }, [view, onClose])
+  const find = (text: string, forward: boolean, newSearch: boolean) => {
+    if (text) requestId.current = view.findInPage(text, { forward, findNext: newSearch })
+    else {
+      requestId.current = undefined
+      view.stopFindInPage('clearSelection')
+    }
+  }
+  const close = () => {
+    onClose()
+    view.focus()
+  }
+  const step = (forward: boolean) => {
+    if (match?.matches) find(query, forward, false)
+  }
+  return (
+    <div className="terminal-search web-find" role="search" onKeyDown={(e) => {
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        close()
+      } else if (e.key === 'Enter' && e.target === input.current) {
+        e.preventDefault()
+        step(!e.shiftKey)
+      }
+    }}>
+      <input ref={input} aria-label={t('Find in page')} placeholder={t('Find in page')} spellCheck={false} value={query}
+        onChange={(e) => {
+          const text = e.currentTarget.value
+          setQuery(text)
+          setMatch(undefined)
+          find(text, true, true)
+        }} />
+      <span className="ts-count" aria-live="polite">{match && (match.matches ? `${match.activeMatchOrdinal} / ${match.matches}` : t('No results'))}</span>
+      <button type="button" className="mini" aria-label={t('Previous match')} disabled={!match?.matches} onClick={() => step(false)}>↑</button>
+      <button type="button" className="mini" aria-label={t('Next match')} disabled={!match?.matches} onClick={() => step(true)}>↓</button>
+      <button type="button" className="mini" aria-label={t('Close')} title={t('Close (Esc)')} onClick={close}>×</button>
+    </div>
+  )
+}
+
 export function BrowserBar(props: {
   pageId: string
   initialUrl: string
@@ -376,6 +463,30 @@ export function BrowserBar(props: {
   const [refused, setRefused] = useState(false)
   const [siteToClear, setSiteToClear] = useState<{ guestId: number; origin: string } | null>(null)
   const input = useRef<HTMLInputElement>(null)
+  const controls = useRef<HTMLDivElement>(null)
+  const [findView, setFindView] = useState<WebviewElement>()
+  const closeFind = useCallback(() => setFindView(undefined), [])
+  const openFind = useCallback(() => {
+    const view = views.get(props.pageId)
+    if (!view || !ready.has(props.pageId)) return
+    const search = controls.current?.querySelector<HTMLInputElement>('.web-find input')
+    if (search) {
+      search.focus()
+      search.select()
+    }
+    setFindView(view)
+  }, [props.pageId])
+  useEffect(() => {
+    const el = controls.current
+    el?.addEventListener(FIND_EVENT, openFind)
+    const off = window.oyakata.onBrowserFind((guestId) => {
+      if (guestId === nav.guestId && !document.querySelector('.modal-backdrop, .palette-overlay')) openFind()
+    })
+    return () => {
+      el?.removeEventListener(FIND_EVENT, openFind)
+      off()
+    }
+  }, [nav.guestId, openFind])
   const addressField = useRef<HTMLDivElement>(null)
   const results = useRef<HTMLDivElement>(null)
   const historyId = useId()
@@ -429,133 +540,139 @@ export function BrowserBar(props: {
     }
   }
   return (
-    <div className="web-bar" role="toolbar" aria-label={t('Browser')}>
-      <button className="mini" disabled={!nav.canBack} aria-label={t('Back')} title={t('Back')} onClick={() => view()?.goBack()}>
-        ←
-      </button>
-      <button className="mini" disabled={!nav.canForward} aria-label={t('Forward')} title={t('Forward')} onClick={() => view()?.goForward()}>
-        →
-      </button>
-      {nav.loading ? (
-        <button className="mini" aria-label={t('Stop')} title={t('Stop')} onClick={() => view()?.stop()}>
-          ×
+    <div className="web-controls" ref={controls}>
+      <div className="web-bar" role="toolbar" aria-label={t('Browser')}>
+        <button className="mini" disabled={!nav.canBack} aria-label={t('Back')} title={t('Back')} onClick={() => view()?.goBack()}>
+          ←
         </button>
-      ) : (
-        <ReloadButton
-          disabled={!url || !ready.has(props.pageId)}
-          onReload={(ignoreCache) => {
-            if (ignoreCache) view()?.reloadIgnoringCache()
-            else view()?.reload()
-          }}
-        />
-      )}
-      <div ref={addressField} className={`web-address${refused ? ' refused' : ''}`}>
-        <input
-          ref={input}
-          value={typed ?? url}
-          placeholder={t('Type an address (localhost:3000, example.com)')}
-          aria-label={t('Address')}
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={expanded}
-          aria-controls={expanded ? historyId : undefined}
-          aria-activedescendant={expanded && matches[selected] ? `${historyId}-${selected}` : undefined}
-          aria-invalid={refused || undefined}
-          title={refused ? t('Only web addresses (http, https) and files open here') : undefined}
-          spellCheck={false}
-          onChange={(e) => {
-            setTyped(e.target.value)
-            setRefused(false)
-            setSelected(-1)
-            if (!historyAnchor) showHistory()
-          }}
-          onFocus={(e) => {
-            e.target.select()
-            showHistory()
-          }}
-          onClick={() => { if (!historyAnchor) showHistory() }}
-          onBlur={hideHistory}
-          onKeyDown={keys}
-        />
-        {viewportWidth && (
-          <button
-            type="button"
-            className="web-viewport-chip"
-            title={t('Reset page width')}
-            aria-label={t('Reset page width ({width} px)', { width: viewportWidth })}
-            onClick={() => { setWidth(undefined); input.current?.focus() }}
-          >
-            {t('{width} px', { width: viewportWidth })}
+        <button className="mini" disabled={!nav.canForward} aria-label={t('Forward')} title={t('Forward')} onClick={() => view()?.goForward()}>
+          →
+        </button>
+        {nav.loading ? (
+          <button className="mini" aria-label={t('Stop')} title={t('Stop')} onClick={() => view()?.stop()}>
+            ×
           </button>
-        )}
-        {expanded && (
-          <div
-            ref={results}
-            id={historyId}
-            className="options-menu web-history"
-            role="listbox"
-            aria-label={t('Recent local pages')}
-            style={{
-              left: historyAnchor.left,
-              width: historyAnchor.width,
-              ...(window.innerHeight - historyAnchor.bottom < 160 && historyAnchor.top > window.innerHeight - historyAnchor.bottom
-                ? { bottom: window.innerHeight - historyAnchor.top + 4, maxHeight: Math.min(240, historyAnchor.top - 8) }
-                : { top: historyAnchor.bottom + 4, maxHeight: Math.min(240, window.innerHeight - historyAnchor.bottom - 8) }),
+        ) : (
+          <ReloadButton
+            disabled={!url || !ready.has(props.pageId)}
+            onReload={(ignoreCache) => {
+              if (ignoreCache) view()?.reloadIgnoringCache()
+              else view()?.reload()
             }}
-          >
-            {matches.map((address, i) => (
-              <button
-                type="button"
-                key={address}
-                id={`${historyId}-${i}`}
-                className="menu-item web-history-option"
-                role="option"
-                tabIndex={-1}
-                aria-selected={i === selected}
-                title={address}
-                onPointerDown={(e) => e.preventDefault()}
-                onClick={() => go(address)}
-              >
-                {address}
-              </button>
-            ))}
-          </div>
+          />
         )}
+        <div ref={addressField} className={`web-address${refused ? ' refused' : ''}`}>
+          <input
+            ref={input}
+            value={typed ?? url}
+            placeholder={t('Type an address (localhost:3000, example.com)')}
+            aria-label={t('Address')}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={expanded}
+            aria-controls={expanded ? historyId : undefined}
+            aria-activedescendant={expanded && matches[selected] ? `${historyId}-${selected}` : undefined}
+            aria-invalid={refused || undefined}
+            title={refused ? t('Only web addresses (http, https) and files open here') : undefined}
+            spellCheck={false}
+            onChange={(e) => {
+              setTyped(e.target.value)
+              setRefused(false)
+              setSelected(-1)
+              if (!historyAnchor) showHistory()
+            }}
+            onFocus={(e) => {
+              e.target.select()
+              showHistory()
+            }}
+            onClick={() => { if (!historyAnchor) showHistory() }}
+            onBlur={hideHistory}
+            onKeyDown={keys}
+          />
+          {viewportWidth && (
+            <button
+              type="button"
+              className="web-viewport-chip"
+              title={t('Reset page width')}
+              aria-label={t('Reset page width ({width} px)', { width: viewportWidth })}
+              onClick={() => { setWidth(undefined); input.current?.focus() }}
+            >
+              {t('{width} px', { width: viewportWidth })}
+            </button>
+          )}
+          {expanded && (
+            <div
+              ref={results}
+              id={historyId}
+              className="options-menu web-history"
+              role="listbox"
+              aria-label={t('Recent local pages')}
+              style={{
+                left: historyAnchor.left,
+                width: historyAnchor.width,
+                ...(window.innerHeight - historyAnchor.bottom < 160 && historyAnchor.top > window.innerHeight - historyAnchor.bottom
+                  ? { bottom: window.innerHeight - historyAnchor.top + 4, maxHeight: Math.min(240, historyAnchor.top - 8) }
+                  : { top: historyAnchor.bottom + 4, maxHeight: Math.min(240, window.innerHeight - historyAnchor.bottom - 8) }),
+              }}
+            >
+              {matches.map((address, i) => (
+                <button
+                  type="button"
+                  key={address}
+                  id={`${historyId}-${i}`}
+                  className="menu-item web-history-option"
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={i === selected}
+                  title={address}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() => go(address)}
+                >
+                  {address}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {props.tools}
+        <button
+          className="mini"
+          disabled={!/^https?:\/\//i.test(url)}
+          aria-label={t('Open in your browser')}
+          title={t('Open in your browser')}
+          onClick={() => window.open(url)}
+        >
+          ↗
+        </button>
+        <button className="mini" disabled={!url} aria-label={t('Developer tools')} title={t('Developer tools')} onClick={() => view()?.openDevTools()}>
+          {'</>'}
+        </button>
+        <ChipMenu className="web-width-menu-button" ariaLabel={t('Browser options')} title={t('Browser options')} label="⋯" below minRoomBelow={290}>
+          {(close) => (
+            <MenuList>
+              <button type="button" className="menu-item" role="menuitem" disabled={!nav.guestId} onClick={() => { close(); openFind() }}>
+                {t('Find in page')}
+              </button>
+              <div className="menu-heading">{t('Page width')}</div>
+              <MenuItem label={t('Fit to pane')} checked={!viewportWidth} onPick={() => { setWidth(undefined); close() }} />
+              {viewportPresets.map(({ label, width }) => (
+                <MenuItem key={width} label={t(label)} hint={t('{width} px', { width })} checked={viewportWidth === width} onPick={() => { setWidth(width); close() }} />
+              ))}
+              {origin && nav.guestId !== undefined && (
+                <button className="menu-item" type="button" role="menuitem" onClick={() => {
+                  if (nav.guestId === undefined) return
+                  close()
+                  setSiteToClear({ guestId: nav.guestId, origin })
+                }}>
+                  {t('Clear site data…')}
+                </button>
+              )}
+            </MenuList>
+          )}
+        </ChipMenu>
+        {siteToClear && <BrowserSiteDataDialog {...siteToClear} onClose={() => setSiteToClear(null)} />}
       </div>
-      {props.tools}
-      <button
-        className="mini"
-        disabled={!/^https?:\/\//i.test(url)}
-        aria-label={t('Open in your browser')}
-        title={t('Open in your browser')}
-        onClick={() => window.open(url)}
-      >
-        ↗
-      </button>
-      <button className="mini" disabled={!url} aria-label={t('Developer tools')} title={t('Developer tools')} onClick={() => view()?.openDevTools()}>
-        {'</>'}
-      </button>
-      <ChipMenu className="web-width-menu-button" ariaLabel={t('Browser options')} title={t('Browser options')} label="⋯" below minRoomBelow={290}>
-        {(close) => (
-          <MenuList>
-            <div className="menu-heading">{t('Page width')}</div>
-            <MenuItem label={t('Fit to pane')} checked={!viewportWidth} onPick={() => { setWidth(undefined); close() }} />
-            {viewportPresets.map(({ label, width }) => (
-              <MenuItem key={width} label={t(label)} hint={t('{width} px', { width })} checked={viewportWidth === width} onPick={() => { setWidth(width); close() }} />
-            ))}
-            {origin && nav.guestId !== undefined && (
-              <button className="menu-item" type="button" role="menuitem" onClick={() => {
-                if (nav.guestId === undefined) return
-                close()
-                setSiteToClear({ guestId: nav.guestId, origin })
-              }}>
-                {t('Clear site data…')}
-              </button>
-            )}
-          </MenuList>
-        )}
-      </ChipMenu>
-      {siteToClear && <BrowserSiteDataDialog {...siteToClear} onClose={() => setSiteToClear(null)} />}
+      {findView && <BrowserFind view={findView} onClose={closeFind} />}
     </div>
   )
 }

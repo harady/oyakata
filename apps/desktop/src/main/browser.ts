@@ -32,7 +32,7 @@ function setUpSession(): void {
  * session and no more than a web page may do, whatever the page asked for. `onOpen` is told of a
  * web page one of them wants to open in a new window (it opens as a tab instead).
  */
-export function guardWebviews(page: WebContents, onOpen: (url: string) => void): void {
+export function guardWebviews(page: WebContents, onOpen: (url: string) => void, onCopy: (url: string) => void): void {
   setUpSession()
   page.on('will-attach-webview', (e, prefs, params) => {
     delete prefs.preload
@@ -57,6 +57,20 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void):
       return
     }
     registerBrowserDownloadPage(guest, page)
+    guest.on('before-input-event', (event, input) => {
+      const primary = process.platform === 'darwin' ? input.meta && !input.control : input.control && !input.meta
+      if (input.type !== 'keyDown' || input.isComposing || !primary || input.alt) return
+      const key = input.key.toLowerCase()
+      if (input.shift && key === 'c') {
+        const url = guest.getURL()
+        if (!url || url === 'about:blank' || !loadable(url)) return
+        event.preventDefault()
+        if (!input.isAutoRepeat) onCopy(url)
+      } else if (!input.shift && key === 'f') {
+        event.preventDefault()
+        if (!input.isAutoRepeat && !page.isDestroyed()) page.send('browser:find', guest.id)
+      }
+    })
     guest.setWindowOpenHandler(({ url }) => {
       if (/^https?:\/\//i.test(url)) onOpen(url)
       return { action: 'deny' }

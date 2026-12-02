@@ -167,6 +167,11 @@ const api: OyakataApi = {
     ipcRenderer.on('browser:open', listener)
     return () => ipcRenderer.removeListener('browser:open', listener)
   },
+  onBrowserFind: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, guestId: number) => cb(guestId)
+    ipcRenderer.on('browser:find', listener)
+    return () => ipcRenderer.removeListener('browser:find', listener)
+  },
   browserDownloads: (guestId) => ipcRenderer.invoke('browser:downloads', guestId),
   onBrowserDownloads: (cb) => {
     const listener = (_e: IpcRendererEvent, guestId: number, rows: BrowserDownload[]) => cb(guestId, rows)
