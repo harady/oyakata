@@ -116,8 +116,8 @@ export interface Session {
    */
   forkOf?: string
   /**
-   * Claude Code: where in `forkOf`'s conversation the copy ends (a record's UUID), when the session
-   * was taken back to before one of its messages (see rewindConversation). Unset: all of it.
+   * Where a rewind's copy of `forkOf` ends. Claude Code retains this record. Codex excludes this
+   * turn. Unset: copy the whole conversation.
    */
   forkAt?: string
   /** When the session last did something: a prompt, a reply, a request for approval. Unset until then. */
@@ -445,13 +445,14 @@ export function continueInTerminal(state: AppState, fromSessionId: string, id: s
 }
 
 /** Copies a Codex conversation into a chat tab using the same working folder. */
-export function forkCodexChat(state: AppState, fromSessionId: string, title: string, id: string = newId('s')): { state: AppState; session: Session } | null {
+export function forkCodexChat(state: AppState, fromSessionId: string, title: string, id: string = newId('s'), beforeTurn?: string): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
   if (!from || from.vendor !== 'codex' || !from.chatOnly || from.draft || from.archived) return null
-  return copyConversationToTab(state, from, id, title)
+  if (beforeTurn !== undefined && !isValidVendorSessionId(beforeTurn)) return null
+  return copyConversationToTab(state, from, id, title, beforeTurn)
 }
 
-function copyConversationToTab(state: AppState, from: Session, id: string, chatTitle?: string): { state: AppState; session: Session } | null {
+function copyConversationToTab(state: AppState, from: Session, id: string, chatTitle?: string, forkAt?: string): { state: AppState; session: Session } | null {
   if (!isValidVendorSessionId(from.vendorSessionId)) return null
   const session: Session = {
     id,
@@ -460,6 +461,7 @@ function copyConversationToTab(state: AppState, from: Session, id: string, chatT
     title: chatTitle ?? from.title,
     createdAt: Date.now(),
     forkOf: from.vendorSessionId,
+    ...(forkAt ? { forkAt } : {}),
     ...(chatTitle === undefined ? {} : { chatOnly: true, view: 'chat' }),
     ...(from.launch ? { launch: from.launch } : {}),
     ...(from.chosenPermission ? { chosenPermission: from.chosenPermission } : {}),
@@ -816,7 +818,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (chatOnly === true && (out.vendor === 'claude' || out.vendor === 'codex' || acpAgentArgs(out.vendor))) out.chatOnly = true
     if ((out.vendor === 'claude' || out.vendor === 'codex') && !out.vendorSessionId && isValidVendorSessionId(forkOf)) {
       out.forkOf = forkOf
-      if (out.vendor === 'claude' && typeof forkAt === 'string' && isValidVendorSessionId(forkAt)) out.forkAt = forkAt
+      if ((out.vendor === 'claude' || out.chatOnly) && isValidVendorSessionId(forkAt)) out.forkAt = forkAt
     }
     return out
   })

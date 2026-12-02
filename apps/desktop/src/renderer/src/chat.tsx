@@ -48,6 +48,7 @@ import {
   type ChatAttachment,
   type ChatEntry,
   type ChatItem,
+  type CodexChatTurn,
   type ChatAsk,
   type ChatTool,
   type SentMessage,
@@ -100,6 +101,7 @@ interface Conversation {
   shortUpTo: number
   /** Calls read again in full when opened, kept so from then on. */
   opened: Set<string>
+  codexTurn: CodexChatTurn
 }
 const conversations = new Map<string, Conversation>()
 /**
@@ -195,6 +197,7 @@ function conversationFor(session: Session): Conversation {
     stop: null,
     shortUpTo: 0,
     opened: new Set(),
+    codexTurn: { firstUserIn: null },
   }
   conversations.set(session.id, c)
   return c
@@ -206,8 +209,11 @@ function follow(c: Conversation): void {
   const off = window.oyakata.onChatEntries((id, entries, reset, at, caughtUp) => {
     if (id !== c.sessionId) return
     c.at = at
-    if (reset) c.shortUpTo = 0
-    const items = reduceChat(reset ? [] : c.view.items, entries)
+    if (reset) {
+      c.shortUpTo = 0
+      c.codexTurn.firstUserIn = null
+    }
+    const items = reduceChat(reset ? [] : c.view.items, entries, c.codexTurn)
     keepShort(c, items)
     // Loaded once read to the end: a long conversation read from its start comes oldest first, in
     // pieces, and is not shown (nor scrolled to where it was read) until it is all there.
@@ -1244,10 +1250,10 @@ function PastedText(props: { text: string }) {
 }
 
 /**
- * Taking the chat back to before one of its messages, where it can be (a chat-only Claude Code
- * session): `busy` while a turn goes on, when it waits.
+ * Taking a chat-only session back to before one of its messages, between turns.
  */
 const Rewind = createContext<{
+  vendor: 'claude' | 'codex'
   busy: boolean
   /** Resolves with why it could not, or null once done. */
   go: (req: RewindRequest) => Promise<string | null>
@@ -1260,12 +1266,11 @@ const Rewind = createContext<{
  * only the conversation, or only the files. `after`: where the conversation stood before the
  * message `messageId`; `text`: the message, put back in the box.
  */
-export interface RewindRequest {
-  mode: 'both' | 'conversation' | 'code'
-  after: string | null
-  messageId: string
-  text: string
-}
+export type RewindRequest = { text: string } & (
+  | { vendor: 'claude'; mode: 'both' | 'conversation' | 'code'; after: string | null; messageId: string }
+  | { vendor: 'codex'; beforeTurn: string }
+)
+type RewindMode = Extract<RewindRequest, { vendor: 'claude' }>['mode']
 
 /** "Rewind to here" beside a message the user typed, offering what the agent's own rewind does. */
 function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
@@ -1274,6 +1279,7 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
   const [doing, setDoing] = useState(false)
   const [failed, setFailed] = useState('')
   const { item } = props
+  const codex = rewind?.vendor === 'codex'
   const files = useMemo(() => (open && rewind ? rewind.filesSince(item.id) : []), [open, rewind, item.id])
   const busy = !!rewind?.busy
   // A turn begun while the menu is open (a message sent, one from another session) closes it.
@@ -1283,22 +1289,25 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
       setFailed('')
     }
   }, [busy, doing])
-  if (!rewind || item.after === undefined) return null
+  if (!rewind || (codex ? !item.codexTurnId : item.after === undefined)) return null
   const text = item.parts ? item.parts.map((p) => p.text).join('\n') : item.text
   const close = () => {
     setOpen(false)
     setFailed('')
   }
-  const go = (mode: RewindRequest['mode']) => {
+  const go = (mode: RewindMode) => {
     setDoing(true)
     setFailed('')
-    void rewind.go({ mode, after: item.after ?? null, messageId: item.id, text }).then((why) => {
+    const request: RewindRequest = codex
+      ? { vendor: 'codex', beforeTurn: item.codexTurnId!, text }
+      : { vendor: 'claude', mode, after: item.after ?? null, messageId: item.id, text }
+    void rewind.go(request).then((why) => {
       setDoing(false)
       if (why) setFailed(why)
       else close()
     })
   }
-  const choice = (mode: RewindRequest['mode'], label: string, first = false) => (
+  const choice = (mode: RewindMode, label: string, first = false) => (
     <button type="button" role="menuitem" autoFocus={first} disabled={doing || busy} onClick={() => go(mode)}>
       {label}
     </button>
@@ -1319,7 +1328,10 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
       {open && (
         <div className="chat-rewind-menu" role="menu" onKeyDown={(e) => e.key === 'Escape' && close()}>
           <p className="chat-rewind-note">
-            {item.images.length
+              {codex ? (item.images.length
+                ? t('Continue in a new chat from before this message. Its text goes back into the box. Its pictures stay in the original chat.')
+                : t('Continue in a new chat from before this message. Its text goes back into the box and the original chat is kept.'))
+                : item.images.length
               ? t('Go on from before this message. Its text is put back in the box, but not its pictures. The conversation as it is now stays in the history.')
               : t('Go on from before this message, which is put back in the box. The conversation as it is now stays in the history.')}
           </p>
@@ -1346,6 +1358,7 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
             <p className="chat-rewind-failed" role="alert">
               {failed}
             </p>
+            {codex && <p className="chat-rewind-note">{t('Files stay as they are. Both chats use the same files.')}</p>}
           )}
         </div>
       )}
@@ -1566,18 +1579,18 @@ export function ChatView(props: {
 }) {
   const { session, status, onRewind } = props
   const { items, loaded } = useConversation(session)
-  // Offered for a chat-only Claude Code session with a conversation, at rest between turns.
-  const rewindBusy = status === 'working' || status === 'needs-approval' || status === 'background'
+  const compacting = useCompacting(session.id)
+  const codexRewind = usesCodexAppServer(session) && !chatTerminal().remote
+  const rewindBusy = status === 'working' || status === 'needs-approval' || status === 'background' || (codexRewind && compacting)
   const itemsNow = useRef(items)
   itemsNow.current = items
   const rewind = useMemo(
     () =>
-      onRewind && session.vendor === 'claude' && session.chatOnly && session.vendorSessionId
-        ? { busy: rewindBusy, go: onRewind, filesSince: (messageId: string) => filesChangedSince(itemsNow.current, messageId) }
+      onRewind && session.chatOnly && session.vendorSessionId && (session.vendor === 'claude' || codexRewind)
+        ? { vendor: codexRewind ? 'codex' as const : 'claude' as const, busy: rewindBusy, go: onRewind, filesSince: (messageId: string) => codexRewind ? [] : filesChangedSince(itemsNow.current, messageId) }
         : null,
-    [onRewind, session.vendor, session.chatOnly, session.vendorSessionId, rewindBusy],
+    [onRewind, session.vendor, session.chatOnly, session.vendorSessionId, codexRewind, rewindBusy],
   )
-  const compacting = useCompacting(session.id)
   const readWholeHere = useCallback((toolIds: readonly string[]) => void readWhole(conversationFor(session), toolIds), [session])
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.
   const chatOnly = runsChatOnly(session)
@@ -2345,7 +2358,7 @@ function Composer(props: {
       {!running && status !== 'not-started' && (
         <div className="composer-note" role="status">
           ■ {t('{agent} is not running. Restart it from the pane header.', { agent: label })}
-          {chatTerminal().exitError(session.id) && <pre className="composer-error">{chatTerminal().exitError(session.id)}</pre>}
+          {chatTerminal().exitError(session.id) && <pre className="composer-error">{t(chatTerminal().exitError(session.id) ?? '')}</pre>}
         </div>
       )}
       {failed && running && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
