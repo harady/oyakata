@@ -8,6 +8,7 @@ import {
   offeredPermissionChoices,
   openDraft,
   parseSettings,
+  pinPermissionAwayFromSkipping,
   sessionNewPermission,
   startDraft,
   updateSettings,
@@ -50,6 +51,19 @@ test('a session started by another cannot be started in the mode that never asks
   // Without a mode asked, the app's own default is brought down under the line.
   const down = sessionNewPermission(caller, { agent: 'claude' }, { permission: 'bypassPermissions' }, {}, false)
   assert.ok('permission' in down && down.permission !== 'bypassPermissions')
+})
+
+test('an agent that starts in the mode that never asks by itself is told an asking mode while skipping is off', () => {
+  const on: AppState = { ...createInitialState(), settings: {} }
+  const off = updateSettings(on, { allowSkippingPermissions: false })
+  const own = { runs: 'bypassPermissions' }
+  assert.equal(pinPermissionAwayFromSkipping(on.settings, 'claude', undefined, own), undefined)
+  assert.deepEqual(pinPermissionAwayFromSkipping(off.settings, 'claude', { model: 'opus' }, own), { model: 'opus', permission: 'manual' })
+  assert.equal(pinPermissionAwayFromSkipping(off.settings, 'codex', undefined, { runs: 'full-access' })?.permission, 'workspace-write')
+  // Its own default asks, or a mode is chosen: left as they are.
+  assert.equal(pinPermissionAwayFromSkipping(off.settings, 'claude', undefined, { runs: 'acceptEdits' }), undefined)
+  assert.deepEqual(pinPermissionAwayFromSkipping(off.settings, 'claude', { permission: 'plan' }, own), { permission: 'plan' })
+  assert.equal(pinPermissionAwayFromSkipping(off.settings, 'claude', undefined, {}), undefined)
 })
 
 test('a mode saved before skipping was turned off is not started: defaults, new sessions and drafts', () => {

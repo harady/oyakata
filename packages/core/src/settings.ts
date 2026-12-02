@@ -9,7 +9,7 @@
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
 import { VENDORS, hasChatView, vendorById } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
-import { cleanLaunchOptions, hasLaunchOptions, PERMISSION_LEVELS, type LaunchOptions } from './launch.ts'
+import { cleanLaunchOptions, hasLaunchOptions, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
 import { parseQuickCommands, type QuickCommand } from './quickCommands.ts'
@@ -308,6 +308,25 @@ export function withoutForbiddenPermission<T extends LaunchOptions | undefined>(
   if (!launch?.permission || allowsSkippingPermissions(settings) || (PERMISSION_LEVELS[launch.permission] ?? 4) < 4) return launch
   const { permission: _permission, ...rest } = launch
   return (Object.keys(rest).length ? rest : undefined) as T
+}
+
+/**
+ * With skipping forbidden, an agent whose own settings start it in the mode that never asks must
+ * be told a mode: with none passed, it would use its own. The agent's asking default stands in
+ * (`defaults`: as read from its settings, see DefaultPermission). Options with a mode, or an
+ * agent that starts in an allowed one, are returned as they are.
+ */
+export function pinPermissionAwayFromSkipping(
+  settings: AppSettings | undefined,
+  vendor: VendorId,
+  launch: LaunchOptions | undefined,
+  defaults: { runs?: string } | undefined,
+): LaunchOptions | undefined {
+  if (allowsSkippingPermissions(settings) || !hasLaunchOptions(vendor) || launch?.permission) return launch
+  const own = VENDOR_DEFAULT_PERMISSION[vendor]
+  const starts = defaults?.runs ?? own
+  if (starts === undefined || (PERMISSION_LEVELS[starts] ?? 4) < 4 || own === undefined) return launch
+  return { ...launch, permission: own }
 }
 
 /** The options a new session for this agent starts with, before the user changes them. */

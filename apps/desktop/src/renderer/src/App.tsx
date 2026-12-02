@@ -130,6 +130,7 @@ import {
   renameSession,
   cleanName,
   allowsSkippingPermissions,
+  pinPermissionAwayFromSkipping,
   withoutForbiddenPermission,
   applyCliRequest,
   addStartedSession,
@@ -780,7 +781,8 @@ export function App() {
     } else {
       worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
     }
-    const launch = task.vendor === 'shell' ? undefined : withoutForbiddenPermission(current.settings, { ...newSessionDefaults(current.settings, task.vendor), ...task.launch })
+    const wanted = task.vendor === 'shell' ? undefined : withoutForbiddenPermission(current.settings, { ...newSessionDefaults(current.settings, task.vendor), ...task.launch })
+    const launch = task.vendor === 'shell' ? undefined : pinPermissionAwayFromSkipping(current.settings, task.vendor, wanted, await window.oyakata.defaultPermission(task.vendor, cwd))
     const view = newSessionView(current.settings, task.vendor)
     const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now(), view }
     const { session } = addStartedSession(stateRef.current ?? current, '', input)
@@ -1245,6 +1247,10 @@ export function App() {
         const found = await window.oyakata.worktreeOf(session.cwd)
         if (found) worktree = { ...found, cwd: session.cwd }
       }
+      // With running without asking forbidden, an agent that starts in that mode by itself is told one.
+      const current = stateRef.current?.sessions.find((s) => s.id === session.id)
+      const pinned = pinPermissionAwayFromSkipping(stateRef.current?.settings, session.vendor, current?.launch, await window.oyakata.defaultPermission(session.vendor, session.cwd))
+      if (pinned !== current?.launch) update((s) => updateDraft(s, session.id, { launch: pinned }))
       update((s) => startDraft(s, session.id, { message, view, worktree }))
       // Before the pane draws the session, so one that waits for it does not start first.
       if (useWorktree && worktree) setUpWorktree(session.id, [worktree.root, session.cwd], worktree.branch)
