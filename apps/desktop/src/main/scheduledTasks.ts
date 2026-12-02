@@ -39,8 +39,6 @@ let isWorking: (sessionId: string) => boolean = () => false
 let changed: () => void = () => {}
 let timer: ReturnType<typeof setTimeout> | null = null
 let looking = false
-/** The sessions the schedule started (not those of "Run now"): only these count toward MAX_RUNNING. */
-const scheduledSessions = new Set<string>()
 
 function load(): Saved {
   try {
@@ -160,7 +158,7 @@ export async function lookNow(now = Date.now()): Promise<void> {
 function runningCount(): number {
   return saved.tasks.filter((t) => {
     // The latest run the schedule started: one started by hand is not counted.
-    const last = saved.runs[t.id]?.findLast((r) => r.status === 'started' && !!r.sessionId && scheduledSessions.has(r.sessionId))
+    const last = saved.runs[t.id]?.findLast((r) => r.status === 'started' && !!r.sessionId && !r.manual)
     return !!last?.sessionId && (Date.now() - last.at < SETTLE_MS || isWorking(last.sessionId))
   }).length
 }
@@ -218,9 +216,8 @@ async function run(task: ScheduledTask, dueAt: number, check = false): Promise<S
   } catch (err) {
     started = { ok: false, error: err instanceof Error ? err.message : String(err) }
   }
-  if (started.ok && check) scheduledSessions.add(started.sessionId)
   const record: ScheduledRun = started.ok
-    ? { taskId: task.id, dueAt, at: Date.now(), status: 'started', sessionId: started.sessionId }
+    ? { taskId: task.id, dueAt, at: Date.now(), status: 'started', sessionId: started.sessionId, ...(check ? {} : { manual: true }) }
     : { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: started.error }
   saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
   return record
