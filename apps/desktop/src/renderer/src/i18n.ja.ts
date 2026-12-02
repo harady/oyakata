@@ -6,6 +6,7 @@
 export const ja: Readonly<Record<string, string>> = {
   'Quick commands': '定型コマンド',
   'Copy recent output': '最近の出力をコピー',
+  'Jump to latest': '最新の出力へ移動',
   'Quick commands…': '定型コマンド…',
   'Add command…': 'コマンドを追加…',
   Delete: '削除',
@@ -724,6 +725,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Message {agent}…': '{agent} へのメッセージ…',
   'Sent messages': '送ったメッセージ',
   'Copy code': 'コードをコピー',
+  'Copy message': 'メッセージをコピー',
+  'Copy table as CSV': '表を CSV としてコピー',
   Copied: 'コピーしました',
   Diagram: '図',
   'Files cannot be attached to a shell.': 'シェルにはファイルを添付できません。',

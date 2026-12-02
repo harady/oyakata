@@ -174,6 +174,7 @@ button { cursor: pointer; }
 .sessions li { display: flex; align-items: stretch; gap: 2px; border-radius: 8px; }
 .sessions li:hover { background: var(--panel); }
 .session { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; border-radius: 8px; padding: 5px 6px; display: flex; align-items: center; gap: 6px; }
+.session[data-file-drop] { background: var(--accent-soft); outline: 1px dashed var(--focus); outline-offset: -1px; }
 /* A subagent its session's agent runs: a quieter row under the session. */
 .sessions li.subagent { align-items: center; gap: 6px; padding: 2px 6px 2px 22px; color: var(--muted); font-size: 12px; }
 .sessions li.subagent:hover { background: transparent; }
@@ -491,6 +492,13 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-user-text { background: var(--side); border: 1px solid var(--line); border-radius: 12px; padding: 7px 11px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 85%; }
 /* Rewind to here: under a message the user typed, shown while the pointer is on it (or its menu is open). */
 .chat-rewind { position: relative; display: flex; justify-content: flex-end; height: 18px; margin-top: -4px; }
+.chat-user-actions { display: flex; margin-top: -4px; }
+.chat-user-actions .chat-rewind { margin-top: 0; }
+.chat-reply-actions, .md-table-actions { display: flex; justify-content: flex-end; height: 18px; }
+.chat-user-actions .code-copy, .chat-reply-actions .code-copy, .md-table-actions .code-copy { height: 18px; opacity: 0; }
+.chat-user:hover .chat-user-actions .code-copy, .md:hover .chat-reply-actions .code-copy,
+.md-table:hover .md-table-actions .code-copy, .chat-user-actions .code-copy:focus-visible,
+.chat-reply-actions .code-copy:focus-visible, .md-table-actions .code-copy:focus-visible { opacity: 1; }
 .chat-rewind-button { border: none; background: none; color: var(--muted); font-size: 13px; padding: 0 6px; border-radius: 5px; cursor: pointer; opacity: 0; }
 .chat-user:hover .chat-rewind-button, .chat-rewind.open .chat-rewind-button, .chat-rewind-button:focus-visible { opacity: 1; }
 .chat-rewind-button:hover:not(:disabled) { background: var(--off-soft); color: var(--ink); }
