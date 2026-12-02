@@ -56,7 +56,7 @@ const api: OyakataApi = {
   agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
   mobileOpen: (open) => ipcRenderer.invoke('mobile:open', open),
   phoneActs: () => ipcRenderer.invoke('phone:acts'),
-  phoneActDone: (n, ok) => ipcRenderer.send('phone:act-done', n, ok),
+  phoneActDone: (n, ok, why) => ipcRenderer.send('phone:act-done', n, ok, why),
   onPhoneActsWaiting: (listener) => {
     const handler = () => listener()
     ipcRenderer.on('phone:acts-waiting', handler)
@@ -161,6 +161,7 @@ const api: OyakataApi = {
   folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
   copyIntoFolder: (folder, sub, sources) => ipcRenderer.invoke('files:copyIn', folder, sub, sources),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
+  documentImage: (document, ref) => ipcRenderer.invoke('files:document-image', document, ref),
   openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
   closeHtmlPreview: (token) => ipcRenderer.send('html-preview:close', token),
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),

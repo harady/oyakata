@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -28,6 +28,14 @@ const other = join(work, 'other.txt')
 writeFileSync(main, 'export const a = 1\n')
 writeFileSync(notes, '# Notes\n\nFirst line.\n')
 writeFileSync(other, 'other\n')
+writeFileSync(join(work, 'table.csv'), 'Name,Value\r\n"two, parts","one\nline"\r\n' + Array.from({ length: 100 }, (_, i) => 'row,' + i).join('\r\n'))
+writeFileSync(join(work, 'table.tsv'), 'Name\tValue\nexample\t"say ""yes"""\n')
+writeFileSync(join(work, 'report.ipynb'), JSON.stringify({ nbformat: 4, cells: [
+  { cell_type: 'markdown', source: ['# Results'] },
+  { cell_type: 'code', source: 'print(42)', outputs: [{ output_type: 'stream', text: ['42', '\n'] }] },
+  ...Array.from({ length: 19 }, () => ({ cell_type: 'raw', source: 'Saved note' })),
+] }))
+writeFileSync(join(work, 'broken.ipynb'), '{')
 writeFileSync(join(work, 'blob.bin'), Buffer.from([0, 1, 2, 3, 0, 5]))
 
 writeFileSync(
@@ -166,6 +174,12 @@ try {
   check('manual edits are not saved by a pause, blur or tab switch', disk(notes) === before)
   await page.locator('.pane .tab.file-tab', { hasText: 'notes.md' }).click()
   check('the draft is still in the file tab', await until(page, async () => (await editorText()).includes('Manual draft.')))
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  const preview = page.getByRole('article', { name: 'Preview' })
+  await preview.getByRole('heading', { name: 'Notes' }).waitFor()
+  check('Markdown preview shows the unsaved buffer and leaves the file alone', (await preview.innerText()).includes('Manual draft.') && disk(notes) === before)
+  await shot('editor-markdown-preview.png')
+  await page.getByRole('button', { name: 'Show source' }).click()
   await shot('editor-4-manual-save.png')
   if (process.platform === 'win32' || process.platform === 'darwin') {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
@@ -228,6 +242,29 @@ try {
   await page.keyboard.press('Escape')
   check('Esc closes it', await palette.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
 
+  await row('table.csv').click()
+  const table = page.locator('.document-table')
+  await table.waitFor()
+  const fields = await table.locator('tbody tr').first().locator('td').allTextContents()
+  check('quoted commas and newlines stay in their cells', fields[0] === 'two, parts' && /^one\r?\nline$/.test(fields[1]), JSON.stringify(fields))
+  await shot('editor-table-preview.png')
+  await page.getByRole('button', { name: 'Next page', exact: true }).click()
+  check('the next page retains the headings and shows the remaining record', await table.locator('th').last().textContent() === 'Value' && await table.locator('td').last().textContent() === '99')
+  await row('table.tsv').click()
+  check('tab-separated fields preserve escaped quotes', await until(page, async () => await table.locator('td').last().textContent() === 'say "yes"'))
+  await page.getByRole('button', { name: 'Show source', exact: true }).click()
+  check('table source is still editable', await until(page, async () => (await editorText()).includes('example')))
+  await row('report.ipynb').click()
+  const cells = page.locator('.notebook-cell')
+  check('notebook markdown and saved outputs appear in cell order', await until(page, async () => await cells.count() === 20 && await cells.first().locator('h1').textContent() === 'Results' && (await cells.nth(1).innerText()).includes('42')))
+  check('the saved stream is shown separately from the code', (await cells.nth(1).locator('.notebook-output').innerText()).trim() === '42')
+  await shot('editor-notebook-preview.png')
+  await page.getByRole('button', { name: 'Show more cells' }).click()
+  check('additional cells can be read', await cells.count() === 21)
+  await row('broken.ipynb').click()
+  check('invalid notebooks keep a path to their source', await until(page, async () => (await page.locator('.file-preview').innerText()).includes('could not be read')))
+  await page.getByRole('button', { name: 'Show source', exact: true }).click()
+  check('the invalid notebook source can be fixed', await until(page, async () => (await editorText()).includes('{')))
   // Not text: said so, not shown.
   await row('blob.bin').click()
   check('a file that is not text says so', await until(page, async () => (await page.locator('.pane .file-editor').textContent()).includes('This file is not text.')))
@@ -240,6 +277,27 @@ try {
   await notesTab.locator('.tab-x').click({ force: true })
   check('× closes a file’s tab', await until(page, async () => (await notesTab.count()) === 0))
   check('the session’s tab is still there', (await page.locator('.pane .tab', { hasText: 'Work' }).count()) === 1)
+
+  // A relative image that fits the Markdown preview's limit is read and displayed.
+  const illustrated = join(work, 'illustrated.md')
+  const largeImage = join(work, 'large.png')
+  const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQSFjwHwAD5AIge4YO3AAAAABJRU5ErkJggg==', 'base64')
+  writeFileSync(join(work, 'pixel.png'), pixel)
+  writeFileSync(largeImage, pixel)
+  truncateSync(largeImage, 4 * 1024 * 1024 + 1)
+  writeFileSync(illustrated, '# Illustrated\n\n![A pixel](pixel.png)\n')
+  await page.locator('.pane .tab', { hasText: 'Work' }).click()
+  await page.locator('.pane .xterm').click()
+  await page.keyboard.press('Control+P')
+  await palette.waitFor()
+  await page.keyboard.type('illustrated')
+  await until(page, async () => (await palette.locator('[aria-selected="true"] .palette-title').textContent()) === 'illustrated.md')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  const image = page.getByRole('img', { name: 'A pixel' })
+  check('a relative image renders in the Markdown preview', await until(page, () => image.evaluate((img) => img.naturalWidth === 1, undefined, { timeout: 500 })))
+  const tooLarge = await page.evaluate((document) => window.oyakata.documentImage(document, 'large.png'), illustrated)
+  check('a relative image over the size limit is not sent to the preview', tooLarge === null)
 
   // Only a session's files are read or written.
   const outside = join(userData, 'outside.txt')

@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { MobileAct, SessionMailAct, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
+import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
 
 /** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
 export interface MobileStatus {
@@ -253,8 +253,9 @@ export interface OyakataApi {
    * What this window is to do in sessions' terminals (taken once), and each done: what a phone
    * asked, and messages from other sessions to type in (`oyakata session send`).
    */
-  phoneActs(): Promise<{ n: number; sessionId: string; act: MobileAct | SessionMailAct }[]>
-  phoneActDone(n: number, ok: boolean): void
+  phoneActs(): Promise<{ n: number; sessionId: string; act: MobileAct | SessionMailAct | SessionCommandAct }[]>
+  /** Whether a phone's act was done; for a message from another session not typed in, why (see typeMail). */
+  phoneActDone(n: number, ok: boolean, why?: MailNotNow): void
   /** Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), taken once. */
   scheduledStarts(): Promise<{ n: number; task: ScheduledTask }[]>
   /** One of them started (or why not). */
@@ -329,9 +330,10 @@ export interface OyakataApi {
   watchFolder(folder: string): Promise<boolean>
   unwatchFolder(folder: string): void
   onFolderChanged(listener: (folder: string) => void): () => void
-  /** A file of a session's folder as text to edit (see TextFile). */
+  documentImage(document: string, ref: string): Promise<string | null>
   openHtmlPreview(path: string): Promise<{ token: string; url: string } | null>
   closeHtmlPreview(token: string): void
+  /** A file of a session's folder as text to edit (see TextFile). */
   readTextFile(path: string): Promise<TextFile>
   /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>

@@ -326,7 +326,7 @@ const launchKeeping = async (data = keptData, extra = {}) => {
   }, 30_000)
   let page = null
   await until(() => (page = browser?.contexts()[0]?.pages()[0] ?? null), 20_000)
-  return { proc, browser, page, data }
+  return { proc, browser, page }
 }
 const hostOf = (data) => {
   try {
@@ -336,15 +336,13 @@ const hostOf = (data) => {
   }
 }
 /** Quits an app started by launchKeeping (from its menu, as a person quits it completely), and waits for its main process to end. */
-const quitKeeping = async ({ proc, browser, page, data }) => {
-  const mainProcess =
-    process.platform === 'win32'
-      ? Number(spawnSync('powershell.exe', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${hostOf(data)}").ParentProcessId`], { encoding: 'utf8' }).stdout.trim())
-      : Number(spawnSync('ps', ['-o', 'ppid=', '-p', String(hostOf(data))], { encoding: 'utf8' }).stdout.trim())
+const quitKeeping = async ({ proc, browser, page }) => {
+  // On a restart the retained host still points to its original parent. The process we launched
+  // identifies this instance, whether it started the host or took it up.
   await page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
-  await until(() => !alive(mainProcess) && !alive(proc.pid), 20_000)
+  const exited = await until(() => proc.exitCode !== null || proc.signalCode !== null, 20_000)
   await browser.close().catch(() => {})
-  await sleep(1000)
+  if (!exited) throw new Error(`App ${proc.pid} did not quit`)
 }
 let keptHost = 0
 let keptShell = 0

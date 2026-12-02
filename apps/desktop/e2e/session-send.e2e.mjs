@@ -14,6 +14,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { advanceMainTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -123,6 +124,16 @@ setInterval(() => {
     working = false
     void hook('Stop').then(box)
   }
+  // At rest, a notice with choices of its own in place of its input box, as Claude Code shows one;
+  // 'close' answers it, and the input box is back.
+  if (what === 'menu') {
+    const width = process.stdout.columns || 80
+    process.stdout.write('\\x1b[2J\\x1b[H' + '\\u2500'.repeat(width - 30) + '  A new default for you\\r\\n\\r\\n  Something changed; pick one.\\r\\n\\r\\n  \\u276f Apply\\r\\n    Keep as it is\\r\\n\\r\\n  Enter to confirm \\u00b7 Esc to close\\r\\n')
+  }
+  if (what === 'close') {
+    process.stdout.write('\\x1b[2J\\x1b[H')
+    box()
+  }
   if (what === 'exit') process.exit(0)
 }, 100)
 `,
@@ -179,6 +190,7 @@ writeFileSync(
   }),
 )
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let failed = 0
 const check = (name, ok, detail = '') => {
   if (!ok) failed++
@@ -343,13 +355,45 @@ try {
   const watchedFromShell = await command('session', 'watch', 'Lead')
   check('a shell cannot watch (what it is told would run as a command)', !watchedFromShell.ok && /a shell cannot watch/.test(watchedFromShell.message), JSON.stringify(watchedFromShell))
 
+  // At rest, its screen showing choices of its own (a notice Claude Code shows; its terminal may be
+  // hidden behind the chat, where nobody sees it): a message from Codex waits, the answer saying
+  // why; a while later Codex is told once it is still held, and why; it goes once the choice is made.
+  await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
+  cue('claude', 'menu')
+  await sleep(1000)
+  const codexUrl = readFileSync(join(userData, 'url.s_codex.txt'), 'utf8')
+  const asCodex = (...args) =>
+    fetch(codexUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_codex', cwd: userData, args }) }).then((r) => r.json())
+  // A minute on, so the messages sent above count no more.
+  await advanceMainTime(app, 61_000)
+  const behind = await asCodex('session', 'send', '--to', 'Lead', '--message', 'Behind the choice')
+  check(
+    'a message to one at rest behind choices of its own is held, the answer saying why',
+    behind.ok && behind.message === 'Held for "Lead": typed in once its prompt is free (its screen shows a menu or a question of its own, to be answered in its terminal); this session is told when it is',
+    JSON.stringify(behind),
+  )
+  check('nothing is typed into the choices', !read('claude', 'paste').includes('Behind the choice'))
+  const stillHeld = () => (read('codex', 'paste').match(/is still held, though it is at rest: its screen shows a menu or a question of its own, to be answered in its terminal\./g) ?? []).length
+  check('not told again at once', stillHeld() === 0, read('codex', 'paste').slice(-300))
+  await advanceMainTime(app, 5 * 60_000)
+  check(
+    'five minutes on, Codex is told it is still held, and why',
+    await until(() => stillHeld() === 1 && read('codex', 'paste').includes('[Oyakata: your message to the session "Lead" (sent at '), 20_000),
+    read('codex', 'paste').slice(-400),
+  )
+  await sleep(5000)
+  check('once only', stillHeld() === 1, String(stillHeld()))
+  cue('claude', 'close')
+  check('once the choice is made, it goes in', await until(() => read('claude', 'paste').includes('Behind the choice'), 20_000), read('claude', 'paste').slice(-300))
+  check('and Codex is told it did', await until(() => /your message to the session "Lead" \(sent at [^)]*held while it was busy\) has been typed in there now/.test(read('codex', 'paste')), 20_000), read('codex', 'paste').slice(-300))
+
   // Held for one that stops first: not delivered, and its sender (an agent) is told so.
   await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
   cue('claude', 'work')
   await until(async () => (await statusOf('Lead')) === 'Working')
   // The console's 3 a minute are spent: once a minute has passed, Codex is asked again, and its
   // answer to Lead, at work, is held.
-  await page.waitForTimeout(61_000)
+  await advanceMainTime(app, 61_000)
   const again = await send('--to', 'Codex lane', 'answer please')
   check('after a minute, messages go again', again.ok, JSON.stringify(again))
   check('the answer is held while Lead works', await until(() => (read('codex', 'sent').match(/Held for "Lead"/g) ?? []).length === 1, 20_000), read('codex', 'sent'))

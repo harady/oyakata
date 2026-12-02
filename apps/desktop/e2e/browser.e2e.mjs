@@ -137,7 +137,7 @@ try {
   // A web address in the output: its menu opens it in the app too.
   const menu = await openFromTerminal('127.0.0.1')
   const items = await menu.locator('.mi-label').allInnerTexts()
-  check('a web address’s menu offers to open it in the app, beside the browser', items.join(',') === 'Open link,Open in Oyakata,Copy link', items.join(','))
+  check('a web address’s menu offers to open it in the app, beside the browser', items.join(',') === 'Open link,Open in Oyakata,Copy link,Quick commands…', items.join(','))
   await menu.locator('.menu-item', { hasText: 'Open in Oyakata' }).click()
   const webTab = win.locator('.pane .tab.web-tab')
   check('it opens as a tab of the pane in use, named by the page', await until(win, async () => (await webTab.count()) === 1 && (await webTab.innerText()).includes('Home page')), await webTab.allInnerTexts().then((t) => t.join('|')))
