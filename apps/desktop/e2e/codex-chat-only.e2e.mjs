@@ -43,6 +43,9 @@ const releaseFollowUps = join(userData, 'release-follow-ups')
 const finishFirstCompaction = join(userData, 'finish-first-compaction')
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
 const FORK = '0a0b0c0d-1111-7222-8333-944455566678'
+const REWOUND = '0a0b0c0d-1111-7222-8333-944455566679'
+const SIDE = '0a0b0c0d-1111-7222-8333-944455566680'
+const rejectEphemeral = join(userData, 'reject-ephemeral')
 const permissionMethod = 'item/permissions/requestApproval'
 const requestedAccess = {
   network: { enabled: true },
@@ -56,7 +59,8 @@ const requestedAccess = {
 const fake = join(userData, 'fake-codex.mjs')
 writeFileSync(
   fake,
-  `import { appendFileSync, copyFileSync, existsSync, mkdirSync } from 'node:fs'
+  `import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
@@ -75,11 +79,12 @@ const recordEvent = (payload) => appendFileSync(file, JSON.stringify({ timestamp
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 let n = 0
 let turn = null
+let previousDiffTurn = null
 let held = null
 let compactions = 0
 const asked = new Map()
 const reply = async (text) => {
-  const item = 'msg_' + ++n
+  const item = 'msg_' + process.pid + '_' + ++n
   for (const w of text.split(/(?<= )/)) {
     out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: item, delta: w } })
     await new Promise((r) => setTimeout(r, 250))
@@ -89,6 +94,7 @@ const reply = async (text) => {
   out({ method: 'account/rateLimits/updated', params: { rateLimits: { limitId: 'codex', primary: { usedPercent: 35, windowDurationMins: 10080, resetsAt: 1796313623 }, secondary: null } } })
   const done = turn
   turn = null
+  recordEvent({ type: 'task_complete', turn_id: done })
   out({ method: 'turn/completed', params: { threadId, turn: { id: done, status: 'completed', error: null } } })
 }
 let rest = ''
@@ -99,7 +105,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
     const m = JSON.parse(rest.slice(0, i))
     rest = rest.slice(i + 1)
     appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify({ ...m, processCwd: process.cwd() }) + '\\n')
-    if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in' } })
+    if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in/0.172.0 (fixtures)' } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') {
       if (m.method === 'thread/resume') {
         threadId = m.params.threadId
@@ -114,11 +120,35 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
     } else if (m.method === 'thread/read') {
       const active = turn || existsSync(${JSON.stringify(activeOnRead)})
       const status = m.params.threadId !== threadId ? 'notLoaded' : active ? 'active' : 'idle'
-      out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), status: { type: status } } } })
+      out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), modelProvider: 'stand-in', status: { type: status } } } })
+    } else if (m.method === 'config/read') {
+      out({ id: m.id, result: { config: { mcp_servers: { sample: { enabled: true } } } } })
     } else if (m.method === 'thread/fork') {
-      threadId = '${FORK}'
-      file = rollout(threadId)
-      copyFileSync(rollout(m.params.threadId), file)
+      const source = rollout(m.params.threadId)
+      if (m.params.ephemeral) {
+        const ephemeral = !existsSync(${JSON.stringify(rejectEphemeral)})
+        threadId = '${SIDE}'
+        out({ id: m.id, result: { thread: { id: threadId, ephemeral, path: ephemeral ? null : rollout(threadId) }, model: m.params.model, modelProvider: 'stand-in', sandbox: { type: 'readOnly' }, approvalPolicy: 'never' } })
+        continue
+      }
+      if (m.params.beforeTurnId) {
+        const lines = readFileSync(source, 'utf8').trimEnd().split('\\n')
+        const at = lines.findIndex((line) => {
+          const { type, payload } = JSON.parse(line)
+          return type === 'event_msg' && payload.type === 'task_started' && payload.turn_id === m.params.beforeTurnId
+        })
+        if (at < 0) {
+          out({ id: m.id, error: { code: -32602, message: 'Unknown rewind turn.' } })
+          continue
+        }
+        threadId = '${REWOUND}'
+        file = rollout(threadId)
+        writeFileSync(file, lines.slice(0, at).map((line) => line + '\\n').join(''))
+      } else {
+        threadId = '${FORK}'
+        file = rollout(threadId)
+        copyFileSync(source, file)
+      }
       out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd, forkedFromId: m.params.threadId } } })
     } else if (m.method === 'thread/compact/start') {
       compactions++
@@ -148,6 +178,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       if (held) {
         clearTimeout(held)
         held = null
+        recordEvent({ type: 'task_complete', turn_id: turn })
         out({ method: 'turn/completed', params: { threadId, turn: { id: turn, status: 'interrupted', error: null } } })
         turn = null
       }
@@ -160,18 +191,49 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       record({ type: 'message', role: 'user', id: 'steer-' + process.pid + '-' + m.id, content: [{ type: 'input_text', text }] })
       out({ id: m.id, result: { turnId: turn } })
     } else if (m.method === 'turn/start') {
-      turn = 'turn-' + ++n
+      turn = randomUUID()
+      n++
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
       const lateStart = text === 'late start answer'
       const started = { id: m.id, result: { turn: { id: turn, status: 'inProgress' } } }
       if (!lateStart) out(started)
       out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
+      if (threadId === '${SIDE}') {
+        out({ method: 'item/completed', params: { threadId, turnId: turn, item: { type: 'agentMessage', text: 'Side answer only', phase: 'final_answer' } } })
+        out({ method: 'turn/completed', params: { threadId, turn: { id: turn, status: 'completed' } } })
+        continue
+      }
+      if (text === 'hello') appendFileSync(file, JSON.stringify({ type: 'turn_context', payload: { model: 'stand-in' } }) + '\\n')
+      recordEvent({ type: 'task_started', turn_id: turn })
       const images = m.params.input.filter((x) => x.type === 'localImage').length
-      // Resuming a thread can launch a new stand-in, whose local turn count starts again.
-      record({ type: 'message', role: 'user', id: 'u' + process.pid + '-' + n, content: [{ type: 'input_text', text }] })
+      // The turn ID stays unique when a new stand-in resumes the conversation.
+      record({ type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text }] })
       if (lateStart) {
         await reply('Got it: ' + text)
         out(started)
+      } else if (text === 'Show recorded changes') {
+        const note = (diff, thread = threadId) => out({ method: 'turn/diff/updated', params: { threadId: thread, turnId: turn, diff } })
+        const added = (path, value) => [
+          'diff --git a/' + path + ' b/' + path, 'new file mode 100644',
+          '--- /dev/null', '+++ b/' + path, '@@ -0,0 +1 @@', '+' + value, '',
+        ].join('\\n')
+        note(added('outdated.txt', 'Earlier part of the turn'))
+        const mode = ['diff --git a/mode only.sh b/mode only.sh', 'old mode 100644', 'new mode 100755', ''].join('\\n')
+        const rename = ['diff --git a/a/old name.txt b/new name.txt', 'similarity index 100%', 'rename from a/old name.txt', 'rename to new name.txt', ''].join('\\n')
+        const empty = ['diff --git a/empty file.txt b/empty file.txt', 'new file mode 100644', 'index 0000000..e69de29', ''].join('\\n')
+        const deleted = ['diff --git a/deleted.txt b/deleted.txt', 'deleted file mode 100644', 'index e69de29..0000000', ''].join('\\n')
+        const copy = ['diff --git a/source.txt b/copy.txt', 'similarity index 100%', 'copy from source.txt', 'copy to copy.txt', ''].join('\\n')
+        note(added('recorded notes.txt', 'A recorded change') + added('recorded second.txt', 'The second file') + mode + rename + empty + deleted + copy)
+        note(added('other thread.txt', 'From another conversation'), 'different-thread')
+        previousDiffTurn = turn
+        await reply('Here are the changes I recorded for this turn.')
+      } else if (text === 'Report an oversized diff') {
+        out({ method: 'turn/diff/updated', params: { threadId, turnId: turn, diff: 'Earlier readable snapshot.' } })
+        out({ method: 'turn/diff/updated', params: { threadId, turnId: turn, diff: 'x'.repeat(4_200_000) } })
+        await reply('The latest snapshot was too large.')
+      } else if (text === 'No files need changing' && previousDiffTurn) {
+        out({ method: 'turn/diff/updated', params: { threadId, turnId: previousDiffTurn, diff: 'A stale snapshot.' } })
+        await reply('No edits in this turn.')
       } else if (text === 'run') {
         asked.set(100 + n, 'run')
         out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })
@@ -323,6 +385,15 @@ try {
   check('the conversation’s ID is kept', await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].vendorSessionId === THREAD))
 
   const box = page.locator('.composer textarea')
+  const clipboard = () => app.evaluate(() => globalThis.oyakataTestClipboard)
+  await app.evaluate(() => { globalThis.oyakataTestClipboard = 'existing clipboard' })
+  await box.fill('A selected draft')
+  await box.evaluate((el) => el.select())
+  await box.press('Control+Shift+c')
+  check('the working directory shortcut leaves selected draft text alone', await clipboard() === 'existing clipboard' && await box.inputValue() === 'A selected draft')
+  await box.fill('')
+  await box.press('Control+Shift+c')
+  check('Ctrl+Shift+C in the chat copies the session’s working directory', await until(async () => await clipboard() === work))
   const contextMenu = page.getByRole('menu', { name: 'Context' })
   await box.fill('/status')
   await box.press('Enter')
@@ -357,6 +428,35 @@ try {
   check('status shows the current rate limit from the usage bar', await until(() => contextMenu.getByText('Week · 35% used').isVisible()))
   await page.screenshot({ path: join(shotsDir, 'codex-status.png') })
   await page.keyboard.press('Escape')
+
+  const originalRollout = join(codexHome, 'sessions', '2026', '11', '30', 'rollout-2026-11-30T09-00-00-' + THREAD + '.jsonl')
+  const originalBytes = readFileSync(originalRollout)
+  const side = page.getByRole('region', { name: 'Side question' })
+  await box.fill('/side')
+  await box.press('Enter')
+  await side.getByRole('textbox', { name: 'Ask a side question' }).fill('Which sample was it?')
+  await side.getByRole('button', { name: 'Ask', exact: true }).click()
+  check('the answer appears in a separate side panel', await until(() => side.getByText('Side answer only', { exact: true }).isVisible()))
+  const sideFork = sent().find(m => m.method === 'thread/fork' && m.params.ephemeral)
+  const sideTurn = sent().find(m => m.method === 'turn/start' && m.params.threadId === SIDE)
+  check('the fork uses the same model and a read-only sandbox with no approvals or configured MCP tools',
+    sideFork?.params.threadId === THREAD && sideFork.params.model === 'stand-in' && sideFork.params.sandbox === 'read-only' &&
+    sideFork.params.approvalPolicy === 'never' && sideFork.params.config.mcp_servers.sample.enabled === false &&
+    sideFork.params.config['features.shell_tool'] === false && sideTurn?.params.sandboxPolicy.type === 'readOnly')
+  check('the side question and answer never enter the original record or rendered conversation',
+    originalBytes.equals(readFileSync(originalRollout)) && !(await page.locator('.chat-list').innerText()).includes('Side answer only') &&
+    !sent().some(m => m.params?.threadId === THREAD && m.params.input?.some(input => input.text?.includes('Which sample was it?'))))
+  check('the fork is unsubscribed after its answer', await until(() => sent().some(m => m.method === 'thread/unsubscribe' && m.params.threadId === SIDE)))
+  await capture('codex-side-question.png')
+  await side.getByRole('button', { name: 'Close side question' }).click()
+  writeFileSync(rejectEphemeral, '')
+  await box.fill('/side another question')
+  await box.press('Enter')
+  check('an unsupported fork sends no side turn and never falls back to the main chat', await until(() => side.getByRole('alert').isVisible()) &&
+    sent().filter(m => m.method === 'turn/start' && m.params.threadId === SIDE).length === 1 &&
+    !sent().some(m => m.params?.threadId === THREAD && m.params.input?.some(input => input.text?.includes('another question'))))
+  await side.getByRole('button', { name: 'Close side question' }).click()
+  rmSync(rejectEphemeral)
 
   const compactRequests = () => sent().filter((m) => m.method === 'thread/compact/start')
   const compacting = page.getByText('Compacting the session', { exact: true })
@@ -479,6 +579,8 @@ try {
   await box.fill('slow')
   await box.press('Enter')
   check('a long reply shows as it comes', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Thinking for a long while')))
+  const rewindButton = (prompt) => page.locator('.chat-user').filter({ has: page.getByText(prompt, { exact: true }) }).getByRole('button', { name: 'Rewind to here' })
+  check('rewind is unavailable while Codex is working', await until(() => rewindButton('slow').isDisabled({ timeout: 1500 })))
   // A permission mode chosen in the middle of the turn: the turn goes on (the session is not
   // started again, which would end it with nothing to say so); the next turn takes it.
   const appServers = () => readFileSync(argsLog, 'utf8').trim().split('\n').filter((l) => l.includes('"app-server"')).length
@@ -703,7 +805,7 @@ try {
   check('the fork menu explains that files are shared', (await menu.innerText()).includes('Both chats use the same files.'))
   await capture('codex-chat-fork-menu.png')
   await menu.getByText('Fork conversation', { exact: true }).click()
-  const forkRequest = () => sent().find((m) => m.method === 'thread/fork')
+  const forkRequest = () => sent().find((m) => m.method === 'thread/fork' && !m.params.ephemeral)
   check('a fork asks to copy the original conversation in the same folder', await until(() => forkRequest()?.params.threadId === THREAD && forkRequest()?.params.cwd === work))
   check('the new tab has a distinct title', await until(async () => (await page.locator('.pane .tab.on').innerText()).includes('Codex chat only (fork)')))
   const sessions = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions
@@ -727,6 +829,85 @@ try {
   const recalledOriginal = await box.inputValue()
   check('the original recalls its own last prompt', recalledOriginal === 'first follow-up', recalledOriginal)
   await box.fill('')
+
+  // Use the existing fork so the adopted-host check later can reopen the original as it was.
+  const rewindSourceTab = page.locator('.pane .tab').filter({
+    has: page.getByText('Codex chat only (fork)', { exact: true }),
+  })
+  await rewindSourceTab.click()
+  await page.locator('.chat-list').getByText('Got it: only in the fork. This reply came in pieces.', { exact: true }).waitFor()
+  if (!(await settled(page))) throw new Error('The rewind source chat did not finish its previous turn')
+  for (const prompt of ['Edit this prompt', 'Later prompt to leave behind']) {
+    await box.fill(prompt)
+    await box.press('Enter')
+    check('the source chat answers ' + prompt, await until(() => page.getByText('Got it: ' + prompt + '. This reply came in pieces.', { exact: true }).isVisible()))
+    await settled(page)
+  }
+  const currentFile = join(work, 'tracked.txt')
+  const initialContents = readFileSync(currentFile, 'utf8')
+  const currentContents = 'The latest working file.\n'
+  writeFileSync(currentFile, currentContents)
+  const rewindMenu = page.locator('.chat-rewind-menu')
+  const rewind = rewindButton('Edit this prompt')
+  await rewind.click()
+  check('rewind explains that the files will stay as they are', await rewindMenu.getByText('Files stay as they are. Both chats use the same files.').isVisible())
+  check('rewind offers the conversation only', (await rewindMenu.getByRole('menuitem').allTextContents()).join(',') === 'Restore conversation,Never mind')
+  await capture('codex-chat-rewind.png')
+  await rewindMenu.getByRole('menuitem', { name: 'Never mind' }).click()
+  check('cancel keeps the original open', await rewind.isVisible() && !sent().some((m) => m.method === 'thread/fork' && m.params.beforeTurnId))
+  await box.fill('the original draft')
+  await rewind.click()
+  await rewindMenu.getByRole('menuitem', { name: 'Restore conversation' }).click()
+  const rewound = () => sessions().find((s) => s.vendorSessionId === REWOUND)
+  const history = page.locator('.chat-list')
+  check('rewind opens a separate chat in the same folder', await until(() => rewound()?.cwd === work && !rewound()?.forkOf && !rewound()?.forkAt))
+  check('the rewound chat keeps earlier turns and omits the selected and later turns', await until(async () => {
+    const text = await history.innerText()
+    return text.includes('Got it: only in the fork') && !text.includes('Edit this prompt') && !text.includes('Later prompt to leave behind')
+  }))
+  check('rewinding restores the chosen prompt as an unsent draft', (await box.inputValue()) === 'Edit this prompt' &&
+    !sent().some((m) => m.method === 'turn/start' && m.params.threadId === REWOUND))
+  check('rewind leaves the working file alone', readFileSync(currentFile, 'utf8') === currentContents)
+  writeFileSync(currentFile, initialContents)
+  await rewindSourceTab.click()
+  check('rewind keeps the original history and its draft', await until(async () =>
+    (await history.innerText()).includes('Later prompt to leave behind') && (await box.inputValue()) === 'the original draft'))
+  await page.keyboard.press('Control+Shift+D')
+  const right = page.locator('.right-side')
+  const comparison = right.getByRole('combobox', { name: 'Compare changes with' })
+  await comparison.selectOption({ label: 'Last turn' })
+  check('a turn whose diff was never recorded has an empty record', await until(() => right.getByText('No recorded diff for this turn.').isVisible()))
+  await box.fill('Show recorded changes')
+  await box.press('Enter')
+  check('last turn waits while the current turn is still working', await until(() => right.getByText('Wait for the current turn to finish.').isVisible()))
+  const recorded = right.getByRole('region', { name: 'Last turn', exact: true })
+  await recorded.waitFor()
+  check('last turn uses the latest diff for this conversation, replacing any earlier update', await until(async () =>
+    (await recorded.locator('.changes-name').allTextContents()).join(',') === 'recorded notes.txt,recorded second.txt,mode only.sh,new name.txt,empty file.txt,deleted.txt,copy.txt'))
+  await recorded.getByRole('button', { name: /recorded notes.txt/ }).click()
+  check('the recorded lines open in the existing diff view', await recorded.getByText('A recorded change', { exact: false }).isVisible())
+  check('a mode-only change shows its file and change type', await recorded.locator('.changes-file', { hasText: 'mode only.sh' }).getByText('File mode changed').isVisible())
+  for (const [file, operation] of [['new name.txt', 'File renamed'], ['empty file.txt', 'File added'], ['deleted.txt', 'File deleted'], ['copy.txt', 'File copied']]) {
+    const row = recorded.locator('.changes-file', { has: page.getByText(file, { exact: true }) })
+    check(operation + ' is shown for ' + file + ' with no text hunks', await row.getByText(operation, { exact: true }).isVisible())
+  }
+  check('a header-only rename preserves the actual old path', await recorded.getByRole('button', { name: /new name\.txt/ }).getAttribute('title') === 'a/old name.txt → new name.txt')
+  check('recognized header-only changes are not marked unsupported', !(await right.getByText('Some changes in this turn cannot be shown.').isVisible()))
+  await capture('codex-chat-last-turn.png')
+  await originalTab.click()
+  await comparison.selectOption({ label: 'Last turn' })
+  check('a different conversation in the same folder does not inherit the diff', await until(() => right.getByText('No recorded diff for this turn.').isVisible()))
+  await rewindSourceTab.click()
+  await comparison.selectOption({ label: 'Last turn' })
+  await recorded.waitFor()
+  await box.fill('Report an oversized diff')
+  await box.press('Enter')
+  check('a diff larger than the JSON line limit invalidates the earlier snapshot', await until(async () =>
+    (await right.getByText('The recorded turn diff is too large to show.').isVisible()) && (await recorded.count()) === 0))
+  await box.fill('No files need changing')
+  await box.press('Enter')
+  check('the next turn without a diff clears the old recorded files', await until(async () =>
+    (await right.getByText('No recorded diff for this turn.').isVisible()) && (await recorded.count()) === 0))
   await app.close()
   await checkAdoptedHandoff()
 } finally {

@@ -1,0 +1,211 @@
+import { useEffect, useSyncExternalStore } from 'react'
+import type { ChatAttachment } from '@oyakata/core'
+import { DRAFT_ATTACHMENT_MAX_BYTES, type DraftAttachment, type DraftAttachmentSource } from '../../shared/api'
+import { pickedAttachment, type PendingAttachment } from './attachments'
+import { PASTED_IMAGE_TYPES } from './files'
+
+interface Snapshot {
+  files: PendingAttachment[]
+  loading: boolean
+  error: boolean
+}
+
+const empty: Snapshot = { files: [], loading: false, error: false }
+
+class AttachmentDraft {
+  private state = empty
+  private listeners = new Set<() => void>()
+  private changes = 0
+  private reading = 0
+  private ready: Promise<void> | null = null
+  private additions = Promise.resolve()
+  private closed = false
+
+  constructor(private readonly sessionId: string) {}
+
+  snapshot = () => this.state
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  private update(change: Partial<Snapshot>): void {
+    if (this.closed) return
+    this.state = { ...this.state, ...change }
+    for (const listener of this.listeners) listener()
+  }
+
+  start(): Promise<void> {
+    return this.ready ??= this.reload()
+  }
+
+  async reload(): Promise<void> {
+    const change = ++this.changes
+    this.beginReading()
+    try {
+      const records = await window.oyakata.draftAttachments(this.sessionId)
+      const previous = this.state.files
+      const files = await Promise.all(records.map((record) =>
+        previous.find((file) => file.draft?.id === record.id) ?? this.pending(record)))
+      if (change === this.changes) {
+        this.update({ files: [...files, ...this.state.files.filter((file) => file.temporary)] })
+      }
+    } catch {
+      this.update({ error: true })
+    } finally {
+      this.endReading()
+    }
+  }
+
+  private beginReading(): void {
+    if (++this.reading === 1) this.update({ loading: true })
+  }
+
+  private endReading(): void {
+    if (--this.reading === 0) this.update({ loading: false })
+  }
+
+  private async pending(record: DraftAttachment, path = record.path): Promise<PendingAttachment> {
+    const file = await pickedAttachment(path)
+    return { ...file, name: record.name, image: record.image, draft: { id: record.id, path: record.path } }
+  }
+
+  private addSources(sources: readonly (() => Promise<DraftAttachmentSource | null>)[]): void {
+    this.beginReading()
+    this.additions = this.additions.then(async () => {
+      await this.start()
+      for (const getSource of sources) {
+        if (this.closed) break
+        const source = await getSource()
+        if (!source) {
+          this.update({ error: true })
+          continue
+        }
+        const path = 'path' in source ? source.path : undefined
+        if (path && this.state.files.some((file) => file.path === path)) continue
+        const record = await window.oyakata.addDraftAttachment(this.sessionId, source)
+        const file = record ? await this.pending(record, path) : path ? { ...await pickedAttachment(path), temporary: true } : null
+        if (file) {
+          const files = this.state.files.filter((existing) => !record || existing.draft?.id !== record.id)
+          this.update({ files: [...files, file] })
+        } else this.update({ error: true })
+      }
+      if (!this.closed) await this.reload()
+    }).catch(() => this.update({ error: true })).finally(() => this.endReading())
+  }
+
+  addFiles = (files: readonly File[]) => this.addSources(files.map((file) => async () => {
+    const path = window.oyakata.pathForFile(file)
+    if (path) return { path }
+    if ((file.type !== 'text/plain' && !PASTED_IMAGE_TYPES.has(file.type)) || file.size > DRAFT_ATTACHMENT_MAX_BYTES) return null
+    return { data: new Uint8Array(await file.arrayBuffer()), mime: file.type }
+  }))
+
+  addPaths = (paths: readonly string[]) => this.addSources(paths.map((path) => async () => ({ path })))
+
+  remove = (id: number) => this.discard(this.state.files.filter((file) => file.id === id))
+
+  discard = (files: readonly PendingAttachment[]): void => {
+    if (!files.length) return
+    const ids = new Set(files.map((file) => file.id))
+    const saved = files.flatMap((file) => file.draft ? [file.draft.id] : [])
+    ++this.changes
+    this.update({ files: this.state.files.filter((file) => !ids.has(file.id) && (!file.draft || !saved.includes(file.draft.id))), error: false })
+    if (!saved.length) return
+    void window.oyakata.removeDraftAttachments(this.sessionId, saved).catch(() => false).then((removed) => {
+      if (this.closed) return
+      void this.reload().then(() => {
+        if (!removed) this.update({ error: true })
+      })
+    })
+  }
+
+  close(): void {
+    this.closed = true
+  }
+}
+
+// A file being saved belongs to the session during tab switches, with or without a mounted chat.
+const drafts = new Map<string, AttachmentDraft>()
+let watching = false
+const noSubscription = () => () => {}
+const noSnapshot = () => empty
+
+function attachmentDraft(sessionId: string): AttachmentDraft {
+  let draft = drafts.get(sessionId)
+  if (!draft) {
+    draft = new AttachmentDraft(sessionId)
+    drafts.set(sessionId, draft)
+  }
+  return draft
+}
+
+function watchDraftAttachments(): void {
+  if (watching) return
+  watching = true
+  window.oyakata.onDraftAttachmentsChanged((id, closed) => {
+    const opened = drafts.get(id)
+    if (closed) {
+      opened?.close()
+      drafts.delete(id)
+    } else if (opened) void opened.reload()
+  })
+}
+
+/** Attach a drop even when the target chat has yet to mount. */
+export function attachDroppedFiles(sessionId: string, files: readonly File[]): void {
+  watchDraftAttachments()
+  attachmentDraft(sessionId).addFiles(files)
+}
+
+export function useSessionAttachments(sessionId: string, desktop: boolean) {
+  const draft = desktop ? attachmentDraft(sessionId) : undefined
+  useEffect(() => {
+    if (!draft) return
+    watchDraftAttachments()
+    void draft.start()
+  }, [draft])
+  const state = useSyncExternalStore(draft?.subscribe ?? noSubscription, draft?.snapshot ?? noSnapshot)
+  return {
+    attachments: state.files,
+    loading: state.loading,
+    error: state.error,
+    addFiles: draft?.addFiles ?? (() => {}),
+    addPaths: draft?.addPaths ?? (() => {}),
+    remove: draft?.remove ?? (() => {}),
+    discard: draft?.discard ?? (() => {}),
+  }
+}
+
+export function draftFiles(sessionId: string): Snapshot {
+  return drafts.get(sessionId)?.snapshot() ?? empty
+}
+
+export async function sendWithAttachments(
+  sessionId: string,
+  files: readonly PendingAttachment[],
+  send: (attachments: readonly ChatAttachment[]) => boolean | Promise<boolean>,
+): Promise<boolean> {
+  const copies: string[] = []
+  const attachments: ChatAttachment[] = []
+  let sent = false
+  try {
+    for (const file of files) {
+      // Keep a picked file's original path while it exists. Pasted and restored files, or ones
+      // that moved after being picked, need a copy the agent can read after the draft is cleared.
+      let path = file.path
+      if (file.draft && (file.draft.path === path || !(await window.oyakata.fileExists(path)))) {
+        const copy = await window.oyakata.prepareDraftAttachment(sessionId, file.draft.id)
+        if (!copy) return false
+        copies.push(copy.id)
+        path = copy.path
+      }
+      attachments.push({ path, image: file.image })
+    }
+    sent = await send(attachments)
+    return sent
+  } finally {
+    if (copies.length) await window.oyakata.finishDraftSend(sessionId, copies, sent).catch(() => {})
+  }
+}

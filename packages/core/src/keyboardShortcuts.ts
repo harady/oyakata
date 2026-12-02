@@ -21,6 +21,12 @@ export interface KeyPress {
   getModifierState?(key: string): boolean
 }
 
+/** The physical Yen key typing a Yen sign, without a shortcut or input method. */
+export function isTerminalYenKey(e: KeyPress): boolean {
+  return e.code === 'IntlYen' && (e.key === '¥' || e.key === '￥') &&
+    !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && !e.isComposing && e.keyCode !== 229
+}
+
 export type ShortcutId =
   | 'newSession'
   | 'newTerminalTab'
@@ -35,7 +41,10 @@ export type ShortcutId =
   | 'nextSameKindTab'
   | 'previousSameKindTab'
   | 'recentTab'
+  | 'conversationBack'
+  | 'conversationForward'
   | 'toggleView'
+  | 'cycleTranscriptView'
   | 'findInTerminal'
   | 'changes'
   | 'sideBar'
@@ -45,6 +54,8 @@ export type ShortcutId =
   | 'jump'
   | 'quickOpen'
   | 'copyTreeRelativePath'
+  | 'copyChatWorkingDirectory'
+  | 'clearUnread'
   | 'shortcuts'
   | 'settings'
   | 'zoomIn'
@@ -68,7 +79,7 @@ export interface Shortcut {
 export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'newSession', keys: 'Ctrl+N', label: 'New session', group: 'Sessions and tabs' },
   { id: 'newTerminalTab', keys: 'Ctrl+T', label: 'Open terminal here', group: 'Sessions and tabs' },
-  { id: 'jump', keys: 'Ctrl+Shift+J', label: 'Jump to a session', group: 'Sessions and tabs' },
+  { id: 'jump', keys: 'Ctrl+J', label: 'Jump to a session', group: 'Sessions and tabs' },
   { id: 'quickOpen', keys: 'Ctrl+P', label: 'Find a file of the session and open it', group: 'Sessions and tabs' },
   { id: 'closeTab', keys: 'Ctrl+W', label: 'Close tab (the session keeps running)', group: 'Sessions and tabs' },
   { id: 'closeEditorTabs', keys: 'Ctrl+Alt+W', label: 'Close all editor tabs', group: 'Sessions and tabs' },
@@ -78,15 +89,23 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'previousSameKindTab', keys: 'Ctrl+Alt+[', label: 'Previous tab of the same kind', group: 'Sessions and tabs' },
   { keys: 'Ctrl+Shift+Tab', label: 'Previous tab', group: 'Sessions and tabs' },
   { id: 'recentTab', keys: 'Ctrl+Tab', label: 'Back to the tab shown before', group: 'Sessions and tabs' },
+  { id: 'conversationBack', keys: 'Ctrl+[', label: 'Back in conversation history', group: 'Sessions and tabs' },
+  { id: 'conversationForward', keys: 'Ctrl+]', label: 'Forward in conversation history', group: 'Sessions and tabs' },
   { id: 'splitRight', keys: 'Ctrl+\\', label: 'Split right', group: 'Panes' },
   { id: 'splitDown', keys: 'Ctrl+Shift+\\', label: 'Split down', group: 'Panes' },
   { id: 'closePane', keys: 'Ctrl+Shift+W', label: 'Close pane', group: 'Panes' },
   { id: 'evenPanes', keys: 'Ctrl+Shift+B', label: 'Make the panes the same size', group: 'Panes' },
+  { keys: 'Ctrl+L / Cmd+L', label: 'Go to line in the editor', group: 'Panes' },
+  { keys: 'Alt+K', label: 'Reference selection in chat', group: 'Panes' },
   { id: 'findInTerminal', keys: 'Ctrl+F', label: 'Find in the pane', group: 'Panes' },
   { id: 'sideBar', keys: 'Ctrl+Shift+L', label: 'Show or hide the files, changes and history', group: 'Panes' },
   { id: 'copyTreeRelativePath', keys: 'Ctrl+Alt+Shift+C', label: 'Copy relative path from the file tree', group: 'Panes' },
   { id: 'changes', keys: 'Ctrl+Shift+D', label: 'Show the changes of the session', group: 'Panes' },
+  { keys: 'Ctrl+Shift+A', label: 'Add a note on the change shown (with the diff in focus)', group: 'Panes' },
+  { keys: 'Ctrl+Enter', label: 'Send the notes to the agent working in the folder (with the changes in focus)', group: 'Panes' },
   { id: 'toggleView', keys: 'Ctrl+Shift+F11', label: 'Show as chat or terminal', group: 'Chat' },
+  { id: 'cycleTranscriptView', keys: 'Ctrl+O', label: 'Cycle the conversation view', group: 'Chat' },
+  { id: 'copyChatWorkingDirectory', keys: 'Ctrl+Shift+C', label: 'Copy working directory (Codex chat)', group: 'Chat' },
   { id: 'modelMenu', keys: 'Ctrl+Shift+I', label: 'Choose the model', group: 'Chat' },
   { id: 'effortMenu', keys: 'Ctrl+Shift+E', label: 'Choose the effort', group: 'Chat' },
   { id: 'permissionMenu', keys: 'Ctrl+Shift+M', label: 'Choose the permission mode', group: 'Chat' },
@@ -97,6 +116,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Esc', label: 'Stop the agent', group: 'Chat' },
   { keys: '/', label: 'Open the list of commands and skills', group: 'Chat' },
   { keys: '@', label: 'Mention a file in the folder', group: 'Chat' },
+  { id: 'clearUnread', keys: 'Shift+Esc', label: 'Mark all sessions as read', group: 'Window' },
   { id: 'shortcuts', keys: 'Ctrl+/', label: 'Keyboard shortcuts', group: 'Window' },
   { id: 'settings', keys: 'Ctrl+,', label: 'Settings', group: 'Window' },
   { id: 'zoomIn', keys: 'Ctrl+=', label: 'Zoom in', group: 'Window' },
@@ -137,11 +157,14 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
     return letter(e, 'w') ? 'closeEditorTabs' : null
   }
   if (!ctrl) {
+    if (shift && e.key === 'Escape') return 'clearUnread'
     if (e.key === 'F11' && !shift) return 'fullScreen'
     if (e.key === 'F12' && !shift) return 'devTools'
     return null
   }
   if (e.key === 'Tab') return shift ? 'previousTab' : 'recentTab'
+  if (!shift && e.key === '[') return 'conversationBack'
+  if (!shift && e.key === ']') return 'conversationForward'
   if (!shift && isBackslash(e)) return 'splitRight'
   if (shift && isShiftBackslash(e)) return 'splitDown'
   if (shift && e.key === '}') return 'nextTab'
@@ -152,12 +175,14 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
   if (letter(e, 't') && !shift) return 'newTerminalTab'
   if (letter(e, 'f') && !shift) return 'findInTerminal'
   if (letter(e, 'w')) return shift ? 'closePane' : 'closeTab'
-  if (shift && letter(e, 'j')) return 'jump'
+  if (letter(e, 'j')) return 'jump'
   if (!shift && letter(e, 'p')) return 'quickOpen'
+  if (!shift && letter(e, 'o')) return 'cycleTranscriptView'
   if (shift && letter(e, 'i')) return 'modelMenu'
   if (shift && letter(e, 'e')) return 'effortMenu'
   if (shift && letter(e, 'm')) return 'permissionMenu'
   if (shift && letter(e, 'd')) return 'changes'
+  if (shift && letter(e, 'c')) return 'copyChatWorkingDirectory'
   if (shift && letter(e, 'l')) return 'sideBar'
   if (shift && letter(e, 'b')) return 'evenPanes'
   if (!shift && e.key === ',') return 'settings'

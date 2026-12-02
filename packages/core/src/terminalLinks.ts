@@ -121,6 +121,20 @@ export function fileLinkTarget(href: string | undefined): string | null {
   return path && !isNetworkPath(path) ? path : null
 }
 
+export interface FileLinkPosition {
+  line: number
+  column: number
+}
+
+/** The editor position named by a chat link's #L12 or #L12C5 fragment. */
+export function fileLinkPosition(href: string | undefined): FileLinkPosition | undefined {
+  const match = href?.match(/#L([1-9]\d*)(?:C([1-9]\d*))?$/)
+  if (!match) return
+  const line = Number(match[1])
+  const column = Number(match[2] ?? 1)
+  if (Number.isSafeInteger(line) && Number.isSafeInteger(column)) return { line, column }
+}
+
 /** A piece of a chat message's text: plain words, or a file path the user can open. */
 export interface TextPiece {
   text: string

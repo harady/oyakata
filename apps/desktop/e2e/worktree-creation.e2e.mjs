@@ -1,0 +1,92 @@
+// A worktree creation failure stays reachable after switching tabs, and can be retried.
+import assert from 'node:assert/strict'
+import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const userData = tempFolder()
+const repo = join(userData, 'project')
+const secondary = join(userData, 'secondary')
+mkdirSync(repo)
+mkdirSync(secondary)
+const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: repo, encoding: 'utf8', windowsHide: true })
+const branch = 'worktree-try-once-more'
+git('init', '-q', '-b', 'main')
+git('commit', '-q', '--allow-empty', '-m', 'Initial commit')
+git('branch', branch, 'main')
+
+const standIn = join(userData, 'shell.mjs')
+writeFileSync(standIn, "process.stdout.write('Ready\\r\\n> ')\nprocess.stdin.resume()\n")
+const statePath = join(userData, 'state.json')
+writeFileSync(statePath, JSON.stringify({
+  version: 2,
+  sessions: [
+    { id: 's_repo', vendor: 'shell', cwd: repo, title: 'Repository shell', createdAt: 1 },
+    { id: 's_secondary', vendor: 'shell', cwd: secondary, title: 'Secondary shell', createdAt: 2 },
+  ],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_repo' } }],
+  activeWorkbenchId: 'wb_main',
+  settings: { defaultVendor: 'shell', shell: '"' + process.execPath + '" "' + standIn + '"' },
+}))
+const app = await electron.launch({
+  executablePath: createRequire(join(appDir, 'package.json'))('electron'),
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+})
+
+try {
+  const page = await app.firstWindow()
+  await page.locator('.sidebar .project-head', { hasText: 'project' }).hover()
+  await page.getByRole('button', { name: 'New session in project', exact: true }).click()
+  await page.locator('.new-page .worktree-chip').click()
+  const menu = page.getByRole('menu', { name: 'Worktree', exact: true })
+  await menu.getByRole('menuitemradio', { name: /^New worktree/ }).click()
+  await menu.getByRole('textbox', { name: 'Worktree name' }).fill('Try once more')
+  await page.keyboard.press('Escape')
+  const command = page.getByRole('textbox', { name: 'Command to run' })
+  await command.fill('echo retry-ready')
+  await page.locator('.new-page .start').click()
+  await page.locator('.sidebar .session', { hasText: 'Repository shell' }).click()
+  await page.locator('.new-page').waitFor({ state: 'hidden' })
+
+  const drafts = page.getByRole('list', { name: 'New worktrees' })
+  const failedDraft = drafts.getByRole('button', { name: /Try once more.*Worktree creation failed/ })
+  await failedDraft.waitFor({ timeout: 30_000 })
+  const selectedFolder = page.getByRole('radiogroup', { name: 'Folder', exact: true }).getByRole('radio', { checked: true })
+  await page.locator('.sidebar .project-head', { hasText: 'secondary' }).hover()
+  await page.getByRole('button', { name: 'New session in secondary', exact: true }).click()
+  assert.equal(await selectedFolder.getAttribute('title'), secondary)
+  assert.equal(await command.inputValue(), '')
+  assert.equal(await page.locator('.new-page').getByRole('alert').count(), 0)
+  console.log('PASS Another project opens a fresh draft without the failed attempt')
+
+  await failedDraft.click()
+  assert.equal(await selectedFolder.getAttribute('title'), repo)
+  assert.equal(await command.inputValue(), 'echo retry-ready')
+  assert.match(await page.getByRole('alert').innerText(), /try-once-more is taken/i)
+  console.log('PASS A failed worktree is reachable from the sidebar with its original input')
+  const image = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((done) => setTimeout(done, 400))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  const shots = join(appDir, '../..', '.scratch', 'e2e')
+  mkdirSync(shots, { recursive: true })
+  writeFileSync(join(shots, 'worktree-7a-retry.png'), Buffer.from(image, 'base64'))
+
+  git('branch', '-d', branch)
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await page.getByRole('tab', { name: /echo retry-ready/ }).waitFor({ timeout: 40_000 })
+  await drafts.waitFor({ state: 'hidden' })
+  assert.match(git('worktree', 'list', '--porcelain'), /branch refs\/heads\/worktree-try-once-more/)
+  console.log('PASS Retry creates the chosen worktree and removes the draft row')
+} finally {
+  await app.close()
+  rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
+}

@@ -3,12 +3,15 @@
 // shown in the right sidebar (rightSidebar.tsx). A line of a diff takes a note for an agent
 // (diffNotes.tsx); the notes are sent together from the bar above the changes.
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chat'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
 import { t } from './i18n'
-import type { CodexReviewResult, ImageChange } from '../../shared/api'
+import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
+import { ChangesFindContext, ChangesFindScope } from './changesFind'
+import { withoutTrimChanges } from './diffWhitespace'
+import type { ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, ImageChange } from '../../shared/api'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
 
@@ -21,6 +24,8 @@ const askedAgain = new Set<string>()
 const lookedAt = new Map<string, number>()
 /** The window coming back looks again at most this often (it can come back many times a minute). */
 const BACK_GAP_MS = 5000
+const COMMIT_OPTION = 'commit:'
+const LAST_TURN_OPTION = ':last-turn'
 
 /**
  * Looks again at a folder's changes, one look at a time per folder. `unlessWithin` skips it when
@@ -57,19 +62,27 @@ function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChan
 }
 
 /** Looks again when the window comes back, and when `trigger` changes (an agent's turn started or ended). */
-function useLookAgain(folder: string, trigger: unknown): void {
+function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): void {
   useEffect(() => {
     refreshChanges(folder)
   }, [folder, trigger])
   useEffect(() => {
-    const onBack = () => !document.hidden && refreshChanges(folder, BACK_GAP_MS)
+    let lastReturn = 0
+    const onBack = () => {
+      if (document.hidden) return
+      refreshChanges(folder, BACK_GAP_MS)
+      if (onReturn && Date.now() - lastReturn >= BACK_GAP_MS) {
+        lastReturn = Date.now()
+        onReturn()
+      }
+    }
     window.addEventListener('focus', onBack)
     document.addEventListener('visibilitychange', onBack)
     return () => {
       window.removeEventListener('focus', onBack)
       document.removeEventListener('visibilitychange', onBack)
     }
-  }, [folder])
+  }, [folder, onReturn])
 }
 
 // ---- The pieces --------------------------------------------------------------------------------
@@ -104,43 +117,202 @@ export function ChangesChip(props: { folder: string; trigger: unknown; shown: bo
 }
 
 /** A folder's changes in two groups, each file opening its diff in place. */
-export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string }) {
+export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string; onOpenFile: (path: string, keep: boolean) => void }) {
+  const sending = useRef(false)
   const [scope, setScope] = useState<UncommittedScope>('all')
+  const [indexPending, setIndexPending] = useState(false)
+  const [indexError, setIndexError] = useState<{ folder: string; scope: UncommittedScope; message: string }>()
+  const [choice, setChoice] = useState<{ folder: string; comparison: ChangesComparison }>()
+  const [turnScope, setTurnScope] = useState<string>()
+  const [localBranches, setLocalBranches] = useState<{ folder: string; branches: string[] }>()
+  const [recentCommits, setRecentCommits] = useState<{ folder: string; commits: ComparisonCommit[] }>()
+  const [optionsRequest, setOptionsRequest] = useState(0)
+  const requestOptions = useCallback(() => setOptionsRequest((request) => request + 1), [])
+  const [compared, setCompared] = useState<{ folder: string; comparison: ChangesComparison; changes: BranchChanges }>()
+  const { folder, reviewSessionId } = props
+  const lastTurn = !!reviewSessionId && turnScope === reviewSessionId
+  const comparison = choice?.folder === folder ? choice.comparison : undefined
+  const commit = typeof comparison === 'object' ? comparison.commit : undefined
+  const comparisonValue = commit ? COMMIT_OPTION + commit : typeof comparison === 'string' ? comparison : ''
+  const branches = localBranches?.folder === folder ? localBranches.branches : []
+  const commits = recentCommits?.folder === folder ? recentCommits.commits : []
   const all = useChanges(props.folder)
+  const comparisonRefresh = typeof comparison === 'string' ? all : undefined
   const changes = useChanges(props.folder, scope)
-  useLookAgain(props.folder, props.busy)
+  useLookAgain(folder, props.busy, requestOptions)
   useEffect(() => {
     if (scope !== 'all') refreshChanges(props.folder, 0, scope)
   }, [props.folder, scope, all])
+  useEffect(() => {
+    let live = true
+    // References and history can load independently of each other and of the file diffs.
+    void window.oyakata.comparisonBranches(folder).then((branches) => {
+      if (!live) return
+      setLocalBranches({ folder, branches })
+      setChoice((current) => current?.folder === folder && typeof current.comparison === 'string' &&
+        !branches.includes(current.comparison) ? undefined : current)
+    }, () => {})
+    void window.oyakata.comparisonCommits(folder).then((commits) => {
+      if (!live) return
+      setRecentCommits({ folder, commits })
+      setChoice((current) => {
+        if (current?.folder !== folder || typeof current.comparison === 'string') return current
+        const { commit } = current.comparison
+        return commits.some(({ id }) => id === commit) ? current : undefined
+      })
+    }, () => {})
+    return () => { live = false }
+  }, [folder, props.busy, optionsRequest])
+  useEffect(() => {
+    if (!comparison) return
+    let live = true
+    const settle = (result: BranchChanges) => { if (live) setCompared({ folder, comparison, changes: result }) }
+    void window.oyakata.branchChanges(folder, undefined, comparison).then(settle, () => settle(NONE))
+    return () => { live = false }
+  }, [folder, comparison, comparisonRefresh])
   const title = t(scope === 'staged' ? 'Staged changes' : scope === 'unstaged' ? 'Unstaged changes' : 'Not committed')
-  const empty = !changes.uncommitted.length && !changes.committed.length
+  const updateIndex = async (file: BranchFile, hunk?: SelectedHunk) => {
+    if (scope === 'all' || indexPending) return
+    setIndexPending(true)
+    setIndexError(undefined)
+    try {
+      const change = hunk ? window.oyakata.stageDiffHunk(folder, scope, file.path, hunk.revision, hunk.index)
+        : window.oyakata.stageChangeFile(folder, scope === 'unstaged', file.path, file.oldPath)
+      const result = await change.catch(() => 'failed' as const)
+      if (result !== 'ok') {
+        const message = result === 'filtered' ? t('Use the terminal to stage this file because it has a Git filter.')
+          : result === 'stale' ? t('The diff changed. Review it and try again.')
+          : result === 'too-large' ? t('Hunk actions are unavailable when the index version exceeds 1 MiB.')
+          : t('Could not change the staging for {file}.', { file: file.path })
+        setIndexError({ folder, scope, message })
+      }
+      refreshChanges(folder)
+    } finally {
+      setIndexPending(false)
+    }
+  }
+  const committed = !comparison ? changes : compared?.folder === folder && compared.comparison === comparison ? compared.changes : undefined
+  const empty = !comparison && !changes.uncommitted.length && !changes.committed.length
+  const notes = lastTurn ? undefined : props.notes
+  const comparePicker = (reviewSessionId || branches.length > 0 || commits.length > 0) && (
+    <label className="changes-review">
+      {t(reviewSessionId ? 'Compare changes with' : 'Compare committed changes with')}
+      <select
+        value={lastTurn ? LAST_TURN_OPTION : comparisonValue}
+        onFocus={requestOptions}
+        onChange={(event) => {
+          const value = event.currentTarget.value
+          setCompared(undefined)
+          setTurnScope(value === LAST_TURN_OPTION ? reviewSessionId : undefined)
+          setChoice(value && value !== LAST_TURN_OPTION ? { folder, comparison: value.startsWith(COMMIT_OPTION) ? { commit: value.slice(COMMIT_OPTION.length) } : value } : undefined)
+        }}
+      >
+        <option value="">{t('Default comparison')}</option>
+        {reviewSessionId && <option value={LAST_TURN_OPTION}>{t('Last turn')}</option>}
+        {branches.length > 0 && <optgroup label={t('Local branches')}>
+          {branches.map((name) => <option key={name} value={name}>{name}</option>)}
+        </optgroup>}
+        {commits.length > 0 && <optgroup label={t('Recent commits')}>
+          {commits.map(({ id, subject }) => <option key={id} value={COMMIT_OPTION + id}>{[id.slice(0, 8), subject].filter(Boolean).join(' ')}</option>)}
+        </optgroup>}
+      </select>
+    </label>
+  )
   return (
-    <div className="changes-view">
+    <ChangesFindScope
+      onKeyDown={(e) => {
+        // Ctrl+Enter sends the notes still to send, to the one agent working in the folder (with
+        // several, the Send notes menu asks which). Only with the keys on the changes themselves:
+        // a box being written in, a button or a field keeps its own Enter.
+        if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.defaultPrevented) return
+        // Held down, the key repeats: one press sends once, and not again before the first answer.
+        if (e.repeat || sending.current) {
+          if (e.repeat) e.preventDefault()
+          return
+        }
+        if (e.nativeEvent.isComposing || e.keyCode === 229 || !(e.target instanceof HTMLElement) || e.target.closest('textarea, input, select, button, [contenteditable]')) return
+        const unsent = notes?.notes.filter((n) => n.sentAt === undefined) ?? []
+        if (!notes || notes.targets.length !== 1 || !unsent.length) return
+        e.preventDefault()
+        sending.current = true
+        void Promise.resolve(notes.send(notes.targets[0]!.id, unsent.map((n) => n.id))).finally(() => {
+          sending.current = false
+        })
+      }}
+    >
       {props.reviewSessionId && (
         <ChangesReview key={props.reviewSessionId + ':' + props.folder} sessionId={props.reviewSessionId} folder={props.folder} busy={props.busy} />
       )}
-      {props.notes && <NotesBar notes={props.notes} />}
-      <label className="changes-review">
-        {t('Show uncommitted changes')}
-        <select value={scope} onChange={(e) => setScope(e.currentTarget.value as UncommittedScope)}>
-          <option value="all">{t('All uncommitted changes')}</option>
-          <option value="staged">{t('Staged changes')}</option>
-          <option value="unstaged">{t('Unstaged changes')}</option>
-        </select>
-      </label>
-      {empty && <p className="changes-none">{t('No changes')}</p>}
-      <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={changes.uncommitted} more={changes.more} notes={scope === 'all' ? props.notes : undefined} />
-      <ChangeGroupList
-        folder={props.folder}
-        group="committed"
-        title={changes.base ? t('Committed on this branch (since {base})', { base: changes.base }) : t('Committed on this branch')}
-        files={changes.committed}
-        notes={props.notes}
-      />
-      {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
-      {!changes.base && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
-    </div>
+      {reviewSessionId ? comparePicker : null}
+      {lastTurn ? <LastTurnChanges key={reviewSessionId + ':' + folder} sessionId={reviewSessionId} folder={folder} busy={props.busy} /> : <>
+        {props.notes && <NotesBar notes={props.notes} />}
+        <label className="changes-review">
+          {t('Show uncommitted changes')}
+            <select value={scope} onChange={(e) => { setIndexError(undefined); setScope(e.currentTarget.value as UncommittedScope) }}>
+            <option value="all">{t('All uncommitted changes')}</option>
+            <option value="staged">{t('Staged changes')}</option>
+            <option value="unstaged">{t('Unstaged changes')}</option>
+          </select>
+        </label>
+        {empty && <p className="changes-none">{t('No changes')}</p>}
+        {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
+        <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={changes.uncommitted} more={changes.more}
+          notes={scope === 'all' ? props.notes : undefined}
+          onOpenFile={props.onOpenFile}
+          indexAction={scope === 'all' ? undefined : { stage: scope === 'unstaged', pending: indexPending, run: updateIndex }} />
+        {!reviewSessionId && comparePicker}
+        {comparison && !committed && <p className="changes-note" role="status">{t('Loading…')}</p>}
+        {comparison && committed && !committed.base && <p className="changes-note">{t(commit ? 'Could not show this commit.' : 'Could not compare with this branch.')}</p>}
+        {comparison && committed?.base && !committed.committed.length && <p className="changes-note">{t('No committed changes for this comparison.')}</p>}
+        {comparison && props.notes?.notes.some((note) => note.group === 'committed') && (
+          <p className="changes-note">{t('Review notes on committed changes are shown with the default comparison.')}</p>
+        )}
+        {committed && <ChangeGroupList
+          key={comparisonValue}
+          folder={props.folder}
+          group="committed"
+          comparison={comparison}
+          title={commit ? t('Changes in {commit}', { commit: commit.slice(0, 8) }) :
+            committed.base ? t('Committed on this branch (since {base})', { base: committed.base }) : t('Committed on this branch')}
+          files={committed.committed}
+          notes={comparison ? undefined : props.notes}
+          onOpenFile={props.onOpenFile}
+        />}
+        {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
+        {!comparison && !changes.base && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
+      </>}
+    </ChangesFindScope>
   )
+}
+
+function LastTurnChanges({ sessionId, folder, busy }: { sessionId: string; folder: string; busy: boolean }) {
+  const [turn, setTurn] = useState<CodexTurnDiff | null>()
+  useEffect(() => {
+    let live = true
+    let generation = 0
+    const load = () => {
+      const requested = ++generation
+      setTurn(undefined)
+      const settle = (value: CodexTurnDiff | null) => {
+        if (live && requested === generation) setTurn(value)
+      }
+      void window.oyakata.codexTurnDiff(sessionId).then(settle, () => settle(null))
+    }
+    const off = window.oyakata.onCodexTurnDiff((id) => { if (id === sessionId) load() })
+    load()
+    return () => { live = false; off() }
+  }, [sessionId])
+  const diff = turn?.status === 'ready' ? turn.diff : null
+  const parsed = useMemo(() => diff ? turnDiffFiles(diff) : null, [diff])
+  if (busy || turn?.status === 'working') return <p className="changes-note" role="status">{t('Wait for the current turn to finish.')}</p>
+  if (turn === undefined) return <p className="changes-note" role="status">{t('Loading…')}</p>
+  if (!turn || turn.status === 'unavailable') return <p className="changes-note">{t('No recorded diff for this turn.')}</p>
+  if (turn.status === 'too-large') return <p className="changes-note">{t('The recorded turn diff is too large to show.')}</p>
+  if (!diff) return <p className="changes-none">{t('No changes')}</p>
+  return <>
+    {parsed && <ChangeGroupList key={turn.turnId} folder={folder} group="committed" title={t('Last turn')} files={parsed.files} patches={parsed.patches} operations={parsed.operations} />}
+    {parsed?.more && <p className="changes-note">{t('Some changes in this turn cannot be shown.')}</p>}
+  </>
 }
 
 const REVIEW_ERROR: Record<Exclude<CodexReviewResult, 'started'>, string> = {
@@ -213,7 +385,27 @@ function ChangesReview(props: { sessionId: string; folder: string; busy: boolean
   )
 }
 
-function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes }) {
+type SelectedHunk = { revision: string; index: number }
+type IndexAction = { stage: boolean; pending: boolean; run: (file: BranchFile, hunk?: SelectedHunk) => void }
+
+function hunkControls(file: BranchFile, diff: ChangePatch, action: IndexAction): ReadonlyMap<number, ReactNode> | undefined {
+  const revision = diff.hunkRevision
+  if (!revision) return undefined
+  const controls = new Map<number, ReactNode>()
+  diff.lines.forEach((line, offset) => {
+    if (line.kind === 'gap' || (offset && diff.lines[offset - 1]?.kind !== 'gap')) return
+    const index = controls.size
+    const label = t(action.stage ? 'Stage hunk from line {line}' : 'Unstage hunk from line {line}', { line: line.newNo ?? line.oldNo ?? 1 })
+    controls.set(offset, <span className="changes-hunk-control">
+      <button className="mini" aria-label={label} title={label} disabled={action.pending} onClick={() => action.run(file, { revision, index })}>
+        {t(action.stage ? 'Stage hunk' : 'Unstage hunk')}
+      </button>
+    </span>)
+  })
+  return controls
+}
+
+function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; patches?: ReadonlyMap<string, RecordedPatch | null>; operations?: ReadonlyMap<string, TurnDiffOperation>; onOpenFile?: (path: string, keep: boolean) => void }) {
   if (!props.files.length) return null
   return (
     <section className="changes-group" aria-label={props.title}>
@@ -222,23 +414,24 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: Un
       </h3>
       <ul>
         {props.files.map((f) => (
-          <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} file={f} notes={props.notes} />
+          <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={f} notes={props.notes} indexAction={props.indexAction}
+            recorded={props.patches ? props.patches.get(f.path) ?? null : undefined} operation={props.operations?.get(f.path)} onOpenFile={props.onOpenFile} />
         ))}
       </ul>
     </section>
   )
 }
 
-function ImageComparison({ folder, group, scope, file }: { folder: string; group: ChangeGroup; scope?: UncommittedScope; file: BranchFile }) {
+function ImageComparison({ folder, group, scope, comparison, file }: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; file: BranchFile }) {
   const [pair, setPair] = useState<ImageChange | null>()
   useEffect(() => {
     let live = true
-    void window.oyakata.changeImages(folder, group, file.path, file.oldPath, scope).then(
+    void window.oyakata.changeImages(folder, group, file.path, file.oldPath, scope, comparison).then(
       (value) => { if (live) setPair(value) },
       () => { if (live) setPair(null) },
     )
     return () => { live = false }
-  }, [folder, group, scope, file])
+  }, [folder, group, scope, comparison, file])
   if (!pair) return <p className="changes-note">{pair === undefined ? t('Loading…') : t('Image preview unavailable')}</p>
   return <div className="change-images">{(['before', 'after'] as const).map((side) => {
     const url = pair[side]
@@ -249,55 +442,94 @@ function ImageComparison({ folder, group, scope, file }: { folder: string; group
   })}</div>
 }
 
-function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; file: BranchFile; notes?: ChangesNotes }) {
-  const { file, notes } = props
-  const image = /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
+function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; file: BranchFile; notes?: ChangesNotes; indexAction?: IndexAction; recorded?: RecordedPatch | null; operation?: TurnDiffOperation; onOpenFile?: (path: string, keep: boolean) => void }) {
+  const { file, notes, indexAction, recorded, onOpenFile } = props
+  const image = recorded === undefined && /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
+  const canOpen = !!onOpenFile
   const [shown, setShown] = useState(false)
+  const [ignoreTrim, setIgnoreTrim] = useState(false)
+  const row = useRef<HTMLLIElement>(null)
+  const [openPath, setOpenPath] = useState<string | null>(null)
+  useEffect(() => {
+    setOpenPath(null)
+    if (!shown || !canOpen) return
+    let live = true
+    void window.oyakata.changeFilePath(props.folder, file.path).then((path) => { if (live) setOpenPath(path) }, () => {})
+    return () => { live = false }
+  }, [shown, props.folder, file, canOpen])
   // The line a note is being written on, if any.
   const [writing, setWriting] = useState<DiffLine | null>(null)
   const fileNotes = notes ? notes.notes.filter((n) => n.group === props.group && n.file === file.path) : []
-  const [diff, setDiff] = useState<RecordedPatch | null | undefined>(undefined)
-  // Read again when the file's counts change (the agent edited it again).
-  const counts = `${file.added}/${file.removed}`
+  // Keep a loaded patch only as long as the list entry it came from is current.
+  const observed = file
+  const [liveDiff, setDiff] = useState<{ observed: typeof observed; result: ChangePatch | null }>()
+  const diff = recorded === undefined ? liveDiff?.observed === observed ? liveDiff.result : undefined : recorded
   useEffect(() => {
-    if (!shown || image) return
+    if (!shown || image || recorded !== undefined) return
     let live = true
-    setDiff(undefined)
-    void window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope).then((d) => live && setDiff(d))
+    const settle = (result: ChangePatch | null) => { if (live) setDiff({ observed, result }) }
+    void window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison).then(settle, () => settle(null))
     return () => {
       live = false
     }
-  }, [shown, props.folder, props.group, props.scope, file.path, file.oldPath, counts, image])
+  }, [shown, props.folder, props.group, props.scope, props.comparison, file.path, file.oldPath, observed, image, recorded])
+  const truncated = !!diff && diff.lines.filter((line) => line.kind === 'add' || line.kind === 'del').length < diff.added + diff.removed
+  const hideTrim = ignoreTrim && !truncated
+  const lines = useMemo(() => diff && (hideTrim ? withoutTrimChanges(diff.lines) : diff.lines), [diff, hideTrim])
+  const find = useContext(ChangesFindContext)
+  const register = find?.register
+  const registerOpen = find?.registerOpen
+  const collapseVersion = find?.collapseVersion
+  const hit = find?.match?.diff.row === row.current ? find?.match : undefined
+  useLayoutEffect(() => {
+    if (row.current && lines?.length) return register?.({ row: row.current, lines })
+  }, [lines, register])
+  useEffect(() => { if (hit) setShown(true) }, [hit])
+  useEffect(() => { if (shown) return registerOpen?.() }, [shown, registerOpen])
+  useLayoutEffect(() => { setShown(false) }, [collapseVersion])
   const name = file.path.split('/').pop() || file.path
   const dir = file.path.slice(0, file.path.length - name.length)
+  const actionLabel = indexAction && t(indexAction.stage ? 'Stage {file}' : 'Unstage {file}', { file: file.path })
   return (
-    <li className={`changes-file ${shown ? 'open' : ''}`}>
-      <button className="changes-file-row" aria-expanded={shown} title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path} onClick={() => setShown((s) => !s)}>
-        <span className="changes-name">{name}</span>
-        {dir && <span className="changes-dir">{dir}</span>}
-        {file.untracked && <span className="changes-tag">{t('New')}</span>}
-        {file.oldPath && <span className="changes-tag">{t('Moved')}</span>}
-        {fileNotes.length > 0 && <span className="changes-tag notes">{t(fileNotes.length === 1 ? '1 note' : '{n} notes', { n: fileNotes.length })}</span>}
-        <span className="changes-nums">
-          {file.uncounted ? (
-            <span title={t('Too large to count its lines')}>?</span>
-          ) : file.binary ? (
-            t('Binary')
-          ) : (
-            <>
-              <span className="add">+{file.added}</span> <span className="del">−{file.removed}</span>
-            </>
-          )}
-        </span>
-      </button>
-      {shown && image && <ImageComparison folder={props.folder} group={props.group} scope={props.scope} file={file} />}
+    <li className={`changes-file ${shown ? 'open' : ''}`} ref={row}>
+      <div className="changes-file-heading">
+        <button className="changes-file-row" aria-expanded={shown} title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path} onClick={() => setShown((s) => !s)}>
+          <span className="changes-name">{name}</span>
+          {dir && <span className="changes-dir">{dir}</span>}
+          {file.untracked && <span className="changes-tag">{t('New')}</span>}
+          {file.oldPath && !props.operation && <span className="changes-tag">{t('Moved')}</span>}
+          {fileNotes.length > 0 && <span className="changes-tag notes">{t(fileNotes.length === 1 ? '1 note' : '{n} notes', { n: fileNotes.length })}</span>}
+          <span className="changes-nums">
+            {props.operation ? t(props.operation) : file.uncounted ? (
+              <span title={t('Too large to count its lines')}>?</span>
+            ) : file.binary ? (
+              t('Binary')
+            ) : (
+              <>
+                <span className="add">+{file.added}</span> <span className="del">−{file.removed}</span>
+              </>
+            )}
+          </span>
+        </button>
+        {indexAction && <button className="mini changes-index-action" aria-label={actionLabel} title={actionLabel}
+          disabled={indexAction.pending} onClick={() => indexAction.run(file)}>{t(indexAction.stage ? 'Stage' : 'Unstage')}</button>}
+        {shown && openPath && onOpenFile && <button className="mini changes-open-file" title={t('Open file')} aria-label={t('Open file')}
+          onClick={() => onOpenFile(openPath, true)}>↗</button>}
+      </div>
+      {shown && image && <ImageComparison folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={file} />}
       {shown && !image &&
         (diff === undefined ? (
           <p className="changes-note">{t('Loading…')}</p>
-        ) : diff ? (
+        ) : diff && lines ? (
           <>
+            {indexAction && 'hunkTooLarge' in diff && diff.hunkTooLarge === true && <p className="changes-note">{t('Hunk actions are unavailable when the index version exceeds 1 MiB.')}</p>}
             <DiffView
-              lines={diff.lines}
+              lines={lines}
+              ignoreTrim={hideTrim}
+              trimUnavailable={truncated}
+              onToggleIgnoreTrim={() => setIgnoreTrim((hidden) => !hidden)}
+              findMatch={hit}
+              lineControls={!hideTrim && indexAction ? hunkControls(file, diff, indexAction) : undefined}
               notes={
                 notes && {
                   onAdd: (line) => setWriting(line),
@@ -305,7 +537,8 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
                 }
               }
             />
-            {notes && <MovedNotes lines={diff.lines} notes={fileNotes} all={notes} />}
+            {hideTrim && indexAction && <p className="changes-note">{t('Show all changes to stage or unstage hunks.')}</p>}
+            {notes && <MovedNotes lines={lines} notes={fileNotes} all={notes} />}
           </>
         ) : (
           <p className="changes-note">{t('This change cannot be shown line by line')}</p>

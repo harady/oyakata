@@ -178,7 +178,7 @@ try {
   for (let i = 0; i < 50 && !(saidEnv = await envSaid()); i++) await page.waitForTimeout(200)
   check('the terminal names itself to the programs in it (TERM_PROGRAM, FORCE_HYPERLINK, COLORTERM)', saidEnv)
 
-  // Links in the output: a file that is there, and a web address. Right-click offers a copy.
+  // Links in the output: right-click a file or click a web address to see its actions.
   const echoedLine ='apps/desktop/package.json https://example.com/docs'
   await page.keyboard.type(`echo ${echoedLine}\r`)
   // Where a piece of the echoed line is drawn on the screen.
@@ -206,13 +206,18 @@ try {
   await until(page, async () => (await pointAt('apps')) !== null)
   const filePoint = await pointAt('apps')
   const host = page.locator('.pane .term-host').first()
+  const fileEditors = await page.evaluate(() => window.oyakata.editors())
   await page.mouse.move(filePoint.x, filePoint.y)
   check('a file the output names is a link', await until(page, async () => (await host.getAttribute('title')) === 'Ctrl+click to open', 4000))
   await page.mouse.click(filePoint.x, filePoint.y, { button: 'right' })
   const linkMenu = page.locator('.link-menu')
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
+  await linkMenu.getByText('Open in VS Code', { exact: true }).waitFor({ timeout: 4000 })
   const fileItems = await linkMenu.locator('.mi-label').allInnerTexts()
-  check('right-click offers the file actions and quick commands', fileItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Copy,Copy path,Copy relative path,Copy file name,Quick commands…`, fileItems.join(','))
+  const revealFile = process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder'
+  const editorActions = fileEditors.map((editor) => `Open in ${editor.label}`)
+  const expectedFileItems = ['Open file', ...editorActions, revealFile, 'Copy', 'Copy path', 'Copy relative path', 'Copy file name', 'Quick commands…']
+  check('right-click offers the file actions and quick commands', fileItems.join(',') === expectedFileItems.join(','), fileItems.join(','))
   await linkMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
   check('Copy path copies its full path', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === join(repo, 'apps', 'desktop', 'package.json'), await app.evaluate(() => globalThis.oyakataTestClipboard))
   // Back over the link (the menu took the pointer), then its menu again.
@@ -226,11 +231,11 @@ try {
   check('Copy relative path copies it from the session’s folder', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === join('apps', 'desktop', 'package.json'), await app.evaluate(() => globalThis.oyakataTestClipboard))
   const urlPoint = await pointAt('https')
   await page.mouse.move(urlPoint.x, urlPoint.y)
-  await settle(page, 400)
-  await page.mouse.click(urlPoint.x, urlPoint.y, { button: 'right' })
+  await until(page, async () => (await host.getAttribute('title')) === 'Click for link actions', 4000)
+  await page.mouse.click(urlPoint.x, urlPoint.y)
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const urlItems = await linkMenu.locator('.mi-label').allInnerTexts()
-  check('a web address offers its link actions and quick commands', urlItems.join(',') === 'Open link,Open in Oyakata,Copy link,Quick commands…', urlItems.join(','))
+  check('clicking a web address offers its link actions and quick commands', urlItems.join(',') === 'Open link,Open in Oyakata,Copy link,Quick commands…', urlItems.join(','))
   await linkMenu.locator('.menu-item', { hasText: 'Copy link' }).click()
   check('Copy link copies it', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 'https://example.com/docs')
   // Ctrl+click opens a file; one that would run when opened (a script, a program) is only shown in its folder.
