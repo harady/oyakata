@@ -72,6 +72,11 @@ try {
   }))
   await outline.locator('button', { hasText: 'Second part' }).click()
   check('pressing one goes to that heading', await until(page, async () => preview.evaluate((p) => p.scrollTop > 200)))
+  // In a pane too narrow for both, the contents go above the text and the text keeps its width.
+  await preview.evaluate((p) => { p.style.width = '420px' })
+  check('in a narrow pane the text keeps its width', await until(page, async () => (await preview.locator('.md-body').evaluate((b) => b.getBoundingClientRect().width)) > 300))
+  check('and the contents are above it', await until(page, async () => (await outline.evaluate((n) => n.offsetTop + n.offsetHeight)) <= (await preview.locator('.md-body').evaluate((b) => b.offsetTop))))
+  await preview.evaluate((p) => { p.style.width = '' })
   // With OYAKATA_SHOT set, a picture of the page is saved there (for a pull request).
   if (process.env.OYAKATA_SHOT) {
     const b64 = await app.evaluate(async ({ BrowserWindow }) => {
