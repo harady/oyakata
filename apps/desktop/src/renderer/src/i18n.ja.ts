@@ -380,6 +380,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Click for the actual size': '押すと実寸で見ます',
   'Keyboard shortcuts': 'キーボードショートカット',
   'Search keyboard shortcuts': 'キーボードショートカットを検索',
+  'Press a shortcut': 'ショートカットキーを押す',
+  'Search by keystroke': '押したキーで検索',
   'No keyboard shortcuts found': '該当するキーボードショートカットが見つかりません',
   'Jump to a session': 'セッションへ移動',
   'Needs attention': '確認待ち',

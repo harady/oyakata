@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import {
   folderName,
   jumpItems,
+  matchShortcut,
   pastConversationMatches,
   projectFolder,
   projectKey,
@@ -30,7 +31,7 @@ import { t } from './i18n'
  * A window over the app. It takes the keyboard while open, so keys never reach the
  * terminal behind it (Esc there would stop the agent), and gives it back when closed.
  */
-function Overlay(props: { label: string; className: string; onClose: () => void; onEscape?: () => void; children: ReactNode }) {
+function Overlay(props: { label: string; className: string; onClose: () => void; onEscape?: (event: globalThis.KeyboardEvent) => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const onEscape = useRef(props.onEscape ?? props.onClose)
   onEscape.current = props.onEscape ?? props.onClose
@@ -42,7 +43,7 @@ function Overlay(props: { label: string; className: string; onClose: () => void;
       if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
       e.preventDefault()
       e.stopPropagation()
-      onEscape.current()
+      onEscape.current(e)
     }
     window.addEventListener('keydown', onKey, true)
     return () => {
@@ -146,32 +147,72 @@ export function QuickOpen(props: { folder: string; onOpen: (path: string) => voi
 
 const GROUPS: readonly ShortcutGroup[] = ['Sessions and tabs', 'Panes', 'Chat', 'Window']
 
+function capturedShortcut(event: globalThis.KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229 || event.getModifierState('AltGraph') ||
+      ['Alt', 'AltGraph', 'Control', 'Meta', 'Shift', 'Dead', 'Process', 'Unidentified'].includes(event.key)) return null
+  const key = event.key === 'Escape' ? 'Esc' : event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toUpperCase() : event.key
+  const keys = [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', event.metaKey && 'Cmd', key].filter(Boolean).join('+')
+  return { keys, id: matchShortcut(event) }
+}
+
 /** Every keyboard shortcut, by what it is for. */
 export function ShortcutSheet(props: { onClose: () => void }) {
   const [query, setQuery] = useState('')
+  const [byKey, setByKey] = useState(false)
+  const [stroke, setStroke] = useState<ReturnType<typeof capturedShortcut>>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
   const search = query.normalize('NFKC').toLowerCase().trim()
   const matches = SHORTCUTS.map((shortcut) => ({ ...shortcut, label: t(shortcut.label) }))
-    .filter((shortcut) => shortcut.label.normalize('NFKC').toLowerCase().includes(search))
+    .filter((shortcut) => byKey
+      ? !stroke || (stroke.id !== null && stroke.id === shortcut.id) || shortcut.keys.split(' / ').includes(stroke.keys)
+      : shortcut.label.normalize('NFKC').toLowerCase().includes(search))
   const groups = GROUPS.map((group) => ({ group, rows: matches.filter((shortcut) => shortcut.group === group) }))
     .filter(({ rows }) => rows.length > 0)
-  const searchLabel = t('Search keyboard shortcuts')
+  const searchLabel = byKey ? t('Press a shortcut') : t('Search keyboard shortcuts')
   return (
-    <Overlay label={t('Keyboard shortcuts')} className="shortcut-sheet" onClose={props.onClose}>
+    <Overlay
+      label={t('Keyboard shortcuts')}
+      className="shortcut-sheet"
+      onClose={props.onClose}
+      onEscape={(event) => {
+        if (byKey && document.activeElement === searchInput.current) setStroke(capturedShortcut(event))
+        else props.onClose()
+      }}
+    >
       <div className="palette-head">
         <h1>{t('Keyboard shortcuts')}</h1>
         <button className="mini" aria-label={t('Close')} onClick={props.onClose}>
           ×
         </button>
       </div>
-      <input
-        type="search"
-        className="palette-input"
-        autoFocus
-        value={query}
-        aria-label={searchLabel}
-        placeholder={searchLabel}
-        onChange={(e) => setQuery(e.target.value)}
-      />
+      <div className="shortcut-search">
+        <input
+          ref={searchInput}
+          type={byKey ? 'text' : 'search'}
+          className="palette-input"
+          autoFocus
+          readOnly={byKey}
+          data-shortcut-capture={byKey || undefined}
+          value={byKey ? stroke?.keys ?? '' : query}
+          aria-label={searchLabel}
+          placeholder={searchLabel}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (!byKey || (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey)) return
+            e.preventDefault()
+            e.stopPropagation()
+            const pressed = capturedShortcut(e.nativeEvent)
+            if (pressed) setStroke(pressed)
+          }}
+        />
+        <button type="button" className="mini" aria-pressed={byKey} onClick={() => {
+          setByKey(!byKey)
+          setStroke(null)
+          searchInput.current?.focus()
+        }}>
+          {t('Search by keystroke')}
+        </button>
+      </div>
       {matches.length === 0 && <div className="palette-empty" role="status">{t('No keyboard shortcuts found')}</div>}
       <div className="shortcut-groups">
         {groups.map(({ group, rows }) => (
