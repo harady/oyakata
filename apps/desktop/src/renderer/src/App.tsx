@@ -1124,7 +1124,7 @@ export function App() {
         },
       }
     : undefined
-  const previewHtmlBeside = (path: string) => {
+  const previewHtmlBeside = (path: string, sessionId?: string) => {
     const tab = htmlPreviewTabId(path)
     const holder = paneHolding(wb.layout, tab)
     if (holder) {
@@ -1132,8 +1132,9 @@ export function App() {
       setFocusedPaneId(holder.id)
       return
     }
-    const placed = splitPane(wb.layout, focusedId, 'right', tab)
-    changeLayout(layout => layout === wb.layout ? placed.layout : splitPane(layout, focusedId, 'right', tab).layout)
+    const sourceId = (sessionId && paneHolding(wb.layout, sessionId)?.id) || focusedId
+    const placed = splitPane(wb.layout, sourceId, 'right', tab)
+    changeLayout(layout => layout === wb.layout ? placed.layout : splitPane(layout, sourceId, 'right', tab).layout)
     setFocusedPaneId(placed.paneId)
   }
   /**
@@ -1744,7 +1745,7 @@ export function App() {
       {overlay === 'shortcuts' && <ShortcutSheet onClose={() => setOverlay(null)} />}
       {linkMenu && <TerminalLinkMenu
         {...linkMenu}
-        onPreviewHtml={previewHtmlBeside}
+        onPreviewHtml={(path) => previewHtmlBeside(path, linkTerminalId)}
         chatSession={linkMenu.link.sessionId || shownHere}
         onQuickCommands={linkTerminalId ? () => setQuickCommandsTarget({ sessionId: linkTerminalId, x: linkMenu.x, y: linkMenu.y, mode: 'insert' }) : undefined}
         onClose={closeLinkMenu}
