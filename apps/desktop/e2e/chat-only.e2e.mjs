@@ -806,6 +806,37 @@ try {
   check('the accepted file is removed from the draft', await until(() => !existsSync(movedDraft.path)))
   await turnEnded()
 
+  const longPaste = 'First line\n' + '資料の行\n'.repeat(3000)
+  const pasteText = (text, inline = false) => box.evaluate((el, { text, inline, mac }) => {
+    const keys = { key: 'V', ctrlKey: !mac, metaKey: mac, shiftKey: true, bubbles: true }
+    if (inline) el.dispatchEvent(new KeyboardEvent('keydown', keys))
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', text)
+    const handled = !el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+    if (inline) el.dispatchEvent(new KeyboardEvent('keyup', keys))
+    return handled
+  }, { text, inline, mac: process.platform === 'darwin' })
+  check('a short text paste keeps the normal inline behavior', !(await pasteText('short example')))
+  check('the alternate paste shortcut keeps long text inline', !(await pasteText(longPaste, true)))
+  await box.fill('Existing draft')
+  check('a long UTF-8 paste goes to an attachment', await pasteText(longPaste))
+  const pasted = page.getByRole('button', { name: 'Remove pasted.txt', exact: true })
+  await pasted.waitFor()
+  const pastedDraft = (await savedAttachments(page)).find((file) => file.name === 'pasted.txt')
+  check('clipboard text is saved intact with the existing draft', !!pastedDraft && !pastedDraft.image &&
+    readFileSync(pastedDraft.path, 'utf8') === longPaste && await box.inputValue() === 'Existing draft')
+  const { x: clipX, y: clipY, width: clipWidth, height: clipHeight } = await page.locator('.composer-box').boundingBox()
+  const pasteShot = await app.evaluate(async ({ BrowserWindow }, area) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((done) => setTimeout(done, 250))
+    return (await wc.capturePage(area)).toPNG().toString('base64')
+  }, { x: Math.floor(clipX), y: Math.floor(clipY), width: Math.ceil(clipWidth), height: Math.ceil(clipHeight) })
+  writeFileSync(join(shotsDir, 'long-paste-attachment.png'), Buffer.from(pasteShot, 'base64'))
+  await pasted.click()
+  check('removing the attached paste clears its copy', await until(async () => (await savedAttachments(page)).length === 0))
+  await box.fill('')
+
   // Unsent files and pasted images are restored from snapshots, even if the original is gone.
   await attach(page, source)
   await box.waitFor()
