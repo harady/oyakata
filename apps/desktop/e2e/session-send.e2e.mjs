@@ -248,6 +248,20 @@ try {
     fetch(cliUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_console', cwd: userData, args }) }).then((r) => r.json())
   const send = (...args) => command('session', 'send', ...args)
 
+  // `oyakata session rename --session`: another session's name, never one another session has.
+  const renamed = await command('session', 'rename', '--session', 'Codex lane', 'Codex lane 2')
+  check('rename --session renames another session', renamed.ok && /Renamed the session "Codex lane" to "Codex lane 2"/.test(renamed.message), JSON.stringify(renamed))
+  check('the sidebar shows the new name', await until(async () => (await page.locator('.sidebar .session', { hasText: 'Codex lane 2' }).count()) >= 1))
+  // The commands answer from the app's saved state, which follows the window a moment later.
+  await until(async () => /"Codex lane 2"/.test((await command('session', 'list')).message ?? ''))
+  const taken = await command('session', 'rename', '--session', 'Codex lane 2', 'lead')
+  check('a name another session has is refused, in any case', taken.ok === false && /another session is named "Lead" already/.test(taken.message), JSON.stringify(taken))
+  const takenBySelf = await command('session', 'rename', 'Lead')
+  check('renaming itself to a name another has is refused too', takenBySelf.ok === false && /another session is named "Lead" already/.test(takenBySelf.message), JSON.stringify(takenBySelf))
+  const back = await command('session', 'rename', '--session', 's_codex', 'Codex lane')
+  check('and back again', back.ok === true, JSON.stringify(back))
+  await until(async () => /"Codex lane"\s/.test((await command('session', 'list')).message ?? ''))
+
   // What a session is doing now, as it says: a mark on its row, the words in the row's tooltip and the list.
   await run('oyakata session note "Reproducing the bug; trying a fix next"')
   check('session note says it noted', await waitForConsole(/Noted on "Console": Reproducing the bug; trying a fix next/), (await consoleText()).slice(-300))

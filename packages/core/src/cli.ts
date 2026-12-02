@@ -68,7 +68,9 @@ export interface SessionNewRequest {
 }
 
 export type CliRequest =
-  | { kind: 'session-rename'; name: string }
+  /** `session`: another session to rename (set by the app once it has checked it may; never typed). */
+  | { kind: 'session-rename'; name: string; session?: string }
+  | SessionRenameOtherRequest
   | { kind: 'workbench-rename'; name: string }
   /** `oyakata session note`: what this session is doing now; empty takes it away. */
   | { kind: 'session-note'; note: string }
@@ -81,7 +83,7 @@ export type CliRequest =
   | SessionCompactRequest
 
 /** The requests the app's main process answers itself; the others go to the window. */
-export type MainCliRequest = AskRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest
+export type MainCliRequest = AskRequest | SessionRenameOtherRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest
 /** The requests the window answers, as it holds the state they change. */
 export type WindowCliRequest = Exclude<CliRequest, MainCliRequest>
 
@@ -94,13 +96,17 @@ export interface CliReply {
   message: string
   /** The session `oyakata session new` started (from the window to the main process; not printed). */
   started?: string
+  /** The session a command named, once the app has checked it may be acted on (not printed). */
+  target?: string
 }
 
 export const CLI_HELP = [
   'Usage: oyakata <command>',
   '',
   'Commands:',
-  '  session rename <name>     Rename the session this command runs in',
+  '  session rename <name>     Rename the session this command runs in; with --session <name or ID>,',
+  '                            another one (not one that may do more than this session, and not to a',
+  '                            name another session has)',
   '  session note <text>       Say what this session is doing now, shown with it in the',
   `                            list of sessions (a few lines, up to ${NOTE_MAX} characters;`,
   '                            --clear takes it away)',
@@ -148,13 +154,49 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if ((target !== 'session' && target !== 'workbench') || action !== 'rename') {
     return { ok: false, message: `oyakata: unknown command "${words.join(' ')}"\n\n${CLI_HELP}` }
   }
-  const raw = nameFrom(rest)
+  // `session rename --session <name or ID> <name>`: another session's name.
+  const sessionFlag = target === 'session' ? takeSessionFlag(rest) : null
+  if (sessionFlag && 'ok' in sessionFlag) return sessionFlag
+  const raw = nameFrom(sessionFlag ? sessionFlag.rest : rest)
   if (raw === null) {
     return { ok: false, message: `oyakata: give the name once, either as words or after --name, as in: oyakata ${target} rename "New name"` }
   }
   const name = cleanName(raw)
   if (!name) return { ok: false, message: `oyakata: give the new name, as in: oyakata ${target} rename "New name"` }
+  if (sessionFlag) return { kind: 'session-rename-other', to: sessionFlag.to, name }
   return { kind: target === 'session' ? 'session-rename' : 'workbench-rename', name }
+}
+
+/** `oyakata session rename --session <to>` (or `--session=<to>`): the session named, and the words left. */
+function takeSessionFlag(rest: string[]): { to: string; rest: string[] } | CliReply | null {
+  const at = rest.findIndex((w) => w === '--session' || w.startsWith('--session='))
+  if (at < 0) return null
+  const usage = 'as in: oyakata session rename --session "Docs" "New name"'
+  if (rest.some((w, i) => i !== at && (w === '--session' || w.startsWith('--session=')))) return { ok: false, message: 'oyakata: give --session once' }
+  const word = rest[at]!
+  const eq = word.indexOf('=')
+  const to = (eq >= 0 ? word.slice(eq + 1) : rest[at + 1] ?? '').trim()
+  if (!to) return { ok: false, message: `oyakata: --session needs the name or ID of a session, ${usage}` }
+  return { to, rest: rest.filter((_, i) => i !== at && !(eq < 0 && i === at + 1)) }
+}
+
+/** `oyakata session rename --session`: another session's name, once the app has checked it may be changed. */
+export interface SessionRenameOtherRequest {
+  kind: 'session-rename-other'
+  /** The session, by its name or ID. */
+  to: string
+  name: string
+}
+
+/**
+ * Why a name may not be taken by a session: another one that is shown (not put away, not a draft)
+ * has it already, in any case. A name is how a session is addressed, so one taking another's would
+ * receive what is sent to that one.
+ */
+export function sessionNameTakenRefusal(state: AppState, sessionId: string, name: string): string | null {
+  const wanted = name.trim().toLowerCase()
+  const other = state.sessions.find((s) => s.id !== sessionId && !s.draft && !s.archived && s.title.trim().toLowerCase() === wanted)
+  return other ? `oyakata: another session is named "${other.title}" already (${other.id}); pick a name no other session has` : null
 }
 
 /** `oyakata session note <text>` (or `--clear`). */
@@ -335,12 +377,14 @@ export function sessionSendPermission(
   target: Pick<Session, 'vendor' | 'launch' | 'title'>,
   callerEnded = false,
   agentDefaults: { caller?: DefaultPermission; target?: DefaultPermission } = {},
+  /** What the session may not do to it, for the answer. */
+  doing = 'send to',
 ): string | null {
   if (caller.vendor === 'shell' || callerEnded || runningLevel(caller, agentDefaults.caller) < 3) return null
   if (runningLevel(target, agentDefaults.target) <= sessionPermissionLevel(caller, agentDefaults.caller)) return null
   const mode = runningMode(target, agentDefaults.target)
   const label = mode ? (permissionChoices(target.vendor).find((c) => c.id === mode)?.label ?? mode) : 'a mode not known'
-  return `oyakata: "${target.title}" may do more than this session (it runs in ${label}), and this session runs commands without asking, so it cannot send to it`
+  return `oyakata: "${target.title}" may do more than this session (it runs in ${label}), and this session runs commands without asking, so it cannot ${doing} it`
 }
 
 /** How many sessions `oyakata session new` may start in a minute: from one session, and from all. */
@@ -421,8 +465,16 @@ export function applyCliRequest(state: AppState, sessionId: string, request: Exc
   const session = state.sessions.find((s) => s.id === sessionId)
   if (!session) return { state, reply: { ok: false, message: 'oyakata: this session is no longer in the app' } }
   if (request.kind === 'session-rename') {
+    // The one renamed: the caller, or the session the app found this session may rename.
+    const renamed = request.session ? state.sessions.find((s) => s.id === request.session) : session
+    if (!renamed) return { state, reply: { ok: false, message: 'oyakata: that session is no longer in the app' } }
+    const taken = sessionNameTakenRefusal(state, renamed.id, request.name)
+    if (taken) return { state, reply: { ok: false, message: taken } }
     // Stamped now: later than any earlier `/rename`, so this name stays until the next one.
-    return { state: renameSession(state, sessionId, request.name, now), reply: { ok: true, message: `Renamed the session to "${request.name}"` } }
+    return {
+      state: renameSession(state, renamed.id, request.name, now),
+      reply: { ok: true, message: renamed.id === sessionId ? `Renamed the session to "${request.name}"` : `Renamed the session "${renamed.title}" to "${request.name}"` },
+    }
   }
   if (request.kind === 'session-note') {
     return { state: setSessionNote(state, sessionId, request.note), reply: { ok: true, message: request.note ? `Noted on "${session.title}": ${request.note}` : `Took the note away from "${session.title}"` } }
