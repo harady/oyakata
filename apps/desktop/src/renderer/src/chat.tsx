@@ -72,6 +72,7 @@ import { ATTACH_EVENT, AttachmentList, useAttachments, useFileDrop, type Pending
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
 import { ChatTasks } from './chatTasks'
+import { ChatFind, rangeOfChatMatch, type ChatFindMatch } from './chatFind'
 
 /**
  * A session's conversation as read so far, and where in its file the reading got to. Kept while
@@ -499,9 +500,9 @@ const REMARK_PLUGINS = [remarkGfm, remarkFilePaths]
  * Markdown with tables and openable file paths. Raw HTML in a message is shown as text, never run. An agent's reply
  * in the conversation is quotable: text selected in it can be added to the message box.
  */
-const MessageText = memo(function MessageText(props: { text: string; quotable?: boolean }) {
+const MessageText = memo(function MessageText(props: { text: string; quotable?: boolean; findCurrent?: boolean }) {
   return (
-    <div className="md" data-quotable={props.quotable ? '' : undefined}>
+    <div className="md" data-quotable={props.quotable ? '' : undefined} data-chat-find-current={props.findCurrent ? '' : undefined}>
       <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN} urlTransform={chatUrl}>
         {props.text}
       </Markdown>
@@ -834,6 +835,7 @@ const ChatFolder = createContext('')
 
 /** The user's messages Send now brought into a turn, marked as such. */
 const SentNow = createContext<ReadonlySet<string>>(new Set())
+const ChatFindTarget = createContext<string | undefined>(undefined)
 /**
  * Rows the person opened or closed (a tool call, a turn's steps, its changes), by their block: one
  * that leaves the page as the person reads elsewhere comes back as it was.
@@ -1149,13 +1151,15 @@ function ShownBlock(props: { block: ChatShown }) {
  */
 function TurnStepsRow(props: { steps: ChatTurnSteps }) {
   const { blocks } = props.steps
+  const found = useContext(ChatFindTarget)
+  const showsMatch = !!found && blocks.some((block) => block.id === found)
   const tools = toolsIn(blocks)
   const { kinds, failed } = summarizeToolRun(tools)
   const count = blocks.reduce((n, b) => n + (b.kind === 'tool-run' ? b.tools.length : 1), 0)
   const remembered = useRememberedOpen(`turn-steps:${props.steps.id}`)
   return (
     <>
-      <details className="turn-steps" {...remembered}>
+      <details className="turn-steps" {...remembered} open={remembered.open || showsMatch}>
         <summary>
           <span className="turn-steps-count">{t(count === 1 ? '1 step' : '{n} steps', { n: count })}</span>
           {kinds.length > 0 && <span className="turn-steps-sentence">· {runSentence(kinds)}</span>}
@@ -1356,10 +1360,11 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
 function ChatMessage(props: { item: ChatItem }) {
   const { item } = props
   const sentNow = useContext(SentNow)
+  const findCurrent = useContext(ChatFindTarget) === item.id
   switch (item.kind) {
     case 'user':
       return (
-        <div className={`chat-user${sentNow.has(item.id) ? ' sent-now' : ''}`}>
+        <div className={`chat-user${sentNow.has(item.id) ? ' sent-now' : ''}`} data-chat-find-current={findCurrent ? '' : undefined}>
           {sentNow.has(item.id) && <span className="chat-sent-now-label">{t('Sent now')}</span>}
           {item.images.length > 0 && (
             <div className={`chat-images${item.images.length > 1 ? ' many' : ''}`}>
@@ -1375,7 +1380,7 @@ function ChatMessage(props: { item: ChatItem }) {
         </div>
       )
     case 'text':
-      return <MessageText text={item.text} quotable />
+      return <MessageText text={item.text} quotable findCurrent={findCurrent} />
     case 'thinking':
       return <ThinkingRow id={item.id} text={item.text} />
     case 'tool':
@@ -1561,6 +1566,8 @@ export function ChatView(props: {
   session: Session
   status: SessionStatus
   onShowTerminal: () => void
+  searchRequest?: number
+  onCloseSearch?: () => void
   /** Takes the chat back to before a message (see Rewind); unset where it cannot be. */
   onRewind?: (req: RewindRequest) => Promise<string | null>
 }) {
@@ -1593,6 +1600,8 @@ export function ChatView(props: {
   const beforeRef = useRef<HTMLDivElement>(null)
   const afterRef = useRef<HTMLDivElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
+  const [found, setFound] = useState<ChatFindMatch | null>(null)
+  const searchMatch = props.searchRequest ? found : null
   // Following the end: new messages scroll into view. Scrolled up to read, the view stays where
   // it is (see `reading`), and a button brings it back.
   const remembered = chatViews.get(session.id)
@@ -1869,12 +1878,35 @@ export function ChatView(props: {
     else if (from === null) setFrom(start)
   }
 
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!searchMatch || !list) return
+    const { blockIndex } = searchMatch
+    stick.current = false
+    setAtEnd(false)
+    if (blockIndex < start || blockIndex >= end) {
+      setFrom(windowStart(blockIndex))
+      return
+    }
+    const block = blockElement(blockIndex - start)
+    const message = block?.matches('[data-chat-find-current]') ? block : block?.querySelector<HTMLElement>('[data-chat-find-current]')
+    if (!message) return
+    const range = rangeOfChatMatch(message, searchMatch)
+    if (range && globalThis.CSS?.highlights) CSS.highlights.set('chat-find', new Highlight(range))
+    const target = range?.getBoundingClientRect() ?? message.getBoundingClientRect()
+    list.scrollTop += target.top - list.getBoundingClientRect().top - 44
+    lastTop.current = list.scrollTop
+    rememberView(noteReading(list))
+    return () => { globalThis.CSS?.highlights?.delete('chat-find') }
+  }, [searchMatch, start, end])
+
   return (
     <ChatFolder.Provider value={session.cwd}>
     <ReadWhole.Provider value={readWholeHere}>
     <SentNow.Provider value={steered.messages}>
     <Rewind.Provider value={rewind}>
     <FollowLatest.Provider value={followLatest}>
+    <ChatFindTarget.Provider value={searchMatch?.itemId}>
     <div
       ref={chatRef}
       className={`chat${dropping ? ' dropping' : ''}`}
@@ -1882,6 +1914,13 @@ export function ChatView(props: {
       data-session-id={session.id}
       {...dropHandlers}
     >
+      {props.searchRequest && props.onCloseSearch ? (
+        <ChatFind blocks={blocks} focusRequest={props.searchRequest} onMatch={setFound} onClose={() => {
+          setFound(null)
+          props.onCloseSearch?.()
+          chatRef.current?.querySelector<HTMLTextAreaElement>('.composer-box textarea')?.focus()
+        }} />
+      ) : null}
       <div
         className="chat-list"
         ref={listRef}
@@ -1978,6 +2017,7 @@ export function ChatView(props: {
         addQuote={addQuote}
       />
     </div>
+    </ChatFindTarget.Provider>
     </FollowLatest.Provider>
     </Rewind.Provider>
     </SentNow.Provider>

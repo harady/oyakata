@@ -23,7 +23,7 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync, rmSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
-import { dirname, join, sep } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import * as pty from 'node-pty'
 import { AGENT_ENDED_MARK, type CliReply } from '@oyakata/core'
 import type { AgentEvent, StatusSource } from '../shared/api'
@@ -659,6 +659,42 @@ function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>):
   return c
 }
 
+/** Connect only when the note names a live process that answers with the same PID. */
+async function connectToNotedHost(info: Partial<HostInfo>) {
+  const { pid, pipe, token } = info
+  if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0 || !alive(pid) || typeof pipe !== 'string' || typeof token !== 'string') return null
+  hideInLog(token)
+  const socket = connect(pipe)
+  const hello = await greet(socket, token, HOST_FIND_MS)
+  if (hello?.pid === pid) return { socket, hello }
+  socket.destroy()
+  return null
+}
+
+/** A normal uninstall asks the host to end its sessions before removing the runtime it uses. */
+export async function stopSessionHostForUninstall(folder: string, copies: string): Promise<boolean> {
+  let info: Partial<HostInfo> | null
+  try {
+    info = JSON.parse(readFileSync(join(folder, HOST_INFO_FILE), 'utf8')) as Partial<HostInfo> | null
+  } catch {
+    // The installer separately checks the runtime for a file lock.
+    return true
+  }
+  const answer = info && await connectToNotedHost(info)
+  if (!answer) return true
+  const { socket, hello } = answer
+  try {
+    if (typeof hello.execPath !== 'string' || !/^runtime-electron-[^/\\]+[\\/]oyakata-host\.exe$/i.test(relative(copies, hello.execPath))) return true
+    const host = foundProcess(hello.pid)
+    socket.write(messageLine({ t: 'stop' }))
+    // The host can spend up to 30 seconds waiting for its terminal process trees to end.
+    await host.ended(35_000)
+    return !host.running()
+  } finally {
+    socket.destroy()
+  }
+}
+
 /**
  * A host left running when the app last went, if there is one that answers. Only a host that
  * proves itself (it knows the token, and gives its process ID) is ever ended: one of another
@@ -669,20 +705,12 @@ function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>):
 async function findHost(): Promise<HostConnection | null> {
   let info: Partial<HostInfo>
   try {
-    info = JSON.parse(readFileSync(infoFile(), 'utf8')) as Partial<HostInfo>
+    info = (JSON.parse(readFileSync(infoFile(), 'utf8')) as Partial<HostInfo> | null) ?? {}
   } catch {
     return null
   }
   const pid = typeof info.pid === 'number' ? info.pid : 0
-  if (typeof info.token === 'string') hideInLog(info.token)
-  const answer =
-    pid && alive(pid) && typeof info.pipe === 'string' && typeof info.token === 'string'
-      ? await (async () => {
-          const socket = connect(info.pipe as string)
-          const hello = await greet(socket, info.token as string, HOST_FIND_MS)
-          return hello && hello.pid === pid ? { socket, hello } : (socket.destroy(), null)
-        })()
-      : null
+  const answer = await connectToNotedHost(info)
   if (!answer) {
     removeNote(pid)
     return null
