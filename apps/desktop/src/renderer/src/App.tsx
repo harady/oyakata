@@ -130,6 +130,7 @@ import {
   renameWorkbench,
   renameSession,
   cleanName,
+  addFileTab,
   applyCliRequest,
   addStartedSession,
   isFolderIn,
@@ -867,6 +868,11 @@ export function App() {
         }
         const current = stateRef.current
         if (!current) return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: the app is still loading' })
+        if (request.kind === 'open') {
+          const { reply } = addFileTab(current, sessionId, request.file)
+          if (reply.ok) update((s) => addFileTab(s, sessionId, request.file).state)
+          return window.oyakata.answerCli(id, reply)
+        }
         const now = Date.now()
         const { reply } = applyCliRequest(current, sessionId, request, now)
         if (reply.ok) update((s) => applyCliRequest(s, sessionId, request, now).state)
