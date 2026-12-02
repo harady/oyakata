@@ -43,7 +43,6 @@ import {
   signInNews,
   signedInShown,
   claudeInputEmpty,
-  claudeInputDrawn,
   claudeInputHolds,
   claudeInputTyped,
   codexInputEmpty,
@@ -1339,8 +1338,6 @@ export function typeMail(sessionId: string, text: string, vendor: string, midTur
 const INTO_TURN_HOLD_MS = 10 * 60_000
 /** How often the box is looked at meanwhile. */
 const INTO_TURN_LOOK_MS = 250
-/** How long keys pressed as a screen over the box goes are given to show in the box. */
-const KEYS_SHOWN_MS = 1500
 
 /**
  * Types a message from another session into Claude Code's input box while it works, and sends it:
@@ -1348,14 +1345,10 @@ const KEYS_SHOWN_MS = 1500
  * its empty box (see mailNotNow). At work, Claude Code shows a paste in its box only a moment (a few
  * seconds) later: Enter waits till the box shows it, and while a screen of Claude Code's own covers
  * the box (a permission prompt or a question, opened since), as Enter would answer that. It goes
- * once the box is back with the message in it; never once someone types there meanwhile (it would
- * send their words with it). Keys pressed while such a screen is over the box may answer it: they
- * count as that only if, once the box is back and they have had a moment to show, it is drawn just as
- * it was before, to a space between two words (keys pressed as the screen goes, into the box, show in
- * it, if a moment later from an agent at work); otherwise, or with nothing
- * seen in it before, where they went is not known, and it is never sent. A space typed at the end of
- * a row shows nowhere, so is not told apart; with the terminal made narrower or wider meanwhile, the
- * box wraps anew and it is not sent either.
+ * once the box is back with the message in it; never once someone types there meanwhile, into the
+ * box (it would send their words with it) or over such a screen: keys pressed then may have answered
+ * it, or gone into the box after it, and an agent at work may draw them there only later, so where
+ * they went is never known for sure. The message is left in the box then, for them to send.
  *
  * Done once it is seen sent (the box empty after Enter); false if its agent ends before Enter (it
  * was never sent: why is kept, as typeMail keeps it); 'unsure' if it may be left in the box, never
@@ -1369,22 +1362,16 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
   if (!e || !d?.opened || replaying(d) || !paste) return false
   d.term.paste(paste)
   const pastedAt = Date.now()
-  // What was last typed there by this, or answered on a screen over the box: anything typed after it is someone else's.
+  // What was last typed there by this: anything typed after it is someone else's.
   let ours = pastedAt
   const wait = SUBMIT_AFTER_MS + (paste.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(paste.length / 40))
   inputFreeAt.set(sessionId, pastedAt + wait + SUBMIT_AFTER_MS)
   // Times Enter was pressed, and when last; times in a row the box was seen holding the message,
-  // free for it, and seen empty after Enter; whether a screen of Claude Code's own was over the box
-  // when last looked at; what the box held when last seen free, nobody else's keys in it (as drawn,
-  // see claudeInputDrawn); and whether keys were pressed while it was covered, not known yet to have
-  // answered that.
+  // free for it, and seen empty after Enter.
   let entered = 0
   let enteredAt = 0
   let seen = 0
   let empty = 0
-  let covered = false
-  let held: string | undefined
-  let typedOver = false
   return new Promise((resolve) => {
     const end = (outcome: boolean | 'unsure') => {
       if (outcome === false) mailNotTyped.set(sessionId, { why: 'not-at-rest', at: Date.now() })
@@ -1394,37 +1381,17 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
       // Its agent gone: before Enter, the message went with it, never sent.
       if (e.status === 'exited') return end(entered ? 'unsure' : false)
       if (entries.get(sessionId) !== e || e.drawing !== d || composing.has(sessionId)) return end('unsure')
-      // Keys pressed since: into the box, free when last seen, their words are in it with the
-      // message; with a screen over it, they may have answered that (judged once the box is back).
-      if ((lastInputAt.get(sessionId) ?? 0) > ours) {
-        if (!covered) return end('unsure')
-        typedOver = true
-        ours = lastInputAt.get(sessionId) ?? ours
-      }
-      const boxLines = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
-      const typed = claudeInputTyped(boxLines)
+      // Keys pressed since, into the box or over a screen of Claude Code's own: never sent.
+      if ((lastInputAt.get(sessionId) ?? 0) > ours) return end('unsure')
+      const typed = claudeInputTyped(screenLines(sessionId, 40, { currentScreen: true, withoutDim: true }))
       const box = typed === null ? null : typed === ''
       // Empty after Enter, seen so twice in a row: taken in (nobody's words left in the box).
       empty = box === true && entered ? empty + 1 : 0
       if (empty >= 2) return end(true)
       const open = selectorOpen(screenLines(sessionId, 40, { currentScreen: true })) || e.status === 'needs-approval'
-      covered = box === null || open
-      // As drawn, spaces and line breaks among its words too: a space typed between two of them is
-      // someone's words in it.
-      const holds = box === null ? undefined : (claudeInputDrawn(boxLines) ?? undefined)
-      // The box back: the keys answered the screen only if it holds just what it held before. Judged
-      // once they have all had time to show (drawn a moment after the screen goes, by an agent at
-      // work), the screen drawn since the last of them; till then, nothing is pressed.
-      const lastKey = lastInputAt.get(sessionId) ?? 0
-      const keysShown = (outputAt.get(sessionId) ?? 0) > lastKey && Date.now() - lastKey >= KEYS_SHOWN_MS
-      if (typedOver && !covered && !(box === true && entered) && keysShown) {
-        if (held === undefined || holds === undefined || holds !== held) return end('unsure')
-        typedOver = false
-      }
-      if (box === false && !open && !typedOver) held = holds
       // Just pressed: given a moment to go before Enter is pressed again.
       const going = entered > 0 && Date.now() - enteredAt < SUBMIT_CHECK_MS
-      seen = box === false && !open && !going && !typedOver ? seen + 1 : 0
+      seen = box === false && !open && !going ? seen + 1 : 0
       // Seen so twice in a row, so the paste has been taken in whole. Pressed again once, should
       // the first Enter have come too soon.
       if (seen >= 2) {

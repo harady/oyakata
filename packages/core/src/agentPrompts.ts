@@ -210,28 +210,6 @@ export function claudeInputTyped(lines: readonly string[]): string | null {
   return [first.replace(/^\s*[❯>]/, ''), ...inside.slice(1)].join('').trim()
 }
 
-/**
- * Claude Code's input box as the screen draws it: its rows between the two rules, from its prompt
- * on, empty rows too, each as drawn but for the spaces at its end (nothing shows them); null when no
- * input box can be found there. Two readings at one width are alike only if the box holds the same
- * words, with the same spaces and line breaks among them: where claudeInputTyped joins its rows, "A
- * B" wrapped after "A" reads as "AB".
- */
-export function claudeInputDrawn(lines: readonly string[]): string | null {
-  const all = apartFromRules(lines)
-  const shown = all.flatMap((l, i) => (l.trim() ? [i] : [])).slice(-12)
-  const rules = shown.filter((i) => BOX_RULE.test(all[i]!))
-  if (rules.length < 2) return null
-  const [top, under] = rules.slice(-2) as [number, number]
-  const inside = all.slice(top + 1, under)
-  const first = inside.findIndex((l) => l.trim())
-  if (first < 0 || !/^\s*[❯>]/.test(inside[first]!)) return null
-  return inside
-    .slice(first)
-    .map((l) => l.trimEnd())
-    .join('\n')
-}
-
 /** What Claude Code shows in its input box for a long paste, in place of its words. */
 const PASTE_STAND_IN = /^\[Pasted text #\d+(?: \+\d+ lines?)?\]$/
 
