@@ -56,6 +56,7 @@ export type ShortcutId =
   | 'copyTreeRelativePath'
   | 'copyChatWorkingDirectory'
   | 'clearUnread'
+  | 'pinChat'
   | 'shortcuts'
   | 'settings'
   | 'zoomIn'
@@ -107,6 +108,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'toggleView', keys: 'Ctrl+Shift+F11', label: 'Show as chat or terminal', group: 'Chat' },
   { id: 'cycleTranscriptView', keys: 'Ctrl+O', label: 'Cycle the conversation view', group: 'Chat' },
   { id: 'copyChatWorkingDirectory', keys: 'Ctrl+Shift+C', label: 'Copy working directory (Codex chat)', group: 'Chat' },
+  { id: 'pinChat', keys: 'Ctrl+Alt+P', label: 'Pin or unpin the focused chat', group: 'Chat' },
   { id: 'modelMenu', keys: 'Alt+M / Ctrl+Shift+I', label: 'Choose the model', group: 'Chat' },
   { id: 'effortMenu', keys: 'Ctrl+Shift+E', label: 'Choose the effort', group: 'Chat' },
   { id: 'permissionMenu', keys: 'Ctrl+Shift+M', label: 'Choose the permission mode', group: 'Chat' },
@@ -156,6 +158,7 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
     if (!ctrl || shift || e.getModifierState?.('AltGraph')) return null
     if (e.key === ']') return 'nextSameKindTab'
     if (e.key === '[') return 'previousSameKindTab'
+    if (letter(e, 'p')) return 'pinChat'
     return letter(e, 'w') ? 'closeEditorTabs' : null
   }
   if (!ctrl) {
