@@ -32,7 +32,7 @@ const history = [
   { type: 'user', uuid: 'h1', message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }, { type: 'text', text: 'Which files are in the docs folder?' }] } },
   { type: 'assistant', uuid: 'h2', message: { content: [{ type: 'tool_use', id: 'toolu_e2e', name: 'Glob', input: { pattern: 'docs/*.md' } }] } },
   { type: 'user', uuid: 'h3', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_e2e', content: 'docs/requirements.md\ndocs/roadmap.md' }] } },
-  { type: 'assistant', uuid: 'h4', message: { content: [{ type: 'text', text: 'Two files:\n\n| File | What |\n|---|---|\n| requirements.md | The requirements |\n| roadmap.md | What is next |\n\nSee **roadmap.md** for the plan.' }] } },
+  { type: 'assistant', uuid: 'h4', message: { content: [{ type: 'text', text: 'Two files:\n\n| File | What |\n|---|---|\n| requirements.md | The "requirements", draft |\n| roadmap.md | What is next |\n\nSee **roadmap.md** for the plan.' }] } },
   // Several calls between two replies, one of them failed.
   { type: 'assistant', uuid: 'h4r', message: { content: [{ type: 'tool_use', id: 'toolu_r1', name: 'Read', input: { file_path: 'docs/roadmap.md' } }, { type: 'tool_use', id: 'toolu_r2', name: 'Grep', input: { pattern: 'TODO' } }, { type: 'tool_use', id: 'toolu_r3', name: 'Bash', input: { command: 'pnpm test', description: 'Run the tests' } }] } },
   { type: 'user', uuid: 'h4s', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_r1', content: [{ type: 'text', text: '# Roadmap' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }] }, { type: 'tool_result', tool_use_id: 'toolu_r2', content: 'no matches' }, { type: 'tool_result', tool_use_id: 'toolu_r3', content: 'exit 1', is_error: true }] } },
@@ -505,6 +505,27 @@ try {
   check('and that it finished', (await tool.getAttribute('class')).includes('done'))
   check('the answer’s table is a real table', (await chat.locator('.md table td').count()) === 4)
   check('bold text is rendered', (await chat.locator('.md strong').innerText()) === 'roadmap.md')
+  const replyWithTable = chat.locator('.md[data-quotable]', { has: page.locator('table') })
+  await replyWithTable.hover()
+  await replyWithTable.getByRole('button', { name: 'Copy message' }).click()
+  check('copying a reply keeps its original Markdown', await soon(async () => (await copiedText()) === history[3].message.content[0].text))
+  const replyTable = replyWithTable.locator('.md-table')
+  await replyTable.hover()
+  const { x, y, width, height } = await replyWithTable.boundingBox()
+  const replyShot = await app.evaluate(async ({ BrowserWindow }, area) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((done) => setTimeout(done, 250))
+    return (await wc.capturePage(area)).toPNG().toString('base64')
+  }, { x: Math.floor(x), y: Math.floor(y), width: Math.ceil(width), height: Math.ceil(height) })
+  writeFileSync(join(shotsDir, 'chat-clipboard-actions.png'), Buffer.from(replyShot, 'base64'))
+  await replyTable.getByRole('button', { name: 'Copy table as CSV' }).click()
+  check('copying a table as CSV quotes commas and double quotes', await soon(async () =>
+    (await copiedText()) === 'File,What\r\nrequirements.md,"The ""requirements"", draft"\r\nroadmap.md,What is next'))
+  const sentQuestion = chat.locator('.chat-user', { hasText: 'Which files are in the docs folder?' })
+  await sentQuestion.hover()
+  await sentQuestion.getByRole('button', { name: 'Copy message' }).click()
+  check('copying a sent message copies its text', await soon(async () => (await copiedText()) === 'Which files are in the docs folder?'))
   check('subagent lines are left out', !(await chat.innerText()).includes('a subagent prompt'))
   // The agent's task list sits above the message box while some of it is left.
   const tasks = chat.locator('.task-panel')
