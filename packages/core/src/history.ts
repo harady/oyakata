@@ -21,13 +21,12 @@ import { unarchiveSession } from './sessionFlags.ts'
 import { newSessionViewFields } from './settings.ts'
 import { isFolderIn, type SessionWorktree } from './worktrees.ts'
 
-export type HistoryVendor = 'claude' | 'codex' | 'grok' | 'antigravity'
-
-const HISTORY_VENDORS: Record<HistoryVendor, true> = { claude: true, codex: true, grok: true, antigravity: true }
+export const HISTORY_VENDORS = ['claude', 'codex', 'grok', 'antigravity'] as const
+export type HistoryVendor = (typeof HISTORY_VENDORS)[number]
 
 /** Whether the History tab lists this agent's conversations. */
 export function isHistoryVendor(vendor: VendorId): vendor is HistoryVendor {
-  return Object.hasOwn(HISTORY_VENDORS, vendor)
+  return HISTORY_VENDORS.some((known) => known === vendor)
 }
 
 /**

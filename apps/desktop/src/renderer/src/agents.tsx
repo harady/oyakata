@@ -14,6 +14,7 @@ import {
   isValidOptionValue,
   permissionChoice,
   startLaunchOptions,
+  offeredPermissionChoices,
   permissionChoices,
   sameLaunchOptions,
   vendorById,
@@ -127,6 +128,14 @@ export function SignInNote(props: { vendor: VendorId; command: string; check: Ag
 }
 
 /** Model and effort for a new session. "Default" passes nothing to the vendor. */
+/** Whether an agent may be set to run without asking (see AppSettings.allowSkippingPermissions); set by the app as its settings change. */
+let skippingAllowed = true
+export function setSkippingAllowed(allowed: boolean): void {
+  skippingAllowed = allowed
+}
+/** The permission modes to offer a vendor now; `keep` is one already chosen, kept in the list. */
+export const offeredPermissions = (vendor: VendorId, keep?: string) => offeredPermissionChoices(vendor, skippingAllowed, keep)
+
 export function LaunchOptionFields(props: {
   vendor: VendorId
   check: AgentCheck | null
@@ -141,7 +150,7 @@ export function LaunchOptionFields(props: {
   const model = findModel(models, value.model || defaults?.model)
   const efforts = effortChoices(vendor, model)
   const effortDefault = defaultEffort(model, defaults)
-  const permissions = permissionChoices(vendor)
+  const permissions = offeredPermissions(vendor, value.permission)
   const permissionDefault = defaultPermissionName(vendor, defaults)
   return (
     <div className="launch-options">
@@ -229,7 +238,7 @@ export function SessionOptionsChips(props: {
     props.onApply(next, running, permissionChosen)
     return true
   }
-  const permissions = permissionChoices(session.vendor)
+  const permissions = offeredPermissions(session.vendor, launch.permission)
   const permission = permissionChoice(session.vendor, launch)
   // The chips name what the agent actually starts with, its own defaults included, as Claude Code's chips do.
   const { check, reread } = useAgentCheck(session.vendor, props.command, session.cwd)
@@ -558,7 +567,7 @@ export function ChipMenu(props: {
  * 1 to 9 pick the item with that number, right opens a submenu and left goes back from it.
  */
 export function menuKeys(e: KeyboardEvent): void {
-  if (e.ctrlKey || e.altKey || e.metaKey) return
+  if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.keyCode === 229) return
   // Typing in a box of the menu (a model ID) is typing: its digits pick nothing.
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
   const current = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -766,14 +775,27 @@ function ModelMenu(props: {
       <div className="submenu-anchor">
         <MenuItem label={t('Other model')} arrow expanded={sub === 'other'} onPick={() => setSub('other')} onHover={() => setSub('other')} />
         {sub === 'other' && (
-          <div className="options-menu submenu" role="dialog" aria-label={t('Other model')}>
+          <div
+            className="options-menu submenu"
+            role="dialog"
+            aria-label={t('Other model')}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowLeft' || e.nativeEvent.isComposing || !(e.target instanceof HTMLButtonElement) || !e.target.matches('.menu-item')) return
+              e.preventDefault()
+              e.stopPropagation()
+              setSub(null)
+              e.currentTarget.parentElement?.querySelector<HTMLElement>(':scope > .menu-item')?.focus()
+            }}
+          >
             {others.length > 0 && (
-              <MenuList>
-                {others.map((m) => (
-                  <MenuItem key={m.id} label={t(m.label)} checked={launch.model === m.id} onPick={() => pickModel(m.id)} />
-                ))}
+              <>
+                <div className="menu-list" role="menu" aria-label={t('Other model')}>
+                  {others.map((m, i) => (
+                    <MenuItem key={m.id} label={t(m.label)} digit={i + 1} checked={launch.model === m.id} onPick={() => pickModel(m.id)} />
+                  ))}
+                </div>
                 <hr />
-              </MenuList>
+              </>
             )}
             <form
               className="menu-form"

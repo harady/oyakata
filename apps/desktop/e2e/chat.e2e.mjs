@@ -32,7 +32,7 @@ const history = [
   { type: 'user', uuid: 'h1', message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }, { type: 'text', text: 'Which files are in the docs folder?' }] } },
   { type: 'assistant', uuid: 'h2', message: { content: [{ type: 'tool_use', id: 'toolu_e2e', name: 'Glob', input: { pattern: 'docs/*.md' } }] } },
   { type: 'user', uuid: 'h3', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_e2e', content: 'docs/requirements.md\ndocs/roadmap.md' }] } },
-  { type: 'assistant', uuid: 'h4', message: { content: [{ type: 'text', text: 'Two files:\n\n| File | What |\n|---|---|\n| requirements.md | The requirements |\n| roadmap.md | What is next |\n\nSee **roadmap.md** for the plan.' }] } },
+  { type: 'assistant', uuid: 'h4', message: { content: [{ type: 'text', text: 'Two files:\n\n| File | What |\n|---|---|\n| requirements.md | The "requirements", draft |\n| roadmap.md | What is next |\n\nSee **roadmap.md** for the plan.' }] } },
   // Several calls between two replies, one of them failed.
   { type: 'assistant', uuid: 'h4r', message: { content: [{ type: 'tool_use', id: 'toolu_r1', name: 'Read', input: { file_path: 'docs/roadmap.md' } }, { type: 'tool_use', id: 'toolu_r2', name: 'Grep', input: { pattern: 'TODO' } }, { type: 'tool_use', id: 'toolu_r3', name: 'Bash', input: { command: 'pnpm test', description: 'Run the tests' } }] } },
   { type: 'user', uuid: 'h4s', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_r1', content: [{ type: 'text', text: '# Roadmap' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }] }, { type: 'tool_result', tool_use_id: 'toolu_r2', content: 'no matches' }, { type: 'tool_result', tool_use_id: 'toolu_r3', content: 'exit 1', is_error: true }] } },
@@ -41,6 +41,10 @@ const history = [
   { type: 'assistant', uuid: 'h4t', message: { content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Read the roadmap', status: 'completed', activeForm: 'Reading the roadmap' }, { content: 'Draft the summary', status: 'in_progress', activeForm: 'Drafting the summary' }, { content: 'Check the links', status: 'pending', activeForm: 'Checking the links' }] } }] } },
   { type: 'user', uuid: 'h5', isSidechain: true, message: { content: 'a subagent prompt that must not show' } },
 ]
+const rtlMessage = 'هل نستخدم هذا الملف؟'
+const rtlPaste = 'هذا هو النص الملصق.\nوهذا هو السطر الثاني.'
+const rtlReply = 'نعم، استخدم `src/main.ts`.\n\n- الخيار الأول\n- الخيار الثاني\n\n3. ابدأ هنا\n4. راجع النص'
+const questionText = 'Which color do you like?\n' + 'The color will be used in the preview. '.repeat(7) + 'Please pick one below.'
 const template = join(userData, 'history.jsonl')
 writeFileSync(template, history.map((h) => JSON.stringify(h)).join('\n') + '\n')
 
@@ -149,7 +153,9 @@ function openSelector(kind, text) {
   appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
   if (kind === 'ask') {
     process.stdout.write('Which color?\\r\\n❯ 1. Red\\r\\n  2. Blue\\r\\n  3. Type something.\\r\\n')
-    void post('PermissionRequest', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Which color do you like?', header: 'Color', options: [{ label: 'Red', description: 'Warm' }, { label: 'Blue', description: 'Cool' }], multiSelect: false }] } })
+    const input = { questions: [{ question: ${JSON.stringify(questionText)}, header: 'Color', options: [{ label: 'Red', description: 'Warm' }, { label: 'Blue', description: 'Cool' }], multiSelect: false }] }
+    appendFileSync(file, JSON.stringify({ type: 'assistant', uuid: 'a' + ++n, message: { content: [{ type: 'tool_use', id: 'color-question', name: 'AskUserQuestion', input }] } }) + '\\n')
+    void post('PermissionRequest', { tool_name: 'AskUserQuestion', tool_input: input })
   } else {
     process.stdout.write('Would you like to proceed?\\r\\n ❯ 1. ' + PLAN_CHOICES[0] + '\\r\\n   2. ' + PLAN_CHOICES[1] + '\\r\\n   3. ' + PLAN_CHOICES[2] + '\\r\\n')
     void post('PermissionRequest', { tool_name: 'ExitPlanMode', tool_input: { plan: '# Plan\\n\\n1. Add a greeting\\n2. Check it' } })
@@ -160,6 +166,9 @@ function closeSelector(words) {
   planWords = null
   // The selector's four lines are taken off the screen once answered, as Claude Code redraws it.
   process.stdout.write('\\x1b[4A\\r\\x1b[J')
+  if (words.startsWith('Answered:')) {
+    appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { content: [{ type: 'tool_result', tool_use_id: 'color-question', content: words }] } }) + '\\n')
+  }
   say(words)
   void post('PostToolUse', { tool_name: 'AskUserQuestion' }).then(() => post('Stop', {}))
 }
@@ -207,9 +216,11 @@ process.stdin.on('data', (d) => {
     endBusy('Steered in')
     return
   }
-  // A file's path pasted on its own (a file dropped on the terminal) is shown as it arrived.
+  // Record image pastes at the agent, before they are submitted by an Enter.
   if (d.startsWith('\\x1b[200~') && d.endsWith('\\x1b[201~') && d.includes('.png')) {
-    process.stdout.write('pasted: ' + d.slice(6, -6) + '\\r\\n')
+    const paste = d.slice(6, -6)
+    process.stdout.write('pasted: ' + paste + '\\r\\n')
+    appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'terminal-pastes'), paste + '\\n')
   }
   buf += d
   let i
@@ -218,6 +229,7 @@ process.stdin.on('data', (d) => {
     buf = buf.slice(i + 1)
     const text = raw.replace(/\\x1b\\[20[01]~/g, '').trim()
     if (!text) continue
+    if (text.includes('.png')) appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'terminal-submits'), text + '\\n')
     // 'run[-how]: <command>' is a turn that runs a shell command, as an agent's tool does,
     // with the session's environment (so the oyakata command reaches the app). How it ends:
     // 'run' with an empty input box, as Claude Code draws it; 'run-draft' with words left
@@ -364,6 +376,12 @@ process.stdin.on('data', (d) => {
         '\\n\\n\`\`\`mermaid\\npie title Time\\n  \"Coding\" : 60\\n  \"Review\" : 40\\n\`\`\`')
       continue
     }
+    if (text === ${JSON.stringify(rtlMessage)}) {
+      const paste = ${JSON.stringify('<pasted_content id="cafe">\n' + rtlPaste + '\n</pasted_content id="cafe">')}
+      appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text + '\\n' + paste } }) + '\\n')
+      say(${JSON.stringify(rtlReply)})
+      continue
+    }
     if (text === 'ask color' || text === 'make a plan') {
       openSelector(text === 'ask color' ? 'ask' : 'plan', text)
       continue
@@ -411,7 +429,10 @@ writeFileSync(
     version: 2,
     // A conversation to resume, as after an app restart.
     sessions: [{ id: 's_claude', vendor: 'claude', cwd: repo, title: 'Docs', createdAt: 0, vendorSessionId: '6f1e2d3c-4b5a-4987-8765-0123456789ab' }],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_claude' } }],
+    workbenches: [
+      { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_claude' } },
+      { id: 'wb_other', name: 'Other', layout: { kind: 'pane', id: 'p_2', sessionId: null } },
+    ],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: `node ${quote(fake)}` } },
   }),
@@ -479,7 +500,7 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,Quick commands…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
+  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,Quick commands…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Split terminal right,Split terminal down,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
   check('the menu shows the name other sessions send messages to', (await nameItem.innerText()).includes('oyakata-e2e-f4'))
@@ -499,6 +520,27 @@ try {
   check('and that it finished', (await tool.getAttribute('class')).includes('done'))
   check('the answer’s table is a real table', (await chat.locator('.md table td').count()) === 4)
   check('bold text is rendered', (await chat.locator('.md strong').innerText()) === 'roadmap.md')
+  const replyWithTable = chat.locator('.md[data-quotable]', { has: page.locator('table') })
+  await replyWithTable.hover()
+  await replyWithTable.getByRole('button', { name: 'Copy message' }).click()
+  check('copying a reply keeps its original Markdown', await soon(async () => (await copiedText()) === history[3].message.content[0].text))
+  const replyTable = replyWithTable.locator('.md-table')
+  await replyTable.hover()
+  const { x, y, width, height } = await replyWithTable.boundingBox()
+  const replyShot = await app.evaluate(async ({ BrowserWindow }, area) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((done) => setTimeout(done, 250))
+    return (await wc.capturePage(area)).toPNG().toString('base64')
+  }, { x: Math.floor(x), y: Math.floor(y), width: Math.ceil(width), height: Math.ceil(height) })
+  writeFileSync(join(shotsDir, 'chat-clipboard-actions.png'), Buffer.from(replyShot, 'base64'))
+  await replyTable.getByRole('button', { name: 'Copy table as CSV' }).click()
+  check('copying a table as CSV quotes commas and double quotes', await soon(async () =>
+    (await copiedText()) === 'File,What\r\nrequirements.md,"The ""requirements"", draft"\r\nroadmap.md,What is next'))
+  const sentQuestion = chat.locator('.chat-user', { hasText: 'Which files are in the docs folder?' })
+  await sentQuestion.hover()
+  await sentQuestion.getByRole('button', { name: 'Copy message' }).click()
+  check('copying a sent message copies its text', await soon(async () => (await copiedText()) === 'Which files are in the docs folder?'))
   check('subagent lines are left out', !(await chat.innerText()).includes('a subagent prompt'))
   // The agent's task list sits above the message box while some of it is left.
   const tasks = chat.locator('.task-panel')
@@ -964,23 +1006,65 @@ try {
   check('a path that is not there stays words', (await pathsReply.innerText()).includes('docs/no-such-file.md'))
   await shot('chat-25-file-paths.png')
   await pathsReply.locator('.file-link').nth(1).click()
-  const opened = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
-  check('a click opens the file, found from the session’s folder', opened?.how === 'opened' && /packages[\\/]core[\\/]src[\\/]chat\.ts$/.test(opened.path), JSON.stringify(opened))
+  const editor = page.locator('.pane .file-editor .monaco-editor')
+  check('a click opens the file from the session’s folder in the editor', await soon(async () =>
+    (await page.locator('.pane .tab.on .tab-title').innerText()) === 'chat.ts' && (await editor.isVisible())))
+  await shot('chat-25a-file-editor.png')
+  await page.keyboard.press('Control+w')
+  await pathsReply.waitFor()
+
+  // Hold a file check until another workbench is on screen.
+  await app.evaluate(({ ipcMain }, checkedPath) => {
+    ipcMain.removeHandler('file:chat-editor-path')
+    ipcMain.handle('file:chat-editor-path', (_event, path) => {
+      if (!String(path).startsWith('packages/core/src/chat.ts')) return null
+      return new Promise((resolve) => {
+        globalThis.oyakataTestChatFileChecked = () => resolve(checkedPath)
+      })
+    })
+  }, join(repo, 'packages/core/src/chat.ts'))
+  await page.evaluate(() => {
+    window.addEventListener('oyakata:open-chat-editor-file', () => {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.body.dataset.chatFileChecked = 'yes'
+      }))
+    }, { once: true })
+  })
+  await pathsReply.locator('.file-link').nth(1).click()
+  check('the file check is pending', await soon(() => app.evaluate(() => Boolean(globalThis.oyakataTestChatFileChecked))))
+  const otherWorkbench = page.locator('.workbench', { has: page.getByText('Other', { exact: true }) })
+  await otherWorkbench.click()
+  check('another workbench is shown before the check finishes', await otherWorkbench.getAttribute('aria-current') === 'true')
+  await app.evaluate(() => globalThis.oyakataTestChatFileChecked?.())
+  const checkFinished = await page.waitForFunction(() => document.body.dataset.chatFileChecked === 'yes', null, { timeout: 5000 }).then(() => true, () => false)
+  check('a delayed file check does not open the file in another workbench', checkFinished && await page.locator('.pane .file-tab').count() === 0)
+  await page.locator('.workbench', { has: page.getByText('Main', { exact: true }) }).click()
+  await pathsReply.waitFor()
+
   // Right-click: the same menu as a path in a terminal.
   const pathMenu = page.locator('.link-menu')
   const linkLabel = await pathsReply.locator('.file-link').nth(1).innerText()
+  const fileEditors = await page.evaluate(() => window.oyakata.editors())
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.waitFor({ timeout: 4000 }).catch(() => {})
+  await pathMenu.getByText('Open in VS Code', { exact: true }).waitFor({ timeout: 4000 })
   const pathItems = await pathMenu.locator('.mi-label').allInnerTexts()
-  check('right-click on a path offers to open it, open it in VS Code, show it in its folder, or copy it', pathItems.join(',') === `Open file,Open in VS Code,${(process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder')},Attach to chat,Copy,Copy path,Copy relative path,Copy file name`, pathItems.join(','))
+  const revealFile = process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder'
+  const editorActions = fileEditors.map((editor) => `Open in ${editor.label}`)
+  const expectedPathItems = ['Open file', ...editorActions, revealFile, 'Attach to chat', 'Copy', 'Copy path', 'Copy relative path', 'Copy file name']
+  check('right-click on a path offers each available editor with the other file actions', pathItems.join(',') === expectedPathItems.join(','), pathItems.join(','))
   await shot('chat-25b-path-menu.png')
-  await pathMenu.locator('.menu-item', { hasText: (process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder') }).click()
+  await pathMenu.getByText(revealFile, { exact: true }).click()
   const revealed = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
   check('Reveal shows it there', revealed?.how === 'shown in its folder' && /chat\.ts$/.test(revealed.path), JSON.stringify(revealed))
-  await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
-  await pathMenu.locator('.menu-item', { hasText: 'Open in VS Code' }).click()
-  const edited = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
-  check('Open in VS Code opens it there', edited?.how === 'opened in VS Code' && /chat\.ts$/.test(edited.path), JSON.stringify(edited))
+  for (const editor of fileEditors) {
+    await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
+    await pathMenu.getByText(`Open in ${editor.label}`, { exact: true }).click()
+    check(`Open in ${editor.label} opens it there`, await soon(async () => {
+      const edited = await app.evaluate(() => globalThis.oyakataTestOpened)
+      return edited?.how === `opened in ${editor.label}` && /chat\.ts$/.test(edited.path)
+    }))
+  }
   await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
   await pathMenu.locator('.menu-item', { hasText: 'Copy path' }).click()
   const copiedPath = await app.evaluate(() => globalThis.oyakataTestClipboard)
@@ -1000,6 +1084,13 @@ try {
   await pathMenu.locator('.menu-item', { hasText: 'Attach to chat' }).click()
   const attachedName = named.split('/').pop()
   check('Attach to chat puts the file in the message box', await chat.locator('.attachment-name', { hasText: attachedName }).waitFor({ timeout: 4000 }).then(() => true, () => false))
+  const sideDraft = '/btw explain the file'
+  await box.fill(sideDraft)
+  await box.press('Enter')
+  check('a Claude side question with an attachment stays in the composer',
+    await chat.getByRole('alert').getByText('Send a side question without attachments.').waitFor({ timeout: 4000 }).then(() => true, () => false) &&
+    await box.inputValue() === sideDraft && (await chat.locator('.attachment-name', { hasText: attachedName }).count()) === 1)
+  await box.fill('')
   await chat.getByRole('button', { name: `Remove ${attachedName}` }).click()
   check('a path inside a code block is left as code', (await chat.locator('.chat-list .code-block .file-link').count()) === 0 && (await chat.locator('.chat-list .code-block', { hasText: 'docs/requirements.md' }).count()) === 1)
   // Links the agent writes: to a file by its drive path (opened), a program (only shown in its
@@ -1008,7 +1099,9 @@ try {
   const toolFile = join(userData, 'tool.cmd')
   writeFileSync(notes, '# Notes\n')
   writeFileSync(toolFile, 'echo hi\r\n')
-  await box.fill(`Links: [the notes](${notes}), ${toolFile}, [the site](https://example.com/a.md) and [a share](//host/share/a.md)`)
+  // A loopback URL on a browser-blocked port lets the check open the tab without contacting a site.
+  const previewUrl = 'http://127.0.0.1:1/guide.md'
+  await box.fill(`Links: [the notes](${notes}), ${toolFile}, [the site](https://example.com/a.md), [the guide](${previewUrl}) and [a share](//host/share/a.md)`)
   await box.press('Enter')
   const linksReply = chat.locator('.md', { hasText: 'Echo: Links' }).last()
   await linksReply.waitFor({ timeout: 10_000 })
@@ -1023,6 +1116,25 @@ try {
   await linksReply.locator('.file-link').nth(1).click()
   const openedTool = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
   check('a program is only shown in its folder', openedTool?.how === 'shown in its folder' && /tool\.cmd$/.test(openedTool.path), JSON.stringify(openedTool))
+
+  const guide = linksReply.getByRole('link', { name: 'the guide', exact: true })
+  await guide.click({ button: 'right' })
+  await pathMenu.waitFor({ timeout: 4000 })
+  const webActions = await pathMenu.locator('.mi-label').allInnerTexts()
+  check('a web link offers the system browser, the built-in browser, and Copy link', webActions.join(',') === 'Open link,Open in Oyakata,Copy link', webActions.join(','))
+  await shot('chat-25c-web-link-menu.png')
+  await pathMenu.getByText('Copy link', { exact: true }).click()
+  check('Copy link copies the chat link address', await soon(async () => await app.evaluate(() => globalThis.oyakataTestClipboard) === previewUrl))
+  await guide.click({ button: 'right' })
+  await pathMenu.getByText('Open in Oyakata', { exact: true }).click()
+  const browserPane = page.locator('.pane').filter({ has: page.locator('.web-tab.on') })
+  await browserPane.waitFor({ timeout: 5000 })
+  const address = browserPane.getByRole('combobox', { name: 'Address' })
+  check('the built-in browser opens the exact address from the chat', await soon(async () => await address.inputValue() === previewUrl))
+  check('the chat stays open beside the browser', await chat.isVisible())
+  await shot('chat-25d-web-link-beside.png')
+  await browserPane.getByRole('button', { name: 'Close pane', exact: true }).click({ timeout: 5000 })
+  await guide.waitFor({ timeout: 5000 })
 
   // An image path opens in the app itself: fitted, its size shown, actual size on a click, Esc closes.
   // One too large to show opens in the program the system picks, as any other file.
@@ -1190,6 +1302,16 @@ try {
     .then(() => true, () => false)
   check('the agent got the message in its terminal, which is redrawn', reached, reached ? '' : await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.slice(0, 300)))
 
+  // Check what the agent receives: the viewport may keep an older line after opening the browser.
+  const readTerminalInput = (name) => {
+    const log = join(claudeConfig, name)
+    return existsSync(log) ? readFileSync(log, 'utf8') : ''
+  }
+  const pastedImages = () => readTerminalInput('terminal-pastes').split(/\r?\n/)
+    .map((line) => line.replace(/^"|"$/g, ''))
+    .filter((path) => path.startsWith(join(userData, 'attachments', 'pasted-')) && path.endsWith('.png') && existsSync(path))
+  const beforeFilePastes = pastedImages().length
+  const newImages = () => pastedImages().slice(beforeFilePastes)
   // Files dropped on the terminal, or an image pasted into it, go in as their paths.
   await page.evaluate((b64) => {
     const dt = new DataTransfer()
@@ -1198,22 +1320,25 @@ try {
     host.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }))
     host.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
   }, PNG)
-  const typedPath = await page
-    .waitForFunction(() => /pasted: .*attachments[\\/]pasted-.*\.png/.test(document.querySelector('.pane .xterm-rows')?.textContent ?? ''), null, { timeout: 15_000 })
-    .then(() => true, () => false)
-  check('a file dropped on the terminal goes in as its path, not sent', typedPath)
+  check('a file dropped on the terminal goes in as its path, not sent', await soon(() => {
+    const paths = newImages()
+    return paths.length === 1 && !readTerminalInput('terminal-submits').includes(paths[0])
+  }, 15_000))
   await page.evaluate((b64) => {
     const dt = new DataTransfer()
     dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], '', { type: 'image/png' }))
     document.querySelector('.pane .xterm-helper-textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
   }, PNG)
-  const pastedPath = await page
-    .waitForFunction(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/pasted: /g) ?? []).length >= 2, null, { timeout: 15_000 })
-    .then(() => true, () => false)
-  check('an image pasted into the terminal goes in as its saved path', pastedPath)
+  check('an image pasted into the terminal goes in as its own saved path', await soon(() => {
+    const paths = newImages()
+    return paths.length === 2 && paths[0] !== paths[1] && paths.every((path) => !readTerminalInput('terminal-submits').includes(path))
+  }, 15_000))
   // The pasted paths wait on the input line, as in any terminal; Enter sends them on.
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Enter')
+  const filePaths = newImages()
+  check('Enter on the terminal submits both paths', await soon(() =>
+    filePaths.length === 2 && filePaths.every((path) => readTerminalInput('terminal-submits').includes(path))))
 
   await showAs('Chat')
   // A permission prompt, answered from the chat.
@@ -1358,10 +1483,21 @@ try {
   await question.waitFor({ timeout: 15_000 })
   check('a question shows as a card with its options', (await question.locator('.question-option-label').allInnerTexts()).join(',') === 'Red,Blue')
   check('with no header above it, and a × to set it aside', (await question.getByText('Color', { exact: true }).count()) === 0 && (await question.getByRole('button', { name: 'Dismiss' }).count()) === 1)
+  const fullQuestion = (locator) => locator.evaluate((el, text) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const top = new Set(Array.from(range.getClientRects(), (rect) => rect.top))
+    return el.textContent === text && top.size > 2 && el.scrollHeight <= el.clientHeight
+  }, questionText)
+  check('a long question wraps without clipping in the card', await fullQuestion(question.locator('.question-text')))
   await shot('chat-14-question.png')
   await question.locator('.question-option', { hasText: 'Blue' }).click()
   check('the answer reaches the agent as the option it picked', await chat.getByText('Answered: Blue').waitFor({ timeout: 10_000 }).then(() => true, () => false))
   check('and the card goes', await question.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+
+  const pastQuestion = chat.locator('.chat-ask .ask-question', { hasText: 'Please pick one below.' })
+  await pastQuestion.waitFor({ timeout: 10_000 })
+  check('the question also wraps without clipping in the transcript', await fullQuestion(pastQuestion))
 
   // The agent's plan, approved in the chat: the choices are read off the terminal.
   await box.fill('make a plan')
@@ -1416,6 +1552,32 @@ try {
   check('and only the one left in the box', reachedImage && ((await got.innerText()).match(/pasted-/g) ?? []).length === 1, reachedImage ? await got.innerText() : '')
   check('the box is empty again', (await thumbs.count()) === 0 && (await box.inputValue()) === '')
   check('and the queued card goes once the conversation shows the message', await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+
+  await box.fill(rtlMessage)
+  const direction = (element) => element.evaluate((el) => getComputedStyle(el).direction)
+  check('the composer follows the direction of the text', await direction(box) === 'rtl')
+  await box.press('Enter')
+  const rtlUser = chat.locator('.chat-user-text', { hasText: rtlMessage })
+  const rtlAnswer = chat.locator('.md p', { hasText: 'نعم، استخدم' })
+  await rtlAnswer.waitFor({ timeout: 10_000 })
+  check('sent text and reply prose are right to left', await direction(rtlUser) === 'rtl' && await direction(rtlAnswer) === 'rtl')
+  check('code inside right-to-left prose is left to right', await direction(rtlAnswer.locator('code')) === 'ltr')
+  const rtlPasted = rtlUser.locator('..').locator('.chat-pasted')
+  await rtlPasted.getByRole('button', { name: /Pasted/ }).click()
+  const pastedText = rtlPasted.locator('.chat-pasted-text')
+  check('expanded right-to-left pasted text follows its direction',
+    await pastedText.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return style.direction === 'rtl' && style.textAlign === 'start'
+    }) && (await pastedText.textContent()) === rtlPaste)
+  const rtlBullet = chat.locator('.md ul', { hasText: 'الخيار الأول' })
+  const rtlNumbered = chat.locator('.md ol', { hasText: 'ابدأ هنا' })
+  check('tight Markdown lists put their markers and content on the right',
+    await direction(rtlBullet.locator('li').first()) === 'rtl' &&
+    await direction(rtlNumbered.locator('li').first()) === 'rtl' &&
+    await rtlBullet.evaluate((list) => getComputedStyle(list).paddingRight === '22px' && getComputedStyle(list).paddingLeft === '0px') &&
+    await rtlNumbered.getAttribute('start') === '3')
+  await shot('chat-rtl.png')
 
   // The chat text size setting: standard, or large.
   const proseSize = () => chat.locator('.md p').last().evaluate((el) => getComputedStyle(el).fontSize)
@@ -1670,11 +1832,19 @@ try {
   // nothing is typed, though the names differ again (the resumed conversation's made-up name).
   await page.locator('.pane .tab', { hasText: 'Asked' }).click()
   await app.close()
+  const unhookedFrom = renames().length
   app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })
   page = await app.firstWindow()
   await page.locator('.pane .tab.on', { hasText: 'Asked' }).waitFor({ timeout: 10_000 })
-  const unhookedFrom = renames().length
-  await page.waitForTimeout(25_000)
+  // Wait for the app to see the different name and for the test agent to draw its input box
+  // before observing a full rename polling interval past the typing guard.
+  await page.waitForFunction(async (id) => {
+    const names = await window.oyakata.claudeNames()
+    return names.current.some((name) => name.sessionId === id && name.name === 'oyakata-e2e-f4')
+      && [...document.querySelectorAll('.pane .xterm-rows')].some((rows) => rows.textContent.includes('Try "fix typecheck errors"'))
+  }, saved().sessions[0].vendorSessionId, { timeout: 20_000 })
+  await advancePageTime(page, 15_000)
+  await page.waitForTimeout(RENAME_POLL_S * 1000)
   check('nothing is typed into a session whose status is only guessed', renames().length === unhookedFrom, renames().join('|'))
 } finally {
   await app.close()

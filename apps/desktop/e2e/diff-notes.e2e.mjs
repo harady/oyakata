@@ -121,12 +121,23 @@ try {
   await box.fill('never kept')
   await box.press('Escape')
   check('Esc leaves a note unwritten', (await row.getByRole('textbox', { name: 'Note' }).count()) === 0 && (await row.locator('.diff-note-body').count()) === 1)
+  // Ctrl+Shift+A with the diff in focus: a box on the first change, left again with Esc.
+  await diff.focus()
+  await diff.press('Control+Shift+A')
+  check('Ctrl+Shift+A opens a note on the first change', await until(page, async () => (await row.getByRole('textbox', { name: 'Note' }).count()) === 1))
+  await row.getByRole('textbox', { name: 'Note' }).press('Escape')
+  check('and Esc leaves it', (await row.getByRole('textbox', { name: 'Note' }).count()) === 0)
   await add(5).click()
   await row.getByRole('textbox', { name: 'Note' }).fill('Say "done"\nthen stop')
   await row.getByRole('button', { name: 'Add note' }).click()
   const bar = side.locator('.notes-bar')
   check('the bar above the changes counts the notes to send', await until(page, async () => (await bar.locator('.notes-count').innerText()) === '2 notes to send'))
   check('the file’s row says it has notes', (await row.locator('.changes-tag.notes').innerText()) === '2 notes')
+  // Two agents work here: Ctrl+Enter on the changes picks none for the person (the menu asks).
+  await diff.focus()
+  await diff.press('Control+Enter')
+  await new Promise((r) => setTimeout(r, 700))
+  check('Ctrl+Enter sends nothing while more than one agent works in the folder', (await bar.locator('.notes-count').innerText()) === '2 notes to send')
   // Edited: what it says changes.
   const first = diff.locator('.diff-line', { hasText: 'const limit = 10' }).locator('.diff-note')
   await first.getByRole('button', { name: 'Edit' }).click()

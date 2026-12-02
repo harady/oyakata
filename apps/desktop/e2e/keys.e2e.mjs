@@ -205,6 +205,8 @@ try {
   check('Ctrl+Shift+M opens the permission menu', await page.locator('.options-menu[aria-label="Permission mode"]').waitFor({ timeout: 5_000 }).then(() => true, () => false))
   await page.keyboard.press('Escape')
 
+  // Wait for the permission menu to return the keyboard to the terminal.
+  await page.waitForFunction(() => Boolean(document.activeElement?.closest('.xterm')))
   // The shortcut sheet.
   await page.keyboard.press('Control+Slash')
   const sheet = page.locator('.shortcut-sheet')
@@ -212,6 +214,40 @@ try {
   const sheetText = await sheet.innerText()
   check('Ctrl+/ shows every shortcut', sheetText.includes('Split right') && sheetText.includes('Ctrl+\\') && sheetText.includes('Jump to a session'))
   await shot('keys-1-sheet.png')
+  const shortcutSearch = sheet.getByRole('searchbox', { name: 'Search keyboard shortcuts' })
+  const shortcutRows = sheet.locator('.shortcut-row')
+  const shortcutCount = await shortcutRows.count()
+  check('the shortcut search takes focus on open', await shortcutSearch.evaluate((input) => input === document.activeElement))
+  await page.keyboard.insertText('  SPLIT RIGHT  ')
+  check('search finds an action regardless of case and hides unrelated groups',
+    (await sheet.locator('section').count()) === 1 && (await shortcutRows.count()) === 1 &&
+    (await shortcutRows.first().locator('dt').innerText()) === 'Split right' &&
+    (await shortcutRows.first().locator('kbd').innerText()) === 'Ctrl+\\')
+  await shortcutSearch.fill('no matching action')
+  check('an unmatched search shows an empty message', (await shortcutRows.count()) === 0 &&
+    (await sheet.getByRole('status').innerText()) === 'No keyboard shortcuts found')
+  await shortcutSearch.clear()
+  check('clearing the search restores all shortcuts', (await shortcutRows.count()) === shortcutCount)
+  const byKey = sheet.getByRole('button', { name: 'Search by keystroke' })
+  await byKey.click()
+  const keyBox = sheet.getByRole('textbox', { name: 'Press a shortcut' })
+  await page.keyboard.press('Control+KeyW')
+  check('a pressed key looks up its action without closing the tab',
+    (await keyBox.inputValue()) === 'Ctrl+W' && (await shortcutRows.count()) === 1 &&
+    (await shortcutRows.first().innerText()).includes('Close tab'))
+  await page.keyboard.press('Control+Enter')
+  check('a shared shortcut lists both actions', (await shortcutRows.count()) === 2)
+  await page.keyboard.press('F11')
+  check('a window shortcut is looked up without changing full screen',
+    (await keyBox.inputValue()) === 'F11' && !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen())))
+  await page.keyboard.press('Escape')
+  check('Escape can be looked up while capturing keys', (await keyBox.inputValue()) === 'Esc' &&
+    (await shortcutRows.first().innerText()).includes('Stop the agent'))
+  await shot('keys-keystroke-search.png')
+  await page.keyboard.press('Tab')
+  check('Tab can reach the mode toggle', await byKey.evaluate((button) => button === document.activeElement))
+  await byKey.click()
+  check('switching back restores text search', await shortcutSearch.isVisible() && (await shortcutRows.count()) === shortcutCount)
   await page.keyboard.press('Escape')
   check('Esc closes it', (await sheet.count()) === 0)
 
