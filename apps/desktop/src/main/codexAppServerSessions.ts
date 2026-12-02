@@ -15,6 +15,7 @@
 
 import { randomBytes } from 'node:crypto'
 import {
+  CODEX_OVERLONG_LINE,
   JsonLineSplitter,
   chatInput,
   codexInitializeLines,
@@ -126,7 +127,7 @@ export function codexServerStarted(
   const s: CodexSession = {
     p,
     adopted: start === null,
-    lines: new JsonLineSplitter(),
+    lines: new JsonLineSplitter(CODEX_OVERLONG_LINE),
     // Replies sent before this app was attached may still arrive from the old client.
     nextId: start ? 1 : Date.now(),
     answers: new Map(),
@@ -251,6 +252,11 @@ export function codexServerStarted(
             }
             if (s.compaction && event.threadId === s.threadId) s.compaction.turnId ??= event.turnId
             if (s.startingTurn?.review) s.reviewTurnId = event.turnId
+            break
+          case 'line-too-large':
+            // An unparseable oversized notification may be a newer diff. A later bounded
+            // snapshot can replace it, but the earlier snapshot is no longer authoritative.
+            if (s.turnDiff?.phase === 'working') s.turnDiff.diff = null
             break
           case 'turn-diff':
             if (event.threadId === s.threadId && s.turnDiff?.id === event.turnId && s.turnDiff.phase === 'working') {

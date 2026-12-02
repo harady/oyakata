@@ -264,11 +264,27 @@ function rateLimit(info: unknown): ClaudeStreamEvent[] {
  */
 export class JsonLineSplitter {
   private rest = ''
+  private skipping = false
+
+  constructor(private readonly overlong?: string) {}
   push(chunk: string): string[] {
+    if (this.skipping) {
+      const end = chunk.indexOf('\n')
+      if (end < 0) return []
+      chunk = chunk.slice(end + 1)
+      this.skipping = false
+    }
     const parts = (this.rest + chunk).split('\n')
     this.rest = parts.pop() ?? ''
-    if (this.rest.length > MAX_LINE) this.rest = ''
-    return parts.map((p) => (p.endsWith('\r') ? p.slice(0, -1) : p)).filter((p) => p.trim() !== '')
+    if (this.rest.length > MAX_LINE) {
+      this.rest = ''
+      this.skipping = true
+      if (this.overlong) parts.push(this.overlong)
+    }
+    return parts.map((part) => {
+      if (part.length > MAX_LINE && this.overlong) return this.overlong
+      return part.endsWith('\r') ? part.slice(0, -1) : part
+    }).filter((part) => part.trim() !== '')
   }
 }
 

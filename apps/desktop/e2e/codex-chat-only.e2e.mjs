@@ -202,10 +202,15 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
           '--- /dev/null', '+++ b/' + path, '@@ -0,0 +1 @@', '+' + value, '',
         ].join('\\n')
         note(added('outdated.txt', 'Earlier part of the turn'))
-        note(added('recorded notes.txt', 'A recorded change') + added('recorded second.txt', 'The second file'))
+        const mode = ['diff --git a/mode only.sh b/mode only.sh', 'old mode 100644', 'new mode 100755', ''].join('\\n')
+        note(added('recorded notes.txt', 'A recorded change') + added('recorded second.txt', 'The second file') + mode)
         note(added('other thread.txt', 'From another conversation'), 'different-thread')
         previousDiffTurn = turn
         await reply('Here are the changes I recorded for this turn.')
+      } else if (text === 'Report an oversized diff') {
+        out({ method: 'turn/diff/updated', params: { threadId, turnId: turn, diff: 'Earlier readable snapshot.' } })
+        out({ method: 'turn/diff/updated', params: { threadId, turnId: turn, diff: 'x'.repeat(4_200_000) } })
+        await reply('The latest snapshot was too large.')
       } else if (text === 'No files need changing' && previousDiffTurn) {
         out({ method: 'turn/diff/updated', params: { threadId, turnId: previousDiffTurn, diff: 'A stale snapshot.' } })
         await reply('No edits in this turn.')
@@ -829,9 +834,10 @@ try {
   const recorded = right.getByRole('region', { name: 'Last turn', exact: true })
   await recorded.waitFor()
   check('last turn uses the latest diff for this conversation, replacing any earlier update', await until(async () =>
-    (await recorded.locator('.changes-name').allTextContents()).join(',') === 'recorded notes.txt,recorded second.txt'))
+    (await recorded.locator('.changes-name').allTextContents()).join(',') === 'recorded notes.txt,recorded second.txt,mode only.sh'))
   await recorded.getByRole('button', { name: /recorded notes.txt/ }).click()
   check('the recorded lines open in the existing diff view', await recorded.getByText('A recorded change', { exact: false }).isVisible())
+  check('a mode-only change shows its file and change type', await recorded.locator('.changes-file', { hasText: 'mode only.sh' }).getByText('File mode changed').isVisible())
   await capture('codex-chat-last-turn.png')
   await originalTab.click()
   await comparison.selectOption({ label: 'Last turn' })
@@ -839,6 +845,10 @@ try {
   await rewindSourceTab.click()
   await comparison.selectOption({ label: 'Last turn' })
   await recorded.waitFor()
+  await box.fill('Report an oversized diff')
+  await box.press('Enter')
+  check('a diff larger than the JSON line limit invalidates the earlier snapshot', await until(async () =>
+    (await right.getByText('The recorded turn diff is too large to show.').isVisible()) && (await recorded.count()) === 0))
   await box.fill('No files need changing')
   await box.press('Enter')
   check('the next turn without a diff clears the old recorded files', await until(async () =>

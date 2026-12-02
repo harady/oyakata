@@ -309,7 +309,7 @@ function LastTurnChanges({ sessionId, folder, busy }: { sessionId: string; folde
   if (turn.status === 'too-large') return <p className="changes-note">{t('The recorded turn diff is too large to show.')}</p>
   if (!diff) return <p className="changes-none">{t('No changes')}</p>
   return <>
-    {parsed && <ChangeGroupList key={turn.turnId} folder={folder} group="committed" title={t('Last turn')} files={parsed.files} patches={parsed.patches} />}
+    {parsed && <ChangeGroupList key={turn.turnId} folder={folder} group="committed" title={t('Last turn')} files={parsed.files} patches={parsed.patches} modeOnly={parsed.modeOnly} />}
     {parsed?.more && <p className="changes-note">{t('Some changes in this turn cannot be shown.')}</p>}
   </>
 }
@@ -404,7 +404,7 @@ function hunkControls(file: BranchFile, diff: ChangePatch, action: IndexAction):
   return controls
 }
 
-function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; patches?: ReadonlyMap<string, RecordedPatch | null>; onOpenFile?: (path: string, keep: boolean) => void }) {
+function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; patches?: ReadonlyMap<string, RecordedPatch | null>; modeOnly?: ReadonlySet<string>; onOpenFile?: (path: string, keep: boolean) => void }) {
   if (!props.files.length) return null
   return (
     <section className="changes-group" aria-label={props.title}>
@@ -414,7 +414,7 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: Un
       <ul>
         {props.files.map((f) => (
           <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={f} notes={props.notes} indexAction={props.indexAction}
-            recorded={props.patches ? props.patches.get(f.path) ?? null : undefined} onOpenFile={props.onOpenFile} />
+            recorded={props.patches ? props.patches.get(f.path) ?? null : undefined} modeChanged={props.modeOnly?.has(f.path)} onOpenFile={props.onOpenFile} />
         ))}
       </ul>
     </section>
@@ -441,7 +441,7 @@ function ImageComparison({ folder, group, scope, comparison, file }: { folder: s
   })}</div>
 }
 
-function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; file: BranchFile; notes?: ChangesNotes; indexAction?: IndexAction; recorded?: RecordedPatch | null; onOpenFile?: (path: string, keep: boolean) => void }) {
+function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; file: BranchFile; notes?: ChangesNotes; indexAction?: IndexAction; recorded?: RecordedPatch | null; modeChanged?: boolean; onOpenFile?: (path: string, keep: boolean) => void }) {
   const { file, notes, indexAction, recorded, onOpenFile } = props
   const image = recorded === undefined && /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
   const canOpen = !!onOpenFile
@@ -483,7 +483,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
           {file.oldPath && <span className="changes-tag">{t('Moved')}</span>}
           {fileNotes.length > 0 && <span className="changes-tag notes">{t(fileNotes.length === 1 ? '1 note' : '{n} notes', { n: fileNotes.length })}</span>}
           <span className="changes-nums">
-            {file.uncounted ? (
+            {props.modeChanged ? t('File mode changed') : file.uncounted ? (
               <span title={t('Too large to count its lines')}>?</span>
             ) : file.binary ? (
               t('Binary')
