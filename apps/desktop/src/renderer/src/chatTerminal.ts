@@ -2,7 +2,8 @@
 // (the app's own page, through terminalPool.ts), or on the computer a phone's page is served from
 // (the phone asks the app to do it). The page sets it once, as it starts.
 
-import type { ChatAttachment, KeyStep, SessionStatus } from '@oyakata/core'
+import type { ChatAttachment, KeyStep, Session, SessionStatus } from '@oyakata/core'
+import type { CodexSideReply } from '../../shared/api'
 
 export interface ChatTerminal {
   /**
@@ -12,6 +13,9 @@ export interface ChatTerminal {
   readonly remote?: true
   /** Sends a message to the agent (once it is ready for one); false when it could not be sent. */
   sendMessage(sessionId: string, text: string, vendor?: string, attachments?: readonly ChatAttachment[]): boolean | Promise<boolean>
+  /** Local desktop only: starts or closes a side question without routing it to the terminal. */
+  askCodexSideQuestion?(session: Session, id: string, question: string): Promise<CodexSideReply>
+  cancelCodexSideQuestion?(sessionId: string, id: string): void
   statusOf(sessionId: string): SessionStatus
   /** Esc: stops the agent's turn. */
   sendEscape(sessionId: string): void
@@ -19,6 +23,8 @@ export interface ChatTerminal {
   typeKeys(sessionId: string, steps: readonly KeyStep[]): boolean
   /** The lines its screen shows now; none where the screen is not drawn here. */
   screenLines(sessionId: string): string[]
+  /** Changes to the local terminal's screen, if one can be drawn here. */
+  onScreenChange?(sessionId: string, listener: () => void): () => void
   /** A permission prompt of the session was answered from the chat. */
   approvalAnswered(sessionId: string): void
   /** Why a session with no terminal (a stream) ended, when it said. */

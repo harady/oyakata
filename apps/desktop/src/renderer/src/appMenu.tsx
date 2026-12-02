@@ -193,6 +193,7 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, () => void>>
   ref.current = actions
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement && e.target.hasAttribute('data-shortcut-capture')) return
       const id = matchShortcut(e)
       if (!id) return
       // The bracket chords are control input in a terminal (Escape and Group Separator).

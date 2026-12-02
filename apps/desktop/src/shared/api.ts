@@ -250,6 +250,18 @@ export interface ImageChange {
   after: string | null
 }
 
+export interface CodexSideQuestion {
+  id: string
+  sessionId: string
+  threadId: string
+  model: string
+  question: string
+}
+
+export type CodexSideReply =
+  | { ok: true; answer: string }
+  | { ok: false; error: 'not-ready' | 'busy' | 'stopped' | 'failed' }
+
 export type CodexReviewResult = 'started' | 'busy' | 'not-ready' | 'permissions-pending' | 'failed'
 
 export type CodexTurnDiff =
@@ -562,6 +574,8 @@ export interface OyakataApi {
   onExit(listener: (sessionId: string, exitCode: number, error?: string, tail?: string) => void): () => void
   /** A message from the chat to a stream-mode session. False when it is not running. */
   streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): Promise<boolean>
+  codexSideQuestion(req: CodexSideQuestion): Promise<CodexSideReply>
+  cancelCodexSideQuestion(sessionId: string, id: string): void
   codexPlanMode(sessionId: string, toggle?: boolean): Promise<{ enabled: boolean; error?: string }>
   codexFollowUps(sessionId: string): Promise<CodexFollowUp[]>
   editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): Promise<boolean>
