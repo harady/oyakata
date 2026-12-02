@@ -463,7 +463,6 @@ export const ja: Readonly<Record<string, string>> = {
   'Shell command': 'シェルコマンド',
   'Command scope': '使える範囲',
   'This project': 'このプロジェクト',
-  'All projects': 'すべてのプロジェクト',
   '{command} · All projects': '{command} · すべてのプロジェクト',
   'Local preview address': 'ローカルプレビューのURL',
   'Local previews': 'ローカルプレビュー',
