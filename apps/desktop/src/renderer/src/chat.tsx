@@ -454,10 +454,13 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean }) 
  * it, open it in the editor, show it in its folder, or copy its path, as for a path in a terminal.
  */
 function showPathMenu(e: React.MouseEvent, path: string, folder: string): void {
+  showLinkMenu(e, { kind: 'file', target: path, sessionId: '', cwd: folder || undefined })
+}
+
+function showLinkMenu(e: React.MouseEvent, link: TerminalLink): void {
   e.preventDefault()
   e.stopPropagation()
-  const link: TerminalLink = { kind: 'file', target: path, sessionId: '', cwd: folder || undefined }
-  window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY } }))
+  window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY, fromChat: true } }))
 }
 
 /** Tools whose one line is the file they work on. */
@@ -476,11 +479,24 @@ function chatUrl(url: string): string {
 
 const MARKDOWN: Components = {
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+  p: ({ children }) => <p dir="auto">{children}</p>,
+  ul: ({ node: _node, ...props }) => <ul {...props} dir="auto" />,
+  ol: ({ node: _node, ...props }) => <ol {...props} dir="auto" />,
+  th: ({ node: _node, ...props }) => <th {...props} dir="auto" />,
+  td: ({ node: _node, ...props }) => <td {...props} dir="auto" />,
   a: ({ href, children }) => {
     const file = fileLinkTarget(href)
     if (file) return <FilePath path={file}>{children}</FilePath>
+    const webAddress = href && /^https?:\/\//i.test(href) ? href : null
     return (
-      <a href={href} target="_blank" rel="noreferrer">
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        onContextMenu={webAddress ? (e) => {
+          if (!chatTerminal().remote) showLinkMenu(e, { kind: 'url', target: webAddress, sessionId: '' })
+        } : undefined}
+      >
         {children}
       </a>
     )
@@ -764,14 +780,14 @@ function AskRow(props: { tool: ChatTool; asks: readonly ChatAsk[] }) {
         <span className="tool-icon" aria-label={label}>
           {icon}
         </span>
-        <span className="ask-question">{first.question}</span>
+        <span className="ask-question" dir="auto">{first.question}</span>
         {asks.length > 1 && <span className="ask-more">{t('and {n} more', { n: asks.length - 1 })}</span>}
         {first.answer !== undefined ? <span className="ask-answer">{first.answer}</span> : tool.result !== undefined && <span className="ask-answer none">{unanswered}</span>}
       </summary>
       <div className="ask-list">
         {asks.map((a, i) => (
           <div key={i} className="ask-item">
-            <div className="ask-item-question">{a.question}</div>
+            <div className="ask-item-question" dir="auto">{a.question}</div>
             <div className={`ask-item-answer${a.answer === undefined ? ' none' : ''}`}>{a.answer ?? unanswered}</div>
           </div>
         ))}
@@ -1292,7 +1308,7 @@ function PastedText(props: { text: string }) {
           {open ? '▾' : '▸'}
         </span>
       </button>
-      <div className="chat-pasted-text">{props.text}</div>
+      <div className="chat-pasted-text" dir="auto">{props.text}</div>
     </div>
   )
 }
@@ -1432,8 +1448,8 @@ function ChatMessage(props: { item: ChatItem }) {
             </div>
           )}
           {item.parts
-            ? item.parts.map((part, i) => (part.pasted ? <PastedText key={i} text={part.text} /> : <div key={i} className="chat-user-text">{part.text}</div>))
-            : item.text && <div className="chat-user-text">{item.text}</div>}
+            ? item.parts.map((part, i) => (part.pasted ? <PastedText key={i} text={part.text} /> : <div key={i} className="chat-user-text" dir="auto">{part.text}</div>))
+            : item.text && <div className="chat-user-text" dir="auto">{item.text}</div>}
           {item.text && !chatTerminal().remote ? <div className="chat-user-actions">
             <CopyTextButton label="Copy message" read={() => item.text} />
             <RewindOffer item={item} />
@@ -2159,6 +2175,7 @@ export function ChatView(props: {
 
 // Unsent text stays with its session across tabs, views and restarts in this app's local storage.
 const DRAFTS_KEY = 'oyakata.chatDrafts'
+const draftCarets = new Map<string, number>()
 // A reservation can still be in flight when the session's composer is reopened.
 const queueingDrafts = new Set<string>()
 const queueingListeners = new Set<() => void>()
@@ -2191,6 +2208,7 @@ function draftText(sessionId: string): string {
 const CHAT_DRAFT_EVENT = 'oyakata:chat-draft'
 interface ChatDraftUpdate {
   sessionId: string
+  caret?: number
   clearAttachments?: boolean
 }
 
@@ -2200,11 +2218,29 @@ interface ChatDraftUpdate {
  */
 export function addToChatDraft(sessionId: string, text: string): void {
   const now = draftText(sessionId)
-  saveDraftText(sessionId, now.trim() ? `${now.replace(/\s+$/, '')}\n\n${text}` : text)
+  const value = now.trim() ? `${now.replace(/\s+$/, '')}\n\n${text}` : text
+  saveDraftText(sessionId, value)
+  if (value.trim()) draftCarets.set(sessionId, value.length)
   window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId } }))
 }
 
+/** Adds a file and line reference at the draft's last caret, keeping the rest of the draft. */
+export function insertChatReference(sessionId: string, reference: string): void {
+  const text = draftText(sessionId)
+  const at = Math.min(draftCarets.get(sessionId) ?? text.length, text.length)
+  const before = text.slice(0, at)
+  const after = text.slice(at)
+  const lead = before && !/\s$/.test(before) ? ' ' : ''
+  const tail = after && !/^\s/.test(after) ? ' ' : ''
+  const inserted = before + lead + reference + tail
+  const caret = inserted.length
+  saveDraftText(sessionId, inserted + after)
+  draftCarets.set(sessionId, caret)
+  window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId, caret } }))
+}
+
 function saveDraftText(sessionId: string, text: string): void {
+  if (!text.trim()) draftCarets.delete(sessionId)
   try {
     const drafts = readDrafts()
     if (text.trim()) drafts[sessionId] = text
@@ -2264,6 +2300,17 @@ function Composer(props: {
   const [planMode, setPlanMode] = useState(false)
   const [planError, setPlanError] = useState<string>()
   const changingMode = useRef(false)
+  const pickerCaretAt = picker.caretAt
+  const rememberCaret = (box: HTMLTextAreaElement) => {
+    if (!box.value.trim()) return
+    draftCarets.set(session.id, box.selectionDirection === 'backward' ? box.selectionStart : box.selectionEnd)
+  }
+  useLayoutEffect(() => {
+    const caret = draftCarets.get(session.id)
+    if (caret === undefined) return
+    ref.current?.setSelectionRange(caret, caret)
+    pickerCaretAt(caret)
+  }, [session.id, pickerCaretAt])
   useEffect(() => {
     if (!codex) return
     let live = true
@@ -2297,17 +2344,19 @@ function Composer(props: {
       const value = draftText(session.id)
       setTextState(value)
       if (update.clearAttachments) return
+      const caret = update.caret ?? value.length
+      pickerCaretAt(caret)
       requestAnimationFrame(() => {
         const box = ref.current
         if (!box || box.value !== value) return
         box.focus()
-        box.setSelectionRange(value.length, value.length)
-        box.scrollTop = box.scrollHeight
+        box.setSelectionRange(caret, caret)
+        if (update.caret === undefined) box.scrollTop = box.scrollHeight
       })
     }
     window.addEventListener(CHAT_DRAFT_EVENT, put)
     return () => window.removeEventListener(CHAT_DRAFT_EVENT, put)
-  }, [session.id])
+  }, [session.id, pickerCaretAt])
   // Kept current after each render, so a quote is added to the draft as it is now.
   useEffect(() => {
     props.addQuote.current = (quote: string) => {
@@ -2627,19 +2676,27 @@ function Composer(props: {
         )}
         <textarea
           ref={ref}
+          dir="auto"
           rows={1}
           value={text}
           placeholder={!running ? t('{agent} is not running', { agent: label }) : working ? t('Add a message to the queue…') : t('Message {agent}…', { agent: label })}
           disabled={!running}
           aria-label={t('Message {agent}', { agent: label })}
           onChange={(e) => {
+            rememberCaret(e.currentTarget)
             setText(e.target.value)
             picker.onCaret()
           }}
-          onSelect={picker.onCaret}
+          onSelect={(e) => {
+            rememberCaret(e.currentTarget)
+            picker.onCaret()
+          }}
           onKeyDown={onKeyDown}
           onKeyUp={(e) => { if (e.key.toLowerCase() === 'v') keepPasteInline.current = false }}
-          onBlur={() => { keepPasteInline.current = false }}
+          onBlur={(e) => {
+            keepPasteInline.current = false
+            rememberCaret(e.currentTarget)
+          }}
           onPaste={onPaste}
         />
         {canQueue && <button className="mini" disabled={queueing} title={t('Queue for the next turn')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}
@@ -2815,7 +2872,7 @@ function QuestionCard(props: {
   return (
     <div className="question-card" role="group" aria-label={t('{agent} asks you', { agent: props.label })}>
       <div className="question-head">
-        <span className="question-text">{q.question}</span>
+        <span className="question-text" dir="auto">{q.question}</span>
         {questions.length > 1 && (
           <span className="question-steps">
             <button className="question-step" aria-label={t('Previous question')} disabled={index === 0} onClick={() => setIndex(index - 1)}>
@@ -2841,8 +2898,8 @@ function QuestionCard(props: {
                 {on ? '✓' : oi + 1}
               </span>
               <span className="question-option-words">
-                <span className="question-option-label">{o.label}</span>
-                {o.description && <span className="question-option-detail">{o.description}</span>}
+                <span className="question-option-label" dir="auto">{o.label}</span>
+                {o.description && <span className="question-option-detail" dir="auto">{o.description}</span>}
               </span>
             </button>
           )
@@ -2850,6 +2907,7 @@ function QuestionCard(props: {
       </div>
       <input
         className="question-other"
+        dir="auto"
         placeholder={t('Something else…')}
         value={selections[qi]?.other ?? ''}
         disabled={sent}
