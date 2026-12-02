@@ -76,6 +76,7 @@ import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { STILL } from './spin'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, rangeOfChatMatch, type ChatFindMatch } from './chatFind'
+import type { DiffHit } from './changesFind'
 
 /**
  * A session's conversation as read so far, and where in its file the reading got to. Kept while
@@ -992,15 +993,24 @@ export interface DiffLineNotes {
  * and turns line numbers and wrapping on and off. With `notes`, a line of the file as changed
  * takes a note (its + in the margin), shown under it.
  */
-export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNotes; lineControls?: ReadonlyMap<number, ReactNode> }) {
+export function DiffView(props: {
+  lines: readonly DiffLine[]
+  notes?: DiffLineNotes
+  lineControls?: ReadonlyMap<number, ReactNode>
+  ignoreTrim?: boolean
+  onToggleIgnoreTrim?: () => void
+  findMatch?: DiffHit
+}) {
   const prefs = useDiffPrefs()
   const ref = useRef<HTMLPreElement>(null)
+  const mark = useRef<HTMLElement>(null)
   const [chosen, setAt] = useState(-1)
   const runs = changeRuns(props.lines)
   // The lines can be replaced (an edit's result brings its line numbers) with fewer changes.
   const at = chosen < runs.length ? chosen : -1
   const known = props.lines.some((l) => l.oldNo !== undefined || l.newNo !== undefined)
   const numbers = known && prefs.numbers
+  useLayoutEffect(() => { mark.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [props.findMatch])
   if (!props.lines.length) return null
   const go = (step: 1 | -1) => {
     if (!runs.length) return
@@ -1039,7 +1049,19 @@ export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNo
         <button className="mini" aria-pressed={prefs.wrap} title={t('Wrap long lines')} aria-label={t('Wrap long lines')} onClick={() => setDiffPrefs({ ...prefs, wrap: !prefs.wrap })}>
           ↩
         </button>
+        {props.onToggleIgnoreTrim && (
+          <button
+            className="mini"
+            aria-pressed={props.ignoreTrim}
+            title={t('Hide changes to leading and trailing whitespace')}
+            aria-label={t('Hide changes to leading and trailing whitespace')}
+            onClick={props.onToggleIgnoreTrim}
+          >¶</button>
+        )}
       </div>
+      {props.ignoreTrim && runs.length === 0 && (
+        <p className="changes-note">{t('Only leading or trailing whitespace changed.')}</p>
+      )}
       <pre
         ref={ref}
         className={`diff ${prefs.wrap ? '' : 'nowrap'} ${numbers ? 'numbered' : ''}`}
@@ -1085,7 +1107,12 @@ export function DiffView(props: { lines: readonly DiffLine[]; notes?: DiffLineNo
                   <span className="diff-no">{l.newNo ?? ''}</span>
                 </>
               )}
-              {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '} {l.text}
+              {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}
+              {' '}{props.findMatch?.line === i ? <>
+                {l.text.slice(0, props.findMatch.start)}
+                <mark className="diff-find-hit" ref={mark}>{l.text.slice(props.findMatch.start, props.findMatch.end)}</mark>
+                {l.text.slice(props.findMatch.end)}
+              </> : l.text}
               {'\n'}
               {/* Inside the line, so the lines stay the diff's children one for one (stepping through changes counts them). */}
               {props.notes?.under(l)}

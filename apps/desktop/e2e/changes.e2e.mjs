@@ -57,7 +57,7 @@ execFileSync('git', ['update-ref', '--stdin'], {
   input: Array.from({ length: 501 }, (_, i) => `create refs/remotes/origin/sample-${i} ${newer}\n`).join(''),
 })
 writeFileSync(join(tree, 'README.md'), '# app\n\nOne line, changed.\n')
-writeFileSync(join(tree, 'notes.md'), 'first note\nsecond note\n')
+writeFileSync(join(tree, 'notes.md'), 'first note\nsecond note line\n')
 // An ignored file, never to be read for the page.
 writeFileSync(join(repo, '.git', 'info', 'exclude'), '.env\n')
 writeFileSync(join(tree, '.env'), 'SECRET=1\n')
@@ -115,16 +115,30 @@ const until = async (page, fn, timeout = 15000) => {
   for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(250)) if (await fn()) return true
   return false
 }
+const writeAfterGitRead = async (path, value) => {
+  const written = await until(page, () => {
+    try {
+      writeFileSync(path, value)
+      return true
+    } catch (error) {
+      if (process.platform !== 'win32' || !['UNKNOWN', 'EBUSY', 'EPERM', 'EACCES'].includes(error.code)) throw error
+      return false
+    }
+  })
+  if (!written) throw new Error('Git did not release a fixture file in time')
+}
 
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
 const page = await app.firstWindow()
-const shot = async (name) => {
-  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+const shot = async (name, region) => {
+  const box = await region?.boundingBox()
+  const area = box && { x: Math.floor(box.x), y: Math.floor(box.y), width: Math.ceil(box.width), height: Math.ceil(box.height) }
+  const b64 = await app.evaluate(async ({ BrowserWindow }, area) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents
     wc.invalidate()
     await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage()).toPNG().toString('base64')
-  })
+    return (await wc.capturePage(area)).toPNG().toString('base64')
+  }, area)
   writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
 }
 
@@ -195,6 +209,30 @@ try {
   const readmeDiff = uncommitted.locator('.changes-file.open', { hasText: 'README.md' }).locator('.diff-box')
   check('a changed file shows what was taken out and put in', await readmeDiff.waitFor({ timeout: 5000 }).then(async () => /One line\.[\s\S]*One line, changed\./.test(await readmeDiff.textContent()), () => false))
   await shot('changes-1-frame.png')
+
+  await uncommitted.locator('.changes-file-row', { hasText: 'notes.md' }).click()
+  const readmePatch = readmeDiff.locator('pre')
+  await readmePatch.press('Control+f')
+  const find = frame.getByRole('textbox', { name: 'Find in loaded diffs' })
+  await find.fill('line')
+  check('find in Changes searches loaded files', await until(page, async () =>
+    (await frame.locator('.changes-find .ts-count').textContent()) === '1 / 3' &&
+    (await readmeDiff.locator('mark').textContent()) === 'line'))
+  await find.press('Shift+Enter')
+  check('the previous result wraps into a previously loaded and collapsed file', await until(page, async () =>
+    (await frame.locator('.changes-find .ts-count').textContent()) === '3 / 3' &&
+    (await newDiff.locator('mark').textContent()) === 'line'))
+  await shot('changes-find.png', frame)
+  await find.press('Enter')
+  check('Enter wraps back to the first match', await until(page, async () => (await readmeDiff.locator('mark').count()) === 1))
+  await find.press('Escape')
+  check('Escape closes diff search and restores its opening focus', await find.count() === 0 &&
+    await readmePatch.evaluate((el) => document.activeElement === el))
+  await page.locator('.pane .xterm-helper-textarea:visible').press('Control+f')
+  const terminalFind = page.getByRole('textbox', { name: 'Find in the terminal' })
+  await terminalFind.waitFor()
+  check('a shortcut inside the terminal still opens terminal search', await find.count() === 0)
+  await terminalFind.press('Escape')
 
   // Open diffs use the same font as the file editor and update in place.
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -403,7 +441,31 @@ try {
   check('unstaging one hunk leaves the other staged and the working text intact', await until(page, async () =>
     indexText() === contents(originalLines[0], 'last edit').trimEnd() && workOf(hunkFile) === toStage))
   git(tree, 'restore', '--staged', '--', `:(literal)${hunkFile}`)
-  writeFileSync(hunkPath, initial)
+  await writeAfterGitRead(hunkPath, initial)
+  const spacedFile = 'spaced-lines.txt'
+  const spacedPath = join(tree, spacedFile)
+  writeFileSync(spacedPath, initial)
+  git(tree, 'add', '--', spacedFile)
+  git(tree, 'commit', '-qm', 'Tracked text for whitespace display', '--only', '--', spacedFile)
+  writeFileSync(spacedPath, contents(`  ${originalLines[0]}  `, 'original  line 30'))
+  await scope.selectOption('unstaged')
+  const spaced = unstaged.locator('.changes-file', { has: page.getByText(spacedFile, { exact: true }) })
+  await spaced.locator('.changes-file-row').click()
+  const whitespace = spaced.getByRole('button', { name: 'Hide changes to leading and trailing whitespace' })
+  await whitespace.click()
+  check('whitespace display hides outer-space edits and retains interior-space edits', await until(page, async () => {
+    const adds = await spaced.locator('.diff-line.add').allTextContents()
+    return adds.length === 1 && adds[0].includes('original  line 30') &&
+      (await spaced.getByRole('button', { name: /Stage hunk from line/ }).count()) === 0
+  }))
+  await shot('changes-whitespace.png', frame)
+  await whitespace.click()
+  check('showing all whitespace changes restores the original patch and its hunk actions', await until(page, async () =>
+    (await spaced.locator('.diff-line.add').count()) === 2 &&
+    (await spaced.getByRole('button', { name: /Stage hunk from line/ }).count()) === 2 &&
+    git(tree, 'show', `:${spacedFile}`) === initial.trimEnd()))
+  await writeAfterGitRead(spacedPath, initial)
+  await scope.selectOption('all')
   const bigFile = 'large tracked text.txt'
   const bigPath = join(tree, bigFile)
   const body = 'unchanged longer line\n'.repeat(52_000)

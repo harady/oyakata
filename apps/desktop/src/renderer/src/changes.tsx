@@ -3,12 +3,14 @@
 // shown in the right sidebar (rightSidebar.tsx). A line of a diff takes a note for an agent
 // (diffNotes.tsx); the notes are sent together from the bar above the changes.
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chat'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
 import { t } from './i18n'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
+import { ChangesFindContext, ChangesFindScope } from './changesFind'
+import { withoutTrimChanges } from './diffWhitespace'
 import type { ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, ImageChange } from '../../shared/api'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
@@ -217,8 +219,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     </label>
   )
   return (
-    <div
-      className="changes-view"
+    <ChangesFindScope
       onKeyDown={(e) => {
         // Ctrl+Enter sends the notes still to send, to the one agent working in the folder (with
         // several, the Send notes menu asks which). Only with the keys on the changes themselves:
@@ -280,7 +281,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
         {!comparison && !changes.base && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
       </>}
-    </div>
+    </ChangesFindScope>
   )
 }
 
@@ -446,6 +447,8 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const image = recorded === undefined && /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
   const canOpen = !!onOpenFile
   const [shown, setShown] = useState(false)
+  const [ignoreTrim, setIgnoreTrim] = useState(false)
+  const row = useRef<HTMLLIElement>(null)
   const [openPath, setOpenPath] = useState<string | null>(null)
   useEffect(() => {
     setOpenPath(null)
@@ -457,24 +460,32 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   // The line a note is being written on, if any.
   const [writing, setWriting] = useState<DiffLine | null>(null)
   const fileNotes = notes ? notes.notes.filter((n) => n.group === props.group && n.file === file.path) : []
-  const [liveDiff, setDiff] = useState<ChangePatch | null | undefined>(undefined)
-  const diff = recorded === undefined ? liveDiff : recorded
-  // In an alternate comparison the base or HEAD can move without changing the counts.
-  const observed = props.comparison || indexAction ? file : `${file.added}/${file.removed}`
+  // Keep a loaded patch only as long as the list entry it came from is current.
+  const observed = file
+  const [liveDiff, setDiff] = useState<{ observed: typeof observed; result: ChangePatch | null }>()
+  const diff = recorded === undefined ? liveDiff?.observed === observed ? liveDiff.result : undefined : recorded
   useEffect(() => {
     if (!shown || image || recorded !== undefined) return
     let live = true
-    setDiff(undefined)
-    void window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison).then((d) => live && setDiff(d))
+    const settle = (result: ChangePatch | null) => { if (live) setDiff({ observed, result }) }
+    void window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison).then(settle, () => settle(null))
     return () => {
       live = false
     }
   }, [shown, props.folder, props.group, props.scope, props.comparison, file.path, file.oldPath, observed, image, recorded])
+  const lines = useMemo(() => diff && (ignoreTrim ? withoutTrimChanges(diff.lines) : diff.lines), [diff, ignoreTrim])
+  const find = useContext(ChangesFindContext)
+  const register = find?.register
+  const hit = find?.match?.diff.row === row.current ? find?.match : undefined
+  useLayoutEffect(() => {
+    if (row.current && lines?.length) return register?.({ row: row.current, lines })
+  }, [lines, register])
+  useEffect(() => { if (hit) setShown(true) }, [hit])
   const name = file.path.split('/').pop() || file.path
   const dir = file.path.slice(0, file.path.length - name.length)
   const actionLabel = indexAction && t(indexAction.stage ? 'Stage {file}' : 'Unstage {file}', { file: file.path })
   return (
-    <li className={`changes-file ${shown ? 'open' : ''}`}>
+    <li className={`changes-file ${shown ? 'open' : ''}`} ref={row}>
       <div className="changes-file-heading">
         <button className="changes-file-row" aria-expanded={shown} title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path} onClick={() => setShown((s) => !s)}>
           <span className="changes-name">{name}</span>
@@ -503,12 +514,15 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
       {shown && !image &&
         (diff === undefined ? (
           <p className="changes-note">{t('Loading…')}</p>
-        ) : diff ? (
+        ) : diff && lines ? (
           <>
             {indexAction && 'hunkTooLarge' in diff && diff.hunkTooLarge === true && <p className="changes-note">{t('Hunk actions are unavailable when the index version exceeds 1 MiB.')}</p>}
             <DiffView
-              lines={diff.lines}
-              lineControls={indexAction && hunkControls(file, diff, indexAction)}
+              lines={lines}
+              ignoreTrim={ignoreTrim}
+              onToggleIgnoreTrim={() => setIgnoreTrim((hidden) => !hidden)}
+              findMatch={hit}
+              lineControls={!ignoreTrim && indexAction ? hunkControls(file, diff, indexAction) : undefined}
               notes={
                 notes && {
                   onAdd: (line) => setWriting(line),
@@ -516,7 +530,8 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
                 }
               }
             />
-            {notes && <MovedNotes lines={diff.lines} notes={fileNotes} all={notes} />}
+            {ignoreTrim && indexAction && <p className="changes-note">{t('Show all changes to stage or unstage hunks.')}</p>}
+            {notes && <MovedNotes lines={lines} notes={fileNotes} all={notes} />}
           </>
         ) : (
           <p className="changes-note">{t('This change cannot be shown line by line')}</p>
