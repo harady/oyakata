@@ -27,7 +27,7 @@ function loadMonaco(): Promise<MonacoApi> {
   return monaco
 }
 
-const themeOf = () => (document.documentElement.dataset.theme === 'dark' ? 'vs-dark' : 'vs')
+const themeOf = () => document.documentElement.dataset.editorTheme ?? (document.documentElement.dataset.theme === 'dark' ? 'vs-dark' : 'vs')
 
 /** The editors' font (the terminals') and whether they wrap long lines, as the settings say. */
 export interface EditorLook {
@@ -88,6 +88,7 @@ export function FileEditor(props: {
       const editor = api.editor.create(box.current!, {
         model: file.model,
         theme: themeOf(),
+        autoDetectHighContrast: false,
         automaticLayout: true,
         minimap: { enabled: false },
         scrollBeyondLastLine: false,
@@ -145,7 +146,7 @@ export function FileEditor(props: {
         if (autoSave() && !file.problem) file.save()
       })
       const themeWatch = new MutationObserver(() => api.editor.setTheme(themeOf()))
-      themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+      themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-editor-theme'] })
       cleanups.push(() => themeWatch.disconnect())
       if (folder) cleanups.push(watchFolder(folder, () => file.refresh()))
       // An edit kept while this tab was hidden may now conflict with the file on disk.
