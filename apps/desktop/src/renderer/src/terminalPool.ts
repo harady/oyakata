@@ -7,7 +7,7 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon, type ISearchOptions } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
-import { Terminal, type IBufferLine, type ILink } from '@xterm/xterm'
+import { Terminal, type IBufferLine, type ILink, type ITheme } from '@xterm/xterm'
 import { quietSelectionRedraws } from './xtermQuietSelection'
 import { muteReplayReplies } from './xtermReplayInput'
 import { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
@@ -137,8 +137,22 @@ const TERMINAL_THEMES = {
   dark: { background: '#1b1b1b', foreground: '#ededed', cursor: '#ededed', selectionBackground: '#3d3d3d' },
 } as const
 
+function forcedTerminalTheme(): ITheme {
+  const sample = document.createElement('span')
+  sample.style.cssText = 'position:fixed;visibility:hidden;forced-color-adjust:none;background:Canvas;color:CanvasText;border-color:Highlight;outline-color:HighlightText'
+  document.body.appendChild(sample)
+  const colors = getComputedStyle(sample)
+  const background = colors.backgroundColor
+  const foreground = colors.color
+  const selectionBackground = colors.borderTopColor
+  const selectionForeground = colors.outlineColor
+  sample.remove()
+  return { background, foreground, cursor: foreground, cursorAccent: background, selectionBackground, selectionForeground }
+}
+
 export interface Appearance {
   theme: 'light' | 'dark'
+  forcedColors: boolean
   fontSize: number
   /** Lines kept to scroll back to. */
   scrollback: number
@@ -146,23 +160,29 @@ export interface Appearance {
   fontFamily: string
   /** The space a line takes, as a multiple of its text's height. */
   lineHeight: number
+  padding: number
   cursor: 'block' | 'bar' | 'underline'
   cursorBlink: boolean
 }
 
-let appearance: Appearance = { theme: 'light', fontSize: 13, scrollback: 5000, fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace', lineHeight: 1, cursor: 'block', cursorBlink: true }
+let appearance: Appearance = { theme: 'light', forcedColors: false, fontSize: 13, scrollback: 5000, fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace', lineHeight: 1, padding: 0, cursor: 'block', cursorBlink: true }
+
+let terminalTheme: ITheme = TERMINAL_THEMES.light
 
 /** Applies the theme, text, lines kept and cursor to every terminal, shown or parked. */
 export function setAppearance(next: Appearance): void {
   const same = (Object.keys(next) as (keyof Appearance)[]).every((k) => next[k] === appearance[k])
   if (same) return
-  // What changes the size of a cell changes how many fit in the pane.
-  const resized = next.fontSize !== appearance.fontSize || next.fontFamily !== appearance.fontFamily || next.lineHeight !== appearance.lineHeight
+  // Fit again when the cells or the space for them change.
+  const resized = next.fontSize !== appearance.fontSize || next.fontFamily !== appearance.fontFamily || next.lineHeight !== appearance.lineHeight || next.padding !== appearance.padding
+  if (next.padding !== appearance.padding) document.documentElement.style.setProperty('--terminal-padding', `${next.padding}px`)
   appearance = next
+  terminalTheme = next.forcedColors ? forcedTerminalTheme() : TERMINAL_THEMES[next.theme]
   for (const e of entries.values()) {
     const d = e.drawing
     if (!d) continue
-    d.term.options.theme = TERMINAL_THEMES[next.theme]
+    d.term.options.theme = terminalTheme
+    d.term.options.minimumContrastRatio = next.forcedColors ? 7 : 1
     d.term.options.fontSize = next.fontSize
     d.term.options.fontFamily = next.fontFamily
     d.term.options.lineHeight = next.lineHeight
@@ -487,7 +507,8 @@ function makeDrawing(session: Session, e: Entry): Drawing {
     cursorStyle: appearance.cursor,
     cursorBlink: appearance.cursorBlink,
     scrollback: appearance.scrollback,
-    theme: TERMINAL_THEMES[appearance.theme],
+    theme: terminalTheme,
+    minimumContrastRatio: appearance.forcedColors ? 7 : 1,
     // Search marks its matches with decorations.
     allowProposedApi: true,
     // Links a program marks as such (OSC 8), as the web addresses below.

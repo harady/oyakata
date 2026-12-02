@@ -340,7 +340,13 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-nums { margin-left: auto; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .changes-file .diff-box { margin: 2px 6px 8px; }
 .changes-hunk-control { display: flex; justify-content: flex-end; margin: 2px 0; }
-.term-host { width: 100%; height: 100%; }
+/* The fit add-on measures the computed width and height of this box. Leave room for its padding. */
+.term-host {
+  box-sizing: content-box;
+  width: calc(100% - 2 * var(--terminal-padding, 0px));
+  height: calc(100% - 2 * var(--terminal-padding, 0px));
+  padding: var(--terminal-padding, 0px);
+}
 .pane-empty { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--muted); padding: 12px; text-align: center; }
 
 /* Vendor launch options */
@@ -469,6 +475,19 @@ button.p-branch:hover { text-decoration: underline; }
 .document-pages { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .file-preview img { max-width: 100%; }
 .file-preview pre { white-space: pre-wrap; }
+/* When the pane is too narrow for both, the text keeps its width and the contents go above it. */
+.file-preview.with-outline { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 18px; }
+.file-preview .md-outline { position: sticky; top: 0; flex: 0 1 190px; max-height: 100%; overflow: auto; display: flex; flex-direction: column; border-right: 1px solid var(--line); padding-right: 6px; }
+.file-preview .md-outline-item { text-align: left; border: 0; background: none; padding: 2px 8px; color: var(--muted); font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-preview .md-outline-item:hover { color: var(--ink); }
+.file-preview .md-body { flex: 1 1 280px; min-width: 0; }
+.file-preview.with-outline { container-type: inline-size; }
+@container (max-width: 560px) {
+  .file-preview .md-outline { position: static; flex: 1 1 100%; max-height: 9em; border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 6px; }
+}
+.file-preview .front-matter { margin: 0 0 12px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); }
+.file-preview .front-matter summary { cursor: pointer; font-size: 12px; }
+.file-preview .front-matter pre { margin: 6px 0 0; font-size: 12px; }
 .pane-head > div:has(> .chip-wrap) { display: flex; align-items: center; gap: 4px; }
 .file-editor-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--ask-soft); color: var(--ink); font-size: 12px; }
 .file-editor-bar > span { flex: 1; min-width: 12em; }
@@ -1119,6 +1138,9 @@ button.p-branch:hover { text-decoration: underline; }
 .palette-project-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 10px 8px; }
 .palette-project-menu { margin: 0 10px 8px; max-height: 180px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 .palette-empty { padding: 10px 16px; color: var(--muted); }
+
+/* The terminal already reads the OS palette for its text and selection. */
+@media (forced-colors: active) { .xterm { forced-color-adjust: none; } }
 
 /* Finding text in a terminal (Ctrl+F): a box over its top right corner, right under the tabs. */
 .terminal-search { position: absolute; right: 14px; margin-top: 6px; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 3px 4px 3px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px var(--shadow); }
