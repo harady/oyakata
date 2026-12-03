@@ -396,6 +396,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Any conversation record is kept: you can resume it from the History tab.': '会話の記録があれば残り、履歴のタブから開き直せます。',
   'Any conversation record is kept.': '会話の記録があれば残ります。',
   '"{title}" is working. Archive it anyway? It stops.': '「{title}」は作業中です。それでもアーカイブしますか？ 作業は止まります。',
+  'The worktree of "{title}" has uncommitted changes. Archiving keeps the files.': '「{title}」のワークツリーには、コミットしていない変更があります。アーカイブしてもファイルは残ります。',
+  'Archive "{title}"?': '「{title}」をアーカイブしますか？',
   Notifications: '通知',
   'When an agent finishes': 'エージェントが終わったとき',
   'When an agent needs you': 'エージェントが返事を待っているとき',

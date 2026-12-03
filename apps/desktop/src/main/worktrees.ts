@@ -754,6 +754,13 @@ export async function worktreeState(root: string, path: string, branch: string):
   return state
 }
 
+/** Whether a registered linked worktree has staged, unstaged, or untracked changes. */
+export async function worktreeHasChanges(root: string, path: string): Promise<boolean> {
+  if (sameFolder(root, path) || !existsSync(path) || !(await registered(root, path))) return false
+  const status = await git(path, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal'], 5_000, undefined, { optional: true })
+  return status.ok && status.out.length > 0
+}
+
 /** Whether a folder has anything in it. */
 function hasFiles(folder: string): boolean {
   try {
