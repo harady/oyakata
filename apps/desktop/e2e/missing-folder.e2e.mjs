@@ -118,14 +118,17 @@ try {
   check('it is not started anywhere else', (await page.locator('.pane-body:not(.hidden)').count()) === 0)
   await shot('missing-folder-1.png')
 
-  // The folder comes back (a drive connected again): the session starts there by itself.
+  // Both folders come back. Give the app time to look for them while checking that the
+  // unarchived session starts by itself.
+  mkdirSync(archivedIn)
+  const observeArchiveUntil = performance.now() + 8000
   mkdirSync(comesBack)
   const started = await until(async () => (await gone.count()) === 0 && (await terminalText(page)).includes('comes-back'), 30_000)
   check('when the folder is back, the session starts there by itself', started, (await terminalText(page)).slice(0, 200))
 
   // An archived session does not start when its folder comes back: nothing runs in it.
-  mkdirSync(archivedIn)
-  await page.waitForTimeout(8000)
+  const remaining = observeArchiveUntil - performance.now()
+  if (remaining > 0) await page.waitForTimeout(remaining)
   check('an archived session does not start when its folder comes back', !runsIn(archivedIn))
   // (The check can tell: something runs in the folder of the session that did start.)
   check('(the folder a started session runs in is told as such, so the check above means something)', runsIn(comesBack))
