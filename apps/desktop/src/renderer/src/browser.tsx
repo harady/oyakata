@@ -520,6 +520,7 @@ export function BrowserBar(props: {
   recentLocalPages?: readonly string[]
   onVisitAddress: (address: string) => void
   onNewTab: () => void
+  onAnnotate: () => void
   tools?: ReactNode
 }) {
   const nav = useNav(props.pageId)
@@ -546,13 +547,16 @@ export function BrowserBar(props: {
   }, [props.pageId])
   const newTab = useRef(props.onNewTab)
   newTab.current = props.onNewTab
+  const annotate = useRef(props.onAnnotate)
+  annotate.current = props.onAnnotate
   useEffect(() => {
     const el = controls.current
     el?.addEventListener(FIND_EVENT, openFind)
     const off = window.oyakata.onBrowserShortcut((guestId, action) => {
-      if (guestId !== nav.guestId || document.querySelector('.modal-backdrop, .palette-overlay')) return
+      if (guestId !== nav.guestId || document.querySelector('dialog:modal, .modal-backdrop, .palette-overlay')) return
       if (action === 'find') openFind()
       else if (action === 'new-tab') newTab.current()
+      else if (action === 'annotate') annotate.current()
       else {
         input.current?.focus()
         input.current?.select()
