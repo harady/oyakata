@@ -140,6 +140,11 @@ button { cursor: pointer; }
 /* A page of the app's own under New session (Scheduled): a plain row with its mark. */
 .side-nav { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 4px; border: 0; background: transparent; border-radius: 6px; padding: 5px 10px; text-align: left; color: var(--muted); }
 .side-nav:hover { background: var(--off-soft); color: var(--ink); }
+.scheduled-nav { display: flex; align-items: center; gap: 2px; }
+.scheduled-nav .side-nav { flex: 1; min-width: 0; margin-top: 0; }
+.scheduled-nav:not(:hover):not(:focus-within) .wb-twisty[aria-expanded=false] { opacity: 0; }
+.sidebar .scheduled-task-links { margin-left: 18px; }
+.scheduled-task-links .side-nav[aria-current=true] { background: var(--accent-soft); }
 
 /* The scheduled tasks' page (scheduled.tsx): the list on the left, the one chosen on the right. */
 .scheduled-page { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200px, 260px) 1fr; background: var(--panel); }

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { StatePatch, AgentInfo, ApprovalRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
-import type { AgentEvent, BrowserDownload, KeepAwakeStatus, OyakataApi, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
+import type { AgentEvent, BrowserDownload, BrowserShortcut, KeepAwakeStatus, OyakataApi, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
   platform: process.platform,
@@ -170,7 +170,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('browser:open', listener)
   },
   onBrowserShortcut: (cb) => {
-    const listener = (_e: Electron.IpcRendererEvent, guestId: number, action: 'find' | 'address' | 'new-tab') => cb(guestId, action)
+    const listener = (_e: Electron.IpcRendererEvent, guestId: number, action: BrowserShortcut) => cb(guestId, action)
     ipcRenderer.on('browser:shortcut', listener)
     return () => ipcRenderer.removeListener('browser:shortcut', listener)
   },

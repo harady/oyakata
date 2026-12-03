@@ -206,7 +206,7 @@ import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, usePageTabTitle } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
-import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
+import { AnnotateButton, PageNotesTray, togglePagePick, type PageNotesActions } from './pageNotes'
 import { pathsOf, TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
 import { fileManagerName, openFileWith, openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, useEditors, type OpenChatEditor } from './files'
@@ -226,7 +226,7 @@ import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSid
 import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves } from './editorDocument'
 import { HtmlPreview } from './htmlPreview'
 import { EditorJumpContext, FileEditor, setEditorLook, type EditorJump } from './fileEditor'
-import { ScheduledPage } from './scheduled'
+import { ScheduledPage, ScheduledTaskLinks } from './scheduled'
 import { SignInBar } from './signIn'
 import { WorktreeSetupBar } from './worktreeSetupBar'
 import { useWorkingMark } from './spin'
@@ -533,6 +533,7 @@ export function App() {
   // What each keyboard shortcut does now; filled in below once the state is loaded.
   const shortcutActions = useRef<Partial<Record<ShortcutId, (key?: string) => void>>>({}).current
   const beforeTerminalPane = useRef<{ workbenchId: string; paneId: string; tab: string; terminal: string } | null>(null)
+  const beforeBrowser = useRef<{ workbenchId: string; paneId: string; tab: string } | null>(null)
   useAppShortcuts(shortcutActions)
 
   // The state is the main process's, and each window shows it: loaded once, then each change
@@ -1983,7 +1984,8 @@ export function App() {
   }
   openPageRef.current = openPage
   /** Opens the scheduled tasks' page: where it already is in this workbench, else as a tab of the pane in use. */
-  const openScheduled = () => {
+  const openScheduled = (taskId?: string) => {
+    if (taskId !== undefined) setScheduledChosen(taskId)
     const holder = paneHolding(wb.layout, SCHEDULED_TAB)
     changeLayout((l) => (holder ? activateTab(l, holder.id, SCHEDULED_TAB) : setPaneSession(l, focusedId, SCHEDULED_TAB)))
     setFocusedPaneId(holder ? holder.id : focusedId)
@@ -1998,6 +2000,36 @@ export function App() {
     update((s) => updateLayout(target.id === s.activeWorkbenchId ? s : setActiveWorkbench(s, target.id), target.id, (l) => (holder ? activateTab(l, holder.id, id) : setPaneSession(l, focusedId, id))))
     setFocusedPaneId(holder ? holder.id : focusedId)
     focusView(id)
+  }
+  const switchBrowser = () => {
+    const panes = panesOf(wb.layout)
+    if (shownHere && isWebTab(shownHere)) {
+      const earlier = beforeBrowser.current
+      beforeBrowser.current = null
+      if (earlier?.workbenchId === wb.id && paneHolding(wb.layout, earlier.tab)?.id === earlier.paneId) {
+        return paneProps.onActivate(earlier.paneId, earlier.tab)
+      }
+      const recent = recentTabs.get(focusedId)?.find((id) => !isWebTab(id) && tabsOf(activePane).includes(id))
+      if (recent) return paneProps.onActivate(focusedId, recent)
+      const other = panes.find((p) => p.sessionId && !isWebTab(p.sessionId))
+      if (other?.sessionId) paneProps.onActivate(other.id, other.sessionId)
+      return
+    }
+    beforeBrowser.current = shownHere ? { workbenchId: wb.id, paneId: focusedId, tab: shownHere } : null
+    const browserHere = tabsOf(activePane).find(isWebTab)
+    if (browserHere) return paneProps.onActivate(focusedId, browserHere)
+    const visibleBrowser = panes.find((p) => p.sessionId && isWebTab(p.sessionId))
+    if (visibleBrowser?.sessionId) return paneProps.onActivate(visibleBrowser.id, visibleBrowser.sessionId)
+    const browser = webTabsIn(wb.layout)[0]
+    const holder = browser && paneHolding(wb.layout, browser)
+    if (holder) return paneProps.onActivate(holder.id, browser)
+    openPage('')
+  }
+  const removeWorkbenchWithConfirmation = (id: string) => {
+    const target = state.workbenches.find((w) => w.id === id)
+    if (!target || state.workbenches.length <= 1 ||
+        !confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: target.name }))) return
+    closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))
   }
 
   const shownTerminal = shownHere && tabKind(shownHere) === 'terminal' ? shownHere : null
@@ -2039,6 +2071,9 @@ export function App() {
       if (url) openPage(url)
     },
     jump: () => setOverlay('jump'),
+    annotateBrowser: shownHere && isWebTab(shownHere)
+      ? () => void togglePagePick(webTabPage(shownHere), pageNotesSending.add)
+      : undefined,
     // The files of the folder of the pane in use (none while it shows no session).
     quickOpen: () => {
       if (sideFolder) setOverlay('files')
@@ -2055,6 +2090,9 @@ export function App() {
       const target = state.workbenches[Number(key) - 1]
       if (target) switchWorkbench(target.id)
     },
+    removeHoveredWorkbench: (id?: string) => {
+      if (id) removeWorkbenchWithConfirmation(id)
+    },
     shortcuts: () => setOverlay('shortcuts'),
     settings: () => setShowSettings(true),
     clearUnread: window.oyakata.clearUnread,
@@ -2064,7 +2102,10 @@ export function App() {
       if (shownSession.draft) update((s) => removeSession(s, shownSession.id))
       else changeLayout((l) => closeTab(l, focusedId, shownSession.id))
     },
-    closeEditorTabs: () => closeFromLayout(closeEditorTabs),
+    closeEditorTabs: () => {
+      if (panesOf(wb.layout).some((p) => tabsOf(p).some(isFileTab))) return closeFromLayout(closeEditorTabs)
+      if (paneProps.canClosePane && shownSession && !shownSession.draft) paneProps.onCloseTab(focusedId, shownSession.id)
+    },
     closePane: () => {
       if (paneProps.canClosePane) paneProps.onClose(focusedId)
     },
@@ -2122,6 +2163,7 @@ export function App() {
         onNewSession={() => openNew()}
         onJump={() => setOverlay('jump')}
         onQuickOpen={sideFolder ? () => setOverlay('files') : undefined}
+        onSwitchBrowser={switchBrowser}
         onShortcuts={() => setOverlay('shortcuts')}
       />
       <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${sideWidth(side)}px` : `${sidebarWidth}px 1fr` }}>
@@ -2140,6 +2182,7 @@ export function App() {
           }}
           onNew={(cwd) => openNew({ cwd })}
           onScheduled={openScheduled}
+          selectedScheduledTask={panesOf(wb.layout).some((p) => p.sessionId === SCHEDULED_TAB) ? scheduledChosen : null}
           onShow={(id, split) => {
             // Already held by a pane here: show that tab. Otherwise open it as a tab in the focused pane.
             const holder = paneHolding(wb.layout, id)
@@ -2163,7 +2206,7 @@ export function App() {
             if (split) focusView(id)
           }}
           onRemove={(id) => void removeWithWorktree(id)}
-          onRemoveWorkbench={(id) => closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))}
+          onRemoveWorkbench={removeWorkbenchWithConfirmation}
           onArchive={(ids) => void archiveWithWorktree(ids)}
           onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
           folderGone={folderGone}
@@ -2622,6 +2665,7 @@ function TopBar(props: {
   onJump: () => void
   /** Unset while the pane in use shows no session's folder. */
   onQuickOpen?: () => void
+  onSwitchBrowser: () => void
   onShortcuts: () => void
 }) {
   const { state, update, showSettings, setShowSettings } = props
@@ -2632,6 +2676,7 @@ function TopBar(props: {
         onNewSession={props.onNewSession}
         onJump={props.onJump}
         onQuickOpen={props.onQuickOpen}
+        onSwitchBrowser={props.onSwitchBrowser}
         onShortcuts={props.onShortcuts}
         onSettings={() => setShowSettings(true)}
         onCheckForUpdates={() => {
@@ -2753,8 +2798,9 @@ function Sidebar(props: {
   onFixChecks: (session: Session) => Promise<string | null>
   /** Opens the New session page, with this folder chosen when given (a project's ＋). */
   onNew: (cwd?: string) => void
-  /** Opens the scheduled tasks' page. */
-  onScheduled: () => void
+  /** Opens the scheduled tasks' page, choosing a task when given. */
+  onScheduled: (taskId?: string) => void
+  selectedScheduledTask: string | null
   onShow: (id: string, split?: boolean) => void
   onRemove: (id: string) => void
   onRemoveWorkbench: (id: string) => void
@@ -2791,9 +2837,7 @@ function Sidebar(props: {
   const [wbMenu, setWbMenu] = useState<{ workbenchId: string; x: number; y: number } | null>(null)
   const closeWbMenu = useCallback(() => setWbMenu(null), [])
   const menuWorkbench = wbMenu ? props.state.workbenches.find((w) => w.id === wbMenu.workbenchId) : undefined
-  const removeWb = (w: Workbench) => {
-    if (confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: w.name }))) props.onRemoveWorkbench(w.id)
-  }
+  const [showScheduledTasks, setShowScheduledTasks] = useState(false)
   const [listView, setListView] = useState<ListView>(loadListView)
   const [selectedWorktreeRows, setSelectedWorktreeRows] = useState<readonly string[]>([])
   const worktreeSelectionAnchor = useRef<string | null>(null)
@@ -2925,10 +2969,18 @@ function Sidebar(props: {
       <button className="side-new block" onClick={open}>
         ＋ {t('New session')}
       </button>
-      <button className="side-nav" onClick={props.onScheduled}>
-        <ClockIcon />
-        {t('Scheduled')}
-      </button>
+      <div className="scheduled-nav">
+        <button className="side-nav" onClick={() => props.onScheduled()}>
+          <ClockIcon />
+          {t('Scheduled')}
+        </button>
+        <button className="wb-twisty chevron" aria-expanded={showScheduledTasks}
+          aria-label={t(showScheduledTasks ? 'Hide scheduled tasks' : 'Show scheduled tasks')}
+          onClick={() => setShowScheduledTasks(!showScheduledTasks)}>
+          {showScheduledTasks ? '⌄' : '›'}
+        </button>
+      </div>
+      {showScheduledTasks && <ScheduledTaskLinks chosen={props.selectedScheduledTask} onChoose={props.onScheduled} />}
 
       {/* Workbenches: saved views of the sessions. Oyakata's own; neither reference app has them. */}
       <section className="side-section" aria-label={t('Workbenches')}>
@@ -2957,7 +3009,8 @@ function Sidebar(props: {
               const inIt = sessionsInLayout(w.layout).flatMap((id) => props.state.sessions.filter((s) => s.id === id && !s.draft))
               return (
               <Fragment key={w.id}>
-              <li className={[w.id === props.state.activeWorkbenchId ? 'on' : '', w.asleep ? 'asleep' : ''].filter(Boolean).join(' ')}>
+              <li className={[w.id === props.state.activeWorkbenchId ? 'on' : '', w.asleep ? 'asleep' : ''].filter(Boolean).join(' ')}
+                data-removable-workbench={props.state.workbenches.length > 1 && editingWb !== w.id ? w.id : undefined}>
                 <button
                   className="wb-twisty chevron"
                   aria-expanded={open}
@@ -3013,7 +3066,7 @@ function Sidebar(props: {
                     className="row-action"
                     aria-label={t('Remove workbench {name}', { name: w.name })}
                     title={t('Remove this workbench (its sessions keep running)')}
-                    onClick={() => removeWb(w)}
+                    onClick={() => props.onRemoveWorkbench(w.id)}
                   >
                     ×
                   </button>
@@ -3333,7 +3386,7 @@ function Sidebar(props: {
           }}
           onOpen={() => window.oyakata.openWindow(menuWorkbench.id)}
           onRename={() => setEditingWb(menuWorkbench.id)}
-          onRemove={() => removeWb(menuWorkbench)}
+          onRemove={() => props.onRemoveWorkbench(menuWorkbench.id)}
           onClose={closeWbMenu}
         />
       )}
@@ -4598,6 +4651,7 @@ function Pane(props: {
                 recentLocalPages={props.recentLocalPages}
                 onVisitAddress={props.onVisitBrowserAddress}
                 onNewTab={() => props.onNewBrowserTab(props.paneId)}
+                onAnnotate={() => void togglePagePick(webTabPage(shownPage), props.pageNotes.add)}
                 tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />}
               />
               <BrowserDownloadShelf pageId={webTabPage(shownPage)} />
