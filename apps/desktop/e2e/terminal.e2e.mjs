@@ -247,7 +247,7 @@ try {
   check('Escape still dismisses the link menu', (await linkMenu.count()) === 0)
   const setUrlClick = async (value) => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    const setting = page.getByLabel('Terminal URL clicks', { exact: true })
+    const setting = page.getByRole('combobox', { name: 'Terminal URL clicks', exact: true })
     await setting.selectOption(value)
     await page.keyboard.press('Escape')
     await page.mouse.move(urlPoint.x, urlPoint.y - 30)

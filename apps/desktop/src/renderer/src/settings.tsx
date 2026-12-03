@@ -498,7 +498,7 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
       <p className="hint setting-note">{t('Hold Shift to use the other browser when opening a link from chat or a terminal.')}</p>
       <label className="setting" {...settingTarget('terminal-url-click')}>
         <span className="setting-name">{t('Terminal URL clicks')}</span>
-        <select value={settings?.terminalUrlClick ?? 'menu'} onChange={(e) => {
+        <select aria-label={t('Terminal URL clicks')} value={settings?.terminalUrlClick ?? 'menu'} onChange={(e) => {
           const value = e.target.value
           update((s) => updateSettings(s, { terminalUrlClick: value === 'open' || value === 'modifier' ? value : 'menu' }))
         }}>
