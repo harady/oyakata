@@ -560,8 +560,6 @@ export const ja: Readonly<Record<string, string>> = {
   'Find in folder…': 'フォルダー内を検索…',
   'Find in folder': 'フォルダー内を検索',
   'Search text': '検索する文字列',
-  'Name': '名前',
-  'Search': '検索',
   'Create': '作成',
   'Enter a valid file or folder name.': '使えるファイル名かフォルダー名を入力してください。',
   'An entry with this name already exists.': '同じ名前のファイルかフォルダーがすでにあります。',
