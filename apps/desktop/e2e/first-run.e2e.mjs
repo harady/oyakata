@@ -70,9 +70,6 @@ try {
   check('so does a Codex whose CLI says it is not logged in', (await readiness('codex', codexSignedOut)) === 'needs-sign-in')
   check('one whose sign-in check answers in a form not known cannot be told, and is not taken as ready', (await readiness('claude', unreadable)) === 'unknown')
   check('one whose CLI is not here is not installed', (await readiness('codex', missing)) === 'not-installed')
-  const started = Date.now()
-  const timedOut = await page.evaluate(([c]) => window.oyakata.checkAgent('codex', c, true), [hangs])
-  check('one whose check gives no answer in time cannot be told, and is not taken as not installed', timedOut.readiness === 'unknown' && timedOut.installed === null, `${JSON.stringify(timedOut)} after ${Math.round((Date.now() - started) / 1000)}s`)
 
   // Not again after a restart, even with the state gone: the mark stands.
   await app.close()
@@ -121,8 +118,14 @@ try {
   await page.getByRole('button', { name: '＋ New session', exact: true }).click()
   const agents = page.locator('.new-page').getByRole('radiogroup', { name: 'Agent' })
   const hint = (name) => agents.getByRole('radio', { name: new RegExp(name) }).locator('.pi-hint').allTextContents()
-  // The one that gives no answer is told last (its check waits for it).
-  await agents.getByRole('radio', { name: /Grok/ }).filter({ hasText: 'Could not check' }).waitFor({ timeout: 40000 }).catch(() => {})
+  // Both idle stand-ins reach the real timeout. Check the IPC result while the page waits for
+  // Grok's hint, using a different command from the Codex entry the page is checking.
+  const started = Date.now()
+  const [timedOut] = await Promise.all([
+    page.evaluate((command) => window.oyakata.checkAgent('codex', command, true), hangs),
+    agents.getByRole('radio', { name: /Grok/ }).filter({ hasText: 'Could not check' }).waitFor({ timeout: 40000 }).catch(() => {}),
+  ])
+  check('one whose check gives no answer in time cannot be told, and is not taken as not installed', timedOut.readiness === 'unknown' && timedOut.installed === null && timedOut.detail === 'The check timed out.', `${JSON.stringify(timedOut)} after ${Math.round((Date.now() - started) / 1000)}s`)
   check('one ready says nothing more', !(await hint('Claude')).some((h) => /sign|install|check/i.test(h)), (await hint('Claude')).join(','))
   check('one signed out says so', (await hint('Codex')).includes('Not signed in'))
   check('one whose check gives no answer says it could not be checked', (await hint('Grok')).includes('Could not check'))
