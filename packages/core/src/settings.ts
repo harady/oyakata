@@ -11,6 +11,7 @@ import { VENDORS, hasChatView, vendorById } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
+import { parseRepositoryPreferences, type RepositoryPreference } from './repositoryPreferences.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
 import { parseQuickCommands, type QuickCommand } from './quickCommands.ts'
 import { cleanTerminalPalette, type TerminalPalette } from './terminalPalette.ts'
@@ -214,6 +215,8 @@ export interface AppSettings {
   branchPrefix?: string
   /** Each project's command to run in its new worktrees, by project (see worktreeSetup.ts). */
   worktreeSetups?: Record<string, WorktreeSetup>
+  /** Local starting branches and sidebar marks. */
+  repositoryPreferences?: RepositoryPreference[]
   /** Commands explicitly saved by the person for a project folder. */
   quickCommands?: Record<string, QuickCommand>
   /**
@@ -807,6 +810,8 @@ export function parseSettings(raw: unknown): AppSettings {
   if (worktreeSetups) settings.worktreeSetups = worktreeSetups
   const quickCommands = parseQuickCommands(r.quickCommands)
   if (quickCommands) settings.quickCommands = quickCommands
+  const repositoryPreferences = parseRepositoryPreferences(r.repositoryPreferences)
+  if (repositoryPreferences) settings.repositoryPreferences = repositoryPreferences
   if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
   if (r.notifyFinished === false || r.notifyFinished === 'sound') settings.notifyFinished = r.notifyFinished
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false

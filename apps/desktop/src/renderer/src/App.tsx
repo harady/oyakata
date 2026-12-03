@@ -22,6 +22,7 @@ import {
   usesClaudeStream,
   newId,
   projectFolder,
+  repositoryPreference,
   resumePastConversation,
   sessionOfConversation,
   type PastConversation,
@@ -2951,6 +2952,8 @@ function Sidebar(props: {
               const folded = g.label !== '' && isFolded(g.key)
               // Folder names are the user's own; status and date headings are the app's words.
               const heading = listView.groupBy === 'folder' ? g.label : t(g.label)
+              const badge = listView.groupBy === 'folder' && g.detail
+                ? repositoryPreference(props.state.settings, g.detail, window.oyakata.platform)?.badge : undefined
               return (
                 <section key={g.key} className="project" aria-label={g.label ? heading : t('All sessions')}>
                   {g.label !== '' && (
@@ -3003,6 +3006,7 @@ function Sidebar(props: {
                           {folded ? '›' : '⌄'}
                         </span>
                         {folded && <AttentionDot sessions={g.sessions} statuses={props.statuses} />}
+                        {badge && <span className={`project-badge ${badge.shape}`} style={{ backgroundColor: badge.color }} aria-hidden="true" />}
                       </button>
                       {listView.groupBy === 'folder' && g.detail && (
                         <button

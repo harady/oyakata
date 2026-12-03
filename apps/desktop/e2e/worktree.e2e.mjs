@@ -747,6 +747,47 @@ try {
   await page.locator('.new-page .start').click()
   const onFork = () => saved().sessions.find((s) => s.worktreeOnBranch?.branch === 'pr-8')
   check('a fork’s is fetched from the pull request’s ref, onto that branch', await until(page, async () => !!onFork(), GIT_CHAIN_MS) && existsSync(join(onFork().worktreeOnBranch.path, 'FORK.md')), await draftDetail())
+
+  await page.getByRole('button', { name: 'Settings' }).first().click()
+  const settings = page.locator('.settings')
+  await settings.getByRole('searchbox', { name: 'Search settings' }).fill('Sidebar badge')
+  await settings.getByRole('button', { name: /Repository preferences/ }).click()
+  await settings.getByRole('combobox', { name: 'Project', exact: true }).selectOption({ label: 'app' })
+  const base = settings.getByRole('combobox', { name: 'Default worktree starting branch' })
+  await base.selectOption('topic/docs')
+  await settings.getByRole('combobox', { name: 'Sidebar badge' }).selectOption('diamond')
+  const color = settings.getByLabel('Sidebar badge color')
+  await color.fill('#cc3377')
+  check('the defaults are saved for this repository', await until(page, async () =>
+    saved().settings?.repositoryPreferences?.some((entry) => entry.folder === repo && entry.base === 'topic/docs' && entry.badge?.color === '#cc3377')))
+  await page.keyboard.press('Escape')
+  const projectBadge = page.locator('.sidebar .project', { has: page.locator('.session', { hasText: 'In the repository' }) }).locator('.project-badge.diamond')
+  check('the sidebar uses the chosen mark and color', await projectBadge.evaluate((node) => getComputedStyle(node).backgroundColor) === 'rgb(204, 51, 119)')
+  const laterCommit = execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit-tree', git(repo, 'rev-parse', 'HEAD^{tree}'), '-m', 'Newer branch tip'], {
+    cwd: repo,
+    encoding: 'utf8',
+    windowsHide: true,
+    env: { ...process.env, GIT_AUTHOR_DATE: '2037-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2037-01-01T00:00:00Z' },
+  }).trim()
+  execFileSync('git', ['update-ref', '--stdin'], {
+    cwd: repo,
+    windowsHide: true,
+    input: Array.from({ length: 501 }, (_, i) => `create refs/heads/newer-${i} ${laterCommit}\n`).join(''),
+  })
+  check('the chosen default has fallen out of the recent refs', !git(repo, 'for-each-ref', '--sort=-committerdate', '--count=500', 'refs/heads', 'refs/remotes').includes('refs/heads/topic/docs'))
+  const preferred = await page.evaluate((folder) => window.oyakata.worktreeStartingPoints(folder), repo)
+  check('the worktree picker keeps showing an older chosen branch as its default', preferred?.default === 'topic/docs' && preferred.branches.includes('topic/docs'))
+  const fromPreference = await page.evaluate((folder) => window.oyakata.createWorktree(folder, { name: 'preferred-source' }), repo)
+  const preferredCommit = git(repo, 'rev-parse', 'topic/docs')
+  const createdCommit = fromPreference.ok ? git(fromPreference.path, 'rev-parse', 'HEAD') : fromPreference.error
+  check('a new worktree uses the chosen branch even if another branch is named after its commit',
+    fromPreference.ok && createdCommit === preferredCommit, `expected ${preferredCommit}, got ${createdCommit}`)
+  const explicit = await page.evaluate((folder) => window.oyakata.createWorktree(folder, { name: 'explicit-source', from: 'origin/main' }), repo)
+  check('an explicitly chosen branch still takes precedence', explicit.ok && existsSync(join(explicit.path, 'REMOTE.md')))
+  git(repo, 'branch', '-d', 'topic/docs')
+  const restoreDefault = await page.evaluate((folder) => window.oyakata.worktreeStartingPoints(folder), repo)
+  const afterDelete = await page.evaluate((folder) => window.oyakata.createWorktree(folder, { name: 'default-source' }), repo)
+  check('a deleted preference falls back to the repository default', restoreDefault?.default === 'origin/main' && afterDelete.ok && existsSync(join(afterDelete.path, 'REMOTE.md')))
 } finally {
   await app.close()
   // git keeps the worktrees' bookkeeping in the repository, which goes with the folder. The session
