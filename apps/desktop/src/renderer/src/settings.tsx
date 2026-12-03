@@ -65,7 +65,7 @@ import {
   type VendorId,
 } from '@oyakata/core'
 import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
-import type { AppInfo, UpdateStatus } from '../../shared/api'
+import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
 import { t } from './i18n'
 import { KeepAwakeSetting } from './keepAwake'
 import { PhoneGroup } from './mobileSettings'
@@ -117,6 +117,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
     notifications: 'Notifications',
     'keep-awake': 'Keep computer awake',
+    resources: ['Memory usage', 'Resources'],
     updates: 'Updates',
     version: 'Version',
     'update-source': 'Update from',
@@ -136,6 +137,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     ...Object.fromEntries(VENDORS.map((v) => [`agent-${v.id}`, vendorProgram(v.id)])),
     'allow-skipping-permissions': ['Permissions', 'Allow agents to run without asking'],
     'other-agents': 'Other agents',
+    'project-tools': ['Project tools', 'MCP servers', 'Skills', 'Plugins'],
   },
   phone: { phone: 'Open Oyakata on the phone' },
 }
@@ -242,7 +244,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
             <div hidden={searching}>
               {group === 'general' && <GeneralGroup settings={settings} update={props.update} />}
               {group === 'new-sessions' && <NewSessionsGroup state={props.state} settings={settings} update={props.update} />}
-              {group === 'agents' && <AgentsGroup settings={settings} update={props.update} />}
+              {group === 'agents' && <AgentsGroup state={props.state} settings={settings} update={props.update} />}
               {group === 'phone' && <PhoneGroup settings={settings} update={props.update} />}
             </div>
           </div>
@@ -474,9 +476,40 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
           : t('Not for the session you are looking at while Oyakata is in front. Unread sessions are bold and counted on the taskbar.')}
       </p>
       <KeepAwakeSetting settings={props.settings} update={props.update} />
+      <MemorySettings />
       <BrowserSettings settings={props.settings} update={props.update} />
       <UpdateSettings settings={props.settings} update={props.update} />
     </>
+  )
+}
+
+function MemorySettings() {
+  const [sample, setSample] = useState<MemorySnapshot | null>()
+  const [busy, setBusy] = useState(false)
+  const gib = (bytes: number) => (bytes / 1024 ** 3).toLocaleString(undefined, { maximumFractionDigits: 1 })
+  const measure = async () => {
+    setBusy(true)
+    setSample(await window.oyakata.memorySnapshot().catch(() => null))
+    setBusy(false)
+  }
+  return (
+    <section aria-label={t('Memory usage')}>
+      <h3 className="setting-group" {...settingTarget('resources')}>{t('Memory usage')}</h3>
+      <div className="setting">
+        <span className="setting-name">{t('Resources')}</span>
+        <div><button type="button" className="mini" disabled={busy} onClick={() => void measure()}>
+          {t(sample ? 'Refresh memory readings' : 'Measure memory usage')}
+        </button></div>
+      </div>
+      {sample === null && <p className="hint" role="status">{t('Memory usage could not be read.')}</p>}
+      {sample && <div role="status">
+        <p>{t('Computer memory: {free} GiB free of {total} GiB', { free: gib(sample.freeBytes), total: gib(sample.totalBytes) })}</p>
+        {sample.appWorkingSetBytes !== null && <>
+          <p>{t('Oyakata windows and services: {amount} MiB', { amount: Math.round(sample.appWorkingSetBytes / 1024 ** 2) })}</p>
+          <p className="hint">{t('Sum of Electron working sets. Shared memory can be counted more than once. Agent and session host processes are outside this total.')}</p>
+        </>}
+      </div>}
+    </section>
   )
 }
 
@@ -875,7 +908,7 @@ function DefaultsRow(props: { vendor: VendorId; settings: AppSettings | undefine
   )
 }
 
-function AgentsGroup(props: { settings: AppSettings | undefined; update: Update }) {
+function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined; update: Update }) {
   return (
     <>
       <h2>{t('Agents')}</h2>
@@ -903,7 +936,49 @@ function AgentsGroup(props: { settings: AppSettings | undefined; update: Update 
         <ShellRow settings={props.settings} update={props.update} />
       </ul>
       <OtherAgentRows settings={props.settings} update={props.update} />
+      <ProjectToolsSettings state={props.state} />
     </>
+  )
+}
+
+function ProjectToolsSettings({ state }: { state: AppState }) {
+  const folders = [...new Set(state.sessions.filter((session) => !session.draft).map((session) => session.cwd).filter(Boolean))]
+  const [picked, setPicked] = useState('')
+  const [result, setResult] = useState<{ folder: string; tools: ProjectTools | null }>()
+  const [busy, setBusy] = useState(false)
+  const folder = folders.includes(picked) ? picked : folders[0] ?? ''
+  const tools = result?.folder === folder ? result.tools : undefined
+  const read = async () => {
+    setBusy(true)
+    setResult({ folder, tools: await window.oyakata.projectTools(folder).catch(() => null) })
+    setBusy(false)
+  }
+  return (
+    <section className="project-tools" aria-label={t('Project tools')}>
+      <h3 className="setting-group" {...settingTarget('project-tools')}>{t('Project tools')}</h3>
+      {folder ? <>
+        <div className="setting">
+          <label className="setting-name" htmlFor="project-tools-folder">{t('Session folder')}</label>
+          <select id="project-tools-folder" value={folder} disabled={busy} title={folder} onChange={(e) => setPicked(e.currentTarget.value)}>
+            {folders.map((path) => <option key={path} value={path} title={path}>{folderName(path)}</option>)}
+          </select>
+        </div>
+        <p><button type="button" className="mini" disabled={busy} onClick={() => void read()}>{t('Read project tools')}</button></p>
+        {tools === null && <p className="hint" role="status">{t('Project tools could not be read.')}</p>}
+        {tools && <>
+          <p className="hint">{t('Read-only project declarations. The agent determines which entries it loads.')}</p>
+          <h4>{t('MCP servers')}</h4>
+          {tools.servers.length ? <ul>{tools.servers.map((name) => <li key={name}>{name}</li>)}</ul>
+            : <p className="hint">{t('No servers found in .mcp.json.')}</p>}
+          <h4>{t('Skills')}</h4>
+          {tools.skills.length ? <ul>{tools.skills.map(({ name, source }) => <li key={`${source}/${name}`}>{name} · <code>{source}</code></li>)}</ul>
+            : <p className="hint">{t('No project skills found.')}</p>}
+          <h4>{t('Plugins')}</h4>
+          {tools.plugins.length ? <ul>{tools.plugins.map(({ name, enabled }) => <li key={name}>{name} · {t(enabled ? 'Enabled in project' : 'Disabled in project')}</li>)}</ul>
+            : <p className="hint">{t('No project plugins found.')}</p>}
+        </>}
+      </> : <p className="hint">{t('Open a session in a folder to see its project tools.')}</p>}
+    </section>
   )
 }
 

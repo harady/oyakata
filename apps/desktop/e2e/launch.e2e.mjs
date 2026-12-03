@@ -344,12 +344,23 @@ try {
     about,
   )
 
-  // Help: the logs to look at, then help with the app, then this version. No problem report
-  // while reports are not taken.
+  // Help: a local report draft and the logs, then help and build information.
   await page.locator('.app-menu-button').click()
   await page.getByRole('menuitem', { name: 'Help' }).click()
   const helpItems = (await page.locator('.app-menu-sub .app-menu-item > span:first-child').allInnerTexts()).join(',')
-  check('the Help menu: logs, keyboard shortcuts, about and updates, in that order', helpItems === 'Open logs folder,Keyboard shortcuts,About Oyakata,Check for updates…', helpItems)
+  check('Help lists the report template, logs, shortcuts, about and updates', helpItems === 'Copy problem report template,Open logs folder,Keyboard shortcuts,About Oyakata,Check for updates…', helpItems)
+  await page.locator('.app-menu-sub').getByRole('menuitem', { name: 'Copy problem report template' }).click()
+  const report = await app.evaluate(async () => {
+    for (let i = 0; i < 30; i++) {
+      if (globalThis.oyakataTestClipboard?.includes('**What happened**')) return globalThis.oyakataTestClipboard
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    return ''
+  })
+  check('the report template copies build facts locally', report.includes('**What happened**') && report.includes('**Steps to make it happen again**') &&
+    report.includes(about.split('\n')[1]) && !report.includes(userData))
+  await page.locator('.app-menu-button').click()
+  await page.getByRole('menuitem', { name: 'Help' }).click()
   await page.locator('.app-menu-sub').getByRole('menuitem', { name: 'Open logs folder' }).click()
   const opened = await page.waitForTimeout(300).then(() => app.evaluate(() => globalThis.oyakataTestOpened ?? ''))
   check('Open logs folder opens the logs in the app’s data folder', opened === join(userData, 'logs'), opened)
