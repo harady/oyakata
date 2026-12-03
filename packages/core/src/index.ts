@@ -99,8 +99,8 @@ export interface Session {
    * while the title is the default one.
    */
   titleSince?: number
-  /** The title was read from the Codex conversation, and may follow its next rename. */
-  titleFromCodex?: true
+  /** An automatic title that may follow the name of the Codex conversation. */
+  titleTracksCodex?: true
   /** The last name seen given with Claude Code's `/rename`, so seeing it again changes nothing. */
   chosenName?: string
   createdAt: number
@@ -406,6 +406,7 @@ export function handOffSession(
     cwd: from.cwd,
     title: `${from.title} → ${vendorById(toVendor).label}`,
     createdAt: Date.now(),
+    ...(toVendor === 'codex' ? { titleTracksCodex: true } : {}),
     ...newSessionViewFields(state.settings, toVendor),
     // Taking over the work in its worktree: neither is removed with the worktree while the other is there.
     ...(from.worktree ? { worktree: from.worktree } : {}),
@@ -481,6 +482,7 @@ function copyConversationToTab(state: AppState, from: Session, id: string, chatT
     title: chatTitle ?? from.title,
     createdAt: Date.now(),
     forkOf: from.vendorSessionId,
+    ...(from.vendor === 'codex' ? { titleTracksCodex: true } : {}),
     ...(forkAt ? { forkAt } : {}),
     ...(chatTitle === undefined ? {} : { chatOnly: true, view: 'chat' }),
     ...(from.launch ? { launch: from.launch } : {}),
@@ -625,6 +627,7 @@ export function startDraft(
         ...rest,
         title: titleFromMessage(input.message ?? '') || defaultTitle(s.vendor, s.cwd),
         createdAt: Date.now(),
+        ...(s.vendor === 'codex' ? { titleTracksCodex: true } : {}),
         ...newSessionViewFields(state.settings, s.vendor, input.view),
       }
       // Started in a worktree made for it: it runs there, and keeps which repository and branch it is.
@@ -807,7 +810,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, titleSince, titleFromCodex, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, titleSince, titleTracksCodex, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -834,7 +837,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     }
     if (typeof lastActiveAt === 'number' && Number.isFinite(lastActiveAt) && lastActiveAt > 0) out.lastActiveAt = lastActiveAt
     if (typeof titleSince === 'number' && Number.isFinite(titleSince) && titleSince > 0) out.titleSince = titleSince
-    if (out.vendor === 'codex' && titleFromCodex === true) out.titleFromCodex = true
+    if (out.vendor === 'codex' && titleTracksCodex === true) out.titleTracksCodex = true
     if (typeof chosenName === 'string' && cleanName(chosenName)) out.chosenName = cleanName(chosenName)
     if (typeof startedBy === 'string' && cleanName(startedBy)) out.startedBy = cleanName(startedBy)
     if (typeof note === 'string' && cleanNote(note)) out.note = cleanNote(note)

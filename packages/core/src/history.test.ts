@@ -17,8 +17,10 @@ import {
   pastConversationMatches,
   pastConversationMetadata,
   pastHead,
+  openDraft,
   parseState,
   savedState,
+  startDraft,
   resumePastConversation,
   sessionOfConversation,
   wholeLines,
@@ -32,12 +34,14 @@ const ID = '11111111-1111-4111-8111-111111111111'
 const CODEX_ID = '22222222-2222-4222-8222-222222222222'
 
 test('Codex thread names update matching unnamed tabs and keep explicit names', () => {
-  const codex = { vendor: 'codex', cwd: '/work/app', title: 'Earlier', createdAt: 1, vendorSessionId: CODEX_ID } as const
-  const state: AppState = { ...createInitialState(), sessions: [
-    { ...codex, id: 'first' },
+  const draft = openDraft(createInitialState(), { vendor: 'codex', cwd: '/work/app' }, 'first')
+  const started = startDraft(draft.state, draft.session.id, { message: 'Earlier' })
+  const codex = { ...started.sessions[0]!, vendorSessionId: CODEX_ID }
+  const state = parseState(savedState({ ...started, sessions: [
+    codex,
     { ...codex, id: 'manual', title: 'Mine', titleSince: 3 },
     { ...codex, id: 'claude', vendor: 'claude' },
-  ] }
+  ] }))!
   const names = [[CODEX_ID, '  Another\nthread  ']] as const
   const titled = applyCodexThreadNames(state, names)
   assert.deepEqual(titled.sessions.map((s) => s.title), ['Another thread', 'Mine', 'Earlier'])
@@ -69,6 +73,21 @@ test('legacy CLI names are preserved and automatic Codex names still follow rena
   const restarted = parseState(savedState(first))!
   const renamed = applyCodexThreadNames(restarted, [[CODEX_ID, 'Renamed in Codex']])
   assert.deepEqual(renamed.sessions.map((session) => session.title), ['Caller', 'Legacy CLI name', 'Renamed in Codex'])
+})
+
+test('updates preserve a scheduled task name from before title tracking', () => {
+  const start = { vendor: 'codex', cwd: '/work/app', now: 5 } as const
+  const scheduled = addStartedSession(createInitialState(), '', { ...start, id: 'scheduled', title: 'Nightly packaging' }).state
+  const both = addStartedSession(scheduled, '', { ...start, id: 'automatic' }).state
+  const oldFormat = { ...both, sessions: both.sessions.map(({ titleSince: _missing, ...session }) =>
+    ({ ...session, vendorSessionId: session.id === 'scheduled' ? CODEX_ID : ID })) }
+  const loaded = parseState(savedState(oldFormat))!
+  assert.equal(loaded.sessions[0]!.startedBy, undefined)
+  assert.equal(loaded.sessions[0]!.titleSince, undefined)
+  const titled = applyCodexThreadNames(loaded, [[CODEX_ID, 'Packaging thread'], [ID, 'Automatic thread']])
+  const restarted = parseState(savedState(titled))!
+  const renamed = applyCodexThreadNames(restarted, [[CODEX_ID, 'Renamed packaging thread'], [ID, 'Renamed automatic thread']])
+  assert.deepEqual(renamed.sessions.map((session) => session.title), ['Nightly packaging', 'Renamed automatic thread'])
 })
 
 const lines = (...l: object[]) => l.map((x) => JSON.stringify(x)).join('\n') + '\n'
