@@ -12,6 +12,10 @@ const failed = (error: string): { ok: false; error: string } => ({ ok: false, er
 const stale = () => failed('The branch or its changes changed. Review the current state and try again.')
 const hash = (...fields: (string | null)[]) => createHash('sha256').update(JSON.stringify(fields)).digest('hex')
 
+function writeGit(repo: Repo, args: string[], input?: string) {
+  return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], 120_000, input, { optional: true })
+}
+
 async function headOf(repo: Repo): Promise<{ branch: string; oid: string } | null> {
   const [ref, commit] = await Promise.all([
     gitIn(repo, ['symbolic-ref', '--quiet', 'HEAD']),
@@ -120,7 +124,7 @@ export function commitStagedChanges(folder: unknown, revision: unknown, message:
     if (!state || state.occupied || !state.index?.files.length || hash(state.revision, state.index.fingerprint) !== revision) return stale()
     // Git holds the index lock during the commit and runs the configured hooks. No paths are
     // passed, so working-tree edits are not added to the reviewed staged changes.
-    const result = await git(repo.top, ['commit', '--file=-', '--cleanup=verbatim'], 120_000, message.trim() + '\n', { optional: true })
+    const result = await writeGit(repo, ['commit', '--file=-', '--cleanup=verbatim'], message.trim() + '\n')
     return result.ok ? { ok: true } : failed(result.err.trim().slice(0, 4000) || 'Git could not create the commit.')
   })
 }
@@ -131,8 +135,8 @@ export function pushChangesBranch(folder: unknown, revision: unknown): Promise<P
     if (!state?.origin || !state.head.oid || state.revision !== revision) return stale()
     // Push the confirmed commit to one explicit ref. Let Git apply the origin URL mapping once
     // and retain its normal remote-tracking behavior, without mirror pushes or extra tags.
-    const result = await git(repo.top, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
-      'push', '--no-force', '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${state.head.oid}:refs/heads/${state.head.branch}`], 120_000, undefined, { optional: true })
+    const result = await writeGit(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
+      'push', '--no-force', '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${state.head.oid}:refs/heads/${state.head.branch}`])
     if (result.ok) return { ok: true }
     return failed(/non-fast-forward|fetch first|stale info/i.test(result.err)
       ? 'Origin has different commits. Integrate them before pushing.'

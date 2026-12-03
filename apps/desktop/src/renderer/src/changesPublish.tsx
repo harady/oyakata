@@ -26,7 +26,7 @@ export function ChangesPublish({ folder, disabled, onChanged }: { folder: string
       ))}
     </div>
     {done && <div className="changes-publish-status" role="status">
-      {t(TEXT[done.action].done)}
+      <span>{t(TEXT[done.action].done)}</span>
       {done.url && <button type="button" className="mini" onClick={() => window.open(done.url)}>{t('Open the pull request')}</button>}
     </div>}
     {action && <PublishDialog folder={folder} action={action} onClose={close} onDone={(result) => {

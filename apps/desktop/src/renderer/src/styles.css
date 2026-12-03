@@ -386,7 +386,7 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-publish-dialog footer { justify-content: flex-end; }
 .changes-publish-dialog p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .changes-publish-files { margin: 0; padding-inline-start: 24px; max-height: 9em; overflow: auto; overflow-wrap: anywhere; }
-.changes-publish-error { color: var(--bad); }
+.changes-publish-error { color: var(--danger, #c33); }
 .changes-git-operation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .changes-index-action, .changes-open-file { margin-right: 10px; }
 .changes-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
