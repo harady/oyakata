@@ -12,6 +12,7 @@ import { createRequire } from 'node:module'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { advancePageTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -145,8 +146,18 @@ const shot = async (name, region) => {
 try {
   await page.waitForSelector('.pane .xterm')
   const jump = page.getByRole('dialog', { name: 'Jump to a session' })
+  await page.locator('.pane .tab', { hasText: 'In the repository' }).click()
+  await page.keyboard.press('Control+j')
+  await jump.getByText('Recent worktrees', { exact: true }).waitFor()
+  const recentWorktree = jump.getByRole('option', { name: /^feature\/changes/ })
+  await recentWorktree.waitFor({ timeout: 5000 })
+  check('the empty palette lists a recent worktree by branch name', await recentWorktree.isVisible())
+  await shot('changes-recent-worktrees.png', jump)
+  await recentWorktree.click()
+  check('selecting a recent worktree takes the user to its session', await page.locator('.pane .tab.on', { hasText: 'In the worktree' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
   await page.keyboard.press('Control+j')
   await jump.getByRole('textbox').fill('feature/changes')
+  check('typing hides the recent worktrees section', await jump.getByText('Recent worktrees', { exact: true }).count() === 0)
   check('the jump palette finds a session by its branch name', await jump.getByRole('option', { name: /In the worktree/ }).isVisible())
   await jump.getByRole('textbox').fill('Try a fresh branch')
   const createWorktree = jump.getByRole('option', { name: /Create worktree try-a-fresh-branch/ })
@@ -323,8 +334,8 @@ try {
   const notesCommit = git(tree, 'rev-parse', 'HEAD')
   git(tree, 'branch', 'fresh-comparison', 'review-base')
   appendFileSync(join(tree, 'feature.ts'), 'export const d = 4\n')
-  // The window coming back looks again at most every few seconds.
-  await page.waitForTimeout(5500)
+  // Age the refresh timestamp while keeping the focus event and Git queries real.
+  await advancePageTime(page, 5_500)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   check('a new local branch appears after refocusing without closing Changes',
     await comparison.locator('option[value="fresh-comparison"]').waitFor({ state: 'attached', timeout: 5000 }).then(() => true, () => false))
@@ -339,7 +350,7 @@ try {
   await comparison.selectOption('fresh-comparison')
   await group('since fresh-comparison').waitFor()
   git(tree, 'branch', '-D', 'fresh-comparison')
-  await page.waitForTimeout(5500)
+  await advancePageTime(page, 5_500)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   check('after the selected branch is deleted, both the selector and the list return to the default', await until(page, async () =>
     (await comparison.inputValue()) === '' &&
@@ -634,7 +645,7 @@ try {
   await icon.waitFor()
   await page.locator('.pane .tab', { hasText: 'In the repository' }).click()
   writeFileSync(join(repo, 'icon.png'), Buffer.from(afterImage, 'base64'))
-  await page.waitForTimeout(5100)
+  await advancePageTime(page, 5_100)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await icon.locator('.changes-file-row').click()
   const before = icon.getByRole('img', { name: 'Before' })

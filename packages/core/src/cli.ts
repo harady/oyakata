@@ -12,6 +12,7 @@ import { activateTab, fileTabId, paneHolding, sessionsInLayout, setPaneSession, 
 import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
+import type { BranchFile } from './branchChanges.ts'
 import { canStartAsChat, newSessionViewFields, withoutForbiddenPermission } from './settings.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
 import { OYAKATA_GUIDE } from './agentGuide.ts'
@@ -74,6 +75,28 @@ export interface OpenFileRequest {
   file: string
 }
 
+export type CliFileRequest = { kind: 'file-command'; json: boolean } & (
+  | { action: 'diff'; file: string; scope: 'staged' | 'unstaged' }
+  | { action: 'open-changed' }
+)
+
+/** The main process found a matching file in the session's Changes. */
+export interface OpenChangeRequest {
+  kind: 'open-change'
+  folder: string
+  file: BranchFile
+  scope: 'staged' | 'unstaged'
+  json: boolean
+}
+
+export interface OpenChangedFilesRequest {
+  kind: 'open-changed-files'
+  folder: string
+  files: string[]
+  more: boolean
+  json: boolean
+}
+
 /** Inspect the checkouts of the caller's repository. */
 export type CliWorktreeRequest = { kind: 'worktree-inspect'; json: boolean } & (
   | { action: 'list' | 'current' }
@@ -97,6 +120,9 @@ export type CliRequest =
   | DebugProfileRequest
   | OpenFileRequest
   | CliWorktreeRequest
+  | CliFileRequest
+  | OpenChangeRequest
+  | OpenChangedFilesRequest
 
 /** `oyakata debug profile`: where the app's time goes, measured for a while (see debugProfile.ts). */
 export interface DebugProfileRequest {
@@ -109,7 +135,7 @@ export const DEBUG_PROFILE_SECONDS = 60
 export const DEBUG_PROFILE_MAX_SECONDS = 300
 
 /** The requests the app's main process answers itself; the others go to the window. */
-export type MainCliRequest = AskRequest | SessionRenameOtherRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest
+export type MainCliRequest = AskRequest | SessionRenameOtherRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest | CliFileRequest
 /** The requests the window answers, as it holds the state they change. */
 export type WindowCliRequest = Exclude<CliRequest, MainCliRequest>
 
@@ -160,6 +186,9 @@ export const CLI_HELP = [
   '  worktree current [--json]  Show the checkout containing the shell\'s current folder',
   '  worktree show --worktree <current|active|path:PATH|branch:NAME> [--json]',
   '                            Show one checkout in the same repository',
+  '  file diff <file> [--staged] [--json]',
+  '                            Open the file’s unstaged or staged diff in Changes',
+  '  file open-changed [--json] Open changed files as tabs beside this session',
   '  guide                     How to work with the other sessions, with examples',
   '  help                      Show this help',
   '',
@@ -181,6 +210,7 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (target === 'guide') return { ok: true, message: OYAKATA_GUIDE.trimEnd() }
   if (target === 'open') return parseOpen(words.slice(1))
   if (target === 'worktree') return parseWorktree(action, rest)
+  if (target === 'file') return parseFileCommand(action, rest)
   if (target === 'session' && action === 'new') return parseSessionNew(rest)
   if (target === 'session' && action === 'list') return parseListing('session list', rest, undefined)
   if (target === 'workbench' && action === 'list') return parseListing('workbench list', rest, 'workbenches')
@@ -264,6 +294,22 @@ function parseWorktree(action: string | undefined, rest: readonly string[]): Cli
     }
   }
   return { ok: false, message: 'oyakata: use worktree list, worktree current, or worktree show --worktree <current|active|path:PATH|branch:NAME>, with optional --json' }
+}
+
+function parseFileCommand(action: string | undefined, rest: readonly string[]): CliFileRequest | CliReply {
+  const separator = rest.indexOf('--')
+  const options = separator < 0 ? rest : rest.slice(0, separator)
+  const paths = [...options.filter((word) => !word.startsWith('--')), ...(separator < 0 ? [] : rest.slice(separator + 1))]
+  const flags = options.filter((word) => word.startsWith('--'))
+  const json = flags.includes('--json')
+  if (new Set(flags).size !== flags.length) return { ok: false, message: 'oyakata: each option can be given once' }
+  if (action === 'open-changed' && separator < 0 && paths.length === 0 && flags.every((flag) => flag === '--json')) {
+    return { kind: 'file-command', action, json }
+  }
+  if (action === 'diff' && paths.length === 1 && paths[0] && !paths[0].includes('\0') && flags.every((flag) => flag === '--json' || flag === '--staged')) {
+    return { kind: 'file-command', action, file: paths[0], scope: flags.includes('--staged') ? 'staged' : 'unstaged', json }
+  }
+  return { ok: false, message: 'oyakata: use file diff <file> [--staged] [--json] or file open-changed [--json]' }
 }
 
 /** `oyakata debug profile [--seconds <n>]`. */
@@ -568,7 +614,7 @@ export function workbenchForSession(state: AppState, sessionId: string): Workben
 }
 
 /** Applies a request from a session to the app state. */
-export function applyCliRequest(state: AppState, sessionId: string, request: Exclude<WindowCliRequest, SessionNewRequest | OpenFileRequest>, now: number): { state: AppState; reply: CliReply } {
+export function applyCliRequest(state: AppState, sessionId: string, request: Exclude<WindowCliRequest, SessionNewRequest | OpenFileRequest | OpenChangeRequest | OpenChangedFilesRequest>, now: number): { state: AppState; reply: CliReply } {
   const session = state.sessions.find((s) => s.id === sessionId)
   if (!session) return { state, reply: { ok: false, message: 'oyakata: this session is no longer in the app' } }
   if (request.kind === 'session-rename') {

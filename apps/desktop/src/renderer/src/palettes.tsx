@@ -302,6 +302,18 @@ export function JumpPalette(props: {
   const items = typed
     ? jumpItems(props.state, props.statusOf, query, props.currentSessionId).filter(matchesSession)
     : showMore ? recentMatches : recentMatches.slice(0, RECENT_JUMPS)
+  const recentTrees: JumpItem[] = []
+  if (!typed) {
+    const seen = new Set<string>()
+    const byActivity = (item: JumpItem) => item.session.lastActiveAt ?? item.session.createdAt
+    for (const item of recentMatches.filter(({ session }) => session.worktree).sort((a, b) => byActivity(b) - byActivity(a))) {
+      const key = projectKey(item.session.cwd, platform)
+      if (seen.has(key)) continue
+      seen.add(key)
+      recentTrees.push(item)
+      if (recentTrees.length === RECENT_JUMPS) break
+    }
+  }
   const [conversations, setConversations] = useState<PastConversation[] | null>(null)
   useEffect(() => {
     if (!typed || conversations) return
@@ -321,7 +333,7 @@ export function JumpPalette(props: {
     !worktrees.worktrees.some((tree) => folderName(tree.path).toLowerCase() === name.toLowerCase() || tree.branch.toLowerCase() === query.trim().toLowerCase())
     ? { root: worktrees.root, name }
     : undefined
-  const count = items.length + past.length + Number(!!create)
+  const count = items.length + recentTrees.length + past.length + Number(!!create)
   const at = Math.min(index, Math.max(0, count - 1))
   useEffect(() => setIndex(0), [query])
   useEffect(() => {
@@ -337,11 +349,14 @@ export function JumpPalette(props: {
   }
   const choose = (i: number) => {
     if (i < items.length) return jump(items[i])
-    const c = past[i - items.length]
+    const afterSessions = i - items.length
+    const tree = recentTrees[afterSessions]
+    if (tree) return jump(tree)
+    const c = past[afterSessions - recentTrees.length]
     if (c) {
       props.onClose()
       props.onResume(c)
-    } else if (create && i === items.length + past.length) {
+    } else if (create && i === count - 1) {
       props.onClose()
       props.onCreateWorktree(create.root, create.name)
     }
@@ -434,6 +449,17 @@ export function JumpPalette(props: {
           </li>
         ))}
         {count === 0 && <li className="palette-empty">{t('No sessions found')}</li>}
+        {recentTrees.length > 0 && <li className="palette-section" role="presentation">{t('Recent worktrees')}</li>}
+        {recentTrees.map((item, j) => {
+          const i = items.length + j
+          return (
+            <li key={`tree:${item.session.id}`} role="option" aria-selected={i === at} className={i === at ? 'on' : ''}
+              onMouseEnter={() => setIndex(i)} onMouseDown={(e) => { e.preventDefault(); jump(item) }}>
+              <span className="palette-title">{item.session.worktree?.branch ?? folderName(item.session.cwd)}</span>
+              <span className="palette-meta">{folderName(projectFolder(item.session))} · {item.session.title}</span>
+            </li>
+          )
+        })}
         {past.length > 0 && (
           <li className="palette-section" role="presentation">
             {t('Past conversations')}

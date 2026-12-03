@@ -189,7 +189,7 @@ const WINDOW_ACTIONS: Partial<Record<ShortcutId, MenuAction>> = {
  * app's even while a terminal has the keyboard. `actions` says what each does now; one with
  * no action here is left to whatever has the keyboard.
  */
-export function useAppShortcuts(actions: Partial<Record<ShortcutId, () => void>>): void {
+export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: string) => void>>): void {
   const ref = useRef(actions)
   ref.current = actions
   useEffect(() => {
@@ -210,13 +210,14 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, () => void>>
         return
       }
       if (id === 'clearUnread' && e.target instanceof Element && e.target.closest('.xterm')) return
-      const run = windowAction ? () => window.oyakata.menuAction(windowAction) : ref.current[id]
-      if (!run) return
+      const run = ref.current[id]
+      if (!windowAction && !run) return
       e.preventDefault()
       e.stopPropagation()
       // Held down, closing and splitting happen once; the repeats go nowhere (not to a terminal either).
       if (e.repeat && !repeatsWhileHeld(id)) return
-      run()
+      if (windowAction) window.oyakata.menuAction(windowAction)
+      else run?.(e.key)
     }
     const moveConversation = (step: -1 | 1) => {
       if (hasOverlay()) return

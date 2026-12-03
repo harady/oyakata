@@ -108,6 +108,13 @@ Update it when you finish a part, change course, or are stuck waiting.
 Opens the file in the app as a tab beside this session. What is on screen does not change, and the
 window is not brought forward: the person finds it when they look. The file must exist.
 
+    oyakata file diff src/index.ts
+    oyakata file diff src/index.ts --staged
+    oyakata file open-changed
+
+The diff is prepared for this session's Changes panel. Changed files open as tabs, up to 20 at
+a time. The two commands can answer with --json, and neither switches the selected tab.
+
 ## Find a checkout
 
     oyakata worktree list --json
