@@ -324,6 +324,18 @@ export type ReviewCommentWrite = { id: number; login: string; url: string } & (
   { kind: 'reply'; body: string } | { kind: 'reaction'; reaction: typeof GITHUB_REACTIONS[number] }
 )
 
+export interface ChangesPublishState {
+  branch: string
+  revision: string
+  staged: string[]
+  commitRevision?: string
+  origin?: string
+  github?: string
+}
+export interface PullRequestDraft { login: string; base: string; title: string; body: string }
+export type PullRequestDraftResult = { ok: true; draft: PullRequestDraft } | { ok: false; error: string }
+export type PublishResult = { ok: true; url?: string } | { ok: false; error: string }
+
 export type OperationResult = 'ok' | 'failed' | 'filtered' | 'stale'
 export interface GitOperation { kind: 'merge' | 'rebase'; token: string; conflicts: string[] }
 
@@ -463,6 +475,11 @@ export interface OyakataApi {
   /** The recent commits reachable from the checked-out commit. */
   comparisonCommits(folder: string): Promise<ComparisonCommit[]>
   /** Stage or unstage a file listed under uncommitted changes. */
+  changesPublishState(folder: string): Promise<ChangesPublishState | null>
+  commitStagedChanges(folder: string, revision: string, message: string): Promise<PublishResult>
+  pushChangesBranch(folder: string, revision: string): Promise<PublishResult>
+  previewChangesPullRequest(folder: string, revision: string): Promise<PullRequestDraftResult>
+  publishChangesPullRequest(folder: string, revision: string, draft: PullRequestDraft): Promise<PublishResult>
   discardChangeFile(folder: string, path: string, untracked: boolean): Promise<OperationResult>
   gitOperation(folder: string): Promise<GitOperation | null>
   abortGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>

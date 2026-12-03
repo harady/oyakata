@@ -118,6 +118,7 @@ import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState, worktreeHasChanges } from './worktrees'
 import { abortGitOperation, branchChanges, changeConflict, changeDiff, changeImages, comparisonBranches, comparisonCommits, discardChangeFile, gitOperation, setSessionFolders, stageChangeFile, stageDiffHunk } from './changes'
 import { cleanArchivedWorktree, cleanArchivedWorktreeHead } from './worktrees'
+import { changesPublishState, commitStagedChanges, previewChangesPullRequest, publishChangesPullRequest, pushChangesBranch } from './changePublish'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { clearBrowserCookies, clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
@@ -1206,6 +1207,11 @@ function registerIpc(): void {
   ipcMain.handle('changes:list', (_e, folder, scope, comparison) => branchChanges(folder, scope, comparison))
   ipcMain.handle('changes:branches', (_e, folder) => comparisonBranches(folder))
   ipcMain.handle('changes:commits', (_e, folder) => comparisonCommits(folder))
+  ipcMain.handle('changes:publish-state', (_e, folder) => changesPublishState(folder))
+  ipcMain.handle('changes:commit', (_e, folder, revision, message) => commitStagedChanges(folder, revision, message))
+  ipcMain.handle('changes:push', (_e, folder, revision) => pushChangesBranch(folder, revision))
+  ipcMain.handle('changes:preview-pr', (_e, folder, revision) => previewChangesPullRequest(folder, revision))
+  ipcMain.handle('changes:create-pr', (_e, folder, revision, draft) => publishChangesPullRequest(folder, revision, draft))
   ipcMain.handle('changes:discard', (_e, folder, path, untracked) => discardChangeFile(folder, path, untracked))
   ipcMain.handle('changes:operation', (_e, folder) => gitOperation(folder))
   ipcMain.handle('changes:abort', (_e, folder, kind, token) => abortGitOperation(folder, kind, token))

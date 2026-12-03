@@ -379,6 +379,14 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-file-heading { display: flex; align-items: center; }
 .changes-file-row { display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; padding: 3px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .changes-file-row:hover, .changes-file.open > .changes-file-heading { background: var(--accent-soft); }
+.changes-publish-actions, .changes-publish-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.changes-publish-dialog form { display: grid; gap: 8px; }
+.changes-publish-dialog label { display: grid; gap: 4px; }
+.changes-publish-dialog input, .changes-publish-dialog textarea { width: 100%; box-sizing: border-box; }
+.changes-publish-dialog footer { justify-content: flex-end; }
+.changes-publish-dialog p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.changes-publish-files { margin: 0; padding-inline-start: 24px; max-height: 9em; overflow: auto; overflow-wrap: anywhere; }
+.changes-publish-error { color: var(--bad); }
 .changes-git-operation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .changes-index-action, .changes-open-file { margin-right: 10px; }
 .changes-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
