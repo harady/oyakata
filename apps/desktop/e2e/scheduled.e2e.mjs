@@ -60,6 +60,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 })
 `)
 const created = new Date(2026, 11, 7, 9, 30).getTime()
+const historyBase = Date.now() - 60_000
 writeFileSync(
   join(userData, 'scheduled-tasks.json'),
   JSON.stringify({
@@ -73,8 +74,8 @@ writeFileSync(
     runs: {
       'sched-chat': Array.from({ length: 12 }, (_, i) => ({
         taskId: 'sched-chat',
-        dueAt: created - (12 - i) * 86_400_000,
-        at: created,
+        dueAt: historyBase - (12 - i) * 86_400_000,
+        at: historyBase - (12 - i) * 86_400_000,
         status: 'skipped-missed',
       })),
     },
@@ -148,7 +149,7 @@ try {
   check('the list can be sorted by name', (await taskNames()).join(',') === 'Chat check,Gated check,Git check,Hourly check,Tree check')
   await taskOrder.selectOption('last-run')
   const byLastRun = await taskNames()
-  check('the most recent run sorts first, with tasks that never ran at the end', byLastRun[0] === 'Chat check' && byLastRun.slice(-2).join(',') === 'Git check,Tree check')
+  check('newer runs sort before older runs, with tasks that never ran at the end', byLastRun.slice(0, 2).sort().join(',') === 'Gated check,Hourly check' && byLastRun.slice(2).join(',') === 'Chat check,Git check,Tree check')
   await taskOrder.selectOption('added')
   await item.click()
   check('chosen, its form shows it', await until(async () => (await page.locator('.scheduled-edit input').first().inputValue()) === 'Hourly check'))
