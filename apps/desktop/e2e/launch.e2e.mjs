@@ -10,7 +10,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -379,8 +379,7 @@ try {
   const size = existsSync(join(userData, 'logs', 'main.log')) ? readFileSync(join(userData, 'logs', 'main.log')).length : -1
   check('a log past 1 MB is put aside while the app runs, and a new one begun', turned && size >= 0 && size < 1024 * 1024, `old: ${turned}, new: ${size} bytes`)
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

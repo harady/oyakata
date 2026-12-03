@@ -2,7 +2,7 @@
 // in the renderer so the thirty-second and five-minute windows can be checked quickly.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright-core'
@@ -144,6 +144,5 @@ try {
   assert.equal(await views(), 1, 'recent views are eventually released too')
   console.log('Passed terminal view release and replay checks')
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true })
+  await app.close().catch(() => {})
 }

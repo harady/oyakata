@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -443,8 +443,7 @@ try {
     await again.close()
   }
 } finally {
-  if (!closed) await app.close()
-  rmSync(userData, { recursive: true, force: true })
+  if (!closed) await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')
