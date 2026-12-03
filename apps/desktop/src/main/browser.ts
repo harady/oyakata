@@ -8,7 +8,7 @@
 import { HTML_PARTITION, isPreviewAddress } from './htmlPreview'
 import { session, webContents, type Cookies, type WebContents } from 'electron'
 import { browserOrigin } from '../shared/browserOrigin'
-import type { BrowserSiteDataResult } from '../shared/api'
+import type { BrowserShortcut, BrowserSiteDataResult } from '../shared/api'
 import { observeBrowserDownloads, registerBrowserDownloadPage } from './browserDownloads'
 
 /** The session every page of the app's browser shares (kept on disk: signing in to a site lasts). */
@@ -69,10 +69,13 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void, 
       } else if (input.shift && key === 't') {
         event.preventDefault()
         if (!input.isAutoRepeat && !page.isDestroyed()) page.send('browser:reopen')
+      } else if (input.shift && key === 's') {
+        event.preventDefault()
+        if (!input.isAutoRepeat && !page.isDestroyed()) page.send('browser:shortcut', guest.id, 'annotate' satisfies BrowserShortcut)
       } else if (!input.shift && (key === 'f' || key === 'l' || key === 't')) {
         event.preventDefault()
         if (!input.isAutoRepeat && !page.isDestroyed()) {
-          const action = key === 'f' ? 'find' : key === 'l' ? 'address' : 'new-tab'
+          const action: BrowserShortcut = key === 'f' ? 'find' : key === 'l' ? 'address' : 'new-tab'
           page.send('browser:shortcut', guest.id, action)
         }
       }

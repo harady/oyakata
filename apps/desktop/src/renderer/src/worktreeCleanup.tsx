@@ -1,0 +1,82 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import type { ArchivedWorktreeCandidate } from '../../shared/api'
+import { t } from './i18n'
+
+export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const title = useId()
+  const [request, setRequest] = useState(0)
+  const [result, setResult] = useState<{ request: number; candidates: ArchivedWorktreeCandidate[] | null }>()
+  const [selectedIds, setSelectedIds] = useState<readonly string[]>([])
+  const [removing, setRemoving] = useState(false)
+  const [reported, setReported] = useState<{ removed: number; kept: number }>()
+  useEffect(() => { dialog.current?.showModal() }, [])
+  useEffect(() => {
+    let live = true
+    void window.oyakata.archivedWorktreeCandidates().then(
+      (candidates) => { if (live) setResult({ request, candidates }) },
+      () => { if (live) setResult({ request, candidates: null }) },
+    )
+    return () => { live = false }
+  }, [request])
+  const waiting = result?.request !== request
+  const candidates = result?.candidates
+  const close = () => {
+    dialog.current?.close()
+    onClose()
+  }
+  const cleanup = async () => {
+    if (removing || waiting) return
+    const selected = candidates?.filter((item) => selectedIds.includes(item.id))
+    if (!selected?.length || !confirm(t('Remove {count} selected checkouts? Their branches and conversations are kept.', { count: selected.length }))) return
+    setRemoving(true)
+    const removedIds = new Set<string>()
+    for (const item of selected) {
+      if (await window.oyakata.cleanArchivedWorktree(item.id, item.head).catch(() => false)) removedIds.add(item.id)
+    }
+    setSelectedIds([])
+    setRemoving(false)
+    setReported({ removed: removedIds.size, kept: selected.length - removedIds.size })
+    setRequest((n) => n + 1)
+  }
+  return (
+    <dialog ref={dialog} className="modal worktree-cleanup" aria-labelledby={title}
+      onCancel={(event) => { event.preventDefault(); if (!removing) close() }}>
+      <header className="modal-head">
+        <h1 id={title}>{t('Clean up archived worktrees')}</h1>
+        <button type="button" className="mini" aria-label={t('Close')} onClick={close} disabled={removing} autoFocus>×</button>
+      </header>
+      <p className="hint">{t('Only clean checkouts archived for at least 30 days with commits known to a remote are listed. Their branches and conversations are kept.')}</p>
+      {waiting ? <p className="hint" role="status">{t('Checking archived worktrees…')}</p> :
+        !candidates ? <p className="hint" role="status">{t('Could not check archived worktrees.')}</p> :
+          candidates.length ? (
+            <ul className="worktree-cleanup-list">
+              {candidates.map((item) => (
+                <li key={item.id}>
+                  <label>
+                    <input type="checkbox" checked={selectedIds.includes(item.id)} disabled={removing}
+                      onChange={(event) => {
+                        const checked = event.currentTarget.checked
+                        setSelectedIds((before) => checked ? [...before, item.id] : before.filter((id) => id !== item.id))
+                      }} />
+                    <span>
+                      <strong>{item.title || item.branch}</strong>
+                      <small title={item.path}>{item.branch} · {item.path}</small>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="hint" role="status">{t('No archived checkouts are ready to clean up.')}</p>}
+      {reported && <p role="status">{t('Removed: {removed}. Kept: {kept}.', reported)}</p>}
+      <footer className="worktree-cleanup-actions">
+        <button type="button" className="mini" disabled={waiting || removing} onClick={() => {
+          setSelectedIds([])
+          setRequest((n) => n + 1)
+        }}>{t('Refresh')}</button>
+        <button type="button" className="mini" disabled={waiting || removing || !selectedIds.length}
+          onClick={() => void cleanup()}>{t(removing ? 'Removing checkouts…' : 'Remove selected checkouts')}</button>
+      </footer>
+    </dialog>
+  )
+}

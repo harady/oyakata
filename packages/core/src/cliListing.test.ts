@@ -19,6 +19,31 @@ test('session list, workbench list and status take only --json', () => {
   }
 })
 
+test('inventory commands accept only a single optional --json', () => {
+  for (const [target, action, what] of [
+    ['repo', 'list', 'repos'],
+    ['worktree', 'ps', 'worktrees'],
+    ['terminal', 'list', 'terminals'],
+    ['agent', 'installed', 'agents'],
+  ]) {
+    const args = [target, action]
+    assert.deepEqual(parseCliArgs(args), { kind: 'inventory', what, json: false })
+    assert.deepEqual(parseCliArgs([...args, '--json']), { kind: 'inventory', what, json: true })
+    assert.deepEqual(parseCliArgs([...args, 'extra']), { ok: false, message: `oyakata: ${target} ${action} takes only --json` })
+    assert.deepEqual(parseCliArgs([...args, '--json', '--json']), { ok: false, message: 'oyakata: give --json once' })
+  }
+})
+
+test('reference list defaults to the current checkout and validates selectors', () => {
+  assert.deepEqual(parseCliArgs(['reference', 'list']), { kind: 'inventory', what: 'references', selector: 'current', json: false })
+  assert.deepEqual(parseCliArgs(['reference', 'list', '--json', '--worktree', 'branch:docs']),
+    { kind: 'inventory', what: 'references', selector: 'branch:docs', json: true })
+  for (const rest of [['--worktree', 'other'], ['--json', '--json'], ['--worktree'], ['--all']]) {
+    const result = parseCliArgs(['reference', 'list', ...rest])
+    assert.ok('ok' in result && result.ok === false, rest.join(' '))
+  }
+})
+
 test('session list --json gives each session as a field a script can read', () => {
   const s = state([session('s_me', 'Me', { note: 'Fixing' }), session('s_sh', 'Logs', { vendor: 'shell' }), session('s_old', 'Old', { archived: true })])
   const rows = JSON.parse(sessionListJson(s, 's_me', (id) => (id === 's_me' ? 'working' : undefined)))

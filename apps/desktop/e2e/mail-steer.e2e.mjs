@@ -32,6 +32,7 @@ const THREAD = '0a0b0c0d-2222-7222-8333-944455566677'
 // 'finish'; any other ends at once. A message into the turn under way is taken, unless it says
 // "refuse". Everything the app sends is written down.
 const sentLog = join(userData, 'codex.sent.log')
+const refusalLog = join(userData, 'codex.refused.log')
 const fakeCodex = join(userData, 'fake-codex.mjs')
 writeFileSync(
   fakeCodex,
@@ -66,7 +67,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', (d
   while ((i = rest.indexOf('\\n')) >= 0) {
     const m = JSON.parse(rest.slice(0, i))
     rest = rest.slice(i + 1)
-    appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
+    appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify({ ...m, receivedAt: Date.now() }) + '\\n')
     const text = (m.params?.input ?? []).filter((x) => x.type === 'text').map((x) => x.text).join('')
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in' } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') out({ id: m.id, result: { thread: { id: '${THREAD}', cwd: m.params.cwd }, model: 'stand-in' } })
@@ -93,7 +94,11 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', (d
     } else if (m.method === 'turn/steer') {
       // Taken, or refused, but said only after 12 seconds.
       if (text.includes('slow answer')) setTimeout(() => out({ id: m.id, result: { turnId: m.params.expectedTurnId } }), 12_000)
-      else if (text.includes('slow refusal') || text.includes('refused late')) setTimeout(() => out({ id: m.id, error: { code: -32600, message: 'no turn to steer' } }), 12_000)
+      else if (text.includes('slow refusal') || text.includes('refused late')) setTimeout(() => {
+        const repliedAt = Date.now()
+        out({ id: m.id, error: { code: -32600, message: 'no turn to steer' } })
+        appendFileSync(${JSON.stringify(refusalLog)}, JSON.stringify({ id: m.id, repliedAt }) + '\\n')
+      }, 12_000)
       // Never answered: the app-server stops 7 seconds later.
       else if (text.includes('never answered')) setTimeout(() => process.exit(0), 7_000)
       // Neither taken nor refused, ever.
@@ -110,7 +115,8 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', (d
 })
 `,
 )
-const sent = () => (existsSync(sentLog) ? readFileSync(sentLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+const readLog = (file) => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [])
+const sent = () => readLog(sentLog)
 const textOf = (m) => (m.params?.input ?? []).filter((x) => x.type === 'text').map((x) => x.text).join('')
 
 // Claude Code, a stand-in: draws its input box, tells its turns through the hooks, works on while
@@ -226,6 +232,36 @@ const send = (from, to, message) => as(from, 'session', 'send', '--to', to, '--m
 const pastes = (id) => read(id, 'paste').split('\n====\n').filter((p) => p.trim())
 const codexDeliveryNotices = (id) =>
   (read(id, 'paste').match(/your message to the session "Codex chat" \([^)]*\) has been typed in there now/g) ?? []).length
+const heldFile = join(userData, 'held-messages.json')
+const keptSnapshot = () => {
+  try {
+    return JSON.parse(readFileSync(heldFile, 'utf8'))
+  } catch {
+    return {}
+  }
+}
+const keptMail = () => keptSnapshot().messages ?? []
+const hasMail = (mail, text, unsure) => mail.some((m) => m.text.includes(text) && (m.unsure === true) === unsure)
+const waitForLateRefusals = async (mainClockOffset, ...messages) => {
+  const offers = sent().filter((request) => request.method === 'turn/steer')
+  const ids = messages.map((text) => offers.find((request) => textOf(request).includes(text))?.id)
+  let lastReplyAt
+  if (!(await until(() => {
+    const replies = new Map(readLog(refusalLog).map(({ id, repliedAt }) => [id, repliedAt]))
+    const times = ids.map((id) => replies.get(id))
+    if (times.some((time) => time === undefined)) return false
+    lastReplyAt = Math.max(...times)
+    return true
+  }, 30_000))) {
+    throw new Error(`The stand-in did not refuse: ${messages.join(', ')}`)
+  }
+  // A snapshot taken before the reply may still contain the original queued messages.
+  // Read a newer snapshot so we can recognize the result even if we missed the in-flight one.
+  if (!(await until(() => {
+    const { messages: mail = [], savedAt } = keptSnapshot()
+    return savedAt >= lastReplyAt + mainClockOffset && messages.every((text) => hasMail(mail, text, false))
+  }, 30_000))) throw new Error(`The refused mail was not held again: ${messages.join(', ')}`)
+}
 
 /** The app, started (again, on the same data folder: the sessions start anew). */
 const launch = () =>
@@ -235,6 +271,12 @@ const launch = () =>
     env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_E2E_OUT: userData },
   })
 let app = await launch()
+let mainClockOffset = 0
+const passRateLimitWindow = async () => {
+  const elapsed = 61_000
+  await advanceMainTime(app, elapsed)
+  mainClockOffset += elapsed
+}
 let page = await app.firstWindow()
 // Quitting while an agent works asks first: yes.
 page.on('dialog', (d) => void d.accept().catch(() => {}))
@@ -286,7 +328,7 @@ try {
   )
 
   // Let the real rate limiter's window expire without delaying the agent or its replies.
-  await advanceMainTime(app, 61_000)
+  await passRateLimitWindow()
 
   // B. A Codex chat at work takes a message in the middle of its turn.
   const start = await send('s_lead', 'Codex chat', 'please work long')
@@ -316,13 +358,21 @@ try {
   )
   check('the one that went in mid-turn tells its sender nothing more', !read('s_helper', 'paste').includes('"Codex chat"'), read('s_helper', 'paste').slice(-300))
 
-  await advanceMainTime(app, 61_000)
+  await passRateLimitWindow()
 
   // C. Codex slow to say it took one mid-turn: not given again once the turn is over, and its sender
   // told it went in once Codex says so; slow to refuse one: given once more, as the next turn. While
   // it compacts the conversation, none goes in mid-turn: it goes once, after.
   await waitForCodexDone()
   const count = (method, words) => sent().filter((m) => m.method === method && textOf(m).includes(words)).length
+  const waitPastSteerDeadline = async (words) => {
+    const offer = () => sent().find((m) => m.method === 'turn/steer' && textOf(m).includes(words))
+    if (!(await until(() => !!offer()))) throw new Error(`The stand-in did not receive the offer: ${words}`)
+    // Keep a full real reply deadline after the stand-in received the request. Time spent
+    // waiting for the send command's response is already part of this interval.
+    const remaining = offer().receivedAt + 11_000 - Date.now()
+    if (remaining > 0) await sleep(remaining)
+  }
   const again = await send('s_lead', 'Codex chat', 'please work long again')
   check('another turn starts', again.ok && again.message === 'Sent to "Codex chat"', JSON.stringify(again))
   check('the Codex chat works again', await until(async () => (await statusOf('Codex chat')) === 'Working'), String(await statusOf('Codex chat')))
@@ -336,8 +386,8 @@ try {
   const beforeSlowRefusal = codexDeliveryNotices('s_other')
   const refusedLate = await send('s_other', 'Codex chat', 'slow refusal please')
   check('another, refused only after a while, is offered mid-turn', refusedLate.ok && (await until(() => count('turn/steer', 'slow refusal') === 1, 30_000)), JSON.stringify(refusedLate))
-  // Its refusal comes 12 seconds after it was offered; then the turn ends.
-  await sleep(14_000)
+  // End the turn once the delayed refusal was handled, with the message held again.
+  await waitForLateRefusals(mainClockOffset, 'slow refusal')
   cue('codex', 'finish')
   check('the one refused late goes once more, as the next turn', await until(() => count('turn/start', 'slow refusal') === 1, 30_000), JSON.stringify(sent().slice(-3)).slice(0, 300))
   await sleep(4000)
@@ -365,7 +415,7 @@ try {
   await sleep(3000)
   check('and only once', count('turn/start', 'sent while compacting') === 1 && count('turn/steer', 'sent while compacting') === 0)
 
-  await advanceMainTime(app, 61_000)
+  await passRateLimitWindow()
 
   await waitForCodexDone()
   const pendingText = 'wait for start acknowledgement'
@@ -373,14 +423,7 @@ try {
   check('an idle Codex chat has not taken mail just because the turn request was written',
     heldAtRest.ok && heldAtRest.message.startsWith('Held for "Codex chat"') && count('turn/start', pendingText) === 1,
     JSON.stringify(heldAtRest))
-  const heldOnDisk = () => {
-    try {
-      return JSON.parse(readFileSync(join(userData, 'held-messages.json'), 'utf8')).messages
-        .some((m) => m.unsure === true && m.text.includes(pendingText))
-    } catch {
-      return false
-    }
-  }
+  const heldOnDisk = () => hasMail(keptMail(), pendingText, true)
   check('unacknowledged mail is kept on disk', await until(heldOnDisk))
   const beforeAck = codexDeliveryNotices('s_helper')
   await sleep(4000)
@@ -406,7 +449,7 @@ try {
     check('the retry that was held tells its sender when it goes in',
       await until(() => codexDeliveryNotices('s_helper') > beforeRetry, 30_000), read('s_helper', 'paste').slice(-400))
   }
-  await advanceMainTime(app, 61_000)
+  await passRateLimitWindow()
 
   // D. Two offered mid-turn, then refused late, A first, then B: held again in the order they were sent.
   await waitForCodexDone()
@@ -419,8 +462,7 @@ try {
   const sentA = await send('s_helper', 'Codex chat', 'refused late A')
   const sentB = await send('s_other', 'Codex chat', 'refused late B')
   check('A and B are offered mid-turn, one after the other', sentA.ok && sentB.ok && (await until(() => count('turn/steer', 'refused late A') === 1 && count('turn/steer', 'refused late B') === 1, 40_000)))
-  // B's refusal comes 12 seconds after it was offered, A's before it; then the turn ends.
-  await sleep(14_000)
+  await waitForLateRefusals(mainClockOffset, 'refused late A', 'refused late B')
   cue('codex', 'finish')
   const both = () => sent().find((m) => m.method === 'turn/start' && textOf(m).includes('refused late A') && textOf(m).includes('refused late B'))
   check(
@@ -438,15 +480,14 @@ try {
   // going meanwhile, its sender is told at the next start that it may not have gone in. Its session
   // stopping, likewise; and one given just before, unanswered when it stops, was not delivered.
   const noNewDeliveryNotices = (before) => senders.every((id, i) => codexDeliveryNotices(id) === before[i])
-  await advanceMainTime(app, 61_000)
+  await passRateLimitWindow()
   await waitForCodexDone()
   await send('s_lead', 'Codex chat', 'please work long, before going')
   check('a long turn before the app goes', await until(async () => (await statusOf('Codex chat')) === 'Working', 20_000), String(await statusOf('Codex chat')))
   const toldInBeforeQuit = senders.map(codexDeliveryNotices)
   const unansweredAtQuit = await send('s_helper', 'Codex chat', 'no answer at quit')
   check('one never answered for is held, for now', unansweredAtQuit.ok && unansweredAtQuit.message.startsWith('Held for "Codex chat"'), JSON.stringify(unansweredAtQuit))
-  await until(() => count('turn/steer', 'no answer at quit') === 1)
-  await sleep(11_000)
+  await waitPastSteerDeadline('no answer at quit')
   check('not said to have gone in, though not refused either', noNewDeliveryNotices(toldInBeforeQuit),
     `${senders.map(codexDeliveryNotices)} vs ${toldInBeforeQuit}`)
   // Another, its answer not come yet (a moment after it was given, well within the while), as the app goes.
@@ -456,22 +497,14 @@ try {
   const startedBefore = read('s_helper', 'url')
   await app.close()
   await goingSoon
-  const heldFile = join(userData, 'held-messages.json')
-  const keptAsGone = () => {
-    try {
-      return JSON.parse(readFileSync(heldFile, 'utf8')).messages
-    } catch {
-      return []
-    }
-  }
   check(
     'both kept, marked not known, as the app goes: the one past the while, and the one its answer not come yet',
-    ['no answer at quit', 'no answer, the app going soon'].every((words) => keptAsGone().some((m) => m.unsure === true && m.text.includes(words))),
-    JSON.stringify(keptAsGone().map((m) => [m.unsure, m.text.slice(-30)])),
+    ['no answer at quit', 'no answer, the app going soon'].every((words) => hasMail(keptMail(), words, true)),
+    JSON.stringify(keptMail().map((m) => [m.unsure, m.text.slice(-30)])),
   )
   // Set both ages against the restarted app's clock. The first was sent long ago but may have gone in.
   const now = Date.now()
-  const messages = keptAsGone().map((m) => ({ ...m, at: m.text.includes('no answer at quit') ? now - 65 * 60_000 : now }))
+  const messages = keptMail().map((m) => ({ ...m, at: m.text.includes('no answer at quit') ? now - 65 * 60_000 : now }))
   writeFileSync(heldFile, JSON.stringify({ messages }))
   app = await launch()
   page = await app.firstWindow()
@@ -499,8 +532,7 @@ try {
   check('a long turn once more', await until(async () => (await statusOf('Codex chat')) === 'Working', 20_000), String(await statusOf('Codex chat')))
   const toldInBeforeStop = senders.map(codexDeliveryNotices)
   await send('s_helper', 'Codex chat', 'no answer, then it stops')
-  await until(() => count('turn/steer', 'no answer, then it stops') === 1)
-  await sleep(11_000)
+  await waitPastSteerDeadline('no answer, then it stops')
   // Given now, it is unanswered still when the app-server stops, 7 seconds on.
   await send('s_other', 'Codex chat', 'never answered please')
   check(

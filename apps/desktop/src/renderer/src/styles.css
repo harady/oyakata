@@ -140,6 +140,11 @@ button { cursor: pointer; }
 /* A page of the app's own under New session (Scheduled): a plain row with its mark. */
 .side-nav { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 4px; border: 0; background: transparent; border-radius: 6px; padding: 5px 10px; text-align: left; color: var(--muted); }
 .side-nav:hover { background: var(--off-soft); color: var(--ink); }
+.scheduled-nav { display: flex; align-items: center; gap: 2px; }
+.scheduled-nav .side-nav { flex: 1; min-width: 0; margin-top: 0; }
+.scheduled-nav:not(:hover):not(:focus-within) .wb-twisty[aria-expanded=false] { opacity: 0; }
+.sidebar .scheduled-task-links { margin-left: 18px; }
+.scheduled-task-links .side-nav[aria-current=true] { background: var(--accent-soft); }
 
 /* The scheduled tasks' page (scheduled.tsx): the list on the left, the one chosen on the right. */
 .scheduled-page { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200px, 260px) 1fr; background: var(--panel); }
@@ -391,6 +396,12 @@ button.p-branch:hover { text-decoration: underline; }
   padding: var(--terminal-padding, 0px);
 }
 .pane-empty { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--muted); padding: 12px; text-align: center; }
+.terminal-window { display: flex; flex-direction: column; height: 100vh; }
+.terminal-window > header { padding: 5px 8px; border-bottom: 1px solid var(--line); }
+.terminal-window > header button, .terminal-window-focus {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); padding: 4px 10px;
+}
+.terminal-window-focus { display: block; margin: 12px auto; }
 
 /* Vendor launch options */
 .launch-options { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -433,6 +444,17 @@ button.p-branch:hover { text-decoration: underline; }
 .github-budget-rows { margin-top: 6px; }
 .github-budget-rows small { display: block; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; }
+.session-resources { width: min(680px, calc(100vw - 32px)); color: var(--ink); }
+.session-resources::backdrop { background: var(--backdrop); }
+.session-resource-actions { display: flex; gap: 6px; }
+.session-resource-totals { display: flex; flex-wrap: wrap; gap: 16px 32px; margin: 16px 0; }
+.session-resource-totals dt, .session-resource-folder { color: var(--muted); font-size: 12px; }
+.session-resource-totals dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+.session-resources table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.session-resources th, .session-resources td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--line); }
+.session-resources th:first-child { width: 60%; }
+.session-resources td:last-child { font-variant-numeric: tabular-nums; }
+.session-resources td button, .session-resource-folder { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .codex-worktree { color: var(--ink); }
 .codex-worktree::backdrop { background: var(--backdrop); }
 .codex-worktree label { display: grid; gap: 6px; }
@@ -935,6 +957,13 @@ button.p-branch:hover { text-decoration: underline; }
 .new-page { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .worktree-creating { justify-content: center; align-items: center; gap: 8px; color: var(--muted); }
 .worktree-draft-status { color: var(--muted); font-size: 11px; }
+.worktree-cleanup { color: var(--ink); }
+.worktree-cleanup::backdrop { background: var(--backdrop); }
+.worktree-cleanup-list { padding: 0; margin: 0; list-style: none; }
+.worktree-cleanup-list label { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.worktree-cleanup-list span { min-width: 0; }
+.worktree-cleanup-list small { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.worktree-cleanup-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
 .new-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 16px 12px 8px; }
 .new-picks { margin: auto; width: 100%; max-width: 640px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: start; }
 .new-card h3 { margin: 0 0 6px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }

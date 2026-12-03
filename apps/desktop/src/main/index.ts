@@ -42,6 +42,8 @@ import {
   cleanCodexTurnOverrides,
   cleanStartingPoint,
   repositoryPreference,
+  archivedWorktreesToRemove,
+  worktreeToDelete,
   claudeStreamArgs,
   claudeRewindFilesArgs,
   CLAUDE_FILE_CHECKPOINTS_ENV,
@@ -101,6 +103,7 @@ import {
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
 import type { AgentEvent, AppInfo, CodexSideQuestion, CodexWorktreeResult, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
+import { TERMINAL_WINDOW_PREFIX } from '../shared/api'
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
@@ -114,6 +117,7 @@ import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwat
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState, worktreeHasChanges } from './worktrees'
 import { abortGitOperation, branchChanges, changeConflict, changeDiff, changeImages, comparisonBranches, comparisonCommits, discardChangeFile, gitOperation, setSessionFolders, stageChangeFile, stageDiffHunk } from './changes'
+import { cleanArchivedWorktree, cleanArchivedWorktreeHead } from './worktrees'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { clearBrowserCookies, clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
@@ -125,6 +129,7 @@ import { hookEndpoints, startHookServer, type HookServer } from '../host/hookSer
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { attentionMarks, clearUnread, delegated, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
+import { inventoryCommand } from './cliInventory'
 import { keepMailForNextStart, mailNotTaken, mailSessionStopped, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { firstRunSeen, isFirstRun, noteFirstRun } from './firstRun'
@@ -133,7 +138,7 @@ import { claudeVersion } from './claudeVersion'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
 import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
-import { goOnTurn } from './goOnTurns'
+import { goOnTurn, readSystemRoom } from './goOnTurns'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from './files'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
@@ -150,6 +155,7 @@ import {
   sessionHostRunning,
   endFound,
   foundTerminal,
+  foundTerminalPids,
   onFoundStatus,
   setHostHookHandlers,
   spawnPipe,
@@ -228,6 +234,8 @@ interface AppWindow {
   owns: string[]
 }
 const appWindows = new Map<number, AppWindow>()
+/** A detached terminal stays in its original renderer. Its auxiliary window owns no workbench. */
+const terminalWindows = new Map<string, { win: BrowserWindow; opener: number }>()
 
 /** The windows still open, the first made first. */
 function openWindows(): AppWindow[] {
@@ -738,6 +746,15 @@ function inFront(w: BrowserWindow): boolean {
   return !w.isDestroyed() && w.isVisible() && !w.isMinimized() && (hiddenWindow || w.isFocused())
 }
 
+/** A detached terminal leaves a button in the opener's pane. An open chat still shows the session. */
+function workbenchShowsSession(w: AppWindow, id: string): boolean {
+  return w.shown.has(id) && (terminalWindows.get(id)?.opener !== w.pageId || w.chats.includes(id))
+}
+
+function readWorkbench(w: AppWindow): void {
+  if (inFront(w.win)) seen([...w.shown].filter((id) => workbenchShowsSession(w, id)))
+}
+
 /** The sessions shown as chats in any window (Codex's prompts wait for a chat; see setChatsShown). */
 function chatsShownChanged(): void {
   setChatsShown([...new Set([...openWindows().flatMap((w) => w.chats), ...[...phoneChats.values()].flat()])])
@@ -1047,6 +1064,10 @@ function registerIpc(): void {
   })
   // Every running session's status, for a page loading: those other windows draw show in its sidebar too.
   ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status]))
+  ipcMain.handle('session:resources', async () => {
+    const room = await readSystemRoom()
+    return { room, processes: [...foundTerminalPids(), ...[...ptys].map(([id, terminal]) => ({ id, pid: terminal.pid }))] }
+  })
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
   ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown) => {
     const w = openWindows().find((o) => o.workbenchId === workbenchId)
@@ -1078,7 +1099,7 @@ function registerIpc(): void {
     const w = windowOf(e.sender)
     if (!w || !Array.isArray(ids) || !ids.every((s) => typeof s === 'string')) return
     w.shown = new Set(ids.slice(0, 256))
-    if (inFront(w.win)) seen([...w.shown])
+    readWorkbench(w)
   })
   // What a folded page kept of its view, for the page that loads next (once).
   ipcMain.handle('app:folded-view', () => {
@@ -1241,6 +1262,32 @@ function registerIpc(): void {
   )
   // Only a worktree of the app's own, in the repository's worktree folder, on a branch of the app's own.
   const sessionWorktree = madeWorktree
+  const cleanupCandidates = () => {
+    const state = parseState(appState(), { drafts: true })
+    if (!state) return []
+    const byId = new Map(state.sessions.map((s) => [s.id, s]))
+    return archivedWorktreesToRemove(state, Date.now()).flatMap(({ sessionId, root, path, branch }) => {
+      const session = byId.get(sessionId)
+      if (!session || ptys.has(sessionId) || starting.has(sessionId) || ending.has(sessionId) || foundTerminal(sessionId) ||
+          !worktreeToDelete(state.sessions, session) || !sessionWorktree(root, path, branch)) return []
+      return [{ id: sessionId, title: session.title, root, path, branch }]
+    })
+  }
+  ipcMain.handle('worktree:cleanup-preview', async () => {
+    const found = []
+    for (const tree of cleanupCandidates()) {
+      const head = await cleanArchivedWorktreeHead(tree)
+      if (head) found.push({ id: tree.id, title: tree.title, branch: tree.branch, path: tree.path, head })
+    }
+    return found
+  })
+  ipcMain.handle('worktree:cleanup', async (_e, id: unknown, head: unknown) => {
+    if (typeof id !== 'string' || typeof head !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) return false
+    const tree = cleanupCandidates().find((candidate) => candidate.id === id)
+    return tree ? cleanArchivedWorktree(tree, head, () => cleanupCandidates().some((candidate) =>
+      candidate.id === id && candidate.root === tree.root && candidate.path === tree.path && candidate.branch === tree.branch,
+    )) : false
+  })
   ipcMain.handle('worktree:has-changes', (_e, root: unknown, path: unknown) => {
     if (typeof root !== 'string' || typeof path !== 'string' || !isAbsolute(root) || !isAbsolute(path) ||
       isNetworkPath(root) || isNetworkPath(path)) return false
@@ -1882,6 +1929,7 @@ function registerIpc(): void {
     if (!w || !Array.isArray(ids) || !ids.every((s) => typeof s === 'string')) return
     w.chats = ids
     chatsShownChanged()
+    if (terminalWindows.size) readWorkbench(w)
   })
   ipcMain.on('pty:write', (_e, sessionId: string, data: string) => {
     // A stream-mode session takes lines only from the app itself, never keys from the page.
@@ -1958,7 +2006,9 @@ function registerIpc(): void {
   })
   // Windows drawing a terminal at different sizes: the last to say (the one in front) sets it,
   // and the size it has already is not set again (a terminal set to its size redraws).
-  ipcMain.on('pty:resize', (_e, sessionId: string, cols: number, rows: number) => {
+  ipcMain.on('pty:resize', (e, sessionId: string, cols: number, rows: number) => {
+    const detached = terminalWindows.get(sessionId)
+    if (detached && detached.opener !== e.sender.id) return
     const size = { cols: Math.max(cols, 2), rows: Math.max(rows, 2) }
     const before = terminalSizes.get(sessionId)
     if ((before?.cols === size.cols && before.rows === size.rows) || !ptys.has(sessionId)) return
@@ -2269,6 +2319,9 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     me.shown = new Set()
     me.chats = []
     me.owns = []
+    for (const detached of terminalWindows.values()) {
+      if (detached.opener === me.pageId && !detached.win.isDestroyed()) detached.win.destroy()
+    }
     chatsShownChanged()
     dropViewer(me.pageId)
     unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
@@ -2285,10 +2338,47 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   // A page of the app's browser that opens a window opens a tab of it instead.
   guardWebviews(page, (url) => page.send('browser:open', url), copyToClipboard)
 
-  // Open links from terminals in the user's browser, never inside the app.
-  page.setWindowOpenHandler(({ url }) => {
+  // The terminal's blank auxiliary window belongs to this renderer, so input, output and the
+  // session's ownership stay together. Anything opened from a link goes to the system browser.
+  page.setWindowOpenHandler(({ url, frameName }) => {
+    if (url === 'about:blank' && frameName.startsWith(TERMINAL_WINDOW_PREFIX)) {
+      const id = frameName.slice(TERMINAL_WINDOW_PREFIX.length)
+      const existing = terminalWindows.get(id)
+      if (existing) showWindow(existing.win)
+      if (existing || !ptys.has(id) || !viewers.get(id)?.has(page.id)) return { action: 'deny' }
+      return {
+        action: 'allow',
+        outlivesOpener: false,
+        overrideBrowserWindowOptions: {
+          width: 820,
+          height: 500,
+          minWidth: 360,
+          minHeight: 220,
+          backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#f7f7f7',
+          // Match the opener's process. This window holds only its blank, same-origin document.
+          webPreferences: { sandbox: false, contextIsolation: true, nodeIntegration: false },
+          ...(hiddenWindow ? { x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : {}),
+        },
+      }
+    }
     if (/^https?:\/\//.test(url)) void openUrl(url)
     return { action: 'deny' }
+  })
+  page.on('did-create-window', (child, { frameName }) => {
+    const id = frameName.slice(TERMINAL_WINDOW_PREFIX.length)
+    terminalWindows.set(id, { win: child, opener: page.id })
+    child.webContents.on('will-navigate', (e) => e.preventDefault())
+    child.webContents.on('will-attach-webview', (e) => e.preventDefault())
+    child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    child.on('closed', () => {
+      if (terminalWindows.get(id)?.win === child) terminalWindows.delete(id)
+      readWorkbench(me)
+      if (!w.isDestroyed() && !w.isVisible() && !terminalWindows.size) foldLater()
+    })
+    const seenInWindow = () => { if (inFront(child)) seen([id]) }
+    for (const event of ['focus', 'show', 'restore'] as const) child.on(event as 'focus', seenInWindow)
+    if (hiddenWindow) child.showInactive()
+    seenInWindow()
   })
 
   loadPage(w)
@@ -2341,7 +2431,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   page.on('did-start-loading', forgetQuitQuestion)
 
   // In front again, what it shows is read.
-  for (const event of ['focus', 'show', 'restore'] as const) w.on(event as 'focus', () => inFront(w) && seen([...me.shown]))
+  for (const event of ['focus', 'show', 'restore'] as const) w.on(event as 'focus', () => readWorkbench(me))
 
   w.on('closed', () => {
     appWindows.delete(me.pageId)
@@ -2719,7 +2809,7 @@ async function fold(): Promise<void> {
   // Only the last window is closed to the icon (others close); it is folded when it is the only one.
   const open = openWindows()
   const w = open.length === 1 ? open[0]!.win : null
-  if (!w || w.isVisible() || quitAsked) return
+  if (!w || w.isVisible() || quitAsked || terminalWindows.size) return
   const view = await new Promise<unknown>((resolve) => {
     const done = (v: unknown) => {
       clearTimeout(timer)
@@ -2733,7 +2823,7 @@ async function fold(): Promise<void> {
     else w.webContents.send('app:fold')
   })
   // Opened again meanwhile (or another window), or quitting: not folded.
-  if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitAsked) return
+  if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitAsked || terminalWindows.size) return
   if (open[0]?.hasFileEdits || open[0]?.fileSaves) return
   try {
     foldedView = view !== null && JSON.stringify(view).length <= FOLDED_VIEW_MAX ? view : null
@@ -2873,6 +2963,14 @@ app.whenReady().then(async () => {
         sessionsCommand,
         sessionStarted,
         (seconds) => startProfile(seconds, logsFolder(), () => BrowserWindow.getAllWindows().map((w) => w.webContents)),
+        (request, home, from) => inventoryCommand(request, parseState(appState()), home, from, (session) => {
+          const id = session.id
+          if (!runsHere(id)) return undefined
+          const terminal = ptys.has(id)
+            ? !isStreamSession(id) && !isCodexServerSession(id) && !isAcpSession(id)
+            : !session.chatOnly
+          return { folder: sessionFolders.get(id) ?? session.cwd, terminal }
+        }),
       ),
   }
   startSessionMail(
@@ -2974,7 +3072,10 @@ app.whenReady().then(async () => {
     }
   })
   startAttention({
-    looking: (id) => openWindows().some((w) => w.shown.has(id) && inFront(w.win)),
+    looking: (id) => {
+      const terminal = terminalWindows.get(id)
+      return (terminal !== undefined && inFront(terminal.win)) || openWindows().some((w) => workbenchShowsSession(w, id) && inFront(w.win))
+    },
     notify: showNotification,
     sound: () => {
       if (hiddenWindow) {
