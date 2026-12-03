@@ -1305,11 +1305,13 @@ try {
   await shot('chat-12-files.png')
   await input.press('Tab')
   check('Tab picks the file as @path', await soon(async () => (await input.inputValue()) === 'look at @README.md '), await input.inputValue())
-  // The + menu: attach, or start either picker.
+  // The + menu offers attachments, a working folder, and either picker.
   await input.fill('')
   await chat.getByRole('button', { name: 'Add', exact: true }).click()
   const plusItems = await chat.locator('.plus-menu li').allInnerTexts()
-  check('+ offers files, commands and file mentions', plusItems.length === 3, plusItems.join(' | '))
+  check('+ offers files, a working folder, commands and file mentions', plusItems.length === 4 &&
+    ['Add files or photos…', 'Add working folder…', 'Commands and skills', 'Mention a file'].every(
+      (label) => plusItems.some((item) => item.startsWith(label))), plusItems.join(' | '))
   // With no animation frames at all, as when the system takes the window for hidden (this test's
   // window is off screen): the picker must not wait for one.
   await page.evaluate(() => {
