@@ -2,14 +2,16 @@
 // right, to change, run now, pause or remove, with its latest runs. When each runs is the main
 // process's (scheduledTasks.ts); this only lists and saves them.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
+  cleanCatchUpMinutes,
   cleanLaunchOptions,
   folderName,
   hasLaunchOptions,
   newId,
   nextDue,
   parseCron,
+  SCHEDULED_CATCH_UP_MAX_MINUTES,
   VENDORS,
   type LaunchOptions,
   type Schedule,
@@ -17,6 +19,7 @@ import {
   type ScheduledTask,
   type VendorId,
 } from '@oyakata/core'
+import type { WorktreeList } from '../../shared/api'
 import { LaunchOptionFields, useAgentCheck } from './agents'
 import { t } from './i18n'
 
@@ -27,6 +30,7 @@ const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const AGENTS = VENDORS.filter((v) => !v.extra)
 const RUNS_PER_PAGE = 10
 type TaskStatusFilter = 'all' | 'enabled' | 'paused'
+type LastRunFilter = 'all' | 'started' | 'failed' | 'skipped' | 'never'
 type TaskOrder = 'added' | 'name' | 'last-run'
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -94,8 +98,11 @@ export function ScheduledPage(props: {
   const [problem, setProblem] = useState('')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>('all')
+  const [agentFilter, setAgentFilter] = useState('')
+  const [runFilter, setRunFilter] = useState<LastRunFilter>('all')
   const [order, setOrder] = useState<TaskOrder>('added')
   const [history, setHistory] = useState<{ taskId: string; limit: number }>()
+  const taskRows = useRef<HTMLUListElement>(null)
   useEffect(() => {
     const load = () => void window.oyakata.scheduledTasks().then(setList)
     load()
@@ -111,25 +118,32 @@ export function ScheduledPage(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.chosen, saved?.id])
   // Whether the folder is in a git repository: a new worktree per run is only offered there.
-  const [inGit, setInGit] = useState<boolean | null>(null)
+  const [checkouts, setCheckouts] = useState<{ folder: string; list: WorktreeList | null }>()
   const draftFolder = draft?.cwd ?? ''
   useEffect(() => {
-    setInGit(null)
     if (!draftFolder) return
     let current = true
-    void window.oyakata.listWorktrees(draftFolder).then((found) => current && setInGit(found !== null))
+    void window.oyakata.listWorktrees(draftFolder).then((list) => {
+      if (current) setCheckouts({ folder: draftFolder, list })
+    })
     return () => {
       current = false
     }
   }, [draftFolder])
+  const checkoutList = checkouts?.folder === draftFolder ? checkouts.list : null
+  const existingWorktrees = checkoutList?.worktrees ?? []
   const runs = draft ? (list.runs[draft.id] ?? []).slice().reverse() : []
   const runLimit = history && history.taskId === draft?.id ? history.limit : RUNS_PER_PAGE
   const isNew = !!draft && !list.tasks.some((x) => x.id === draft.id)
   const query = search.trim().toLocaleLowerCase()
-  const filteredTasks = list.tasks.filter((task) =>
-    (statusFilter === 'all' || (statusFilter === 'enabled') === task.enabled) &&
-    (!query || [task.name, task.cwd, task.prompt].some((value) => value.toLocaleLowerCase().includes(query))),
-  )
+  const filteredTasks = list.tasks.filter((task) => {
+    const status = list.runs[task.id]?.at(-1)?.status
+    const outcome = status?.startsWith('skipped-') ? 'skipped' : status ?? 'never'
+    return (statusFilter === 'all' || (statusFilter === 'enabled') === task.enabled) &&
+      (!agentFilter || task.vendor === agentFilter) &&
+      (runFilter === 'all' || runFilter === outcome) &&
+      (!query || [task.name, task.cwd, task.prompt].some((value) => value.toLocaleLowerCase().includes(query)))
+  })
   if (order !== 'added') {
     filteredTasks.sort((a, b) => {
       if (order === 'last-run') {
@@ -139,6 +153,17 @@ export function ScheduledPage(props: {
       }
       return a.name.localeCompare(b.name)
     })
+  }
+  const filterCount = Number(statusFilter !== 'all') + Number(!!agentFilter) + Number(runFilter !== 'all')
+  const moveFromSearch = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') || !filteredTasks.length) return
+    const selected = filteredTasks.findIndex((task) => task.id === props.chosen)
+    const last = filteredTasks.length - 1
+    const next = event.key === 'ArrowDown' ? Math.min(last, selected + 1) : selected < 0 ? last : Math.max(0, selected - 1)
+    event.preventDefault()
+    props.onChoose(filteredTasks[next]!.id)
+    taskRows.current?.children.item(next)?.scrollIntoView({ block: 'nearest' })
   }
   const change = (patch: Partial<ScheduledTask>) => setDraft((d) => (d ? { ...d, ...patch } : d))
   const changeSchedule = (s: Schedule) => change({ schedule: s })
@@ -162,6 +187,9 @@ export function ScheduledPage(props: {
     if (!draft.prompt.trim()) return setProblem(t('Write what the agent is to do.'))
     if (!draft.cwd) return setProblem(t('Choose a folder.'))
     if (draft.schedule.kind === 'cron' && !parseCron(draft.schedule.expression)) return setProblem(t('That is not a cron line of five fields.'))
+    if (draft.catchUpMinutes !== undefined && cleanCatchUpMinutes(draft.catchUpMinutes) === undefined) {
+      return setProblem(t('Enter catch-up minutes from 1 to {max}, or leave blank for one week.', { max: SCHEDULED_CATCH_UP_MAX_MINUTES }))
+    }
     // Whether it is paused is changed by Pause and Resume, not by saving the rest.
     // Looked at again now: the earlier look may not have ended (or was for another folder).
     const repository = draft.worktree ? (await window.oyakata.listWorktrees(draft.cwd)) !== null : false
@@ -189,12 +217,37 @@ export function ScheduledPage(props: {
         {!list.tasks.length && <p className="scheduled-empty">{t('Run an agent at set times: every morning, every Monday, every hour. It runs while Oyakata does, with its window closed too.')}</p>}
         {!!list.tasks.length && <>
           <div className="scheduled-filters">
-            <input type="search" value={search} aria-label={t('Search tasks')} placeholder={t('Search tasks')} onChange={(e) => setSearch(e.target.value)} />
-            <select aria-label={t('Filter tasks by status')} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as TaskStatusFilter)}>
-              <option value="all">{t('All tasks')}</option>
-              <option value="enabled">{t('Active tasks')}</option>
-              <option value="paused">{t('Paused tasks')}</option>
-            </select>
+            <input type="search" value={search} aria-label={t('Search tasks')} placeholder={t('Search tasks')} onChange={(e) => setSearch(e.target.value)} onKeyDown={moveFromSearch} />
+            <details className="scheduled-filter-menu">
+              <summary>{filterCount ? t('Filters ({count})', { count: filterCount }) : t('Filters')}</summary>
+              <div className="scheduled-filter-options">
+                <label>
+                  {t('Status')}
+                  <select aria-label={t('Filter tasks by status')} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as TaskStatusFilter)}>
+                    <option value="all">{t('All tasks')}</option>
+                    <option value="enabled">{t('Active tasks')}</option>
+                    <option value="paused">{t('Paused tasks')}</option>
+                  </select>
+                </label>
+                <label>
+                  {t('Agent')}
+                  <select aria-label={t('Filter tasks by agent')} value={agentFilter} onChange={(e) => setAgentFilter(e.target.value)}>
+                    <option value="">{t('All agents')}</option>
+                    {AGENTS.map((agent) => <option key={agent.id} value={agent.id}>{agent.label}</option>)}
+                  </select>
+                </label>
+                <label>
+                  {t('Last run')}
+                  <select aria-label={t('Filter tasks by last run')} value={runFilter} onChange={(e) => setRunFilter(e.target.value as LastRunFilter)}>
+                    <option value="all">{t('Any result')}</option>
+                    <option value="started">{t('Started')}</option>
+                    <option value="failed">{t('Failed')}</option>
+                    <option value="skipped">{t('Skipped')}</option>
+                    <option value="never">{t('Never run')}</option>
+                  </select>
+                </label>
+              </div>
+            </details>
             <select aria-label={t('Sort tasks')} value={order} onChange={(e) => setOrder(e.target.value as TaskOrder)}>
               <option value="added">{t('Order added')}</option>
               <option value="name">{t('By name')}</option>
@@ -203,7 +256,7 @@ export function ScheduledPage(props: {
           </div>
           {!filteredTasks.length && <p className="scheduled-empty" role="status">{t('No matching tasks')}</p>}
         </>}
-        <ul>
+        <ul ref={taskRows}>
           {filteredTasks.map((task) => {
             const last = list.runs[task.id]?.at(-1)
             return (
@@ -247,18 +300,26 @@ export function ScheduledPage(props: {
           <div className="scheduled-row">
             <label className="grow">
               {t('Folder')}
-              <select value={draft.cwd} onChange={(e) => change({ cwd: e.target.value })}>
+              <select value={draft.cwd} onChange={(e) => {
+                const cwd = e.target.value
+                change(existingWorktrees.some((tree) => tree.path === cwd) ? { cwd, worktree: undefined } : { cwd })
+              }}>
                 {!draft.cwd && <option value="">{t('Choose a folder…')}</option>}
-                {[...new Set([draft.cwd, ...props.folders].filter(Boolean))].map((f) => (
+                {[...new Set([draft.cwd, ...props.folders].filter(Boolean))].filter((f) => !existingWorktrees.some((tree) => tree.path === f)).map((f) => (
                   <option key={f} value={f} title={f}>
                     {folderName(f)}
                   </option>
                 ))}
+                {!!existingWorktrees.length && (
+                  <optgroup label={t('Existing worktrees')}>
+                    {existingWorktrees.map((tree) => <option key={tree.path} value={tree.path} title={tree.path}>{tree.branch || folderName(tree.path)}</option>)}
+                  </optgroup>
+                )}
               </select>
             </label>
             <button onClick={() => void window.oyakata.pickFolder().then((f) => f && change({ cwd: f }))}>{t('Other folder…')}</button>
           </div>
-          {(inGit === true || draft.worktree === true) && (
+          {(checkoutList !== null || draft.worktree === true) && (
           <label className="check">
             <input type="checkbox" checked={draft.worktree === true} onChange={(e) => change({ worktree: e.target.checked || undefined })} />
             {t('Each run in a new worktree')}
@@ -312,6 +373,17 @@ export function ScheduledPage(props: {
             )}
             {s?.kind === 'cron' && <p className="hint">{t('Minute, hour, day of the month, month, day of the week (0 is Sunday), in this computer’s time.')}</p>}
             {s?.kind === 'manual' && <p className="hint">{t('No time is set: it runs only when you press Run now.')}</p>}
+            {s?.kind !== 'manual' && (
+              <details className="scheduled-catch-up">
+                <summary>{t('Catch-up settings')}</summary>
+                <label>
+                  {t('Catch up within (minutes)')}
+                  <input type="number" min={1} max={SCHEDULED_CATCH_UP_MAX_MINUTES} step={1} placeholder={t('One week (default)')}
+                    value={draft.catchUpMinutes ?? ''}
+                    onChange={(event) => change({ catchUpMinutes: event.target.value === '' ? undefined : Number(event.target.value) })} />
+                </label>
+              </details>
+            )}
           </fieldset>
           {isNew && (
             <label className="check">
