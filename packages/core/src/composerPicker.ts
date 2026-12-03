@@ -62,7 +62,7 @@ const BUILT_IN: Readonly<Record<string, readonly CommandItem[]>> = {
     { name: 'init', description: 'Initialize a new CLAUDE.md file with codebase documentation', kind: 'command' },
     { name: 'code-review', description: 'Review the current diff or a PR for bugs', kind: 'command' },
     { name: 'security-review', description: 'Complete a security review of the pending changes on the current branch', kind: 'command' },
-    { name: 'add-dir', description: 'Add a working directory', kind: 'command' },
+    { name: 'add-dir', description: 'Add a working directory', kind: 'command', opensInTerminal: true, withWords: true },
     { name: 'model', description: 'Switch model', kind: 'command', opensInTerminal: true },
     { name: 'effort', description: "Set the model's effort level", kind: 'command', opensInTerminal: true },
     { name: 'resume', description: 'Resume a previous session', kind: 'command', opensInTerminal: true },

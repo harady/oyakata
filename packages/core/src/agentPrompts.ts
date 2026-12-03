@@ -175,6 +175,23 @@ export function selectorOpen(lines: readonly string[]): boolean {
   return bottom.slice(-4).some((l) => l.includes('·') && SELECTOR_KEY.test(l))
 }
 
+/** Codex reserves the first column for its prompt; text on later composer rows is indented. */
+const CODEX_PROMPT = /^›(?:\s|$)/
+
+/**
+ * Reads the live screen without faint text and as drawn. An empty composer shows a faint example.
+ * Without that evidence, any text below a bare prompt may be a continuation of the draft.
+ */
+export function codexInputEmpty(lines: readonly string[], drawn: readonly string[]): boolean | null {
+  const at = lines.findLastIndex((line) => CODEX_PROMPT.test(line))
+  const prompt = lines[at]
+  if (prompt === undefined || /^›\s*\d+\./.test(prompt)) return null
+  if (prompt.trimEnd() !== '›') return false
+  const drawnPrompt = drawn.findLast((line) => CODEX_PROMPT.test(line))
+  if (drawnPrompt !== undefined && drawnPrompt.trimEnd() !== '›') return true
+  return !lines.slice(at + 1).some((line) => line.trim())
+}
+
 /**
  * Whether Claude Code's input box at the bottom of the screen is empty: nothing typed
  * after its "❯" between the two rules. `lines` must leave out faint text, as the box

@@ -46,11 +46,13 @@ import {
   claudeInputEmpty,
   claudeInputHolds,
   claudeInputTyped,
+  codexInputEmpty,
   vendorCommand,
   vendorEnv,
   type AppSettings,
   type Session,
   type SessionStatus,
+  type TerminalPalette,
   type SessionWorktree,
   childrenAfter,
   describeChild,
@@ -156,6 +158,7 @@ let knownVendorSessions: () => KnownVendorSession[] = () => []
 const TERMINAL_THEMES = {
   light: { background: '#ffffff', foreground: '#171717', cursor: '#171717', selectionBackground: '#d9d9d9' },
   dark: { background: '#1b1b1b', foreground: '#ededed', cursor: '#ededed', selectionBackground: '#3d3d3d' },
+  midnight: { background: '#121b2e', foreground: '#e5eefc', cursor: '#8dd9ff', selectionBackground: '#344b70' },
 } as const
 
 function forcedTerminalTheme(): ITheme {
@@ -172,7 +175,8 @@ function forcedTerminalTheme(): ITheme {
 }
 
 export interface Appearance {
-  theme: 'light' | 'dark'
+  theme: keyof typeof TERMINAL_THEMES
+  palette?: TerminalPalette
   forcedColors: boolean
   fontSize: number
   /** Lines kept to scroll back to. */
@@ -198,7 +202,11 @@ export function setAppearance(next: Appearance): void {
   const resized = next.fontSize !== appearance.fontSize || next.fontFamily !== appearance.fontFamily || next.lineHeight !== appearance.lineHeight || next.padding !== appearance.padding
   if (next.padding !== appearance.padding) document.documentElement.style.setProperty('--terminal-padding', `${next.padding}px`)
   appearance = next
-  terminalTheme = next.forcedColors ? forcedTerminalTheme() : TERMINAL_THEMES[next.theme]
+  const palette = next.palette
+  if (next.forcedColors) terminalTheme = forcedTerminalTheme()
+  else if (palette) terminalTheme = { ...palette, cursor: palette.cursor ?? palette.foreground, cursorAccent: palette.background }
+  else terminalTheme = TERMINAL_THEMES[next.theme]
+  document.documentElement.style.setProperty('--terminal-background', terminalTheme.background ?? '')
   for (const e of entries.values()) {
     const d = e.drawing
     if (!d) continue
@@ -1405,7 +1413,7 @@ const MAIL_AFTER_INPUT_MS = 5000
 /**
  * Types a message from another session (`oyakata session send`) and sends it, if the agent is at
  * rest at its prompt now: its turn over, its screen drawn and still, no selector of its own open,
- * nothing typed there lately or being put together, and (Claude Code) its input box empty, so the
+ * nothing typed there lately or being put together, and (Claude Code and Codex) its input box empty, so the
  * message never takes in someone's half-written words. False when not now: the app tries again,
  * and why is kept for it (see mailNotTypedWhy). `midTurn`: into the turn under way instead, while
  * Claude Code in a terminal works (see typeIntoTurn).
@@ -1525,7 +1533,7 @@ export function mailNotTypedWhy(sessionId: string, since: number): MailNotNow | 
 function replayHiddenMailScreen(id: string): void {
   const e = entries.get(id)
   const d = e?.drawing
-  if (!e || e.vendor !== 'claude' || e.status === 'working' || !d?.opened || replaying(d) || !looksAfter(id) || e.mailScreenReplayed) return
+  if (!e || (e.vendor !== 'claude' && e.vendor !== 'codex') || e.status === 'working' || !d?.opened || replaying(d) || !looksAfter(id) || e.mailScreenReplayed) return
   if (d.host.parentElement !== pool && d.host.offsetParent !== null) return
   if (Date.now() - (outputAt.get(id) ?? 0) < READY_AFTER_QUIET_MS) return
   e.mailScreenReplayed = true
@@ -1550,14 +1558,19 @@ function mailNotNow(sessionId: string, vendor: string, midTurn = false): MailNot
   if (firstMessages.has(sessionId)) return 'first-message'
   if (e.stream) return null
   if (!e.drawing?.opened || replaying(e.drawing)) return 'drawing'
-  const lines = screenLines(sessionId, 40, { currentScreen: vendor === 'claude' })
+  const hasInputBox = vendor === 'claude' || vendor === 'codex'
+  const lines = screenLines(sessionId, 40, { currentScreen: hasInputBox })
   if (!lines.some((line) => line.trim())) return 'drawing'
   if (selectorOpen(lines)) return 'menu'
-  const empty = vendor === 'claude' ? claudeInputEmpty(screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })) : null
-  if (vendor === 'claude' && empty !== true) return empty === false ? 'draft' : 'no-input-box'
+  if (hasInputBox) {
+    const text = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
+    const empty = vendor === 'claude' ? claudeInputEmpty(text) : codexInputEmpty(text, lines)
+    if (empty !== true) return empty === false ? 'draft' : 'no-input-box'
+  }
   // At work, its screen never keeps still (what it is doing is drawn as it goes): its empty box will do.
   if (midTurn) return null
-  if (Date.now() - (outputAt.get(sessionId) ?? 0) < (empty ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS)) return 'changing'
+  const settle = vendor === 'claude' ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS
+  if (Date.now() - (outputAt.get(sessionId) ?? 0) < settle) return 'changing'
   return null
 }
 
@@ -1914,6 +1927,14 @@ const SEARCH_MARKS = {
   dark: { matchBackground: '#5c4a12', activeMatchBackground: '#9a5a00', matchOverviewRuler: '#b08800', activeMatchColorOverviewRuler: '#e07000' },
 } as const
 
+function searchMarks() {
+  const foreground = appearance.palette?.foreground
+  if (!foreground || appearance.forcedColors) return SEARCH_MARKS[appearance.theme === 'light' ? 'light' : 'dark']
+  const rgb = Number.parseInt(foreground.slice(1), 16)
+  const brightness = 0.299 * (rgb >> 16) + 0.587 * ((rgb >> 8) & 255) + 0.114 * (rgb & 255)
+  return SEARCH_MARKS[brightness < 128 ? 'light' : 'dark']
+}
+
 export interface FindOptions {
   caseSensitive: boolean
   regex: boolean
@@ -1938,7 +1959,7 @@ export function find(sessionId: string, query: string, options: FindOptions, dir
     caseSensitive: options.caseSensitive,
     regex: options.regex,
     incremental: options.incremental,
-    decorations: SEARCH_MARKS[appearance.theme],
+    decorations: searchMarks(),
   }
   try {
     return direction > 0 ? search.findNext(query, opts) : search.findPrevious(query, opts)

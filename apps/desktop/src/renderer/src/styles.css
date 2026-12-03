@@ -363,6 +363,7 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-hunk-control { display: flex; justify-content: flex-end; margin: 2px 0; }
 /* The fit add-on measures the computed width and height of this box. Leave room for its padding. */
 .term-host {
+  background: var(--terminal-background, var(--panel));
   box-sizing: content-box;
   width: calc(100% - 2 * var(--terminal-padding, 0px));
   height: calc(100% - 2 * var(--terminal-padding, 0px));
