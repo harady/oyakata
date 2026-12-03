@@ -132,6 +132,9 @@ export function ScheduledPage(props: {
   }, [draftFolder])
   const checkoutList = checkouts?.folder === draftFolder ? checkouts.list : null
   const existingWorktrees = checkoutList?.worktrees ?? []
+  const existingPaths = new Set(existingWorktrees.map((tree) => tree.path))
+  const folders = [...new Set([draftFolder, checkoutList?.root ?? '', ...props.folders])]
+    .filter((folder) => folder && !existingPaths.has(folder))
   const runs = draft ? (list.runs[draft.id] ?? []).slice().reverse() : []
   const runLimit = history && history.taskId === draft?.id ? history.limit : RUNS_PER_PAGE
   const isNew = !!draft && !list.tasks.some((x) => x.id === draft.id)
@@ -302,10 +305,10 @@ export function ScheduledPage(props: {
               {t('Folder')}
               <select value={draft.cwd} onChange={(e) => {
                 const cwd = e.target.value
-                change(existingWorktrees.some((tree) => tree.path === cwd) ? { cwd, worktree: undefined } : { cwd })
+                change(existingPaths.has(cwd) ? { cwd, worktree: undefined } : { cwd })
               }}>
                 {!draft.cwd && <option value="">{t('Choose a folder…')}</option>}
-                {[...new Set([draft.cwd, ...props.folders].filter(Boolean))].filter((f) => !existingWorktrees.some((tree) => tree.path === f)).map((f) => (
+                {folders.map((f) => (
                   <option key={f} value={f} title={f}>
                     {folderName(f)}
                   </option>
