@@ -7,6 +7,7 @@ import {
   handOffSession,
   shellBeside,
   worktreeSetup,
+  githubWorkItem,
   setupLaunch,
   shellLaunch,
   WINDOWS_SHELL_PRESETS,
@@ -1528,6 +1529,9 @@ export function App() {
       // In a worktree of its own: made first, and the session runs there. A failure is said on the page.
       let worktree: (SessionWorktree & { cwd: string }) | undefined
       if (useWorktree) {
+        const typedLink = choice?.githubLink?.trim()
+        const link = githubWorkItem(typedLink || (choice?.mode === 'pullRequest' ? choice.pullRequest : undefined))
+        if (typedLink && !link) return t('Enter a GitHub issue or pull request URL.')
         // On a branch that is there (worked on as it is), or on a new one.
         if (choice?.mode === 'branch' && !choice.branch) return t('Choose the branch to work on.')
         if (choice?.mode === 'pullRequest' && !pullRequestAsked(choice.pullRequest)) return t('Type a pull request’s number (#42) or its address.')
@@ -1553,6 +1557,7 @@ export function App() {
         }
         keepWorktreeAttempt(session.id)
         worktree = { cwd: made.cwd, root: made.root, path: made.path, branch: made.branch, ...(made.keepsBranch ? { keepsBranch: true as const } : {}) }
+        if (link) worktree.githubLink = link.url
       } else {
         // A folder in a worktree there already: the session keeps which repository and branch it is
         // (it never deletes that worktree).
@@ -3121,6 +3126,7 @@ function Sidebar(props: {
                       {g.sessions.map((s) => {
                         const status = statusOf(s.id)
                         const shownIn = workbenchesShowing(props.state, s.id)
+                        const workItem = githubWorkItem(s.worktree?.githubLink)
                         if (renaming === s.id) {
                           return (
                             <li key={s.id}>
@@ -3208,6 +3214,13 @@ function Sidebar(props: {
                                 <StatusBadge status={status} short />
                               )}
                             </button>
+                            {workItem && (
+                              <a className="s-worktree-link" href={workItem.url} target="_blank" rel="noreferrer"
+                                title={workItem.url}
+                                aria-label={t(workItem.kind === 'issues' ? 'Linked issue #{number}' : 'Linked PR #{number}', { number: workItem.number })}>
+                                #{workItem.number}
+                              </a>
+                            )}
                             <button
                               className="row-action s-remove"
                               aria-label={t('Remove {title}', { title: s.title })}

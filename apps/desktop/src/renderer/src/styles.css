@@ -209,6 +209,8 @@ button { cursor: pointer; }
 .subagent-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .s-mark { flex: 0 0 3px; align-self: stretch; border-radius: 2px; background: var(--agent, var(--muted)); }
 .s-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.s-worktree-link { align-self: center; padding: 1px 4px; border-radius: 4px; color: var(--muted); font-size: 11px; text-decoration: none; }
+.s-worktree-link:hover, .s-worktree-link:focus-visible { color: var(--ink); background: var(--accent-soft); text-decoration: underline; }
 .vendor { color: var(--muted); font-size: 11px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .status { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }

@@ -268,6 +268,11 @@ try {
   check('its menu offers none, a new worktree, and the worktrees there already', offered.slice(0, 2).join(',') === 'None,New worktree' && offered.includes('handed'), offered.join(','))
   await worktreeMenu.locator('.menu-item', { hasText: 'New worktree' }).click()
   check('a new worktree is chosen', await until(page, async () => (await chipOn()) && (await worktreeChip.innerText()).includes('New worktree')))
+  const issueUrl = 'https://github.com/example/app/issues/42'
+  const issueField = worktreeMenu.getByRole('textbox', { name: 'GitHub issue or PR URL (optional)' })
+  await issueField.fill('https://example.invalid/example/app/issues/42')
+  check('the worktree form rejects an issue link outside GitHub', await issueField.getAttribute('aria-invalid') === 'true')
+  await issueField.fill(`${issueUrl}?source=worktree`)
   await shot('worktree-1-new.png')
   // The menu stays open for its name and starting point; closed, the page is there to start from.
   await page.keyboard.press('Escape')
@@ -297,6 +302,11 @@ try {
   check('the pane names the repository and the branch', header.replace(/\s+/g, ' ').trim() === `app ${tree.branch}`, header)
   const group = await page.locator('.sidebar .project', { has: page.locator('.session', { hasText: 'In the repository' }) }).locator('.s-title').allInnerTexts()
   check('the sidebar lists it with its repository', group.includes(started.title) && group.includes('In the repository'), group.join(','))
+  const linkedIssue = page.locator('.sidebar').getByRole('link', { name: 'Linked issue #42' })
+  check('the new worktree saves one canonical issue link', tree.githubLink === issueUrl &&
+    await linkedIssue.getAttribute('href') === issueUrl && await linkedIssue.count() === 1)
+  await linkedIssue.click()
+  check('the sidebar link opens the saved issue', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestOpened)) === issueUrl))
   await page.locator('.pane .tab.on').click({ button: 'right' })
   await page.locator('.tab-menu .menu-item', { hasText: 'Copy branch name' }).click()
   check('the tab’s menu copies the branch name', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === tree.branch)
