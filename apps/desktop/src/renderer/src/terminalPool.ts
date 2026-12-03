@@ -80,6 +80,8 @@ interface Drawing {
   replaying: boolean
   replayCompleted?: true
   linesBack: number
+  /** A key that may have cleared the idle Claude Code composer, awaiting its next live draw. */
+  claudeDraftCancelAt?: number
 }
 
 interface Entry {
@@ -104,6 +106,9 @@ interface Entry {
   exitError?: string
   /** A hidden screen was already replayed for held mail in this idle period. */
   mailScreenReplayed?: true
+  /** A plain example may look exactly like someone's draft. Keep evidence of input until it is sent. */
+  claudeDraftEdited?: true
+  claudeEnterPending?: true
 }
 
 type StatusListener = (sessionId: string, status: SessionStatus) => void
@@ -284,6 +289,10 @@ function wireIpc(): void {
         : undefined
     const e = id ? entries.get(id) : undefined
     if (!id || !e) return
+    if (e.vendor === 'claude' && event.name === 'UserPromptSubmit' && e.claudeEnterPending) {
+      e.claudeDraftEdited = undefined
+      e.claudeEnterPending = undefined
+    }
     // A session run over ACP says how it is through ACP itself: a hook the agent also runs for it
     // (Grok Build's, which every Grok session runs) would say it twice.
     const session = sessionsSource().find((s) => s.id === id)
@@ -326,6 +335,7 @@ function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boole
   if (again) {
     d.awaitingReplay = false
     d.replaying = true
+    d.claudeDraftCancelAt = undefined
     // A hidden view may have opened at xterm's default size. Decode positions and wraps at the PTY's size.
     if (size && (d.term.cols !== size.cols || d.term.rows !== size.rows)) d.term.resize(size.cols, size.rows)
   } else if (d.awaitingReplay) {
@@ -643,9 +653,32 @@ function makeDrawing(session: Session, e: Entry): Drawing {
   term.onData((data) => {
     if (!mutedReplies && d.replaying) return
     window.oyakata.write(session.id, data)
-    // The terminal's word that it gained or lost focus (sent once the program asks for it, as the
-    // person moves between panes) is no typing there.
-    if (!FOCUS_REPORT.test(data)) lastInputAt.set(session.id, Date.now())
+    // Forward terminal-generated focus reports without treating them as input.
+    if (FOCUS_REPORT.test(data)) return
+    const at = Date.now()
+    const previousInputAt = lastInputAt.get(session.id) ?? 0
+    lastInputAt.set(session.id, at)
+    if (e.vendor === 'claude') {
+      d.claudeDraftCancelAt = undefined
+      const deleteChar = data === '\x7f' || data === '\x08' || data === '\x1b[3~'
+      if ((data === '\x03' || deleteChar) && e.claudeDraftEdited && (e.status === 'waiting' || e.status === 'quiet') && !composing.has(session.id)) {
+        const lines = screenLines(session.id, 40, { currentScreen: true })
+        const draft = claudeInputTyped(lines)
+        // A deletion can leave a real draft that looks like the example. Only the last visible
+        // character can turn one deletion into a fresh hint, and it must have drawn since typing.
+        const lastChar = deleteChar && draft && [...draft].length === 1 && (outputAt.get(session.id) ?? 0) >= previousInputAt
+        if (draft && (data === '\x03' || lastChar) && !selectorOpen(lines)) d.claudeDraftCancelAt = at
+      }
+      if (data === '\r') e.claudeEnterPending = true
+      else if ((!e.claudeDraftEdited || e.claudeEnterPending) && e.status !== 'needs-approval') {
+        const key = data.codePointAt(0) ?? 0
+        const mayEdit = (key >= 32 && key !== 127) || data.startsWith('\x1b[200~') || data === '\x1b[A' || data === '\x1b[B'
+        if (mayEdit && claudeInputTyped(screenLines(session.id, 40, { currentScreen: true })) !== null) {
+          e.claudeDraftEdited = true
+          e.claudeEnterPending = undefined
+        }
+      }
+    }
     // A lone Escape or Ctrl+C declines a prompt or interrupts the turn (its status follows where
     // its process runs, which sees the same keys): a prompt open in the chat goes.
     if (data === '\x1b' || data === '\x03') window.oyakata.releaseApprovals(session.id)
@@ -693,6 +726,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   e.exit = undefined
   d.awaitingReplay = false
   d.replayCompleted = undefined
+  d.claudeDraftCancelAt = undefined
   startedIn.set(session.id, session.cwd)
   setChildren(session.id, NO_CHILDREN)
   // A new process: what it says about itself starts over.
@@ -714,10 +748,14 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
     })
     if (res.ok) {
       e.statusSource = res.statusSource
+      // The previous renderer could have put a draft in this box. Its unstyled text is ambiguous.
+      if (e.vendor === 'claude') e.claudeDraftEdited = true
       refusedForFolder.delete(session.id)
       return
     }
   }
+  e.claudeDraftEdited = undefined
+  e.claudeEnterPending = undefined
   // Started no looser than chosen: what it really starts with becomes its options (and its chip).
   const options = startLaunchOptions(session)
   if (!sameLaunchOptions(options, session.launch)) for (const l of startOptionsListeners) l(session.id, options)
@@ -1477,12 +1515,13 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
       if (entries.get(sessionId) !== e || e.drawing !== d || composing.has(sessionId)) return end('unsure')
       // Keys pressed since, into the box or over a screen of Claude Code's own: never sent.
       if ((lastInputAt.get(sessionId) ?? 0) > ours) return end('unsure')
-      const typed = claudeInputTyped(screenLines(sessionId, 40, { currentScreen: true, withoutDim: true }))
+      const open = selectorOpen(screenLines(sessionId, 40, { currentScreen: true })) || e.status === 'needs-approval'
+      const boxLines = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
+      const typed = claudeInputTyped(boxLines, !open && claudeCursorAtPromptStart(d))
       const box = typed === null ? null : typed === ''
       // Empty after Enter, seen so twice in a row: taken in (nobody's words left in the box).
-      empty = box === true && entered ? empty + 1 : 0
+      empty = box === true && entered && !open ? empty + 1 : 0
       if (empty >= 2) return end(true)
-      const open = selectorOpen(screenLines(sessionId, 40, { currentScreen: true })) || e.status === 'needs-approval'
       // Just pressed: given a moment to go before Enter is pressed again.
       const going = entered > 0 && Date.now() - enteredAt < SUBMIT_CHECK_MS
       seen = box === false && !open && !going ? seen + 1 : 0
@@ -1564,7 +1603,19 @@ function mailNotNow(sessionId: string, vendor: string, midTurn = false): MailNot
   if (selectorOpen(lines)) return 'menu'
   if (hasInputBox) {
     const text = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
-    const empty = vendor === 'claude' ? claudeInputEmpty(text) : codexInputEmpty(text, lines)
+    let empty: boolean | null
+    if (vendor === 'claude') {
+      const cancelAt = e.drawing.claudeDraftCancelAt
+      const redrawnAfterCancel = cancelAt !== undefined && (outputAt.get(sessionId) ?? 0) > cancelAt
+      empty = claudeInputEmpty(text, (!e.claudeDraftEdited || redrawnAfterCancel) && claudeCursorAtPromptStart(e.drawing))
+      if (empty && (redrawnAfterCancel || claudeInputTyped(text) === '')) {
+        e.claudeDraftEdited = undefined
+        e.claudeEnterPending = undefined
+        e.drawing.claudeDraftCancelAt = undefined
+      }
+    } else {
+      empty = codexInputEmpty(text, lines)
+    }
     if (empty !== true) return empty === false ? 'draft' : 'no-input-box'
   }
   // At work, its screen never keeps still (what it is doing is drawn as it goes): its empty box will do.
@@ -1572,6 +1623,13 @@ function mailNotNow(sessionId: string, vendor: string, midTurn = false): MailNot
   const settle = vendor === 'claude' ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS
   if (Date.now() - (outputAt.get(sessionId) ?? 0) < settle) return 'changing'
   return null
+}
+
+/** The cursor is just after Claude Code's prompt, rather than after its example's words. */
+function claudeCursorAtPromptStart(drawing: Drawing): boolean {
+  const buffer = drawing.term.buffer.active
+  const row = buffer.getLine(buffer.baseY + buffer.cursorY)
+  return !!row && /^\s*❯\s+$/.test(row.translateToString(false, 0, buffer.cursorX))
 }
 
 /** How long a sign-in is waited for, its screen looked at, before it is let be. */

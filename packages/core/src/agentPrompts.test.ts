@@ -91,6 +91,14 @@ test("what is typed in Claude Code's input box is read, its lines joined", () =>
   assert.equal(claudeInputTyped(['  Select model', '  Enter to confirm · Esc to exit']), null)
 })
 
+test("Claude Code's unstyled example is empty only with evidence from its cursor and input", () => {
+  const example = inputBox('❯\u00a0Try "fix typecheck errors"')
+  assert.equal(claudeInputEmpty(example, true), true)
+  assert.equal(claudeInputEmpty(example), false)
+  assert.equal(claudeInputEmpty(inputBox('❯ Try "fix typecheck errors" now'), true), false)
+  assert.equal(claudeInputEmpty([rule, '❯ Try "fix typecheck errors"', 'next line', rule], true), false)
+})
+
 test("Claude Code's input box is told to hold a pasted text, wrapped or shown in its place", () => {
   const message = 'Please continue from where you left off.'
   const typed = (...rows: string[]) => claudeInputTyped(['', rule, ...rows, rule]) ?? ''
