@@ -385,19 +385,25 @@ try {
   check('the Codex chat works again', await until(async () => (await statusOf('Codex chat')) === 'Working'), String(await statusOf('Codex chat')))
   const slow = await send('s_helper', 'Codex chat', 'slow answer please')
   check('slow to say it took one: the command answers that it is held, for now', slow.ok && slow.message.startsWith('Held for "Codex chat"'), JSON.stringify(slow))
+  // Mail can offer the next message once the first request times out. Queue it while the
+  // first reply is still on its way, and observe both replies before ending the turn.
+  const beforeSlowRefusal = codexDeliveryNotices('s_other')
+  const lateRefusal = send('s_other', 'Codex chat', 'slow refusal please')
   check(
     'once Codex says it took it, its sender is told it went in',
     await until(() => /\[Oyakata: your message to the session "Codex chat" \(sent at \d\d:\d\d, held while it was busy\) has been typed in there now\./.test(read('s_helper', 'paste')), 30_000),
     read('s_helper', 'paste').slice(-300),
   )
-  const beforeSlowRefusal = codexDeliveryNotices('s_other')
-  const refusedLate = await send('s_other', 'Codex chat', 'slow refusal please')
+  const refusedLate = await lateRefusal
   check('another, refused only after a while, is offered mid-turn', refusedLate.ok && (await until(() => count('turn/steer', 'slow refusal') === 1, 30_000)), JSON.stringify(refusedLate))
   // End the turn once the delayed refusal was handled, with the message held again.
   await waitForLateRefusals(mainClockOffset, 'slow refusal')
   cue('codex', 'finish')
   check('the one refused late goes once more, as the next turn', await until(() => count('turn/start', 'slow refusal') === 1, 30_000), JSON.stringify(sent().slice(-3)).slice(0, 300))
-  await sleep(4000)
+  // The next turn must settle before compacting. Let that happen during the duplicate check.
+  const watchDuplicatesUntil = performance.now() + 4000
+  await until(async () => (await statusOf('Codex chat')) !== 'Working', 10_000)
+  await sleep(Math.max(1000, watchDuplicatesUntil - performance.now()))
   check('the one taken late is never given again', count('turn/steer', 'slow answer') === 1 && count('turn/start', 'slow answer') === 0, `${count('turn/steer', 'slow answer')} ${count('turn/start', 'slow answer')}`)
   check(
     'nor offered mid-turn again once refused, nor given a third time',
@@ -407,8 +413,6 @@ try {
   check('the sender of the late refusal is told it went in after the turn',
     await until(() => codexDeliveryNotices('s_other') > beforeSlowRefusal, 30_000), read('s_other', 'paste').slice(-400))
 
-  await until(async () => (await statusOf('Codex chat')) !== 'Working', 10_000)
-  await sleep(1000)
   const box = page.locator('.composer textarea')
   await box.fill('/compact')
   await box.press('Enter')
