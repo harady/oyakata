@@ -9,6 +9,8 @@ export interface SessionResourcesSnapshot {
   processes: { id: string; pid: number }[]
 }
 
+export const TERMINAL_WINDOW_PREFIX = 'oyakata-terminal:'
+
 export interface BrowserDownload {
   id: string
   name: string
@@ -119,6 +121,14 @@ export interface WorktreeState {
   ignored: string[]
   /** Null when it could not be found out. */
   unmerged: boolean | null
+}
+
+export interface ArchivedWorktreeCandidate {
+  id: string
+  title: string
+  branch: string
+  path: string
+  head: string
 }
 
 /**
@@ -485,6 +495,8 @@ export interface OyakataApi {
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
+  archivedWorktreeCandidates(): Promise<ArchivedWorktreeCandidate[]>
+  cleanArchivedWorktree(id: string, head: string): Promise<boolean>
   worktreeHasChanges(root: string, path: string): Promise<boolean>
   /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
   makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }>

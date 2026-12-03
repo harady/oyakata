@@ -85,7 +85,6 @@ import {
   setSessionUnread,
   unarchiveSession,
   stampArchived,
-  archivedWorktreesToRemove,
   unreadCount,
   withAttentionMarks,
   followAgentChange,
@@ -390,10 +389,6 @@ function openPullRequests(sessions: readonly Session[], pulls: Record<string, Re
   }
   return [...found.values()]
 }
-/** Archived sessions' worktrees are looked at this long after the start, then this often (see the sweep below). */
-const SWEEP_FIRST_MS = 15_000
-const SWEEP_EVERY_MS = 6 * 60 * 60_000
-
 /** Ask once about drafts whose last tab the user is closing, including a whole pane or workbench. */
 function closeFileTabs(
   currentState: () => AppState | null,
@@ -790,33 +785,10 @@ export function App() {
     })
   }, [state?.sessions])
 
-  // Archived sessions' own worktrees, a month on (see archivedWorktreesToRemove): taken away only
-  // when nothing would be lost (no changes, no ignored file differing, no commit only it has; not
-  // knowing counts as something). Looked at a little after the start, then every few hours.
+  const hasUnstampedArchives = state?.sessions.some((session) => session.archived && session.archivedAt === undefined)
   useEffect(() => {
-    let stopped = false
-    const sweep = async () => {
-      if (stopped || !stateRef.current) return
-      const now = Date.now()
-      update((s) => stampArchived(s, now))
-      const due = archivedWorktreesToRemove(stateRef.current, now)
-      if (!due.length) return
-      const gone = new Set(await window.oyakata.missingFolders(due.map((w) => w.path)))
-      for (const w of due) {
-        if (stopped || gone.has(w.path)) continue
-        const kept = await window.oyakata.worktreeState(w.root, w.path, w.branch)
-        if (kept.changes.length || kept.ignored.length || kept.unmerged !== false) continue
-        await window.oyakata.removeWorktree(w.root, w.path, w.branch, {})
-      }
-    }
-    const first = setTimeout(() => void sweep(), SWEEP_FIRST_MS)
-    const every = setInterval(() => void sweep(), SWEEP_EVERY_MS)
-    return () => {
-      stopped = true
-      clearTimeout(first)
-      clearInterval(every)
-    }
-  }, [update])
+    if (hasUnstampedArchives) update((s) => stampArchived(s, Date.now()))
+  }, [hasUnstampedArchives, update])
   useEffect(() => {
     terminals.setVendorSessionIdSource(() =>
       (stateRef.current?.sessions ?? []).flatMap((s) =>
@@ -3884,6 +3856,7 @@ function TabMenu(props: {
   onContinueIn: (form: ContinueIn) => void
   /** Edits the session's name in place on its tab; unset for a new session not yet started. */
   onRename?: () => void
+  onOpenTerminalWindow?: () => void
   onOpenShell?: (side?: 'right' | 'bottom') => void
   onCloseTab: () => void
   /** Closes the pane's other tabs; unset when the pane has no others. */
@@ -3996,6 +3969,7 @@ function TabMenu(props: {
             <hr />
           </>
         )}
+        {props.onOpenTerminalWindow && <MenuItem label={t('Open terminal in new window')} onPick={pick(props.onOpenTerminalWindow)} />}
         {props.onQuickCommands && <MenuItem label={t('Quick commands…')} onPick={pick(props.onQuickCommands)} />}
         {props.session.worktree?.branch && (
           <>
@@ -4648,6 +4622,7 @@ function Pane(props: {
           onContinueIn={(form) => props.onContinueIn(menuSession, form)}
           onQuickCommands={menuSession.draft || !menuSession.cwd ? undefined : () => props.onQuickCommands(menuSession.id, tabMenu)}
           onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
+          onOpenTerminalWindow={menuSession.id === shownId && terminals.canOpenTerminalWindow(menuSession.id) ? () => terminals.openTerminalWindow(menuSession) : undefined}
           onOpenShell={menuSession.draft || !menuSession.cwd ? undefined : (side) => props.onOpenShell(menuSession.id, side)}
           onCloseTab={() => props.onCloseTab(menuSession.id)}
           onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}

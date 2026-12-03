@@ -96,8 +96,60 @@ const shot = async (page, name) => {
 }
 try {
   const first = await app.firstWindow()
+  const wbRow = (page, name) => page.locator('.workbench-list li', { hasText: name })
   await first.waitForSelector('.sidebar')
   check('the first window draws its workbench’s session', await until(async () => (await termText(first)).includes('shell-ready s_one')), JSON.stringify((await termText(first)).slice(0, 300)))
+
+  // An auxiliary terminal window moves the drawing itself. Input and output remain in the
+  // same session even when its tab is hidden and shown again.
+  const openTerminalWindow = async () => {
+    await first.locator('.pane .tab', { hasText: 'One' }).click({ button: 'right' })
+    const action = first.getByRole('menu', { name: 'Tab', exact: true }).getByText('Open terminal in new window', { exact: true })
+    await action.waitFor({ timeout: 10_000 })
+    const [opened] = await Promise.all([
+      app.waitForEvent('window', { timeout: 15_000 }),
+      action.click(),
+    ])
+    return opened
+  }
+  await first.evaluate(() => { globalThis.testOriginalTerminal = document.querySelector('.pane .xterm') })
+  const terminalWindow = await openTerminalWindow()
+  const body = terminalWindow.locator('.terminal-window .xterm')
+  await body.waitFor({ timeout: 15_000 })
+  check('the terminal leaves its pane and keeps its output', (await first.locator('.pane .xterm').count()) === 0 &&
+    (await terminalWindow.locator('.xterm-rows').innerText()).includes('shell-ready s_one'))
+  check('the original window keeps the workbench and offers to show the terminal', (await first.locator('.pane .tab-title').first().innerText()) === 'One' &&
+    (await first.getByRole('button', { name: 'Show terminal window' }).isVisible()) && saved().workbenches.length === 3)
+  await first.getByRole('button', { name: 'Show terminal window' }).click()
+  check('showing the terminal again keeps a single auxiliary window', app.windows().length === 2)
+  await body.click()
+  await terminalWindow.keyboard.type('from the auxiliary window')
+  await terminalWindow.keyboard.press('Enter')
+  check('typing there reaches the running session', await until(async () =>
+    (await terminalWindow.locator('.xterm-rows').innerText()).includes('said: from the auxiliary window')))
+  await shot(terminalWindow, 'windows-terminal.png')
+  await terminalWindow.getByRole('button', { name: 'Return terminal to pane' }).click()
+  check('returning the terminal closes the window and restores the same drawing', await until(async () =>
+    app.windows().length === 1 && await first.evaluate(() => document.querySelector('.pane .xterm') === globalThis.testOriginalTerminal)))
+  check('the restored terminal includes what happened while it was away', (await termText(first)).includes('said: from the auxiliary window'))
+  await first.locator('.pane .xterm').click()
+  await first.keyboard.type('back in the pane')
+  await first.keyboard.press('Enter')
+  check('the session still accepts input in its original pane', await until(async () => (await termText(first)).includes('said: back in the pane')))
+  const closedFromFrame = await openTerminalWindow()
+  await closedFromFrame.locator('.terminal-window .xterm').waitFor({ timeout: 15_000 })
+  const inWorkbench = (name) => wbRow(first, name).locator('.workbench')
+  await inWorkbench('Docs').click()
+  await first.locator('.pane .tab-title', { hasText: 'Two' }).waitFor()
+  check('switching workbenches leaves the auxiliary terminal open', await until(async () =>
+    saved().activeWorkbenchId === 'wb_docs' && (await closedFromFrame.locator('.xterm-rows').innerText()).includes('said: back in the pane')))
+  const nativeTerminal = await app.browserWindow(closedFromFrame)
+  await nativeTerminal.evaluate((win) => win.close())
+  await nativeTerminal.dispose()
+  await inWorkbench('Main').click()
+  check('closing from the window frame also returns the same terminal', await until(async () =>
+    app.windows().length === 1 && saved().activeWorkbenchId === 'wb_main' &&
+    await first.evaluate(() => document.querySelector('.pane .xterm') === globalThis.testOriginalTerminal)))
 
   // A workbench in a window of its own.
   const opened = app.waitForEvent('window')
@@ -116,7 +168,6 @@ try {
   check('opening the same workbench again makes no other window', app.windows().length === 2, String(app.windows().length))
 
   // The sidebar marks the workbench another window shows; choosing it goes there, not here.
-  const wbRow = (page, name) => page.locator('.workbench-list li', { hasText: name })
   check('the sidebar marks the workbench another window shows', await until(async () => (await wbRow(first, 'Docs').locator('.wb-elsewhere').count()) === 1 && (await wbRow(second, 'Main').locator('.wb-elsewhere').count()) === 1))
   check('and only that one', (await first.locator('.workbench-list .wb-elsewhere').count()) === 1 && (await second.locator('.workbench-list .wb-elsewhere').count()) === 1)
   await shot(first, 'windows-3-marked.png')
@@ -181,8 +232,9 @@ try {
   check('the second window draws the first’s session too, from what it printed lately', await until(async () => (await termText(second)).includes('shell-ready s_one')))
   await first.locator('.pane .xterm').first().click()
   await first.keyboard.type('hello from the first\r')
-  check('what it prints shows in both windows', await until(async () => (await termText(first)).includes('said: hello from the first') && (await termText(second)).includes('said: hello from the first')))
+  const printedInBoth = await until(async () => (await termText(first)).includes('said: hello from the first') && (await termText(second)).includes('said: hello from the first'))
   const [a, b] = [await termText(first), await termText(second)]
+  check('what it prints shows in both windows', printedInBoth, printedInBoth ? '' : JSON.stringify({ first: a, second: b }))
   check('what it printed lately came once to the window drawing it anew, and not again to the other', count(a, 'shell-ready s_one') === 1 && count(b, 'shell-ready s_one') === 1, `${count(a, 'shell-ready s_one')}, ${count(b, 'shell-ready s_one')}`)
   await shot(second, 'windows-2-drawn-in-both.png')
 
