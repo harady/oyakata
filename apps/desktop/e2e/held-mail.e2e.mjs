@@ -35,7 +35,8 @@ const heldNow = () => {
 }
 
 // The stand-in. As Claude Code ('claude'): draws its input box, tells its turns through the hooks
-// the app passes with --settings, and works on while a file says so. As Codex ('codex'): at rest.
+// the app passes with --settings, and works on while a file says so. As Codex ('codex'): at rest
+// except for the short turns started by notices received in its terminal.
 // Each writes its address for the oyakata command when it starts.
 const standIn = join(userData, 'stand-in.mjs')
 writeFileSync(
@@ -48,8 +49,10 @@ writeFileSync(out('url'), process.env.OYAKATA_CLI_URL ?? '')
 appendFileSync(out('started'), 'started\\n')
 const settingsAt = args.indexOf('--settings')
 const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks ?? {} : {}
+const relay = join(process.env.OYAKATA_E2E_OUT, 'session-hooks', process.env.OYAKATA_SESSION_ID ?? '', process.platform === 'win32' ? 'codex-hook.cmd' : 'codex-hook.sh')
+const codexHookUrl = who === 'codex' && existsSync(relay) ? /["'](http:[^"']+)["']/.exec(readFileSync(relay, 'utf8'))?.[1] : undefined
 const hook = (name) => {
-  const url = hooks[name]?.[0]?.hooks?.[0]?.url
+  const url = codexHookUrl ?? hooks[name]?.[0]?.hooks?.[0]?.url
   return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in-' + who }) }).catch(() => {}) : Promise.resolve()
 }
 const box = () => {
@@ -88,7 +91,13 @@ process.stdin.on('data', (d) => {
         if (reply?.ok) appendFileSync(out('settled'), last + '\\n----\\n')
       }), 300)
     })
-  } else process.stdout.write('› ')
+  } else {
+    process.stdout.write('› ')
+    // A notice starts a turn too. Report it so the next notice waits for its Stop hook.
+    void hook('UserPromptSubmit').then(() => hook('Stop')).then((reply) => {
+      if (reply?.ok) appendFileSync(out('settled'), last + '\\n----\\n')
+    })
+  }
 })
 // Told by the test through a file: 'work' starts a long turn, 'stop' ends it.
 setInterval(() => {
@@ -249,7 +258,7 @@ try {
     check('the app finds the host it left', await until(() => hostOf() === host, 20_000), `${hostOf()} ${host}`)
     check(
       'the sender of the one too old is told so (typed into Codex, run on by the host)',
-      await until(() => read('codex', 'paste').includes('[Oyakata: your message to the session "Lead" was not delivered: Oyakata restarted while it waited, and an hour passed before the session could take it. Send it again if it is still wanted.]'), 30_000),
+      await until(() => read('codex', 'settled').includes('[Oyakata: your message to the session "Lead" was not delivered: Oyakata restarted while it waited, and an hour passed before the session could take it. Send it again if it is still wanted.]'), 30_000),
       read('codex', 'paste').slice(-300),
     )
     const list = await asCodex('session', 'list')
