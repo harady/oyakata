@@ -42,6 +42,8 @@ export interface ScheduledTask {
    * does not end in time) skips that run. "Run now" does not look at it.
    */
   precheck?: string
+  /** How long a missed run is eligible to catch up. Unset means a week. */
+  catchUpMinutes?: number
   createdAt: number
 }
 
@@ -73,6 +75,7 @@ export interface ScheduledRun {
 
 /** Missed times older than this are not run, only recorded as skipped. */
 export const SCHEDULED_CATCH_UP_MS = 7 * 24 * 60 * 60 * 1000
+export const SCHEDULED_CATCH_UP_MAX_MINUTES = SCHEDULED_CATCH_UP_MS / 60_000
 /** The longest a task's check can be, in characters. */
 export const SCHEDULED_PRECHECK_MAX = 1000
 /** Runs kept per task: the oldest go first. */
@@ -264,24 +267,33 @@ export interface DueDecision {
 
 /**
  * What a task should do now: the times it was due since it was last looked at (`since`), up to
- * `now`. The latest is run, unless older than a week or the previous run is still going; the ones
+ * `now`. The latest is run within the task's catch-up window, unless the previous run is still going; the ones
  * before it were missed (the app was not running, or the computer slept) and are only recorded.
  */
-export function decideDue(task: Pick<ScheduledTask, 'id' | 'enabled' | 'schedule'>, since: number, now: number, previousRunning: boolean): DueDecision {
+export function decideDue(task: Pick<ScheduledTask, 'id' | 'enabled' | 'schedule' | 'catchUpMinutes'>, since: number, now: number, previousRunning: boolean): DueDecision {
   if (!task.enabled || now <= since) return { run: null, skipped: [] }
   // Past a week back, nothing is run; only that week is looked at, so a long sleep stays cheap.
   const from = Math.max(since, now - SCHEDULED_CATCH_UP_MS)
   const due = dueBetween(task.schedule, from, now)
   if (!due.length) return { run: null, skipped: [] }
   const latest = due[due.length - 1]!
-  const missed = due.slice(0, -1)
+  const grace = (task.catchUpMinutes ?? SCHEDULED_CATCH_UP_MAX_MINUTES) * 60_000
+  const inTime = now - latest <= grace
+  const missed = inTime ? due.slice(0, -1) : due
   const skipped: ScheduledRun[] = missed.slice(-MISSED_LISTED).map((dueAt) => ({ taskId: task.id, dueAt, at: now, status: 'skipped-missed' }))
   if (missed.length > MISSED_LISTED) skipped[0]!.detail = `${missed.length - MISSED_LISTED + 1} times missed up to this one`
+  if (!inTime) return { run: null, skipped }
   if (previousRunning) {
     skipped.push({ taskId: task.id, dueAt: latest, at: now, status: 'skipped-running' })
     return { run: null, skipped }
   }
   return { run: latest, skipped }
+}
+
+export function cleanCatchUpMinutes(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= SCHEDULED_CATCH_UP_MAX_MINUTES
+    ? value
+    : undefined
 }
 
 /** A task's check as saved or typed: one line, trimmed; undefined when nothing is left. */
