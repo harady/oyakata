@@ -568,6 +568,9 @@ try {
   check('removing it leaves that worktree and its branch, unasked', existsSync(join(cli, 'README.md')) && branches().includes('worktree-from-cli') && !(await questions.asked()).some((m) => m.includes('deleted too')), (await questions.asked()).join(' | '))
 
   // A worktree taken away outside the app: the session says so, and does not start elsewhere.
+  // Creating this worktree registers a fresh folder check interval on the test clock.
+  await page.clock.install()
+  const folderCheckMs = 5_000
   await newSessionIn('In the repository')
   await pickWorktree('New worktree')
   await page.locator('.new-page .start').click()
@@ -594,6 +597,7 @@ try {
     }
   }
   await takeAway(doomed.worktree.path)
+  await page.clock.runFor(folderCheckMs)
   check('the sidebar notices its worktree is gone', await until(page, async () => (await doomedRow.innerText()).includes('Worktree gone')), await doomedRow.innerText())
   check('its pane says so instead of a terminal', await until(page, async () => (await doomedPane.locator('.pane-gone').count()) === 1 && (await doomedPane.locator('.pane-body').count()) === 0))
   await shot('worktree-4-gone.png')
@@ -602,6 +606,7 @@ try {
   check('Make it again makes it again where it was, on its branch', await until(page, async () => existsSync(doomed.worktree.path) && git(doomed.worktree.path, 'rev-parse', '--abbrev-ref', 'HEAD') === doomed.worktree.branch, GIT_CHAIN_MS))
   check('its folder back, the mark goes', await until(page, async () => !(await doomedRow.innerText()).includes('Worktree gone') && (await doomedPane.locator('.pane-gone').count()) === 0), await doomedRow.innerText())
   await takeAway(doomed.worktree.path)
+  await page.clock.runFor(folderCheckMs)
   await until(page, async () => (await doomedRow.innerText()).includes('Worktree gone'))
   // Its branch gone too: it cannot be made again, and says why.
   git(repo, 'branch', '-D', doomed.worktree.branch)
