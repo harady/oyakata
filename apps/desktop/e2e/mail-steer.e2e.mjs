@@ -53,7 +53,9 @@ setInterval(() => {
   const what = readFileSync(cue, 'utf8').trim()
   rmSync(cue)
   if (what === 'finish') complete()
+  if (what === 'ack') acknowledge?.()
 }, 100)
+let acknowledge
 let rest = ''
 if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', (d) => {
   rest += d
@@ -66,10 +68,15 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', (d
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in' } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') out({ id: m.id, result: { thread: { id: '${THREAD}', cwd: m.params.cwd }, model: 'stand-in' } })
     else if (m.method === 'turn/start') {
-      turn = 'turn-' + ++n
-      out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
-      out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
-      if (!text.includes('work long')) setTimeout(complete, 300)
+      const accept = () => {
+        acknowledge = undefined
+        turn = 'turn-' + ++n
+        out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
+        out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
+        if (!text.includes('work long')) setTimeout(complete, 300)
+      }
+      if (text.includes('wait for start acknowledgement')) acknowledge = accept
+      else accept()
     } else if (m.method === 'thread/compact/start') {
       // The conversation compacted as a turn of its own, lasting until the test says 'finish'.
       out({ id: m.id, result: {} })
@@ -345,6 +352,30 @@ try {
   await sleep(3000)
   check('and only once', count('turn/start', 'sent while compacting') === 1 && count('turn/steer', 'sent while compacting') === 0)
 
+  await advanceMainTime(app, 61_000)
+
+  await waitForCodexDone()
+  const pendingText = 'wait for start acknowledgement'
+  const heldAtRest = await send('s_helper', 'Codex chat', pendingText)
+  check('an idle Codex chat has not taken mail just because the turn request was written',
+    heldAtRest.ok && heldAtRest.message.startsWith('Held for "Codex chat"') && count('turn/start', pendingText) === 1,
+    JSON.stringify(heldAtRest))
+  const heldOnDisk = () => {
+    try {
+      return JSON.parse(readFileSync(join(userData, 'held-messages.json'), 'utf8')).messages
+        .some((m) => m.unsure === true && m.text.includes(pendingText))
+    } catch {
+      return false
+    }
+  }
+  check('unacknowledged mail is kept on disk', await until(heldOnDisk))
+  const notices = () => (read('s_helper', 'paste').match(/"Codex chat" \([^)]*\) has been typed in there now/g) ?? []).length
+  const beforeAck = notices()
+  await sleep(4000)
+  check('waiting for a reply does not send a second copy', count('turn/start', pendingText) === 1 && heldOnDisk())
+  cue('codex', 'ack')
+  check('the late acknowledgement settles it and tells the sender', await until(() => notices() > beforeAck && !heldOnDisk(), 30_000))
+  check('and only the first copy went in', count('turn/start', pendingText) === 1)
   await advanceMainTime(app, 61_000)
 
   // D. Two taken mid-turn, then refused late, A first, then B: held again in the order they were

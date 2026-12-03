@@ -1411,13 +1411,14 @@ const MAIL_AFTER_INPUT_MS = 5000
  * and why is kept for it (see mailNotTypedWhy). `midTurn`: into the turn under way instead, while
  * Claude Code in a terminal works (see typeIntoTurn).
  */
-export function typeMail(sessionId: string, text: string, vendor: string, midTurn = false): boolean | Promise<boolean | 'unsure'> {
+export function typeMail(sessionId: string, text: string, vendor: string, midTurn = false, checkOnly = false): boolean | Promise<boolean | 'unsure'> {
   const why = mailNotNow(sessionId, vendor, midTurn)
   if (why) {
     mailNotTyped.set(sessionId, { why, at: Date.now() })
     return false
   }
   mailNotTyped.delete(sessionId)
+  if (checkOnly) return true
   return midTurn ? typeIntoTurn(sessionId, text, vendor) : sendMessage(sessionId, text, vendor)
 }
 

@@ -51,6 +51,8 @@ interface CodexSession {
   /** What each request the app sent does with its answer. */
   answers: Map<number | string, (result: unknown, error?: string) => void>
   threadId: string | null
+  threadOpened: boolean
+  recoverThread?: () => Promise<void>
   /** The turn under way, which a message joins and Stop ends. */
   turnId: string | null
   turnDiff?: { id: string; phase: 'working' | 'completed' | 'stopped'; diff?: string | null }
@@ -122,6 +124,7 @@ export function codexServerStarted(
   onRateLimits: (rateLimits: unknown) => void,
   onFailed: (message: string) => void,
   onFollowUpSent: () => void,
+  retained?: { id: string; cwd: string },
 ): (data: string) => void {
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
   const s: CodexSession = {
@@ -132,6 +135,7 @@ export function codexServerStarted(
     nextId: start ? 1 : Date.now(),
     answers: new Map(),
     threadId: start?.verifyResume ? null : start?.resume ?? null,
+    threadOpened: false,
     turnId: null,
     reportTurnDiff: () => page('codex:turn-diff-changed', sessionId),
     compaction: null,
@@ -191,6 +195,7 @@ export function codexServerStarted(
       s.reportTurnDiff()
     }
     s.threadId = threadId
+    s.threadOpened = true
     onThread(threadId)
     drainChatQueue(sessionId, s)
   }
@@ -232,6 +237,12 @@ export function codexServerStarted(
     }
     write(hello!)
     if (!start.beforeTurn) openThread()
+  } else if (retained) {
+    let recovering: Promise<void> | undefined
+    s.recoverThread = () => recovering ??= readIdleThread(sessionId, s, retained.id, retained.cwd).then((idle) => {
+      if (idle && !s.threadOpened) opened(retained.id)
+    }).finally(() => { recovering = undefined })
+    void s.recoverThread()
   }
   return (data) => {
     if (sessions.get(sessionId) !== s) return
@@ -283,6 +294,7 @@ export function codexServerStarted(
             releaseSession(sessionId)
             if (s.reviewTurnId === event.turnId) s.reviewTurnId = undefined
             if (s.startingTurn) s.startingTurn.endedTurnId = event.turnId
+            if (!s.threadOpened) void s.recoverThread?.()
             if (event.threadId === s.threadId && !compacted) {
               s.advanceFollowUps = event.status === 'completed'
             }
@@ -353,9 +365,11 @@ export async function codexServerIdle(sessionId: string, threadId: string, cwd: 
   const idle = () => !s.turnId && !s.startingTurn && !s.reviewTurnId && !s.compaction && !s.queued.length && !s.followUps.length && !s.answers.size
   if (!idle()) return false
   if (!s.adopted) return s.threadId === threadId
+  return (await readIdleThread(sessionId, s, threadId, cwd)) && idle()
+}
 
-  // The previous app opened the thread. Check the live server without loading history or
-  // resuming a thread that it doesn't have open.
+/** Checks the live server without loading or reopening any other conversation. */
+function readIdleThread(sessionId: string, s: CodexSession, threadId: string, cwd: string): Promise<boolean> {
   return new Promise<boolean>((done) => {
     const id = s.nextId++
     const timer = setTimeout(() => {
@@ -365,10 +379,16 @@ export async function codexServerIdle(sessionId: string, threadId: string, cwd: 
     s.answers.set(id, (result) => {
       clearTimeout(timer)
       const thread = (result as { thread?: { id?: unknown; cwd?: unknown; status?: { type?: unknown } } } | undefined)?.thread
-      done(sessions.get(sessionId) === s && idle() && thread?.id === threadId &&
+      done(sessions.get(sessionId) === s && thread?.id === threadId &&
         typeof thread.cwd === 'string' && sameFolder(thread.cwd, cwd) && thread.status?.type === 'idle')
     })
-    s.p.write(codexRequestLine(id, 'thread/read', { threadId, includeTurns: false }) + '\n')
+    try {
+      s.p.write(codexRequestLine(id, 'thread/read', { threadId, includeTurns: false }) + '\n')
+    } catch {
+      clearTimeout(timer)
+      s.answers.delete(id)
+      done(false)
+    }
   })
 }
 
@@ -497,6 +517,35 @@ export function codexServerTurnUnderWay(sessionId: string): boolean {
 /** How long Codex has to say whether it took a message into the turn under way, before it is not known. */
 const STEER_ANSWER_MS = 10_000
 
+/** Delivers held mail as a new turn, only once the app-server confirms that it accepted it. */
+export async function codexServerStartMail(
+  sessionId: string,
+  text: string,
+  beforeSend: () => boolean,
+  later: (what: SteerLater) => void,
+): Promise<SteerResult | 'left'> {
+  const s = sessions.get(sessionId)
+  const body = chatInput(text)
+  if (!s || !body) return 'refused'
+  if (!s.threadOpened) await s.recoverThread?.()
+  if (sessions.get(sessionId) !== s || !s.threadOpened || !s.threadId || s.turnId || s.startingTurn || s.reviewTurnId || s.compaction || s.queued.length || pendingApprovals().some((request) => request.sessionId === sessionId)) return 'refused'
+  if (!beforeSend()) return 'refused'
+  return new Promise((resolve) => {
+    let unknown = false
+    const timer = setTimeout(() => {
+      unknown = true
+      resolve('unknown')
+    }, STEER_ANSWER_MS)
+    const answered = (what: SteerLater) => {
+      clearTimeout(timer)
+      if (unknown) later(what)
+      else resolve(what === 'stopped' ? 'left' : what)
+    }
+    const rejected = () => answered(sessions.get(sessionId) === s ? 'refused' : 'stopped')
+    startChatTurn(sessionId, s, codexUserInput(body, []), rejected, () => answered('taken'))
+  })
+}
+
 /** What became of a message given into the turn under way (see codexServerSteer). */
 export type SteerResult = 'taken' | 'refused' | 'unknown'
 /** What Codex said, or what happened, after a message's result was not known (see codexServerSteer). */
@@ -535,7 +584,7 @@ export function codexServerSteer(sessionId: string, text: string, later: (what: 
   })
 }
 
-function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typeof codexUserInput>, onRejected?: () => void): void {
+function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typeof codexUserInput>, onRejected?: () => void, onStarted?: () => void): void {
   const model = typeof s.nextTurn.model === 'string' ? s.nextTurn.model : s.model
   const effort = typeof s.nextTurn.effort === 'string' ? s.nextTurn.effort : s.effort
   // The mode's settings take precedence over separate model and effort fields.
@@ -547,6 +596,7 @@ function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typ
     if (result === 'started') {
       s.model = model ?? s.model
       s.effort = effort
+      onStarted?.()
     } else {
       onRejected?.()
       if (collaborationMode && error) s.report({ kind: 'codex-plan-mode', enabled: s.mode === 'plan', error })

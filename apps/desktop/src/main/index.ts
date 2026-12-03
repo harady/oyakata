@@ -175,6 +175,7 @@ import {
   codexServerSend,
   codexServerSetTurnOptions,
   codexServerStarted,
+  codexServerStartMail,
   codexServerSteer,
   codexServerTurnUnderWay,
   editCodexFollowUp,
@@ -1727,6 +1728,13 @@ function registerIpc(): void {
   /** Why a Codex session's app-server was let go of, to say with its end. */
   const codexFailures = new Map<string, string>()
 
+  function retainedCodexThread(req: SpawnRequest): { id: string; cwd: string } | undefined {
+    if (!req.adopt) return undefined
+    const saved = parseState(appState())?.sessions.find((s) => s.id === req.sessionId)
+    if (!saved || !sameFolder(saved.cwd, req.cwd) || !isValidVendorSessionId(saved.vendorSessionId)) return undefined
+    return { id: saved.vendorSessionId, cwd: req.cwd }
+  }
+
   /**
    * A session's process, started or taken up: what it prints goes to the page, and its end too.
    * A chat-only session's output is read here instead (see claudeStreamSessions.ts and
@@ -1763,6 +1771,7 @@ function registerIpc(): void {
               },
               // The person's words, as what they send from the message box (see stream:send).
               () => delegated.personPrompted(req.sessionId),
+              retainedCodexThread(req),
             )
           : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)
       ptys.set(req.sessionId, p)
@@ -2851,6 +2860,12 @@ app.whenReady().then(async () => {
       status: (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
       agentEnded: agentEndedHere,
       type: (id, text) => actInWindow(id, { kind: 'mail', text }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
+      startCodex: async (id, text, beforeSend, later) => {
+        const ready = await actInWindow(id, { kind: 'mail', text: '', checkOnly: true }, PHONE_ACT_MS, (why) => mailNotTaken(id, why))
+        if (ready !== true || movingCodex.has(id) || unconfirmedCodex.has(id)) return 'refused'
+        mailNotTaken(id, 'codex-not-ready')
+        return codexServerStartMail(id, text, beforeSend, later)
+      },
       command: (id, text) => phoneAct(id, { kind: 'command', text }),
       delegated: (id, plain) => delegated.asked(id, plain),
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window

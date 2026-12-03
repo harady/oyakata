@@ -366,7 +366,14 @@ async function checkAdoptedHandoff() {
     const composer = page.locator('.composer textarea')
     await composer.press('ArrowUp')
     check('a reopened chat recalls its previous prompt from the conversation', await composer.inputValue() === 'first follow-up')
-    await composer.fill('')
+    await composer.fill('Continue the adopted chat')
+    await composer.press('Enter')
+    check('the adopted server can start another turn in the saved conversation',
+      await until(() => sent().some((m) => m.method === 'turn/start' &&
+        m.params.threadId === THREAD && m.params.input.some((item) => item.text === 'Continue the adopted chat'))) &&
+      host() === hostPid && appServers() === starts)
+    await page.locator('.chat-list').getByText('Got it: Continue the adopted chat', { exact: true }).waitFor()
+    check('the adopted conversation is at rest again', await settled(page))
     await page.locator('.pane .tab.on, .pane .pane-title').first().click({ button: 'right' })
     await page.locator('.tab-menu').getByText('Change working location…').click()
     check('the restarted app takes up the same host and Codex server', await until(() => move.isEnabled()) && host() === hostPid && appServers() === starts)
