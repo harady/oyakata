@@ -881,6 +881,24 @@ try {
   check('stopping the project preview removes its card and terminal', await until(async () =>
     !(await localPreviews.count()) && !(await page.locator('.pane .tab-title').filter({ hasText: /^Sample app$/ }).count())))
   check('running a project preview leaves the launch file intact', readFileSync(launchFile, 'utf8') === launchContents)
+
+  const previewRepo = join(userData, 'preview repository')
+  const previewCheckout = join(userData, 'linked preview checkout')
+  const emptyHooks = join(userData, 'preview-empty-hooks')
+  mkdirSync(previewRepo)
+  mkdirSync(emptyHooks)
+  const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=' + emptyHooks, '-c', 'user.name=Example',
+    '-c', 'user.email=example@example.test', '-C', previewRepo, ...args], { windowsHide: true })
+  git('init', '--quiet')
+  git('commit', '--quiet', '--allow-empty', '-m', 'Initial')
+  git('worktree', 'add', '--quiet', '-b', 'preview', previewCheckout)
+  mkdirSync(join(previewCheckout, '.claude'))
+  const previewSubfolder = join(previewCheckout, 'nested')
+  mkdirSync(previewSubfolder)
+  writeFileSync(join(previewCheckout, '.claude', 'launch.json'), launchContents)
+  const checkoutPreviews = await page.evaluate((folder) => window.oyakata.projectPreviews(folder), previewSubfolder)
+  check('a linked checkout uses its own launch configuration even from a subfolder',
+    checkoutPreviews.entries.length === 1 && checkoutPreviews.entries[0].name === 'Sample app')
   await turnEnded()
 
   const sessionId = 's_chat'

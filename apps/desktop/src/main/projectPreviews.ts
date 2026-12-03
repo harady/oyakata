@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
-import { open, realpath, stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import JSON5 from 'json5'
+import { readBoundedFile } from './readBoundedFile.ts'
 import type { ProjectPreview } from '../shared/api'
 
 const LAUNCH_FILE = '.claude/launch.json'
@@ -70,20 +71,9 @@ async function readLaunches(root: string): Promise<PreviewLaunch[]> {
   })
   if (!path) return []
   if (!within(base, path) || !(await stat(path)).isFile()) throw new Error('The preview configuration must be a file inside the project.')
-  const file = await open(path, 'r')
-  try {
-    const bytes = Buffer.alloc(MAX_LAUNCH_BYTES + 1)
-    let length = 0
-    while (length < bytes.length) {
-      const { bytesRead } = await file.read(bytes, length, bytes.length - length, length)
-      if (!bytesRead) break
-      length += bytesRead
-    }
-    if (length > MAX_LAUNCH_BYTES) throw new Error('The preview configuration is too large.')
-    return parseLaunchFile(bytes.toString('utf8', 0, length))
-  } finally {
-    await file.close()
-  }
+  const bytes = await readBoundedFile(path, MAX_LAUNCH_BYTES)
+  if (!bytes) throw new Error('The preview configuration is too large or changed while being read.')
+  return parseLaunchFile(bytes.toString('utf8'))
 }
 
 export async function projectPreviews(root: string): Promise<ProjectPreview[]> {
