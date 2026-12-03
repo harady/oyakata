@@ -257,8 +257,10 @@ try {
     return JSON.parse(reply.message)
   }
   const repos = (await inventory('repo', 'list')).map((row) => normalize(row.path))
+  const commonGitDir = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: repo, encoding: 'utf8' }).trimEnd()
+  const repositoryPath = dirname(normalize(commonGitDir))
   check('repo list finds open projects once, including unborn and bare-backed repositories', new Set(repos).size === repos.length &&
-    [checkoutPath, filesRepo, unbornRepo, bareRepo].map(normalize).every((path) => repos.includes(path)) && !repos.includes(normalize(userData)), JSON.stringify(repos))
+    [repositoryPath, filesRepo, unbornRepo, bareRepo].map(normalize).every((path) => repos.includes(path)) && !repos.includes(normalize(userData)), JSON.stringify(repos))
   const occupied = await inventory('worktree', 'ps')
   check('worktree ps lists the actual running shell in its own repository, even when the command cwd differs', occupied.length === 1 &&
     normalize(occupied[0].path) === checkoutPath && JSON.stringify(occupied[0].sessionIds) === JSON.stringify(['s_cli']), JSON.stringify(occupied))
