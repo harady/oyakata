@@ -9,16 +9,27 @@ import { openInBrowser } from './browserOpen'
 import { toggleSide } from './rightSidebar'
 import { requestChangesFind } from './changesFind'
 import { requestBrowserFind } from './browser'
+import { WorktreeCleanup } from './worktreeCleanup'
 
 type Item = { label: string; keys?: string; run: () => void } | 'separator'
 
 /** The window's own commands, sent to the main process. */
 const win = (action: MenuAction) => () => window.oyakata.menuAction(action)
 
-export function AppMenu(props: { onNewSession: () => void; onJump: () => void; onQuickOpen?: () => void; onShortcuts: () => void; onSettings: () => void; onCheckForUpdates: () => void }) {
+export function AppMenu(props: {
+  onNewSession: () => void
+  onJump: () => void
+  onQuickOpen?: () => void
+  onSwitchBrowser: () => void
+  onShortcuts: () => void
+  onSessionResources: () => void
+  onSettings: () => void
+  onCheckForUpdates: () => void
+}) {
   const [open, setOpen] = useState(false)
   const [group, setGroup] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
+  const [showCleanup, setShowCleanup] = useState(false)
 
   const groups: { name: string; items: Item[] }[] = [
     {
@@ -52,6 +63,8 @@ export function AppMenu(props: { onNewSession: () => void; onJump: () => void; o
         { label: t('Files, changes and history'), keys: 'Ctrl+Shift+L', run: toggleSide },
         // A tab of the app's browser, in the pane in use, to type an address in.
         { label: t('New browser tab'), run: () => openInBrowser('') },
+        { label: t('Switch to the browser or back'), run: props.onSwitchBrowser },
+        { label: t('Resource manager…'), run: props.onSessionResources },
         'separator',
         { label: t('Zoom in'), keys: 'Ctrl+=', run: win('zoomIn') },
         { label: t('Zoom out'), keys: 'Ctrl+-', run: win('zoomOut') },
@@ -61,6 +74,7 @@ export function AppMenu(props: { onNewSession: () => void; onJump: () => void; o
         'separator',
         { label: t('Reload'), run: win('reload') },
         { label: t('Developer tools'), keys: 'F12', run: win('devTools') },
+        { label: t('Clean up archived worktrees…'), run: () => setShowCleanup(true) },
       ],
     },
     {
@@ -115,6 +129,7 @@ export function AppMenu(props: { onNewSession: () => void; onJump: () => void; o
 
   return (
     <div className="app-menu" ref={ref}>
+      {showCleanup && <WorktreeCleanup onClose={() => setShowCleanup(false)} />}
       <button
         className="app-menu-button"
         aria-label={t('Menu')}
@@ -189,7 +204,7 @@ const WINDOW_ACTIONS: Partial<Record<ShortcutId, MenuAction>> = {
  * app's even while a terminal has the keyboard. `actions` says what each does now; one with
  * no action here is left to whatever has the keyboard.
  */
-export function useAppShortcuts(actions: Partial<Record<ShortcutId, () => void>>): void {
+export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: string) => void>>): void {
   const ref = useRef(actions)
   ref.current = actions
   useEffect(() => {
@@ -210,13 +225,21 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, () => void>>
         return
       }
       if (id === 'clearUnread' && e.target instanceof Element && e.target.closest('.xterm')) return
-      const run = windowAction ? () => window.oyakata.menuAction(windowAction) : ref.current[id]
-      if (!run) return
+      let key = e.key
+      if (id === 'removeHoveredWorkbench') {
+        if (e.target instanceof Element && e.target.closest('input, select, textarea:not(.xterm-helper-textarea), [contenteditable]:not([contenteditable=false])')) return
+        const row = document.querySelector<HTMLElement>('.workbench-list > [data-removable-workbench]:hover')
+        if (!row?.dataset.removableWorkbench) return
+        key = row.dataset.removableWorkbench
+      }
+      const run = ref.current[id]
+      if (!windowAction && !run) return
       e.preventDefault()
       e.stopPropagation()
       // Held down, closing and splitting happen once; the repeats go nowhere (not to a terminal either).
       if (e.repeat && !repeatsWhileHeld(id)) return
-      run()
+      if (windowAction) window.oyakata.menuAction(windowAction)
+      else run?.(key)
     }
     const moveConversation = (step: -1 | 1) => {
       if (hasOverlay()) return

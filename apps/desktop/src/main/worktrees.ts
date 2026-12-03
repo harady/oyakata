@@ -31,10 +31,10 @@ interface GitResult {
 
 /**
  * What every git the app runs starts with. A repository's own configuration can name commands
- * for git to run (a file system monitor); those never run for the app. Nor does it take locks it
- * can do without, so an agent committing meanwhile is never held up.
+ * for git to run (a file system monitor), which the app disables. Turn off optional locks and
+ * diff's separate index refresh so background reads do not race with staging or committing.
  */
-const SAFE_GIT = ['--no-optional-locks', '-c', 'core.fsmonitor=false']
+const SAFE_GIT = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'diff.autoRefreshIndex=false']
 
 /**
  * The git the app has running, by the folder each is about. On Windows a folder a process works
@@ -56,7 +56,7 @@ async function gitIdle(folder: string, ms = 10_000): Promise<void> {
   }
 }
 
-/** The same, for a program that runs git itself (gh): git takes it from its environment. */
+/** Disable optional locks and the repository's file system monitor for git spawned by gh. */
 export const SAFE_GIT_ENV: Record<string, string> = { GIT_OPTIONAL_LOCKS: '0', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: 'false' }
 
 /** The error of a read left out because its folder is being taken away. */
@@ -759,6 +759,44 @@ export async function worktreeHasChanges(root: string, path: string): Promise<bo
   if (sameFolder(root, path) || !existsSync(path) || !(await registered(root, path))) return false
   const status = await git(path, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal'], 5_000, undefined, { optional: true })
   return status.ok && status.out.length > 0
+}
+
+/** A clean checkout whose commits are all present in the repository's known remote refs. */
+export async function cleanArchivedWorktreeHead(tree: Pick<SessionWorktree, 'root' | 'path' | 'branch'>): Promise<string | null> {
+  const { root, path, branch } = tree
+  if (isNetworkPath(root) || isNetworkPath(path) || sameFolder(root, path) ||
+      !sameFolder(await realpath(path).catch(() => ''), path) || !(await registered(root, path))) return null
+  const ref = await git(path, ['symbolic-ref', '-q', 'HEAD'], 5_000)
+  if (!ref.ok || ref.out.trim() !== `refs/heads/${branch}`) return null
+  const head = await git(path, ['rev-parse', '--verify', 'HEAD'], 5_000)
+  const commit = head.ok ? cleanCommitId(head.out.trim()) : undefined
+  if (!commit) return null
+  const unique = await git(root, ['rev-list', '-1', commit, '--not', '--remotes'], 10_000, undefined, { localObjectsOnly: true })
+  if (!unique.ok || unique.out.trim()) return null
+  const status = await git(path, ['status', '--porcelain', '--ignored', '--untracked-files=normal', '--ignore-submodules=none'], 15_000)
+  if (!status.ok || status.out) return null
+  // Status and worktree remove can both skip tracked files marked assume-unchanged or skip-worktree.
+  // Only ordinary cached entries (H) let us rely on a clean status.
+  const indexed = await git(path, ['ls-files', '-v', '-z'], 15_000)
+  return indexed.ok && indexed.out.split('\0').every((entry) => !entry || entry.startsWith('H ')) ? commit : null
+}
+
+/** A new change after listing keeps the checkout. The branch stays available to recreate it. */
+export async function cleanArchivedWorktree(
+  tree: Pick<SessionWorktree, 'root' | 'path' | 'branch'>, expectedHead: string, stillEligible: () => boolean,
+): Promise<boolean> {
+  const key = folderKey(tree.path)
+  if (closing.has(key)) return false
+  closing.add(key)
+  try {
+    await gitIdle(tree.path)
+    if (await cleanArchivedWorktreeHead(tree) !== expectedHead || !stillEligible()) return false
+    const removed = await git(tree.root, ['worktree', 'remove', '--', tree.path], 60_000)
+    if (removed.ok) forgetMade(tree.path)
+    return removed.ok
+  } finally {
+    closing.delete(key)
+  }
 }
 
 /** Whether a folder has anything in it. */

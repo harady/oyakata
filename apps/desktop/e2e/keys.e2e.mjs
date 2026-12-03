@@ -8,6 +8,7 @@
 // view can be opened by keys.
 
 import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -23,7 +24,10 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
 const waiter = join(userData, 'waiting-agent.mjs')
 writeFileSync(waiter, "process.stdout.write('stand-in agent ready\\r\\n'); process.stdin.resume()\n")
-const shell = (name, i) => ({ id: `s_${name}`, vendor: 'shell', cwd: repo, title: `Shell ${name}`, createdAt: i, lastActiveAt: 100 + i })
+// Use a repository with no worktree named after the search query.
+const project = join(userData, 'project')
+execFileSync('git', ['init', '--quiet', '-b', 'main', project], { cwd: userData, windowsHide: true })
+const shell = (name, i) => ({ id: `s_${name}`, vendor: 'shell', cwd: project, title: `Shell ${name}`, createdAt: i, lastActiveAt: 100 + i })
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -31,7 +35,7 @@ writeFileSync(
     sessions: [
       shell('alpha', 1),
       shell('beta', 2),
-      { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Agent work', createdAt: 3, lastActiveAt: 103 },
+      { id: 's_claude', vendor: 'claude', cwd: project, title: 'Agent work', createdAt: 3, lastActiveAt: 103 },
       { ...shell('gamma', 4), cwd: appDir },
       ...Array.from({ length: 4 }, (_, i) => shell(`extra-${i}`, i + 5)),
     ],
@@ -199,14 +203,28 @@ try {
   check('Esc closes the menu', (await modelMenu.count()) === 0)
   check('and gives the keyboard back to the terminal', await page.evaluate(() => document.activeElement?.closest('.xterm') !== null))
   await page.keyboard.press('Control+Shift+KeyE')
-  check('Ctrl+Shift+E opens the effort list', await page.locator('.options-menu.submenu[aria-label="Effort"]').waitFor({ timeout: 5_000 }).then(() => true, () => false))
-  await page.keyboard.press('Escape')
-  await page.keyboard.press('Control+Shift+KeyM')
-  check('Ctrl+Shift+M opens the permission menu', await page.locator('.options-menu[aria-label="Permission mode"]').waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  const effortMenu = page.locator('.options-menu.submenu[aria-label="Effort"]')
+  check('Ctrl+Shift+E opens the effort list', await effortMenu.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  await page.waitForFunction(() => !!document.activeElement?.closest('.options-menu[aria-label="Effort"]'), null, { timeout: 5_000 })
+  // Close Effort and open Permissions in the same task, before any delayed focus callback.
+  const restoredBeforeOpen = await page.evaluate(() => {
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }))
+    const inTerminal = !!document.activeElement?.closest('.xterm')
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'M', code: 'KeyM', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true,
+    }))
+    return inTerminal
+  })
+  check('closing Effort gives the terminal focus before the next shortcut', restoredBeforeOpen)
+  const permissionMenu = page.locator('.options-menu[aria-label="Permission mode"]')
+  check('Ctrl+Shift+M opens the permission menu', await permissionMenu.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  check('the permission menu takes focus when it opens', await page.evaluate(() =>
+    !!document.activeElement?.closest('.options-menu[aria-label="Permission mode"]')))
   await page.keyboard.press('Escape')
 
-  // Wait for the permission menu to return the keyboard to the terminal.
-  await page.waitForFunction(() => Boolean(document.activeElement?.closest('.xterm')))
+  check('closing the permission menu restores the same terminal', await page.waitForFunction(
+    () => !!document.activeElement?.closest('.xterm') && !document.querySelector('.options-menu[aria-label="Permission mode"]'),
+    null, { timeout: 5_000 }).then(() => true, () => false))
   // The shortcut sheet.
   await page.keyboard.press('Control+Slash')
   const sheet = page.locator('.shortcut-sheet')
@@ -266,37 +284,44 @@ try {
   await page.keyboard.press('Control+Shift+KeyJ')
   const palette = page.locator('.jump-palette')
   await palette.waitFor({ timeout: 5_000 })
-  const recentRows = palette.getByRole('option')
-  check('with nothing typed, it lists six recent sessions', (await recentRows.count()) === 6)
+  const sessionRows = palette.getByRole('option').filter({ has: page.locator('.palette-mark[class*="ts-"]') })
+  check('with nothing typed, it lists six recent sessions', (await sessionRows.count()) === 6)
   await palette.getByRole('button', { name: 'Show more', exact: true }).click()
   check('show more reveals the other sessions without adding digit shortcuts',
-    (await recentRows.count()) > 6 && (await palette.locator('kbd.palette-digit').count()) === 6)
+    (await sessionRows.count()) > 6 && (await palette.locator('kbd.palette-digit').count()) === 6)
   await palette.getByRole('button', { name: 'Show less', exact: true }).click()
-  check('show less restores six rows and focuses the search', (await recentRows.count()) === 6 && (await palette.locator('input:focus').count()) === 1)
+  check('show less restores six rows and focuses the search', (await sessionRows.count()) === 6 && (await palette.locator('input:focus').count()) === 1)
   await page.keyboard.press('Tab')
   const projectMenu = palette.getByRole('menu', { name: 'Projects' })
   check('Tab opens the project filter with the keyboard on its first choice', await projectMenu.getByRole('menuitemcheckbox', { name: /^desktop\b/ }).evaluate((row) => row === document.activeElement))
   await page.keyboard.press('Enter')
   const desktopFilter = palette.getByRole('button', { name: 'Remove desktop project filter' })
   check('a project filter shows a removable chip and scopes the recent sessions', await desktopFilter.isVisible() &&
-    (await recentRows.count()) === 1 && (await recentRows.first().innerText()).includes('Shell gamma'))
+    (await sessionRows.count()) === 1 && (await sessionRows.first().innerText()).includes('Shell gamma'))
   await shot('keys-3-project-filter.png')
   await palette.locator('input').fill('Shell alpha')
-  check('typing does not return a session from another project', (await recentRows.count()) === 0)
+  check('typing does not return a session from another project', (await sessionRows.count()) === 0)
   await page.keyboard.press('Tab')
   await page.keyboard.press('Escape')
   check('Escape closes only the filter menu and returns focus to the search', (await projectMenu.count()) === 0 && (await palette.locator('input:focus').count()) === 1)
   await desktopFilter.click()
-  check('removing the chip restores results from other projects', (await recentRows.count()) === 1 && (await recentRows.first().innerText()).includes('Shell alpha'))
+  check('removing the chip restores results from other projects', (await sessionRows.count()) === 1 && (await sessionRows.first().innerText()).includes('Shell alpha'))
   await palette.locator('input').fill('gamma')
   await page.keyboard.press('Control+1')
   check('digit shortcuts do not jump from search results', (await palette.count()) === 1)
-  const rows = await palette.locator('.palette-list li[role="option"]').allInnerTexts()
-  check('typing finds a session, saying where it is', rows.length === 1 && rows[0].includes('Shell gamma') && rows[0].includes('Docs'), rows.join(' | '))
+  const create = palette.getByRole('option', { name: /^Create worktree gamma\b/ })
+  await create.waitFor({ timeout: 10_000 })
+  const rows = await sessionRows.allInnerTexts()
+  check('typing finds one session alongside the worktree action', rows.length === 1 && rows[0].includes('Shell gamma') && rows[0].includes('Docs'), rows.join(' | '))
+  check('the session remains selected when the worktree action arrives',
+    (await sessionRows.first().getAttribute('aria-selected')) === 'true' && (await create.getAttribute('aria-selected')) === 'false')
   await shot('keys-2-jump.png')
   await page.keyboard.press('Enter')
-  await until(() => saved().activeWorkbenchId === 'wb_docs')
-  check('Enter shows it, switching workbench', saved().activeWorkbenchId === 'wb_docs' && (await palette.count()) === 0, saved().activeWorkbenchId)
+  check('Enter shows Shell gamma in its workbench', await until(() => {
+    const state = saved()
+    return state.activeWorkbenchId === 'wb_docs' && state.workbenches.find((w) => w.id === 'wb_docs')?.layout.sessionId === 's_gamma'
+  }) && (await palette.count()) === 0 && await page.locator('.pane .tab.on', { hasText: 'Shell gamma' }).isVisible(),
+  saved().activeWorkbenchId)
   await page.keyboard.press('Control+Shift+KeyJ')
   await palette.locator('input').fill('Agent work')
   await page.keyboard.press('Enter')

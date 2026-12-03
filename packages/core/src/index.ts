@@ -106,6 +106,8 @@ export interface Session {
   vendorSessionId?: string
   /** Model and effort the agent starts with. Unset means the vendor's own default. */
   launch?: LaunchOptions
+  /** A Windows shell chosen for just this tab. Unset uses the shell in Settings. */
+  windowsShell?: WindowsShellPreset
   /** 'chat' when the pane shows the conversation as a chat. Unset means the terminal. */
   view?: SessionView
   /**
@@ -142,7 +144,7 @@ export interface Session {
   unread?: true
   /** Put away: not listed with the others and in no workbench, kept to come back to. */
   archived?: true
-  /** When it was archived (ms since 1970): its worktree is taken away a month after that (see archivedWorktreesToRemove). */
+  /** When it was archived (ms since 1970), used to find older worktrees for cleanup. */
   archivedAt?: number
   /** The session that started it with `oyakata session new`, by its name then. */
   startedBy?: string
@@ -241,7 +243,7 @@ import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
-import { newSessionViewFields, parseSettings, withoutForbiddenPermission, type AppSettings } from './settings.ts'
+import { newSessionViewFields, parseSettings, windowsShellPreset, withoutForbiddenPermission, type AppSettings, type WindowsShellPreset } from './settings.ts'
 import {
   gridLayout,
   keepKnownSessions,
@@ -418,7 +420,7 @@ export function handOffSession(
 export function shellBeside(
   state: AppState,
   fromSessionId: string,
-  options: { title?: string; id?: string; asTab?: boolean; split?: { side: 'right' | 'bottom'; paneId: string } } = {},
+  options: { title?: string; id?: string; asTab?: boolean; split?: { side: 'right' | 'bottom'; paneId: string }; windowsShell?: WindowsShellPreset } = {},
 ): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
   if (!from) return null
@@ -426,6 +428,7 @@ export function shellBeside(
   const { id = newId('s'), title = defaultTitle('shell', from.cwd), asTab, split } = options
   if ((asTab || split) && (!pane || from.draft || !from.cwd)) return null
   const session: Session = { id, vendor: 'shell', cwd: from.cwd, title, createdAt: Date.now(), ...(from.worktree ? { worktree: from.worktree } : {}) }
+  if (options.windowsShell) session.windowsShell = options.windowsShell
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const place = (layout: LayoutNode) => {
     if (!pane) return layout
@@ -762,12 +765,12 @@ export function savedState(state: AppState): unknown {
     ...state,
     sessions: state.sessions.map((s) => {
       if (s.worktree?.existing) {
-        const { worktree, ...rest } = s
-        return { ...rest, existingWorktree: { root: worktree.root, path: worktree.path, branch: worktree.branch } }
+        const { worktree: { existing: _existing, keepsBranch: _keepsBranch, ...tree }, ...rest } = s
+        return { ...rest, existingWorktree: tree }
       }
       if (s.worktree?.keepsBranch) {
-        const { worktree, ...rest } = s
-        return { ...rest, worktreeOnBranch: { root: worktree.root, path: worktree.path, branch: worktree.branch } }
+        const { worktree: { keepsBranch: _keepsBranch, ...tree }, ...rest } = s
+        return { ...rest, worktreeOnBranch: tree }
       }
       return s
     }),
@@ -802,11 +805,13 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, forkOf, forkAt, launch, view, chatOnly, lastActiveAt, titleSince, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, titleSince, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
     const out: Session = rest
+    const preset = out.vendor === 'shell' ? windowsShellPreset(windowsShell) : undefined
+    if (preset) out.windowsShell = preset.id
     if (options.drafts && draft === true) {
       out.draft = true
       if (useWorktree === true) out.useWorktree = true

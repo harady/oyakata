@@ -19,6 +19,7 @@ import {
   isNetworkPath,
   parseCliArgs,
   type CliReply,
+  type CliInventoryRequest,
   type SessionListRequest,
   type SessionRenameOtherRequest,
   type SessionReadRequest,
@@ -31,6 +32,7 @@ import {
 import { installWindowsLauncher } from '../shared/windowsLauncher'
 import { runAsk } from './ask'
 import { inspectWorktrees } from './cliWorktrees'
+import { prepareFileCommand } from './cliFiles'
 
 /** Writes the launchers and the script. Returns the folder to put on PATH, or null if it cannot be written. */
 export function installCli(userData: string, platform: string): string | null {
@@ -97,6 +99,7 @@ export function handleCli(
   started: (startedId: string, callerId: string, request: SessionNewRequest) => void = () => {},
   /** `oyakata debug profile`: starts measuring, answering at once (see debugProfile.ts). */
   profile: (seconds: number) => CliReply = () => ({ ok: false, message: 'oyakata: not available' }),
+  inventory: (request: CliInventoryRequest, home: string | undefined, from: string | undefined) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
 ): Promise<CliReply> {
   const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
@@ -121,11 +124,24 @@ export function handleCli(
     )
   }
   if (read.kind === 'debug-profile') return Promise.resolve(profile(read.seconds))
+  if (read.kind === 'inventory') {
+    const home = folderOf(sessionId)
+    const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : home
+    return inventory(read, home, from)
+  }
   if (read.kind === 'worktree-inspect') {
     const home = folderOf(sessionId)
     if (!home) return Promise.resolve({ ok: false, message: 'oyakata: the folder of this session is not known' })
     const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : home
     return inspectWorktrees(home, from, read)
+  }
+  if (read.kind === 'file-command') {
+    const home = folderOf(sessionId)
+    if (!home) return Promise.resolve({ ok: false, message: 'oyakata: the folder of this session is not known' })
+    const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : home
+    return prepareFileCommand(home, from, read).then((prepared) =>
+      'ok' in prepared ? prepared : askWindow(prepared, sessionId, ask),
+    )
   }
   if (read.kind === 'session-list' || read.kind === 'session-read' || read.kind === 'session-watch' || read.kind === 'session-compact') return sessions(sessionId, read)
   if (read.kind === 'session-send') {

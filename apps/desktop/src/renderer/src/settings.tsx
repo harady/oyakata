@@ -13,6 +13,7 @@ import {
   newSessionDefaults,
   setNewSessionDefaults,
   setShellCommand,
+  WINDOWS_SHELL_PRESETS,
   setWorktreeFolder,
   setBranchPrefix,
   worktreeOptions,
@@ -1012,9 +1013,7 @@ function ShellRow(props: { settings: AppSettings | undefined; update: Update }) 
   }, [windows])
   const presets = [
     { command: '', label: 'System default' },
-    { command: 'powershell.exe -NoLogo', label: 'Windows PowerShell' },
-    { command: 'cmd.exe', label: 'Command Prompt' },
-    ...(wsl ? [{ command: 'wsl.exe', label: 'WSL' }] : []),
+    ...WINDOWS_SHELL_PRESETS.filter((preset) => wsl || preset.id !== 'wsl'),
   ]
   const isPreset = presets.some((preset) => preset.command === draft)
   const save = (command: string) => props.update((s) => setShellCommand(s, command))

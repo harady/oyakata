@@ -103,8 +103,12 @@ const launchKeeping = async () => {
 }
 const quitKeeping = async ({ proc, browser, page }) => {
   await page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
-  await until(() => !alive(proc.pid), 20_000)
-  await browser.close().catch(() => {})
+  // The debugger socket can linger after Electron has exited. Reopen only after the process ends.
+  void browser.close().catch(() => {})
+  if (!(await until(() => !alive(proc.pid), 20_000))) {
+    proc.kill()
+    throw new Error('The app did not quit while leaving its host running')
+  }
   await sleep(1000)
 }
 
@@ -115,11 +119,12 @@ try {
   {
     const run = await launchKeeping()
     check('the host is started', await until(() => (host = hostOf()) > 0, 20_000))
-    check('a shell starts for every tab: the one in front, the one behind, the other workbench’s', await until(() => (shells = shellsOf(host)).length === 3, 30_000), String(shellsOf(host).length))
+    check('a shell starts for every tab: the one in front, the one behind, the other workbench’s', await until(() => (shells = shellsOf(host)).length === 3, 30_000), String(shells.length))
     for (const title of ['s_behind', 's_other']) check(`${title} shows as started`, await until(async () => (await statusOf(run.page, title)) !== 'Not started', 10_000), String(await statusOf(run.page, title)))
     await quitKeeping(run)
   }
-  check('the host runs on with the three shells after the app went', alive(host) && shellsOf(host).join() === shells.join(), shellsOf(host).join())
+  const keptShells = shellsOf(host)
+  check('the host runs on with the three shells after the app went', alive(host) && keptShells.join() === shells.join(), keptShells.join())
 
   // Opened again: the shells run on, none started again; those not shown show their status at once,
   // their terminals not made, and one shown later is taken up as it ran.
@@ -128,7 +133,8 @@ try {
     check('the app finds the host it left', await until(() => hostOf() === host, 20_000), `${hostOf()} ${host}`)
     for (const title of ['s_behind', 's_other']) check(`${title} shows its status at once, not "Not started"`, await until(async () => !['Not started', null].includes(await statusOf(run.page, title)), 10_000), String(await statusOf(run.page, title)))
     await sleep(2000)
-    check('no shell is started again', shellsOf(host).join() === shells.join(), `${shellsOf(host).join()} / ${shells.join()}`)
+    const reopenedShells = shellsOf(host)
+    check('no shell is started again', reopenedShells.join() === shells.join(), `${reopenedShells.join()} / ${shells.join()}`)
     check('only the tab in front has a terminal made', (await run.page.locator('.xterm').count()) === 1, String(await run.page.locator('.xterm').count()))
     await run.page.locator('.pane .tab', { hasText: 's_behind' }).first().click()
     await run.page.waitForTimeout(500)
