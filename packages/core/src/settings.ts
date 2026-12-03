@@ -13,6 +13,7 @@ import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, PERMISSION_LE
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
 import { parseQuickCommands, type QuickCommand } from './quickCommands.ts'
+import { cleanTerminalPalette, type TerminalPalette } from './terminalPalette.ts'
 
 export type ThemeSetting = 'system' | 'light' | 'dark'
 export const THEME_CHOICES: readonly { id: ThemeSetting; label: string }[] = [
@@ -100,6 +101,50 @@ export const LANGUAGE_CHOICES: readonly { id: LanguageSetting; label: string }[]
   { id: 'ja', label: '日本語' },
 ]
 
+export type TerminalColorTheme = 'light' | 'dark' | 'midnight' | `import:${string}`
+export const TERMINAL_COLOR_THEMES: readonly { id: TerminalColorTheme; label: string }[] = [
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
+  { id: 'midnight', label: 'Midnight blue' },
+]
+
+function cleanTerminalColorTheme(value: unknown, palettes: AppSettings['terminalPalettes']): TerminalColorTheme | undefined {
+  if (typeof value === 'string' && value.startsWith('import:') && palettes && Object.hasOwn(palettes, value)) return value as TerminalColorTheme
+  return TERMINAL_COLOR_THEMES.find(({ id }) => id === value)?.id
+}
+
+function parseTerminalPalettes(value: unknown): AppSettings['terminalPalettes'] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const palettes: Record<string, TerminalPalette> = {}
+  for (const [key, raw] of Object.entries(value).slice(0, 20)) {
+    if (!/^import:[^\x00-\x1f]{1,80}$/.test(key)) continue
+    const palette = cleanTerminalPalette(raw)
+    if (palette) palettes[key] = palette
+  }
+  return Object.keys(palettes).length ? palettes : undefined
+}
+
+/** Saves a copy of the colors under the imported file's name and selects it. */
+export function addTerminalPalette(state: AppState, label: string, palette: TerminalPalette): AppState {
+  const name = label.replace(/[\x00-\x1f]/g, '').trim().slice(0, 80)
+  const key = `import:${name}` as const
+  if (!name) return state
+  const previous = Object.entries(state.settings?.terminalPalettes ?? {}).filter(([id]) => id !== key)
+  const terminalPalettes = Object.fromEntries([...previous.slice(-19), [key, palette]])
+  return { ...state, settings: { ...state.settings, terminalPalettes, terminalColorTheme: key } }
+}
+
+export function removeTerminalPalette(state: AppState, key: string): AppState {
+  const settings = { ...state.settings }
+  if (!settings.terminalPalettes || !Object.hasOwn(settings.terminalPalettes, key)) return state
+  const terminalPalettes = { ...settings.terminalPalettes }
+  delete terminalPalettes[key]
+  if (Object.keys(terminalPalettes).length) settings.terminalPalettes = terminalPalettes
+  else delete settings.terminalPalettes
+  if (settings.terminalColorTheme === key) delete settings.terminalColorTheme
+  return { ...state, settings }
+}
+
 export interface AppSettings {
   /** Light or dark. Missing means the system's choice. */
   theme?: ThemeSetting
@@ -109,6 +154,10 @@ export interface AppSettings {
   interfaceDensity?: 'compact'
   /** Text size in the terminals, in pixels. */
   terminalFontSize?: number
+  /** Missing follows the interface. */
+  terminalColorTheme?: TerminalColorTheme
+  /** Validated color values from user-selected theme files, keyed by their display name. */
+  terminalPalettes?: Record<string, TerminalPalette>
   /** The terminals' fonts (a CSS font list). Missing means TERMINAL_FONT_FAMILY_DEFAULT. */
   terminalFontFamily?: string
   /** The interface's fonts. Missing uses the system font stack. */
@@ -397,6 +446,7 @@ export function updateSettings(
   state: AppState,
   patch: Partial<Pick<AppSettings, 'theme' | 'accentColor' | 'interfaceDensity' | 'terminalFontSize' | 'terminalScrollback' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
     terminalFontFamily?: string
+    terminalColorTheme?: TerminalColorTheme | 'match'
     appFontFamily?: string
     editorFontFamily?: string
     terminalLineHeight?: number
@@ -417,6 +467,11 @@ export function updateSettings(
   },
 ): AppState {
   const next: AppSettings = { ...state.settings }
+  if ('terminalColorTheme' in patch) {
+    const palette = cleanTerminalColorTheme(patch.terminalColorTheme, next.terminalPalettes)
+    if (palette) next.terminalColorTheme = palette
+    else delete next.terminalColorTheme
+  }
   if ('chatTextSize' in patch) {
     if (patch.chatTextSize === 'large') next.chatTextSize = 'large'
     else delete next.chatTextSize
@@ -719,6 +774,10 @@ export function parseSettings(raw: unknown): AppSettings {
     if (hidden.length) settings.hiddenAgents = hidden
   }
   const family = cleanFontFamily(r.terminalFontFamily)
+  const terminalPalettes = parseTerminalPalettes(r.terminalPalettes)
+  if (terminalPalettes) settings.terminalPalettes = terminalPalettes
+  const palette = cleanTerminalColorTheme(r.terminalColorTheme, terminalPalettes)
+  if (palette) settings.terminalColorTheme = palette
   if (family && family !== TERMINAL_FONT_FAMILY_DEFAULT) settings.terminalFontFamily = family
   for (const key of ['appFontFamily', 'editorFontFamily'] as const) {
     const custom = cleanFontFamily(r[key])

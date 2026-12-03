@@ -52,6 +52,7 @@ import {
   type AppSettings,
   type Session,
   type SessionStatus,
+  type TerminalPalette,
   type SessionWorktree,
   childrenAfter,
   describeChild,
@@ -157,6 +158,7 @@ let knownVendorSessions: () => KnownVendorSession[] = () => []
 const TERMINAL_THEMES = {
   light: { background: '#ffffff', foreground: '#171717', cursor: '#171717', selectionBackground: '#d9d9d9' },
   dark: { background: '#1b1b1b', foreground: '#ededed', cursor: '#ededed', selectionBackground: '#3d3d3d' },
+  midnight: { background: '#121b2e', foreground: '#e5eefc', cursor: '#8dd9ff', selectionBackground: '#344b70' },
 } as const
 
 function forcedTerminalTheme(): ITheme {
@@ -173,7 +175,8 @@ function forcedTerminalTheme(): ITheme {
 }
 
 export interface Appearance {
-  theme: 'light' | 'dark'
+  theme: keyof typeof TERMINAL_THEMES
+  palette?: TerminalPalette
   forcedColors: boolean
   fontSize: number
   /** Lines kept to scroll back to. */
@@ -199,7 +202,8 @@ export function setAppearance(next: Appearance): void {
   const resized = next.fontSize !== appearance.fontSize || next.fontFamily !== appearance.fontFamily || next.lineHeight !== appearance.lineHeight || next.padding !== appearance.padding
   if (next.padding !== appearance.padding) document.documentElement.style.setProperty('--terminal-padding', `${next.padding}px`)
   appearance = next
-  terminalTheme = next.forcedColors ? forcedTerminalTheme() : TERMINAL_THEMES[next.theme]
+  terminalTheme = next.forcedColors ? forcedTerminalTheme() : next.palette ?? TERMINAL_THEMES[next.theme]
+  document.documentElement.style.setProperty('--terminal-background', terminalTheme.background ?? '')
   for (const e of entries.values()) {
     const d = e.drawing
     if (!d) continue
