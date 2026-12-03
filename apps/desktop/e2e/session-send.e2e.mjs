@@ -88,6 +88,7 @@ const runOyakata = (command, log) => new Promise((resolve) => {
   })
 })
 async function codexTurn(text) {
+  appendFileSync(out('received'), text + '\\n----\\n')
   // Leave the first pasted message without hooks to exercise waiting for a turn that never starts.
   // After that, tell the app when each fixture turn starts and ends as Codex does.
   const reportTurn = !text.includes('Hello codex')
@@ -588,7 +589,7 @@ try {
     await until(() => read('claude', 'paste').includes('Behind the choice') && read('claude', 'enter').length > entersAtChoice, 20_000),
     read('claude', 'paste').slice(-300),
   )
-  check('and Codex is told it did', await until(() => /your message to the session "Lead" \(sent at [^)]*held while it was busy\) has been typed in there now/.test(read('codex', 'paste')), 20_000), read('codex', 'paste').slice(-300))
+  check('and Codex is told it did', await until(() => /your message to the session "Lead" \(sent at [^)]*held while it was busy\) has been typed in there now/.test(read('codex', 'received')), 20_000), read('codex', 'paste').slice(-300))
 
   // One that stops first, as it works, the message typed into its input box and Enter not pressed
   // yet: never said to have gone in; held, not delivered, and its sender (an agent) told so.
@@ -606,6 +607,8 @@ try {
   // The console's 3 a minute are spent: once a minute has passed, Codex is asked again, and its
   // answer to Lead, at work, is typed in.
   await advanceMainTime(app, 61_000)
+  // The previous notice reached Codex with its Enter. Age those keys before the next command.
+  await advancePageTime(page, MAIL_AFTER_INPUT_MS)
   const again = await send('--to', 'Codex lane', 'answer please')
   check('after a minute, messages go again', again.ok, JSON.stringify(again))
   check('the answer is typed into Lead as it works', await until(() => (read('claude', 'paste').match(/codex says hi/g) ?? []).length === 2, 30_000), read('claude', 'paste').slice(-300))
@@ -616,7 +619,7 @@ try {
   )
   check(
     'Lead stops first: its sender is told the message was not delivered',
-    await until(() => read('codex', 'paste').includes('[Oyakata: your message to the session "Lead" was not delivered: it stopped before it could take it.]'), 45_000),
+    await until(() => read('codex', 'received').includes('[Oyakata: your message to the session "Lead" was not delivered: it stopped before it could take it.]'), 45_000),
     read('codex', 'paste').slice(-300),
   )
   check('nor told it went in', wentIn() === wentInBefore, String(wentIn()))
@@ -624,6 +627,7 @@ try {
   check('the one watching was told once only', (read('codex', 'paste').match(/you watch finished its turn/g) ?? []).length === 1, String((read('codex', 'paste').match(/you watch finished its turn/g) ?? []).length))
 
   // A session started with --report tells the one that started it when it finishes a turn, with its answer.
+  await advancePageTime(page, MAIL_AFTER_INPUT_MS)
   const start = await send('--to', 'Codex lane', 'start please')
   check('Codex is asked to start a session that reports', start.ok, JSON.stringify(start))
   check(
