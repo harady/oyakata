@@ -350,6 +350,15 @@ try {
     fetch(cliUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_console', cwd: userData, args }) }).then((r) => r.json())
   const send = (...args) => command('session', 'send', ...args)
 
+  // To an agent at rest: typed in and sent at once, saying where it came from.
+  // This stand-in never starts a turn for the first message. While the app waits before it
+  // can type the next one, check the other commands and send to Claude Code.
+  const sent = await send('--to', 'Codex lane', 'Hello codex\nsecond line')
+  check('a message to an agent at rest is sent at once', sent.ok && sent.message === 'Sent to "Codex lane"', JSON.stringify(sent))
+  check('typed into its input, as one paste', await until(() => read('codex', 'paste').includes('Hello codex\nsecond line')), read('codex', 'paste').slice(0, 300))
+  check('saying which session it came from', read('codex', 'paste').startsWith('[Oyakata: a message sent with oyakata session send from the shell session "Console".]\n\nHello codex'), read('codex', 'paste').slice(0, 200))
+  check('and sent with Enter', await until(() => read('codex', 'enter').length > 0))
+
   // `oyakata session rename --session`: another session's name, never one another session has.
   const renamed = await command('session', 'rename', '--session', 'Codex lane', 'Codex lane 2')
   check('rename --session renames another session', renamed.ok && /Renamed the session "Codex lane" to "Codex lane 2"/.test(renamed.message), JSON.stringify(renamed))
@@ -438,13 +447,6 @@ try {
   check('a Codex whose own settings set developer instructions keeps them (none given)', !!ownArgs && !ownArgs.some((a) => a.includes('developer_instructions')), JSON.stringify(ownArgs))
   const guide = await command('guide')
   check('oyakata guide prints the guide', guide.ok && guide.message.startsWith('# Working with other sessions in Oyakata'), guide.message?.slice(0, 80))
-
-  // To an agent at rest: typed in and sent at once, saying where it came from.
-  const sent = await send('--to', 'Codex lane', 'Hello codex\nsecond line')
-  check('a message to an agent at rest is sent at once', sent.ok && sent.message === 'Sent to "Codex lane"', JSON.stringify(sent))
-  check('typed into its input, as one paste', await until(() => read('codex', 'paste').includes('Hello codex\nsecond line')), read('codex', 'paste').slice(0, 300))
-  check('saying which session it came from', read('codex', 'paste').startsWith('[Oyakata: a message sent with oyakata session send from the shell session "Console".]\n\nHello codex'), read('codex', 'paste').slice(0, 200))
-  check('and sent with Enter', await until(() => read('codex', 'enter').length > 0))
 
   // Refused: who is not there, not running, itself, a shell.
   const nobody = await send('--to', 'Nobody', 'hi')
