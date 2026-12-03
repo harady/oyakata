@@ -190,6 +190,10 @@ export interface AppSettings {
   terminalClipboardWrites?: false
   /** The unmodified Japanese Yen key sends a backslash in macOS terminals. */
   terminalYenBackslash?: true
+  /** Open web links from desktop chats and terminals in the app by default. */
+  browserLinksInApp?: true
+  /** Use the Chromium user agent without the application and Electron version tokens. */
+  cleanBrowserUserAgent?: true
   /** Text size in the chat view. Missing means standard; only `large` is stored. */
   chatTextSize?: 'large'
   /** The app's language. Missing means the system's language (Japanese for Japanese, English otherwise). */
@@ -468,6 +472,8 @@ export function updateSettings(
     notifyFinished?: boolean | 'sound'
     terminalClipboardWrites?: boolean
     terminalYenBackslash?: boolean
+    browserLinksInApp?: boolean
+    cleanBrowserUserAgent?: boolean
     notifyNeedsYou?: boolean | 'sound'
     mobile?: boolean
     language?: LanguageSetting
@@ -587,6 +593,11 @@ export function updateSettings(
   if ('terminalYenBackslash' in patch) {
     if (patch.terminalYenBackslash === true) next.terminalYenBackslash = true
     else delete next.terminalYenBackslash
+  }
+  for (const key of ['browserLinksInApp', 'cleanBrowserUserAgent'] as const) {
+    if (!(key in patch)) continue
+    if (patch[key] === true) next[key] = true
+    else delete next[key]
   }
   if ('mobile' in patch) {
     if (patch.mobile === true) next.mobile = true
@@ -829,6 +840,8 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.notifyFinished === false || r.notifyFinished === 'sound') settings.notifyFinished = r.notifyFinished
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
   if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
+  if (r.browserLinksInApp === true) settings.browserLinksInApp = true
+  if (r.cleanBrowserUserAgent === true) settings.cleanBrowserUserAgent = true
   if (r.notifyNeedsYou === false || r.notifyNeedsYou === 'sound') settings.notifyNeedsYou = r.notifyNeedsYou
   if (r.mobile === true) settings.mobile = true
 

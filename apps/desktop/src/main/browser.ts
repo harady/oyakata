@@ -122,6 +122,16 @@ export async function clearBrowserSiteData(owner: WebContents, guestId: unknown,
   }
 }
 
+/** Clears cookies across the built-in browser's shared partition. */
+export async function clearBrowserCookies(): Promise<BrowserSiteDataResult> {
+  try {
+    await session.fromPartition(BROWSER_PARTITION).clearStorageData({ storages: ['cookies'] })
+    return 'cleared'
+  } catch {
+    return 'failed'
+  }
+}
+
 /**
  * A picture of a part of a page of the app's browser, a little around it, as PNG; null when the
  * page is not one of the browser's (only those are pictured) or the part is not in view. `rect` is

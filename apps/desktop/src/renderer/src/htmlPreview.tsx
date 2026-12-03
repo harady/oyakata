@@ -1,6 +1,6 @@
 import { fileAddress } from '@oyakata/core'
 import { useEffect, useRef, useState } from 'react'
-import { openInBrowser } from './browser'
+import { openInBrowser } from './browserOpen'
 import { t } from './i18n'
 
 export function HtmlPreview({ path }: { path: string }) {

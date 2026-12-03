@@ -11,6 +11,8 @@ export interface ChatTerminal {
    * nor a terminal shown in place of the chat.
    */
   readonly remote?: true
+  /** Opens a desktop chat's web link according to the browser preference. */
+  openWebLink?(url: string, alternate: boolean): void
   /** Sends a message to the agent (once it is ready for one); false when it could not be sent. */
   sendMessage(sessionId: string, text: string, vendor?: string, attachments?: readonly ChatAttachment[]): boolean | Promise<boolean>
   /** Local desktop only: starts or closes a side question without routing it to the terminal. */

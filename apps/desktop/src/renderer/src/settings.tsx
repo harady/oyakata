@@ -69,6 +69,7 @@ import type { AppInfo, UpdateStatus } from '../../shared/api'
 import { t } from './i18n'
 import { KeepAwakeSetting } from './keepAwake'
 import { PhoneGroup } from './mobileSettings'
+import { BrowserSiteDataDialog } from './browserSiteData'
 import * as terminals from './terminalPool'
 import { setUsageVisible, USAGE_VENDORS, useHiddenUsageVendors } from './usageVisibility'
 
@@ -112,6 +113,9 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'terminal-clipboard': 'Terminal clipboard',
     ...(window.oyakata.platform === 'darwin' ? { 'terminal-yen-key': 'Japanese yen key' } : {}),
     'chat-text-size': 'Chat text size',
+    'browser-links': ['Open web links in', 'Built-in browser'],
+    'browser-user-agent': ['Browser user agent', 'Built-in browser'],
+    'browser-cookies': ['Clear browser cookies', 'Built-in browser'],
     'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
     notifications: 'Notifications',
     'keep-awake': 'Keep computer awake',
@@ -181,6 +185,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
     // terminal or a chat behind them, where it would stop the agent.
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
+      if (page.current?.querySelector('dialog[open]')) return
       e.preventDefault()
       e.stopPropagation()
       props.onClose()
@@ -485,8 +490,40 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
           : t('Not for the session you are looking at while Oyakata is in front. Unread sessions are bold and counted on the taskbar.')}
       </p>
       <KeepAwakeSetting settings={props.settings} update={props.update} />
+      <BrowserSettings settings={props.settings} update={props.update} />
       <UpdateSettings settings={props.settings} update={props.update} />
     </>
+  )
+}
+
+function BrowserSettings({ settings, update }: { settings?: AppSettings; update: Update }) {
+  const [confirmCookies, setConfirmCookies] = useState(false)
+  return (
+    <section aria-label={t('Built-in browser')}>
+      <h3 className="setting-group">{t('Built-in browser')}</h3>
+      <label className="setting" {...settingTarget('browser-links')}>
+        <span className="setting-name">{t('Open web links in')}</span>
+        <select value={settings?.browserLinksInApp ? 'built-in' : 'system'}
+          onChange={(e) => update((s) => updateSettings(s, { browserLinksInApp: e.target.value === 'built-in' }))}>
+          <option value="system">{t('System browser')}</option>
+          <option value="built-in">{t('Built-in browser')}</option>
+        </select>
+      </label>
+      <p className="hint setting-note">{t('Hold Shift to use the other browser when opening a link from chat or a terminal.')}</p>
+      <label className="setting" {...settingTarget('browser-user-agent')}>
+        <span className="setting-name">{t('Browser user agent')}</span>
+        <select value={settings?.cleanBrowserUserAgent ? 'chromium' : 'native'}
+          onChange={(e) => update((s) => updateSettings(s, { cleanBrowserUserAgent: e.target.value === 'chromium' }))}>
+          <option value="native">{t('Native')}</option>
+          <option value="chromium">Chromium</option>
+        </select>
+      </label>
+      <div className="setting" {...settingTarget('browser-cookies')}>
+        <span className="setting-name">{t('Cookies')}</span>
+        <div><button type="button" className="mini" onClick={() => setConfirmCookies(true)}>{t('Clear browser cookies…')}</button></div>
+      </div>
+      {confirmCookies && <BrowserSiteDataDialog onClose={() => setConfirmCookies(false)} />}
+    </section>
   )
 }
 
