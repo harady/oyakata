@@ -309,8 +309,10 @@ async function chosenStartingPoint(root: string, ref: string): Promise<string | 
   if (branch.remote) {
     await git(root, ['fetch', '--quiet', '--end-of-options', branch.remote.name, branch.remote.branch], 30_000)
   }
-  const commit = await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${branch.full}^{commit}`], 10_000)
-  return commit.ok ? commit.out.trim() : null
+  // Pass the qualified revision through to worktree add: a bare commit ID could be a branch name.
+  const revision = `${branch.full}^{commit}`
+  const commit = await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', revision], 10_000)
+  return commit.ok ? revision : null
 }
 
 /** Resolve the object ID independently of any branch or tag with the same name. */

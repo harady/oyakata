@@ -735,7 +735,10 @@ try {
   const preferred = await page.evaluate((folder) => window.oyakata.worktreeStartingPoints(folder), repo)
   check('the worktree picker keeps showing an older chosen branch as its default', preferred?.default === 'topic/docs' && preferred.branches.includes('topic/docs'))
   const fromPreference = await page.evaluate((folder) => window.oyakata.createWorktree(folder, { name: 'preferred-source' }), repo)
-  check('a new worktree starts at the chosen branch', fromPreference.ok && git(fromPreference.path, 'rev-parse', 'HEAD') === git(repo, 'rev-parse', 'topic/docs'))
+  const preferredCommit = git(repo, 'rev-parse', 'topic/docs')
+  const createdCommit = fromPreference.ok ? git(fromPreference.path, 'rev-parse', 'HEAD') : fromPreference.error
+  check('a new worktree uses the chosen branch even if another branch is named after its commit',
+    fromPreference.ok && createdCommit === preferredCommit, `expected ${preferredCommit}, got ${createdCommit}`)
   const explicit = await page.evaluate((folder) => window.oyakata.createWorktree(folder, { name: 'explicit-source', from: 'origin/main' }), repo)
   check('an explicitly chosen branch still takes precedence', explicit.ok && existsSync(join(explicit.path, 'REMOTE.md')))
   git(repo, 'branch', '-d', 'topic/docs')
