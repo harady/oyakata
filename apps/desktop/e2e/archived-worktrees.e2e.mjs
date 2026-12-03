@@ -40,6 +40,8 @@ git(ahead.path, 'add', 'work.txt')
 git(ahead.path, 'commit', '-q', '-m', 'work')
 const lately = tree('lately') // archived 10 days ago: stays
 const used = tree('used') // archived 40 days ago, but used 5 days ago: stays
+const dirty = tree('dirty')
+writeFileSync(join(dirty.path, 'draft.txt'), 'keep this draft\n')
 const work = join(userData, 'work')
 mkdirSync(work)
 const archived = (id, t, archivedAt, extra = {}) => ({ id, vendor: 'shell', cwd: t.path, title: id, createdAt: 1, archived: true, archivedAt, worktree: t, ...extra })
@@ -49,6 +51,7 @@ writeFileSync(
     version: 2,
     sessions: [
       { id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 },
+      { id: 's_dirty', vendor: 'shell', cwd: dirty.path, title: 'Dirty worktree', createdAt: 1, existingWorktree: dirty },
       archived('s_done', done, now - 40 * DAY),
       archived('s_changed', changed, now - 40 * DAY),
       archived('s_ahead', ahead, now - 40 * DAY),
@@ -85,6 +88,31 @@ try {
   const saved = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
   check('the session itself stays archived', saved.sessions.some((s) => s.id === 's_done' && s.archived))
   check('and keeps when it was archived', saved.sessions.find((s) => s.id === 's_lately')?.archivedAt === now - 10 * DAY)
+
+  // Answer the prompt in the test window without opening an operating-system dialog.
+  await page.evaluate(() => {
+    window.confirm = (message) => {
+      window.archiveQuestion = message
+      return window.archiveAnswer === true
+    }
+  })
+  const dirtyRow = page.locator('.sidebar .session', { hasText: 'Dirty worktree' })
+  const archiveDirty = async () => {
+    await dirtyRow.click({ button: 'right' })
+    await page.locator('.session-menu .mi-label').filter({ hasText: /^Archive$/ }).click()
+  }
+  await archiveDirty()
+  await page.waitForFunction(() => window.archiveQuestion?.includes('uncommitted changes'))
+  check('cancelling the dirty worktree prompt keeps the session in the project',
+    await dirtyRow.isVisible() && !(await page.locator('.archive-undo').isVisible()))
+  await page.evaluate(() => { window.archiveAnswer = true })
+  await archiveDirty()
+  const undo = page.locator('.archive-undo').getByRole('button', { name: 'Undo' })
+  await undo.waitFor()
+  check('archiving a dirty worktree keeps its files and branch',
+    readFileSync(join(dirty.path, 'draft.txt'), 'utf8') === 'keep this draft\n' && branches().includes(dirty.branch))
+  await undo.click()
+  check('Undo brings the session back to the project', await dirtyRow.isVisible())
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })

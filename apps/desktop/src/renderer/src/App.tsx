@@ -1749,6 +1749,25 @@ export function App() {
     jumpTo({ session, status: statuses[id] ?? terminals.statusOf(id), workbenchId: holding?.id ?? null, workbenchName: holding?.name ?? '' }, highlight)
   }
 
+  const archiveWithWorktree = async (id: string) => {
+    const session = stateRef.current?.sessions.find((s) => s.id === id)
+    if (!session || session.archived) return
+    const tree = session.worktree
+    const dirty = tree && await window.oyakata.worktreeHasChanges(tree.root, tree.path).catch(() => false)
+    const current = stateRef.current?.sessions.find((s) => s.id === id)
+    if (!current || current.archived || current.worktree?.path !== tree?.path || current.worktree?.root !== tree?.root) return
+    const working = terminals.mayBeWorking(id)
+    const title = current.title ?? ''
+    const changes = t('The worktree of "{title}" has uncommitted changes. Archiving keeps the files.', { title })
+    const question = working ? t('"{title}" is working. Archive it anyway? It stops.', { title })
+      : t('Archive "{title}"?', { title })
+    if ((dirty || working) && !confirm(dirty ? `${changes}\n\n${question}` : question)) return
+    const at = Date.now()
+    terminals.dispose(id)
+    update((s) => archiveSession(s, id, at))
+    setArchiveUndo({ session: current, at })
+  }
+
   /**
    * Removes a session (it stops). One in a worktree made for it takes the worktree and its branch
    * with it, unless another session works there. What that would lose (changes not committed, a
@@ -1829,14 +1848,18 @@ export function App() {
    * it already (brought back when archived), else resumed in a new session, as a tab of the pane
    * in use.
    */
-  const resumeConversation = async (c: PastConversation) => {
+  const resumeConversation = async (c: PastConversation, view?: 'terminal') => {
     const had = sessionOfConversation(state, c.vendor, c.id)
     if (had && !had.archived) return goTo(had.id, state.workbenches.find((w) => sessionsInLayout(w.layout).includes(had.id))?.id ?? null)
+    if (view === 'terminal' && (await window.oyakata.missingFolders([c.cwd])).length) {
+      window.alert(t('Its folder is not there.'))
+      return
+    }
     // In a folder of a worktree there: the session keeps which repository and branch it is (it never deletes that worktree).
     const tree = had ? null : await window.oyakata.worktreeOf(c.cwd).catch(() => null)
     const id = had?.id ?? newId('s')
     update((s) => {
-      const r = resumePastConversation(s, { ...c, ...(tree ? { worktree: tree } : {}) }, id)
+      const r = resumePastConversation(s, { ...c, ...(tree ? { worktree: tree } : {}) }, id, view)
       return r ? updateLayout(r.state, r.state.activeWorkbenchId, (l) => setPaneSession(l, focusedId, r.session.id)) : s
     })
     setFocusedPaneId(focusedId)
@@ -1851,7 +1874,7 @@ export function App() {
     workbenchFolders: shownProjects,
     projectFolder: shownSession && !shownSession.draft ? projectFolder(shownSession) : sideFolder,
     inApp: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && !s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
-    onResume: (c: PastConversation) => void resumeConversation(c),
+    onResume: (c: PastConversation, view?: 'terminal') => void resumeConversation(c, view),
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
   }
   /** Opens an address in the built-in browser, in a pane or beside it. */
@@ -2042,16 +2065,7 @@ export function App() {
           }}
           onRemove={(id) => void removeWithWorktree(id)}
           onRemoveWorkbench={(id) => closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))}
-          onArchive={(id) => {
-            const working = terminals.mayBeWorking(id)
-            const session = state.sessions.find((s) => s.id === id)
-            if (!session || session.archived) return
-            if (working && !confirm(t('"{title}" is working. Archive it anyway? It stops.', { title: session.title ?? '' }))) return
-            const at = Date.now()
-            terminals.dispose(id)
-            update((s) => archiveSession(s, id, at))
-            setArchiveUndo({ session, at })
-          }}
+          onArchive={(id) => void archiveWithWorktree(id)}
           onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
           folderGone={folderGone}
           pullRequestOf={pullRequestOf}

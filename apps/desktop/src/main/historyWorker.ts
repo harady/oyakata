@@ -23,13 +23,15 @@ import {
   firstPromptOf,
   latestTurnsOf,
   pastConversation,
+  pastConversationMetadata,
   pastHead,
   pastTail,
   type HistoryVendor,
   type PastConversation,
   type PastHead,
   type PastTail,
-  type PastTurn,
+  type PastConversationDetails,
+  type PastTranscript,
 } from '@oyakata/core'
 import type { FileHandle } from 'node:fs/promises'
 import type { HistoryRequest, HistoryResponse, PastConversationList } from './history'
@@ -291,7 +293,7 @@ async function listPastConversations(limit: unknown, fresh: unknown, selection: 
 }
 
 /** A conversation's details: its first prompt in full and its latest turns. Only of a file listed. */
-async function pastConversationDetails(file: unknown, vendor: unknown): Promise<{ firstPrompt: string; turns: PastTurn[]; folderThere: boolean } | null> {
+async function pastConversationDetails(file: unknown, vendor: unknown): Promise<PastConversationDetails | null> {
   if (typeof file !== 'string') return null
   const listed = listedFiles.get(file)
   if (!listed || listed.vendor !== vendor) return null
@@ -302,7 +304,9 @@ async function pastConversationDetails(file: unknown, vendor: unknown): Promise<
       const n = Math.min(DETAIL, size)
       const head = await readAt(handle, 0, n)
       const tail = n >= size ? head : await readAt(handle, size - n, n)
-      return { firstPrompt: firstPromptOf(listed.vendor, head, n >= size), turns: latestTurnsOf(listed.vendor, tail, n >= size), folderThere: existsSync(listed.cwd) }
+      const whole = n >= size
+      return { firstPrompt: firstPromptOf(listed.vendor, head, whole), turns: latestTurnsOf(listed.vendor, tail, whole),
+        folderThere: existsSync(listed.cwd), ...pastConversationMetadata(listed.vendor, tail, whole) }
     } finally {
       await handle.close()
     }
@@ -326,6 +330,26 @@ async function findPastClaudeConversation(id: string): Promise<PastConversation 
   return found.filter((c): c is PastConversation => c !== null).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null
 }
 
+/** Reads the recent part of a transcript already listed by this worker. */
+async function pastTranscript(file: unknown, vendor: unknown): Promise<PastTranscript | null> {
+  if (typeof file !== 'string') return null
+  const listed = listedFiles.get(file)
+  if (!listed || listed.vendor !== vendor) return null
+  const handle = await open(file, 'r')
+  try {
+    const size = (await handle.stat()).size
+    const bytes = Math.min(DETAIL, size)
+    const text = await readAt(handle, size - bytes, bytes)
+    const truncated = bytes < size
+    const lineStart = truncated ? text.indexOf('\n') + 1 : 0
+    const lines = text.slice(lineStart)
+    // A final record can fill the entire sample. If there are no later records, keep its tail.
+    return { text: lineStart > 0 && !lines.trim() ? text : lines, truncated }
+  } finally {
+    await handle.close()
+  }
+}
+
 // Serialize list requests so they can share the cache safely. Already listed details can be
 // read while a larger list is in progress.
 let listQueue = Promise.resolve()
@@ -335,6 +359,10 @@ port.on('message', ({ id, request }: { id: number; request: HistoryRequest }) =>
   const fail = () => port.postMessage({ id })
   if (request.kind === 'details') {
     void pastConversationDetails(request.file, request.vendor).then(respond, fail)
+    return
+  }
+  if (request.kind === 'transcript') {
+    void pastTranscript(request.file, request.vendor).then(respond, fail)
     return
   }
   listQueue = listQueue.then(async () => {
