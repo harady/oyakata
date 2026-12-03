@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { gitHubReadError, parseGitHubBudget, parsePullRequestActivity, parsePullRequests, parsePullRequestView, pullRequestAsked } from './index.ts'
+import { gitHubReadError, parseGitHubBudget, parsePullRequestActivity, parsePullRequests, parsePullRequestView, pullRequestActivityArgs, pullRequestAsked } from './index.ts'
 
 const pr = (o: Record<string, unknown>) => ({ headRefName: 'feature/a', number: 1, state: 'OPEN', isDraft: false, url: 'https://github.com/o/r/pull/1', updatedAt: '2026-01-01T00:00:00Z', ...o })
 
@@ -32,6 +32,18 @@ test('activity keeps recent plain-text comments and reviews with no body', () =>
   assert.deepEqual(got?.comments[0], { author: 'reviewer', body: '<b>Comment 30</b>', at, state: '' })
   assert.deepEqual(got?.reviews, [{ author: '', body: '', at, state: 'APPROVED' }])
   assert.equal(parsePullRequestActivity('{}'), null)
+})
+
+test('activity asks GitHub for one recent page of each collection on the pull request host', () => {
+  const pr = { number: 42, state: 'open', url: 'https://github.example.com/Owner/repo/pull/42' } as const
+  const args = pullRequestActivityArgs(pr)
+  assert.ok(args)
+  assert.deepEqual(args.slice(0, 4), ['api', 'graphql', '--hostname', 'github.example.com'])
+  assert.match(args[5]!, /comments\(last:\$limit\).*reviews\(last:\$limit\)/)
+  assert.deepEqual(args.slice(6, 14), ['-f', 'owner=Owner', '-f', 'repo=repo', '-F', 'number=42', '-F', 'limit=30'])
+  assert.ok(!args.includes('--paginate'))
+  assert.match(args.at(-1)!, /comments\.nodes.*\[:4096\].*reviews\.nodes.*\[:4096\]/)
+  assert.equal(pullRequestActivityArgs({ ...pr, number: 43 }), null)
 })
 
 test("each branch's pull request is read from gh's list, with its state", () => {

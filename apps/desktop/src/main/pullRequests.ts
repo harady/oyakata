@@ -19,6 +19,7 @@ import {
   parsePullRequestChecks,
   parsePullRequests,
   parsePullRequestView,
+  pullRequestActivityArgs,
   pullRequestAsked,
   PULL_REQUEST_CHECK_FIELDS,
   PULL_REQUEST_FIELDS,
@@ -171,14 +172,15 @@ export function githubBudget(): Promise<BudgetResult> {
 /** Review activity is fetched only when asked, for a pull request already found for the repository. */
 export async function pullRequestActivity(root: unknown, number: unknown): Promise<
   { ok: true; activity: PullRequestActivity } | { ok: false; error: string }> {
-  if (typeof root !== 'string' || typeof number !== 'number' ||
-      !Object.values(found.get(root) ?? {}).some((pr) => pr.number === number)) {
-    return { ok: false, error: 'There is no such pull request.' }
-  }
+  const pr = typeof root === 'string' && typeof number === 'number'
+    ? Object.values(found.get(root) ?? {}).find((pr) => pr.number === number) : undefined
+  if (typeof root !== 'string' || !pr) return { ok: false, error: 'There is no such pull request.' }
+  const args = pullRequestActivityArgs(pr)
+  if (!args) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   const stand = process.env.OYAKATA_E2E_PULL_REQUEST_VIEW
-  const fixture = stand ? await viewOf(root, number) : undefined
+  const fixture = stand ? await viewOf(root, pr.number) : undefined
   const result = fixture ? ('json' in fixture ? { out: fixture.json, failed: false } as const : null)
-    : await gh(root, ['pr', 'view', String(number), '--json', 'comments,reviews'])
+    : await gh(root, args)
   if (!result) return { ok: false, error: 'There is no such pull request.' }
   if (result.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
   const activity = parsePullRequestActivity(result.out)

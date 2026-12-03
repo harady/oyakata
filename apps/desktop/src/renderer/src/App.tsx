@@ -2667,7 +2667,7 @@ function Sidebar(props: {
   // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
   const { listed, archived } = listedSessions(props.state.sessions)
   const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id))
-  const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; keyboardFrom?: HTMLButtonElement } | null>(null)
+  const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; from?: HTMLButtonElement; keyboardFrom?: HTMLButtonElement } | null>(null)
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
   const [prActivity, setPrActivity] = useState<{ root: string; pr: PullRequest; from?: HTMLElement } | null>(null)
   const closePrActivity = useCallback(() => {
@@ -2872,7 +2872,7 @@ function Sidebar(props: {
                           onKeyDown={(e) => sessionKeys(e, s.id)}
                           onContextMenu={(e) => {
                             e.preventDefault()
-                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
+                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
                           }}
                         >
                           <span className="s-mark" aria-hidden="true" />
@@ -3050,7 +3050,7 @@ function Sidebar(props: {
                               onKeyDown={(e) => sessionKeys(e, s.id, true)}
                               onContextMenu={(e) => {
                                 e.preventDefault()
-                                setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
+                                setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
                               }}
                               title={`${s.title}${s.note ? `\n${t('Note: {note}', { note: s.note })}` : ''}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
                               draggable
@@ -3140,7 +3140,7 @@ function Sidebar(props: {
                           }}
                           onContextMenu={(e) => {
                             e.preventDefault()
-                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
+                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
                           }}
                         >
                           <span className="s-mark" aria-hidden="true" />
@@ -3180,7 +3180,7 @@ function Sidebar(props: {
           session={menuSession}
           onSplit={() => props.onShow(menuSession.id, true)}
           pullRequest={props.pullRequestOf(menuSession)}
-          onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom })}
+          onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onRename={() => setRenaming(menuSession.id)}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
           onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}

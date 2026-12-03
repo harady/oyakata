@@ -2,7 +2,7 @@
 // failing, running) that opens their list, with a way to ask the session's agent to fix the
 // failing ones. Asking only puts the message in the session's box: the person reads it and sends it.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { checksMark, failingChecks, type CheckState, type PullRequest, type PullRequestActivityRow, type PullRequestCheck } from '@oyakata/core'
 import { t } from './i18n'
 
@@ -31,6 +31,8 @@ function ActivityRows(props: { title: string; empty: string; rows: readonly Pull
 
 /** Read-only reviews and conversation comments, fetched when this dialog is opened. */
 export function PullRequestActivityDialog({ root, pr, onClose }: { root: string; pr: PullRequest; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const title = useId()
   const closeButton = useRef<HTMLButtonElement>(null)
   const [result, setResult] = useState<Awaited<ReturnType<typeof window.oyakata.pullRequestActivity>>>()
   useEffect(() => {
@@ -41,29 +43,37 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
     )
     return () => { live = false }
   }, [root, pr.number])
-  useEffect(() => {
-    closeButton.current?.focus()
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing) return
-      e.preventDefault()
-      e.stopPropagation()
-      onClose()
-    }
-    window.addEventListener('keydown', key, true)
-    return () => window.removeEventListener('keydown', key, true)
-  }, [onClose])
-  return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-    <section className="modal pr-activity" role="dialog" aria-modal="true" aria-labelledby="pr-activity-title">
-      <header className="modal-head">
-        <h1 id="pr-activity-title">{t('Activity for pull request #{number}', { number: pr.number })}</h1>
-        <button ref={closeButton} className="mini" aria-label={t('Close')} onClick={onClose}>×</button>
-      </header>
-      {result?.ok ? <>
-        <ActivityRows title={t('Reviews')} empty={t('No reviews yet.')} rows={result.activity.reviews} />
-        <ActivityRows title={t('Comments')} empty={t('No comments yet.')} rows={result.activity.comments} />
-      </> : <p className="hint" role="status">{t(result?.error ?? 'Loading…')}</p>}
-    </section>
-  </div>
+  useEffect(() => { dialog.current?.showModal() }, [])
+  const close = () => {
+    dialog.current?.close()
+    onClose()
+  }
+  return <dialog
+    ref={dialog}
+    className="modal pr-activity"
+    aria-labelledby={title}
+    onCancel={(event) => { event.preventDefault(); close() }}
+    onKeyDown={(event) => {
+      // Close is the only tab stop. Keep both directions there instead of leaving the document.
+      if (event.key !== 'Tab') return
+      event.preventDefault()
+      closeButton.current?.focus()
+    }}
+    onMouseDown={(event) => {
+      if (event.target !== event.currentTarget) return
+      const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect()
+      if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) close()
+    }}
+  >
+    <header className="modal-head">
+      <h1 id={title}>{t('Activity for pull request #{number}', { number: pr.number })}</h1>
+      <button ref={closeButton} type="button" className="mini" aria-label={t('Close')} onClick={close} autoFocus>×</button>
+    </header>
+    {result?.ok ? <>
+      <ActivityRows title={t('Reviews')} empty={t('No reviews yet.')} rows={result.activity.reviews} />
+      <ActivityRows title={t('Comments')} empty={t('No comments yet.')} rows={result.activity.comments} />
+    </> : <p className="hint" role="status">{t(result?.error ?? 'Loading…')}</p>}
+  </dialog>
 }
 
 /** How the checks stand, in words: how many failed, run and passed. */

@@ -164,14 +164,34 @@ export interface PullRequestActivity {
   reviews: PullRequestActivityRow[]
 }
 
+const ACTIVITY_LIMIT = 30
+const ACTIVITY_BODY_LIMIT = 4096
+
+/** The latest activity on the same host and repository as the pull request already found by gh. */
+export function pullRequestActivityArgs(pr: PullRequest): string[] | null {
+  let url: URL
+  try { url = new URL(pr.url) } catch { return null }
+  const path = /^\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)\/?$/.exec(url.pathname)
+  if (url.protocol !== 'https:' || url.username || url.password || !path || Number(path[3]) !== pr.number) return null
+  const query = 'query($owner:String!,$repo:String!,$number:Int!,$limit:Int!) { repository(owner:$owner,name:$repo) { pullRequest(number:$number) {' +
+    ' comments(last:$limit) { nodes { author { login } body createdAt } }' +
+    ' reviews(last:$limit) { nodes { author { login } body submittedAt state } }' +
+    ' } } }'
+  // Old entries never cross the network. Trim each returned body in gh too, before stdout reaches the app.
+  const rows = `map(.body |= (. // "" | .[:${ACTIVITY_BODY_LIMIT}]))`
+  const select = `.data.repository.pullRequest | {comments: (.comments.nodes | ${rows}), reviews: (.reviews.nodes | ${rows})}`
+  return ['api', 'graphql', '--hostname', url.hostname, '-f', `query=${query}`,
+    '-f', `owner=${path[1]}`, '-f', `repo=${path[2]}`, '-F', `number=${pr.number}`, '-F', `limit=${ACTIVITY_LIMIT}`, '--jq', select]
+}
+
 /** The latest comments and reviews from gh. Bodies stay plain text and are bounded for display. */
 export function parsePullRequestActivity(json: string): PullRequestActivity | null {
   const data = jsonRecord(json)
   if (!data || !Array.isArray(data.comments) || !Array.isArray(data.reviews)) return null
-  const rows = (list: unknown[], review: boolean) => list.slice(-30).reverse().flatMap((value): PullRequestActivityRow[] => {
+  const rows = (list: unknown[], review: boolean) => list.slice(-ACTIVITY_LIMIT).reverse().flatMap((value): PullRequestActivityRow[] => {
     if (!value || typeof value !== 'object') return []
     const item = value as Record<string, unknown>
-    const body = typeof item.body === 'string' ? item.body.trim().slice(0, 4096) : ''
+    const body = typeof item.body === 'string' ? item.body.trim().slice(0, ACTIVITY_BODY_LIMIT) : ''
     const state = review && typeof item.state === 'string' ? item.state : ''
     if (!body && !state) return []
     const actor = item.author as { login?: unknown } | null

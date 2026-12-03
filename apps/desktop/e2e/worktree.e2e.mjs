@@ -217,8 +217,14 @@ try {
     await activity.getByRole('heading', { name: 'Reviews' }).isVisible() &&
     await activity.getByText('reviewer', { exact: true }).isVisible() &&
     await activity.getByText('<b>Conversation comment</b>', { exact: true }).isVisible())
+    const closeActivity = activity.getByRole('button', { name: 'Close' })
+    for (const key of ['Tab', 'Tab', 'Shift+Tab']) {
+      await page.keyboard.press(key)
+      check(`${key} keeps focus in pull request activity`, await closeActivity.evaluate((button) => button === document.activeElement))
+    }
   await page.keyboard.press('Escape')
   await activity.waitFor({ state: 'detached' })
+    check('closing pull request activity restores its session row focus', await handedRow.evaluate((row) => row === document.activeElement))
   await handedRow.click({ button: 'right' })
   const openPr = page.locator('.session-menu .menu-item', { hasText: 'Open pull request #12' })
   check('its menu opens the pull request', await openPr.waitFor({ timeout: 3000 }).then(() => true, () => false))
