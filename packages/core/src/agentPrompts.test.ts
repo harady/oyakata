@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { askAnswered, askAnswerKeys, claudeInputEmpty, claudeInputHolds, claudeInputTyped, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, selectorOpen } from './index.ts'
+import { askAnswered, askAnswerKeys, claudeInputEmpty, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, selectorOpen } from './index.ts'
 
 const color = { question: 'Which color?', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }
 const toppings = { question: 'Which toppings?', options: [{ label: 'Egg' }, { label: 'Leek' }, { label: 'Pork' }], multiSelect: true }
@@ -89,6 +89,18 @@ test('leaves other or partial menus to the terminal', () => {
 // settings and rules replaced with neutral ones).
 const rule = '─'.repeat(60)
 const inputBox = (prompt = '❯ ') => [rule, prompt, rule, '  [Opus 5.5]', '  ⏵⏵ accept edits on (shift+tab to cycle)']
+
+test('Codex needs an empty input box before it can take held mail', () => {
+  const empty = (lines: string[]) => codexInputEmpty(lines, lines)
+  assert.equal(empty(['Loading the session…']), null)
+  assert.equal(empty(['Trust this folder?', '› 1. Trust and continue', '  enter continue · esc back']), null)
+  assert.equal(empty(['›']), true)
+  const footer = ['', '  gpt-5 default · ~/project', '  ← for agents · ? for shortcuts']
+  assert.equal(codexInputEmpty(['›', ...footer], ['› Ask Codex to do anything', ...footer]), true)
+  assert.equal(empty(['› still typing', ...footer]), false)
+  assert.equal(empty(['›', '  an unsent second line', ...footer]), false)
+  assert.equal(empty(['›', '', '  an unsent third line', '  ›', ...footer]), false)
+})
 
 test("Claude Code's input box is read without its faint example", () => {
   // As the screen reads with faint text left out (Claude Code 2.1.332 draws the empty box's example faint).

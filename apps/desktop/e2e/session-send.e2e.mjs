@@ -66,7 +66,7 @@ const menu = () => {
 }
 process.stdout.write('\\x1b[?2004h' + who + ' stand-in ready\\r\\n')
 if (who === 'claude') box()
-else process.stdout.write('> ')
+else process.stdout.write('› ')
 let buf = ''
 let working = false
 let dieOnPaste = false
@@ -99,7 +99,7 @@ async function codexTurn(text) {
   if (text.includes('start please')) {
     await runOyakata('oyakata session new --agent claude --view terminal --name Worker --report --message "report test"', 'started')
   }
-  process.stdout.write('> ')
+  process.stdout.write('› ')
   if (reportTurn) await hook('Stop')
 }
 process.stdin.setRawMode?.(true)

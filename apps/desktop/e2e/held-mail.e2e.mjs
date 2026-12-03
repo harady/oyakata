@@ -59,7 +59,7 @@ const box = () => {
 }
 process.stdout.write('\\x1b[?2004h' + who + ' stand-in ready\\r\\n')
 if (who === 'claude') box()
-else process.stdout.write('> ')
+else process.stdout.write('› ')
 let buf = ''
 let working = false
 let pasted = ''
@@ -85,7 +85,7 @@ process.stdin.on('data', (d) => {
     void hook('UserPromptSubmit').then(() => {
       if (!working) setTimeout(() => void hook('Stop').then(box), 300)
     })
-  } else process.stdout.write('> ')
+  } else process.stdout.write('› ')
 })
 // Told by the test through a file: 'work' starts a long turn, 'stop' ends it.
 setInterval(() => {
