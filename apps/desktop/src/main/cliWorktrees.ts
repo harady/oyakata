@@ -2,7 +2,7 @@ import { isAbsolute, resolve } from 'node:path'
 import { isNetworkPath, type CliReply, type CliWorktreeRequest } from '@oyakata/core'
 import type { WorktreeList } from '../shared/api'
 import { isInRealDirectory } from './realDirectory'
-import { git, listWorktrees, sameFolder } from './worktrees'
+import { git, listRepositoryCheckouts, sameFolder } from './worktrees'
 
 type Checkout = WorktreeList['worktrees'][number]
 
@@ -22,7 +22,7 @@ async function currentCheckout(from: string, checkouts: Checkout[]): Promise<Che
 
 export async function inspectWorktrees(home: string, from: string, request: CliWorktreeRequest): Promise<CliReply> {
   if (isNetworkPath(home)) return { ok: false, message: 'oyakata: the session folder cannot be on the network' }
-  const listed = await listWorktrees(home, { includeMain: true, localOnly: true })
+  const listed = await listRepositoryCheckouts(home)
   if (!listed?.worktrees.length) return { ok: false, message: "oyakata: could not list checkouts of this session's Git repository" }
   const { root, worktrees } = listed
   if (request.action === 'list') {

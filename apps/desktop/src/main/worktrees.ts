@@ -116,34 +116,62 @@ export function sameFolder(a: string, b: string): boolean {
  */
 export async function repositoryRoot(folder: string): Promise<string | null> {
   if (!folder || !existsSync(folder)) return null
-  const common = await git(folder, ['rev-parse', '--path-format=absolute', '--git-common-dir'], 10_000)
-  if (!common.ok) return null
-  const gitDir = normalize(common.out.trim())
+  const gitDir = await commonGitDir(folder)
   // A bare repository (or a submodule's) has no main folder to work in.
-  return basename(gitDir) === '.git' ? dirname(gitDir) : null
+  return gitDir && basename(gitDir) === '.git' ? dirname(gitDir) : null
 }
 
-/**
- * The worktrees of the repository a folder is in, normally excluding its main folder: each with its branch
- * ('' on none). Ones whose folder is gone, and bare ones, are left out. Null outside git.
- */
-export async function listWorktrees(folder: string, options: { includeMain?: boolean; localOnly?: boolean } = {}): Promise<WorktreeList | null> {
-  const root = await repositoryRoot(folder)
-  if (!root || (options.localOnly && isNetworkPath(root))) return null
-  const listed = await git(root, ['worktree', 'list', '--porcelain', '-z'], 15_000)
-  if (!listed.ok) return { root, worktrees: [] }
-  const worktrees: WorktreeList['worktrees'] = []
-  for (const block of listed.out.split('\0\0')) {
-    const lines = block.split('\0')
+async function commonGitDir(folder: string): Promise<string | null> {
+  const common = await git(folder, ['rev-parse', '--path-format=absolute', '--git-common-dir'], 10_000)
+  return common.ok ? normalize(common.out.replace(/\r?\n$/, '')) : null
+}
+
+interface RegisteredWorktree {
+  path: string
+  branch: string
+  bare: boolean
+  prunable: boolean
+}
+
+async function registeredWorktrees(folder: string): Promise<RegisteredWorktree[]> {
+  const args = ['worktree', 'list', '--porcelain']
+  const terminated = await git(folder, [...args, '-z'], 15_000)
+  // Git versions that predate -z can still list worktrees in the original porcelain format.
+  const listed = terminated.ok ? terminated : await git(folder, args, 15_000)
+  if (!listed.ok) return []
+  const entries: RegisteredWorktree[] = []
+  const blocks = listed.out.split(terminated.ok ? /\0\0/ : /\r?\n\r?\n/)
+  for (const block of blocks) {
+    const lines = block.split(terminated.ok ? /\0/ : /\r?\n/)
     const path = lines.find((l) => l.startsWith('worktree '))?.slice('worktree '.length)
     if (!path) continue
-    const full = normalize(path)
-    if (!options.includeMain && sameFolder(full, root)) continue
-    if (options.localOnly && isNetworkPath(full)) continue
-    if (lines.includes('bare') || lines.some((l) => l.startsWith('prunable')) || !existsSync(full)) continue
     const branch = lines.find((l) => l.startsWith('branch '))?.slice('branch '.length).replace(/^refs\/heads\//, '') ?? ''
-    worktrees.push({ path: full, branch })
+    entries.push({ path: normalize(path), branch, bare: lines.includes('bare'), prunable: lines.some((l) => l.startsWith('prunable')) })
   }
+  return entries
+}
+
+/** The existing worktree choices for a new session exclude the repository's main folder. */
+export async function listWorktrees(folder: string): Promise<WorktreeList | null> {
+  const root = await repositoryRoot(folder)
+  if (!root) return null
+  const worktrees = (await registeredWorktrees(root))
+    .filter((entry) => !entry.bare && !entry.prunable && !sameFolder(entry.path, root) && existsSync(entry.path))
+    .map(({ path, branch }) => ({ path, branch }))
+  return { root, worktrees }
+}
+
+/** For inspection, work from the caller's checkout, including those backed by a bare repository. */
+export async function listRepositoryCheckouts(folder: string): Promise<WorktreeList | null> {
+  if (isNetworkPath(folder)) return null
+  const common = await commonGitDir(folder)
+  if (!common || isNetworkPath(common)) return null
+  const entries = await registeredWorktrees(folder)
+  const root = entries[0]?.path
+  if (!root || isNetworkPath(root)) return null
+  const worktrees = entries
+    .filter((entry) => !entry.bare && !entry.prunable && !isNetworkPath(entry.path) && existsSync(entry.path))
+    .map(({ path, branch }) => ({ path, branch }))
   return { root, worktrees }
 }
 
