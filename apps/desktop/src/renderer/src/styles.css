@@ -344,6 +344,9 @@ button.p-branch:hover { text-decoration: underline; }
 .history-turn b { margin-right: 6px; font-weight: 700; color: var(--muted); }
 .history-turn.user b { color: var(--ink); }
 .history-note { color: var(--muted); font-size: 11px; }
+.history-transcript { color: var(--ink); -webkit-app-region: no-drag; }
+.history-transcript::backdrop { background: var(--backdrop); }
+.history-transcript pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .history-copy { padding: 0 6px; font-size: 10.5px; font-weight: 400; }
 .history-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .history-actions .primary { padding: 4px 12px; font-size: 12px; }

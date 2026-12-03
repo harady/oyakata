@@ -116,7 +116,7 @@ import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
 import { changePullRequestState, githubIssues, pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText, pullRequestActivity, githubBudget } from './pullRequests'
-import { listPastConversations, pastConversationDetails } from './history'
+import { listPastConversations, pastConversationDetails, pastTranscript } from './history'
 import { copyFileToClipboard } from './fileClipboard'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
@@ -1219,6 +1219,7 @@ function registerIpc(): void {
   // Past conversations of the agents, from their own files (the History tab, the jump palette).
   ipcMain.handle('history:list', (_e, limit: unknown, fresh: unknown, vendors: unknown) => listPastConversations(limit, fresh, vendors))
   ipcMain.handle('history:details', (_e, file: unknown, vendor: unknown) => pastConversationDetails(file, vendor))
+  ipcMain.handle('history:transcript', (_e, file: unknown, vendor: unknown) => pastTranscript(file, vendor))
   ipcMain.handle('worktree:of', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? worktreeOf(folder) : null))
   ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) ? gitHead(folder) : null))
   ipcMain.handle('folder:missing', (_e, folders: unknown) =>

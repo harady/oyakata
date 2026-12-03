@@ -1,17 +1,17 @@
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
-import type { PastConversation, PastTurn } from '@oyakata/core'
+import type { PastConversation, PastConversationDetails, PastTranscript } from '@oyakata/core'
 
 export interface PastConversationList {
   conversations: PastConversation[]
   more: boolean
 }
 
-type PastConversationDetails = { firstPrompt: string; turns: PastTurn[]; folderThere: boolean } | null
-export type HistoryResponse = PastConversationList | PastConversationDetails
+export type HistoryResponse = PastConversationList | PastConversationDetails | PastTranscript | null
 export type HistoryRequest =
   | { kind: 'list'; limit: unknown; fresh: unknown; vendors?: unknown }
   | { kind: 'details'; file: unknown; vendor: unknown }
+  | { kind: 'transcript'; file: unknown; vendor: unknown }
 
 let worker: Worker | null = null
 let nextId = 0
@@ -60,7 +60,12 @@ export async function listPastConversations(limit: unknown, fresh: unknown, vend
   return result && 'conversations' in result ? result : { conversations: [], more: false }
 }
 
-export async function pastConversationDetails(file: unknown, vendor: unknown): Promise<PastConversationDetails> {
+export async function pastConversationDetails(file: unknown, vendor: unknown): Promise<PastConversationDetails | null> {
   const result = await ask({ kind: 'details', file, vendor })
   return result && 'turns' in result ? result : null
+}
+
+export async function pastTranscript(file: unknown, vendor: unknown): Promise<PastTranscript | null> {
+  const result = await ask({ kind: 'transcript', file, vendor })
+  return result && 'truncated' in result ? result : null
 }
