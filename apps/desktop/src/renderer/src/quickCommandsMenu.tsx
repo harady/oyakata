@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cleanCommandPreviewUrl, cleanQuickCommand, QUICK_COMMAND_MAX, QUICK_COMMAND_NAME_MAX, type QuickCommand } from '@oyakata/core'
+import type { ProjectPreview } from '../../shared/api'
 import { t } from './i18n'
 
 export interface QuickCommandsTarget {
@@ -13,6 +14,8 @@ export function QuickCommandsMenu(props: {
   target: QuickCommandsTarget
   folder: string
   commands: readonly [string, QuickCommand][]
+  previewFolder?: string
+  onPreview: (preview: ProjectPreview) => boolean
   onUse: (command: QuickCommand) => boolean
   onSave: (id: string | undefined, command: QuickCommand) => void
   onDelete: (id: string) => void
@@ -28,17 +31,30 @@ export function QuickCommandsMenu(props: {
   const [opener] = useState(() => document.activeElement)
   const [draft, setDraft] = useState<{ id?: string; name: string; command: string; global?: true; previewUrl?: string }>()
   const [failed, setFailed] = useState(false)
+  const [previews, setPreviews] = useState<{ entries: ProjectPreview[]; invalid?: true }>({ entries: [] })
   const [position, setPosition] = useState({ left: x, top: y })
   const command = draft && cleanQuickCommand({ ...draft, folder: draft.global ? undefined : props.folder })
   const invalidPreview = !!draft?.previewUrl?.trim() && !cleanCommandPreviewUrl(draft.previewUrl)
   const editing = !!draft
-  const count = props.commands.length
+  const count = props.commands.length + previews.entries.length
+  const previewFolder = props.previewFolder
+  useEffect(() => {
+    if (!previewFolder) return
+    let open = true
+    void window.oyakata.projectPreviews(previewFolder).then(
+      (result) => { if (open) setPreviews(result) },
+      () => { if (open) setPreviews({ entries: [], invalid: true }) },
+    )
+    return () => { open = false }
+  }, [previewFolder])
   useLayoutEffect(() => {
     const box = menu.current?.getBoundingClientRect()
     if (box) setPosition({ left: Math.max(4, Math.min(x, window.innerWidth - box.width - 4)), top: Math.max(4, Math.min(y, window.innerHeight - box.height - 4)) })
-  }, [x, y, editing, count, failed, invalidPreview])
+  }, [x, y, editing, count, failed, invalidPreview, previews.invalid])
   useLayoutEffect(() => {
-    if (!editing) menu.current?.querySelector<HTMLButtonElement>('button')?.focus()
+    if (!editing && !menu.current?.contains(document.activeElement)) {
+      menu.current?.querySelector<HTMLButtonElement>('button')?.focus()
+    }
   }, [editing, count])
   const { onClose, terminalOutput } = props
   const pick = (action: () => void) => () => {
@@ -135,6 +151,20 @@ export function QuickCommandsMenu(props: {
               }}>{t('Delete')}</button>
             </div>
           ))}
+          {previews.entries.map((preview) => (
+            <button key={preview.id} className="menu-item"
+              aria-label={t('Start project preview {name}', { name: preview.name })}
+              onClick={() => {
+                if (props.onPreview(preview)) onClose()
+                else setFailed(true)
+              }}>
+              <span className="mi-text">
+                <span className="mi-label">{preview.name}</span>
+                <span className="mi-detail">{t('Project preview · {command}', { command: preview.executable })}</span>
+              </span>
+            </button>
+          ))}
+          {previews.invalid && <p className="menu-note" role="alert">{t('Could not read the project preview configuration.')}</p>}
           {failed && <p className="menu-note" role="alert">{t('This terminal is unavailable.')}</p>}
           <button className="menu-item" onClick={() => {
             setFailed(false)

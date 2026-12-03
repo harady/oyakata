@@ -782,8 +782,10 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   if (plan.resumed && (await wasInterrupted(session.id))) {
     sendWhenReady(session.id, goOnWords(), undefined, undefined, () => goOnNow(session.id))
   }
-  const commandShell = commandShells.get(session.id)
+  const task = commandShells.get(session.id)
   commandShells.delete(session.id)
+  const preview = task && 'preview' in task ? task : undefined
+  const commandShell = task && 'file' in task ? task : undefined
   const setupShell = setupShells.get(session.id)
   const preset = window.oyakata.platform === 'win32' ? windowsShellPreset(session.windowsShell) : undefined
   const shell = session.vendor === 'shell'
@@ -805,12 +807,14 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
       .map((k) => k.vendorSessionId),
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
     shell,
+    projectPreview: preview?.preview,
     worktreeSetup: setupShell?.worktree,
     env: vendorEnv(settingsSource(), session.vendor),
   })
   if (res.ok) {
     e.statusSource = res.statusSource
     refusedForFolder.delete(session.id)
+    if (res.previewUrl && e.status !== 'exited') preview?.onStarted(res.previewUrl)
   } else {
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
     d.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error })}\x1b[0m\r\n`)
@@ -1067,13 +1071,14 @@ const held = new Set<string>()
 /** The shells that run a setup command in place of a shell. */
 type SetupShell = { file: string; args: string[]; worktree: SessionWorktree }
 const setupShells = new Map<string, SetupShell>()
-const commandShells = new Map<string, { file: string; args: string[] }>()
+type CommandShell = { file: string; args: string[] } | { preview: string; onStarted: (url: string) => void }
+const commandShells = new Map<string, CommandShell>()
 const setupDoneListeners = new Set<(shellId: string) => void>()
 
 export const TERMINAL_MENU_EVENT = 'oyakata:terminal-menu'
 
 /** The new tab uses this launch once; a later restart opens an ordinary shell. */
-export function prepareCommandShell(id: string, launch: { file: string; args: string[] }): void {
+export function prepareCommandShell(id: string, launch: CommandShell): void {
   commandShells.set(id, launch)
 }
 

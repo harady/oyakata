@@ -772,6 +772,8 @@ try {
   await chatTab.click({ button: 'right' })
   await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
   const commands = page.getByRole('dialog', { name: 'Quick commands' })
+  const launchFile = join(work, '.claude', 'launch.json')
+  check('opening Quick commands does not create the launch file', !existsSync(launchFile))
   await commands.getByRole('button', { name: 'Add command…' }).click()
   await commands.getByRole('textbox', { name: 'Name', exact: true }).fill('Local preview command')
   await commands.getByRole('textbox', { name: 'Shell command' }).fill('node preview-command.mjs')
@@ -837,6 +839,48 @@ try {
     !pidIsRunning(otherPreview) && !pidIsRunning(latestPreview) && (await localPreviews.count()) === 0 &&
       (await previewTabs.count()) === existingPreviewTabs))
   check('the chat remains available after stopping its previews', await box.isEditable())
+
+  const appFolder = join(work, 'sample app')
+  mkdirSync(appFolder)
+  mkdirSync(dirname(launchFile), { recursive: true })
+  writeFileSync(join(appFolder, 'serve.mjs'), `
+    import { writeFileSync } from 'node:fs'
+    import { createServer } from 'node:http'
+    const port = Number(process.env.PORT)
+    createServer((_req, res) => {
+      writeFileSync('visited', process.env.PREVIEW_LABEL + ':' + process.argv[2])
+      res.end('Project preview')
+    }).listen(port, '127.0.0.1', () => writeFileSync('port', String(port)))
+  `)
+  const launchContents = '// Project preview\n' + JSON.stringify({
+    version: '0.0.1',
+    configurations: [{
+      name: 'Sample app', runtimeExecutable: 'node', runtimeArgs: ['serve.mjs', 'two words'],
+      cwd: 'sample app', port: previewServer.address().port, autoPort: true, env: { PREVIEW_LABEL: 'example' },
+    }],
+  })
+  writeFileSync(launchFile, launchContents)
+  await chatTab.click({ button: 'right' })
+  await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
+  const startProjectPreview = commands.getByRole('button', { name: 'Start project preview Sample app' })
+  await startProjectPreview.waitFor()
+  check('the project preview is listed without running it', !existsSync(join(appFolder, 'port')))
+  await startProjectPreview.click()
+  const portFile = join(appFolder, 'port')
+  if (!(await until(() => existsSync(portFile)))) throw new Error('The project preview did not listen')
+  const port = Number(readFileSync(portFile, 'utf8'))
+  check('a project preview uses an available port instead of the occupied one', port > 0 && port !== previewServer.address().port, port)
+  await chatTab.click()
+  await localPreviews.getByText('http://localhost:' + port, { exact: true }).waitFor()
+  await localPreviews.getByRole('button', { name: 'Open in browser' }).click()
+  const visited = join(appFolder, 'visited')
+  check('the browser opens the assigned port and the launch uses the project folder, arguments and environment', await until(() =>
+    existsSync(visited) && readFileSync(visited, 'utf8') === 'example:two words'))
+  await chatTab.click()
+  await localPreviews.getByRole('button', { name: 'Stop preview Sample app' }).click()
+  check('stopping the project preview removes its card and terminal', await until(async () =>
+    !(await localPreviews.count()) && !(await page.locator('.pane .tab-title').filter({ hasText: /^Sample app$/ }).count())))
+  check('running a project preview leaves the launch file intact', readFileSync(launchFile, 'utf8') === launchContents)
   await turnEnded()
 
   const sessionId = 's_chat'

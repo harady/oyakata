@@ -26,6 +26,7 @@
   "dependencies": {
     "d3-dsv": "3.0.2",
     "electron-updater": "6.8.12",
+    "json5": "2.2.3",
     "node-pty": "1.1.0"
   },
   "devDependencies": {
