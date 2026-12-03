@@ -12,7 +12,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -295,8 +295,7 @@ try {
   await modal.getByRole('checkbox', { name: 'Open Oyakata on the phone' }).uncheck()
   check('closed, nothing answers on its port', await until(async () => (await ask('/')).status === 0))
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

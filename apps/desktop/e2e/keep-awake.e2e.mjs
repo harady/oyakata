@@ -10,7 +10,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -203,8 +203,7 @@ try {
   await page.waitForSelector('.usage-bar .options-chip.keep-awake')
   check('with On saved, the computer is held awake right after start', (await status()).mode === 'on' && (await activeIs(true)))
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

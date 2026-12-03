@@ -182,7 +182,6 @@ try {
   check('the agent’s command ran nowhere but its sessions’ folders', strays.length === 0, strays.join(', '))
 } finally {
   await app.close().catch(() => {})
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed ? 1 : 0)
