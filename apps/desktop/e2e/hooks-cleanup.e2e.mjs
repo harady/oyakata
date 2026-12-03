@@ -9,7 +9,7 @@
 import { _electron as electron } from 'playwright-core'
 import { spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -61,7 +61,6 @@ try {
   }
   holder.kill()
   await new Promise((r) => setTimeout(r, 500))
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

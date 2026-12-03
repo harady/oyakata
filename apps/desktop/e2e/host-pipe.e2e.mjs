@@ -11,7 +11,7 @@
 
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { connect } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
@@ -182,7 +182,6 @@ try {
   } catch {
     // Ended already.
   }
-  rmSync(dataDir, { recursive: true, force: true, maxRetries: 5 })
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

@@ -240,6 +240,9 @@ export const ja: Readonly<Record<string, string>> = {
   Sleep: 'スリープ',
   'Stops its sessions to free memory and CPU. Opening it wakes it.': 'セッションを止めて、メモリと CPU を空けます。開くと起きます。',
   Sleeping: 'スリープ中',
+  'Sleep worktree': '作業ブランチをスリープ',
+  'Put this worktree to sleep? Its running sessions stop. Select a session to start it again.':
+    'この作業ブランチをスリープしますか？ 実行中のセッションを停止します。セッションを選ぶと再開できます。',
   Phone: 'スマホ',
   'See your sessions on your phone, from its browser. Kept on its home screen, it opens like an app.':
     'スマホのブラウザで、セッションを見られます。ホーム画面に置くと、アプリのように開けます。',
@@ -312,6 +315,14 @@ export const ja: Readonly<Record<string, string>> = {
   Name: '名前',
   'Group, sort and filter': 'グループ化・並べ替え・絞り込み',
   'Filter by status': '状態で絞り込む',
+  'Filter by pull request': 'PR の状態で絞り込む',
+  'Any pull request status': 'すべての PR 状態',
+  'No pull request': 'PR なし',
+  'Clear pull request filter': 'PR の絞り込みを解除',
+  'Subagents for {title}': '{title} のサブエージェント',
+  'Agent status hooks': 'エージェントの状態フック',
+  'Estimate status from terminal activity when turned off. Applies when a Claude Code or Codex terminal starts.':
+    'オフの場合は端末の動きから状態を推定します。Claude Code または Codex の端末を起動したときに適用されます。',
   'Clear status filter ({status})': '状態の絞り込みを解除（{status}）',
   'Group by': 'グループ化',
   'Sort by': '並び替え',

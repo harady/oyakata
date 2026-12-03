@@ -35,9 +35,10 @@ const MATCHER_EVENTS = new Set<string>(['PreToolUse', 'PostToolUse', 'Permission
  * (including any secret path segment) that the hooks should post to; the
  * event name is appended as a query parameter.
  */
-export function claudeHookSettings(endpoint: string): { hooks: Record<string, unknown[]> } {
+export function claudeHookSettings(endpoint: string, statusHooks = true): { hooks: Record<string, unknown[]> } {
   const hooks: Record<string, unknown[]> = {}
   for (const name of CLAUDE_STATUS_HOOKS) {
+    if (!statusHooks && name !== 'PermissionRequest') continue
     const url = `${endpoint}${endpoint.includes('?') ? '&' : '?'}event=${name}`
     // The app holds a permission request open while the chat shows it (see approval.ts).
     const timeout = name === 'PermissionRequest' ? PERMISSION_HOOK_TIMEOUT_S : 5

@@ -950,7 +950,6 @@ try {
   await checkAdoptedHandoff()
 } finally {
   await app.close().catch(() => {})
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
 }
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed ? 1 : 0)

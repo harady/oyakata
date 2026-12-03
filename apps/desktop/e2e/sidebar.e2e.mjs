@@ -150,7 +150,7 @@ try {
   await menu.getByRole('menuitemradio', { name: 'Name' }).click()
   await menu.getByRole('menuitemradio', { name: 'A to Z' }).click()
   check('by name, A to Z', (await groupView()) === ':Alpha,Beta,Zulu', await groupView())
-  await menu.getByRole('menuitemradio', { name: 'Status' }).click()
+  await menu.getByRole('menuitemradio', { name: 'Status', exact: true }).click()
   const byStatus = await groupView()
   check('by status, each status is a heading', /^Idle:/.test(byStatus), byStatus)
   check('the heading says Sessions when not grouped by folder', (await sessionsSection.locator('.section-name').textContent()) === 'Sessions')

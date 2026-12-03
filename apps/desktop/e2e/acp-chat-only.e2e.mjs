@@ -12,7 +12,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -202,7 +202,6 @@ try {
   check('and the chat shows what came before', await until(async () => (await page.locator('.chat-list').innerText()).includes('This reply came in chunks.')), await page.locator('.chat-list').innerText().catch(() => ''))
 } finally {
   await app.close().catch(() => {})
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
 }
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed ? 1 : 0)

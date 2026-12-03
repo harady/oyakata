@@ -12,7 +12,7 @@
 import { _electron as electron, chromium } from 'playwright-core'
 import { spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -155,7 +155,6 @@ try {
     await last.close().catch(() => {})
   }
   await until(() => !host || !alive(host), 15_000)
-  rmSync(userData, { recursive: true, force: true })
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')
