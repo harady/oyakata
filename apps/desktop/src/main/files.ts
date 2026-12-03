@@ -11,7 +11,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { pathToFileURL } from 'node:url'
 import type { IpcMain, WebContents } from 'electron'
 import { copyName, insidePath, isNetworkPath, isPdfFile, isProtectedFile, runsWhenOpened, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
-import { changeDiff, folderOk, gitIn, repoOf, sessionFolderHolding } from './changes'
+import { changeDiff, folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { readBoundedFile } from './readBoundedFile'
 import type { CreateFolderEntryReply, FolderTextSearch } from '../shared/api'
 
@@ -40,7 +40,7 @@ export async function folderEntries(folder: unknown, sub: unknown): Promise<Fold
     // The real folder must be inside the session's: a link on the way could point anywhere.
     const [root, real] = await Promise.all([realpath(folder), realpath(join(folder, sub))])
     const inside = relative(root, real)
-    if (inside.startsWith('..') || isAbsolute(inside)) return null
+    if (!staysInsideFolder(inside)) return null
     const found = await readdir(real, { withFileTypes: true })
     const entries: FolderEntry[] = []
     for (const d of found) {
@@ -165,7 +165,7 @@ async function fileInSession(path: unknown, fromFolder?: string): Promise<string
   try {
     const [root, real] = await Promise.all([realpath(folder), realpath(path)])
     const inside = relative(root, real)
-    if (!inside || inside.startsWith('..') || isAbsolute(inside)) return null
+    if (!inside || !staysInsideFolder(inside)) return null
     return (await stat(real)).isFile() ? real : null
   } catch {
     return null
@@ -195,7 +195,7 @@ async function sessionSubfolder(folder: unknown, sub: unknown): Promise<string |
     sub.split(/[\\/]/).some((part) => part.toLowerCase() === '.git')) return null
   const [root, real] = await Promise.all([realpath(folder), realpath(join(folder, sub))])
   const under = relative(root, real)
-  return under.startsWith('..') || isAbsolute(under) ||
+  return !staysInsideFolder(under) ||
     under.split(sep).some((part) => part.toLowerCase() === '.git') ? null : real
 }
 
@@ -386,7 +386,7 @@ export async function copyIntoFolder(folder: unknown, sub: unknown, sources: unk
     // The real folder must be inside the session's: a link on the way could point anywhere.
     const [root, real] = await Promise.all([realpath(folder), realpath(join(folder, sub))])
     const inside = relative(root, real)
-    if (inside.startsWith('..') || isAbsolute(inside) || !(await stat(real)).isDirectory()) return null
+    if (!staysInsideFolder(inside) || !(await stat(real)).isDirectory()) return null
     dest = real
   } catch {
     return null
@@ -407,7 +407,7 @@ export async function copyIntoFolder(folder: unknown, sub: unknown, sources: unk
       }
       if (found.isDirectory()) {
         const from = relative(await realpath(source), dest)
-        if (!from.startsWith('..') && !isAbsolute(from)) {
+        if (staysInsideFolder(from)) {
           result.skipped.push({ name, why: 'inside' })
           continue
         }
