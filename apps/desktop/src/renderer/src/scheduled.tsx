@@ -27,6 +27,7 @@ const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const AGENTS = VENDORS.filter((v) => !v.extra)
 const RUNS_PER_PAGE = 10
 type TaskStatusFilter = 'all' | 'enabled' | 'paused'
+type TaskOrder = 'added' | 'name' | 'last-run'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -93,6 +94,7 @@ export function ScheduledPage(props: {
   const [problem, setProblem] = useState('')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>('all')
+  const [order, setOrder] = useState<TaskOrder>('added')
   const [history, setHistory] = useState<{ taskId: string; limit: number }>()
   useEffect(() => {
     const load = () => void window.oyakata.scheduledTasks().then(setList)
@@ -128,6 +130,16 @@ export function ScheduledPage(props: {
     (statusFilter === 'all' || (statusFilter === 'enabled') === task.enabled) &&
     (!query || [task.name, task.cwd, task.prompt].some((value) => value.toLocaleLowerCase().includes(query))),
   )
+  if (order !== 'added') {
+    filteredTasks.sort((a, b) => {
+      if (order === 'last-run') {
+        const timeA = list.runs[a.id]?.at(-1)?.at ?? -Infinity
+        const timeB = list.runs[b.id]?.at(-1)?.at ?? -Infinity
+        if (timeA !== timeB) return timeB - timeA
+      }
+      return a.name.localeCompare(b.name)
+    })
+  }
   const change = (patch: Partial<ScheduledTask>) => setDraft((d) => (d ? { ...d, ...patch } : d))
   const changeSchedule = (s: Schedule) => change({ schedule: s })
   const s = draft?.schedule
@@ -182,6 +194,11 @@ export function ScheduledPage(props: {
               <option value="all">{t('All tasks')}</option>
               <option value="enabled">{t('Active tasks')}</option>
               <option value="paused">{t('Paused tasks')}</option>
+            </select>
+            <select aria-label={t('Sort tasks')} value={order} onChange={(e) => setOrder(e.target.value as TaskOrder)}>
+              <option value="added">{t('Order added')}</option>
+              <option value="name">{t('By name')}</option>
+              <option value="last-run">{t('Last run first')}</option>
             </select>
           </div>
           {!filteredTasks.length && <p className="scheduled-empty" role="status">{t('No matching tasks')}</p>}
