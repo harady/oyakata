@@ -267,6 +267,12 @@ try {
   check('Markdown preview shows the unsaved buffer and leaves the file alone', (await preview.innerText()).includes('Manual draft.') && disk(notes) === before)
   await shot('editor-markdown-preview.png')
   await page.getByRole('button', { name: 'Show source' }).click()
+  await page.locator('.pane .file-editor .view-lines').click()
+  await page.keyboard.press('Control+Shift+M')
+  check('Ctrl+Shift+M in a Markdown editor opens its preview', await preview.isVisible())
+  await page.keyboard.press('Control+Shift+M')
+  check('the next press returns to the original unsaved buffer', await until(page, async () =>
+    !(await preview.count()) && (await editorText()).includes('Manual draft.') && disk(notes) === before))
   await shot('editor-4-manual-save.png')
   if (process.platform === 'win32' || process.platform === 'darwin') {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
@@ -334,6 +340,43 @@ try {
   check('Quick Open matches decomposed file names', await until(page, async () => (await palette.locator('[aria-selected="true"] .palette-title').textContent()) === unicodeFile))
   await page.keyboard.press('Enter')
   check('the match opens the original path', await until(page, async () => (await editorText()).includes('Original path.')))
+
+  writeFileSync(join(work, 'src', 'content-match.txt'), 'heading\n  Literal [one].\nlast line\n')
+  await page.keyboard.press('Control+Shift+F')
+  const contents = page.getByRole('dialog', { name: 'Find text in project files' })
+  const contentQuery = contents.getByRole('textbox')
+  await contentQuery.fill('literal [one].')
+  await contentQuery.press('Enter')
+  const hit = contents.getByRole('option', { name: /Literal \[one\]/ })
+  check('project search finds literal text in the selected folder with its line', await hit.waitFor({ timeout: 10000 }).then(() => true, () => false) &&
+    (await hit.innerText()).includes('src/content-match.txt:2'))
+  await contentQuery.press('Enter')
+  check('opening a result takes the caret to the match', await until(page, async () =>
+    (await editorText()).includes('Literal [one].') && await page.locator('.file-editor .monaco-editor').evaluate((element) => element.contains(document.activeElement))))
+  // Typing at the selected result must insert before its first letter, not at the first line.
+  await page.keyboard.type('Found: ')
+  check('the result opens at the matching column on the matching line', await until(page, async () =>
+    (await editorText()).includes('Found: Literal [one].')))
+  await page.locator('.pane .tab.file-tab.on .tab-x').click({ force: true })
+  await page.keyboard.press('Control+Shift+J')
+  const jump = page.getByRole('dialog', { name: 'Jump to a session' })
+  await jump.getByRole('textbox').fill('café')
+  const fileTab = jump.getByRole('option', { name: /cafe/ })
+  await fileTab.waitFor()
+  await fileTab.click()
+  check('the jump palette finds and selects an already-open file tab', await until(page, async () => (await editorText()).includes('Original path.')))
+
+  await page.evaluate(() => window.oyakata.setUnread('s_recent', true))
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'View', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Agent activity…', exact: true }).click()
+  const activity = page.getByRole('dialog', { name: 'Agent activity' })
+  await activity.getByRole('option', { name: /Recent chat/ }).waitFor()
+  await activity.getByRole('textbox').fill('Recent chat')
+  check('agent activity includes unread conversations in another workbench and filters them by name',
+    await activity.getByRole('option').count() === 1)
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => window.oyakata.setUnread('s_recent', false))
 
   await row('Dockerfile.dev').click()
   const editorLanguage = () => page.locator('.file-editor-box').getAttribute('data-mode-id')

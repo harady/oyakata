@@ -3,12 +3,14 @@
 // of a session's folder. Only read; nothing here is ever written.
 
 import { readdirSync, readFileSync } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { readBoundedFile } from './readBoundedFile'
 import { homedir } from 'node:os'
 import { basename, join, relative, sep } from 'node:path'
-import { readFrontMatter, type CommandItem } from '@oyakata/core'
+import { insidePath, isNetworkPath, readFrontMatter, type CommandItem } from '@oyakata/core'
 import { git, GIT_LEFT_OUT } from './worktrees'
+import { folderOk } from './changes'
+import type { FileContentMatch, FileContentSearch } from '../shared/api'
 
 function readText(file: string): string | null {
   try {
@@ -102,6 +104,52 @@ export async function folderFiles(cwd: string): Promise<string[]> {
   const listed = await git(cwd, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], 15_000, undefined, { optional: true })
   if (listed.ok) return listed.out.split('\0').filter(Boolean).slice(0, FILE_LIMIT)
   return listed.err === GIT_LEFT_OUT ? [] : walk(cwd)
+}
+
+/** Find literal words in ordinary files of one session's folder. Keep the work and the reply bounded. */
+export async function findFileContents(folder: unknown, query: unknown): Promise<FileContentSearch> {
+  const matches: FileContentMatch[] = []
+  if (!folderOk(folder) || typeof query !== 'string' || !query.trim() || query.length > 200 || /[\0\r\n]/.test(query)) {
+    return { matches, partial: false }
+  }
+  const root = await realpath(folder)
+  if (isNetworkPath(root)) return { matches, partial: false }
+  const files = [...new Set(await folderFiles(root))]
+  const limit = 2_000
+  const maxFileBytes = 512 * 1024
+  const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const pattern = new RegExp(escape(query), 'iu')
+  let bytesLeft = 32 * 1024 * 1024
+  let partial = files.length > limit
+  for (const path of files.slice(0, limit)) {
+    if (!insidePath(path)) continue
+    let data: Buffer | null
+    try {
+      const real = await realpath(join(root, path))
+      if (!insidePath(relative(root, real).split(sep).join('/'))) continue
+      const info = await stat(real)
+      if (!info.isFile()) continue
+      if (info.size > maxFileBytes) { partial = true; continue }
+      if (info.size > bytesLeft) return { matches, partial: true }
+      data = await readBoundedFile(real, Math.min(maxFileBytes, bytesLeft))
+    } catch {
+      continue
+    }
+    if (!data) continue
+    bytesLeft -= data.length
+    if (data.includes(0)) continue
+    const lines = data.toString('utf8').replace(/^\uFEFF/, '').split(/\r\n|\n|\r/)
+    for (let line = 0; line < lines.length; line++) {
+      const text = lines[line]!
+      const hit = pattern.exec(text)
+      if (!hit) continue
+      const start = Math.max(0, hit.index - 45)
+      const end = hit.index + 120
+      matches.push({ path, line: line + 1, column: hit.index + 1, excerpt: (start ? '…' : '') + text.slice(start, end) + (text.length > end ? '…' : '') })
+      if (matches.length === 100) return { matches, partial: true }
+    }
+  }
+  return { matches, partial }
 }
 
 /** A small picture of an image file for the message box, as a data URL; null when it is not one or too large. */

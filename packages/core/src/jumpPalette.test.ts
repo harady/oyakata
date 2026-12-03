@@ -38,3 +38,9 @@ test('typing finds sessions by title, agent or folder; title matches first', () 
   // Drafts are never listed.
   assert.deepEqual(jumpItems(state, statusOf, 'draft', null), [])
 })
+
+test('an exact pull request number finds its session without matching longer numbers', () => {
+  const pullNumbers: Record<string, number> = { a: 42, b: 420, e: 42 }
+  const items = jumpItems(state, statusOf, ' #42 ', null, (item) => pullNumbers[item.id])
+  assert.deepEqual(items.map((i) => [i.session.id, i.pullRequestNumber]), [['a', 42]])
+})

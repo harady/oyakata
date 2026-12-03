@@ -9,6 +9,7 @@ import { openInBrowser } from './browserOpen'
 import { toggleSide } from './rightSidebar'
 import { requestChangesFind } from './changesFind'
 import { requestBrowserFind } from './browser'
+import { requestMarkdownPreview } from './fileEditor'
 import { WorktreeCleanup } from './worktreeCleanup'
 
 type Item = { label: string; keys?: string; run: () => void } | 'separator'
@@ -19,7 +20,9 @@ const win = (action: MenuAction) => () => window.oyakata.menuAction(action)
 export function AppMenu(props: {
   onNewSession: () => void
   onJump: () => void
+  onAgentActivity: () => void
   onQuickOpen?: () => void
+  onFindFileContents?: () => void
   onSwitchBrowser: () => void
   onShortcuts: () => void
   onSessionResources: () => void
@@ -39,6 +42,7 @@ export function AppMenu(props: {
         { label: t('Jump to a session…'), keys: 'Ctrl+J', run: props.onJump },
         // Only while the pane in use shows a session's folder.
         ...(props.onQuickOpen ? [{ label: t('Open a file…'), keys: 'Ctrl+P', run: props.onQuickOpen }] : []),
+        ...(props.onFindFileContents ? [{ label: t('Find text in project files…'), keys: 'Ctrl+Shift+F', run: props.onFindFileContents }] : []),
         'separator',
         { label: t('Settings…'), keys: 'Ctrl+,', run: props.onSettings },
         'separator',
@@ -64,6 +68,7 @@ export function AppMenu(props: {
         // A tab of the app's browser, in the pane in use, to type an address in.
         { label: t('New browser tab'), run: () => openInBrowser('') },
         { label: t('Switch to the browser or back'), run: props.onSwitchBrowser },
+        { label: t('Agent activity…'), run: props.onAgentActivity },
         { label: t('Resource manager…'), run: props.onSessionResources },
         'separator',
         { label: t('Zoom in'), keys: 'Ctrl+=', run: win('zoomIn') },
@@ -219,6 +224,11 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: strin
       const windowAction = WINDOW_ACTIONS[id]
       // While a dialog or palette is open, keys act on it, not on the sessions behind it.
       if (!windowAction && hasOverlay()) return
+      if (id === 'permissionMenu' && requestMarkdownPreview(e.target, e.repeat)) {
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
       if (id === 'findInTerminal' && (requestBrowserFind(e.target) || requestChangesFind(e.target))) {
         e.preventDefault()
         e.stopPropagation()

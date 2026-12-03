@@ -64,6 +64,16 @@ export const EditorJumpContext = createContext<{ request: EditorJump | null; com
   complete: () => {},
 })
 
+const TOGGLE_MARKDOWN_PREVIEW = 'oyakata:toggle-markdown-preview'
+
+/** In a Markdown tab this chord is local to the editor and its preview. */
+export function requestMarkdownPreview(target: EventTarget | null, repeat: boolean): boolean {
+  const editor = target instanceof Element ? target.closest('[data-markdown-editor]') : null
+  if (!editor) return false
+  if (!repeat) editor.dispatchEvent(new Event(TOGGLE_MARKDOWN_PREVIEW))
+  return true
+}
+
 export function FileEditor(props: {
   path: string
   folder: string | null
@@ -79,11 +89,27 @@ export function FileEditor(props: {
   const { request, complete } = useContext(EditorJumpContext)
   const jump = request?.path === path && request.workbenchId === props.workbenchId && request.paneId === props.paneId ? request : null
   const activeEditor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const moveFocus = useRef(false)
+  const markdown = /\.(?:md|markdown|mdown|mkd)$/i.test(path)
   const canPreview = /\.(?:md|markdown|mdown|mkd|mmd|mermaid|csv|tsv|ipynb)$/i.test(path)
   const [preview, setPreview] = useState(() => /\.(?:[ct]sv|ipynb|mmd|mermaid)$/i.test(path))
   const box = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'large' | 'unreadable'>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
+  useLayoutEffect(() => {
+    const element = root.current
+    if (!element || !markdown || !doc) return
+    const toggle = () => { moveFocus.current = true; setPreview((before) => !before) }
+    element.addEventListener(TOGGLE_MARKDOWN_PREVIEW, toggle)
+    return () => element.removeEventListener(TOGGLE_MARKDOWN_PREVIEW, toggle)
+  }, [markdown, doc])
+  useLayoutEffect(() => {
+    if (!moveFocus.current) return
+    moveFocus.current = false
+    if (preview) root.current?.focus()
+    else activeEditor.current?.focus()
+  }, [preview])
   useLayoutEffect(() => {
     if (!jump || state === 'loading') return
     const editor = activeEditor.current
@@ -212,7 +238,7 @@ export function FileEditor(props: {
     : problem === 'unreadable' ? t('This file cannot be read.') : t('Unsaved changes')
 
   return (
-    <div className="file-editor">
+    <div className="file-editor" ref={root} tabIndex={-1} data-markdown-editor={markdown && doc ? '' : undefined}>
       {doc && props.tools && createPortal(
         <>
           {!protectedFile && (
@@ -225,7 +251,9 @@ export function FileEditor(props: {
               {crlf ? 'CRLF' : 'LF'}
             </button>
           )}
-          {canPreview && <button className="mini" aria-pressed={preview} onClick={() => setPreview(!preview)}>{preview ? t('Show source') : t('Preview')}</button>}
+          {canPreview && <button className="mini" aria-pressed={preview}
+            title={markdown ? t('Toggle Markdown preview (Ctrl+Shift+M)') : undefined}
+            onClick={() => setPreview(!preview)}>{preview ? t('Show source') : t('Preview')}</button>}
           <ChipMenu below className="icon" label="⋯" ariaLabel={t('File editor options')} title={t('File editor options')}>
           {(close) => (
             <MenuItem toggle label={t('Auto save')} checked={automatic} onPick={() => {

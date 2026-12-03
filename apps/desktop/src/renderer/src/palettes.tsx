@@ -16,15 +16,17 @@ import {
   quickOpenFiles,
   RECENT_JUMPS,
   SHORTCUTS,
+  STATUS_LABEL,
   vendorById,
   worktreeNameFrom,
   type AppState,
   type JumpItem,
   type PastConversation,
+  type Session,
   type SessionStatus,
   type ShortcutGroup,
 } from '@oyakata/core'
-import type { WorktreeList } from '../../shared/api'
+import type { FileContentMatch, FileContentSearch, WorktreeList } from '../../shared/api'
 import { AgentMark, STATUS_ICON } from './agentMark'
 import { menuKeys, MenuItem, MenuList } from './agents'
 import { conversationKey, HISTORY_STEP } from './history'
@@ -66,14 +68,19 @@ function Overlay(props: { label: string; className: string; onClose: () => void;
 /** The files opened from the palette lately, by folder, latest first (while the app runs). */
 const openedLately = new Map<string, string[]>()
 
+const fileIn = (folder: string, rel: string) => {
+  const sep = folder.includes('\\') ? '\\' : '/'
+  return `${folder.replace(/[\\/]+$/, '')}${sep}${rel.replace(/\//g, sep)}`
+}
+
 /**
  * Finds a file of a session's folder by a few letters of it and opens it (Ctrl+P). The folder's
  * files are read once, when the palette opens: the files git knows and the new ones it does not
  * ignore (outside git, a walk of the folder).
  */
-export function QuickOpen(props: { folder: string; onOpen: (path: string) => void; onClose: () => void }) {
+export function QuickOpen(props: { folder: string; initialQuery?: string; onOpen: (path: string) => void; onClose: () => void }) {
   const { folder } = props
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(props.initialQuery ?? '')
   const [index, setIndex] = useState(0)
   const [files, setFiles] = useState<readonly string[] | null>(null)
   const list = useRef<HTMLUListElement>(null)
@@ -97,8 +104,7 @@ export function QuickOpen(props: { folder: string; onOpen: (path: string) => voi
     if (!rel) return
     openedLately.set(folder, [rel, ...(openedLately.get(folder) ?? []).filter((p) => p !== rel)].slice(0, 20))
     props.onClose()
-    const sep = folder.includes('\\') ? '\\' : '/'
-    props.onOpen(`${folder.replace(/[\\/]+$/, '')}${sep}${rel.replace(/\//g, sep)}`)
+    props.onOpen(fileIn(folder, rel))
   }
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -143,6 +149,74 @@ export function QuickOpen(props: { folder: string; onOpen: (path: string) => voi
         })}
         {files === null && <li className="palette-empty">{t('Loading…')}</li>}
         {files !== null && items.length === 0 && <li className="palette-empty">{t('No files found')}</li>}
+      </ul>
+    </Overlay>
+  )
+}
+
+/** Search on Enter, then use the same keys as Quick Open to open a match at its line. */
+export function FileContentPalette(props: {
+  folder: string
+  onOpen: (path: string, line: number, column: number) => void
+  onClose: () => void
+}) {
+  const [query, setQuery] = useState('')
+  const [pending, setPending] = useState(false)
+  const [found, setFound] = useState<{ query: string; result?: FileContentSearch }>()
+  const [index, setIndex] = useState(0)
+  const list = useRef<HTMLUListElement>(null)
+  const value = query.trim()
+  const settled = found?.query === value ? found : undefined
+  const matches = settled?.result?.matches ?? []
+  useEffect(() => {
+    list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [index, settled])
+  const choose = (match: FileContentMatch) => {
+    props.onClose()
+    props.onOpen(fileIn(props.folder, match.path), match.line, match.column)
+  }
+  const search = async () => {
+    if (!value || pending) return
+    setPending(true)
+    setIndex(0)
+    try {
+      setFound({ query: value, result: await window.oyakata.findFileContents(props.folder, value) })
+    } catch {
+      setFound({ query: value })
+    } finally {
+      setPending(false)
+    }
+  }
+  return (
+    <Overlay label={t('Find text in project files')} className="jump-palette quick-open" onClose={props.onClose}>
+      <input className="palette-input" autoFocus value={query} maxLength={200}
+        aria-label={t('Find text in project files')} placeholder={t('Enter text to find in {folder}', { folder: folderName(props.folder) })}
+        onChange={(e) => { setQuery(e.currentTarget.value); setIndex(0) }}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
+          if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && matches.length) {
+            e.preventDefault()
+            setIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length)
+          }
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            if (matches[index]) choose(matches[index])
+            else void search()
+          }
+        }} />
+      <ul className="palette-list" role="listbox" ref={list}>
+        {matches.map((match, i) => (
+          <li key={match.path + ':' + match.line} role="option" aria-selected={i === index} className={i === index ? 'on' : ''}
+            onMouseEnter={() => setIndex(i)} onMouseDown={(e) => { e.preventDefault(); choose(match) }}>
+            <span className="palette-title">{match.excerpt}</span>
+            <span className="palette-meta">{match.path}:{match.line}</span>
+          </li>
+        ))}
+        {pending && <li className="palette-empty" role="status">{t('Searching files…')}</li>}
+        {!pending && settled && !matches.length && <li className="palette-empty" role="status">
+          {t(settled.result ? 'No matching lines' : 'Could not search the folder.')}
+        </li>}
+        {!pending && settled?.result?.partial && <li className="palette-empty" role="status">{t('The search was limited to part of the folder.')}</li>}
       </ul>
     </Overlay>
   )
@@ -254,6 +328,11 @@ export function JumpPalette(props: {
   statusOf: (sessionId: string) => SessionStatus
   currentSessionId: string | null
   currentFolder?: string
+  initialQuery?: string
+  activityOnly?: boolean
+  pullRequestNumberOf?: (session: Session) => number | undefined
+  openTabs?: readonly { id: string; paneId: string; title: string; detail: string }[]
+  onOpenTab?: (paneId: string, id: string) => void
   onJump: (item: JumpItem) => void
   onCreateWorktree: (folder: string, name: string) => void
   onOpenWorktree: (folder: string) => void
@@ -262,7 +341,7 @@ export function JumpPalette(props: {
   onResume: (c: PastConversation) => void
   onClose: () => void
 }) {
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(props.initialQuery ?? '')
   const [index, setIndex] = useState(0)
   const [showMore, setShowMore] = useState(false)
   const [filterOpen, setFilterOpen] = useState(false)
@@ -285,27 +364,30 @@ export function JumpPalette(props: {
     return { projects, projectByCwd }
   }, [platform, props.state.sessions])
   // The list of recent sessions is fixed while the palette is open, so rows do not move under the cursor.
-  const recent = useMemo(() => jumpItems(props.state, props.statusOf, '', props.currentSessionId), [])
+  const recent = useMemo(() => jumpItems(props.state, props.statusOf, '', props.currentSessionId, props.pullRequestNumberOf), [])
   const typed = query.trim() !== ''
+  const activity = !!props.activityOnly
+  const searchWorktrees = typed && !activity && !/^#\d+$/.test(query.trim())
   const [trees, setTrees] = useState<{ folder: string; result: WorktreeList | null }>()
   useEffect(() => {
     const folder = props.currentFolder
-    if (!typed || !folder || trees?.folder === folder) return
+    if (!searchWorktrees || !folder || trees?.folder === folder) return
     let live = true
     void window.oyakata.listWorktrees(folder).then(
       (result) => { if (live) setTrees({ folder, result }) },
       () => { if (live) setTrees({ folder, result: null }) },
     )
     return () => { live = false }
-  }, [typed, props.currentFolder, trees?.folder])
+  }, [searchWorktrees, props.currentFolder, trees?.folder])
   const matchesProject = (key: string) => selected.length === 0 || selected.includes(key)
-  const matchesSession = (item: JumpItem) => matchesProject(projectKey(projectFolder(item.session), platform))
-  const recentMatches = selected.length > 0 ? recent.filter(matchesSession) : recent
+  const matchesSession = (item: JumpItem) => matchesProject(projectKey(projectFolder(item.session), platform)) &&
+    (!activity || (item.session.vendor !== 'shell' && (item.session.unread || item.status === 'needs-approval' || item.status === 'waiting' || item.status === 'working' || item.status === 'background')))
+  const recentMatches = (activity ? jumpItems(props.state, props.statusOf, '', null, props.pullRequestNumberOf) : recent).filter(matchesSession)
   const items = typed
-    ? jumpItems(props.state, props.statusOf, query, props.currentSessionId).filter(matchesSession)
+    ? jumpItems(props.state, props.statusOf, query, props.currentSessionId, props.pullRequestNumberOf).filter(matchesSession)
     : showMore ? recentMatches : recentMatches.slice(0, RECENT_JUMPS)
   const recentTrees: JumpItem[] = []
-  if (!typed) {
+  if (!typed && !activity) {
     const seen = new Set<string>()
     const byActivity = (item: JumpItem) => item.session.lastActiveAt ?? item.session.createdAt
     for (const item of recentMatches.filter(({ session }) => session.worktree).sort((a, b) => byActivity(b) - byActivity(a))) {
@@ -318,14 +400,14 @@ export function JumpPalette(props: {
   }
   const [conversations, setConversations] = useState<PastConversation[] | null>(null)
   useEffect(() => {
-    if (!typed || conversations) return
+    if (!searchWorktrees || conversations) return
     let live = true
     void window.oyakata.pastConversations(HISTORY_STEP).then((l) => live && setConversations(l.conversations))
     return () => {
       live = false
     }
-  }, [typed, conversations])
-  const past = typed ? (conversations ?? []).filter((c) => {
+  }, [searchWorktrees, conversations])
+  const past = searchWorktrees ? (conversations ?? []).filter((c) => {
     const cwd = projectKey(c.cwd, platform)
     return matchesProject(projectByCwd.get(cwd) ?? cwd) && !props.inApp.has(conversationKey(c.vendor, c.id)) && pastConversationMatches(c, query)
   }).slice(0, PAST_IN_PALETTE) : []
@@ -370,16 +452,19 @@ export function JumpPalette(props: {
   const resolved = lookup && lookup.repo === repo && lookup.folders === folders ? lookup.paths : undefined
   const worktreeResultsReady = folders === '[]' || resolved !== undefined
   const needle = query.trim().normalize('NFC').toLowerCase()
-  const existing = typed && projectTrees && worktreeResultsReady ? projectTrees.worktrees.filter((tree) => {
+  const openTabs = searchWorktrees && !selected.length ? (props.openTabs ?? []).filter((tab) =>
+    [tab.title, tab.detail].some((value) => value.normalize('NFC').toLowerCase().includes(needle))).slice(0, RECENT_JUMPS) : []
+  const existing = searchWorktrees && projectTrees && worktreeResultsReady ? projectTrees.worktrees.filter((tree) => {
     const path = projectKey(tree.path, platform)
     return !represented.has(path) && !resolved?.has(path) &&
       [folderName(tree.path), tree.branch].some((part) => part.normalize('NFC').toLowerCase().includes(needle))
   }).slice(0, RECENT_JUMPS) : []
-  const create = projectTrees && name && worktreeResultsReady &&
+  const create = searchWorktrees && projectTrees && name && worktreeResultsReady &&
     !projectTrees.worktrees.some((tree) => folderName(tree.path).toLowerCase() === name.toLowerCase() || tree.branch.toLowerCase() === needle)
     ? { root: projectTrees.root, name }
     : undefined
-  const firstExisting = items.length + recentTrees.length + past.length
+  const firstTab = items.length + recentTrees.length + past.length
+  const firstExisting = firstTab + openTabs.length
   const count = firstExisting + existing.length + Number(!!create)
   const at = Math.min(index, Math.max(0, count - 1))
   useEffect(() => setIndex(0), [query])
@@ -403,6 +488,12 @@ export function JumpPalette(props: {
     if (c) {
       props.onClose()
       props.onResume(c)
+      return
+    }
+    const tab = openTabs[i - firstTab]
+    if (tab) {
+      props.onClose()
+      props.onOpenTab?.(tab.paneId, tab.id)
       return
     }
     const checkout = existing[i - firstExisting]
@@ -440,14 +531,14 @@ export function JumpPalette(props: {
     }
   }
   return (
-    <Overlay label={t('Jump to a session')} className="jump-palette" onClose={props.onClose} onEscape={filterOpen ? closeFilter : props.onClose}>
+    <Overlay label={t(activity ? 'Agent activity' : 'Jump to a session')} className="jump-palette" onClose={props.onClose} onEscape={filterOpen ? closeFilter : props.onClose}>
       <input
         className="palette-input"
         ref={input}
         autoFocus
         value={query}
-        placeholder={t('Search sessions by title, agent, project or branch')}
-        aria-label={t('Jump to a session')}
+        placeholder={t(activity ? 'Filter active and unread conversations' : 'Search sessions by title, agent, project or branch')}
+        aria-label={t(activity ? 'Filter active and unread conversations' : 'Jump to a session')}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={onKeyDown}
       />
@@ -477,7 +568,7 @@ export function JumpPalette(props: {
           </MenuList>
         </div>
       )}
-      {!typed && items.length > 0 && <p className="palette-section">{t('Recent sessions')}</p>}
+      {!typed && !activity && items.length > 0 && <p className="palette-section">{t('Recent sessions')}</p>}
       <ul className="palette-list" role="listbox" ref={list}>
         {items.map((item, i) => (
           <li
@@ -496,12 +587,20 @@ export function JumpPalette(props: {
             </span>
             <span className="palette-title">{item.session.title}</span>
             <span className="palette-meta">
-              {[vendorById(item.session.vendor).label, folderName(projectFolder(item.session)), item.session.worktree?.branch, item.workbenchName].filter(Boolean).join(' · ')}
+              {[
+                activity && t(STATUS_LABEL[item.status]),
+                activity && item.session.unread && t('Unread'),
+                item.pullRequestNumber && `#${item.pullRequestNumber}`,
+                vendorById(item.session.vendor).label,
+                folderName(projectFolder(item.session)),
+                item.session.worktree?.branch,
+                item.workbenchName,
+              ].filter(Boolean).join(' · ')}
             </span>
             {!typed && i < RECENT_JUMPS && <kbd className="palette-digit">Ctrl+{i + 1}</kbd>}
           </li>
         ))}
-        {count === 0 && <li className="palette-empty">{t('No sessions found')}</li>}
+        {count === 0 && <li className="palette-empty">{t(activity ? 'No matching agent activity' : 'No sessions found')}</li>}
         {recentTrees.length > 0 && <li className="palette-section" role="presentation">{t('Recent worktrees')}</li>}
         {recentTrees.map((item, j) => {
           const i = items.length + j
@@ -537,6 +636,17 @@ export function JumpPalette(props: {
               </span>
               <span className="palette-title">{c.title}</span>
               <span className="palette-meta">{[vendorById(c.vendor).label, folderName(c.cwd), c.branch].filter(Boolean).join(' · ')}</span>
+            </li>
+          )
+        })}
+        {openTabs.length > 0 && <li className="palette-section" role="presentation">{t('Open tabs')}</li>}
+        {openTabs.map((tab, j) => {
+          const i = firstTab + j
+          return (
+            <li key={tab.paneId + ':' + tab.id} role="option" aria-selected={i === at} className={i === at ? 'on' : ''}
+              onMouseEnter={() => setIndex(i)} onMouseDown={(e) => { e.preventDefault(); choose(i) }}>
+              <span className="palette-title">{tab.title}</span>
+              <span className="palette-meta">{tab.detail}</span>
             </li>
           )
         })}
