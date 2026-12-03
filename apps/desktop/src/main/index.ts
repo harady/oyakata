@@ -741,6 +741,15 @@ function inFront(w: BrowserWindow): boolean {
   return !w.isDestroyed() && w.isVisible() && !w.isMinimized() && (hiddenWindow || w.isFocused())
 }
 
+/** A detached terminal leaves a button in the opener's pane. An open chat still shows the session. */
+function workbenchShowsSession(w: AppWindow, id: string): boolean {
+  return w.shown.has(id) && (terminalWindows.get(id)?.opener !== w.pageId || w.chats.includes(id))
+}
+
+function readWorkbench(w: AppWindow): void {
+  if (inFront(w.win)) seen([...w.shown].filter((id) => workbenchShowsSession(w, id)))
+}
+
 /** The sessions shown as chats in any window (Codex's prompts wait for a chat; see setChatsShown). */
 function chatsShownChanged(): void {
   setChatsShown([...new Set([...openWindows().flatMap((w) => w.chats), ...[...phoneChats.values()].flat()])])
@@ -1081,7 +1090,7 @@ function registerIpc(): void {
     const w = windowOf(e.sender)
     if (!w || !Array.isArray(ids) || !ids.every((s) => typeof s === 'string')) return
     w.shown = new Set(ids.slice(0, 256))
-    if (inFront(w.win)) seen([...w.shown])
+    readWorkbench(w)
   })
   // What a folded page kept of its view, for the page that loads next (once).
   ipcMain.handle('app:folded-view', () => {
@@ -1875,6 +1884,7 @@ function registerIpc(): void {
     if (!w || !Array.isArray(ids) || !ids.every((s) => typeof s === 'string')) return
     w.chats = ids
     chatsShownChanged()
+    if (terminalWindows.size) readWorkbench(w)
   })
   ipcMain.on('pty:write', (_e, sessionId: string, data: string) => {
     // A stream-mode session takes lines only from the app itself, never keys from the page.
@@ -2261,12 +2271,12 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   // A crashed page, or one loading again, shows nothing (no chat, no session, no terminal)
   // until it says so again.
   const pageGone = () => {
-    for (const detached of terminalWindows.values()) {
-      if (detached.opener === me.pageId && !detached.win.isDestroyed()) detached.win.destroy()
-    }
     me.shown = new Set()
     me.chats = []
     me.owns = []
+    for (const detached of terminalWindows.values()) {
+      if (detached.opener === me.pageId && !detached.win.isDestroyed()) detached.win.destroy()
+    }
     chatsShownChanged()
     dropViewer(me.pageId)
     unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
@@ -2317,9 +2327,13 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     child.on('closed', () => {
       if (terminalWindows.get(id)?.win === child) terminalWindows.delete(id)
+      readWorkbench(me)
       if (!w.isDestroyed() && !w.isVisible() && !terminalWindows.size) foldLater()
     })
+    const seenInWindow = () => { if (inFront(child)) seen([id]) }
+    for (const event of ['focus', 'show', 'restore'] as const) child.on(event as 'focus', seenInWindow)
     if (hiddenWindow) child.showInactive()
+    seenInWindow()
   })
 
   loadPage(w)
@@ -2372,7 +2386,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   page.on('did-start-loading', forgetQuitQuestion)
 
   // In front again, what it shows is read.
-  for (const event of ['focus', 'show', 'restore'] as const) w.on(event as 'focus', () => inFront(w) && seen([...me.shown]))
+  for (const event of ['focus', 'show', 'restore'] as const) w.on(event as 'focus', () => readWorkbench(me))
 
   w.on('closed', () => {
     appWindows.delete(me.pageId)
@@ -3005,7 +3019,10 @@ app.whenReady().then(async () => {
     }
   })
   startAttention({
-    looking: (id) => openWindows().some((w) => w.shown.has(id) && inFront(w.win)),
+    looking: (id) => {
+      const terminal = terminalWindows.get(id)
+      return (terminal !== undefined && inFront(terminal.win)) || openWindows().some((w) => workbenchShowsSession(w, id) && inFront(w.win))
+    },
     notify: showNotification,
     sound: () => {
       if (hiddenWindow) {
