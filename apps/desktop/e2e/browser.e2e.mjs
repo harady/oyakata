@@ -602,7 +602,7 @@ try {
   const settings = restored.getByRole('dialog', { name: 'Settings', exact: true })
   const openBrowserSettings = async () => {
     await restored.keyboard.press('Control+,')
-    await settings.getByRole('textbox', { name: 'Search settings' }).fill('browser user agent')
+    await settings.getByRole('searchbox', { name: 'Search settings' }).fill('browser user agent')
     await settings.getByRole('button', { name: /Browser user agent.*General/ }).click()
   }
   await openBrowserSettings()
