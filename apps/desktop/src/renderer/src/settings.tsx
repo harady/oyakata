@@ -33,6 +33,11 @@ import {
   TERMINAL_LINE_HEIGHT,
   TERMINAL_PADDING,
   TERMINAL_CURSOR_CHOICES,
+  TERMINAL_COLOR_THEMES,
+  addTerminalPalette,
+  removeTerminalPalette,
+  readKeyValuePalette,
+  readYamlPalette,
   terminalLook,
   THEME_CHOICES,
   cleanAccentColor,
@@ -53,6 +58,7 @@ import {
   type AppState,
   type LaunchOptions,
   type SessionView,
+  type TerminalColorTheme,
   type VendorId,
 } from '@oyakata/core'
 import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
@@ -94,6 +100,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'terminal-text-size': 'Terminal text size',
     'terminal-font': 'Terminal font',
     'terminal-line-spacing': 'Terminal line spacing',
+    'terminal-color-theme': 'Terminal color theme',
     'terminal-padding': 'Terminal padding',
     'terminal-cursor': 'Terminal cursor',
     'terminal-scrollback': 'Terminal scrollback',
@@ -969,11 +976,59 @@ function FontFamilySetting(props: { id: string; label: string; value?: string; p
 /** The terminals' font, line spacing, padding and cursor, below their text size. */
 function TerminalLookSettings(props: { settings: AppSettings | undefined; update: Update }) {
   const look = terminalLook(props.settings)
+  const themeFile = useRef<HTMLInputElement>(null)
+  const [themeError, setThemeError] = useState(false)
+  const choice = props.settings?.terminalColorTheme ?? 'match'
+  const imported = Object.keys(props.settings?.terminalPalettes ?? {})
+  const importPalette = async (file: File) => {
+    setThemeError(false)
+    try {
+      if (file.size > 64 * 1024) {
+        setThemeError(true)
+        return
+      }
+      const content = await file.text()
+      const yaml = /\.ya?ml$/i.test(file.name)
+      const palette = yaml
+        ? await import('js-yaml').then(({ load, JSON_SCHEMA }) => readYamlPalette(load(content, { schema: JSON_SCHEMA })))
+        : readKeyValuePalette(content)
+      if (!palette) {
+        setThemeError(true)
+        return
+      }
+      props.update((state) => addTerminalPalette(state, file.name.replace(/\.ya?ml$/i, ''), palette))
+    } catch {
+      setThemeError(true)
+    }
+  }
   const setHeight = (terminalLineHeight: number) => props.update((s) => updateSettings(s, { terminalLineHeight }))
   const setPadding = (terminalPadding: number) => props.update((s) => updateSettings(s, { terminalPadding }))
   const step = TERMINAL_LINE_HEIGHT.step
   return (
     <>
+      <div className="setting" {...settingTarget('terminal-color-theme')}>
+        <label className="setting-name" htmlFor="terminal-color-theme">{t('Terminal color theme')}</label>
+        <div className="stepper">
+          <select id="terminal-color-theme" value={choice} onChange={(event) => {
+            const terminalColorTheme = event.currentTarget.value as TerminalColorTheme | 'match'
+            props.update((state) => updateSettings(state, { terminalColorTheme }))
+          }}>
+            <option value="match">{t('Match the app theme')}</option>
+            {TERMINAL_COLOR_THEMES.map(({ id, label }) => <option key={id} value={id}>{t(label)}</option>)}
+            {imported.map((id) => <option key={id} value={id}>{id.slice('import:'.length)}</option>)}
+          </select>
+          <button className="link" title={t('Choose a Ghostty theme file or a Warp YAML theme')} onClick={() => themeFile.current?.click()}>{t('Import theme…')}</button>
+          {choice.startsWith('import:') && (
+            <button className="link" onClick={() => props.update((state) => removeTerminalPalette(state, choice))}>{t('Remove theme')}</button>
+          )}
+          <input type="file" ref={themeFile} hidden onChange={(event) => {
+            const [file] = event.currentTarget.files ?? []
+            event.currentTarget.value = ''
+            if (file) void importPalette(file)
+          }} />
+          {themeError && <span role="status">{t('Could not read the theme colors.')}</span>}
+        </div>
+      </div>
       <FontFamilySetting id="terminal-font" label="Terminal font" value={props.settings?.terminalFontFamily}
         placeholder={TERMINAL_FONT_FAMILY_DEFAULT} save={(terminalFontFamily) => props.update((s) => updateSettings(s, { terminalFontFamily }))} />
       <div className="setting" {...settingTarget('terminal-line-spacing')}>
