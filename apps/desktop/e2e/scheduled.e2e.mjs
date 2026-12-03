@@ -250,6 +250,7 @@ try {
   await page.locator('.scheduled-list button', { hasText: 'New task' }).click()
   await page.locator('.scheduled-edit input').first().fill('Daily note')
   await page.locator('.scheduled-edit textarea').fill('echo hi')
+  await page.getByRole('combobox', { name: 'Folder', exact: true }).selectOption(work)
   await field('Model').locator('input').fill('sonnet')
   await page.locator('.scheduled-edit select[aria-label="How often"]').selectOption('daily')
   await page.locator('.scheduled-edit input[type="time"]').fill('08:15')
