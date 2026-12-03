@@ -50,6 +50,7 @@ import {
   usesCodexAppServer,
   sessionReportOf,
   sessionReportText,
+  sessionNameTakenRefusal,
   sessionSendPermission,
   sessionSendRateRefusal,
   sessionSendRefusal,
@@ -61,6 +62,7 @@ import {
   type MailNotNow,
   type Session,
   type SessionListRequest,
+  type SessionRenameOtherRequest,
   type SessionReadRequest,
   type SessionWatchRequest,
   type SessionSendRequest,
@@ -346,7 +348,7 @@ function compactionLost(sessionId: string): void {
   if (c.toldHeld && c.from.id !== sessionId) tell(c.from.id, sessionCompactLostText(target))
 }
 
-export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })): Promise<CliReply> {
+export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionRenameOtherRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })): Promise<CliReply> {
   if (request.kind === 'session-list') return listSessions(callerId, request)
   const p = parts
   const state = p?.state()
@@ -369,6 +371,21 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
     return { ok: true, message: `Watching "${target.title}": this session is told the next time it finishes its turn or waits for a person` }
   }
   if (request.kind === 'session-compact') return compactCommand(callerId, request, p, state)
+  if (request.kind === 'session-rename-other') {
+    // Checked here, which knows each agent's permissions; the window then makes the change (see cli.ts).
+    const asker = state.sessions.find((s) => s.id === callerId)
+    if (!asker) return { ok: false, message: 'oyakata: this session is no longer in the app' }
+    const named = findSession(state, request.to)
+    if ('error' in named) return { ok: false, message: named.error }
+    const target = named.session
+    // Not one put away: it is not listed, and a rename would not be seen.
+    if (target.archived) return { ok: false, message: `oyakata: "${target.title}" is put away; open it first` }
+    const [askerDefault, targetDefault] = await Promise.all([defaultPermission(asker.vendor, asker.cwd), defaultPermission(target.vendor, target.cwd)])
+    const refusal =
+      (target.id === callerId ? null : sessionSendPermission(asker, target, p.agentEnded(callerId) || p.status(callerId) === 'exited', { caller: askerDefault, target: targetDefault }, 'rename')) ??
+      sessionNameTakenRefusal(state, target.id, request.name)
+    return refusal ? { ok: false, message: refusal } : { ok: true, message: '', target: target.id }
+  }
   const caller = state.sessions.find((s) => s.id === callerId)
   if (!caller) return { ok: false, message: 'oyakata: this session is no longer in the app' }
   const found = findSession(state, request.to)

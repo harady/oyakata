@@ -67,6 +67,8 @@ export interface ScheduledRun {
   /** The session started for it. */
   sessionId?: string
   detail?: string
+  /** Started by "Run now", not by the schedule. */
+  manual?: boolean
 }
 
 /** Missed times older than this are not run, only recorded as skipped. */

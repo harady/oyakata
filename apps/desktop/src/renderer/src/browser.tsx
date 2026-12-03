@@ -36,6 +36,8 @@ interface WebviewElement extends HTMLElement {
   isLoading(): boolean
   executeJavaScript(code: string): Promise<unknown>
   getWebContentsId(): number
+  findInPage(text: string, options: { forward: boolean; findNext: boolean }): number
+  stopFindInPage(action: 'clearSelection'): void
 }
 
 /**
@@ -74,22 +76,23 @@ const changed = () => {
   for (const l of listeners) l()
 }
 const NO_NAV: PageNav = { url: '', title: '', loading: false, canBack: false, canForward: false }
-const viewportWidths = new Map<string, number>()
+type ViewportSize = { width: number; height?: number }
+const viewportSizes = new Map<string, ViewportSize>()
 const viewportListeners = new Set<() => void>()
 
-function useViewportWidth(pageId: string): number | undefined {
+function useViewportSize(pageId: string): ViewportSize | undefined {
   return useSyncExternalStore(
     (notify) => {
       viewportListeners.add(notify)
       return () => viewportListeners.delete(notify)
     },
-    () => viewportWidths.get(pageId),
+    () => viewportSizes.get(pageId),
   )
 }
 
-function setViewportWidth(pageId: string, width: number | undefined): void {
-  if (width === undefined) viewportWidths.delete(pageId)
-  else viewportWidths.set(pageId, width)
+function setViewportSize(pageId: string, size: ViewportSize | undefined): void {
+  if (size === undefined) viewportSizes.delete(pageId)
+  else viewportSizes.set(pageId, size)
   for (const notify of viewportListeners) notify()
 }
 
@@ -102,6 +105,52 @@ const viewportPresets = [
   { label: 'Laptop L', width: 1440 },
   { label: 'Desktop', width: 1920 },
 ] as const
+
+const MIN_PAGE_SIZE = 100
+const MAX_PAGE_SIZE = 4096
+
+function BrowserPageSizeDialog(props: {
+  initial: Required<ViewportSize>
+  onApply: (size: Required<ViewportSize>) => void
+  onClose: () => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const title = useId()
+  const [width, setWidth] = useState(String(props.initial.width))
+  const [height, setHeight] = useState(String(props.initial.height))
+  const next = { width: Number(width), height: Number(height) }
+  const valid = [next.width, next.height].every((value) =>
+    Number.isInteger(value) && value >= MIN_PAGE_SIZE && value <= MAX_PAGE_SIZE)
+  useEffect(() => { dialog.current?.showModal() }, [])
+
+  return (
+    <dialog ref={dialog} className="modal browser-page-size" aria-labelledby={title} onCancel={(event) => {
+      event.preventDefault()
+      props.onClose()
+    }}>
+      <header className="modal-head"><h1 id={title}>{t('Custom page size')}</h1></header>
+      <form onSubmit={(event) => {
+        event.preventDefault()
+        if (valid) props.onApply(next)
+      }}>
+        <div className="launch-options">
+          <label>{t('Width (px)')}
+            <input type="number" min={MIN_PAGE_SIZE} max={MAX_PAGE_SIZE} required autoFocus
+              value={width} onChange={(event) => setWidth(event.currentTarget.value)} />
+          </label>
+          <label>{t('Height (px)')}
+            <input type="number" min={MIN_PAGE_SIZE} max={MAX_PAGE_SIZE} required
+              value={height} onChange={(event) => setHeight(event.currentTarget.value)} />
+          </label>
+        </div>
+        <footer>
+          <button type="button" onClick={props.onClose}>{t('Cancel')}</button>
+          <button type="submit" className="primary" disabled={!valid}>{t('Apply')}</button>
+        </footer>
+      </form>
+    </dialog>
+  )
+}
 
 function useNav(pageId: string): PageNav {
   return useSyncExternalStore(
@@ -178,9 +227,9 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
     for (const id of [...navs.keys()]) if (!open.has(id)) navs.delete(id)
   }, [ids])
   useEffect(() => {
-    if (!viewportWidths.size) return
+    if (!viewportSizes.size) return
     const open = new Set(props.openPages?.map((page) => page.id))
-    for (const id of viewportWidths.keys()) if (!open.has(id)) viewportWidths.delete(id)
+    for (const id of viewportSizes.keys()) if (!open.has(id)) viewportSizes.delete(id)
   }, [props.openPages])
   return (
     <div className="web-layer">
@@ -203,7 +252,7 @@ function same(a: Map<string, Rect>, b: Map<string, Rect>): boolean {
 /** One page: its <webview>, made once, loading the page's address at first and never again by itself. */
 function PageFrame(props: { page: BrowserPage; rect: Rect | null; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
   const { page } = props
-  const width = useViewportWidth(page.id)
+  const viewport = useViewportSize(page.id)
   const onChange = useRef(props.onChange)
   onChange.current = props.onChange
   const holder = useRef<HTMLDivElement>(null)
@@ -258,8 +307,10 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; onChange: (pag
   // The PDF viewer can adjust its scroll position when its viewport changes size.
   const keepSize = page.url.startsWith('file:') && isPdfFile(page.url.split('#', 1)[0] ?? '') ? lastRect.current : null
   const size = r ?? (keepSize ? { width: keepSize.width, height: keepSize.height } : undefined)
-  const style: (CSSProperties & { '--web-viewport-width'?: string }) | undefined = width ? { ...size, '--web-viewport-width': `${width}px` } : size
-  return <div ref={holder} className={`web-frame${r ? '' : ' hidden'}${width ? ' sized' : ''}`} data-page={page.id} style={style} />
+  const style: (CSSProperties & { '--web-viewport-width'?: string; '--web-viewport-height'?: string }) | undefined = viewport
+    ? { ...size, '--web-viewport-width': `${viewport.width}px`, '--web-viewport-height': viewport.height === undefined ? undefined : `${viewport.height}px` }
+    : size
+  return <div ref={holder} className={`web-frame${r ? '' : ' hidden'}${viewport ? ' sized' : ''}`} data-page={page.id} style={style} />
 }
 
 /**
@@ -361,6 +412,91 @@ function ReloadButton(props: { disabled: boolean; onReload: (ignoreCache: boolea
   )
 }
 
+const FIND_EVENT = 'oyakata:find-in-browser'
+
+export function requestBrowserFind(target: EventTarget | null): boolean {
+  const body = target instanceof Element ? target.closest('.web-body') : null
+  const controls = body?.querySelector('.web-controls')
+  if (!controls) return false
+  controls.dispatchEvent(new Event(FIND_EVENT))
+  return true
+}
+
+interface PageMatch {
+  requestId: number
+  activeMatchOrdinal: number
+  matches: number
+  finalUpdate: boolean
+}
+
+function BrowserFind({ view, onClose }: { view: WebviewElement; onClose: () => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  const requestId = useRef<number | undefined>(undefined)
+  const [query, setQuery] = useState('')
+  const [match, setMatch] = useState<PageMatch>()
+  useLayoutEffect(() => {
+    input.current?.focus()
+    const receive = (event: Event) => {
+      const result = (event as Event & { result: PageMatch }).result
+      if (result.finalUpdate && result.requestId === requestId.current) setMatch(result)
+    }
+    const documentAddress = view.getURL().split('#', 1)[0]
+    const moveWithinDocument = (event: Event) => {
+      const { url, isMainFrame } = event as Event & { url?: string; isMainFrame?: boolean }
+      // Fragment links only scroll the current page. A client-side route can replace its content.
+      if (isMainFrame !== false && url && url.split('#', 1)[0] !== documentAddress) onClose()
+    }
+    view.addEventListener('found-in-page', receive)
+    view.addEventListener('did-navigate', onClose)
+    view.addEventListener('did-navigate-in-page', moveWithinDocument)
+    return () => {
+      view.removeEventListener('found-in-page', receive)
+      view.removeEventListener('did-navigate', onClose)
+      view.removeEventListener('did-navigate-in-page', moveWithinDocument)
+      if (view.isConnected) view.stopFindInPage('clearSelection')
+    }
+  }, [view, onClose])
+  const find = (text: string, forward: boolean, newSearch: boolean) => {
+    if (text) requestId.current = view.findInPage(text, { forward, findNext: newSearch })
+    else {
+      requestId.current = undefined
+      view.stopFindInPage('clearSelection')
+    }
+  }
+  const close = () => {
+    onClose()
+    view.focus()
+  }
+  const step = (forward: boolean) => {
+    if (match?.matches) find(query, forward, false)
+  }
+  return (
+    <div className="terminal-search web-find" role="search" onKeyDown={(e) => {
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        close()
+      } else if (e.key === 'Enter' && e.target === input.current) {
+        e.preventDefault()
+        step(!e.shiftKey)
+      }
+    }}>
+      <input ref={input} aria-label={t('Find in page')} placeholder={t('Find in page')} spellCheck={false} value={query}
+        onChange={(e) => {
+          const text = e.currentTarget.value
+          setQuery(text)
+          setMatch(undefined)
+          find(text, true, true)
+        }} />
+      <span className="ts-count" aria-live="polite">{match && (match.matches ? `${match.activeMatchOrdinal} / ${match.matches}` : t('No results'))}</span>
+      <button type="button" className="mini" aria-label={t('Previous match')} disabled={!match?.matches} onClick={() => step(false)}>↑</button>
+      <button type="button" className="mini" aria-label={t('Next match')} disabled={!match?.matches} onClick={() => step(true)}>↓</button>
+      <button type="button" className="mini" aria-label={t('Close')} title={t('Close (Esc)')} onClick={close}>×</button>
+    </div>
+  )
+}
+
 export function BrowserBar(props: {
   pageId: string
   initialUrl: string
@@ -370,12 +506,42 @@ export function BrowserBar(props: {
 }) {
   const nav = useNav(props.pageId)
   const origin = browserOrigin(nav.url)
-  const viewportWidth = useViewportWidth(props.pageId)
+  const viewport = useViewportSize(props.pageId)
   const url = nav.url && nav.url !== 'about:blank' ? nav.url : ''
   const [typed, setTyped] = useState<string | null>(null)
   const [refused, setRefused] = useState(false)
   const [siteToClear, setSiteToClear] = useState<{ guestId: number; origin: string } | null>(null)
+  const [customSize, setCustomSize] = useState<Required<ViewportSize> | null>(null)
   const input = useRef<HTMLInputElement>(null)
+  const controls = useRef<HTMLDivElement>(null)
+  const [findView, setFindView] = useState<WebviewElement>()
+  const closeFind = useCallback(() => setFindView(undefined), [])
+  const openFind = useCallback(() => {
+    const view = views.get(props.pageId)
+    if (!view || !ready.has(props.pageId)) return
+    const search = controls.current?.querySelector<HTMLInputElement>('.web-find input')
+    if (search) {
+      search.focus()
+      search.select()
+    }
+    setFindView(view)
+  }, [props.pageId])
+  useEffect(() => {
+    const el = controls.current
+    el?.addEventListener(FIND_EVENT, openFind)
+    const off = window.oyakata.onBrowserShortcut((guestId, action) => {
+      if (guestId !== nav.guestId || document.querySelector('.modal-backdrop, .palette-overlay')) return
+      if (action === 'find') openFind()
+      else {
+        input.current?.focus()
+        input.current?.select()
+      }
+    })
+    return () => {
+      el?.removeEventListener(FIND_EVENT, openFind)
+      off()
+    }
+  }, [nav.guestId, openFind])
   const addressField = useRef<HTMLDivElement>(null)
   const results = useRef<HTMLDivElement>(null)
   const historyId = useId()
@@ -384,7 +550,11 @@ export function BrowserBar(props: {
   const query = (typed ?? '').trim().toLowerCase()
   const matches = props.recentLocalPages?.filter((address) => address.toLowerCase().includes(query)) ?? []
   const expanded = !!historyAnchor && matches.length > 0
-  const setWidth = (width: number | undefined) => setViewportWidth(props.pageId, width)
+  const setSize = (size: ViewportSize | undefined) => setViewportSize(props.pageId, size)
+  const closeSize = () => {
+    setCustomSize(null)
+    requestAnimationFrame(() => controls.current?.querySelector<HTMLButtonElement>('.web-width-menu-button')?.focus())
+  }
   // A new page with nothing loaded: its address is to be typed.
   useEffect(() => {
     if (!props.initialUrl) input.current?.focus()
@@ -429,133 +599,152 @@ export function BrowserBar(props: {
     }
   }
   return (
-    <div className="web-bar" role="toolbar" aria-label={t('Browser')}>
-      <button className="mini" disabled={!nav.canBack} aria-label={t('Back')} title={t('Back')} onClick={() => view()?.goBack()}>
-        ←
-      </button>
-      <button className="mini" disabled={!nav.canForward} aria-label={t('Forward')} title={t('Forward')} onClick={() => view()?.goForward()}>
-        →
-      </button>
-      {nav.loading ? (
-        <button className="mini" aria-label={t('Stop')} title={t('Stop')} onClick={() => view()?.stop()}>
-          ×
+    <div className="web-controls" ref={controls}>
+      <div className="web-bar" role="toolbar" aria-label={t('Browser')}>
+        <button className="mini" disabled={!nav.canBack} aria-label={t('Back')} title={t('Back')} onClick={() => view()?.goBack()}>
+          ←
         </button>
-      ) : (
-        <ReloadButton
-          disabled={!url || !ready.has(props.pageId)}
-          onReload={(ignoreCache) => {
-            if (ignoreCache) view()?.reloadIgnoringCache()
-            else view()?.reload()
-          }}
-        />
-      )}
-      <div ref={addressField} className={`web-address${refused ? ' refused' : ''}`}>
-        <input
-          ref={input}
-          value={typed ?? url}
-          placeholder={t('Type an address (localhost:3000, example.com)')}
-          aria-label={t('Address')}
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={expanded}
-          aria-controls={expanded ? historyId : undefined}
-          aria-activedescendant={expanded && matches[selected] ? `${historyId}-${selected}` : undefined}
-          aria-invalid={refused || undefined}
-          title={refused ? t('Only web addresses (http, https) and files open here') : undefined}
-          spellCheck={false}
-          onChange={(e) => {
-            setTyped(e.target.value)
-            setRefused(false)
-            setSelected(-1)
-            if (!historyAnchor) showHistory()
-          }}
-          onFocus={(e) => {
-            e.target.select()
-            showHistory()
-          }}
-          onClick={() => { if (!historyAnchor) showHistory() }}
-          onBlur={hideHistory}
-          onKeyDown={keys}
-        />
-        {viewportWidth && (
-          <button
-            type="button"
-            className="web-viewport-chip"
-            title={t('Reset page width')}
-            aria-label={t('Reset page width ({width} px)', { width: viewportWidth })}
-            onClick={() => { setWidth(undefined); input.current?.focus() }}
-          >
-            {t('{width} px', { width: viewportWidth })}
+        <button className="mini" disabled={!nav.canForward} aria-label={t('Forward')} title={t('Forward')} onClick={() => view()?.goForward()}>
+          →
+        </button>
+        {nav.loading ? (
+          <button className="mini" aria-label={t('Stop')} title={t('Stop')} onClick={() => view()?.stop()}>
+            ×
           </button>
-        )}
-        {expanded && (
-          <div
-            ref={results}
-            id={historyId}
-            className="options-menu web-history"
-            role="listbox"
-            aria-label={t('Recent local pages')}
-            style={{
-              left: historyAnchor.left,
-              width: historyAnchor.width,
-              ...(window.innerHeight - historyAnchor.bottom < 160 && historyAnchor.top > window.innerHeight - historyAnchor.bottom
-                ? { bottom: window.innerHeight - historyAnchor.top + 4, maxHeight: Math.min(240, historyAnchor.top - 8) }
-                : { top: historyAnchor.bottom + 4, maxHeight: Math.min(240, window.innerHeight - historyAnchor.bottom - 8) }),
+        ) : (
+          <ReloadButton
+            disabled={!url || !ready.has(props.pageId)}
+            onReload={(ignoreCache) => {
+              if (ignoreCache) view()?.reloadIgnoringCache()
+              else view()?.reload()
             }}
-          >
-            {matches.map((address, i) => (
-              <button
-                type="button"
-                key={address}
-                id={`${historyId}-${i}`}
-                className="menu-item web-history-option"
-                role="option"
-                tabIndex={-1}
-                aria-selected={i === selected}
-                title={address}
-                onPointerDown={(e) => e.preventDefault()}
-                onClick={() => go(address)}
-              >
-                {address}
-              </button>
-            ))}
-          </div>
+          />
         )}
-      </div>
-      {props.tools}
-      <button
-        className="mini"
-        disabled={!/^https?:\/\//i.test(url)}
-        aria-label={t('Open in your browser')}
-        title={t('Open in your browser')}
-        onClick={() => window.open(url)}
-      >
-        ↗
-      </button>
-      <button className="mini" disabled={!url} aria-label={t('Developer tools')} title={t('Developer tools')} onClick={() => view()?.openDevTools()}>
-        {'</>'}
-      </button>
-      <ChipMenu className="web-width-menu-button" ariaLabel={t('Browser options')} title={t('Browser options')} label="⋯" below minRoomBelow={290}>
-        {(close) => (
-          <MenuList>
-            <div className="menu-heading">{t('Page width')}</div>
-            <MenuItem label={t('Fit to pane')} checked={!viewportWidth} onPick={() => { setWidth(undefined); close() }} />
-            {viewportPresets.map(({ label, width }) => (
-              <MenuItem key={width} label={t(label)} hint={t('{width} px', { width })} checked={viewportWidth === width} onPick={() => { setWidth(width); close() }} />
-            ))}
-            {origin && nav.guestId !== undefined && (
-              <button className="menu-item" type="button" role="menuitem" onClick={() => {
-                if (nav.guestId === undefined) return
+        <div ref={addressField} className={`web-address${refused ? ' refused' : ''}`}>
+          <input
+            ref={input}
+            value={typed ?? url}
+            placeholder={t('Type an address (localhost:3000, example.com)')}
+            aria-label={t('Address')}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={expanded}
+            aria-controls={expanded ? historyId : undefined}
+            aria-activedescendant={expanded && matches[selected] ? `${historyId}-${selected}` : undefined}
+            aria-invalid={refused || undefined}
+            title={refused ? t('Only web addresses (http, https) and files open here') : undefined}
+            spellCheck={false}
+            onChange={(e) => {
+              setTyped(e.target.value)
+              setRefused(false)
+              setSelected(-1)
+              if (!historyAnchor) showHistory()
+            }}
+            onFocus={(e) => {
+              e.target.select()
+              showHistory()
+            }}
+            onClick={() => { if (!historyAnchor) showHistory() }}
+            onBlur={hideHistory}
+            onKeyDown={keys}
+          />
+          {viewport && (
+            <button
+              type="button"
+              className="web-viewport-chip"
+              title={t(viewport.height === undefined ? 'Reset page width' : 'Reset page size')}
+              aria-label={viewport.height === undefined
+                ? t('Reset page width ({width} px)', { width: viewport.width })
+                : t('Reset page size ({width} × {height} px)', { width: viewport.width, height: viewport.height })}
+              onClick={() => { setSize(undefined); input.current?.focus() }}
+            >
+              {viewport.height === undefined
+                ? t('{width} px', { width: viewport.width })
+                : t('{width} × {height} px', { width: viewport.width, height: viewport.height })}
+            </button>
+          )}
+          {expanded && (
+            <div
+              ref={results}
+              id={historyId}
+              className="options-menu web-history"
+              role="listbox"
+              aria-label={t('Recent local pages')}
+              style={{
+                left: historyAnchor.left,
+                width: historyAnchor.width,
+                ...(window.innerHeight - historyAnchor.bottom < 160 && historyAnchor.top > window.innerHeight - historyAnchor.bottom
+                  ? { bottom: window.innerHeight - historyAnchor.top + 4, maxHeight: Math.min(240, historyAnchor.top - 8) }
+                  : { top: historyAnchor.bottom + 4, maxHeight: Math.min(240, window.innerHeight - historyAnchor.bottom - 8) }),
+              }}
+            >
+              {matches.map((address, i) => (
+                <button
+                  type="button"
+                  key={address}
+                  id={`${historyId}-${i}`}
+                  className="menu-item web-history-option"
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={i === selected}
+                  title={address}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() => go(address)}
+                >
+                  {address}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {props.tools}
+        <button
+          className="mini"
+          disabled={!/^https?:\/\//i.test(url)}
+          aria-label={t('Open in your browser')}
+          title={t('Open in your browser')}
+          onClick={() => window.open(url)}
+        >
+          ↗
+        </button>
+        <button className="mini" disabled={!url} aria-label={t('Developer tools')} title={t('Developer tools')} onClick={() => view()?.openDevTools()}>
+          {'</>'}
+        </button>
+        <ChipMenu className="web-width-menu-button" ariaLabel={t('Browser options')} title={t('Browser options')} label="⋯" below minRoomBelow={290}>
+          {(close) => (
+            <MenuList>
+              <button type="button" className="menu-item" role="menuitem" disabled={!nav.guestId} onClick={() => { close(); openFind() }}>
+                {t('Find in page')}
+              </button>
+              <div className="menu-heading">{t('Page size')}</div>
+              <MenuItem label={t('Fit to pane')} checked={!viewport} onPick={() => { setSize(undefined); close() }} />
+              {viewportPresets.map(({ label, width }) => (
+                <MenuItem key={width} label={t(label)} hint={t('{width} px', { width })} checked={viewport?.width === width && viewport.height === undefined} onPick={() => { setSize({ width }); close() }} />
+              ))}
+              <button type="button" className="menu-item" role="menuitem" onClick={() => {
+                const guest = view()
+                setCustomSize({
+                  width: viewport?.width ?? Math.max(MIN_PAGE_SIZE, Math.min(MAX_PAGE_SIZE, guest?.clientWidth || 1024)),
+                  height: viewport?.height ?? Math.max(MIN_PAGE_SIZE, Math.min(MAX_PAGE_SIZE, guest?.clientHeight || 768)),
+                })
                 close()
-                setSiteToClear({ guestId: nav.guestId, origin })
-              }}>
-                {t('Clear site data…')}
-              </button>
-            )}
-          </MenuList>
-        )}
-      </ChipMenu>
-      {siteToClear && <BrowserSiteDataDialog {...siteToClear} onClose={() => setSiteToClear(null)} />}
+              }}>{t('Custom page size…')}</button>
+              {origin && nav.guestId !== undefined && (
+                <button className="menu-item" type="button" role="menuitem" onClick={() => {
+                  if (nav.guestId === undefined) return
+                  close()
+                  setSiteToClear({ guestId: nav.guestId, origin })
+                }}>
+                  {t('Clear site data…')}
+                </button>
+              )}
+            </MenuList>
+          )}
+        </ChipMenu>
+        {customSize && <BrowserPageSizeDialog initial={customSize} onClose={closeSize} onApply={(size) => { setSize(size); closeSize() }} />}
+        {siteToClear && <BrowserSiteDataDialog {...siteToClear} onClose={() => setSiteToClear(null)} />}
+      </div>
+      {findView && <BrowserFind view={findView} onClose={closeFind} />}
     </div>
   )
 }

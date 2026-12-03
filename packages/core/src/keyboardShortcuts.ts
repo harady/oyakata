@@ -30,6 +30,7 @@ export function isTerminalYenKey(e: KeyPress): boolean {
 export type ShortcutId =
   | 'newSession'
   | 'newTerminalTab'
+  | 'reopenClosedPage'
   | 'closeTab'
   | 'closeEditorTabs'
   | 'closePane'
@@ -56,6 +57,8 @@ export type ShortcutId =
   | 'copyTreeRelativePath'
   | 'copyChatWorkingDirectory'
   | 'clearUnread'
+  | 'pinChat'
+  | 'renameChat'
   | 'shortcuts'
   | 'settings'
   | 'zoomIn'
@@ -79,6 +82,7 @@ export interface Shortcut {
 export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'newSession', keys: 'Ctrl+N', label: 'New session', group: 'Sessions and tabs' },
   { id: 'newTerminalTab', keys: 'Ctrl+T', label: 'Open terminal here', group: 'Sessions and tabs' },
+  { id: 'reopenClosedPage', keys: 'Ctrl+Shift+T', label: 'Reopen the last closed browser page', group: 'Sessions and tabs' },
   { id: 'jump', keys: 'Ctrl+J', label: 'Jump to a session', group: 'Sessions and tabs' },
   { id: 'quickOpen', keys: 'Ctrl+P', label: 'Find a file of the session and open it', group: 'Sessions and tabs' },
   { id: 'closeTab', keys: 'Ctrl+W', label: 'Close tab (the session keeps running)', group: 'Sessions and tabs' },
@@ -97,6 +101,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'evenPanes', keys: 'Ctrl+Shift+B', label: 'Make the panes the same size', group: 'Panes' },
   { keys: 'Ctrl+L / Cmd+L', label: 'Go to line in the editor', group: 'Panes' },
   { keys: 'Alt+K', label: 'Reference selection in chat', group: 'Panes' },
+  { keys: 'Ctrl+Shift+C / Shift+Cmd+C', label: 'Copy page URL (browser)', group: 'Panes' },
   { id: 'findInTerminal', keys: 'Ctrl+F', label: 'Find in the pane', group: 'Panes' },
   { id: 'sideBar', keys: 'Ctrl+Shift+L', label: 'Show or hide the files, changes and history', group: 'Panes' },
   { id: 'copyTreeRelativePath', keys: 'Ctrl+Alt+Shift+C', label: 'Copy relative path from the file tree', group: 'Panes' },
@@ -106,7 +111,9 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'toggleView', keys: 'Ctrl+Shift+F11', label: 'Show as chat or terminal', group: 'Chat' },
   { id: 'cycleTranscriptView', keys: 'Ctrl+O', label: 'Cycle the conversation view', group: 'Chat' },
   { id: 'copyChatWorkingDirectory', keys: 'Ctrl+Shift+C', label: 'Copy working directory (Codex chat)', group: 'Chat' },
-  { id: 'modelMenu', keys: 'Ctrl+Shift+I', label: 'Choose the model', group: 'Chat' },
+  { id: 'pinChat', keys: 'Ctrl+Alt+P', label: 'Pin or unpin the focused chat', group: 'Chat' },
+  { id: 'renameChat', keys: 'Ctrl+Alt+R', label: 'Rename the focused chat', group: 'Chat' },
+  { id: 'modelMenu', keys: 'Alt+M / Ctrl+Shift+I', label: 'Choose the model', group: 'Chat' },
   { id: 'effortMenu', keys: 'Ctrl+Shift+E', label: 'Choose the effort', group: 'Chat' },
   { id: 'permissionMenu', keys: 'Ctrl+Shift+M', label: 'Choose the permission mode', group: 'Chat' },
   { keys: 'Enter', label: 'Send', group: 'Chat' },
@@ -151,9 +158,12 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
   const ctrl = e.ctrlKey
   const shift = e.shiftKey
   if (e.altKey) {
+    if (!ctrl && !shift && letter(e, 'm') && !e.getModifierState?.('AltGraph')) return 'modelMenu'
     if (!ctrl || shift || e.getModifierState?.('AltGraph')) return null
     if (e.key === ']') return 'nextSameKindTab'
     if (e.key === '[') return 'previousSameKindTab'
+    if (letter(e, 'p')) return 'pinChat'
+    if (letter(e, 'r')) return 'renameChat'
     return letter(e, 'w') ? 'closeEditorTabs' : null
   }
   if (!ctrl) {
@@ -172,7 +182,7 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
   if (shift && e.key === 'F11') return 'toggleView'
   if (slash(e)) return shift ? null : 'shortcuts'
   if (letter(e, 'n') && !shift) return 'newSession'
-  if (letter(e, 't') && !shift) return 'newTerminalTab'
+  if (letter(e, 't')) return shift ? 'reopenClosedPage' : 'newTerminalTab'
   if (letter(e, 'f') && !shift) return 'findInTerminal'
   if (letter(e, 'w')) return shift ? 'closePane' : 'closeTab'
   if (letter(e, 'j')) return 'jump'
