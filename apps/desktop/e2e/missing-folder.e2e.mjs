@@ -138,16 +138,6 @@ try {
   const started = await until(async () => (await gone.count()) === 0 && (await terminalText(page)).includes('comes-back'), 30_000)
   check('when the folder is back, the session starts there by itself', started, (await terminalText(page)).slice(0, 200))
 
-  // The startup log covers the full interval, even if a wrongly started shell already exited.
-  const remaining = observeArchiveUntil - performance.now()
-  if (remaining > 0) await page.waitForTimeout(remaining)
-  const starts = startedFolders()
-  const restored = realpathSync(comesBack)
-  const archived = realpathSync(archivedIn)
-  check('an archived session does not start when its folder comes back', !starts.includes(archived) && !runsIn(archived), JSON.stringify(starts))
-  // The ordinary session provides a positive control for both checks.
-  check('a started shell is recorded and runs in its folder', starts.includes(restored) && runsIn(restored), JSON.stringify(starts))
-
   // A folder that moved: choosing where it is now moves the session there, and starts it.
   await app.evaluate(({ dialog }, folder) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
@@ -158,6 +148,17 @@ try {
   const moved = await until(async () => saved().sessions.find((s) => s.id === 's_moved')?.cwd === movedTo && (await terminalText(page)).includes('moved-to'), 30_000)
   check('choosing the folder moves the session there and starts it', moved, `${saved().sessions.find((s) => s.id === 's_moved')?.cwd} ${(await terminalText(page)).slice(0, 200)}`)
   await shot('missing-folder-2.png')
+
+  // Observe the archived session through the manual move too. The startup log covers the full
+  // interval even if a wrongly started shell already exited.
+  const remaining = observeArchiveUntil - performance.now()
+  if (remaining > 0) await page.waitForTimeout(remaining)
+  const starts = startedFolders()
+  const restored = realpathSync(comesBack)
+  const archived = realpathSync(archivedIn)
+  check('an archived session does not start when its folder comes back', !starts.includes(archived) && !runsIn(archived), JSON.stringify(starts))
+  // The ordinary session provides a positive control for both checks.
+  check('a started shell is recorded and runs in its folder', starts.includes(restored) && runsIn(restored), JSON.stringify(starts))
 } finally {
   await app.close().catch(() => {})
 }
