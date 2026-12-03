@@ -3303,7 +3303,11 @@ function PaneActionsMenu(props: {
       onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => menuKeys(e.nativeEvent)}>
       <MenuList>
-        {props.actions.map(({ label, run }) => <MenuItem key={label} label={label} onPick={() => { props.onClose(); run() }} />)}
+        {props.actions.map(({ label, run }) => (
+          <button key={label} type="button" className="menu-item" role="menuitem" onClick={() => { props.onClose(); run() }}>
+            <span className="mi-text"><span className="mi-label">{label}</span></span>
+          </button>
+        ))}
       </MenuList>
     </div>
   )
