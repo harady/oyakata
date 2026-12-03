@@ -14,7 +14,8 @@
 
 import { parseClaudeTranscriptLine, type ChatEntry } from './chat.ts'
 import { parseCodexRolloutLine } from './codexChat.ts'
-import type { AppState, Session, VendorId } from './index.ts'
+import { codexRolloutInfo } from './agentInfo.ts'
+import type { AppState, Session, SessionView, VendorId } from './index.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
 import { unarchiveSession } from './sessionFlags.ts'
@@ -354,6 +355,19 @@ export interface PastTurn {
   who: 'user' | 'agent'
   text: string
 }
+
+export interface PastConversationDetails {
+  firstPrompt: string
+  turns: PastTurn[]
+  folderThere: boolean
+  model?: string
+  messageCount?: number
+}
+
+export interface PastTranscript {
+  text: string
+  truncated: boolean
+}
 const TURN_CHARS = 1200
 
 /**
@@ -421,6 +435,30 @@ export function latestTurnsOf(vendor: HistoryVendor, tail: string, whole: boolea
   return turns.reverse()
 }
 
+/** Metadata available in the details sample. A partial transcript cannot give a total. */
+export function pastConversationMetadata(vendor: HistoryVendor, tail: string, whole: boolean): Pick<PastConversationDetails, 'model' | 'messageCount'> {
+  const lines = wholeLines(tail, 'tail', whole)
+  let model = vendor === 'codex' ? codexRolloutInfo(lines)?.model : undefined
+  let messageCount: number | undefined = whole ? 0 : undefined
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!
+    if (vendor === 'claude' && !model && looksLike(line, '"type":"assistant"')) {
+      const message = parse(line)?.message as Obj | undefined
+      const candidate = str(message?.model)
+      if (candidate && candidate !== '<synthetic>') model = candidate
+    }
+    if (messageCount === undefined) {
+      if (model || vendor !== 'claude') break
+      continue
+    }
+    const hasMessage = vendor === 'grok' || vendor === 'antigravity' ? !!turnOfLine(vendor, line)
+      : (vendor === 'claude' ? parseClaudeTranscriptLine(line) : parseCodexRolloutLine(line))
+        .some((entry) => (entry.kind === 'user' || entry.kind === 'text') && entry.text.trim())
+    if (hasMessage) messageCount++
+  }
+  return { ...(model ? { model: oneLine(model, 120) } : {}), ...(messageCount === undefined ? {} : { messageCount }) }
+}
+
 /** Whether a conversation is found by what was typed: its title, folder, branch, or what was asked. */
 export function pastConversationMatches(c: PastConversation, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -447,12 +485,18 @@ export function resumePastConversation(
   state: AppState,
   c: Pick<PastConversation, 'vendor' | 'id' | 'cwd' | 'title'> & { worktree?: SessionWorktree },
   id: string = newId('s'),
+  view?: SessionView,
 ): { state: AppState; session: Session; existing: boolean } | null {
   if (!isValidVendorSessionId(c.id) || !c.cwd) return null
   const had = sessionOfConversation(state, c.vendor, c.id)
   if (had) {
     const back = had.archived ? unarchiveSession(state, had.id) : state
-    return { state: back, session: back.sessions.find((s) => s.id === had.id) ?? had, existing: true }
+    const session = back.sessions.find((s) => s.id === had.id) ?? had
+    if (had.archived && view === 'terminal') {
+      const { view: _view, chatOnly: _chatOnly, ...terminal } = session
+      return { state: { ...back, sessions: back.sessions.map((s) => s.id === had.id ? terminal : s) }, session: terminal, existing: true }
+    }
+    return { state: back, session, existing: true }
   }
   const session: Session = {
     id,
@@ -461,7 +505,7 @@ export function resumePastConversation(
     title: c.title.trim() || c.id.slice(0, 8),
     createdAt: Date.now(),
     vendorSessionId: c.id,
-    ...newSessionViewFields(state.settings, c.vendor),
+    ...newSessionViewFields(state.settings, c.vendor, view),
     ...(c.worktree ? { worktree: c.worktree } : {}),
   }
   return { state: { ...state, sessions: [...state.sessions, session] }, session, existing: false }

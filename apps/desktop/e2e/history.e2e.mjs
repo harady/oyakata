@@ -77,7 +77,7 @@ const claudeFile = (id, folder, lines) => {
 }
 const at = (minutesAgo) => new Date(Date.now() - minutesAgo * 60_000).toISOString()
 const user = (id, cwd, text, uuid, branch = 'main', when = at(60)) => ({ type: 'user', uuid, sessionId: id, cwd, gitBranch: branch, timestamp: when, message: { role: 'user', content: text } })
-const agent = (id, cwd, text, uuid) => ({ type: 'assistant', uuid, sessionId: id, cwd, gitBranch: 'main', timestamp: at(59), message: { id: `msg_${uuid}`, role: 'assistant', content: [{ type: 'text', text }] } })
+const agent = (id, cwd, text, uuid) => ({ type: 'assistant', uuid, sessionId: id, cwd, gitBranch: 'main', timestamp: at(59), message: { id: `msg_${uuid}`, role: 'assistant', model: 'fixture-model', content: [{ type: 'text', text }] } })
 const readmeFile = claudeFile(ids.readme, app, [
   user(ids.readme, app, 'Tidy the README', 'r1'),
   { type: 'ai-title', aiTitle: 'README cleanup', sessionId: ids.readme },
@@ -275,11 +275,27 @@ try {
   await page.keyboard.press('Escape')
   check('keyboard opens and dismisses the copy menu, returning focus to the row', !(await copyMenu.isVisible()) &&
     await readmeHead.evaluate((el) => el === document.activeElement))
+  await readmeHead.press('Shift+F10')
+  await copyMenu.getByRole('menuitem', { name: 'Open transcript' }).click()
+  const transcript = page.getByRole('dialog', { name: 'Conversation transcript' })
+  check('the transcript opens in a read-only viewer', await until(page, async () =>
+    (await transcript.locator('pre').innerText()).includes('the headings are in order now')) &&
+    !(await transcript.getByRole('textbox').count()))
+  await page.keyboard.press('Escape')
+  check('closing the viewer returns to the history row', !(await transcript.isVisible()) &&
+    await readmeHead.evaluate((el) => el === document.activeElement))
+  await readmeHead.press('Shift+F10')
+  await copyMenu.getByRole('menuitem', { name: 'Reveal transcript' }).click()
+  check('Reveal requests the transcript file in its folder', await until(page, async () => {
+    const opened = await electronApp.evaluate(() => globalThis.oyakataTestOpened)
+    return opened?.path === readmeFile && opened?.how === 'shown in its folder'
+  }))
 
   // A row opens to its details, and resumes it.
   await readmeRow.locator('.history-head').click()
   const details = readmeRow.locator('.history-details')
   check('a row opens to what was asked first, and the latest turns', await until(page, async () => (await details.innerText()).includes('Tidy the README') && (await details.innerText()).includes('the headings are in order now')), await details.innerText())
+  check('the history details show the model and text message count', (await details.innerText()).includes('Model: fixture-model · 2 text messages'))
   await shot('history-2-details.png')
   await details.getByRole('button', { name: 'Resume' }).click()
   const resumed = () => saved().sessions.find((s) => s.vendorSessionId === ids.readme)
@@ -349,6 +365,14 @@ try {
   check('a project outside the latest 32 shows that the loaded history is partial', await until(page, () => partial.isVisible()) && (await rows.count()) === 0)
   await side.getByRole('button', { name: 'Show more' }).click()
   check('showing more finds the older conversations in that project', await until(page, async () => (await titles()).includes('Readme refreshed')) && !(await partial.isVisible()))
+  await side.getByRole('radio', { name: 'All' }).click()
+  const olderHead = rows.filter({ has: page.getByText('Archived example 1', { exact: true }) }).locator('.history-head')
+  await olderHead.press('Shift+F10')
+  await copyMenu.getByRole('menuitem', { name: 'Resume in terminal' }).click()
+  const olderId = 'eeeeeeee-eeee-4eee-8eee-000000000001'
+  check('the history menu resumes in a terminal even with chat as the default', await until(page, async () =>
+    saved().sessions.some((session) => session.vendorSessionId === olderId && session.cwd === other && !session.chatOnly) &&
+    launches().some((args) => Array.isArray(args) && !args.includes('-p') && args[args.indexOf('--resume') + 1] === olderId)))
 } finally {
   await electronApp.close()
   try {

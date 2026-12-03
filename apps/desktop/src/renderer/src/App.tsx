@@ -1817,14 +1817,18 @@ export function App() {
    * it already (brought back when archived), else resumed in a new session, as a tab of the pane
    * in use.
    */
-  const resumeConversation = async (c: PastConversation) => {
+  const resumeConversation = async (c: PastConversation, view?: 'terminal') => {
     const had = sessionOfConversation(state, c.vendor, c.id)
     if (had && !had.archived) return goTo(had.id, state.workbenches.find((w) => sessionsInLayout(w.layout).includes(had.id))?.id ?? null)
+    if (view === 'terminal' && (await window.oyakata.missingFolders([c.cwd])).length) {
+      window.alert(t('Its folder is not there.'))
+      return
+    }
     // In a folder of a worktree there: the session keeps which repository and branch it is (it never deletes that worktree).
     const tree = had ? null : await window.oyakata.worktreeOf(c.cwd).catch(() => null)
     const id = had?.id ?? newId('s')
     update((s) => {
-      const r = resumePastConversation(s, { ...c, ...(tree ? { worktree: tree } : {}) }, id)
+      const r = resumePastConversation(s, { ...c, ...(tree ? { worktree: tree } : {}) }, id, view)
       return r ? updateLayout(r.state, r.state.activeWorkbenchId, (l) => setPaneSession(l, focusedId, r.session.id)) : s
     })
     setFocusedPaneId(focusedId)
@@ -1839,7 +1843,7 @@ export function App() {
     workbenchFolders: shownProjects,
     projectFolder: shownSession && !shownSession.draft ? projectFolder(shownSession) : sideFolder,
     inApp: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && !s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
-    onResume: (c: PastConversation) => void resumeConversation(c),
+    onResume: (c: PastConversation, view?: 'terminal') => void resumeConversation(c, view),
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
   }
   /** Opens an address in the built-in browser, in a pane or beside it. */
