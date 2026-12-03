@@ -1210,13 +1210,9 @@ function registerIpc(): void {
     return found.ok ? createWorktreeForPullRequest(folder, found.pullRequest, chosen) : found
   })
   ipcMain.handle('worktree:list', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? listWorktrees(folder) : null))
-  ipcMain.handle('worktree:from', async (_e, folder: unknown) => {
-    if (typeof folder !== 'string' || !isAbsolute(folder)) return null
-    const points = await startingPoints(folder)
-    if (!points) return null
-    const preferred = preferredWorktreeBase(points.root)
-    return preferred && points.branches.includes(preferred) ? { ...points, default: preferred } : points
-  })
+  ipcMain.handle('worktree:from', (_e, folder: unknown) =>
+    typeof folder === 'string' && isAbsolute(folder) ? startingPoints(folder, preferredWorktreeBase) : null,
+  )
   // A pull request named by a number, its page or `gh pr checkout`: as GitHub has it, to show before a worktree is made on it.
   ipcMain.handle('worktree:pull-request', (_e, folder: unknown, text: unknown) => viewPullRequest(folder, text))
   // Past conversations of the agents, from their own files (the History tab, the jump palette).
