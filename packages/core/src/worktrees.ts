@@ -23,6 +23,8 @@ export interface SessionWorktree {
   path: string
   /** Its branch: the one made for it, or the one it was on; '' when on none (a detached HEAD). */
   branch: string
+  /** A GitHub issue or pull request explicitly linked when the checkout was created. */
+  githubLink?: string
   /** It was there already, not made for this session: the session never deletes it. */
   existing?: true
   /**
@@ -115,10 +117,21 @@ export function isWorktreeName(name: string): boolean {
   return /^[a-z0-9][a-z0-9-]{0,62}$/.test(name)
 }
 
+/** The canonical address of a GitHub issue or pull request, without tracking or comment links. */
+export function githubWorkItem(value: unknown): { url: string; kind: 'issues' | 'pull'; number: string } | undefined {
+  if (typeof value !== 'string' || value.length > 2048) return undefined
+  const match = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(issues|pull)\/([1-9]\d{0,14})\/?(?:[?#][^\s]*)?$/i.exec(value.trim())
+  if (!match) return undefined
+  const [, owner, repo, target, number] = match
+  if (!owner || !repo || !number || [owner, repo].some((part) => part === '.' || part === '..')) return undefined
+  const kind = target!.toLowerCase() === 'issues' ? 'issues' : 'pull'
+  return { url: `https://github.com/${owner}/${repo}/${kind}/${number}`, kind, number }
+}
+
 /** A session's worktree as stored, or undefined when it is not a usable one. */
 export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const { root, path, branch, existing, keepsBranch } = raw as { root?: unknown; path?: unknown; branch?: unknown; existing?: unknown; keepsBranch?: unknown }
+  const { root, path, branch, existing, keepsBranch, githubLink } = raw as { root?: unknown; path?: unknown; branch?: unknown; existing?: unknown; keepsBranch?: unknown; githubLink?: unknown }
   const folder = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 1024 && !/[\0\r\n]/.test(v)
   if (!folder(root) || !folder(path)) return undefined
   // A branch the app made (and may delete) has a plain name. An existing worktree's is only shown:
@@ -126,8 +139,12 @@ export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   if (typeof branch !== 'string') return undefined
   const named = existing === true ? branch.length <= 200 && !/[\u0000-\u001f]/.test(branch) : /^[\w./-]{1,200}$/.test(branch)
   if (!named) return undefined
-  if (existing === true) return { root, path, branch, existing: true }
-  return keepsBranch === true ? { root, path, branch, keepsBranch: true } : { root, path, branch }
+  const link = githubWorkItem(githubLink)
+  const tree: SessionWorktree = { root, path, branch }
+  if (link) tree.githubLink = link.url
+  if (existing === true) tree.existing = true
+  else if (keepsBranch === true) tree.keepsBranch = true
+  return tree
 }
 
 /**
