@@ -53,6 +53,7 @@ const server = createServer((req, res) => {
     '/opened': page('Opened page', ''),
     '/cached': '<!doctype html><title>Cached page</title><link rel="stylesheet" href="/cache.css"><h1>Cached page</h1>',
     '/recent-test': page('Recent page', ''),
+    '/search-fixture': page('Search results', ''),
   }
   const html = pages[(req.url ?? '/').split('?', 1)[0]]
   res.writeHead(html ? 200 : 404, { 'content-type': 'text/html' })
@@ -597,7 +598,6 @@ try {
     await siteDialog.getByText(/has moved to a different site/).isVisible() &&
     (await inPage(otherSite, "localStorage.getItem('fixture')")) === 'there'))
   await siteDialog.getByRole('button', { name: 'Close', exact: true }).click()
-
   // Old settings keep their original browser behavior.
   const settings = restored.getByRole('dialog', { name: 'Settings', exact: true })
   const openBrowserSettings = async () => {
@@ -661,17 +661,37 @@ try {
       (await restored.locator('.tab.web-tab').count()) === tabsBefore + 1
   }))
 
+  const searchResult = home + 'search-fixture'
   await app.evaluate(({ session }, localUrl) => {
     session.fromPartition('persist:oyakata-browser').webRequest.onBeforeRequest(
       { urls: ['https://www.google.com/search*'] },
       ({ url }, reply) => reply({ redirectURL: localUrl + '?' + new URL(url).searchParams.toString() }),
     )
-  }, localPage)
+  }, searchResult)
   const searchBox = restored.locator('.pane', { has: restored.locator('.tab.web-tab.on', { hasText: 'Home page' }) }).getByRole('combobox', { name: 'Address' })
   await searchBox.fill('? example.com & example two')
   await submitAddress(searchBox)
   check('the search prefix encodes a query as a search instead of opening its host', await until(restored, async () =>
-    (await guests()).some(({ url }) => url.startsWith(localPage + '?') && new URL(url).searchParams.get('q') === 'example.com & example two')))
+    (await guests()).some(({ url }) => url.startsWith(searchResult + '?') && new URL(url).searchParams.get('q') === 'example.com & example two')))
+
+  const recentTab = restored.locator('.pane .tab.web-tab', { hasText: 'Recent page' })
+  await recentTab.click()
+  const countBeforeShortcut = await restored.locator('.pane .tab.web-tab').count()
+  const emptyTab = restored.locator('.pane.focused .tab.web-tab.on', { hasText: 'New tab' })
+  await restored.locator('.pane.focused').getByRole('combobox', { name: 'Address' }).press('Control+t')
+  check('the browser shortcut opens a blank tab from the address field', await until(restored, async () =>
+    (await restored.locator('.pane .tab.web-tab').count()) === countBeforeShortcut + 1 && (await emptyTab.count()) === 1))
+  await recentTab.click()
+  await app.evaluate(({ webContents }, address) => {
+    const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === address)
+    const modifier = process.platform === 'darwin' ? 'meta' : 'control'
+    guest?.sendInputEvent({ type: 'keyDown', keyCode: 'T', modifiers: [modifier] })
+    guest?.sendInputEvent({ type: 'keyUp', keyCode: 'T', modifiers: [modifier] })
+  }, localPage)
+  check('the browser shortcut opens a blank tab from the page', await until(restored, async () =>
+    (await restored.locator('.pane .tab.web-tab').count()) === countBeforeShortcut + 2 &&
+    (await emptyTab.count()) === 1 &&
+    (await restored.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Address'))
 } finally {
   await app.close()
   server.close()
