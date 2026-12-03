@@ -133,7 +133,7 @@ import { claudeVersion } from './claudeVersion'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
 import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
-import { goOnTurn } from './goOnTurns'
+import { goOnTurn, readSystemRoom } from './goOnTurns'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from './files'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
@@ -150,6 +150,7 @@ import {
   sessionHostRunning,
   endFound,
   foundTerminal,
+  foundTerminalPids,
   onFoundStatus,
   setHostHookHandlers,
   spawnPipe,
@@ -1047,6 +1048,10 @@ function registerIpc(): void {
   })
   // Every running session's status, for a page loading: those other windows draw show in its sidebar too.
   ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status]))
+  ipcMain.handle('session:resources', async () => {
+    const room = await readSystemRoom()
+    return { room, processes: [...foundTerminalPids(), ...[...ptys].map(([id, terminal]) => ({ id, pid: terminal.pid }))] }
+  })
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
   ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown) => {
     const w = openWindows().find((o) => o.workbenchId === workbenchId)

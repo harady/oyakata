@@ -25,7 +25,7 @@ const testRoomFile = process.env.OYAKATA_TEST_SYSTEM_ROOM
  * The computer's memory free and how busy its processors are, over half a second. A test run gives
  * it in a file (OYAKATA_TEST_SYSTEM_ROOM), changed as it goes.
  */
-async function readRoom(): Promise<SystemRoom | null> {
+export async function readSystemRoom(): Promise<SystemRoom | null> {
   if (testRoomFile) {
     try {
       return JSON.parse(readFileSync(testRoomFile, 'utf8')) as SystemRoom
@@ -50,7 +50,7 @@ export function goOnTurn(sessionId: string, shown: boolean, now = Date.now()): b
   if (now - roomAskedAt >= ROOM_READ_MS) {
     roomAskedAt = now
     const from = now
-    void readRoom().then(
+    void readSystemRoom().then(
       (r) => {
         if (from < roomAt) return
         room = r
