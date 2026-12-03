@@ -25,6 +25,8 @@ const KINDS: Kind[] = ['hourly', 'daily', 'weekdays', 'weekly', 'cron', 'manual'
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 /** The agents a task can run: those known well (other CLIs and a plain shell are left out). */
 const AGENTS = VENDORS.filter((v) => !v.extra)
+const RUNS_PER_PAGE = 10
+type TaskStatusFilter = 'all' | 'enabled' | 'paused'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -62,6 +64,11 @@ const RUN_WORDS: Record<ScheduledRun['status'], string> = {
   failed: 'Failed',
 }
 
+function lastRunWords(run: ScheduledRun): string {
+  const status = t(run.status === 'started' ? 'Started' : run.status === 'failed' ? 'Failed' : 'Skipped')
+  return t('Last run: {status} · {when}', { status, when: new Date(run.at).toLocaleString() })
+}
+
 /** A new task's starting values: this folder, the first agent, every weekday at 9:00. */
 function blankTask(cwd: string): ScheduledTask {
   return { id: newId('t'), name: '', enabled: true, schedule: { kind: 'weekdays', hour: 9, minute: 0 }, vendor: 'claude', cwd, prompt: '', createdAt: Date.now() }
@@ -84,6 +91,9 @@ export function ScheduledPage(props: {
   const [list, setList] = useState<{ tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> }>({ tasks: [], runs: {} })
   const [draft, setDraft] = useState<ScheduledTask | null>(null)
   const [problem, setProblem] = useState('')
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>('all')
+  const [history, setHistory] = useState<{ taskId: string; limit: number }>()
   useEffect(() => {
     const load = () => void window.oyakata.scheduledTasks().then(setList)
     load()
@@ -111,7 +121,13 @@ export function ScheduledPage(props: {
     }
   }, [draftFolder])
   const runs = draft ? (list.runs[draft.id] ?? []).slice().reverse() : []
+  const runLimit = history && history.taskId === draft?.id ? history.limit : RUNS_PER_PAGE
   const isNew = !!draft && !list.tasks.some((x) => x.id === draft.id)
+  const query = search.trim().toLocaleLowerCase()
+  const filteredTasks = list.tasks.filter((task) =>
+    (statusFilter === 'all' || (statusFilter === 'enabled') === task.enabled) &&
+    (!query || [task.name, task.cwd, task.prompt].some((value) => value.toLocaleLowerCase().includes(query))),
+  )
   const change = (patch: Partial<ScheduledTask>) => setDraft((d) => (d ? { ...d, ...patch } : d))
   const changeSchedule = (s: Schedule) => change({ schedule: s })
   const s = draft?.schedule
@@ -159,16 +175,31 @@ export function ScheduledPage(props: {
           ＋ {t('New task')}
         </button>
         {!list.tasks.length && <p className="scheduled-empty">{t('Run an agent at set times: every morning, every Monday, every hour. It runs while Oyakata does, with its window closed too.')}</p>}
+        {!!list.tasks.length && <>
+          <div className="scheduled-filters">
+            <input type="search" value={search} aria-label={t('Search tasks')} placeholder={t('Search tasks')} onChange={(e) => setSearch(e.target.value)} />
+            <select aria-label={t('Filter tasks by status')} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as TaskStatusFilter)}>
+              <option value="all">{t('All tasks')}</option>
+              <option value="enabled">{t('Active tasks')}</option>
+              <option value="paused">{t('Paused tasks')}</option>
+            </select>
+          </div>
+          {!filteredTasks.length && <p className="scheduled-empty" role="status">{t('No matching tasks')}</p>}
+        </>}
         <ul>
-          {list.tasks.map((x) => (
-            <li key={x.id}>
-              <button className={`scheduled-item ${x.id === props.chosen ? 'on' : ''} ${x.enabled ? '' : 'paused'}`} onClick={() => props.onChoose(x.id)}>
-                <span className="si-name">{x.name}</span>
-                <span className="si-when">{scheduleWords(x.schedule)}</span>
-                <span className="si-next">{nextWords(x)}</span>
-              </button>
-            </li>
-          ))}
+          {filteredTasks.map((task) => {
+            const last = list.runs[task.id]?.at(-1)
+            return (
+              <li key={task.id}>
+                <button className={`scheduled-item ${task.id === props.chosen ? 'on' : ''} ${task.enabled ? '' : 'paused'}`} onClick={() => props.onChoose(task.id)}>
+                  <span className="si-name">{task.name}</span>
+                  <span className="si-when">{scheduleWords(task.schedule)}</span>
+                  <span className="si-next">{nextWords(task)}</span>
+                  {last && <span className="si-last">{lastRunWords(last)}</span>}
+                </button>
+              </li>
+            )
+          })}
         </ul>
       </nav>
       {draft ? (
@@ -289,7 +320,7 @@ export function ScheduledPage(props: {
               <h3>{t('Runs')}</h3>
               {!runs.length && <p className="hint">{t('None yet.')}</p>}
               <ul>
-                {runs.map((r) => (
+                {runs.slice(0, runLimit).map((r) => (
                   <li key={`${r.dueAt}-${r.at}-${r.status}`} className={r.status}>
                     <span className="sr-when">{new Date(r.dueAt).toLocaleString()}</span>
                     <span className="sr-what">
@@ -304,6 +335,7 @@ export function ScheduledPage(props: {
                   </li>
                 ))}
               </ul>
+              {runs.length > runLimit && <button className="link-button" onClick={() => setHistory({ taskId: draft.id, limit: runLimit + RUNS_PER_PAGE })}>{t('Show more')}</button>}
             </section>
           )}
         </section>
