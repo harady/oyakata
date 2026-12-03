@@ -7,8 +7,9 @@
 // written over (see copyIntoFolder).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { FILE_PATH_DRAG, markFor, matchShortcut, parseFileMarks, type FileMark, type FileMarks, type FolderListing } from '@oyakata/core'
+import { FILE_PATH_DRAG, markFor, matchShortcut, parseFileMarks, type FileLinkPosition, type FileMark, type FileMarks, type FolderListing } from '@oyakata/core'
 import { openFile, watchFolder } from './files'
+import { FileTreeDialog, type FileTreeAction } from './fileTreeDialog'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
 import { pathsOf } from './terminalSearch'
@@ -69,12 +70,13 @@ const SKIPPED = { link: 'a link, or holds one', inside: 'a folder into itself', 
 const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
 
 /** `onOpen` opens a file as a tab: only looked at, or (`keep`, a double press) kept open. */
-export function FileTree(props: { folder: string; onOpen: (path: string, keep: boolean) => void }) {
+export function FileTree(props: { folder: string; onOpen: (path: string, keep: boolean, position?: FileLinkPosition) => void }) {
   const { folder } = props
   const [listings, setListings] = useState<ReadonlyMap<string, FolderListing | null>>(new Map())
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => openedIn.get(folder) ?? new Set())
   const [marks, setMarks] = useState<FileMarks | null>(null)
   const [focused, setFocused] = useState('')
+  const [action, setAction] = useState<{ kind: FileTreeAction; sub: string; from: HTMLElement } | null>(null)
   // The folder ('' for the top) files dragged from the file manager would be copied into.
   const [dropAt, setDropAt] = useState<string | null>(null)
   const openedRef = useRef(opened)
@@ -185,12 +187,18 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
     })
   }
 
-  const menu = (e: MouseEvent, row: Row) => {
-    if (row.more) return
+  const menu = (e: MouseEvent<HTMLElement>, row?: Row) => {
+    e.stopPropagation()
     e.preventDefault()
-    setFocused(row.path)
-    const link: terminals.TerminalLink = { kind: 'file', target: joinPath(folder, row.path), sessionId: '', cwd: folder }
-    window.dispatchEvent(new CustomEvent(terminals.LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY } }))
+    if (row?.more) return
+    setFocused(row?.path ?? '')
+    const from = e.currentTarget
+    const sub = dropTarget(row)
+    const item = (kind: FileTreeAction, label: string) => ({ label, run: () => setAction({ kind, sub, from }) })
+    const fileActions = [item('file', 'New file…'), item('folder', 'New folder…')]
+    if (!row || row.folder) fileActions.push(item('search', 'Find in folder…'))
+    const link: terminals.TerminalLink = { kind: 'file', target: row ? joinPath(folder, row.path) : folder, sessionId: '', cwd: folder }
+    window.dispatchEvent(new CustomEvent(terminals.LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY, fileActions } }))
   }
 
   // Up and down move along the rows; right opens a folder (or goes into it), left closes it (or
@@ -228,19 +236,21 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
   const top = listings.get('')
   if (top === null) return <p className="changes-none">{t('This folder cannot be read')}</p>
   if (top === undefined) return <p className="changes-note">{t('Loading…')}</p>
-  if (!rows.length) return <p className="changes-none">{t('No files')}</p>
-  const tabbable = rows.some((r) => r.path === focused) ? focused : rows[0]!.path
-  return (
+  const tabbable = rows.some((r) => r.path === focused) ? focused : rows[0]?.path
+  const tree = (
     <ul
       className={`file-tree${dropAt === '' ? ' drop-into' : ''}`}
       role="tree"
       aria-label={t('Files')}
       ref={list}
+      tabIndex={rows.length ? undefined : 0}
       onKeyDown={onKey}
+      onContextMenu={(event) => menu(event)}
       onDragOver={(e) => onDragOver(e)}
       onDragLeave={onDragLeave}
       onDrop={(e) => onDrop(e)}
     >
+      {!rows.length && <li className="changes-none" role="none">{t('No files')}</li>}
       {rows.map((row) => {
         const letter = row.mark && !row.folder ? LETTER[row.mark] : undefined
         return (
@@ -282,5 +292,18 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
         )
       })}
     </ul>
+  )
+  return (
+    <>
+      {tree}
+      {action && <FileTreeDialog action={action.kind} folder={folder} sub={action.sub} onClose={() => {
+        setAction(null)
+        action.from.focus()
+      }} onCreated={(path) => {
+        if (action.sub && !openedRef.current.has(action.sub)) toggle(action.sub)
+        else void readFolder(action.sub)
+        if (action.kind === 'file') props.onOpen(path, true)
+      }} onFound={(match) => props.onOpen(match.path, true, { line: match.line, column: match.column })} />}
+    </>
   )
 }

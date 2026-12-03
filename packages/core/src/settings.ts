@@ -175,6 +175,10 @@ export interface AppSettings {
   terminalCursorBlink?: false
   /** The file editor wraps long lines unless turned off (Alt+Z in it); only `false` is stored. */
   editorWordWrap?: false
+  /** The editor can show a miniature outline beside its text, off by default. */
+  editorMinimap?: true
+  /** Add a final newline when saving a nonempty text file, off by default. */
+  editorFinalNewline?: true
   /** An agent may be set to run without asking (the loosest mode) unless turned off; only `false` is stored. */
   allowSkippingPermissions?: false
   /** How many lines a terminal keeps to scroll back to (one of TERMINAL_SCROLLBACK_CHOICES). Missing means the default. */
@@ -461,6 +465,8 @@ export function updateSettings(
     terminalCursor?: TerminalCursor
     terminalCursorBlink?: boolean
     editorWordWrap?: boolean
+    editorMinimap?: boolean
+    editorFinalNewline?: boolean
     allowSkippingPermissions?: boolean
     installUpdatesOnQuit?: boolean
     notifyFinished?: boolean | 'sound'
@@ -543,6 +549,11 @@ export function updateSettings(
   if ('editorWordWrap' in patch) {
     if (patch.editorWordWrap === false) next.editorWordWrap = false
     else delete next.editorWordWrap
+  }
+  for (const key of ['editorMinimap', 'editorFinalNewline'] as const) {
+    if (!(key in patch)) continue
+    if (patch[key] === true) next[key] = true
+    else delete next[key]
   }
   if ('terminalCursorBlink' in patch) {
     if (patch.terminalCursorBlink === false) next.terminalCursorBlink = false
@@ -816,6 +827,8 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.terminalCursor === 'bar' || r.terminalCursor === 'underline') settings.terminalCursor = r.terminalCursor
   if (r.terminalCursorBlink === false) settings.terminalCursorBlink = false
   if (r.editorWordWrap === false) settings.editorWordWrap = false
+  if (r.editorMinimap === true) settings.editorMinimap = true
+  if (r.editorFinalNewline === true) settings.editorFinalNewline = true
   if (r.allowSkippingPermissions === false) settings.allowSkippingPermissions = false
   if (isScrollbackChoice(r.terminalScrollback) && r.terminalScrollback !== DEFAULT_TERMINAL_SCROLLBACK) settings.terminalScrollback = r.terminalScrollback
   if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor

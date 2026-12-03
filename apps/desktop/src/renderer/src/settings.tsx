@@ -102,6 +102,8 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     language: 'Language',
     'app-font': 'Interface font',
     'editor-font': 'Editor font',
+    'editor-minimap': 'Editor minimap',
+    'editor-final-newline': 'Insert final newline on save',
     'terminal-text-size': 'Terminal text size',
     'terminal-font': 'Terminal font',
     'terminal-line-spacing': 'Terminal line spacing',
@@ -336,6 +338,20 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
         placeholder={t('System font')} save={(appFontFamily) => props.update((s) => updateSettings(s, { appFontFamily }))} />
       <FontFamilySetting id="editor-font" label="Editor font" value={props.settings?.editorFontFamily}
         placeholder={t('Follow terminal font')} save={(editorFontFamily) => props.update((s) => updateSettings(s, { editorFontFamily }))} />
+      <div className="setting" {...settingTarget('editor-minimap')}>
+        <label className="check">
+          <input type="checkbox" checked={props.settings?.editorMinimap === true}
+            onChange={(e) => props.update((s) => updateSettings(s, { editorMinimap: e.target.checked }))} />
+          {t('Editor minimap')}
+        </label>
+      </div>
+      <div className="setting" {...settingTarget('editor-final-newline')}>
+        <label className="check">
+          <input type="checkbox" checked={props.settings?.editorFinalNewline === true}
+            onChange={(e) => props.update((s) => updateSettings(s, { editorFinalNewline: e.target.checked }))} />
+          {t('Insert final newline on save')}
+        </label>
+      </div>
       <div className="setting" {...settingTarget('usage-visibility')}>
         <span className="setting-name" id="usage-visibility-label">{t('Subscription usage')}</span>
         <div className="stepper" role="group" aria-labelledby="usage-visibility-label">

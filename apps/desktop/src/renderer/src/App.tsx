@@ -195,6 +195,7 @@ import {
   type VendorId,
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
+import type { FileLinkPosition } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
@@ -216,6 +217,7 @@ import { SettingsDialog } from './settings'
 import { addToChatDraft, insertChatReference, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
 import { attachDroppedFiles } from './draftAttachments'
 import { ChecksMark, PullRequestActivityDialog } from './checks'
+import { GitHubIssuesDialog } from './githubIssues'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
 import { headDetail, headLabel, useGitHead } from './gitHead'
@@ -224,7 +226,7 @@ import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
 import { RequestedChangeContext } from './requestedChange'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
-import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves } from './editorDocument'
+import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves, setEditorFinalNewline } from './editorDocument'
 import { HtmlPreview } from './htmlPreview'
 import { EditorJumpContext, FileEditor, setEditorLook, type EditorJump } from './fileEditor'
 import { ScheduledPage } from './scheduled'
@@ -482,7 +484,7 @@ export function App() {
   })), [focusedPaneId, visits])
   // The session being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
-  const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string; fromChat?: boolean } | null>(null)
+  const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string; fromChat?: boolean; fileActions?: readonly { label: string; run: () => void }[] } | null>(null)
   const [quickCommandsTarget, setQuickCommandsTarget] = useState<QuickCommandsTarget | null>(null)
   // A preview belongs to the conversation that launched the shell, in this window only.
   const [commandPreviews, setCommandPreviews] = useState<CommandPreview[]>([])
@@ -739,9 +741,12 @@ export function App() {
   useAppearance(state?.settings, state !== null)
   const editorFont = cleanFontFamily(state?.settings?.editorFontFamily) ?? terminalLook(state?.settings).fontFamily
   const editorWrap = editorWordWrap(state?.settings)
+  const editorMinimap = state?.settings?.editorMinimap === true
+  const editorFinalNewline = state?.settings?.editorFinalNewline === true
   useEffect(() => {
-    setEditorLook({ fontFamily: editorFont, wordWrap: editorWrap }, () => update((s) => updateSettings(s, { editorWordWrap: !editorWordWrap(s.settings) })))
-  }, [editorFont, editorWrap, update])
+    setEditorLook({ fontFamily: editorFont, wordWrap: editorWrap, minimap: editorMinimap }, () => update((s) => updateSettings(s, { editorWordWrap: !editorWordWrap(s.settings) })))
+  }, [editorFont, editorWrap, editorMinimap, update])
+  useEffect(() => { setEditorFinalNewline(editorFinalNewline) }, [editorFinalNewline])
   useEffect(() => {
     document.documentElement.style.setProperty('--editor-font', editorFont)
   }, [editorFont])
@@ -1419,10 +1424,13 @@ export function App() {
     })
     return target.id
   }
-  const openFileTab = (path: string, keep: boolean) => {
+  const openFileTab = (path: string, keep: boolean, position?: FileLinkPosition) => {
     if (isPdfFile(path)) {
       void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
-    } else openEditorTab(path, keep)
+    } else {
+      const paneId = openEditorTab(path, keep)
+      if (position && paneId) setEditorJump({ path, position, workbenchId: wb.id, paneId })
+    }
   }
   openChatEditorRef.current = ({ editorPath: path, origin, position }) => {
     // File checks can finish after the person has switched to another conversation or workbench.
@@ -1916,6 +1924,18 @@ export function App() {
     window.oyakata.copyText(made.text)
     return t('Its agent is not running: the message was copied, to paste once it runs.')
   }
+
+  const updatePullRequestState = async (root: string, branch: string, pr: PullRequest) => {
+    const state = pr.state === 'closed' ? 'open' : 'closed'
+    const question = state === 'open' ? 'Reopen pull request #{number}?' : 'Close pull request #{number}? The branch will be kept.'
+    if (!confirm(`${t(question, { number: pr.number })}\n${pr.url}`)) return
+    const reply = await window.oyakata.changePullRequestState(root, branch, pr.url, state).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
+    if (!reply.ok) return alert(t(reply.error))
+    setPulls((current) => current[root]?.[branch]?.url === pr.url
+      ? { ...current, [root]: { ...current[root], [branch]: reply.pullRequest } }
+      : current)
+    if (state === 'open') readChecks([{ root, number: pr.number }])
+  }
   /**
    * A past conversation (from the History tab or the jump palette): shown where a session holds
    * it already (brought back when archived), else resumed in a new session, as a tab of the pane
@@ -2177,6 +2197,7 @@ export function App() {
           pullRequestOf={pullRequestOf}
           checksOf={checksOf}
           onFixChecks={fixChecks}
+          onPullRequestState={updatePullRequestState}
           onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
           update={update}
@@ -2758,6 +2779,7 @@ function Sidebar(props: {
   checksOf: (session: Session) => readonly PullRequestCheck[] | undefined
   /** Puts a message asking its agent to fix the failing checks in its box: why it could not be, or null. */
   onFixChecks: (session: Session) => Promise<string | null>
+  onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
   /** Opens the New session page, with this folder chosen when given (a project's ＋). */
   onNew: (cwd?: string) => void
   /** Opens the scheduled tasks' page. */
@@ -2820,6 +2842,7 @@ function Sidebar(props: {
   const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; from?: HTMLButtonElement; keyboardFrom?: HTMLButtonElement } | null>(null)
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
   const [prActivity, setPrActivity] = useState<{ root: string; pr: PullRequest; from?: HTMLElement } | null>(null)
+  const [issues, setIssues] = useState<{ folder: string; from?: HTMLElement } | null>(null)
   const closePrActivity = useCallback(() => {
     setPrActivity(null)
     prActivity?.from?.focus()
@@ -3372,6 +3395,8 @@ function Sidebar(props: {
           onSplit={() => props.onShow(menuSession.id, true)}
           pullRequest={props.pullRequestOf(menuSession)}
           onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
+          onPullRequestState={props.onPullRequestState}
+          onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onRename={() => setRenaming(menuSession.id)}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
           onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}
@@ -3383,6 +3408,10 @@ function Sidebar(props: {
         />
       )}
       {prActivity && <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />}
+      {issues && <GitHubIssuesDialog folder={issues.folder} onClose={() => {
+        setIssues(null)
+        issues.from?.focus()
+      }} />}
     </aside>
   )
 }
@@ -3542,6 +3571,8 @@ function SessionRowMenu(props: {
   session: Session
   pullRequest?: PullRequest
   onPullRequestActivity: (root: string, pr: PullRequest) => void
+  onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
+  onGitHubIssues: () => void
   onSplit: () => void
   onRename: () => void
   onToggleRead: () => void
@@ -3589,8 +3620,13 @@ function SessionRowMenu(props: {
             <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
             <MenuItem label={t('Copy pull request number')} onPick={pick(() => window.oyakata.copyText('#' + pullRequest.number))} />
             <MenuItem label={t('Show pull request activity')} onPick={pick(() => props.onPullRequestActivity(worktree.root, pullRequest))} />
+            {pullRequest.state !== 'merged' && <MenuItem
+              label={t(pullRequest.state === 'closed' ? 'Reopen pull request…' : 'Close pull request…')}
+              onPick={pick(() => void props.onPullRequestState(worktree.root, worktree.branch, pullRequest))}
+            />}
           </>
         )}
+        {!session.archived && <MenuItem label={t('GitHub issues…')} onPick={pick(props.onGitHubIssues)} />}
         <MenuItem
           label={session.archived ? t('Unarchive') : t('Archive')}
           detail={session.archived ? t('Back to the list') : t('Out of the list and every workbench; it stops')}

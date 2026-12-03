@@ -9,7 +9,7 @@ import { _electron as electron } from 'playwright-core'
 import { questionsOf } from './dialogs.mjs'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -242,6 +242,68 @@ try {
   await page.getByRole('menuitem', { name: 'View' }).click()
   await page.locator('.app-menu-sub').getByRole('menuitem', { name: /Files, changes and history/ }).click()
   check('the menu’s View › Files, changes and history opens it', await side.waitFor({ timeout: 3000 }).then(() => true, () => false))
+
+  const createEntry = async (at, kind, name) => {
+    await row(at).click({ button: 'right' })
+    await menu.getByText(`New ${kind}…`, { exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: `New ${kind}` })
+    await dialog.getByRole('textbox', { name: 'Name' }).fill(name)
+    await dialog.getByRole('button', { name: 'Create' }).click()
+  }
+  await createEntry('README.md', 'file', '..notes.txt')
+  const topFile = join(repo, '..notes.txt')
+  check('a new file whose name starts with two dots opens as a blank editor', await until(page, async () =>
+    await row('..notes.txt').isVisible() && await page.locator('.pane .tab.on').filter({ hasText: '..notes.txt' }).count() === 1 &&
+    (await page.evaluate((path) => window.oyakata.readTextFile(path), topFile)).text === ''))
+  await createEntry('README.md', 'folder', '..research')
+  check('a folder whose name starts with two dots appears in the tree', await until(page, () => row('..research').isVisible()))
+  await createEntry('..research', 'file', 'results.txt')
+  const created = join(repo, '..research', 'results.txt')
+  check('a file can be created and opened in that folder', await until(page, async () =>
+    await row('..research/results.txt').isVisible() && existsSync(created) && readFileSync(created, 'utf8') === '' &&
+    await page.locator('.pane .tab.on').filter({ hasText: 'results.txt' }).count() === 1))
+  writeFileSync(created, 'Double-dot folder result\n')
+  const foundInDots = await page.evaluate((folder) => window.oyakata.searchFolderText(folder, '..research', 'Double-dot folder result'), repo)
+  check('that folder can be searched', foundInDots?.matches.length === 1 && foundInDots.matches[0].path === created && foundInDots.matches[0].line === 1)
+  const parentSearch = await page.evaluate((folder) => window.oyakata.searchFolderText(folder, '..', 'Double-dot folder result'), repo)
+  check('the parent folder still cannot be listed or searched', await listed(repo, '..') === null && parentSearch === null)
+  const refused = await page.evaluate(async ({ folder }) => Promise.all([
+    window.oyakata.createFolderEntry(folder, 'src', 'main.ts', false),
+    window.oyakata.createFolderEntry(folder, 'src', '../escape.txt', false),
+    window.oyakata.createFolderEntry(folder, '.git', 'intruder.txt', false),
+  ]), { folder: repo })
+  check('creation refuses collisions and paths out of the selected folder or into Git metadata',
+    refused.map((v) => v.error).join(',') === 'exists,name,unavailable' && readFileSync(join(repo, 'src', 'main.ts'), 'utf8') === 'export const a = 2\n')
+
+  writeFileSync(join(repo, 'src', 'deep', 'util.ts'), 'export const u = 1\nFolder needle [test]\n')
+  writeFileSync(join(repo, 'README.md'), '# app\nFolder needle [test]\n')
+  await row('src').click({ button: 'right' })
+  await menu.getByText('Find in folder…', { exact: true }).click()
+  const search = page.getByRole('dialog', { name: 'Find in folder' })
+  await search.getByRole('textbox', { name: 'Search text' }).fill('needle [test]')
+  await search.getByRole('button', { name: 'Search', exact: true }).click()
+  const match = search.getByRole('button', { name: /deep\/util\.ts:2/ })
+  await match.waitFor()
+  check('a literal content search includes descendants and excludes sibling files', await search.getByRole('listitem').count() === 1)
+  await shot('files-folder-search.png')
+  await match.click()
+  check('opening the result brings the matching line into the editor', await until(page, async () =>
+    await page.locator('.pane .tab.on').filter({ hasText: 'util.ts' }).count() === 1 &&
+    await page.evaluate(() => {
+      const editor = document.querySelector('.file-editor .monaco-editor')
+      const line = editor?.querySelectorAll('.view-line')[1]
+      const caret = editor?.querySelector('.cursors-layer .cursor')
+      return !!line && !!caret && Math.abs(line.getBoundingClientRect().top - caret.getBoundingClientRect().top) <= 2
+    })))
+  const tools = () => page.getByRole('button', { name: 'File editor options', exact: true })
+  await tools().click()
+  await page.getByText('Show changes on disk', { exact: true }).click()
+  const diff = page.getByRole('region', { name: 'Changes on disk' })
+  check('the file tab compares the live file to HEAD', await until(page, async () => await diff.locator('.diff-line.add').getByText('Folder needle [test]').count() === 1))
+  await shot('files-in-tab-diff.png')
+  await tools().click()
+  await page.getByText('Show changes on disk', { exact: true }).click()
+  check('returning to the editor keeps the file open', !await diff.isVisible() && await page.locator('.file-editor .view-lines').isVisible())
   await page.reload()
   await page.waitForSelector('.pane .xterm')
   check('open or not is remembered', await side.waitFor({ timeout: 5000 }).then(() => true, () => false))
