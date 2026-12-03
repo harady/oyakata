@@ -278,12 +278,15 @@ try {
   check('closing to the left keeps the browser tab and leaves the session running', await page.locator('.web-tab').count() === 1 &&
     await page.locator('.session', { hasText: 'Shell alpha' }).count() === 1 &&
     await page.locator('.pane .tab', { hasText: 'Shell alpha' }).count() === 0)
-  await page.getByRole('button', { name: 'Main', exact: true }).click()
+  const workbenchList = page.getByRole('region', { name: 'Workbenches', exact: true })
+  const workbenchToggle = workbenchList.locator('.section-toggle')
+  if ((await workbenchToggle.getAttribute('aria-expanded')) === 'false') await workbenchToggle.click()
+  await page.locator('.web-tab.on').focus()
   await page.keyboard.press('Control+Alt+0')
-  await page.locator('.workbench[aria-current="true"]', { hasText: 'Workbench 2' }).waitFor()
+  await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Workbench 2' }).waitFor({ timeout: 5000 })
   await page.keyboard.press('Control+Alt+1')
   check('numbered workbench shortcuts create and switch between existing workbenches',
-    await page.locator('.workbench[aria-current="true"]', { hasText: 'Main' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
+    await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Main' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
