@@ -209,13 +209,14 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: strin
         return
       }
       if (id === 'clearUnread' && e.target instanceof Element && e.target.closest('.xterm')) return
-      const run = windowAction ? () => window.oyakata.menuAction(windowAction) : ref.current[id]
-      if (!run) return
+      const run = ref.current[id]
+      if (!windowAction && !run) return
       e.preventDefault()
       e.stopPropagation()
       // Held down, closing and splitting happen once; the repeats go nowhere (not to a terminal either).
       if (e.repeat && !repeatsWhileHeld(id)) return
-      run(e.key)
+      if (windowAction) window.oyakata.menuAction(windowAction)
+      else run?.(e.key)
     }
     const moveConversation = (step: -1 | 1) => {
       if (document.querySelector('.modal-backdrop, .palette-overlay')) return

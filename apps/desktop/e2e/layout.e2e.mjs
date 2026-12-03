@@ -254,20 +254,24 @@ try {
   const blank = alpha2.locator('.web-tab.on')
   await blank.waitFor()
   await page.keyboard.press('Control+Backquote')
-  check('the terminal shortcut selects the existing terminal from a browser tab', await alpha2.locator('.tab.on', { hasText: 'Shell alpha' }).isVisible())
+  const terminalTab = alpha2.locator('.tab.on', { hasText: 'Shell alpha' })
+  check('the terminal shortcut selects the existing terminal from a browser tab', await terminalTab.waitFor({ timeout: 5000 }).then(() => true, () => false))
   await page.keyboard.press('Control+Backquote')
-  check('pressing it again returns to the previous browser tab', await blank.isVisible())
+  check('pressing it again returns to the previous browser tab', await blank.waitFor({ timeout: 5000 }).then(() => true, () => false))
   await plus.focus()
   await plus.press('ArrowDown')
   await newTabMenu.getByRole('menuitem', { name: 'New browser tab' }).click()
+  await alpha2.locator('.web-tab').nth(1).waitFor()
   check('the new-tab menu also opens with the keyboard', await alpha2.locator('.web-tab').count() === 2)
   await alpha2.locator('.web-tab').first().click({ button: 'right' })
   const tabActions = page.getByRole('menu', { name: 'Tab actions' })
   await tabActions.getByRole('menuitem', { name: 'Close tabs to the right' }).click()
+  await alpha2.locator('.web-tab').nth(1).waitFor({ state: 'detached' })
   check('closing to the right keeps the selected tab and the tabs to its left', await alpha2.locator('.web-tab').count() === 1 &&
     await alpha2.locator('.tab', { hasText: 'Shell alpha' }).count() === 1)
   await alpha2.locator('.web-tab').click({ button: 'right' })
   await tabActions.getByRole('menuitem', { name: 'Close tabs to the left' }).click()
+  await page.locator('.pane .tab', { hasText: 'Shell alpha' }).waitFor({ state: 'detached' })
   check('closing to the left keeps the browser tab and leaves the session running', await page.locator('.web-tab').count() === 1 &&
     await page.locator('.session', { hasText: 'Shell alpha' }).count() === 1 &&
     await page.locator('.pane .tab', { hasText: 'Shell alpha' }).count() === 0)
@@ -275,7 +279,8 @@ try {
   await page.keyboard.press('Control+Alt+0')
   await page.locator('.workbench[aria-current="true"]', { hasText: 'Workbench 2' }).waitFor()
   await page.keyboard.press('Control+Alt+1')
-  check('numbered workbench shortcuts create and switch between existing workbenches', await page.locator('.workbench[aria-current="true"]', { hasText: 'Main' }).isVisible())
+  check('numbered workbench shortcuts create and switch between existing workbenches',
+    await page.locator('.workbench[aria-current="true"]', { hasText: 'Main' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
