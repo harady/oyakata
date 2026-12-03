@@ -2,7 +2,7 @@
 // (`gh`), as signed in on this computer. One `gh pr list` per repository gives every
 // branch's pull request. Without `gh`, signed out, or with a repository not on GitHub, there
 // are none to show; a lookup that fails keeps what was found before and is not tried again
-// for a while. The app only reads: it never changes a pull request.
+// for a while. A person can explicitly close or reopen the pull request of a session's branch.
 
 import { execFileHidden } from '../shared/hiddenChild'
 import { readFileSync } from 'node:fs'
@@ -13,6 +13,7 @@ import {
   FIX_LOG_CHECKS,
   fixChecksMessage,
   gitHubReadError,
+  isNetworkPath,
   logTail,
   parseGitHubBudget,
   parsePullRequestActivity,
@@ -32,6 +33,7 @@ import {
   type PullRequestToWorkOn,
 } from '@oyakata/core'
 import { repositoryRoot, SAFE_GIT_ENV } from './worktrees'
+import type { GitHubIssue, PullRequestStateReply } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -42,6 +44,7 @@ let rateLimitedUntil = 0
 const found = new Map<string, Record<string, PullRequest>>()
 const failedAt = new Map<string, number>()
 const looking = new Map<string, Promise<void>>()
+const changing = new Set<string>()
 
 async function listOf(root: string): Promise<string> {
   // The checks drive a stand-in list instead of gh.
@@ -53,6 +56,7 @@ async function listOf(root: string): Promise<string> {
 }
 
 function look(root: string): Promise<void> {
+  if (changing.has(root)) return Promise.resolve()
   const running = looking.get(root)
   if (running) return running
   const p = listOf(root)
@@ -185,6 +189,71 @@ export async function pullRequestActivity(root: unknown, number: unknown): Promi
   if (result.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
   const activity = parsePullRequestActivity(result.out)
   return activity ? { ok: true, activity } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
+}
+
+/** Only the exact pull request shown for this branch can be closed or reopened. */
+export async function changePullRequestState(root: unknown, branch: unknown, number: unknown, state: unknown): Promise<PullRequestStateReply> {
+  if (typeof root !== 'string' || typeof branch !== 'string' || (state !== 'open' && state !== 'closed')) {
+    return { ok: false, error: 'There is no such pull request.' }
+  }
+  if (changing.has(root)) return { ok: false, error: 'A pull request is already being updated.' }
+  changing.add(root)
+  try {
+    await looking.get(root)
+    const pulls = found.get(root)
+    const pr = pulls?.[branch]
+    const asked = pullRequestAsked(pr?.url)
+    if (!pulls || !pr || pr.number !== number || !asked?.repo || asked.number !== pr.number ||
+      (state === 'open' ? pr.state !== 'closed' : pr.state !== 'open' && pr.state !== 'draft')) {
+      return { ok: false, error: 'The pull request changed. Open its menu again.' }
+    }
+    // The test uses the same cache and confirmation, with no network write.
+    const fixture = process.env.OYAKATA_E2E_PULL_REQUESTS
+    const result = fixture
+      ? { out: JSON.stringify({ state, draft: false, merged: false }), failed: false } as const
+      : await gh(root, ['api', '--hostname', 'github.com', '--method', 'PATCH',
+        `repos/${asked.repo}/pulls/${pr.number}`, '-f', `state=${state}`, '--jq', '{state, draft, merged}'], 64 * 1024)
+    if (result.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
+    const updated = JSON.parse(result.out) as { state?: unknown; draft?: unknown; merged?: unknown }
+    if (updated.state !== state || typeof updated.draft !== 'boolean' || updated.merged !== false) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    const pullRequest: PullRequest = { ...pr, state: state === 'open' && updated.draft ? 'draft' : state }
+    found.set(root, { ...pulls, [branch]: pullRequest })
+    if (state === 'open') checksRead.delete(checksKey(root, pr.number))
+    return { ok: true, pullRequest }
+  } catch {
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  } finally {
+    changing.delete(root)
+  }
+}
+
+const ISSUE_LIMIT = 50
+
+/** Fetch a bounded list only when its project menu is used. */
+export async function githubIssues(folder: unknown): Promise<{ ok: true; issues: GitHubIssue[] } | { ok: false; error: string }> {
+  if (typeof folder !== 'string' || !isAbsolute(folder) || isNetworkPath(folder)) return { ok: false, error: 'There is no folder.' }
+  const root = await repositoryRoot(folder)
+  if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
+  try {
+    const fixture = process.env.OYAKATA_E2E_GITHUB_ISSUES
+    const result = fixture
+      ? { out: readFileSync(fixture, 'utf8'), failed: false } as const
+      : await gh(root, ['issue', 'list', '--state', 'all', '--limit', String(ISSUE_LIMIT), '--json', 'number,title,state,url,updatedAt'], 256 * 1024)
+    if (result.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
+    const list: unknown = JSON.parse(result.out)
+    if (!Array.isArray(list)) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    const issues: GitHubIssue[] = []
+    for (const row of list.slice(0, ISSUE_LIMIT)) {
+      if (!row || !Number.isSafeInteger(row.number) || row.number <= 0 || typeof row.title !== 'string' || typeof row.url !== 'string' ||
+        (row.state !== 'OPEN' && row.state !== 'CLOSED') || typeof row.updatedAt !== 'string' || !Number.isFinite(Date.parse(row.updatedAt))) continue
+      const url = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/(\d+)$/i.exec(row.url)
+      if (!url || Number(url[1]) !== row.number) continue
+      issues.push({ number: row.number, title: row.title.slice(0, 250), state: row.state === 'OPEN' ? 'open' : 'closed', url: row.url, updatedAt: row.updatedAt })
+    }
+    return { ok: true, issues }
+  } catch {
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  }
 }
 
 /** A pull request's checks as gh reports them; null when they cannot be read (no gh, offline), [] when it has none. */
