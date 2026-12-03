@@ -9,7 +9,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advancePageTime } from './testClock.mjs'
@@ -72,6 +72,7 @@ const marker = join(userData, 'mark.cjs')
 writeFileSync(marker, "require('fs').writeFileSync(require('path').join(process.argv[2], process.argv[3]), 'ran')\n")
 const slash = (p) => p.replace(/\\/g, '/')
 git(repo, 'config', 'core.fsmonitor', `node '${slash(marker)}' '${slash(marks)}' fsmonitor`)
+git(repo, 'config', 'diff.autoRefreshIndex', 'true')
 git(repo, 'config', 'diff.mark.textconv', `node '${slash(marker)}' '${slash(marks)}' textconv`)
 writeFileSync(join(repo, '.git', 'info', 'attributes'), '*.ts diff=mark\n*.md diff=mark\n')
 // A link to a file outside the folder, not yet known to git: its contents must not be read.
@@ -593,6 +594,14 @@ try {
   writeFileSync(spacedPath, initial)
   git(tree, 'add', '--', spacedFile)
   git(tree, 'commit', '-qm', 'Tracked text for whitespace display', '--only', '--', spacedFile)
+  const indexPath = git(tree, 'rev-parse', '--path-format=absolute', '--git-path', 'index')
+  const indexBeforeDiff = readFileSync(indexPath)
+  const olderTime = new Date('2000-01-01T00:00:00Z')
+  utimesSync(spacedPath, olderTime, olderTime)
+  const afterTouch = await page.evaluate((folder) => window.oyakata.branchChanges(folder), tree)
+  check('changing only a timestamp does not show a file change',
+    !afterTouch.uncommitted.some((file) => file.path === spacedFile) && (await asked(tree, spacedFile)) === null)
+  check('reading the changes and patch leaves the worktree index unchanged', readFileSync(indexPath).equals(indexBeforeDiff))
   writeFileSync(spacedPath, contents(`  ${originalLines[0]}  `, 'original  line 30'))
   await scope.selectOption('unstaged')
   const spaced = unstaged.locator('.changes-file', { has: page.getByText(spacedFile, { exact: true }) })

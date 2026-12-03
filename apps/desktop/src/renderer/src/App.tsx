@@ -85,7 +85,6 @@ import {
   setSessionUnread,
   unarchiveSession,
   stampArchived,
-  archivedWorktreesToRemove,
   unreadCount,
   withAttentionMarks,
   followAgentChange,
@@ -203,6 +202,7 @@ import { MenuItem, MenuList, menuKeys, OPEN_CHIP_EVENT, SessionOptionsChips, set
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
+import { SessionResources } from './sessionResources'
 import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, usePageTabTitle } from './browser'
@@ -389,10 +389,6 @@ function openPullRequests(sessions: readonly Session[], pulls: Record<string, Re
   }
   return [...found.values()]
 }
-/** Archived sessions' worktrees are looked at this long after the start, then this often (see the sweep below). */
-const SWEEP_FIRST_MS = 15_000
-const SWEEP_EVERY_MS = 6 * 60 * 60_000
-
 /** Ask once about drafts whose last tab the user is closing, including a whole pane or workbench. */
 function closeFileTabs(
   currentState: () => AppState | null,
@@ -469,7 +465,7 @@ export function App() {
   }, [completeEditorJump, editorJump, state])
   const [showSettings, setShowSettings] = useState(false)
   const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
-  const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | null>(null)
+  const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | 'resources' | null>(null)
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string, highlight?: boolean) => void>(() => {})
   useEffect(() => window.oyakata.onNotificationClick((id, highlight) => showSessionRef.current(id, highlight)), [])
@@ -781,33 +777,10 @@ export function App() {
     })
   }, [state?.sessions])
 
-  // Archived sessions' own worktrees, a month on (see archivedWorktreesToRemove): taken away only
-  // when nothing would be lost (no changes, no ignored file differing, no commit only it has; not
-  // knowing counts as something). Looked at a little after the start, then every few hours.
+  const hasUnstampedArchives = state?.sessions.some((session) => session.archived && session.archivedAt === undefined)
   useEffect(() => {
-    let stopped = false
-    const sweep = async () => {
-      if (stopped || !stateRef.current) return
-      const now = Date.now()
-      update((s) => stampArchived(s, now))
-      const due = archivedWorktreesToRemove(stateRef.current, now)
-      if (!due.length) return
-      const gone = new Set(await window.oyakata.missingFolders(due.map((w) => w.path)))
-      for (const w of due) {
-        if (stopped || gone.has(w.path)) continue
-        const kept = await window.oyakata.worktreeState(w.root, w.path, w.branch)
-        if (kept.changes.length || kept.ignored.length || kept.unmerged !== false) continue
-        await window.oyakata.removeWorktree(w.root, w.path, w.branch, {})
-      }
-    }
-    const first = setTimeout(() => void sweep(), SWEEP_FIRST_MS)
-    const every = setInterval(() => void sweep(), SWEEP_EVERY_MS)
-    return () => {
-      stopped = true
-      clearTimeout(first)
-      clearInterval(every)
-    }
-  }, [update])
+    if (hasUnstampedArchives) update((s) => stampArchived(s, Date.now()))
+  }, [hasUnstampedArchives, update])
   useEffect(() => {
     terminals.setVendorSessionIdSource(() =>
       (stateRef.current?.sessions ?? []).flatMap((s) =>
@@ -2133,6 +2106,7 @@ export function App() {
         onJump={() => setOverlay('jump')}
         onQuickOpen={sideFolder ? () => setOverlay('files') : undefined}
         onShortcuts={() => setOverlay('shortcuts')}
+        onSessionResources={() => setOverlay('resources')}
       />
       <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${sideWidth(side)}px` : `${sidebarWidth}px 1fr` }}>
         <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
@@ -2209,6 +2183,17 @@ export function App() {
       <ImageViewer />
       {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
       {overlay === 'shortcuts' && <ShortcutSheet onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}
+      {overlay === 'resources' && (
+        <SessionResources
+          sessions={state.sessions}
+          statuses={statuses}
+          onClose={() => setOverlay(null)}
+          onShowSession={(id) => {
+            setOverlay(null)
+            showSessionRef.current(id)
+          }}
+        />
+      )}
       {linkMenu && <TerminalLinkMenu
         {...linkMenu}
         onPreviewHtml={(path) => previewHtmlBeside(path, linkTerminalId)}
@@ -2635,6 +2620,7 @@ function TopBar(props: {
   /** Unset while the pane in use shows no session's folder. */
   onQuickOpen?: () => void
   onShortcuts: () => void
+  onSessionResources: () => void
 }) {
   const { state, update, showSettings, setShowSettings } = props
 
@@ -2645,6 +2631,7 @@ function TopBar(props: {
         onJump={props.onJump}
         onQuickOpen={props.onQuickOpen}
         onShortcuts={props.onShortcuts}
+        onSessionResources={props.onSessionResources}
         onSettings={() => setShowSettings(true)}
         onCheckForUpdates={() => {
           window.oyakata.checkForUpdates()
@@ -3815,6 +3802,7 @@ function TabMenu(props: {
   onContinueIn: (form: ContinueIn) => void
   /** Edits the session's name in place on its tab; unset for a new session not yet started. */
   onRename?: () => void
+  onOpenTerminalWindow?: () => void
   onOpenShell?: (side?: 'right' | 'bottom') => void
   onCloseTab: () => void
   /** Closes the pane's other tabs; unset when the pane has no others. */
@@ -3927,8 +3915,9 @@ function TabMenu(props: {
             <hr />
           </>
         )}
-        {!props.session.draft && view === 'terminal' && <MenuItem label={t('Copy session ID')}
+        {!props.session.draft && view === 'terminal' && !runsChatOnly(props.session) && <MenuItem label={t('Copy session ID')}
           onPick={pick(() => window.oyakata.copyText(props.session.id))} />}
+        {props.onOpenTerminalWindow && <MenuItem label={t('Open terminal in new window')} onPick={pick(props.onOpenTerminalWindow)} />}
         {props.onQuickCommands && <MenuItem label={t('Quick commands…')} onPick={pick(props.onQuickCommands)} />}
         {props.session.worktree?.branch && (
           <>
@@ -4581,6 +4570,7 @@ function Pane(props: {
           onContinueIn={(form) => props.onContinueIn(menuSession, form)}
           onQuickCommands={menuSession.draft || !menuSession.cwd ? undefined : () => props.onQuickCommands(menuSession.id, tabMenu)}
           onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
+          onOpenTerminalWindow={menuSession.id === shownId && terminals.canOpenTerminalWindow(menuSession.id) ? () => terminals.openTerminalWindow(menuSession) : undefined}
           onOpenShell={menuSession.draft || !menuSession.cwd ? undefined : (side) => props.onOpenShell(menuSession.id, side)}
           onCloseTab={() => props.onCloseTab(menuSession.id)}
           onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
