@@ -9,9 +9,10 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { advancePageTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -39,6 +40,16 @@ git(repo, 'remote', 'add', 'origin', remote)
 git(repo, 'push', '-q', 'origin', 'main')
 const tree = join(repo, '.claude', 'worktrees', 'feature')
 git(repo, 'worktree', 'add', '-q', '-b', 'feature/changes', tree, 'main')
+const externalTree = join(userData, 'external-worktree')
+git(repo, 'worktree', 'add', '-q', '-b', 'outside/topic', externalTree, 'main')
+const nestedRepo = join(externalTree, 'nested-repository')
+mkdirSync(nestedRepo)
+git(nestedRepo, 'init', '-q', '-b', 'main')
+git(nestedRepo, 'commit', '-q', '--allow-empty', '-m', 'nested')
+const usedTree = join(userData, 'external-in-use')
+git(repo, 'worktree', 'add', '-q', '-b', 'outside/in-use', usedTree, 'main')
+const legacyFolder = join(usedTree, 'subfolder')
+mkdirSync(legacyFolder)
 writeFileSync(join(tree, 'feature.ts'), 'export const a = 1\n')
 git(tree, 'add', 'feature.ts')
 git(tree, 'commit', '-q', '-m', 'feature')
@@ -69,6 +80,7 @@ const marker = join(userData, 'mark.cjs')
 writeFileSync(marker, "require('fs').writeFileSync(require('path').join(process.argv[2], process.argv[3]), 'ran')\n")
 const slash = (p) => p.replace(/\\/g, '/')
 git(repo, 'config', 'core.fsmonitor', `node '${slash(marker)}' '${slash(marks)}' fsmonitor`)
+git(repo, 'config', 'diff.autoRefreshIndex', 'true')
 git(repo, 'config', 'diff.mark.textconv', `node '${slash(marker)}' '${slash(marks)}' textconv`)
 writeFileSync(join(repo, '.git', 'info', 'attributes'), '*.ts diff=mark\n*.md diff=mark\n')
 // A link to a file outside the folder, not yet known to git: its contents must not be read.
@@ -100,6 +112,8 @@ writeFileSync(
       { id: 's_tree', vendor: 'shell', cwd: tree, title: 'In the worktree', createdAt: 1, lastActiveAt: 3, existingWorktree: { root: repo, path: tree, branch: 'feature/changes' } },
       { id: 's_repo', vendor: 'shell', cwd: repo, title: 'In the repository', createdAt: 2, lastActiveAt: 2 },
       { id: 's_local', vendor: 'shell', cwd: localTree, title: 'No remote', createdAt: 3, lastActiveAt: 1, existingWorktree: { root: local, path: localTree, branch: 'side' } },
+      { id: 's_nested', vendor: 'shell', cwd: nestedRepo, title: 'Nested repository', createdAt: 4, lastActiveAt: 1 },
+      { id: 's_legacy', vendor: 'shell', cwd: legacyFolder, title: 'Legacy session', createdAt: 5, lastActiveAt: 1 },
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_tree', tabs: ['s_tree', 's_repo', 's_local'] } }],
     activeWorkbenchId: 'wb_main',
@@ -145,8 +159,18 @@ const shot = async (name, region) => {
 try {
   await page.waitForSelector('.pane .xterm')
   const jump = page.getByRole('dialog', { name: 'Jump to a session' })
+  await page.locator('.pane .tab', { hasText: 'In the repository' }).click()
+  await page.keyboard.press('Control+j')
+  await jump.getByText('Recent worktrees', { exact: true }).waitFor()
+  const recentWorktree = jump.getByRole('option', { name: /^feature\/changes/ })
+  await recentWorktree.waitFor({ timeout: 5000 })
+  check('the empty palette lists a recent worktree by branch name', await recentWorktree.isVisible())
+  await shot('changes-recent-worktrees.png', jump)
+  await recentWorktree.click()
+  check('selecting a recent worktree takes the user to its session', await page.locator('.pane .tab.on', { hasText: 'In the worktree' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
   await page.keyboard.press('Control+j')
   await jump.getByRole('textbox').fill('feature/changes')
+  check('typing hides the recent worktrees section', await jump.getByText('Recent worktrees', { exact: true }).count() === 0)
   check('the jump palette finds a session by its branch name', await jump.getByRole('option', { name: /In the worktree/ }).isVisible())
   await jump.getByRole('textbox').fill('Try a fresh branch')
   const createWorktree = jump.getByRole('option', { name: /Create worktree try-a-fresh-branch/ })
@@ -159,6 +183,37 @@ try {
   await page.keyboard.press('Escape')
   await page.getByTitle('Close the New session page').click()
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
+  await page.keyboard.press('Control+j')
+  await jump.getByRole('textbox').fill('outside/')
+  await jump.getByRole('option', { name: /external-worktree.*outside\/topic/ }).waitFor()
+  check('a session in a nested repository does not hide its containing external worktree',
+    await jump.getByText('Existing worktrees', { exact: true }).isVisible())
+  check('a legacy session in a worktree subfolder still represents its checkout',
+    (await jump.getByRole('option', { name: /external-in-use.*outside\/in-use/ }).count()) === 0)
+  const checkoutsBefore = git(repo, 'worktree', 'list', '--porcelain')
+  await jump.getByRole('textbox').press('Enter')
+  await page.locator('.new-page .worktree-chip', { hasText: 'external-worktree' }).waitFor()
+  check('picking it prepares the existing checkout without creating a branch',
+    git(repo, 'worktree', 'list', '--porcelain') === checkoutsBefore)
+  await page.getByTitle('Close the New session page').click()
+  await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
+
+  const detachedRow = page.locator('button.session[data-session-id="s_local"]')
+  git(localTree, 'switch', '-q', '--detach')
+  await page.getByRole('button', { name: 'Group, sort and filter' }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Hide detached worktrees' }).click()
+  check('the sidebar can hide a worktree detached after the session started',
+    await until(page, async () => (await detachedRow.count()) === 0))
+  await page.keyboard.press('Control+j')
+  await jump.getByRole('textbox').fill('No remote')
+  check('a typed search can still find the hidden session', await jump.getByRole('option', { name: /No remote/ }).isVisible())
+  await page.keyboard.press('Escape')
+  git(localTree, 'switch', '-q', 'side')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  check('on returning to the window, a worktree back on its branch is visible again',
+    await until(page, async () => await detachedRow.isVisible()))
+  await page.getByRole('button', { name: 'Group, sort and filter' }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Hide detached worktrees' }).click()
 
   const projectName = page.locator('.project-name').filter({ hasText: repo.split(/[\\/]/).pop() })
   await page.evaluate(() => window.oyakata.setUnread('s_tree', true))
@@ -323,8 +378,8 @@ try {
   const notesCommit = git(tree, 'rev-parse', 'HEAD')
   git(tree, 'branch', 'fresh-comparison', 'review-base')
   appendFileSync(join(tree, 'feature.ts'), 'export const d = 4\n')
-  // The window coming back looks again at most every few seconds.
-  await page.waitForTimeout(5500)
+  // Age the refresh timestamp while keeping the focus event and Git queries real.
+  await advancePageTime(page, 5_500)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   check('a new local branch appears after refocusing without closing Changes',
     await comparison.locator('option[value="fresh-comparison"]').waitFor({ state: 'attached', timeout: 5000 }).then(() => true, () => false))
@@ -339,7 +394,7 @@ try {
   await comparison.selectOption('fresh-comparison')
   await group('since fresh-comparison').waitFor()
   git(tree, 'branch', '-D', 'fresh-comparison')
-  await page.waitForTimeout(5500)
+  await advancePageTime(page, 5_500)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   check('after the selected branch is deleted, both the selector and the list return to the default', await until(page, async () =>
     (await comparison.inputValue()) === '' &&
@@ -551,6 +606,14 @@ try {
   writeFileSync(spacedPath, initial)
   git(tree, 'add', '--', spacedFile)
   git(tree, 'commit', '-qm', 'Tracked text for whitespace display', '--only', '--', spacedFile)
+  const indexPath = git(tree, 'rev-parse', '--path-format=absolute', '--git-path', 'index')
+  const indexBeforeDiff = readFileSync(indexPath)
+  const olderTime = new Date('2000-01-01T00:00:00Z')
+  utimesSync(spacedPath, olderTime, olderTime)
+  const afterTouch = await page.evaluate((folder) => window.oyakata.branchChanges(folder), tree)
+  check('changing only a timestamp does not show a file change',
+    !afterTouch.uncommitted.some((file) => file.path === spacedFile) && (await asked(tree, spacedFile)) === null)
+  check('reading the changes and patch leaves the worktree index unchanged', readFileSync(indexPath).equals(indexBeforeDiff))
   writeFileSync(spacedPath, contents(`  ${originalLines[0]}  `, 'original  line 30'))
   await scope.selectOption('unstaged')
   const spaced = unstaged.locator('.changes-file', { has: page.getByText(spacedFile, { exact: true }) })
@@ -634,7 +697,7 @@ try {
   await icon.waitFor()
   await page.locator('.pane .tab', { hasText: 'In the repository' }).click()
   writeFileSync(join(repo, 'icon.png'), Buffer.from(afterImage, 'base64'))
-  await page.waitForTimeout(5100)
+  await advancePageTime(page, 5_100)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await icon.locator('.changes-file-row').click()
   const before = icon.getByRole('img', { name: 'Before' })
@@ -717,8 +780,7 @@ try {
   await page.locator('.right-side-head button', { hasText: '×' }).click()
   check('× closes the sidebar', await frame.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

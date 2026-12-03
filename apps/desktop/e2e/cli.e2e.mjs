@@ -24,8 +24,28 @@ const printCliUrl = process.platform === 'win32' ? 'Write-Output ("URL=" + $env:
 const clearEndedMark = process.platform === 'win32' ? "$env:OYAKATA_AGENT_ENDED = '';" : 'OYAKATA_AGENT_ENDED= '
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
+const filesRepo = join(userData, 'files-repo')
+mkdirSync(filesRepo)
+const filesGit = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false', ...args], { cwd: filesRepo, stdio: 'ignore' })
+filesGit('init', '-q', '-b', 'main')
+writeFileSync(join(filesRepo, 'edit.txt'), 'before\n')
+writeFileSync(join(filesRepo, 'removed.txt'), 'before\n')
+writeFileSync(join(filesRepo, '.gitignore'), 'ignored.txt\n')
+filesGit('add', 'edit.txt', 'removed.txt', '.gitignore')
+filesGit('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'Start the fixture')
+writeFileSync(join(filesRepo, 'edit.txt'), 'staged text\n')
+filesGit('add', 'edit.txt')
+writeFileSync(join(filesRepo, 'edit.txt'), 'unstaged text\n')
+writeFileSync(join(filesRepo, 'new.txt'), 'untracked\n')
+writeFileSync(join(filesRepo, 'ignored.txt'), 'ignored\n')
+rmSync(join(filesRepo, 'removed.txt'))
+const unbornRepo = join(userData, 'unborn-repo')
+mkdirSync(unbornRepo)
+execFileSync('git', ['-C', unbornRepo, 'init', '-q', '-b', 'main'])
+writeFileSync(join(unbornRepo, 'initial.txt'), 'initial contents\n')
 const bareRepo = join(userData, 'bare.git')
 const linkedCheckout = join(userData, 'checkout with spaces')
+const linkedIssue = 'https://github.com/example/app/issues/42'
 const gitBare = (...args) => execFileSync(
   'git',
   [`--git-dir=${bareRepo}`, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', ...args],
@@ -34,6 +54,9 @@ const gitBare = (...args) => execFileSync(
 execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bareRepo])
 const emptyTree = gitBare('hash-object', '-t', 'tree', '-w', '--stdin')
 gitBare('update-ref', 'refs/heads/main', gitBare('commit-tree', emptyTree, '-m', 'Start the fixture'))
+gitBare('worktree', 'add', '--quiet', '-b', 'retired', linkedCheckout, 'main')
+gitBare('worktree', 'remove', linkedCheckout)
+gitBare('branch', '-d', 'retired')
 gitBare('worktree', 'add', '--quiet', linkedCheckout, 'main')
 
 // Claude Code's session files live here, so names given with `/rename` can be written by the test.
@@ -69,13 +92,12 @@ process.stdout.write('\\x1b[?2004h' + (asking ? ' Do you trust the files in this
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (d) => {
+  appendFileSync('received.txt', d)
   // Enter answers the question (the folder is trusted), and the prompt is drawn.
   if (asking && d.includes('\\r')) {
     asking = false
     process.stdout.write('\\x1b[2J\\x1b[H Trusted.\\r\\n> ')
-    return
   }
-  appendFileSync('received.txt', d)
 })
 }
 `,
@@ -124,7 +146,18 @@ writeFileSync(
     version: 2,
     sessions: [
       { id: 's_cli', vendor: 'shell', cwd: repo, title: 'Shell', createdAt: Date.now() },
+      { id: 's_cli_files', vendor: 'shell', cwd: filesRepo, title: 'Files shell', createdAt: Date.now() - 500 },
+      { id: 's_cli_unborn', vendor: 'shell', cwd: unbornRepo, title: 'Initial files shell', createdAt: Date.now() - 700 },
       { id: 's_linked', vendor: 'shell', cwd: linkedCheckout, title: 'Linked checkout', createdAt: Date.now() - 500 },
+      ...['s_reference', 's_reference_copy'].map((id) => ({
+        id, vendor: 'shell', cwd: linkedCheckout, title: id, createdAt: Date.now() - 600, archived: true,
+        worktreeOnBranch: { root: bareRepo, path: linkedCheckout, branch: 'main', githubLink: `${linkedIssue}?source=sidebar` },
+      })),
+      {
+        id: 's_retired_reference', vendor: 'shell', cwd: linkedCheckout, title: 'Retired worktree', createdAt: Date.now() - 700, archived: true,
+        worktreeOnBranch: { root: bareRepo, path: linkedCheckout, branch: 'retired', githubLink: 'https://github.com/example/app/issues/98' },
+      },
+      { id: 's_plain_folder', vendor: 'shell', cwd: userData, title: 'Plain folder', createdAt: Date.now() - 800 },
       { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Claude Code', createdAt: Date.now() - 1000, vendorSessionId: CONVERSATION },
       // Chosen by a person to run without asking, in no workbench until the test shows it.
       { id: 's_ended', vendor: 'codex', cwd: repo, title: 'Ended agent', createdAt: Date.now() - 2000, launch: { permission: 'full-access' }, chosenPermission: 'full-access' },
@@ -208,7 +241,7 @@ try {
   await run('oyakata session rename')
   check('a missing name is explained', await waitForText(/give the new name/))
   await run('oyakata help')
-  check('help lists the commands', await waitForText(/workbench rename <name>/))
+  check('help lists the commands', await waitForText(/file open-changed/) && (await terminalText()).includes('worktree current'))
 
   // A session's address works only for that session: its token cannot speak for another.
   await run(printCliUrl)
@@ -229,6 +262,29 @@ try {
   check('worktree current resolves a folder inside the checkout', here && normalize(here.path) === checkoutPath, here?.path ?? checkout.message)
   check('worktree show returns the same data as current for its path', shownByPath.ok && shownByPath.message === checkout.message)
   check('worktree current and show refuse locations outside the repository or absent selectors', !elsewhere.ok && !unknownBranch.ok)
+  const inventory = async (...args) => {
+    const reply = await post(cliUrl, { args: [...args, '--json'], cwd: userData }).then((r) => r.json())
+    if (!reply.ok) throw new Error(reply.message)
+    return JSON.parse(reply.message)
+  }
+  const repos = (await inventory('repo', 'list')).map((row) => normalize(row.path))
+  const commonGitDir = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: repo, encoding: 'utf8' }).trimEnd()
+  const repositoryPath = dirname(normalize(commonGitDir))
+  check('repo list finds open projects once, including unborn and bare-backed repositories', new Set(repos).size === repos.length &&
+    [repositoryPath, filesRepo, unbornRepo, bareRepo].map(normalize).every((path) => repos.includes(path)) && !repos.includes(normalize(userData)), JSON.stringify(repos))
+  const occupied = await inventory('worktree', 'ps')
+  check('worktree ps lists the actual running shell in its own repository, even when the command cwd differs', occupied.length === 1 &&
+    normalize(occupied[0].path) === checkoutPath && JSON.stringify(occupied[0].sessionIds) === JSON.stringify(['s_cli']), JSON.stringify(occupied))
+  const terminals = await inventory('terminal', 'list')
+  check('terminal list includes the live shell, not saved sessions that never started', terminals.length === 1 &&
+    terminals[0].id === 's_cli' && terminals[0].agent === 'shell' && normalize(terminals[0].folder) === normalize(repo), JSON.stringify(terminals))
+  const agents = await inventory('agent', 'installed')
+  check('agent installed finds a command on PATH and honors the configured default', agents.some((row) => row.id === 'grok') &&
+    agents.some((row) => row.id === 'claude' && row.default === true) && !agents.some((row) => row.id === 'shell'), JSON.stringify(agents))
+  const oldReferences = await post(cliUrl, { args: ['reference', 'list', '--json'], cwd: appDir }).then((r) => r.json())
+  check('reference list is empty for a checkout with no saved link', oldReferences.ok && oldReferences.message === '[]', oldReferences.message)
+  const otherReferences = await post(cliUrl, { args: ['reference', 'list', '--worktree', `path:${linkedCheckout}`], cwd: repo }).then((r) => r.json())
+  check('reference list refuses a checkout in another repository', !otherReferences.ok && /no matching checkout/.test(otherReferences.message), otherReferences.message)
   const asOther = await post(cliUrl.replace('session=s_cli', 'session=s_claude'), { session: 's_claude', args: ['session', 'rename', 'Taken'] })
   check('another session’s ID with this token is refused', asOther.status === 404, String(asOther.status))
   const inBody = await post(cliUrl, { session: 's_claude', args: ['session', 'rename', 'Taken'] }).then((r) => r.json())
@@ -343,6 +399,8 @@ try {
     await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
   }
   check('it was started at once, unseen, and its first message reached it', got().includes('Read the notes'), `${JSON.stringify(got().slice(0, 120))} ${helperScreen}`)
+  // Install the clock before these sessions register their first-message polls.
+  await page.clock.install()
   // A first message never goes into a selector the agent shows (Enter would answer it): it waits.
   const trustDir = join(userData, 'trust')
   mkdirSync(trustDir)
@@ -351,9 +409,13 @@ try {
   // Shown at once: a terminal fitted to its pane is redrawn by the system's console, which knows
   // nothing of what the app wrote in it before.
   await page.locator('.pane .tab', { hasText: 'Asking' }).click()
-  await page.waitForTimeout(8000)
-  check('a first message waits while the agent asks to trust its folder', !receivedIn(trustDir)().includes('Should wait'), JSON.stringify(receivedIn(trustDir)()))
-  check('and its terminal says it waits for the answer', await waitForText(/sends the first message once this is answered/), (await terminalText()).slice(-300))
+  const waitingForAnswer = await waitForText(/sends the first message once this is answered/)
+  // Run the polling intervals with the selector still open. The stand-in records even a bare Enter.
+  await page.clock.runFor(8_000)
+  const askingScreen = await terminalText()
+  const trustInput = receivedIn(trustDir)
+  check('a first message waits while the agent asks to trust its folder', /Do you trust the files/.test(askingScreen) && !trustInput(), JSON.stringify(trustInput()))
+  check('and its terminal says it waits for the answer', waitingForAnswer, askingScreen.slice(-300))
   // Answered, and then typed in by the person: the session is theirs, the message is dropped.
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Enter')
@@ -361,8 +423,8 @@ try {
   await page.waitForTimeout(700)
   await page.keyboard.type('x')
   check('typed in after the answer, the first message is dropped, said so', await waitForText(/did not send the first message/), (await terminalText()).slice(-300))
-  await page.waitForTimeout(2500)
-  check('and never sent', !receivedIn(trustDir)().includes('Should wait'), JSON.stringify(receivedIn(trustDir)()))
+  await page.clock.runFor(2_500)
+  check('and never sent', await waitForSaved(() => trustInput().includes('x')) && trustInput() === '\rx', JSON.stringify(trustInput()))
   await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
   // Answered and left alone: it goes, once the agent waits at its prompt.
   const trustDir2 = join(userData, 'trust2')
@@ -442,10 +504,66 @@ try {
   const registered = linkedList.ok ? JSON.parse(linkedList.message).worktrees : []
   check('only the registered checkout of a bare repository is listed', registered.length === 1 && normalize(registered[0].path) === normalize(linkedCheckout), linkedList.message)
   check('current resolves that checkout to its branch', linkedCurrent.ok && JSON.parse(linkedCurrent.message).branch === 'main', linkedCurrent.message)
+  const references = await post(linkedUrl, { args: ['reference', 'list', '--worktree', 'branch:main', '--json'], cwd: linkedCheckout }).then((r) => r.json())
+  const referenceRows = references.ok ? JSON.parse(references.message) : []
+  check('reference list deduplicates saved links on the current branch and omits links from the branch that used this path before', referenceRows.length === 1 &&
+    referenceRows[0].url === linkedIssue && referenceRows[0].kind === 'issues' && referenceRows[0].number === '42', references.message)
+  const defaultReferences = await post(linkedUrl, { args: ['reference', 'list', '--json'], cwd: linkedCheckout }).then((r) => r.json())
+  check('reference list defaults to the current checkout with the same result', defaultReferences.ok && defaultReferences.message === references.message)
+
+  await page.locator('.sidebar .session').filter({ has: page.getByText('Files shell', { exact: true }) }).click()
+  await waitForText(/>\s*$|\$\s*$/)
+  await run(printCliUrl)
+  await waitForText(/URL=http\S+?=END/)
+  const filesUrl = /URL=(http\S+?)=END/.exec(await terminalText())?.[1] ?? ''
+  const fileCommand = (...args) => post(filesUrl, { args: ['file', ...args], cwd: filesRepo }).then((r) => r.json())
+  const staged = await fileCommand('diff', 'edit.txt', '--staged', '--json')
+  check('file diff prepares the staged scope without showing the sidebar', staged.ok && JSON.parse(staged.message).scope === 'staged' && !(await page.locator('.right-side').count()), staged.message)
+  await page.getByRole('button', { name: 'Files, changes and history', exact: true }).click()
+  await page.getByRole('tab', { name: 'Changes', exact: true }).click()
+  const panel = page.locator('.right-side-body')
+  const added = panel.locator('.changes-file.open .diff-line.add')
+  const stagedShown = await added.filter({ hasText: /\bstaged text/ }).waitFor({ timeout: 8000 }).then(() => true, () => false)
+  check('the requested staged file is already expanded in Changes', stagedShown && !(await added.filter({ hasText: 'unstaged text' }).count()), await panel.innerText())
+  const unstaged = await fileCommand('diff', 'edit.txt', '--json')
+  const unstagedShown = await added.filter({ hasText: 'unstaged text' }).waitFor({ timeout: 8000 }).then(() => true, () => false)
+  check('file diff without --staged opens the unstaged change', unstagedShown && unstaged.ok && JSON.parse(unstaged.message).scope === 'unstaged', await panel.innerText())
+  check('file diff refuses paths outside the session', !(await fileCommand('diff', '../outside.txt')).ok)
+  const opened = await fileCommand('open-changed', '--json')
+  const changed = opened.ok ? JSON.parse(opened.message).files : []
+  check('only present changed files are opened once', changed.length === 2 && changed.includes(join(filesRepo, 'edit.txt')) && changed.includes(join(filesRepo, 'new.txt')), opened.message)
+  const filesPane = page.locator('.pane').filter({ has: page.locator('.tab.on', { hasText: 'Files shell' }) })
+  const tabs = filesPane.locator('.file-tab')
+  const visible = await tabs.filter({ hasText: 'new.txt' }).waitFor({ timeout: 8000 }).then(() => true, () => false)
+  await fileCommand('open-changed')
+  check('the new tabs keep the selected session and are not duplicated', visible && (await tabs.count()) === 2)
+
+  const overflow = join(filesRepo, 'overflow')
+  mkdirSync(overflow)
+  for (let i = 0; i < 501; i++) {
+    writeFileSync(join(overflow, `item-${String(i).padStart(4, '0')}.txt`), i === 500 ? 'outside the list\n' : '')
+  }
+  const overflowDiff = await fileCommand('diff', 'overflow/item-0500.txt', '--json')
+  const overflowShown = await added.filter({ hasText: 'outside the list' }).waitFor({ timeout: 10_000 }).then(() => true, () => false)
+  check('a directly requested untracked file beyond the list cap opens in Changes', overflowDiff.ok && overflowShown, overflowDiff.message)
+
+  await page.locator('.sidebar .session', { hasText: 'Initial files shell' }).click()
+  await waitForText(/>\s*$|\$\s*$/)
+  await run(printCliUrl)
+  await waitForText(/URL=http\S+?=END/)
+  const unbornUrl = /URL=(http\S+?)=END/.exec(await terminalText())?.[1] ?? ''
+  const initialDiff = (...options) => post(unbornUrl, { args: ['file', 'diff', 'initial.txt', '--json', ...options], cwd: unbornRepo }).then((r) => r.json())
+  const initialUntracked = await initialDiff()
+  const initialRow = panel.locator('.changes-group').filter({ has: page.getByRole('heading', { name: /^Unstaged changes/ }) }).locator('.changes-file.open')
+  const initialShown = await initialRow.getByText('initial contents').waitFor({ timeout: 8000 }).then(() => true, () => false)
+  check('an untracked file opens before the first commit', initialUntracked.ok && initialShown, initialUntracked.message)
+  execFileSync('git', ['-C', unbornRepo, 'add', '--', 'initial.txt'], { stdio: 'ignore' })
+  const initialStaged = await initialDiff('--staged')
+  const stagedRow = panel.locator('.changes-group').filter({ has: page.getByRole('heading', { name: /^Staged changes/ }) }).locator('.changes-file.open')
+  const initialStagedShown = await stagedRow.getByText('initial contents').waitFor({ timeout: 8000 }).then(() => true, () => false)
+  check('a staged file opens against the empty tree before the first commit', initialStaged.ok && initialStagedShown, initialStaged.message)
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true })
-  rmSync(claudeDir, { recursive: true, force: true })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

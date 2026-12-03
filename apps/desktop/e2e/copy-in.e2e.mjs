@@ -11,7 +11,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -100,9 +100,8 @@ try {
   done = await copyIn('', [link, join(outside, 'holds-link')])
   check('a link is not copied, nor a folder with one in it', JSON.stringify(done?.skipped.map((s) => s.why)) === '["link","link"]' && !existsSync(join(work, 'link')) && !existsSync(join(work, 'holds-link')), JSON.stringify(done))
 } finally {
-  await app.close()
+  await app.close().catch(() => {})
   await sleep(1000)
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

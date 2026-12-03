@@ -108,13 +108,34 @@ Update it when you finish a part, change course, or are stuck waiting.
 Opens the file in the app as a tab beside this session. What is on screen does not change, and the
 window is not brought forward: the person finds it when they look. The file must exist.
 
+    oyakata file diff src/index.ts
+    oyakata file diff src/index.ts --staged
+    oyakata file open-changed
+
+The diff is prepared for this session's Changes panel. Changed files open as tabs, up to 20 at
+a time. The two commands can answer with --json, and neither switches the selected tab.
+
 ## Find a checkout
 
+    oyakata repo list --json
     oyakata worktree list --json
+    oyakata worktree ps --json
     oyakata worktree current
     oyakata worktree show --worktree branch:feature/docs
+    oyakata reference list --worktree branch:feature/docs --json
 
-These inspect this session's Git repository. Use path:PATH to find a checkout by its full path.
+The repository list looks at local Git folders used in the app. The worktree commands inspect
+this session's Git repository. \`worktree ps\` lists checkouts with running sessions and their IDs.
+Use path:PATH to find a checkout by its full path.
+The reference list reads the GitHub links already saved for the checkout.
+
+## Find terminals or installed agents
+
+    oyakata terminal list --json
+    oyakata agent installed --json
+
+List running terminals, or find which agent programs this app can start with
+\`session new\`. It looks for the programs without running them or checking sign-in.
 
 ## Messages from other sessions
 

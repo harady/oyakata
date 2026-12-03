@@ -8,6 +8,8 @@ import { changeLineBreakdown, changeTotals, type BranchChanges, type BranchFile,
 import { DiffView } from './chat'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
 import { t } from './i18n'
+import { RequestedChangeContext } from './requestedChange'
+import type { OpenChangeRequest } from '@oyakata/core'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
 import { ChangesFindContext, ChangesFindScope } from './changesFind'
 import { withoutTrimChanges } from './diffWhitespace'
@@ -127,6 +129,7 @@ export function ChangesChip(props: { folder: string; trigger: unknown; shown: bo
 export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string; onOpenFile: (path: string, keep: boolean) => void; onPreviewHtml: (path: string) => void }) {
   const sending = useRef(false)
   const [scope, setScope] = useState<UncommittedScope>('all')
+  const [selectedChange, setSelectedChange] = useState<OpenChangeRequest>()
   const [indexPending, setIndexPending] = useState(false)
   const [indexError, setIndexError] = useState<{ folder: string; scope: UncommittedScope; message: string }>()
   const [choice, setChoice] = useState<{ folder: string; comparison: ChangesComparison }>()
@@ -137,6 +140,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const requestOptions = useCallback(() => setOptionsRequest((request) => request + 1), [])
   const [compared, setCompared] = useState<{ folder: string; comparison: ChangesComparison; changes: BranchChanges }>()
   const { folder, reviewSessionId } = props
+  const requestedChange = useContext(RequestedChangeContext)?.request
   const lastTurn = !!reviewSessionId && turnScope === reviewSessionId
   const comparison = choice?.folder === folder ? choice.comparison : undefined
   const commit = typeof comparison === 'object' ? comparison.commit : undefined
@@ -147,6 +151,14 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const comparisonRefresh = typeof comparison === 'string' ? all : undefined
   const changes = useChanges(props.folder, scope)
   useLookAgain(folder, props.busy, requestOptions)
+  useEffect(() => {
+    if (!requestedChange) return
+    setSelectedChange(requestedChange)
+    setScope(requestedChange.scope)
+    setTurnScope(undefined)
+    setIndexError(undefined)
+    refreshChanges(folder, 0, requestedChange.scope)
+  }, [folder, requestedChange])
   useEffect(() => {
     if (scope !== 'all') refreshChanges(props.folder, 0, scope)
   }, [props.folder, scope, all])
@@ -199,7 +211,15 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     }
   }
   const committed = !comparison ? changes : compared?.folder === folder && compared.comparison === comparison ? compared.changes : undefined
-  const empty = !comparison && !changes.uncommitted.length && !changes.committed.length
+  const selected = requestedChange ?? selectedChange
+  const selectedFile = selected?.folder === folder && selected.scope === scope ? selected.file : undefined
+  const uncommitted = useMemo(() => {
+    if (!selectedFile) return changes.uncommitted
+    const listed = changes.uncommitted.find((file) => file.path === selectedFile.path)
+    return listed ? changes.uncommitted.map((file) => file === listed ? { ...file, cliPreviewOnly: false } : file)
+      : [{ ...selectedFile, cliPreviewOnly: true }, ...changes.uncommitted]
+  }, [changes.uncommitted, selectedFile])
+  const empty = !comparison && !uncommitted.length && !changes.committed.length
   const notes = lastTurn ? undefined : props.notes
   const comparePicker = (reviewSessionId || branches.length > 0 || commits.length > 0) && (
     <label className="changes-review">
@@ -255,7 +275,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         {props.notes && <NotesBar notes={props.notes} />}
         <label className="changes-review">
           {t('Show uncommitted changes')}
-            <select value={scope} onChange={(e) => { setIndexError(undefined); setScope(e.currentTarget.value as UncommittedScope) }}>
+            <select value={scope} onChange={(e) => { setSelectedChange(undefined); setIndexError(undefined); setScope(e.currentTarget.value as UncommittedScope) }}>
             <option value="all">{t('All uncommitted changes')}</option>
             <option value="staged">{t('Staged changes')}</option>
             <option value="unstaged">{t('Unstaged changes')}</option>
@@ -263,7 +283,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         </label>
         {empty && <p className="changes-none">{t('No changes')}</p>}
         {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
-        <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={changes.uncommitted} more={changes.more}
+        <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={uncommitted} more={changes.more}
           notes={scope === 'all' ? props.notes : undefined}
           onOpenFile={props.onOpenFile}
           onPreviewHtml={scope === 'all' ? props.onPreviewHtml : undefined}
@@ -513,7 +533,17 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const { file, notes, indexAction, recorded, onOpenFile, onPreviewHtml } = props
   const image = recorded === undefined && /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
   const canOpen = !!onOpenFile
-  const [shown, setShown] = useState(false)
+  const requested = 'cliPreviewOnly' in file
+  const action = requested && file.cliPreviewOnly === true ? undefined : indexAction
+  const [shown, setShown] = useState(requested)
+  const pending = useContext(RequestedChangeContext)
+  const showRequested = props.group === 'uncommitted' && pending?.request.folder === props.folder &&
+    pending.request.scope === props.scope && pending.request.file.path === file.path ? pending.shown : undefined
+  useEffect(() => {
+    if (!showRequested) return
+    setShown(true)
+    showRequested()
+  }, [showRequested])
   const [ignoreTrim, setIgnoreTrim] = useState(false)
   const row = useRef<HTMLLIElement>(null)
   const [openPath, setOpenPath] = useState<string | null>(null)
@@ -568,7 +598,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
       return { requestKey, revision: unchanged.revision, revealed: updated }
     })
   }
-  let controls = fresh && !hideTrim && indexAction && diff ? hunkControls(file, diff, indexAction) : undefined
+  let controls = fresh && !hideTrim && action && diff ? hunkControls(file, diff, action) : undefined
   if (rows) {
     const mapped = new Map<number, ReactNode>()
     for (const [row, control] of controls ?? []) {
@@ -598,7 +628,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   useLayoutEffect(() => { setShown(false) }, [collapseVersion])
   const name = file.path.split('/').pop() || file.path
   const dir = file.path.slice(0, file.path.length - name.length)
-  const actionLabel = indexAction && t(indexAction.stage ? 'Stage {file}' : 'Unstage {file}', { file: file.path })
+  const actionLabel = action && t(action.stage ? 'Stage {file}' : 'Unstage {file}', { file: file.path })
   return (
     <li className={`changes-file ${shown ? 'open' : ''}`} ref={row}>
       <div className="changes-file-heading">
@@ -620,8 +650,8 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
             )}
           </span>
         </button>
-        {indexAction && <button className="mini changes-index-action" aria-label={actionLabel} title={actionLabel}
-          disabled={indexAction.pending} onClick={() => indexAction.run(file)}>{t(indexAction.stage ? 'Stage' : 'Unstage')}</button>}
+        {action && <button className="mini changes-index-action" aria-label={actionLabel} title={actionLabel}
+          disabled={action.pending} onClick={() => action.run(file)}>{t(action.stage ? 'Stage' : 'Unstage')}</button>}
         {shown && openPath && onOpenFile && <button className="mini changes-open-file" title={t('Open file')} aria-label={t('Open file')}
           onClick={() => onOpenFile(openPath, true)}>↗</button>}
         {shown && openPath && onPreviewHtml && /\.html?$/i.test(file.path) &&
@@ -639,7 +669,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
           <p className="changes-note">{t('Loading…')}</p>
         ) : diff && lines ? (
           <>
-            {indexAction && 'hunkTooLarge' in diff && diff.hunkTooLarge === true && <p className="changes-note">{t('Hunk actions are unavailable when the index version exceeds 1 MiB.')}</p>}
+            {action && 'hunkTooLarge' in diff && diff.hunkTooLarge === true && <p className="changes-note">{t('Hunk actions are unavailable when the index version exceeds 1 MiB.')}</p>}
             <DiffView
               lines={lines}
               ignoreTrim={hideTrim}
@@ -654,7 +684,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
                 }
               }
             />
-            {hideTrim && indexAction && <p className="changes-note">{t('Show all changes to stage or unstage hunks.')}</p>}
+            {hideTrim && action && <p className="changes-note">{t('Show all changes to stage or unstage hunks.')}</p>}
             {notes && <MovedNotes lines={lines} notes={fileNotes} all={notes} />}
           </>
         ) : (

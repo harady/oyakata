@@ -13,9 +13,10 @@
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { questionsOf } from './dialogs.mjs'
+import { advanceMainTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -23,6 +24,7 @@ const repo = resolve(appDir, '../..')
 const shotsDir = join(repo, '.scratch', 'e2e')
 const userData = tempFolder()
 mkdirSync(join(userData, 'claude-home'), { recursive: true })
+mkdirSync(join(userData, 'codex-home'), { recursive: true })
 mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
@@ -67,6 +69,7 @@ setInterval(() => {
   if (what === 'subagent-done') void hook('SubagentStop', { agent_id: 'a1', agent_type: 'general-purpose' })
   // A turn that goes on (until the agent is stopped).
   if (what === 'busy') void hook('UserPromptSubmit')
+  if (what === 'done') void hook('Stop')
 }, 150)
 // What the app types to it, kept to see whether it was asked to continue.
 process.stdin.on('data', (d) => appendFileSync(cue + '.typed', d))
@@ -90,6 +93,9 @@ writeFileSync(
       { ...claude('s_kept', 'Earlier talk', 0), vendorSessionId: '0b7c1d2e-3f40-4a5b-8c6d-7e8f9a0b1c2d' },
       // One that worked with no conversation ID known, as Antigravity going on with its folder's.
       { id: 's_agy', vendor: 'antigravity', cwd: repo, title: 'Folder talk', createdAt: 5, lastActiveAt: 70 },
+      { id: 's_codex_saved', vendor: 'codex', cwd: repo, title: 'Codex · ' + basename(repo), createdAt: 6, vendorSessionId: '11223344-1234-4234-9234-123456789abc' },
+      { id: 's_codex_legacy_task', vendor: 'codex', cwd: repo, title: 'Nightly packaging', createdAt: 6, vendorSessionId: '22334455-1234-4234-9234-123456789abc' },
+      { id: 's_codex_named', vendor: 'codex', cwd: repo, title: 'My named Codex talk', titleSince: 7, createdAt: 7, vendorSessionId: '11223344-1234-4234-9234-123456789abc' },
     ],
     workbenches: [
       { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_main', tabs: ['s_main', 's_other', 's_shell'] } },
@@ -154,6 +160,14 @@ const tab = (title) => page.locator('.pane .tab', { hasText: title })
 
 try {
   await page.waitForSelector('.pane .xterm')
+  writeFileSync(join(userData, 'codex-home', 'session_index.jsonl'), [
+    { id: '11223344-1234-4234-9234-123456789abc', thread_name: 'Codex conversation title', updated_at: '2026-11-01T00:00:00Z' },
+    { id: '22334455-1234-4234-9234-123456789abc', thread_name: 'Packaging conversation', updated_at: '2026-11-01T00:00:00Z' },
+  ].map((name) => JSON.stringify(name)).join('\n') + '\n')
+  check('a new conversation name reaches the sidebar without starting Codex',
+    await until(page, async () => (await row('Codex conversation title').count()) === 1 && (await row('My named Codex talk').count()) === 1))
+  check('a saved task name with no recorded source is kept',
+    (await row('Nightly packaging').count()) === 1 && (await row('Packaging conversation').count()) === 0)
   // Show the other session once so it starts, then go back to the first.
   await tab('Other work').click()
   await page.waitForTimeout(1500)
@@ -170,8 +184,9 @@ try {
   check('kept across a restart', await until(page, async () => sessionOf('s_other').unread === true))
   await shot('attention-1-unread.png')
 
-  // It asks for approval: notified again (after the few seconds between two notifications of one session).
-  await page.waitForTimeout(5200)
+  // It asks for approval after the notification cooldown. Only the main process's wall clock
+  // moves ahead; the stand-in still posts the permission request through its real hook.
+  await advanceMainTime(app, 5_200)
   cue('s_other', 'ask')
   check('an agent that needs the user notifies', await until(page, async () => (await notifications()).length === 2))
   check('saying so', (await notifications())[1]?.title === 'Other work - Claude needs you', JSON.stringify((await notifications())[1]))
@@ -240,7 +255,8 @@ try {
   await openSettings()
   await finishDelivery().selectOption('unread')
   await page.keyboard.press('Escape')
-  await page.waitForTimeout(5200)
+  // Past the cooldown, so the choice of Unread mark only is what prevents a notification.
+  await advanceMainTime(app, 5_200)
   cue('s_other', 'turn')
   check('with its notification off, it is only made unread', (await until(page, async () => sessionOf('s_other')?.unread === true)) && (await notifications()).length === 2)
   check('Unread mark only plays no sound', (await sounds()) === 0)
@@ -364,6 +380,11 @@ try {
   check('a subagent working in the background is listed under its session', await until(page, async () => (await child.count()) === 1), await page.locator('.sidebar .sessions').innerText())
   check('while the session itself reads as done', await until(page, async () => (await row('Other work').innerText()).includes('Done')), await row('Other work').innerText())
   check('the subagent’s row says it is working', (await child.innerText()).includes('Working'), await child.innerText())
+  const childToggle = page.getByRole('button', { name: 'Subagents for Other work' })
+  await childToggle.click()
+  check('collapsing hides the child without stopping it', await child.count() === 0 && await childToggle.getAttribute('aria-expanded') === 'false')
+  await childToggle.press('Enter')
+  check('expanding restores the running child row', await child.count() === 1 && await childToggle.getAttribute('aria-expanded') === 'true')
   await shot('attention-3-subagent.png')
   cue('s_other', 'subagent-done')
   check('once it stops, its row goes', await until(page, async () => (await page.locator('.sidebar li.subagent').count()) === 0))
@@ -465,9 +486,44 @@ try {
   await page.waitForTimeout(6000)
   const typed = existsSync(join(cueDir, 's_other.typed')) ? readFileSync(join(cueDir, 's_other.typed'), 'utf8') : ''
   check('and is not asked to continue the work that was stopped', !typed.includes('continue'), JSON.stringify(typed.slice(0, 120)))
+
+  // A terminal in its own window is still being watched, regardless of the workbench selected.
+  await openSettings()
+  await finishDelivery().selectOption('system')
+  await page.keyboard.press('Escape')
+  await tab('Main work').click()
+  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'))
+  await tab('Main work').click({ button: 'right' })
+  const popOut = page.getByRole('menu', { name: 'Tab', exact: true }).getByText('Open terminal in new window', { exact: true })
+  const [popup] = await Promise.all([app.waitForEvent('window', { timeout: 15_000 }), popOut.click()])
+  await popup.locator('.terminal-window .xterm').waitFor()
+  await page.locator('.workbench', { hasText: 'Docs' }).click()
+  await tab('Docs shell').waitFor()
+  const shownBefore = (await notifications()).length
+  const completeTurn = async () => {
+    const status = row('Main work').locator('.status')
+    cue('s_main', 'busy')
+    await status.and(page.locator('[title="Working"]')).waitFor({ timeout: 10_000 })
+    cue('s_main', 'done')
+    await status.and(page.locator('[title="Done"]')).waitFor({ timeout: 10_000 })
+  }
+  await completeTurn()
+  check('finishing in the visible terminal window stays read and quiet', !sessionOf('s_main').unread && (await notifications()).length === shownBefore)
+
+  const terminalWindow = await app.browserWindow(popup)
+  await terminalWindow.evaluate((win) => win.hide())
+  await page.locator('.workbench', { hasText: 'Main' }).click()
+  await page.getByRole('button', { name: 'Show terminal window' }).waitFor()
+  const hiddenBefore = (await notifications()).length
+  await completeTurn()
+  check('finishing in the hidden terminal window marks it unread and notifies', await until(page, async () =>
+    sessionOf('s_main').unread === true && (await notifications()).slice(hiddenBefore).some((n) => n.sessionId === 's_main')))
+  await terminalWindow.evaluate((win) => win.showInactive())
+  check('showing the terminal window reads the session again', await until(page, async () => !sessionOf('s_main').unread))
+  await popup.getByRole('button', { name: 'Return terminal to pane' }).click()
+  await terminalWindow.dispose()
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

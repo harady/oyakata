@@ -28,6 +28,8 @@ import {
   type StatePatch,
   type WindowPlace,
   parseState,
+  projectKey,
+  sessionsInLayout,
   withoutDrafts,
   MOBILE_PORT,
   mobileSnapshot,
@@ -53,6 +55,8 @@ import {
   cleanCodexTurnOverrides,
   cleanStartingPoint,
   repositoryPreference,
+  archivedWorktreesToRemove,
+  worktreeToDelete,
   claudeStreamArgs,
   claudeRewindFilesArgs,
   CLAUDE_FILE_CHECKPOINTS_ENV,
@@ -112,6 +116,7 @@ import {
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
 import type { AgentEvent, AppInfo, CodexSideQuestion, CodexWorktreeResult, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
+import { TERMINAL_WINDOW_PREFIX } from '../shared/api'
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
@@ -125,6 +130,7 @@ import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwat
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState, worktreeHasChanges } from './worktrees'
 import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, setSessionFolders, stageChangeFile, stageDiffHunk } from './changes'
+import { cleanArchivedWorktree, cleanArchivedWorktreeHead } from './worktrees'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { clearBrowserCookies, clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
@@ -137,15 +143,17 @@ import { hookEndpoints, startHookServer, type HookServer } from '../host/hookSer
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { attentionMarks, clearUnread, delegated, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
+import { inventoryCommand } from './cliInventory'
 import { keepMailForNextStart, mailNotTaken, mailSessionStopped, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { firstRunSeen, isFirstRun, noteFirstRun } from './firstRun'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
+import { currentCodexNames, stopWatchingCodexNames, watchCodexNames } from './codexNames'
 import { claudeVersion } from './claudeVersion'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
 import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
-import { goOnTurn } from './goOnTurns'
+import { goOnTurn, readSystemRoom } from './goOnTurns'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from './files'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
@@ -162,6 +170,7 @@ import {
   sessionHostRunning,
   endFound,
   foundTerminal,
+  foundTerminalPids,
   onFoundStatus,
   setHostHookHandlers,
   spawnPipe,
@@ -240,6 +249,8 @@ interface AppWindow {
   owns: string[]
 }
 const appWindows = new Map<number, AppWindow>()
+/** A detached terminal stays in its original renderer. Its auxiliary window owns no workbench. */
+const terminalWindows = new Map<string, { win: BrowserWindow; opener: number }>()
 
 /** The windows still open, the first made first. */
 function openWindows(): AppWindow[] {
@@ -609,23 +620,25 @@ function withStatusHooks(req: SpawnRequest): { command: string; statusSource: St
   }
   const dir = sessionHooksDir(req.sessionId)
   const endpoint = hookServer.endpointFor(req.sessionId)
+  const statusHooks = Boolean(req.stream) || savedSettings().agentStatusHooks !== false
+  const statusSource = statusHooks ? 'hooks' : 'activity'
   if (req.vendor === 'claude') {
     const file = join(dir, 'claude-settings.json')
     mkdirSync(dir, { recursive: true })
-    const settings: Record<string, unknown> = claudeHookSettings(endpoint)
+    const settings: Record<string, unknown> = claudeHookSettings(endpoint, statusHooks)
     addUsageStatusLine(settings, dir, existsSync(req.cwd) ? req.cwd : homedir(), req.sessionId)
     // Settings passed with --settings hold for this session only; the user's own file is not touched.
     if (req.fastMode !== undefined) settings.fastMode = req.fastMode
     writeFileSync(file, JSON.stringify(settings, null, 2), 'utf8')
     claudeSessions.add(req.sessionId)
-    return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource: 'hooks', settingsFile: file }
+    return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource, settingsFile: file }
   }
   if (req.vendor === 'codex') {
     const relay = codexHookRelay(endpoint, process.platform)
     const permission = codexPermissionRelay(endpoint, process.platform)
     const file = relay ? join(dir, relay.fileName) : null
     const permissionFile = permission ? join(dir, permission.fileName) : null
-    const args = file && permissionFile ? codexHookArgs(file, process.platform, sha256Hex, permissionFile) : null
+    const args = file && permissionFile ? codexHookArgs(file, process.platform, sha256Hex, permissionFile, statusHooks) : null
     if (!relay || !permission || !file || !permissionFile || !args) return fallback
     mkdirSync(dir, { recursive: true })
     writeFileSync(file, relay.content, 'utf8')
@@ -636,7 +649,7 @@ function withStatusHooks(req: SpawnRequest): { command: string; statusSource: St
     }
     codexSessions.add(req.sessionId)
     const quoted = args.map((a) => (a === '-c' ? a : quoteShellArg(a, process.platform)))
-    return { command: [req.command, ...quoted].join(' '), statusSource: 'hooks' }
+    return { command: [req.command, ...quoted].join(' '), statusSource }
   }
   // Grok Build: the activity estimate until its record says more (see grokWatch.ts).
   return fallback
@@ -749,6 +762,15 @@ function tellOwners(): void {
 /** Whether the person can see the window: shown, not minimized, and in front (a test run's hidden window counts). */
 function inFront(w: BrowserWindow): boolean {
   return !w.isDestroyed() && w.isVisible() && !w.isMinimized() && (hiddenWindow || w.isFocused())
+}
+
+/** A detached terminal leaves a button in the opener's pane. An open chat still shows the session. */
+function workbenchShowsSession(w: AppWindow, id: string): boolean {
+  return w.shown.has(id) && (terminalWindows.get(id)?.opener !== w.pageId || w.chats.includes(id))
+}
+
+function readWorkbench(w: AppWindow): void {
+  if (inFront(w.win)) seen([...w.shown].filter((id) => workbenchShowsSession(w, id)))
 }
 
 /** The sessions shown as chats in any window (Codex's prompts wait for a chat; see setChatsShown). */
@@ -1060,6 +1082,10 @@ function registerIpc(): void {
   })
   // Every running session's status, for a page loading: those other windows draw show in its sidebar too.
   ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status]))
+  ipcMain.handle('session:resources', async () => {
+    const room = await readSystemRoom()
+    return { room, processes: [...foundTerminalPids(), ...[...ptys].map(([id, terminal]) => ({ id, pid: terminal.pid }))] }
+  })
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
   ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown) => {
     const w = openWindows().find((o) => o.workbenchId === workbenchId)
@@ -1091,7 +1117,7 @@ function registerIpc(): void {
     const w = windowOf(e.sender)
     if (!w || !Array.isArray(ids) || !ids.every((s) => typeof s === 'string')) return
     w.shown = new Set(ids.slice(0, 256))
-    if (inFront(w.win)) seen([...w.shown])
+    readWorkbench(w)
   })
   // What a folded page kept of its view, for the page that loads next (once).
   ipcMain.handle('app:folded-view', () => {
@@ -1244,6 +1270,32 @@ function registerIpc(): void {
   )
   // Only a worktree of the app's own, in the repository's worktree folder, on a branch of the app's own.
   const sessionWorktree = madeWorktree
+  const cleanupCandidates = () => {
+    const state = parseState(appState(), { drafts: true })
+    if (!state) return []
+    const byId = new Map(state.sessions.map((s) => [s.id, s]))
+    return archivedWorktreesToRemove(state, Date.now()).flatMap(({ sessionId, root, path, branch }) => {
+      const session = byId.get(sessionId)
+      if (!session || ptys.has(sessionId) || starting.has(sessionId) || ending.has(sessionId) || foundTerminal(sessionId) ||
+          !worktreeToDelete(state.sessions, session) || !sessionWorktree(root, path, branch)) return []
+      return [{ id: sessionId, title: session.title, root, path, branch }]
+    })
+  }
+  ipcMain.handle('worktree:cleanup-preview', async () => {
+    const found = []
+    for (const tree of cleanupCandidates()) {
+      const head = await cleanArchivedWorktreeHead(tree)
+      if (head) found.push({ id: tree.id, title: tree.title, branch: tree.branch, path: tree.path, head })
+    }
+    return found
+  })
+  ipcMain.handle('worktree:cleanup', async (_e, id: unknown, head: unknown) => {
+    if (typeof id !== 'string' || typeof head !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) return false
+    const tree = cleanupCandidates().find((candidate) => candidate.id === id)
+    return tree ? cleanArchivedWorktree(tree, head, () => cleanupCandidates().some((candidate) =>
+      candidate.id === id && candidate.root === tree.root && candidate.path === tree.path && candidate.branch === tree.branch,
+    )) : false
+  })
   ipcMain.handle('worktree:has-changes', (_e, root: unknown, path: unknown) => {
     if (typeof root !== 'string' || typeof path !== 'string' || !isAbsolute(root) || !isAbsolute(path) ||
       isNetworkPath(root) || isNetworkPath(path)) return false
@@ -1542,9 +1594,10 @@ function registerIpc(): void {
     const stopped = stops.get(req.sessionId) ?? 0
     // Its hooks post to the session host's endpoint, which outlived the app: they reach it still.
     const viaHost = !!hostHookKeys() && process.env.OYAKATA_STATUS_SOURCE !== 'activity'
-    const statusSource: StatusSource = !AGENT_VENDORS.has(req.vendor) ? 'none' : viaHost && (req.vendor === 'claude' || req.vendor === 'codex') ? 'hooks' : 'activity'
-    const got = await adoptTerminal(req.sessionId, statusSource)
+    const fallbackSource: StatusSource = !AGENT_VENDORS.has(req.vendor) ? 'none' : viaHost && (req.vendor === 'claude' || req.vendor === 'codex') ? 'hooks' : 'activity'
+    const got = await adoptTerminal(req.sessionId, fallbackSource)
     if (!got) return { ok: false, error: 'The session is not running any more' }
+    const statusSource = got.source
     if (req.stream && req.vendor === 'codex' && (!got.cwd || !sameFolder(got.cwd, req.cwd))) {
       await stopCodexProcess(got.terminal)
       return { ok: false, error: 'The saved conversation is in a different folder' }
@@ -1566,8 +1619,8 @@ function registerIpc(): void {
       })
       return { ok: false, error: 'Started again' }
     }
-    if (statusSource === 'hooks' && req.vendor === 'claude') claudeSessions.add(req.sessionId)
-    if (statusSource === 'hooks' && req.vendor === 'codex') codexSessions.add(req.sessionId)
+    if (viaHost && req.vendor === 'claude') claudeSessions.add(req.sessionId)
+    if (viaHost && req.vendor === 'codex') codexSessions.add(req.sessionId)
     runTerminal(req, got.terminal, statusSource)
     if (got.agentEnded && !req.stream) endedAgents.add(req.sessionId)
     return { ok: true, statusSource }
@@ -1876,6 +1929,7 @@ function registerIpc(): void {
 
   ipcMain.on('cli:reply', (_e, id: unknown, reply: unknown) => cliAnswered(id, reply))
   ipcMain.handle('claude:names', () => currentClaudeNames())
+  ipcMain.handle('codex:names', () => currentCodexNames())
   ipcMain.handle('approval:pending', () => pendingApprovals())
   ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
   // Escape or Ctrl+C in the terminal declined the prompt there.
@@ -1885,6 +1939,7 @@ function registerIpc(): void {
     if (!w || !Array.isArray(ids) || !ids.every((s) => typeof s === 'string')) return
     w.chats = ids
     chatsShownChanged()
+    if (terminalWindows.size) readWorkbench(w)
   })
   ipcMain.on('pty:write', (_e, sessionId: string, data: string) => {
     // A stream-mode session takes lines only from the app itself, never keys from the page.
@@ -1961,7 +2016,9 @@ function registerIpc(): void {
   })
   // Windows drawing a terminal at different sizes: the last to say (the one in front) sets it,
   // and the size it has already is not set again (a terminal set to its size redraws).
-  ipcMain.on('pty:resize', (_e, sessionId: string, cols: number, rows: number) => {
+  ipcMain.on('pty:resize', (e, sessionId: string, cols: number, rows: number) => {
+    const detached = terminalWindows.get(sessionId)
+    if (detached && detached.opener !== e.sender.id) return
     const size = { cols: Math.max(cols, 2), rows: Math.max(rows, 2) }
     const before = terminalSizes.get(sessionId)
     if ((before?.cols === size.cols && before.rows === size.rows) || !ptys.has(sessionId)) return
@@ -1977,6 +2034,9 @@ function registerIpc(): void {
       // The process may have exited between the resize and this call.
     }
   })
+  ipcMain.handle('pty:detached-terminals', () => [...terminalWindows.keys()])
+  ipcMain.handle('pty:sleep-worktree', (e, sessionId: unknown, path: unknown) =>
+    windowOf(e.sender) && typeof sessionId === 'string' && typeof path === 'string' ? sleepHiddenWorktree(sessionId, path) : [])
   ipcMain.on('pty:kill', (_e, sessionId: string) => killSession(sessionId))
   // Stopped, and the process waited for: its folder is let go of (Windows will not delete a folder in use).
   ipcMain.handle('pty:stop', (_e, sessionId: string) => {
@@ -2039,6 +2099,33 @@ function runsHere(sessionId: string): boolean {
 /** Whether a session's agent has ended, its shell left open: as its output said, or as the host said when the app found it. */
 function agentEndedHere(sessionId: string): boolean {
   return endedAgents.has(sessionId) || foundTerminal(sessionId)?.agentEnded === true
+}
+
+/** Check the entire worktree in the process that dispatches the stops, with no wait between them. */
+function sleepHiddenWorktree(sessionId: string, path: string): string[] {
+  const state = parseState(appState())
+  const selected = state?.sessions.find((s) => s.id === sessionId && !s.archived)
+  const key = projectKey(path, process.platform)
+  if (!state || !selected?.worktree || projectKey(selected.worktree.path, process.platform) !== key) return []
+
+  const members = state.sessions.filter((s) => !s.archived && s.worktree && projectKey(s.worktree.path, process.platform) === key)
+  const openWorkbenches = new Set(openWindows().map((w) => w.workbenchId))
+  const openTabs = new Set(state.workbenches.filter((w) => openWorkbenches.has(w.id)).flatMap((w) => sessionsInLayout(w.layout)))
+  const approvals = new Set(pendingApprovals().map((p) => p.sessionId))
+  if (members.some(({ id }) => {
+    if (openTabs.has(id) || terminalWindows.has(id) || starting.has(id)) return true
+    // An exited agent may still have a shell and an interrupted turn saved for recovery.
+    const status = statuses.get(id)?.status
+    return runsHere(id) && status !== 'exited' && (isWorkingStatus(status) || approvals.has(id))
+  })) return []
+
+  const stopped = members.map((s) => s.id).filter(runsHere)
+  for (const id of stopped) {
+    killSession(id)
+    statuses.delete(id)
+  }
+  if (stopped.length) send('pty:worktree-slept', stopped)
+  return stopped
 }
 
 /** Stops a session's process and forgets what was kept for it. */
@@ -2272,6 +2359,9 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     me.shown = new Set()
     me.chats = []
     me.owns = []
+    for (const detached of terminalWindows.values()) {
+      if (detached.opener === me.pageId && !detached.win.isDestroyed()) detached.win.destroy()
+    }
     chatsShownChanged()
     dropViewer(me.pageId)
     unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
@@ -2288,10 +2378,51 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   // A page of the app's browser that opens a window opens a tab of it instead.
   guardWebviews(page, (url) => page.send('browser:open', url), copyToClipboard)
 
-  // Open links from terminals in the user's browser, never inside the app.
-  page.setWindowOpenHandler(({ url }) => {
+  // The terminal's blank auxiliary window belongs to this renderer, so input, output and the
+  // session's ownership stay together. Anything opened from a link goes to the system browser.
+  page.setWindowOpenHandler(({ url, frameName }) => {
+    if (url === 'about:blank' && frameName.startsWith(TERMINAL_WINDOW_PREFIX)) {
+      const id = frameName.slice(TERMINAL_WINDOW_PREFIX.length)
+      const existing = terminalWindows.get(id)
+      if (existing) showWindow(existing.win)
+      if (existing || !ptys.has(id) || !viewers.get(id)?.has(page.id)) return { action: 'deny' }
+      return {
+        action: 'allow',
+        outlivesOpener: false,
+        overrideBrowserWindowOptions: {
+          width: 820,
+          height: 500,
+          minWidth: 360,
+          minHeight: 220,
+          backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#f7f7f7',
+          // Match the opener's process. This window holds only its blank, same-origin document.
+          webPreferences: { sandbox: false, contextIsolation: true, nodeIntegration: false },
+          ...(hiddenWindow ? { x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : {}),
+        },
+      }
+    }
     if (/^https?:\/\//.test(url)) void openUrl(url)
     return { action: 'deny' }
+  })
+  page.on('did-create-window', (child, { frameName }) => {
+    const id = frameName.slice(TERMINAL_WINDOW_PREFIX.length)
+    terminalWindows.set(id, { win: child, opener: page.id })
+    send('pty:detached-terminals', [...terminalWindows.keys()])
+    child.webContents.on('will-navigate', (e) => e.preventDefault())
+    child.webContents.on('will-attach-webview', (e) => e.preventDefault())
+    child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    child.on('closed', () => {
+      if (terminalWindows.get(id)?.win === child) {
+        terminalWindows.delete(id)
+        send('pty:detached-terminals', [...terminalWindows.keys()])
+      }
+      readWorkbench(me)
+      if (!w.isDestroyed() && !w.isVisible() && !terminalWindows.size) foldLater()
+    })
+    const seenInWindow = () => { if (inFront(child)) seen([id]) }
+    for (const event of ['focus', 'show', 'restore'] as const) child.on(event as 'focus', seenInWindow)
+    if (hiddenWindow) child.showInactive()
+    seenInWindow()
   })
 
   loadPage(w)
@@ -2344,7 +2475,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   page.on('did-start-loading', forgetQuitQuestion)
 
   // In front again, what it shows is read.
-  for (const event of ['focus', 'show', 'restore'] as const) w.on(event as 'focus', () => inFront(w) && seen([...me.shown]))
+  for (const event of ['focus', 'show', 'restore'] as const) w.on(event as 'focus', () => readWorkbench(me))
 
   w.on('closed', () => {
     appWindows.delete(me.pageId)
@@ -2654,13 +2785,17 @@ function showNotification(note: AttentionNote): void {
   notification.show()
 }
 
+function isWorkingStatus(status: SessionStatus | undefined): boolean {
+  return status === 'working' || status === 'needs-approval' || status === 'background'
+}
+
 // Sessions whose agent is in the middle of a turn (working, waiting for an answer, or working in
 // the background: its work ends with the app, and it is asked to go on again), written at
 // once on every change, so the list outlives a quit or a crash: each is asked to continue when it
 // is resumed. One whose agent exits as the app closes stays on it; one put away or removed goes.
 const workingNow = new Set<string>()
 function noteWorking(sessionId: string, status: SessionStatus): void {
-  if (status === 'working' || status === 'needs-approval' || status === 'background') workingNow.add(sessionId)
+  if (isWorkingStatus(status)) workingNow.add(sessionId)
   else if (status !== 'exited') workingNow.delete(sessionId)
   else return agentsWorkingChanged()
   saveWorking()
@@ -2722,7 +2857,7 @@ async function fold(): Promise<void> {
   // Only the last window is closed to the icon (others close); it is folded when it is the only one.
   const open = openWindows()
   const w = open.length === 1 ? open[0]!.win : null
-  if (!w || w.isVisible() || quitAsked) return
+  if (!w || w.isVisible() || quitAsked || terminalWindows.size) return
   const view = await new Promise<unknown>((resolve) => {
     const done = (v: unknown) => {
       clearTimeout(timer)
@@ -2736,7 +2871,7 @@ async function fold(): Promise<void> {
     else w.webContents.send('app:fold')
   })
   // Opened again meanwhile (or another window), or quitting: not folded.
-  if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitAsked) return
+  if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitAsked || terminalWindows.size) return
   if (open[0]?.hasFileEdits || open[0]?.fileSaves) return
   try {
     foldedView = view !== null && JSON.stringify(view).length <= FOLDED_VIEW_MAX ? view : null
@@ -2947,9 +3082,9 @@ app.whenReady().then(async () => {
         caller,
         runsHere,
         (id, sessionId, request) => {
-          const lead = leadWindow()
-          if (!lead) return false
-          lead.webContents.send('cli:request', id, sessionId, request)
+          const window = (request.kind === 'open-change' ? openWindows().find((w) => w.shown.has(sessionId))?.win : null) ?? leadWindow()
+          if (!window) return false
+          window.webContents.send('cli:request', id, sessionId, request)
           return true
         },
         agentEndedHere,
@@ -2957,6 +3092,14 @@ app.whenReady().then(async () => {
         sessionsCommand,
         sessionStarted,
         (seconds) => startProfile(seconds, logsFolder(), () => BrowserWindow.getAllWindows().map((w) => w.webContents)),
+        (request, home, from) => inventoryCommand(request, parseState(appState()), home, from, (session) => {
+          const id = session.id
+          if (!runsHere(id)) return undefined
+          const terminal = ptys.has(id)
+            ? !isStreamSession(id) && !isCodexServerSession(id) && !isAcpSession(id)
+            : !session.chatOnly
+          return { folder: sessionFolders.get(id) ?? session.cwd, terminal }
+        }),
       ),
   }
   startSessionMail(
@@ -3058,7 +3201,10 @@ app.whenReady().then(async () => {
     }
   })
   startAttention({
-    looking: (id) => openWindows().some((w) => w.shown.has(id) && inFront(w.win)),
+    looking: (id) => {
+      const terminal = terminalWindows.get(id)
+      return (terminal !== undefined && inFront(terminal.win)) || openWindows().some((w) => workbenchShowsSession(w, id) && inFront(w.win))
+    },
     notify: showNotification,
     sound: () => {
       if (hiddenWindow) {
@@ -3071,6 +3217,7 @@ app.whenReady().then(async () => {
   })
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
+  watchCodexNames((names) => send('codex:names', names))
   cleanAttachments(app.getPath('userData'))
   void draftAttachments.prune().catch(() => {})
   initMobile({
@@ -3307,6 +3454,7 @@ app.on('before-quit', (e) => {
     ownHookServer?.close()
     stopAllCodexWatches()
     stopWatchingClaudeNames()
+    stopWatchingCodexNames()
     unwatchAllChats()
     stopUpdater()
     stopKeepAwake()
@@ -3329,6 +3477,7 @@ app.on('before-quit', (e) => {
   ownHookServer?.close()
   stopAllCodexWatches()
   stopWatchingClaudeNames()
+  stopWatchingCodexNames()
   unwatchAllChats()
   stopUpdater()
   stopKeepAwake()

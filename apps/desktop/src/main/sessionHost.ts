@@ -321,7 +321,7 @@ class HostConnection {
    * Takes up a terminal the host ran before this app came; what it printed lately comes first.
    * `source`: what its status is read from, if this is to keep it (a host that keeps none).
    */
-  adopt(id: string, source: StatusSource): { terminal: HostedTerminal; agentEnded: boolean; cwd?: string } | null {
+  adopt(id: string, source: StatusSource): { terminal: HostedTerminal; agentEnded: boolean; cwd?: string; source: StatusSource } | null {
     const t = this.found.get(id)
     if (!t || this.closed) return null
     this.found.delete(id)
@@ -329,7 +329,7 @@ class HostConnection {
     this.running.set(`${id}\n${t.pid}`, terminal)
     // Asked once its listeners are on (the reply comes back no sooner than the next turn).
     queueMicrotask(() => this.send({ t: 'attach', id, pid: t.pid }))
-    return { terminal, agentEnded: t.agentEnded === true, cwd: t.cwd }
+    return { terminal, agentEnded: t.agentEnded === true, cwd: t.cwd, source: t.source ?? source }
   }
 
   private handle(m: FromHost): void {
@@ -876,6 +876,13 @@ export function foundTerminal(id: string): { agentEnded: boolean } | undefined {
   return t && { agentEnded: t.agentEnded === true }
 }
 
+/** Processes still running in the host that this app has not taken up yet. */
+export function foundTerminalPids(): { id: string; pid: number }[] {
+  return connection && !connection.closed
+    ? [...connection.found.values()].map(({ id, pid }) => ({ id, pid }))
+    : []
+}
+
 /** Whether a host left running runs this session's terminal still, to be taken up. */
 export async function adoptable(id: string): Promise<boolean> {
   const c = await host()
@@ -886,7 +893,7 @@ export async function adoptable(id: string): Promise<boolean> {
  * Takes up the session's terminal a session host left running runs, if it does. `source`: what its
  * status is read from, kept here when the host keeps none (one of an earlier version).
  */
-export async function adoptTerminal(id: string, source: StatusSource): Promise<{ terminal: Terminal; agentEnded: boolean; cwd?: string } | null> {
+export async function adoptTerminal(id: string, source: StatusSource): Promise<{ terminal: Terminal; agentEnded: boolean; cwd?: string; source: StatusSource } | null> {
   const c = await host()
   return c?.adopt(id, source) ?? null
 }

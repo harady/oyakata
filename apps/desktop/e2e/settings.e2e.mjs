@@ -41,6 +41,8 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 for (const dir of ['claude-home', 'codex-home', 'grok-home']) mkdirSync(join(userData, dir))
 const env = { ...process.env }
 for (const key of ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL', 'CLAUDE_CODE_EFFORT_LEVEL']) delete env[key]
+const systemRoom = join(userData, 'system-room.json')
+writeFileSync(systemRoom, JSON.stringify({ busy: 0.35, freeMB: 4096, totalMB: 8192 }))
 
 const launchOptions = {
   executablePath: electronPath,
@@ -50,6 +52,7 @@ const launchOptions = {
     OYAKATA_USER_DATA: userData,
     OYAKATA_HIDDEN: '1',
     OYAKATA_LANGUAGE: 'en',
+    OYAKATA_TEST_SYSTEM_ROOM: systemRoom,
     CLAUDE_CONFIG_DIR: join(userData, 'claude-home'),
     CODEX_HOME: join(userData, 'codex-home'),
     GROK_HOME: join(userData, 'grok-home'),
@@ -101,6 +104,23 @@ try {
   await page.getByRole('button', { name: 'Menu', exact: true }).click()
   const menuGroups = await page.locator('.app-menu-pop[aria-label="Menu"] > .app-menu-item > span:first-child').allInnerTexts()
   check('the menu has File, Edit, View, Window and Help', menuGroups.join(',') === 'File,Edit,View,Window,Help', menuGroups.join(','))
+  await page.waitForFunction(async () => (await window.oyakata.sessionResources()).processes.some((row) => row.id === 's_shell'))
+  await page.getByRole('menuitem', { name: 'View', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Resource manager…' }).click()
+  const resources = page.getByRole('dialog', { name: 'Resource manager' })
+  await resources.getByText('35%', { exact: true }).waitFor()
+  const processRow = resources.getByRole('row').filter({ has: page.getByRole('button', { name: 'Shell', exact: true }) })
+  check('the resource manager shows system load and a running shell process',
+    await resources.getByText('4 of 8 GiB', { exact: true }).isVisible() &&
+    /^\d+$/.test(await processRow.getByRole('cell').last().innerText()))
+  writeFileSync(systemRoom, JSON.stringify({ busy: 0.61, freeMB: 3072, totalMB: 8192 }))
+  await resources.getByRole('button', { name: 'Refresh' }).click()
+  await resources.getByText('61%', { exact: true }).waitFor()
+  check('refresh reads the updated system resources', await resources.getByText('3 of 8 GiB', { exact: true }).isVisible())
+  await shot('settings-resource-manager.png', await resources.boundingBox())
+  await processRow.getByRole('button', { name: 'Shell', exact: true }).click()
+  check('a session in the resource manager returns to its terminal', !await resources.isVisible() && await page.locator('.pane .xterm-rows').isVisible())
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
   await page.locator('.app-menu-item', { hasText: 'File' }).hover()
   await page.locator('.app-menu-sub').waitFor()
   // (Open a file is there while the pane in use shows a session's folder, as here.)
@@ -253,8 +273,25 @@ try {
   await editorFont.press('Enter')
   await shot('settings-5-fonts.png')
 
+  await modal.locator('.settings-nav').getByRole('button', { name: 'Agents', exact: true }).click()
+  const statusHooks = modal.getByRole('checkbox', { name: 'Agent status hooks' })
+  check('old settings enable status hooks', await statusHooks.isChecked())
+  await statusHooks.uncheck()
+  check('turning status hooks off is saved', await waitUntil(() => saved().settings?.agentStatusHooks === false))
+  const standIn = join(userData, 'status-stand-in.cjs')
+  writeFileSync(standIn, 'setInterval(() => {}, 1000)\n')
+  const probeId = 's_status_probe'
+  const probe = await page.evaluate(({ cwd, script, sessionId }) => window.oyakata.spawn({
+    cwd, sessionId, vendor: 'claude', command: `node "${script}"`, cols: 80, rows: 25,
+  }), { cwd: userData, script: standIn, sessionId: probeId })
+  const probeSettings = join(userData, 'session-hooks', probeId, 'claude-settings.json')
+  check('a new terminal uses activity with only the approval hook',
+    probe.ok && probe.statusSource === 'activity' &&
+    Object.keys(JSON.parse(readFileSync(probeSettings, 'utf8')).hooks).join(',') === 'PermissionRequest')
+  await page.evaluate((id) => window.oyakata.stopProcess(id), probeId)
+  await statusHooks.check()
+  check('turning status hooks back on clears the override', await waitUntil(() => saved().settings?.agentStatusHooks === undefined))
   if (process.platform === 'win32') {
-    await modal.locator('.settings-nav').getByRole('button', { name: 'Agents', exact: true }).click()
     const preset = modal.getByLabel('Shell preset')
     const shell = modal.getByRole('textbox', { name: 'Shell and its arguments' })
     const kept = async (command) => {

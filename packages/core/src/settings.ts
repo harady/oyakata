@@ -177,6 +177,8 @@ export interface AppSettings {
   editorWordWrap?: false
   /** An agent may be set to run without asking (the loosest mode) unless turned off; only `false` is stored. */
   allowSkippingPermissions?: false
+  /** Managed status hooks are enabled by default for new agent terminals. */
+  agentStatusHooks?: false
   /** How many lines a terminal keeps to scroll back to (one of TERMINAL_SCROLLBACK_CHOICES). Missing means the default. */
   terminalScrollback?: number
   /**
@@ -188,6 +190,8 @@ export interface AppSettings {
   terminalYenBackslash?: true
   /** Open web links from desktop chats and terminals in the app by default. */
   browserLinksInApp?: true
+  /** What an unmodified click on an HTTP(S) link in a terminal does. Omit for the actions menu. */
+  terminalUrlClick?: 'open' | 'modifier'
   /** Use the Chromium user agent without the application and Electron version tokens. */
   cleanBrowserUserAgent?: true
   /** Text size in the chat view. Missing means standard; only `large` is stored. */
@@ -462,11 +466,13 @@ export function updateSettings(
     terminalCursorBlink?: boolean
     editorWordWrap?: boolean
     allowSkippingPermissions?: boolean
+    agentStatusHooks?: boolean
     installUpdatesOnQuit?: boolean
     notifyFinished?: boolean | 'sound'
     terminalClipboardWrites?: boolean
     terminalYenBackslash?: boolean
     browserLinksInApp?: boolean
+    terminalUrlClick?: 'menu' | NonNullable<AppSettings['terminalUrlClick']>
     cleanBrowserUserAgent?: boolean
     notifyNeedsYou?: boolean | 'sound'
     mobile?: boolean
@@ -540,6 +546,10 @@ export function updateSettings(
     if (patch.allowSkippingPermissions === false) next.allowSkippingPermissions = false
     else delete next.allowSkippingPermissions
   }
+  if ('agentStatusHooks' in patch) {
+    if (patch.agentStatusHooks === false) next.agentStatusHooks = false
+    else delete next.agentStatusHooks
+  }
   if ('editorWordWrap' in patch) {
     if (patch.editorWordWrap === false) next.editorWordWrap = false
     else delete next.editorWordWrap
@@ -587,6 +597,10 @@ export function updateSettings(
     if (!(key in patch)) continue
     if (patch[key] === true) next[key] = true
     else delete next[key]
+  }
+  if ('terminalUrlClick' in patch) {
+    if (patch.terminalUrlClick === 'open' || patch.terminalUrlClick === 'modifier') next.terminalUrlClick = patch.terminalUrlClick
+    else delete next.terminalUrlClick
   }
   if ('mobile' in patch) {
     if (patch.mobile === true) next.mobile = true
@@ -670,6 +684,18 @@ export function splitCommandLine(line: string): string[] {
 export function shellLaunch(settings: AppSettings | undefined): { file: string; args: string[] } | undefined {
   const [file, ...args] = splitCommandLine(settings?.shell ?? '')
   return file ? { file, args } : undefined
+}
+
+export const WINDOWS_SHELL_PRESETS = [
+  { id: 'powershell', command: 'powershell.exe -NoLogo', label: 'Windows PowerShell' },
+  { id: 'cmd', command: 'cmd.exe', label: 'Command Prompt' },
+  { id: 'wsl', command: 'wsl.exe', label: 'WSL' },
+] as const
+
+export type WindowsShellPreset = (typeof WINDOWS_SHELL_PRESETS)[number]['id']
+
+export function windowsShellPreset(id: unknown): (typeof WINDOWS_SHELL_PRESETS)[number] | undefined {
+  return WINDOWS_SHELL_PRESETS.find((preset) => preset.id === id)
 }
 
 /** Where new worktrees go, and what their branches start with: as set, else the defaults. */
@@ -805,6 +831,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.terminalCursorBlink === false) settings.terminalCursorBlink = false
   if (r.editorWordWrap === false) settings.editorWordWrap = false
   if (r.allowSkippingPermissions === false) settings.allowSkippingPermissions = false
+  if (r.agentStatusHooks === false) settings.agentStatusHooks = false
   if (isScrollbackChoice(r.terminalScrollback) && r.terminalScrollback !== DEFAULT_TERMINAL_SCROLLBACK) settings.terminalScrollback = r.terminalScrollback
   if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor
   if (r.defaultSessionView === 'terminal') settings.defaultSessionView = 'terminal'
@@ -828,6 +855,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
   if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
   if (r.browserLinksInApp === true) settings.browserLinksInApp = true
+  if (r.terminalUrlClick === 'open' || r.terminalUrlClick === 'modifier') settings.terminalUrlClick = r.terminalUrlClick
   if (r.cleanBrowserUserAgent === true) settings.cleanBrowserUserAgent = true
   if (r.notifyNeedsYou === false || r.notifyNeedsYou === 'sound') settings.notifyNeedsYou = r.notifyNeedsYou
   if (r.mobile === true) settings.mobile = true

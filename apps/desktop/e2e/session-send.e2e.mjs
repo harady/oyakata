@@ -12,7 +12,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime, advancePageTime } from './testClock.mjs'
@@ -88,6 +88,7 @@ const runOyakata = (command, log) => new Promise((resolve) => {
   })
 })
 async function codexTurn(text) {
+  appendFileSync(out('received'), text + '\\n----\\n')
   // Leave the first pasted message without hooks to exercise waiting for a turn that never starts.
   // After that, tell the app when each fixture turn starts and ends as Codex does.
   const reportTurn = !text.includes('Hello codex')
@@ -350,6 +351,15 @@ try {
     fetch(cliUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_console', cwd: userData, args }) }).then((r) => r.json())
   const send = (...args) => command('session', 'send', ...args)
 
+  // To an agent at rest: typed in and sent at once, saying where it came from.
+  // This stand-in never starts a turn for the first message. While the app waits before it
+  // can type the next one, check the other commands and send to Claude Code.
+  const sent = await send('--to', 'Codex lane', 'Hello codex\nsecond line')
+  check('a message to an agent at rest is sent at once', sent.ok && sent.message === 'Sent to "Codex lane"', JSON.stringify(sent))
+  check('typed into its input, as one paste', await until(() => read('codex', 'paste').includes('Hello codex\nsecond line')), read('codex', 'paste').slice(0, 300))
+  check('saying which session it came from', read('codex', 'paste').startsWith('[Oyakata: a message sent with oyakata session send from the shell session "Console".]\n\nHello codex'), read('codex', 'paste').slice(0, 200))
+  check('and sent with Enter', await until(() => read('codex', 'enter').length > 0))
+
   // `oyakata session rename --session`: another session's name, never one another session has.
   const renamed = await command('session', 'rename', '--session', 'Codex lane', 'Codex lane 2')
   check('rename --session renames another session', renamed.ok && /Renamed the session "Codex lane" to "Codex lane 2"/.test(renamed.message), JSON.stringify(renamed))
@@ -438,13 +448,6 @@ try {
   check('a Codex whose own settings set developer instructions keeps them (none given)', !!ownArgs && !ownArgs.some((a) => a.includes('developer_instructions')), JSON.stringify(ownArgs))
   const guide = await command('guide')
   check('oyakata guide prints the guide', guide.ok && guide.message.startsWith('# Working with other sessions in Oyakata'), guide.message?.slice(0, 80))
-
-  // To an agent at rest: typed in and sent at once, saying where it came from.
-  const sent = await send('--to', 'Codex lane', 'Hello codex\nsecond line')
-  check('a message to an agent at rest is sent at once', sent.ok && sent.message === 'Sent to "Codex lane"', JSON.stringify(sent))
-  check('typed into its input, as one paste', await until(() => read('codex', 'paste').includes('Hello codex\nsecond line')), read('codex', 'paste').slice(0, 300))
-  check('saying which session it came from', read('codex', 'paste').startsWith('[Oyakata: a message sent with oyakata session send from the shell session "Console".]\n\nHello codex'), read('codex', 'paste').slice(0, 200))
-  check('and sent with Enter', await until(() => read('codex', 'enter').length > 0))
 
   // Refused: who is not there, not running, itself, a shell.
   const nobody = await send('--to', 'Nobody', 'hi')
@@ -586,7 +589,7 @@ try {
     await until(() => read('claude', 'paste').includes('Behind the choice') && read('claude', 'enter').length > entersAtChoice, 20_000),
     read('claude', 'paste').slice(-300),
   )
-  check('and Codex is told it did', await until(() => /your message to the session "Lead" \(sent at [^)]*held while it was busy\) has been typed in there now/.test(read('codex', 'paste')), 20_000), read('codex', 'paste').slice(-300))
+  check('and Codex is told it did', await until(() => /your message to the session "Lead" \(sent at [^)]*held while it was busy\) has been typed in there now/.test(read('codex', 'received')), 20_000), read('codex', 'paste').slice(-300))
 
   // One that stops first, as it works, the message typed into its input box and Enter not pressed
   // yet: never said to have gone in; held, not delivered, and its sender (an agent) told so.
@@ -604,6 +607,8 @@ try {
   // The console's 3 a minute are spent: once a minute has passed, Codex is asked again, and its
   // answer to Lead, at work, is typed in.
   await advanceMainTime(app, 61_000)
+  // The previous notice reached Codex with its Enter. Age those keys before the next command.
+  await advancePageTime(page, MAIL_AFTER_INPUT_MS)
   const again = await send('--to', 'Codex lane', 'answer please')
   check('after a minute, messages go again', again.ok, JSON.stringify(again))
   check('the answer is typed into Lead as it works', await until(() => (read('claude', 'paste').match(/codex says hi/g) ?? []).length === 2, 30_000), read('claude', 'paste').slice(-300))
@@ -614,7 +619,7 @@ try {
   )
   check(
     'Lead stops first: its sender is told the message was not delivered',
-    await until(() => read('codex', 'paste').includes('[Oyakata: your message to the session "Lead" was not delivered: it stopped before it could take it.]'), 45_000),
+    await until(() => read('codex', 'received').includes('[Oyakata: your message to the session "Lead" was not delivered: it stopped before it could take it.]'), 45_000),
     read('codex', 'paste').slice(-300),
   )
   check('nor told it went in', wentIn() === wentInBefore, String(wentIn()))
@@ -622,6 +627,7 @@ try {
   check('the one watching was told once only', (read('codex', 'paste').match(/you watch finished its turn/g) ?? []).length === 1, String((read('codex', 'paste').match(/you watch finished its turn/g) ?? []).length))
 
   // A session started with --report tells the one that started it when it finishes a turn, with its answer.
+  await advancePageTime(page, MAIL_AFTER_INPUT_MS)
   const start = await send('--to', 'Codex lane', 'start please')
   check('Codex is asked to start a session that reports', start.ok, JSON.stringify(start))
   check(
@@ -669,12 +675,7 @@ try {
   // Each running before the app closes, so none is left starting.
   for (const made of [fromFolder, fromOwn, claudeFromOwn]) if (made.started) await until(() => existsSync(join(userData, `url.${made.started}.txt`)), 30_000)
 } finally {
-  await app.close()
-  try {
-    rmSync(userData, { recursive: true, force: true, maxRetries: 3 })
-  } catch {
-    // Windows may still hold a file a moment.
-  }
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

@@ -12,7 +12,7 @@ import { _electron as electron } from 'playwright-core'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { questionsOf } from './dialogs.mjs'
@@ -83,7 +83,18 @@ const projectDir = join(userData, 'claude-home', 'projects', 'e2e-project')
 mkdirSync(projectDir, { recursive: true })
 writeFileSync(join(projectDir, `${ID}.jsonl`), JSON.stringify({ type: 'user', uuid: 'h1', message: { role: 'user', content: 'Tidy the README' } }) + '\n')
 const standIn = join(userData, 'stand-in.mjs')
-writeFileSync(standIn, "process.stdout.write('stand-in ready\\r\\n> ')\nprocess.stdin.resume()\n")
+const crashAgent = join(userData, 'crash-agent')
+writeFileSync(standIn, [
+  "import { existsSync, unlinkSync } from 'node:fs'",
+  "process.stdout.write('stand-in ready\\r\\n> ')",
+  'process.stdin.resume()',
+  'if (process.env.OYAKATA_SESSION_ID === "s_claude") setInterval(() => {',
+  '  const cue = ' + JSON.stringify(crashAgent),
+  '  if (!existsSync(cue)) return',
+  '  unlinkSync(cue)',
+  '  process.exit(1)',
+  '}, 100)',
+].join('\n'))
 
 writeFileSync(
   join(userData, 'state.json'),
@@ -93,6 +104,7 @@ writeFileSync(
       { id: 's_plain', vendor: 'shell', cwd: plain, title: 'Plain folder', createdAt: 1, lastActiveAt: 101 },
       { id: 's_repo', vendor: 'shell', cwd: repo, title: 'In the repository', createdAt: 2, lastActiveAt: 102 },
       { id: 's_claude', vendor: 'claude', cwd: handed, title: 'Handed work', createdAt: 3, lastActiveAt: 90, vendorSessionId: ID, worktree: { root: repo, path: handed, branch: 'worktree-handed' } },
+      { id: 's_handed_shell', vendor: 'shell', cwd: handed, title: 'Worktree shell', createdAt: 4, worktree: { root: repo, path: handed, branch: 'worktree-handed' } },
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_repo', tabs: ['s_plain', 's_repo', 's_claude'] } }],
     activeWorkbenchId: 'wb_main',
@@ -196,6 +208,14 @@ try {
   check('by its number, as open', (await badge.textContent()) === '#12' && (await badge.getAttribute('class')).includes('pr-open'), await badge.getAttribute('class'))
   check('saying so to the pointer and to a screen reader', (await badge.getAttribute('aria-label')) === 'Pull request #12: Open for review', await badge.getAttribute('aria-label'))
   check('a session with no branch of its own shows none', (await page.locator('.sidebar .session', { hasText: 'In the repository' }).locator('.s-pr').count()) === 0)
+  const sidebarOptions = page.getByRole('button', { name: 'Group, sort and filter' })
+  await sidebarOptions.click()
+  await page.getByRole('menu', { name: 'Group, sort and filter' }).getByText('Open for review', { exact: true }).click()
+  check('the pull request filter shows the session with an open review',
+    await handedRow.count() === 1 && await page.locator('.sidebar .session', { hasText: 'In the repository' }).count() === 0)
+  await page.getByRole('button', { name: 'Clear pull request filter' }).click()
+  check('clearing the pull request filter returns the other sessions',
+    await page.locator('.sidebar .session', { hasText: 'In the repository' }).count() === 1)
   await shot('worktree-0-pull-request.png')
   await app.evaluate(({ shell }) => {
     shell.openExternal = () => { throw new Error('A hidden run tried to open a URL through the OS') }
@@ -268,6 +288,11 @@ try {
   check('its menu offers none, a new worktree, and the worktrees there already', offered.slice(0, 2).join(',') === 'None,New worktree' && offered.includes('handed'), offered.join(','))
   await worktreeMenu.locator('.menu-item', { hasText: 'New worktree' }).click()
   check('a new worktree is chosen', await until(page, async () => (await chipOn()) && (await worktreeChip.innerText()).includes('New worktree')))
+  const issueUrl = 'https://github.com/example/app/issues/42'
+  const issueField = worktreeMenu.getByRole('textbox', { name: 'GitHub issue or PR URL (optional)' })
+  await issueField.fill('https://example.invalid/example/app/issues/42')
+  check('the worktree form rejects an issue link outside GitHub', await issueField.getAttribute('aria-invalid') === 'true')
+  await issueField.fill(`${issueUrl}?source=worktree`)
   await shot('worktree-1-new.png')
   // The menu stays open for its name and starting point; closed, the page is there to start from.
   await page.keyboard.press('Escape')
@@ -297,10 +322,40 @@ try {
   check('the pane names the repository and the branch', header.replace(/\s+/g, ' ').trim() === `app ${tree.branch}`, header)
   const group = await page.locator('.sidebar .project', { has: page.locator('.session', { hasText: 'In the repository' }) }).locator('.s-title').allInnerTexts()
   check('the sidebar lists it with its repository', group.includes(started.title) && group.includes('In the repository'), group.join(','))
+  const linkedIssue = page.locator('.sidebar').getByRole('link', { name: 'Linked issue #42' })
+  check('the new worktree saves one canonical issue link', tree.githubLink === issueUrl &&
+    await linkedIssue.getAttribute('href') === issueUrl && await linkedIssue.count() === 1)
+  await linkedIssue.click()
+  check('the sidebar link opens the saved issue', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestOpened)) === issueUrl))
   await page.locator('.pane .tab.on').click({ button: 'right' })
   await page.locator('.tab-menu .menu-item', { hasText: 'Copy branch name' }).click()
   check('the tab’s menu copies the branch name', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === tree.branch)
   await shot('worktree-2-started.png')
+  const startedRow = page.locator(`.sidebar .session[data-session-id="${started.id}"]`)
+  await startedRow.click({ button: 'right' })
+  check('the worktree cannot sleep while its tab is open', await page.getByText('Sleep worktree', { exact: true }).count() === 0)
+  await page.keyboard.press('Escape')
+  const startedRunning = () => page.evaluate((id) => window.oyakata.adoptable(id), started.id)
+  await page.locator('.pane .tab.on').click({ button: 'right' })
+  const popupOpened = app.waitForEvent('window')
+  await page.getByRole('menu', { name: 'Tab', exact: true }).getByText('Open terminal in new window', { exact: true }).click()
+  const popup = await popupOpened
+  const dock = popup.getByRole('button', { name: 'Return terminal to pane' })
+  await dock.waitFor()
+  await page.getByRole('button', { name: `Close tab ${started.title}` }).click()
+  await startedRow.click({ button: 'right' })
+  check('a detached terminal still prevents sleep after its original tab closes',
+    await dock.isVisible() && await startedRunning() && await page.getByText('Sleep worktree', { exact: true }).count() === 0)
+  await page.keyboard.press('Escape')
+  const popupClosed = popup.waitForEvent('close')
+  await dock.click()
+  await popupClosed
+  await startedRow.click({ button: 'right' })
+  await page.getByText('Sleep worktree', { exact: true }).click()
+  check('sleep stops the hidden process and keeps the worktree files and branch',
+    await until(page, async () => !(await startedRunning())) && existsSync(tree.path) && branches().includes(tree.branch))
+  await startedRow.click()
+  check('selecting the sleeping session starts it again', await until(page, startedRunning, GIT_CHAIN_MS))
 
   // Another session in its folder (the pane's ＋): removing the first keeps the worktree for it.
   await page.locator('.pane .tab-new').click()
@@ -403,8 +458,52 @@ try {
     check('let go of, removing it again takes the rest away, and its branch', await until(page, async () => !existsSync(held.worktree.path) && !branches().includes(held.worktree.branch) && !saved().sessions.some((s) => s.id === held.id), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
   }
 
-  // Handed off from a session in a worktree: the new one works there too, and keeps it while it is there.
+  // A turn can start after the confirmation, while the sleep request is still being delivered.
   await page.locator('.pane .tab', { hasText: 'Handed work' }).click()
+  const handedRunning = () => page.evaluate(() => window.oyakata.adoptable('s_claude'))
+  check('the agent is running before trying to sleep its worktree', await until(page, handedRunning))
+  await page.getByRole('button', { name: 'Close tab Handed work' }).click()
+  await app.evaluate(({ ipcMain }) => {
+    const channel = 'pty:sleep-worktree'
+    const handle = ipcMain._invokeHandlers.get(channel)
+    if (!handle) throw new Error('Missing sleep handler')
+    ipcMain._invokeHandlers.set(channel, async (...args) => {
+      ipcMain._invokeHandlers.set(channel, handle)
+      await new Promise((release) => { globalThis.releaseWorktreeSleep = release })
+      try { return await handle(...args) } finally { globalThis.worktreeSleepHandled = true }
+    })
+  })
+  await handedRow.click({ button: 'right' })
+  await page.getByText('Sleep worktree', { exact: true }).click()
+  check('the confirmed sleep request is held before it is handled',
+    await until(page, () => app.evaluate(() => typeof globalThis.releaseWorktreeSleep === 'function')))
+  await page.evaluate(() => window.oyakata.statusHook('s_claude', { name: 'UserPromptSubmit' }))
+  check('the hidden agent starts working before sleep is handled',
+    await until(page, async () => await handedRow.locator('.st-working').count() > 0) && await handedRunning())
+  await app.evaluate(() => globalThis.releaseWorktreeSleep())
+  check('sleeping the worktree leaves the newly working agent running',
+    await until(page, () => app.evaluate(() => globalThis.worktreeSleepHandled === true)) && await handedRunning())
+  // The agent can crash mid-turn, leaving its shell open and its interrupted turn recorded.
+  const worktreeShell = page.locator('.sidebar .session[data-session-id="s_handed_shell"]')
+  const shellRunning = () => page.evaluate(() => window.oyakata.adoptable('s_handed_shell'))
+  await worktreeShell.click()
+  check('the second terminal in the same worktree starts', await until(page, shellRunning))
+  await page.getByRole('button', { name: 'Close tab Worktree shell' }).click()
+  writeFileSync(crashAgent, '')
+  check('the working agent exits without ending its turn and its shell remains',
+    await until(page, async () => await handedRow.locator('.st-exited').count() > 0) && await handedRunning() && await shellRunning())
+  const interrupted = () => JSON.parse(readFileSync(join(userData, 'working-sessions.json'), 'utf8'))
+  check('the interrupted turn is recorded before sleeping the worktree', interrupted().includes('s_claude'))
+  await worktreeShell.click({ button: 'right' })
+  await page.getByText('Sleep worktree', { exact: true }).click()
+  check('both terminals can sleep after the agent has exited',
+    await until(page, async () => !(await handedRunning()) && !(await shellRunning())))
+  check('sleep leaves the interrupted turn recorded for recovery', interrupted().includes('s_claude'))
+  await removeSessionRow('Worktree shell')
+  await worktreeShell.waitFor({ state: 'detached' })
+
+  // Handed off from a session in a worktree: the new one works there too, and keeps it while it is there.
+  await handedRow.click()
   await page.getByRole('button', { name: 'Hand off' }).click()
   await page.getByRole('menu', { name: 'Hand off to' }).getByRole('menuitem', { name: 'Codex' }).click()
   check('the session handed off to works in the same worktree', await until(page, async () => saved().sessions.some((s) => s.vendor === 'codex' && s.cwd === handed && s.worktree?.path === handed)), JSON.stringify(saved().sessions.map((s) => [s.vendor, s.cwd === handed, s.worktree?.path === handed])))
@@ -727,18 +826,24 @@ try {
   const prBox = await pullRequestIn()
   await prBox.fill('#99')
   check('a pull request not there says so', await until(page, async () => /There is no such pull request in this repository/.test(await onBranch.innerText()), 10000), await onBranch.innerText())
-  await prBox.fill('https://github.com/example/app/pull/7/files')
-  check('one named by its page is looked up and shown: its title, its state and its branch', await until(page, async () => /#7 Review me/.test(await onBranch.innerText()) && /Open for review · feature\/review-me/.test(await onBranch.innerText()), 10000), await onBranch.innerText())
-  await prBox.fill('https://github.com/someone/else/pull/7')
-  check('one in another repository is refused', await until(page, async () => /That pull request is in another repository/.test(await onBranch.innerText()), 10000), await onBranch.innerText())
   await prBox.fill('gh pr checkout 7')
   check('the command that checks it out names it too', await until(page, async () => /#7 Review me/.test(await onBranch.innerText()), 10000))
+  await prBox.fill('https://github.com/someone/else/pull/7')
+  check('one in another repository is refused', await until(page, async () => /That pull request is in another repository/.test(await onBranch.innerText()), 10000), await onBranch.innerText())
+  const reviewUrl = 'https://github.com/example/app/pull/7'
+  await prBox.fill(`${reviewUrl}/files?view=split#diff`)
+  check('one named by its page is looked up and shown: its title, its state and its branch', await until(page, async () => /#7 Review me/.test(await onBranch.innerText()) && /Open for review · feature\/review-me/.test(await onBranch.innerText()), 10000), await onBranch.innerText())
   await shot('worktree-9-pull-request.png')
   await page.keyboard.press('Escape')
   await page.locator('.new-page .start').click()
   const onReview = () => saved().sessions.find((s) => s.worktreeOnBranch?.branch === 'feature/review-me')
   check('the worktree is made on its branch, fetched from the remote first', await until(page, async () => !!onReview(), GIT_CHAIN_MS) && existsSync(join(onReview().worktreeOnBranch.path, 'REVIEW.md')), await draftDetail())
   check('following the remote’s branch, to pull and push', git(onReview().worktreeOnBranch.path, 'rev-parse', '--abbrev-ref', '@{upstream}') === 'origin/feature/review-me')
+  const linkedReview = page.locator('.sidebar').getByRole('link', { name: 'Linked PR #7' })
+  check('starting from the files page saves the canonical pull request URL', onReview().worktreeOnBranch.githubLink === reviewUrl)
+  check('the sidebar links to the pull request itself', await linkedReview.count() === 1 && await linkedReview.getAttribute('href') === reviewUrl)
+  await linkedReview.click()
+  check('the sidebar opens the canonical pull request URL', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestOpened)) === reviewUrl))
   // One from a fork: its commits, as the remote keeps them for it, on a branch of its number.
   const forkBox = await pullRequestIn()
   await forkBox.fill('8')
@@ -789,10 +894,7 @@ try {
   const afterDelete = await page.evaluate((folder) => window.oyakata.createWorktree(folder, { name: 'default-source' }), repo)
   check('a deleted preference falls back to the repository default', restoreDefault?.default === 'origin/main' && afterDelete.ok && existsSync(join(afterDelete.path, 'REMOTE.md')))
 } finally {
-  await app.close()
-  // git keeps the worktrees' bookkeeping in the repository, which goes with the folder. The session
-  // host, whose copy is in the folder, may take a moment more to end.
-  rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

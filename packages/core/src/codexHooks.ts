@@ -107,6 +107,7 @@ export function codexHookArgs(
   sha256Hex: (text: string) => string,
   /** The relay that waits for the chat's answer (`codexPermissionRelay`); without it, PermissionRequest only reports. */
   permissionRelayPath?: string,
+  statusHooks = true,
 ): string[] | null {
   // The path ends up inside a TOML literal string and a shell command.
   const plain = /^[\w:\\/.~-]+$/
@@ -114,6 +115,7 @@ export function codexHookArgs(
   const args: string[] = []
   const trust: string[] = []
   for (const [event, label] of Object.entries(CODEX_STATUS_HOOKS)) {
+    if (!statusHooks && event !== 'PermissionRequest') continue
     const waits = event === 'PermissionRequest' && permissionRelayPath !== undefined
     const command = waits ? permissionRelayPath : relayPath
     const timeout = waits ? CODEX_PERMISSION_TIMEOUT_SEC : TIMEOUT_SEC

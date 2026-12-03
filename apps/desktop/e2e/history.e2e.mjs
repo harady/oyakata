@@ -432,12 +432,7 @@ try {
     (await started.locator('.pane .tab.on').innerText()).includes('Resume as the app opens') &&
     launchesOf(coldId).length === 1))
 } finally {
-  await runningApp?.close()
-  try {
-    rmSync(userData, { recursive: true, force: true, maxRetries: 3 })
-  } catch {
-    // Windows may still hold a file a moment.
-  }
+  await runningApp?.close().catch(() => {})
 }
 if (failed) {
   console.log(`${failed} failed`)

@@ -15,8 +15,9 @@
 import { parseClaudeTranscriptLine, type ChatEntry } from './chat.ts'
 import { parseCodexRolloutLine } from './codexChat.ts'
 import { codexRolloutInfo } from './agentInfo.ts'
-import type { AppState, Session, SessionView, VendorId } from './index.ts'
+import { defaultTitle, type AppState, type Session, type SessionView, type VendorId } from './index.ts'
 import { newId } from './ids.ts'
+import { cleanName } from './names.ts'
 import { isValidVendorSessionId } from './resume.ts'
 import { unarchiveSession } from './sessionFlags.ts'
 import { newSessionViewFields } from './settings.ts'
@@ -257,6 +258,21 @@ export function codexThreadNames(text: string): Map<string, string> {
     if (!had || at >= had.at) names.set(id, { name, at })
   }
   return new Map([...names].map(([id, v]) => [id, v.name]))
+}
+
+/** Use the Codex conversation name until the user gives the tab its own name. */
+export function applyCodexThreadNames(state: AppState, entries: readonly (readonly [string, string])[]): AppState {
+  if (!entries.length) return state
+  const names = new Map(entries)
+  const sessions = state.sessions.map((session) => {
+    if (session.vendor !== 'codex' || session.draft || session.titleSince || !session.vendorSessionId) return session
+    // Older CLI and scheduled sessions did not mark explicit names. Keep existing
+    // names of unknown origin unless they are the vendor-and-folder default.
+    if (!session.titleTracksCodex && session.title !== defaultTitle(session.vendor, session.cwd)) return session
+    const title = cleanName(names.get(session.vendorSessionId) ?? '')
+    return title && title !== session.title ? { ...session, title, titleTracksCodex: true as const } : session
+  })
+  return sessions.some((session, i) => session !== state.sessions[i]) ? { ...state, sessions } : state
 }
 
 /**
@@ -505,6 +521,7 @@ export function resumePastConversation(
     title: c.title.trim() || c.id.slice(0, 8),
     createdAt: Date.now(),
     vendorSessionId: c.id,
+    ...(c.vendor === 'codex' ? { titleTracksCodex: true } : {}),
     ...newSessionViewFields(state.settings, c.vendor, view),
     ...(c.worktree ? { worktree: c.worktree } : {}),
   }

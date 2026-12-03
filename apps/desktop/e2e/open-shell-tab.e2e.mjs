@@ -58,6 +58,16 @@ const app = await electron.launch({
   args: [appDir],
   env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home') },
 })
+const shot = async (name) => {
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  mkdirSync(shotsDir, { recursive: true })
+  writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
+}
 try {
   const page = await app.firstWindow()
   const source = page.locator('.tab').filter({ hasText: 'Worktree session' })
@@ -67,14 +77,7 @@ try {
   await source.click({ button: 'right' })
   const open = page.getByRole('menuitemradio', { name: 'Open terminal here', exact: true })
   await open.waitFor()
-  const png = await app.evaluate(async ({ BrowserWindow }) => {
-    const contents = BrowserWindow.getAllWindows()[0].webContents
-    contents.invalidate()
-    await new Promise((resolve) => setTimeout(resolve, 400))
-    return (await contents.capturePage()).toPNG().toString('base64')
-  })
-  mkdirSync(shotsDir, { recursive: true })
-  writeFileSync(join(shotsDir, 'open-shell-tab.png'), Buffer.from(png, 'base64'))
+  await shot('open-shell-tab.png')
   await open.click()
   await pane.locator('.tab[aria-selected="true"][data-vendor="shell"]').filter({ hasText: 'Shell · frontend' }).waitFor()
   assert.deepEqual(await pane.locator('.tab-title').allTextContents(), ['Worktree session', 'Shell · frontend', 'Active session', 'notes.txt'])
@@ -134,6 +137,29 @@ try {
   assert.deepEqual(await pane.locator('.tab-title').allTextContents(), ['Worktree session', 'Shell · frontend', 'Shell · frontend', 'Active session', 'notes.txt'])
   assert.equal(await page.locator('.pane').count(), 2)
   console.log('PASS Ctrl+T opens a terminal tab in the current worktree and pane')
+
+  if (process.platform === 'win32') {
+    const plus = pane.getByRole('button', { name: 'New session in this pane', exact: true })
+    await plus.press('ArrowDown')
+    const options = page.getByRole('menu', { name: 'New tab options' })
+    await options.getByRole('menuitem', { name: 'Open terminal with…' }).press('Enter')
+    const presets = page.getByRole('menu', { name: 'Open terminal with…' })
+    await presets.getByRole('menuitem', { name: 'Windows PowerShell' }).waitFor()
+    await shot('open-shell-with-preset.png')
+    await presets.getByRole('menuitem', { name: 'Command Prompt' }).press('Enter')
+    const prompt = pane.locator('.tab[data-vendor="shell"]').filter({ has: page.locator('.tab-title').getByText('Command Prompt', { exact: true }) })
+    await prompt.waitFor()
+    assert.equal(await prompt.getAttribute('aria-selected'), 'true')
+    await pane.locator('.xterm-rows').getByText(/Microsoft Windows/).waitFor()
+    const chosen = () => saved().sessions.find((item) => item.title === 'Command Prompt')
+    for (const end = Date.now() + 5000; !chosen() && Date.now() < end;) await delay(50)
+    assert.equal(chosen()?.windowsShell, 'cmd')
+    assert.equal(chosen()?.cwd, folder)
+    assert.deepEqual(chosen()?.worktree, worktree)
+    assert.equal(saved().settings.shell, `"${process.execPath}" "${shell}" "configured shell argument"`)
+    await prompt.getByRole('button', { name: 'Close tab Command Prompt' }).click()
+    console.log('PASS A shell chosen from the pane plus opens in the same worktree without changing the configured shell')
+  }
 
   for (const [direction, axis] of [['right', 'x'], ['down', 'y']]) {
     const ids = new Set(saved().sessions.map((s) => s.id))
