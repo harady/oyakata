@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { askAnswered, askAnswerKeys, claudeInputEmpty, claudeInputHolds, claudeInputTyped, codexInputEmpty, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, selectorOpen } from './index.ts'
+import { askAnswered, askAnswerKeys, claudeInputEmpty, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, selectorOpen } from './index.ts'
 
 const color = { question: 'Which color?', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }
 const toppings = { question: 'Which toppings?', options: [{ label: 'Egg' }, { label: 'Leek' }, { label: 'Pork' }], multiSelect: true }
@@ -53,6 +53,38 @@ test('the choices a selector shows are read off the screen, in order from 1', ()
   assert.equal(isFeedbackChoice('Yes, manually approve edits'), false)
 })
 
+const modelSwitch = [
+  '  Approaching rate limits',
+  '  Switch to sample-mini for lower credit usage?',
+  '',
+  '› 1. Switch to sample-mini                  Uses fewer credits',
+  '                                            for short tasks.',
+  '  2. Keep current model',
+  '  3. Keep current model (never show again)  Hide model reminders.',
+  '',
+  '  enter select · esc back',
+]
+
+test('reads the Codex model switch question and its numbered shortcuts', () => {
+  assert.deepEqual(codexModelSwitchMenu(['  1. Old output', ...modelSwitch]), {
+    title: 'Approaching rate limits',
+    question: 'Switch to sample-mini for lower credit usage?',
+    options: [
+      { number: 1, label: 'Switch to sample-mini', description: 'Uses fewer credits for short tasks.' },
+      { number: 2, label: 'Keep current model', description: '' },
+      { number: 3, label: 'Keep current model (never show again)', description: 'Hide model reminders.' },
+    ],
+  })
+})
+
+test('leaves other or partial menus to the terminal', () => {
+  assert.equal(codexModelSwitchMenu(modelSwitch.slice(1)), null)
+  assert.equal(codexModelSwitchMenu(modelSwitch.filter((line) => !line.startsWith('  2.'))), null)
+  assert.equal(codexModelSwitchMenu([...modelSwitch, '› Write a test']), null)
+  assert.equal(codexModelSwitchMenu(modelSwitch.map((line) => line.replace('enter select', 'enter continue'))), null)
+  assert.equal(codexModelSwitchMenu(modelSwitch.map((line) => line.replace('› 1.', '  1.'))), null)
+})
+
 // Screens as Claude Code 2.1 and Codex draw them, read off a terminal and trimmed (private
 // settings and rules replaced with neutral ones).
 const rule = '─'.repeat(60)
@@ -89,6 +121,14 @@ test("what is typed in Claude Code's input box is read, its lines joined", () =>
   assert.equal(claudeInputTyped(['', ...inputBox('❯ [Pasted text #1 +3 lines]and mine')]), '[Pasted text #1 +3 lines]and mine')
   assert.equal(claudeInputTyped(['', rule, '❯ first line', 'second line', rule]), 'first linesecond line')
   assert.equal(claudeInputTyped(['  Select model', '  Enter to confirm · Esc to exit']), null)
+})
+
+test("Claude Code's unstyled example is empty only with evidence from its cursor and input", () => {
+  const example = inputBox('❯\u00a0Try "fix typecheck errors"')
+  assert.equal(claudeInputEmpty(example, true), true)
+  assert.equal(claudeInputEmpty(example), false)
+  assert.equal(claudeInputEmpty(inputBox('❯ Try "fix typecheck errors" now'), true), false)
+  assert.equal(claudeInputEmpty([rule, '❯ Try "fix typecheck errors"', 'next line', rule], true), false)
 })
 
 test("Claude Code's input box is told to hold a pasted text, wrapped or shown in its place", () => {

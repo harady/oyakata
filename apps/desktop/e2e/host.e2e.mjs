@@ -10,6 +10,8 @@
 //   pnpm build && node e2e/host.e2e.mjs
 //
 // Runs hidden like layout.e2e.mjs.
+// The shared cleanup owns all tempFolder directories. It can retry locked files on Windows
+// after the check ends, without obscuring the check's result.
 
 import { _electron as electron, chromium } from 'playwright-core'
 import { spawn, spawnSync } from 'node:child_process'
@@ -158,7 +160,6 @@ try {
     }
   }
   await sleep(500)
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
 // The app's main process killed outright (as the system's task manager does): its host and the
@@ -268,7 +269,6 @@ try {
     }
   }
   await sleep(800)
-  rmSync(crashData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
 // Left running when the app goes (OYAKATA_KEEP_SESSIONS=1), the host is found again by the app
@@ -419,7 +419,6 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
     }
   }
   await sleep(800)
-  rmSync(keptData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
 // A note left behind (the computer restarted, say) whose process ID is another program's now:
@@ -450,7 +449,6 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
     await app.close()
     other.kill()
     await sleep(500)
-    rmSync(staleData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 }
 
@@ -532,7 +530,6 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
     }
     if (alive(app.proc.pid)) spawnSync('taskkill', ['/PID', String(app.proc.pid), '/T', '/F'], { stdio: 'ignore' })
     await sleep(800)
-    rmSync(promptData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 }
 
@@ -595,7 +592,6 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
       }
     }
     await sleep(800)
-    rmSync(renewData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 }
 
@@ -650,7 +646,6 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
       }
     }
     await sleep(800)
-    rmSync(slowData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 }
 
@@ -730,7 +725,6 @@ process.stdin.resume()
       else process.kill(oldHost, 'SIGKILL')
     }
     await sleep(800)
-    rmSync(oldData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 }
 
@@ -766,7 +760,6 @@ process.stdin.resume()
     await plain.close()
     if (plainHost && alive(plainHost)) spawnSync('taskkill', ['/PID', String(plainHost), '/T', '/F'], { stdio: 'ignore' })
     await sleep(800)
-    rmSync(plainData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 }
 

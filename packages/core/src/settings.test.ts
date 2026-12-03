@@ -43,6 +43,24 @@ test('the session format defaults to chat where available and accepts explicit c
   assert.equal(parseSettings({ defaultSessionView: 'unknown' }).defaultSessionView, undefined)
 })
 
+test('browser preferences remain opt-in and survive loading saved settings', () => {
+  const original = parseSettings({ theme: 'dark' })
+  assert.equal(original.browserLinksInApp, undefined)
+  assert.equal(original.cleanBrowserUserAgent, undefined)
+  const patch = { browserLinksInApp: true, cleanBrowserUserAgent: true }
+  const initial = createInitialState()
+  const enabled = updateSettings(initial, patch)
+  const restored = parseSettings(JSON.parse(JSON.stringify(enabled.settings)))
+  assert.equal(restored.browserLinksInApp, true)
+  assert.equal(restored.cleanBrowserUserAgent, true)
+  const disabled = updateSettings(enabled, { browserLinksInApp: false, cleanBrowserUserAgent: false }).settings
+  assert.equal(disabled?.browserLinksInApp, undefined)
+  assert.equal(disabled?.cleanBrowserUserAgent, undefined)
+  const invalid = parseSettings({ browserLinksInApp: 'true', cleanBrowserUserAgent: 'true' })
+  assert.equal(invalid.browserLinksInApp, undefined)
+  assert.equal(invalid.cleanBrowserUserAgent, undefined)
+})
+
 test('environment variables are read one NAME=value a line', () => {
   assert.deepEqual(parseEnvLines('# proxy\nHTTPS_PROXY = http://proxy:8080\n\nEMPTY=\nA=b=c'), { HTTPS_PROXY: 'http://proxy:8080', EMPTY: '', A: 'b=c' })
   // Not a name, no "=", or the app's own: skipped.

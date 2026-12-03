@@ -13,6 +13,7 @@ import {
   pastGrokConversation,
   pastConversationIn,
   pastConversationMatches,
+  pastConversationMetadata,
   pastHead,
   resumePastConversation,
   sessionOfConversation,
@@ -155,14 +156,24 @@ test('resuming: a new session on the conversation, or the one that holds it alre
   const terminalSettings = { defaultSessionView: 'terminal' as const }
   const terminal = resumePastConversation({ ...state, settings: terminalSettings }, c, 's_terminal')!
   assert.equal(terminal.session.chatOnly, undefined)
+  assert.equal(resumePastConversation(state, c, 's_explicit', 'terminal')?.session.chatOnly, undefined)
   const again = resumePastConversation({ ...made.state, settings: terminalSettings }, c, 's_other')!
   assert.deepEqual([again.existing, again.session.id, again.state.sessions.length], [true, 's_new', 1])
   assert.equal(again.session.chatOnly, true)
   const archived: AppState = archiveSession(made.state, 's_new')
   const back = resumePastConversation(archived, c)!
   assert.deepEqual([back.existing, back.session.archived], [true, undefined])
+  const backInTerminal = resumePastConversation(archived, c, 's_other', 'terminal')!
+  assert.deepEqual([backInTerminal.session.id, backInTerminal.session.chatOnly, backInTerminal.session.view], ['s_new', undefined, undefined])
   // Only a conversation ID of the plain form is taken (it ends up on a command line).
   assert.equal(resumePastConversation(state, { ...c, id: 'x; rm -rf /' }), null)
+})
+
+test('history counts text messages only when the whole transcript is available', () => {
+  const answer = reply('Done')
+  const sample = lines(user('Help'), { ...answer, message: { ...answer.message, model: 'fixture-model' } })
+  assert.deepEqual(pastConversationMetadata('claude', sample, true), { model: 'fixture-model', messageCount: 2 })
+  assert.deepEqual(pastConversationMetadata('claude', 'partial\n' + sample, false), { model: 'fixture-model' })
 })
 
 // Grok Build 1.0.92: summary.json, and chat_history.jsonl (their other fields left out).

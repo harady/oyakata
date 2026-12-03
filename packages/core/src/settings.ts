@@ -11,6 +11,7 @@ import { VENDORS, hasChatView, vendorById } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
+import { parseRepositoryPreferences, type RepositoryPreference } from './repositoryPreferences.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
 import { parseQuickCommands, type QuickCommand } from './quickCommands.ts'
 import { cleanTerminalPalette, type TerminalPalette } from './terminalPalette.ts'
@@ -185,6 +186,10 @@ export interface AppSettings {
   terminalClipboardWrites?: false
   /** The unmodified Japanese Yen key sends a backslash in macOS terminals. */
   terminalYenBackslash?: true
+  /** Open web links from desktop chats and terminals in the app by default. */
+  browserLinksInApp?: true
+  /** Use the Chromium user agent without the application and Electron version tokens. */
+  cleanBrowserUserAgent?: true
   /** Text size in the chat view. Missing means standard; only `large` is stored. */
   chatTextSize?: 'large'
   /** The app's language. Missing means the system's language (Japanese for Japanese, English otherwise). */
@@ -214,6 +219,8 @@ export interface AppSettings {
   branchPrefix?: string
   /** Each project's command to run in its new worktrees, by project (see worktreeSetup.ts). */
   worktreeSetups?: Record<string, WorktreeSetup>
+  /** Local starting branches and sidebar marks. */
+  repositoryPreferences?: RepositoryPreference[]
   /** Commands explicitly saved by the person for a project folder. */
   quickCommands?: Record<string, QuickCommand>
   /**
@@ -459,6 +466,8 @@ export function updateSettings(
     notifyFinished?: boolean | 'sound'
     terminalClipboardWrites?: boolean
     terminalYenBackslash?: boolean
+    browserLinksInApp?: boolean
+    cleanBrowserUserAgent?: boolean
     notifyNeedsYou?: boolean | 'sound'
     mobile?: boolean
     language?: LanguageSetting
@@ -573,6 +582,11 @@ export function updateSettings(
   if ('terminalYenBackslash' in patch) {
     if (patch.terminalYenBackslash === true) next.terminalYenBackslash = true
     else delete next.terminalYenBackslash
+  }
+  for (const key of ['browserLinksInApp', 'cleanBrowserUserAgent'] as const) {
+    if (!(key in patch)) continue
+    if (patch[key] === true) next[key] = true
+    else delete next[key]
   }
   if ('mobile' in patch) {
     if (patch.mobile === true) next.mobile = true
@@ -807,10 +821,14 @@ export function parseSettings(raw: unknown): AppSettings {
   if (worktreeSetups) settings.worktreeSetups = worktreeSetups
   const quickCommands = parseQuickCommands(r.quickCommands)
   if (quickCommands) settings.quickCommands = quickCommands
+  const repositoryPreferences = parseRepositoryPreferences(r.repositoryPreferences)
+  if (repositoryPreferences) settings.repositoryPreferences = repositoryPreferences
   if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
   if (r.notifyFinished === false || r.notifyFinished === 'sound') settings.notifyFinished = r.notifyFinished
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
   if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
+  if (r.browserLinksInApp === true) settings.browserLinksInApp = true
+  if (r.cleanBrowserUserAgent === true) settings.cleanBrowserUserAgent = true
   if (r.notifyNeedsYou === false || r.notifyNeedsYou === 'sound') settings.notifyNeedsYou = r.notifyNeedsYou
   if (r.mobile === true) settings.mobile = true
 

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 
 import { matchShortcut, PROBLEM_REPORTS_URL, repeatsWhileHeld, type ShortcutId } from '@oyakata/core'
 import type { MenuAction } from '../../shared/api'
 import { t } from './i18n'
-import { openInBrowser } from './browser'
+import { openInBrowser } from './browserOpen'
 import { toggleSide } from './rightSidebar'
 import { requestChangesFind } from './changesFind'
 import { requestBrowserFind } from './browser'
@@ -193,6 +193,7 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: strin
   const ref = useRef(actions)
   ref.current = actions
   useEffect(() => {
+    const hasOverlay = () => document.querySelector('dialog:modal, .modal-backdrop, .palette-overlay') !== null
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement && e.target.hasAttribute('data-shortcut-capture')) return
       const id = matchShortcut(e)
@@ -202,7 +203,7 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: strin
           e.target instanceof Element && e.target.closest('.xterm')) return
       const windowAction = WINDOW_ACTIONS[id]
       // While a dialog or palette is open, keys act on it, not on the sessions behind it.
-      if (!windowAction && document.querySelector('.modal-backdrop, .palette-overlay')) return
+      if (!windowAction && hasOverlay()) return
       if (id === 'findInTerminal' && (requestBrowserFind(e.target) || requestChangesFind(e.target))) {
         e.preventDefault()
         e.stopPropagation()
@@ -219,7 +220,7 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: strin
       else run?.(e.key)
     }
     const moveConversation = (step: -1 | 1) => {
-      if (document.querySelector('.modal-backdrop, .palette-overlay')) return
+      if (hasOverlay()) return
       ref.current[step === -1 ? 'conversationBack' : 'conversationForward']?.()
     }
     const off = window.oyakata.onConversationHistoryMove(moveConversation)

@@ -181,6 +181,9 @@ try {
   // feature.ts +3 (committed), README.md +1 −1 and notes.md +2 (not committed).
   check('in lines added and removed over both groups', (await chip.textContent()).replace(/\s+/g, ' ').trim() === '+6 −1', await chip.textContent())
   check('and how many files, for the pointer and a screen reader', (await chip.getAttribute('aria-label')) === `${linked ? 4 : 3} files changed: 6 lines added, 1 removed`, await chip.getAttribute('aria-label'))
+  check('the chip explains its line counts without adding another control',
+    (await chip.getAttribute('title')).includes('Source and other files: +6 −1') &&
+    (await chip.getAttribute('aria-description')) === 'Source and other files: +6 −1')
 
   await chip.click()
   const frame = page.locator('.right-side')
@@ -649,6 +652,13 @@ try {
   await after.waitFor()
   check('the expanded image row shows both revisions', (await before.getAttribute('src')).endsWith(beforeImage) && (await after.getAttribute('src')).endsWith(afterImage))
   await shot('changes-image-comparison.png')
+  const mode = icon.getByRole('combobox', { name: 'Image comparison mode' })
+  await mode.selectOption('swipe')
+  await icon.getByRole('slider', { name: 'Reveal after image' }).press('Home')
+  check('swipe can reveal only the before revision', (await after.evaluate((img) => img.style.clipPath)).includes('100%'))
+  await mode.selectOption('overlay')
+  await icon.getByRole('slider', { name: 'After image opacity' }).press('End')
+  check('overlay can reveal the after revision at full opacity', (await after.evaluate((img) => img.style.opacity)) === '1')
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
   await frame.locator('.right-side-folder', { hasText: 'feature' }).waitFor()
   check('the same image path in another folder opens without the previous image', (await after.count()) === 0 && (await icon.locator('.changes-file-row').getAttribute('aria-expanded')) === 'false')
@@ -690,10 +700,25 @@ try {
   await rootImage.waitFor()
   check('a historical image comes from the chosen commit after its removal from HEAD',
     (await rootImage.getAttribute('src')).endsWith(beforeImage) && (await root.getByRole('img', { name: 'Before' }).count()) === 0)
+  check('an added image has no two-image controls', await root.getByRole('combobox', { name: 'Image comparison mode' }).count() === 0)
   const changePath = (path) => page.evaluate(([folder, file]) => window.oyakata.changeFilePath(folder, file), [tree, path])
   check('a deleted historical file has no working copy to open', await changePath('icon.png') === null)
   check('a change path outside the session folder is refused', await changePath('../outside.txt') === null)
   await comparison.selectOption('')
+  writeFileSync(join(tree, 'preview.html'), '<h1>Working HTML preview</h1>\n')
+  const previewRow = uncommitted.locator('.changes-file', { has: page.getByText('preview.html', { exact: true }) })
+  check('the list picks up changes to the HTML file', await until(page, async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    return previewRow.isVisible()
+  }))
+  await previewRow.locator('.changes-file-row').click()
+  await previewRow.getByRole('button', { name: 'Open preview to the side' }).click()
+  check('the HTML action opens a preview beside the session', await until(page, async () =>
+    (await page.locator('.pane').count()) === 2 &&
+    await page.getByRole('tab', { name: 'Preview of preview.html' }).isVisible() &&
+    await page.getByRole('tab', { name: 'In the worktree' }).isVisible()))
+  await page.getByRole('button', { name: 'Close tab Preview of preview.html' }).click()
+  await page.getByRole('tab', { name: 'In the worktree' }).click()
   const changedFile = uncommitted.locator('.changes-file', { has: page.getByText('feature.ts', { exact: true }) })
   await changedFile.locator('.changes-file-row').click()
   await changedFile.getByRole('button', { name: 'Open file', exact: true }).click()

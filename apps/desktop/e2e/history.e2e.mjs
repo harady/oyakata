@@ -77,7 +77,7 @@ const claudeFile = (id, folder, lines) => {
 }
 const at = (minutesAgo) => new Date(Date.now() - minutesAgo * 60_000).toISOString()
 const user = (id, cwd, text, uuid, branch = 'main', when = at(60)) => ({ type: 'user', uuid, sessionId: id, cwd, gitBranch: branch, timestamp: when, message: { role: 'user', content: text } })
-const agent = (id, cwd, text, uuid) => ({ type: 'assistant', uuid, sessionId: id, cwd, gitBranch: 'main', timestamp: at(59), message: { id: `msg_${uuid}`, role: 'assistant', content: [{ type: 'text', text }] } })
+const agent = (id, cwd, text, uuid) => ({ type: 'assistant', uuid, sessionId: id, cwd, gitBranch: 'main', timestamp: at(59), message: { id: `msg_${uuid}`, role: 'assistant', model: 'fixture-model', content: [{ type: 'text', text }] } })
 const readmeFile = claudeFile(ids.readme, app, [
   user(ids.readme, app, 'Tidy the README', 'r1'),
   { type: 'ai-title', aiTitle: 'README cleanup', sessionId: ids.readme },
@@ -98,7 +98,7 @@ claudeFile(ids.held, app, [user(ids.held, app, 'Held by a session already', 'h1'
 claudeFile(ids.gone, gone, [user(ids.gone, gone, 'In a folder taken away since', 'g1')])
 // A long one: its first prompt at the head, then a lot, then its title at the end (only both ends are read).
 const filler = Array.from({ length: 400 }, (_, i) => ({ type: 'user', uuid: `f${i}`, sessionId: ids.big, cwd: app, timestamp: at(30), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${i}`, content: 'x'.repeat(1000) }] } }))
-claudeFile(ids.big, app, [user(ids.big, app, 'Rewrite the parser', 'b1'), ...filler, { type: 'custom-title', customTitle: 'Parser rewrite', sessionId: ids.big }])
+const bigFile = claudeFile(ids.big, app, [user(ids.big, app, 'Rewrite the parser', 'b1'), ...filler, { type: 'custom-title', customTitle: 'Parser rewrite', sessionId: ids.big }])
 
 // Codex: <home>/sessions/YYYY/MM/DD/rollout-*.jsonl, named in session_index.jsonl.
 const codexHome = join(userData, 'codex-home')
@@ -275,11 +275,42 @@ try {
   await page.keyboard.press('Escape')
   check('keyboard opens and dismisses the copy menu, returning focus to the row', !(await copyMenu.isVisible()) &&
     await readmeHead.evaluate((el) => el === document.activeElement))
+  await readmeHead.press('Shift+F10')
+  await copyMenu.getByRole('menuitem', { name: 'Open transcript' }).click()
+  const transcript = page.getByRole('dialog', { name: 'Conversation transcript' })
+  check('the transcript opens in a read-only viewer', await until(page, async () =>
+    (await transcript.locator('pre').innerText()).includes('the headings are in order now')) &&
+    !(await transcript.getByRole('textbox').count()))
+  const workbenchTabs = page.locator('.pane .tab')
+  const beforeTranscriptShortcut = await workbenchTabs.allInnerTexts()
+  await page.keyboard.press('Control+w')
+  check('the transcript keeps Ctrl+W from closing its workbench tab', await transcript.isVisible() &&
+    beforeTranscriptShortcut.length > 0 && JSON.stringify(await workbenchTabs.allInnerTexts()) === JSON.stringify(beforeTranscriptShortcut))
+  await page.keyboard.press('Escape')
+  check('closing the viewer returns to the history row', !(await transcript.isVisible()) &&
+    await readmeHead.evaluate((el) => el === document.activeElement))
+  await readmeHead.press('Shift+F10')
+  await copyMenu.getByRole('menuitem', { name: 'Reveal transcript' }).click()
+  check('Reveal requests the transcript file in its folder', await until(page, async () => {
+    const opened = await electronApp.evaluate(() => globalThis.oyakataTestOpened)
+    return opened?.path === readmeFile && opened?.how === 'shown in its folder'
+  }))
+  const tailMarker = 'the end of an oversized record'
+  appendFileSync(bigFile, JSON.stringify(agent(ids.big, app, 'x'.repeat(300 * 1024) + tailMarker, 'b2')) + '\n')
+  const bigHead = rows.filter({ hasText: 'Parser rewrite' }).locator('.history-head')
+  await bigHead.press('Shift+F10')
+  await copyMenu.getByRole('menuitem', { name: 'Open transcript' }).click()
+  await transcript.getByText('Showing the latest part of this transcript.').waitFor()
+  const bigTail = await transcript.locator('pre').textContent()
+  check('an oversized final record keeps its readable tail within the display limit',
+    bigTail?.includes(tailMarker) && bigTail.length <= 256 * 1024)
+  await page.keyboard.press('Escape')
 
   // A row opens to its details, and resumes it.
   await readmeRow.locator('.history-head').click()
   const details = readmeRow.locator('.history-details')
   check('a row opens to what was asked first, and the latest turns', await until(page, async () => (await details.innerText()).includes('Tidy the README') && (await details.innerText()).includes('the headings are in order now')), await details.innerText())
+  check('the history details show the model and text message count', (await details.innerText()).includes('Model: fixture-model · 2 text messages'))
   await shot('history-2-details.png')
   await details.getByRole('button', { name: 'Resume' }).click()
   const resumed = () => saved().sessions.find((s) => s.vendorSessionId === ids.readme)
@@ -349,6 +380,14 @@ try {
   check('a project outside the latest 32 shows that the loaded history is partial', await until(page, () => partial.isVisible()) && (await rows.count()) === 0)
   await side.getByRole('button', { name: 'Show more' }).click()
   check('showing more finds the older conversations in that project', await until(page, async () => (await titles()).includes('Readme refreshed')) && !(await partial.isVisible()))
+  await side.getByRole('radio', { name: 'All' }).click()
+  const olderHead = rows.filter({ has: page.getByText('Archived example 1', { exact: true }) }).locator('.history-head')
+  await olderHead.press('Shift+F10')
+  await copyMenu.getByRole('menuitem', { name: 'Resume in terminal' }).click()
+  const olderId = 'eeeeeeee-eeee-4eee-8eee-000000000001'
+  check('the history menu resumes in a terminal even with chat as the default', await until(page, async () =>
+    saved().sessions.some((session) => session.vendorSessionId === olderId && session.cwd === other && !session.chatOnly) &&
+    launches().some((args) => Array.isArray(args) && !args.includes('-p') && args[args.indexOf('--resume') + 1] === olderId)))
 } finally {
   await electronApp.close()
   try {
