@@ -93,3 +93,26 @@ export function changeTotals(changes: BranchChanges): { added: number; removed: 
   const all = [...changes.uncommitted, ...changes.committed]
   return { added: all.reduce((n, f) => n + f.added, 0), removed: all.reduce((n, f) => n + f.removed, 0), files: all.length }
 }
+
+/** A breakdown of the same counted lines, using conventional test and generated paths. */
+export function changeLineBreakdown(changes: BranchChanges) {
+  const breakdown = {
+    source: { added: 0, removed: 0 },
+    tests: { added: 0, removed: 0 },
+    generated: { added: 0, removed: 0 },
+  }
+  for (const file of [...changes.uncommitted, ...changes.committed]) {
+    const path = file.path.toLowerCase()
+    const name = path.split('/').at(-1) ?? ''
+    const category = /(?:^|\/)(?:__generated__|generated|dist|build|coverage|node_modules)\//.test(path) ||
+      /(?:\.generated\.|\.min\.|\.lock$)/.test(name) || /^(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml)$/.test(name)
+      ? 'generated'
+      : /(?:^|\/)(?:tests?|__tests__|__snapshots__|spec|e2e)\//.test(path) ||
+        /(?:\.(?:test|spec)\.|\.snap$|_test\.[^.]+$|^test_[^.]+\.)/.test(name)
+        ? 'tests'
+        : 'source'
+    breakdown[category].added += file.added
+    breakdown[category].removed += file.removed
+  }
+  return breakdown
+}

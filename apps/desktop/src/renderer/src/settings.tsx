@@ -603,9 +603,37 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
         <DefaultsRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />
       ))}
       <WorktreeSettings settings={props.settings} update={props.update} />
+      <GitHubBudgetSetting />
       <WorktreeSetupSettings state={props.state} update={props.update} />
     </>
   )
+}
+
+function GitHubBudgetSetting() {
+  const [result, setResult] = useState<Awaited<ReturnType<typeof window.oyakata.githubBudget>>>()
+  const [loading, setLoading] = useState(false)
+  const load = async () => {
+    setLoading(true)
+    try {
+      setResult(await window.oyakata.githubBudget())
+    } catch {
+      setResult({ ok: false, error: 'The GitHub request failed.' })
+    } finally {
+      setLoading(false)
+    }
+  }
+  const names = { core: 'REST', graphql: 'GraphQL', search: t('Search') }
+  return <div className="setting">
+    <span className="setting-name">{t('GitHub API budget')}</span>
+    <div>
+      <button type="button" disabled={loading} onClick={() => void load()}>{t(loading ? 'Loading…' : 'Check budget')}</button>
+      {result?.ok ? <ul className="github-budget-rows">
+        {result.rows.map((row) => <li key={row.kind}>{t('{kind}: {remaining} of {limit} remaining', { kind: names[row.kind], remaining: row.remaining, limit: row.limit })}
+          {row.reset > 0 && <small>{t('Resets at {time}', { time: new Date(row.reset * 1000).toLocaleString() })}</small>}
+        </li>)}
+      </ul> : result && <p className="hint" role="status">{t(result.error)}</p>}
+    </div>
+  </div>
 }
 
 /** Where new sessions' worktrees go, and what their branches start with. */
