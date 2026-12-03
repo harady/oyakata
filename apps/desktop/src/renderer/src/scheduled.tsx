@@ -97,12 +97,12 @@ export function ScheduledPage(props: {
   const [draft, setDraft] = useState<ScheduledTask | null>(null)
   const [problem, setProblem] = useState('')
   const [search, setSearch] = useState('')
+  const taskRows = useRef<HTMLUListElement>(null)
   const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>('all')
   const [agentFilter, setAgentFilter] = useState('')
   const [runFilter, setRunFilter] = useState<LastRunFilter>('all')
   const [order, setOrder] = useState<TaskOrder>('added')
   const [history, setHistory] = useState<{ taskId: string; limit: number }>()
-  const taskRows = useRef<HTMLUListElement>(null)
   useEffect(() => {
     const load = () => void window.oyakata.scheduledTasks().then(setList)
     load()
