@@ -1470,7 +1470,7 @@ export function App() {
     const opened = openDraft(state, input, id)
     const worktreeName = opts.worktreeName
     if (worktreeName) setWorktreeDraft({ id: opened.session.id, name: worktreeName })
-    else if (opts.existingWorktree) setWorktreeDraft((draft) => draft?.id === opened.session.id ? null : draft)
+    else if (opts.existingWorktree) setWorktreeDraft((draft) => draft?.id === opened.session.id ? undefined : draft)
     update((s) => {
       const draft = openDraft(s, input, id)
       return worktreeName || opts.existingWorktree
