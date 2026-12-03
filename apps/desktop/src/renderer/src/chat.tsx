@@ -654,8 +654,9 @@ function elapsedText(seconds: number): string {
 
 /** A row shows at most this many images at its end; more, and the last place counts the rest ("+N"). */
 const ROW_IMAGES = 4
-/** The height of an image at the end of a row, in CSS pixels. */
+/** The bounds of an image at the end of a row, in CSS pixels. */
 const THUMB_HEIGHT = 25
+const THUMB_MAX_WIDTH = 80
 
 /**
  * Images a tool gave (an image made, a screenshot, an image file read), small at the end of its
@@ -694,8 +695,9 @@ function loadThumb(src: string): Promise<ImageBitmap | null> {
     img.crossOrigin = 'anonymous'
     img.src = src
     await img.decode()
-    const height = Math.max(1, Math.round(THUMB_HEIGHT * window.devicePixelRatio))
-    const width = Math.max(1, Math.round((img.naturalWidth * height) / Math.max(1, img.naturalHeight)))
+    const scale = Math.min(THUMB_MAX_WIDTH / img.naturalWidth, THUMB_HEIGHT / img.naturalHeight) * window.devicePixelRatio
+    const height = Math.max(1, Math.round(img.naturalHeight * scale))
+    const width = Math.max(1, Math.round(img.naturalWidth * scale))
     return createImageBitmap(img, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' })
   })()
     .catch(() => null)
@@ -732,7 +734,7 @@ function Thumb(props: { src: string; name: string }) {
   }, [bitmap])
   // One that cannot be read is left out.
   if (bitmap === null) return null
-  const width = bitmap ? (bitmap.width / bitmap.height) * THUMB_HEIGHT : THUMB_HEIGHT
+  const width = bitmap ? Math.min(THUMB_MAX_WIDTH, (bitmap.width / bitmap.height) * THUMB_HEIGHT) : THUMB_HEIGHT
   return (
     <button
       type="button"
