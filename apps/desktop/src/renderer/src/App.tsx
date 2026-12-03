@@ -4024,6 +4024,8 @@ function Pane(props: {
   const closeTabMenu = useCallback(() => setTabMenu(null), [])
   const menuSession = tabMenu ? props.tabs.find((tab) => tab.id === tabMenu.sessionId) : undefined
   const menuIndex = menuSession ? props.tabIds.indexOf(menuSession.id) : -1
+  const auxiliaryTab = paneMenu?.tab
+  const auxiliaryIndex = auxiliaryTab ? props.tabIds.indexOf(auxiliaryTab) : -1
   const { session } = props
   const tabById = new Map(props.tabs.map((tab) => [tab.id, tab]))
   // The tab shown: a session's, a file's, or a page's.
@@ -4373,17 +4375,12 @@ function Pane(props: {
             : props.onNewShellDraft },
           { label: t('New browser tab'), run: () => props.onNewBrowserTab(props.paneId) },
         ]} />}
-      {paneMenu?.tab && (() => {
-        const tab = paneMenu.tab
-        const index = props.tabIds.indexOf(tab)
-        if (index < 0) return null
-        return <PaneActionsMenu target={paneMenu} label={t('Tab actions')} onClose={closePaneMenu}
-          actions={[
-            { label: t('Close tab'), run: () => props.onCloseTab(tab) },
-            ...(index > 0 ? [{ label: t('Close tabs to the left'), run: () => props.onCloseTabsBeside(tab, 'left') }] : []),
-            ...(index < props.tabIds.length - 1 ? [{ label: t('Close tabs to the right'), run: () => props.onCloseTabsBeside(tab, 'right') }] : []),
-          ]} />
-      })()}
+      {paneMenu && auxiliaryTab && auxiliaryIndex >= 0 && <PaneActionsMenu target={paneMenu} label={t('Tab actions')} onClose={closePaneMenu}
+        actions={[
+          { label: t('Close tab'), run: () => props.onCloseTab(auxiliaryTab) },
+          ...(auxiliaryIndex > 0 ? [{ label: t('Close tabs to the left'), run: () => props.onCloseTabsBeside(auxiliaryTab, 'left') }] : []),
+          ...(auxiliaryIndex < props.tabIds.length - 1 ? [{ label: t('Close tabs to the right'), run: () => props.onCloseTabsBeside(auxiliaryTab, 'right') }] : []),
+        ]} />}
       {tabMenu && menuSession && (
         <TabMenu
           at={tabMenu}
