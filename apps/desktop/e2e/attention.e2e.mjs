@@ -506,8 +506,7 @@ try {
   await popup.getByRole('button', { name: 'Return terminal to pane' }).click()
   await terminalWindow.dispose()
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -70,9 +70,8 @@ try {
   await page.keyboard.press('Escape')
   check('and the New session page lists it again', await until(async () => (await listed()).includes('Codex')), (await listed()).join(','))
 } finally {
-  await app.close()
+  await app.close().catch(() => {})
   await sleep(1000)
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

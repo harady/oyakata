@@ -11,7 +11,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime } from './testClock.mjs'
@@ -171,11 +171,6 @@ try {
   check('its end then notifies as well', await until(async () => (await notes()) === 3), `${await notes()} ${await chatStatus()}`)
 } finally {
   await app.close().catch(() => {})
-  try {
-    rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
-  } catch {
-    // Windows may still hold a file a moment.
-  }
 }
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed ? 1 : 0)
