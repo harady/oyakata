@@ -47,7 +47,7 @@ async function references(repo: WorktreeList, sessions: Session[], from: string,
   if (!checkout) return { ok: false, message: "oyakata: no matching checkout in this session's Git repository" }
   const links = sessions.flatMap((session) => {
     const tree = session.worktree
-    if (session.draft || !tree || !sameFolder(tree.root, repo.root) || !sameFolder(tree.path, checkout.path)) return []
+    if (session.draft || !tree || tree.branch !== checkout.branch || !sameFolder(tree.root, repo.root) || !sameFolder(tree.path, checkout.path)) return []
     const link = githubWorkItem(tree.githubLink)
     return link ? [link] : []
   })

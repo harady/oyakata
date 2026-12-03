@@ -54,6 +54,9 @@ const gitBare = (...args) => execFileSync(
 execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bareRepo])
 const emptyTree = gitBare('hash-object', '-t', 'tree', '-w', '--stdin')
 gitBare('update-ref', 'refs/heads/main', gitBare('commit-tree', emptyTree, '-m', 'Start the fixture'))
+gitBare('worktree', 'add', '--quiet', '-b', 'retired', linkedCheckout, 'main')
+gitBare('worktree', 'remove', linkedCheckout)
+gitBare('branch', '-d', 'retired')
 gitBare('worktree', 'add', '--quiet', linkedCheckout, 'main')
 
 // Claude Code's session files live here, so names given with `/rename` can be written by the test.
@@ -151,6 +154,10 @@ writeFileSync(
         id, vendor: 'shell', cwd: linkedCheckout, title: id, createdAt: Date.now() - 600, archived: true,
         worktreeOnBranch: { root: bareRepo, path: linkedCheckout, branch: 'main', githubLink: `${linkedIssue}?source=sidebar` },
       })),
+      {
+        id: 's_retired_reference', vendor: 'shell', cwd: linkedCheckout, title: 'Retired worktree', createdAt: Date.now() - 700, archived: true,
+        worktreeOnBranch: { root: bareRepo, path: linkedCheckout, branch: 'retired', githubLink: 'https://github.com/example/app/issues/98' },
+      },
       { id: 's_plain_folder', vendor: 'shell', cwd: userData, title: 'Plain folder', createdAt: Date.now() - 800 },
       { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Claude Code', createdAt: Date.now() - 1000, vendorSessionId: CONVERSATION },
       // Chosen by a person to run without asking, in no workbench until the test shows it.
@@ -494,8 +501,10 @@ try {
   check('current resolves that checkout to its branch', linkedCurrent.ok && JSON.parse(linkedCurrent.message).branch === 'main', linkedCurrent.message)
   const references = await post(linkedUrl, { args: ['reference', 'list', '--worktree', 'branch:main', '--json'], cwd: linkedCheckout }).then((r) => r.json())
   const referenceRows = references.ok ? JSON.parse(references.message) : []
-  check('reference list reads one canonical saved link when multiple sessions share it', referenceRows.length === 1 &&
+  check('reference list deduplicates saved links on the current branch and omits links from the branch that used this path before', referenceRows.length === 1 &&
     referenceRows[0].url === linkedIssue && referenceRows[0].kind === 'issues' && referenceRows[0].number === '42', references.message)
+  const defaultReferences = await post(linkedUrl, { args: ['reference', 'list', '--json'], cwd: linkedCheckout }).then((r) => r.json())
+  check('reference list defaults to the current checkout with the same result', defaultReferences.ok && defaultReferences.message === references.message)
 
   await page.locator('.sidebar .session').filter({ has: page.getByText('Files shell', { exact: true }) }).click()
   await waitForText(/>\s*$|\$\s*$/)
