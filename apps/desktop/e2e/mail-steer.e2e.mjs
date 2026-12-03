@@ -54,8 +54,11 @@ setInterval(() => {
   rmSync(cue)
   if (what === 'finish') complete()
   if (what === 'ack') acknowledge?.()
+  if (what === 'refuse-start') refuseStart?.()
 }, 100)
 let acknowledge
+let refuseStart
+let refusedStart = false
 let rest = ''
 if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', (d) => {
   rest += d
@@ -76,6 +79,11 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', (d
         if (!text.includes('work long')) setTimeout(complete, 300)
       }
       if (text.includes('wait for start acknowledgement')) acknowledge = accept
+      else if (text.includes('retry with its options') && !refusedStart) refuseStart = () => {
+        refusedStart = true
+        refuseStart = undefined
+        out({ id: m.id, error: { code: -32600, message: 'temporarily unavailable' } })
+      }
       else accept()
     } else if (m.method === 'thread/compact/start') {
       // The conversation compacted as a turn of its own, lasting until the test says 'finish'.
@@ -376,6 +384,19 @@ try {
   cue('codex', 'ack')
   check('the late acknowledgement settles it and tells the sender', await until(() => notices() > beforeAck && !heldOnDisk(), 30_000))
   check('and only the first copy went in', count('turn/start', pendingText) === 1)
+  await waitForCodexDone()
+  const retryText = 'retry with its options'
+  const optionsFor = () => sent().filter((m) => m.method === 'turn/start' && textOf(m).includes(retryText)).map((m) => m.params)
+  await page.evaluate(() => window.oyakata.codexSetTurnOptions('s_codex', { model: 'stand-in-retry', effort: 'low' }))
+  const retry = send('s_helper', 'Codex chat', retryText)
+  check('the initially offered mail includes the chosen model and effort',
+    await until(() => optionsFor()[0]?.model === 'stand-in-retry' && optionsFor()[0]?.effort === 'low'))
+  await page.evaluate(() => window.oyakata.codexSetTurnOptions('s_codex', { effort: 'high' }))
+  cue('codex', 'refuse-start')
+  const retried = await retry
+  check('the retry keeps the model and the newer effort when the previous turn was rejected',
+    retried.ok && await until(() => optionsFor()[1]?.model === 'stand-in-retry' && optionsFor()[1]?.effort === 'high'),
+    JSON.stringify(optionsFor()))
   await advanceMainTime(app, 61_000)
 
   // D. Two taken mid-turn, then refused late, A first, then B: held again in the order they were

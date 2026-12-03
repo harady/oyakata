@@ -585,11 +585,12 @@ export function codexServerSteer(sessionId: string, text: string, later: (what: 
 }
 
 function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typeof codexUserInput>, onRejected?: () => void, onStarted?: () => void): void {
-  const model = typeof s.nextTurn.model === 'string' ? s.nextTurn.model : s.model
-  const effort = typeof s.nextTurn.effort === 'string' ? s.nextTurn.effort : s.effort
+  const overrides = s.nextTurn
+  const model = typeof overrides.model === 'string' ? overrides.model : s.model
+  const effort = typeof overrides.effort === 'string' ? overrides.effort : s.effort
   // The mode's settings take precedence over separate model and effort fields.
   const collaborationMode = s.mode && model ? { mode: s.mode, settings: { model, reasoning_effort: effort, developer_instructions: null } } : undefined
-  const params = { ...s.nextTurn, threadId: s.threadId, input, collaborationMode }
+  const params = { ...overrides, threadId: s.threadId, input, collaborationMode }
   s.advanceFollowUps = false
   s.nextTurn = {}
   startTurn(sessionId, s, 'turn/start', params, (result, error) => {
@@ -598,6 +599,8 @@ function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typ
       s.effort = effort
       onStarted?.()
     } else {
+      // A rejected start never applied these settings. Preserve choices made while it was pending.
+      s.nextTurn = { ...overrides, ...s.nextTurn }
       onRejected?.()
       if (collaborationMode && error) s.report({ kind: 'codex-plan-mode', enabled: s.mode === 'plan', error })
     }
