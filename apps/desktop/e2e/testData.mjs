@@ -122,7 +122,12 @@ function processes() {
   if (process.platform === 'win32') {
     const out = spawnSync(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine,@{n="Age";e={[int]((Get-Date) - $_.CreationDate).TotalSeconds}} | ConvertTo-Json -Compress'],
+      [
+        '-NoProfile', '-NonInteractive', '-Command',
+        '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ' +
+        '$processes = Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CommandLine,CreationDate; $now = Get-Date; ' +
+        '$processes | Select-Object ProcessId,ParentProcessId,CommandLine,@{n="Age";e={[int]($now - $_.CreationDate).TotalSeconds}} | ConvertTo-Json -Compress',
+      ],
       { encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 },
     )
     if (out.error || out.status !== 0) return null
