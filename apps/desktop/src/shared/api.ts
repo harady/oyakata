@@ -254,6 +254,15 @@ export interface ComparisonCommit {
   subject: string
 }
 
+export type PullRequestStateReply = { ok: true; pullRequest: PullRequest } | { ok: false; error: string }
+export interface GitHubIssue {
+  number: number
+  title: string
+  state: 'open' | 'closed'
+  url: string
+  updatedAt: string
+}
+
 export interface ImageChange {
   /** null for an absent side; 'unavailable' for a side too large or unreadable. */
   before: string | null
@@ -452,6 +461,8 @@ export interface OyakataApi {
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
   pullRequestChecks(items: { root: string; number: number }[]): Promise<Record<string, PullRequestCheck[]>>
   pullRequestActivity(root: string, number: number): Promise<{ ok: true; activity: PullRequestActivity } | { ok: false; error: string }>
+  changePullRequestState(root: string, branch: string, number: number, state: 'open' | 'closed'): Promise<PullRequestStateReply>
+  githubIssues(folder: string): Promise<{ ok: true; issues: GitHubIssue[] } | { ok: false; error: string }>
   githubBudget(): Promise<{ ok: true; rows: GitHubBudgetRow[] } | { ok: false; error: string }>
   /** The message asking an agent to fix a pull request's failing checks (with the ends of their logs), or why there is none. */
   fixChecksText(root: string, number: number): Promise<{ ok: true; text: string } | { ok: false; error: string }>
