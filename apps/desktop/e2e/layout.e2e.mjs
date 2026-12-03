@@ -251,7 +251,11 @@ try {
   const plus = alpha2.getByRole('button', { name: 'New session in this pane', exact: true })
   await plus.click({ button: 'right' })
   const newTabMenu = page.getByRole('menu', { name: 'New tab options' })
-  check('the pane plus offers a session, terminal and browser tab', (await newTabMenu.getByRole('menuitem').count()) === 3)
+  const newTabActions = await newTabMenu.getByRole('menuitem').allTextContents()
+  const expectedNewTabActions = ['New session', 'Open terminal here', 'New browser tab']
+  if (process.platform === 'win32') expectedNewTabActions.push('Open terminal with…')
+  check('the pane plus offers a session, terminal and browser tab', expectedNewTabActions.every((label) =>
+    newTabActions.some((action) => action.includes(label))) && newTabActions.length === expectedNewTabActions.length)
   await shot('layout-new-tab-menu.png', newTabMenu)
   await newTabMenu.getByRole('menuitem', { name: 'New browser tab' }).click()
   const blank = alpha2.locator('.web-tab.on')

@@ -9,6 +9,9 @@ import {
   worktreeSetup,
   setupLaunch,
   shellLaunch,
+  WINDOWS_SHELL_PRESETS,
+  windowsShellPreset,
+  type WindowsShellPreset,
   quickCommandsFor,
   setQuickCommand,
   removeTaskShell,
@@ -1630,11 +1633,13 @@ export function App() {
       setFocusedPaneId(paneId)
       setDrag(null)
     },
-    onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom') => {
+    onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => {
       const id = newId('s')
       const target = side ? newId('p') : paneId
       const placement = side ? { split: { side, paneId: target } } : { asTab: true }
-      update((s) => shellBeside(s, sessionId, { id, ...placement })?.state ?? s)
+      const preset = windowsShellPreset(windowsShell)
+      const title = preset ? t(preset.label) : undefined
+      update((s) => shellBeside(s, sessionId, { id, title, windowsShell, ...placement })?.state ?? s)
       setFocusedPaneId(target)
       setTimeout(() => terminals.focusSession(id), 0)
     },
@@ -2318,7 +2323,7 @@ type PaneProps = {
   onToggleChatPin: (sessionId: string) => void
   onActivate: (paneId: string, sessionId: string) => void
   onCloseTab: (paneId: string, sessionId: string) => void
-  onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom') => void
+  onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => void
   /** The terminal being searched, and how many times Ctrl+F asked (to give the box the keyboard again). */
   search: { sessionId: string; n: number } | null
   onCloseSearch: () => void
@@ -2388,7 +2393,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onTabDrop={(index) => props.onTabDrop(node.id, index)}
         onActivate={(sessionId) => props.onActivate(node.id, sessionId)}
         onCloseTab={(sessionId) => props.onCloseTab(node.id, sessionId)}
-        onOpenShell={(sessionId, side) => props.onOpenShell(node.id, sessionId, side)}
+        onOpenShell={(sessionId, side, windowsShell) => props.onOpenShell(node.id, sessionId, side, windowsShell)}
         searchRequest={session && props.search?.sessionId === session.id ? props.search.n : 0}
         onCloseSearch={props.onCloseSearch}
         onCloseOtherTabs={(sessionId) => props.onCloseOtherTabs(node.id, sessionId)}
@@ -3366,22 +3371,39 @@ function PaneActionsMenu(props: {
   target: PaneMenuTarget
   label: string
   actions: readonly { label: string; run: () => void }[]
+  onOpenWindowsShell?: (preset: WindowsShellPreset) => void
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  const [choosingShell, setChoosingShell] = useState(false)
+  const [wsl, setWsl] = useState(false)
   useMenuDismiss(ref, props.onClose, props.target.from)
-  useLayoutEffect(() => { ref.current?.querySelector<HTMLElement>('.menu-item')?.focus() }, [props.target])
+  useLayoutEffect(() => { ref.current?.querySelector<HTMLElement>('.menu-item')?.focus() }, [props.target, choosingShell])
+  useEffect(() => {
+    if (!choosingShell) return
+    let live = true
+    void window.oyakata.hasWindowsWslShell().then((available) => { if (live) setWsl(available) }, () => {})
+    return () => { live = false }
+  }, [choosingShell])
+  const actions = choosingShell ? WINDOWS_SHELL_PRESETS.filter((preset) => wsl || preset.id !== 'wsl')
+    .map((preset) => ({ label: t(preset.label), run: () => props.onOpenWindowsShell?.(preset.id) })) : props.actions
   return (
-    <div ref={ref} className="options-menu tab-menu" role="menu" aria-label={props.label}
-      style={{ left: Math.max(4, Math.min(props.target.x, window.innerWidth - 268)), top: Math.max(4, Math.min(props.target.y, window.innerHeight - 140)) }}
+    <div ref={ref} className="options-menu tab-menu" role="menu" aria-label={choosingShell ? t('Open terminal with…') : props.label}
+      style={{ left: Math.max(4, Math.min(props.target.x, window.innerWidth - 268)), top: Math.max(4, Math.min(props.target.y, window.innerHeight - 170)) }}
       onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => menuKeys(e.nativeEvent)}>
       <MenuList>
-        {props.actions.map(({ label, run }) => (
+        {choosingShell && (
+          <button type="button" className="menu-item" role="menuitem" onClick={() => setChoosingShell(false)}>
+            <span className="mi-text"><span className="mi-label">‹ {t('Back to new tab options')}</span></span>
+          </button>
+        )}
+        {actions.map(({ label, run }) => (
           <button key={label} type="button" className="menu-item" role="menuitem" onClick={() => { props.onClose(); run() }}>
             <span className="mi-text"><span className="mi-label">{label}</span></span>
           </button>
         ))}
+        {!choosingShell && props.onOpenWindowsShell && <MenuItem label={t('Open terminal with…')} arrow onPick={() => setChoosingShell(true)} />}
       </MenuList>
     </div>
   )
@@ -4027,7 +4049,7 @@ function Pane(props: {
   onTabDrop: (index: number) => void
   onActivate: (sessionId: string) => void
   onCloseTab: (sessionId: string) => void
-  onOpenShell: (sessionId: string, side?: 'right' | 'bottom') => void
+  onOpenShell: (sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => void
   /** Above 0 while the shown session's terminal is being searched; each Ctrl+F counts one up. */
   searchRequest: number
   onCloseSearch: () => void
@@ -4210,6 +4232,7 @@ function Pane(props: {
       ＋
     </button>
   )
+  const canOpenShell = session && !isDraft && session.cwd && !props.folderGone
   const paneButtons = (
     <>
       <button className="mini icon" title={t('Split right')} aria-label={t('Split right')} onClick={() => props.onSplit('right')}>
@@ -4448,9 +4471,12 @@ function Pane(props: {
         <span className="pane-arrival" aria-hidden="true" key={props.jumpArrival.count} />
       )}
       {paneMenu?.tab === null && <PaneActionsMenu target={paneMenu} label={t('New tab options')} onClose={closePaneMenu}
+        onOpenWindowsShell={canOpenShell && window.oyakata.platform === 'win32'
+          ? (preset) => props.onOpenShell(session.id, undefined, preset)
+          : undefined}
         actions={[
           { label: t('New session'), run: props.onNewHere },
-          { label: t('Open terminal here'), run: session && !isDraft && session.cwd && !props.folderGone
+          { label: t('Open terminal here'), run: canOpenShell
             ? () => props.onOpenShell(session.id)
             : props.onNewShellDraft },
           { label: t('New browser tab'), run: () => props.onNewBrowserTab(props.paneId) },

@@ -135,6 +135,35 @@ try {
   assert.equal(await page.locator('.pane').count(), 2)
   console.log('PASS Ctrl+T opens a terminal tab in the current worktree and pane')
 
+  if (process.platform === 'win32') {
+    const plus = pane.getByRole('button', { name: 'New session in this pane', exact: true })
+    await plus.press('ArrowDown')
+    const options = page.getByRole('menu', { name: 'New tab options' })
+    await options.getByRole('menuitem', { name: 'Open terminal with…' }).press('Enter')
+    const presets = page.getByRole('menu', { name: 'Open terminal with…' })
+    await presets.getByRole('menuitem', { name: 'Windows PowerShell' }).waitFor()
+    const presetsImage = await app.evaluate(async ({ BrowserWindow }) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents
+      contents.invalidate()
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      return (await contents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'open-shell-with-preset.png'), Buffer.from(presetsImage, 'base64'))
+    await presets.getByRole('menuitem', { name: 'Command Prompt' }).press('Enter')
+    const prompt = pane.getByRole('tab', { name: 'Command Prompt', exact: true })
+    await prompt.waitFor()
+    assert.equal(await prompt.getAttribute('aria-selected'), 'true')
+    await pane.locator('.xterm-rows').getByText(/Microsoft Windows/).waitFor()
+    const chosen = () => saved().sessions.find((item) => item.title === 'Command Prompt')
+    for (const end = Date.now() + 5000; !chosen() && Date.now() < end;) await delay(50)
+    assert.equal(chosen()?.windowsShell, 'cmd')
+    assert.equal(chosen()?.cwd, folder)
+    assert.deepEqual(chosen()?.worktree, worktree)
+    assert.equal(saved().settings.shell, `"${process.execPath}" "${shell}" "configured shell argument"`)
+    await prompt.getByRole('button', { name: 'Close tab Command Prompt' }).click()
+    console.log('PASS A shell chosen from the pane plus opens in the same worktree without changing the configured shell')
+  }
+
   for (const [direction, axis] of [['right', 'x'], ['down', 'y']]) {
     const ids = new Set(saved().sessions.map((s) => s.id))
     await pane.getByRole('tab', { name: 'Shell · frontend' }).last().click({ button: 'right' })

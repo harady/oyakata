@@ -18,6 +18,7 @@ import {
   findPathsInLine,
   mergeAgentInfo,
   shellLaunch,
+  windowsShellPreset,
   pathForTerminal,
   isTerminalYenKey,
   osc52Text,
@@ -781,7 +782,10 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   const commandShell = commandShells.get(session.id)
   commandShells.delete(session.id)
   const setupShell = setupShells.get(session.id)
-  const shell = session.vendor === 'shell' ? (commandShell ?? setupShell ?? shellLaunch(settingsSource())) : undefined
+  const preset = window.oyakata.platform === 'win32' ? windowsShellPreset(session.windowsShell) : undefined
+  const shell = session.vendor === 'shell'
+    ? (commandShell ?? setupShell ?? shellLaunch(preset ? { shell: preset.command } : settingsSource()))
+    : undefined
   rememberStartedShell(session.id, shell?.file)
   const res = await window.oyakata.spawn({
     sessionId: session.id,

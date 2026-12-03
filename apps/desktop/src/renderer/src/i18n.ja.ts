@@ -1048,6 +1048,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Yes, and manually approve edits': 'はい、編集は毎回承認する',
   'Continue in terminal': 'ターミナルで続ける',
   'Open terminal here': 'ここでターミナルを開く',
+  'Open terminal with…': 'シェルを選んでターミナルを開く…',
+  'Back to new tab options': '新しいタブのメニューに戻る',
   'Switch to the terminal or back': 'ターミナルに切り替える／元に戻る',
   'Switch workbench or create one': '作業台を切り替える／新しく作る',
   'New session in this pane. Right-click for more options.': 'このペインで新規セッション。右クリックでほかの選択肢を表示。',
