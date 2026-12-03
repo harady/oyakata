@@ -190,6 +190,8 @@ export interface AppSettings {
   terminalYenBackslash?: true
   /** Open web links from desktop chats and terminals in the app by default. */
   browserLinksInApp?: true
+  /** What an unmodified click on an HTTP(S) link in a terminal does. Omit for the actions menu. */
+  terminalUrlClick?: 'open' | 'modifier'
   /** Use the Chromium user agent without the application and Electron version tokens. */
   cleanBrowserUserAgent?: true
   /** Text size in the chat view. Missing means standard; only `large` is stored. */
@@ -470,6 +472,7 @@ export function updateSettings(
     terminalClipboardWrites?: boolean
     terminalYenBackslash?: boolean
     browserLinksInApp?: boolean
+    terminalUrlClick?: 'menu' | NonNullable<AppSettings['terminalUrlClick']>
     cleanBrowserUserAgent?: boolean
     notifyNeedsYou?: boolean | 'sound'
     mobile?: boolean
@@ -594,6 +597,10 @@ export function updateSettings(
     if (!(key in patch)) continue
     if (patch[key] === true) next[key] = true
     else delete next[key]
+  }
+  if ('terminalUrlClick' in patch) {
+    if (patch.terminalUrlClick === 'open' || patch.terminalUrlClick === 'modifier') next.terminalUrlClick = patch.terminalUrlClick
+    else delete next.terminalUrlClick
   }
   if ('mobile' in patch) {
     if (patch.mobile === true) next.mobile = true
@@ -848,6 +855,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
   if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
   if (r.browserLinksInApp === true) settings.browserLinksInApp = true
+  if (r.terminalUrlClick === 'open' || r.terminalUrlClick === 'modifier') settings.terminalUrlClick = r.terminalUrlClick
   if (r.cleanBrowserUserAgent === true) settings.cleanBrowserUserAgent = true
   if (r.notifyNeedsYou === false || r.notifyNeedsYou === 'sound') settings.notifyNeedsYou = r.notifyNeedsYou
   if (r.mobile === true) settings.mobile = true

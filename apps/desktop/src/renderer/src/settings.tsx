@@ -113,6 +113,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     ...(window.oyakata.platform === 'darwin' ? { 'terminal-yen-key': 'Japanese yen key' } : {}),
     'chat-text-size': 'Chat text size',
     'browser-links': ['Open web links in', 'Built-in browser'],
+    'terminal-url-click': 'Terminal URL clicks',
     'browser-user-agent': ['Browser user agent', 'Built-in browser'],
     'browser-cookies': ['Clear browser cookies', 'Built-in browser'],
     'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
@@ -496,6 +497,17 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
         </select>
       </label>
       <p className="hint setting-note">{t('Hold Shift to use the other browser when opening a link from chat or a terminal.')}</p>
+      <label className="setting" {...settingTarget('terminal-url-click')}>
+        <span className="setting-name">{t('Terminal URL clicks')}</span>
+        <select aria-label={t('Terminal URL clicks')} value={settings?.terminalUrlClick ?? 'menu'} onChange={(e) => {
+          const value = e.target.value
+          update((s) => updateSettings(s, { terminalUrlClick: value === 'open' || value === 'modifier' ? value : 'menu' }))
+        }}>
+          <option value="menu">{t('Show link actions')}</option>
+          <option value="open">{t('Open directly')}</option>
+          <option value="modifier">{t('Require Ctrl or Command')}</option>
+        </select>
+      </label>
       <label className="setting" {...settingTarget('browser-user-agent')}>
         <span className="setting-name">{t('Browser user agent')}</span>
         <select value={settings?.cleanBrowserUserAgent ? 'chromium' : 'native'}

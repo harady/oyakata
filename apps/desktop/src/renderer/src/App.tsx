@@ -220,7 +220,7 @@ import { attachDroppedFiles } from './draftAttachments'
 import { ChecksMark, PullRequestActivityDialog } from './checks'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
-import { headDetail, headLabel, useGitHead } from './gitHead'
+import { headDetail, headLabel, useDetachedWorktreePaths, useGitHead } from './gitHead'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
@@ -1472,7 +1472,7 @@ export function App() {
    * where openDraft puts it. The folder is the one asked for, else the pane's
    * own session's folder, else the most recent one.
    */
-  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; vendor?: VendorId } = {}) => {
+  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; existingWorktree?: boolean; vendor?: VendorId } = {}) => {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
     const vendor = opts.vendor ?? defaultVendor(state.settings)
@@ -1489,9 +1489,12 @@ export function App() {
     const opened = openDraft(state, input, id)
     const worktreeName = opts.worktreeName
     if (worktreeName) setWorktreeDraft({ id: opened.session.id, name: worktreeName })
+    else if (opts.existingWorktree) setWorktreeDraft((draft) => draft?.id === opened.session.id ? undefined : draft)
     update((s) => {
       const draft = openDraft(s, input, id)
-      return worktreeName ? updateDraft(draft.state, draft.session.id, { useWorktree: true }) : draft.state
+      return worktreeName || opts.existingWorktree
+        ? updateDraft(draft.state, draft.session.id, { useWorktree: !!worktreeName })
+        : draft.state
     })
     const holder = paneHolding(activeWorkbench(opened.state).layout, opened.session.id)
     if (holder) setFocusedPaneId(holder.id)
@@ -2298,6 +2301,7 @@ export function App() {
       {linkMenu && <TerminalLinkMenu
         {...linkMenu}
         onPreviewHtml={(path) => previewHtmlBeside(path, linkTerminalId)}
+        keepUrlMenuOnCopy={!!linkTerminalId}
         onOpenBrowser={linkMenu.fromChat && linkMenu.link.kind === 'url' ? (url) => openPage(url, true, focusedId, true) : undefined}
         chatSession={linkMenu.link.sessionId || shownHere}
         onQuickCommands={linkTerminalId ? () => setQuickCommandsTarget({ sessionId: linkTerminalId, x: linkMenu.x, y: linkMenu.y, mode: 'insert' }) : undefined}
@@ -2345,6 +2349,7 @@ export function App() {
           currentFolder={shownSession && !shownSession.draft ? shownSession.cwd : undefined}
           onJump={jumpTo}
           onCreateWorktree={(cwd, worktreeName) => openNew({ cwd, worktreeName })}
+          onOpenWorktree={(cwd) => openNew({ cwd, existingWorktree: true })}
           inApp={historyProps.inApp}
           onResume={historyProps.onResume}
           onClose={() => setOverlay(null)}
@@ -2914,6 +2919,7 @@ function Sidebar(props: {
   const statusOf = (id: string) => props.statuses[id] ?? terminals.statusOf(id)
   // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
   const { listed, archived } = listedSessions(props.state.sessions)
+  const detachedWorktrees = useDetachedWorktreePaths(listed, !!listView.hideDetached)
   const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id))
   const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; from?: HTMLButtonElement; keyboardFrom?: HTMLButtonElement } | null>(null)
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
@@ -2995,7 +3001,7 @@ function Sidebar(props: {
   const worktreeCanSleep = sleepTargets.length > 0 && sleepGroup.every((s) =>
     !openWindowTabs?.has(s.id) && !detachedTerminals.has(s.id) &&
     !['working', 'background', 'needs-approval'].includes(statusOf(s.id)))
-  const listContext = { platform: window.oyakata.platform, statusOf, startOfToday: new Date().setHours(0, 0, 0, 0) }
+  const listContext = { platform: window.oyakata.platform, statusOf, detachedWorktrees, startOfToday: new Date().setHours(0, 0, 0, 0) }
   const matchingPulls = pullFilter ? listed.filter((s) => (props.pullRequestOf(s)?.state ?? 'none') === pullFilter) : listed
   const groups = groupSessions(matchingPulls, listView, listContext)
   const projectChoices = () => groupSessions(listed, { ...DEFAULT_LIST_VIEW, sortBy: 'name', ascending: true }, listContext)
@@ -3238,7 +3244,7 @@ function Sidebar(props: {
           <>
             {listed.length === 0 && <p className="hint">{t('No sessions yet.')}</p>}
             {listed.length > 0 && groups.length === 0 && (
-              <p className="hint">{t(listView.projectFilter ? 'No sessions match these filters.' : 'No sessions match this status.')}</p>
+              <p className="hint">{t(listView.projectFilter || listView.hideDetached ? 'No sessions match these filters.' : 'No sessions match this status.')}</p>
             )}
             {groups.map((g, index) => {
               const folded = g.label !== '' && isFolded(g.key)
@@ -3920,6 +3926,8 @@ function ListViewMenu(props: {
             {STATUS_FILTERS.map((g) => (
               <MenuItem key={g.key} label={t(g.label)} checked={view.statusFilter === g.key} onPick={() => set({ statusFilter: g.key })} />
             ))}
+            <MenuItem label={t('Hide detached worktrees')} toggle checked={!!view.hideDetached}
+              onPick={() => { set({ hideDetached: view.hideDetached ? undefined : true }); close(); trigger.current?.focus() }} />
             <hr />
             <p className="menu-heading">{t('Filter by pull request')}</p>
             <MenuItem label={t('Any pull request status')} checked={props.pullFilter === undefined} onPick={() => props.onPullFilterChange()} />
@@ -4108,6 +4116,8 @@ function TabMenu(props: {
             <hr />
           </>
         )}
+        {!props.session.draft && view === 'terminal' && !runsChatOnly(props.session) && <MenuItem label={t('Copy session ID')}
+          onPick={pick(() => window.oyakata.copyText(props.session.id))} />}
         {props.onOpenTerminalWindow && <MenuItem label={t('Open terminal in new window')} onPick={pick(props.onOpenTerminalWindow)} />}
         {props.onQuickCommands && <MenuItem label={t('Quick commands…')} onPick={pick(props.onQuickCommands)} />}
         {props.session.worktree?.branch && (
