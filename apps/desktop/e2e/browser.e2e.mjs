@@ -590,6 +590,25 @@ try {
   check('a changed origin requires a new confirmation and is left intact', await until(restored, async () =>
     await siteDialog.getByText(/has moved to a different site/).isVisible() &&
     (await inPage(otherSite, "localStorage.getItem('fixture')")) === 'there'))
+  await siteDialog.getByRole('button', { name: 'Close', exact: true }).click()
+  const recentTab = restored.locator('.pane .tab.web-tab', { hasText: 'Recent page' })
+  await recentTab.click()
+  const countBeforeShortcut = await restored.locator('.pane .tab.web-tab').count()
+  const emptyTab = restored.locator('.pane.focused .tab.web-tab.on', { hasText: 'New tab' })
+  await restored.locator('.pane.focused').getByRole('combobox', { name: 'Address' }).press('Control+t')
+  check('the browser shortcut opens a blank tab from the address field', await until(restored, async () =>
+    (await restored.locator('.pane .tab.web-tab').count()) === countBeforeShortcut + 1 && (await emptyTab.count()) === 1))
+  await recentTab.click()
+  await app.evaluate(({ webContents }, address) => {
+    const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === address)
+    const modifier = process.platform === 'darwin' ? 'meta' : 'control'
+    guest?.sendInputEvent({ type: 'keyDown', keyCode: 'T', modifiers: [modifier] })
+    guest?.sendInputEvent({ type: 'keyUp', keyCode: 'T', modifiers: [modifier] })
+  }, localPage)
+  check('the browser shortcut opens a blank tab from the page', await until(restored, async () =>
+    (await restored.locator('.pane .tab.web-tab').count()) === countBeforeShortcut + 2 &&
+    (await emptyTab.count()) === 1 &&
+    (await restored.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Address'))
 } finally {
   await app.close()
   server.close()

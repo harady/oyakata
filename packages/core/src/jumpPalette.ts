@@ -5,6 +5,7 @@
 import { vendorById, vendorProgram, type AppState, type Session } from './index.ts'
 import { sessionsInLayout } from './layout.ts'
 import type { SessionStatus } from './status.ts'
+import { projectFolder } from './worktrees.ts'
 
 export interface JumpItem {
   session: Session
@@ -34,7 +35,7 @@ function folderName(path: string): string {
  * The palette's rows. Nothing typed: sessions by urgency,
  * then by last activity, leaving out the one being looked at unless it
  * needs the user or is done. Something typed: every session whose title,
- * agent or folder has it, title matches first, then by last activity.
+ * agent, folder, project or branch has it, title matches first, then by last activity.
  */
 export function jumpItems(
   state: AppState,
@@ -63,7 +64,9 @@ export function jumpItems(
     if (i.session.title.toLowerCase().includes(q)) return 0
     // The program's name finds it too: 'code' still finds a Claude session.
     if (vendorById(i.session.vendor).label.toLowerCase().includes(q) || vendorProgram(i.session.vendor).toLowerCase().includes(q)) return 1
-    if (folderName(i.session.cwd).toLowerCase().includes(q)) return 1
+    if (folderName(i.session.cwd).toLowerCase().includes(q) ||
+      folderName(projectFolder(i.session)).toLowerCase().includes(q) ||
+      i.session.worktree?.branch.toLowerCase().includes(q)) return 1
     return -1
   }
   return items

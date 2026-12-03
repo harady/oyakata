@@ -42,6 +42,7 @@ export interface DraftWorktreeAttempt {
 }
 
 export function NewSessionPage(props: {
+  worktreeDraft?: { name: string }
   session: Session
   attempt?: DraftWorktreeAttempt
   defaultView: SessionView
@@ -119,7 +120,8 @@ export function NewSessionPage(props: {
   }, [])
   useEffect(() => listTrees(session.cwd, true), [session.cwd, listTrees])
   // A new worktree's name and starting point, as chosen in its menu (unset: chosen for it).
-  const [choice, setChoice] = useState<WorktreeChoiceValue>(attempt?.choice ?? { name: '', from: '' })
+  const [choice, setChoice] = useState<WorktreeChoiceValue>(attempt?.choice ?? { name: props.worktreeDraft?.name ?? '', from: '' })
+  const seededChoice = useRef(props.worktreeDraft)
   const [points, setPoints] = useState<StartingPoints | null>(null)
   const choiceFolder = useRef(session.cwd)
   useEffect(() => {
@@ -128,6 +130,11 @@ export function NewSessionPage(props: {
     setChoice({ name: '', from: '' })
     setPoints(null)
   }, [session.cwd])
+  useEffect(() => {
+    if (seededChoice.current === props.worktreeDraft) return
+    seededChoice.current = props.worktreeDraft
+    if (props.worktreeDraft) setChoice({ name: props.worktreeDraft.name, from: '' })
+  }, [props.worktreeDraft])
   const listPoints = () => {
     if (session.cwd) void window.oyakata.worktreeStartingPoints(session.cwd).then(setPoints)
   }

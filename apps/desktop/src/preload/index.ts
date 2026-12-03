@@ -170,7 +170,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('browser:open', listener)
   },
   onBrowserShortcut: (cb) => {
-    const listener = (_e: Electron.IpcRendererEvent, guestId: number, action: 'find' | 'address') => cb(guestId, action)
+    const listener = (_e: Electron.IpcRendererEvent, guestId: number, action: 'find' | 'address' | 'new-tab') => cb(guestId, action)
     ipcRenderer.on('browser:shortcut', listener)
     return () => ipcRenderer.removeListener('browser:shortcut', listener)
   },
@@ -191,6 +191,7 @@ const api: OyakataApi = {
   pastConversations: (limit, fresh, vendors) => ipcRenderer.invoke('history:list', limit, fresh, vendors),
   pastConversationDetails: (file, vendor) => ipcRenderer.invoke('history:details', file, vendor),
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
+  worktreeHasChanges: (root, path) => ipcRenderer.invoke('worktree:has-changes', root, path),
   listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
   worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),
   codexWorktreePlan: (sessionId, target) => ipcRenderer.invoke('codex:worktree-plan', sessionId, target),
@@ -222,6 +223,8 @@ const api: OyakataApi = {
   changeDiff: (folder, group, path, oldPath, scope, comparison, context) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope, comparison, context),
   pullRequests: (roots) => ipcRenderer.invoke('pr:list', roots),
   pullRequestChecks: (items) => ipcRenderer.invoke('pr:checks', items),
+  pullRequestActivity: (root, number) => ipcRenderer.invoke('pr:activity', root, number),
+  githubBudget: () => ipcRenderer.invoke('github:budget'),
   fixChecksText: (root, number) => ipcRenderer.invoke('pr:fix-checks', root, number),
   openPullRequest: (root, branch) => ipcRenderer.invoke('pr:open', root, branch),
   removeWorktree: (root, path, branch, options) => ipcRenderer.invoke('worktree:remove', root, path, branch, options),

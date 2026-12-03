@@ -7,9 +7,10 @@
 import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { advanceMainTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -96,13 +97,16 @@ const until = async (fn, timeout = 15_000) => {
   } while (Date.now() < end)
   return false
 }
-const sleep = (ms) => new Promise((done) => setTimeout(done, Math.max(0, ms)))
 // When each was asked to go on, each time.
 const asked = ({ cwd }) => {
   const file = join(cwd, 'submitted')
   return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter((l) => l.includes('Please continue')).map((l) => Number(l.split(' ')[0])) : []
 }
 const askedAt = (s) => asked(s)[0] ?? 0
+const grantedAt = ({ id }) => {
+  const turns = readFileSync(`${roomFile}.turns`, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  return turns.find((turn) => turn.sessionId === id)?.at ?? 0
+}
 const runs = ({ cwd }) => (existsSync(join(cwd, 'runs')) ? readFileSync(join(cwd, 'runs'), 'utf8') : '')
 
 try {
@@ -118,20 +122,27 @@ try {
   assert(await until(() => firstBehind(), GAP_MS + 15_000), `one no window shows should be asked next: ${runs(behind)} ${runs(beside)}`)
   const next = firstBehind()
   const last = next === behind ? beside : behind
-  assert(askedAt(next) - askedAt(other) >= GAP_MS, `the two windows' sessions should be asked a while apart (${askedAt(next) - askedAt(other)} ms)`)
-  console.log(`Sessions of the two windows were asked ${Math.round((askedAt(next) - askedAt(other)) / 1000)} s apart, the one waiting on a choice holding none back.`)
+  const elapsed = grantedAt(next) - grantedAt(other)
+  assert(grantedAt(other) > 0 && elapsed >= GAP_MS, `the two windows' turns should be granted a while apart (${elapsed} ms)`)
+  console.log(`Sessions of the two windows were granted turns ${Math.round(elapsed / 1000)} s apart, the one waiting on a choice holding none back.`)
   // No room on the computer now: the last waits past the gap.
   room(0.99)
-  await sleep(askedAt(next) + GAP_MS + 5000 - Date.now())
+  // The first gap ran in real time. For the busy period, elapse the next gap on the main
+  // process's clock and leave the renderer polling for its turn while the room is low.
+  await advanceMainTime(app, GAP_MS)
+  await new Promise((done) => setTimeout(done, 5000))
+  assert.equal(grantedAt(last), 0, 'the last should get no turn while the computer has no room')
   assert.equal(askedAt(last), 0, 'the last should wait while the computer has no room')
   // Room again: it is asked.
   room(0.1)
   assert(await until(() => askedAt(last) > 0, 15_000), 'the last should be asked once the computer has room')
-  assert(askedAt(last) - askedAt(next) >= GAP_MS, `the two should be asked a while apart (${askedAt(last) - askedAt(next)} ms)`)
-  console.log(`The last was asked ${Math.round((askedAt(last) - askedAt(next)) / 1000)} s later, once the computer had room.`)
+  const lastGap = grantedAt(last) - grantedAt(next)
+  assert(lastGap >= GAP_MS, `the two turns should be granted a while apart (${lastGap} ms on the test clock)`)
+  console.log(`The last turn was granted ${Math.round(lastGap / 1000)} s later on the test clock, once the computer had room.`)
   for (const s of [other, behind, beside]) assert.equal(asked(s).length, 1, `${s.title} should be asked once`)
   assert.equal(asked(picking).length, 0, 'the one waiting on a choice is not asked over it')
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
+  // Its folder goes when it ends (see testData.mjs), as far as it can: removed here, a file still
+  // held would fail the check, and over the error it failed with, if any.
+  await app.close().catch(() => {})
 }
