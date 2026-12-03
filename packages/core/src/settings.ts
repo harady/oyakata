@@ -116,7 +116,7 @@ function cleanTerminalColorTheme(value: unknown, palettes: AppSettings['terminal
 function parseTerminalPalettes(value: unknown): AppSettings['terminalPalettes'] {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
   const palettes: Record<string, TerminalPalette> = {}
-  for (const [key, raw] of Object.entries(value).slice(0, 20)) {
+  for (const [key, raw] of Object.entries(value)) {
     if (!/^import:[^\x00-\x1f]{1,80}$/.test(key)) continue
     const palette = cleanTerminalPalette(raw)
     if (palette) palettes[key] = palette
@@ -130,7 +130,7 @@ export function addTerminalPalette(state: AppState, label: string, palette: Term
   const key = `import:${name}` as const
   if (!name) return state
   const previous = Object.entries(state.settings?.terminalPalettes ?? {}).filter(([id]) => id !== key)
-  const terminalPalettes = Object.fromEntries([...previous.slice(-19), [key, palette]])
+  const terminalPalettes = Object.fromEntries([...previous, [key, palette]])
   return { ...state, settings: { ...state.settings, terminalPalettes, terminalColorTheme: key } }
 }
 

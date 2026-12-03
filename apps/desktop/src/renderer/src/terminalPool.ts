@@ -1924,6 +1924,14 @@ const SEARCH_MARKS = {
   dark: { matchBackground: '#5c4a12', activeMatchBackground: '#9a5a00', matchOverviewRuler: '#b08800', activeMatchColorOverviewRuler: '#e07000' },
 } as const
 
+function searchMarks() {
+  const foreground = appearance.palette?.foreground
+  if (!foreground || appearance.forcedColors) return SEARCH_MARKS[appearance.theme === 'light' ? 'light' : 'dark']
+  const rgb = Number.parseInt(foreground.slice(1), 16)
+  const brightness = 0.299 * (rgb >> 16) + 0.587 * ((rgb >> 8) & 255) + 0.114 * (rgb & 255)
+  return SEARCH_MARKS[brightness < 128 ? 'light' : 'dark']
+}
+
 export interface FindOptions {
   caseSensitive: boolean
   regex: boolean
@@ -1948,7 +1956,7 @@ export function find(sessionId: string, query: string, options: FindOptions, dir
     caseSensitive: options.caseSensitive,
     regex: options.regex,
     incremental: options.incremental,
-    decorations: SEARCH_MARKS[appearance.theme],
+    decorations: searchMarks(),
   }
   try {
     return direction > 0 ? search.findNext(query, opts) : search.findPrevious(query, opts)
