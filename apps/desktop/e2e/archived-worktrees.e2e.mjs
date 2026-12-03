@@ -99,7 +99,7 @@ try {
   const dirtyRow = page.locator('.sidebar .session', { hasText: 'Dirty worktree' })
   const archiveDirty = async () => {
     await dirtyRow.click({ button: 'right' })
-    await page.locator('.session-menu').locator('.menu-item').filter({ hasText: /^Archive$/ }).click()
+    await page.locator('.session-menu .mi-label').filter({ hasText: /^Archive$/ }).click()
   }
   await archiveDirty()
   await page.waitForFunction(() => window.archiveQuestion?.includes('uncommitted changes'))
