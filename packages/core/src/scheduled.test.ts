@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addRuns, cleanPrecheck, decideDue, dueBetween, nextDue, parseCron, parseSchedule, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
+import { addRuns, cleanCatchUpMinutes, cleanPrecheck, decideDue, dueBetween, nextDue, parseCron, parseSchedule, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
 
 // Local times, so the checks read the same in any time zone. 2026-12-07 is a Monday.
 const at = (y: number, mo: number, d: number, h = 0, mi = 0, s = 0) => new Date(y, mo - 1, d, h, mi, s).getTime()
@@ -81,6 +81,21 @@ test('after a long time away, only the last week is looked at, and many missed t
   const old = decideDue(daily, at(2026, 11, 1), at(2026, 12, 7, 2, 0), false)
   assert.equal(old.run, at(2026, 12, 6, 3, 0))
   assert.ok(dueBetween(daily.schedule, at(2026, 11, 30, 2, 0), at(2026, 12, 7, 2, 0)).length === 7)
+})
+
+test('a shorter catch-up window skips the latest missed run only once it is too old', () => {
+  const task = { id: 't1', enabled: true, schedule: { kind: 'hourly', minute: 0 } as Schedule, catchUpMinutes: 15 }
+  const lastCheck = at(2026, 12, 7, 9, 30)
+  const due = at(2026, 12, 7, 10)
+  assert.deepEqual(decideDue(task, lastCheck, at(2026, 12, 7, 10, 15), false), { run: due, skipped: [] })
+  const late = at(2026, 12, 7, 10, 15, 1)
+  assert.deepEqual(decideDue(task, lastCheck, late, false), {
+    run: null,
+    skipped: [{ taskId: task.id, dueAt: due, at: late, status: 'skipped-missed' }],
+  })
+  assert.equal(decideDue({ ...task, catchUpMinutes: undefined }, lastCheck, late, false).run, due)
+  assert.equal(cleanCatchUpMinutes(30), 30)
+  for (const invalid of [undefined, 0, -1, 0.5, 10081, '30']) assert.equal(cleanCatchUpMinutes(invalid), undefined)
 })
 
 test('a task keeps its latest runs only', () => {
