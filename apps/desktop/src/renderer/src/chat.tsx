@@ -2354,6 +2354,16 @@ function Composer(props: {
   approvals.useChatShown(session.id)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
   const picker = usePicker(session, text, setText, ref, codex)
+  const putInComposer = (value: string) => {
+    setText(value)
+    // The picker learns where the caret will be now, including in a window whose frames are held.
+    picker.caretAt(value.length)
+    requestAnimationFrame(() => {
+      if (ref.current?.value !== value) return
+      ref.current.focus()
+      ref.current.setSelectionRange(value.length, value.length)
+    })
+  }
   const askCodexSideQuestion = chatTerminal().askCodexSideQuestion
   const localSide = session.vendor === 'codex' && !!askCodexSideQuestion
   const codexSideDraft = localSide && /^\/(?:side|btw)(?:\s+([\s\S]*))?$/.exec(text.trim())
@@ -2486,6 +2496,19 @@ function Composer(props: {
 
   const attachments = props.attachments
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
+  const chooseWorkingFolder = running && session.vendor === 'claude' && !runsChatOnly(session) && !hasMessage
+    ? async () => {
+      const before = draftText(session.id)
+      const folder = await window.oyakata.pickFolder().catch(() => null)
+      if (!folder || !ref.current || ref.current.disabled || draftText(session.id) !== before) return
+      if (isNetworkPath(folder) || folder !== folder.trimEnd() || /[\x00-\x1f\x7f]/.test(folder)) {
+        window.alert(t('Choose a local folder with a path the command can read.'))
+        return
+      }
+      // The command takes the entire remainder of the line as the path, including spaces.
+      putInComposer(`/add-dir ${folder}`)
+    }
+    : undefined
   const canSend = hasMessage && (!choosing || !!codexSideDraft)
   const showStatus = codex && attachments.length === 0 && text.trim() === '/status'
   const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
@@ -2824,18 +2847,10 @@ function Composer(props: {
           includeFolders={picker.includeFolders}
           disabled={!running}
           onAttach={() => void window.oyakata.pickFiles().then(props.onAddPaths)}
+          onAddFolder={chooseWorkingFolder}
           onInsert={(sigil) => {
             const value = text && !/\s$/.test(text) ? `${text} ${sigil}` : `${text}${sigil}`
-            setText(value)
-            // The picker learns where the caret will be now, not on the next frame: a frame
-            // can be held back for long (a window the system sees as hidden gets none).
-            picker.caretAt(value.length)
-            requestAnimationFrame(() => {
-              // Changed since (the frame can come late): what was done in the box is left as it is.
-              if (ref.current?.value !== value) return
-              ref.current.focus()
-              ref.current.setSelectionRange(value.length, value.length)
-            })
+            putInComposer(value)
           }}
         />
         )}

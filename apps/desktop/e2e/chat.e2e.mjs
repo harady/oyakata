@@ -347,6 +347,12 @@ process.stdin.on('data', (d) => {
       continue
     }
     if (text === 'This one is lost') continue
+    if (text.startsWith('/add-dir ')) {
+      appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'folder-command'), text + '\\n')
+      selector = 'menu'
+      process.stdout.write('\\r\\n Add this directory to the session?\\r\\n\\r\\n ❯ 1. Yes\\r\\n   2. No\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n')
+      continue
+    }
     // The sign-in no longer works: the turn fails, and the hook says why.
     if (text === 'Try with an old sign-in') {
       appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
@@ -581,6 +587,38 @@ try {
 
   // Shift+Enter is a new line; Enter sends.
   const box = chat.getByRole('textbox')
+  const extraFolder = join(userData, 'Extra working folder')
+  mkdirSync(extraFolder)
+  await app.evaluate(({ dialog }) => {
+    globalThis.originalFolderPicker = dialog.showOpenDialog
+    dialog.showOpenDialog = async () => globalThis.folderChoice
+      ? { canceled: false, filePaths: [globalThis.folderChoice] }
+      : { canceled: true, filePaths: [] }
+  })
+  const showAdd = () => chat.getByRole('button', { name: 'Add', exact: true }).click()
+  const addFolder = chat.getByRole('menuitem', { name: 'Add working folder…' })
+  const folderCommand = join(claudeConfig, 'folder-command')
+  await box.fill('A draft already here')
+  await showAdd()
+  check('the folder action leaves an existing draft alone', !(await addFolder.isVisible()) && await box.inputValue() === 'A draft already here')
+  await showAdd()
+  await box.fill('')
+  await showAdd()
+  await addFolder.click()
+  check('cancelling the folder picker leaves the composer empty', await box.inputValue() === '' && !existsSync(folderCommand))
+  await app.evaluate((_electron, folder) => { globalThis.folderChoice = folder }, extraFolder)
+  await showAdd()
+  await addFolder.press('Enter')
+  const expectedCommand = `/add-dir ${extraFolder}`
+  check('the picker drafts an unquoted path with spaces and waits for the user to send',
+    await soon(async () => await box.inputValue() === expectedCommand) && !existsSync(folderCommand))
+  await box.press('Enter')
+  check('sending the folder command opens the terminal for the agent’s confirmation',
+    await soon(async () => existsSync(folderCommand) && readFileSync(folderCommand, 'utf8').trimEnd() === expectedCommand &&
+      saved().sessions[0].view === 'terminal', 15000))
+  await page.keyboard.press('Escape')
+  await showAs('Chat')
+  await app.evaluate(({ dialog }) => { dialog.showOpenDialog = globalThis.originalFolderPicker })
   await box.click()
   await box.type('first line')
   await box.press('Shift+Enter')
