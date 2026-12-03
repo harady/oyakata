@@ -18,7 +18,7 @@ import { execFileHidden } from '../shared/hiddenChild'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { access, copyFile, mkdir, readFile, realpath } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
-import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
+import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isNetworkPath, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { CodexWorktreeLocation, CodexWorktreePlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 import { renameSyncInTime } from './fileInPlace'
 import { isInRealDirectory } from './realDirectory'
@@ -124,21 +124,23 @@ export async function repositoryRoot(folder: string): Promise<string | null> {
 }
 
 /**
- * The worktrees of the repository a folder is in, but its main folder: each with its branch
+ * The worktrees of the repository a folder is in, normally excluding its main folder: each with its branch
  * ('' on none). Ones whose folder is gone, and bare ones, are left out. Null outside git.
  */
-export async function listWorktrees(folder: string): Promise<WorktreeList | null> {
+export async function listWorktrees(folder: string, options: { includeMain?: boolean; localOnly?: boolean } = {}): Promise<WorktreeList | null> {
   const root = await repositoryRoot(folder)
-  if (!root) return null
-  const listed = await git(root, ['worktree', 'list', '--porcelain'], 15_000)
+  if (!root || (options.localOnly && isNetworkPath(root))) return null
+  const listed = await git(root, ['worktree', 'list', '--porcelain', '-z'], 15_000)
   if (!listed.ok) return { root, worktrees: [] }
   const worktrees: WorktreeList['worktrees'] = []
-  for (const block of listed.out.split(/\r?\n\r?\n/)) {
-    const lines = block.split(/\r?\n/).filter(Boolean)
+  for (const block of listed.out.split('\0\0')) {
+    const lines = block.split('\0')
     const path = lines.find((l) => l.startsWith('worktree '))?.slice('worktree '.length)
     if (!path) continue
     const full = normalize(path)
-    if (sameFolder(full, root) || lines.includes('bare') || lines.some((l) => l.startsWith('prunable')) || !existsSync(full)) continue
+    if (!options.includeMain && sameFolder(full, root)) continue
+    if (options.localOnly && isNetworkPath(full)) continue
+    if (lines.includes('bare') || lines.some((l) => l.startsWith('prunable')) || !existsSync(full)) continue
     const branch = lines.find((l) => l.startsWith('branch '))?.slice('branch '.length).replace(/^refs\/heads\//, '') ?? ''
     worktrees.push({ path: full, branch })
   }

@@ -10,7 +10,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
@@ -202,6 +202,18 @@ try {
   const cliUrl = /URL=(http\S+?)=END/.exec(await terminalText())?.[1] ?? ''
   check('the session’s address carries its own token and ID', /\/cli\/[0-9a-f]{64}\?session=s_cli$/.test(cliUrl), cliUrl)
   const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  // Use the command's actual session endpoint and match by path, which also works on a detached HEAD.
+  const inspect = (args, cwd = repo) => post(cliUrl, { args: ['worktree', ...args], cwd }).then((r) => r.json())
+  const checkoutList = await inspect(['list', '--json'])
+  const checkout = await inspect(['current', '--json'], appDir)
+  const here = checkout.ok ? JSON.parse(checkout.message) : null
+  const shownByPath = await inspect(['show', '--worktree', `path:${repo}`, '--json'])
+  const elsewhere = await inspect(['current', '--json'], userData)
+  const unknownBranch = await inspect(['show', '--worktree', 'branch:no-such-branch---', '--json'])
+  check('worktree list includes the calling checkout', checkoutList.ok && JSON.parse(checkoutList.message).worktrees.some((entry) => normalize(entry.path) === normalize(repo)))
+  check('worktree current resolves a folder inside the checkout', here && normalize(here.path) === normalize(repo), checkout.message)
+  check('worktree show returns the same data as current for its path', shownByPath.ok && shownByPath.message === checkout.message)
+  check('worktree current and show refuse locations outside the repository or absent selectors', !elsewhere.ok && !unknownBranch.ok)
   const asOther = await post(cliUrl.replace('session=s_cli', 'session=s_claude'), { session: 's_claude', args: ['session', 'rename', 'Taken'] })
   check('another session’s ID with this token is refused', asOther.status === 404, String(asOther.status))
   const inBody = await post(cliUrl, { session: 's_claude', args: ['session', 'rename', 'Taken'] }).then((r) => r.json())
