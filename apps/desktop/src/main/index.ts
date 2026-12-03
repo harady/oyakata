@@ -2,6 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 // First of the app's own: it counts the window's calls to every handler set up after it.
 import { startProfile } from './debugProfile'
 import { editorById, editorUrl, installedEditors } from './editors'
+import { openLocalPath, openUrl, revealPath } from './outsideApp'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
@@ -10,6 +11,7 @@ import { homedir, release, type } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import {
   applyStatePatch,
+  rememberModel,
   isStatePatch,
   type StatePatch,
   type WindowPlace,
@@ -870,6 +872,12 @@ function sessionEnvWithCli(sessionId: string): Record<string, string> {
   return withCliEnv(env, { sessionId, url: hookServer.cliEndpoint(sessionId), runtime: process.execPath, binDir: cliBinDir, delimiter })
 }
 
+function copyToClipboard(text: string): void {
+  // A test run must not replace what the user has on the clipboard (text, an image, files).
+  if (hiddenWindow) (globalThis as { oyakataTestClipboard?: string }).oyakataTestClipboard = text
+  else clipboard.writeText(text)
+}
+
 function registerIpc(): void {
   registerFileIpc(ipcMain)
   registerHtmlPreview(ipcMain)
@@ -932,6 +940,19 @@ function registerIpc(): void {
   ipcMain.on('state:patch', (e, n: unknown, patch: unknown) => {
     const w = windowOf(e.sender)
     if (w && typeof n === 'number' && isStatePatch(patch)) takePatch(w, n, patch)
+  })
+
+  ipcMain.on('settings:remember-model', (e, vendor: unknown, model: unknown) => {
+    if (!windowOf(e.sender) || typeof model !== 'string') return
+    const agent = VENDORS.find((v) => v.id === vendor)
+    const before = appState() as AppState | null
+    if (!agent || !before) return
+    const current = { ...before, settings: { ...before.settings, recentModels: savedSettings().recentModels } }
+    const next = rememberModel(current, agent.id, model)
+    if (next === current) return
+    keepState(next)
+    const patch: StatePatch = { set: { settings: next.settings } }
+    for (const w of openWindows()) w.win.webContents.send('state:patched', patch, w.applied)
   })
 
   ipcMain.handle('dialog:pickFolder', async (e) => {
@@ -1024,11 +1045,11 @@ function registerIpc(): void {
   // Every running session's status, for a page loading: those other windows draw show in its sidebar too.
   ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status]))
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
-  ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown) => {
+  ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown) => {
     const w = openWindows().find((o) => o.workbenchId === workbenchId)
     if (!w || typeof sessionId !== 'string') return
     showWindow(w.win)
-    w.win.webContents.send('notify:clicked', sessionId)
+    w.win.webContents.send('notify:clicked', sessionId, highlight === true)
   })
   // The page's language, for the few words the main process shows itself.
   ipcMain.on('language:set', (_e, language: unknown) => {
@@ -1096,10 +1117,7 @@ function registerIpc(): void {
     } else app.setBadgeCount(n)
   })
   ipcMain.on('clipboard:write', (_e, text: unknown) => {
-    if (typeof text !== 'string') return
-    // A test run must not replace what the user has on the clipboard (text, an image, files).
-    if (hiddenWindow) (globalThis as { oyakataTestClipboard?: string }).oyakataTestClipboard = text
-    else clipboard.writeText(text)
+    if (typeof text === 'string') copyToClipboard(text)
   })
   // A file itself, to paste in the file manager (a test run leaves the clipboard as it is).
   ipcMain.handle('clipboard:file', async (_e, path: unknown) => {
@@ -1166,7 +1184,7 @@ function registerIpc(): void {
   ipcMain.handle('changes:stage', (_e, folder, stage, path, oldPath) => stageChangeFile(folder, stage, path, oldPath))
   ipcMain.handle('changes:stage-hunk', (_e, folder, scope, path, revision, hunk) => stageDiffHunk(folder, scope, path, revision, hunk))
   ipcMain.handle('changes:images', (_e, folder, group, path, oldPath, scope, comparison) => changeImages(folder, group, path, oldPath, scope, comparison))
-  ipcMain.handle('changes:diff', (_e, folder, group, path, oldPath, scope, comparison) => changeDiff(folder, group, path, oldPath ?? undefined, scope, comparison))
+  ipcMain.handle('changes:diff', (_e, folder, group, path, oldPath, scope, comparison, context) => changeDiff(folder, group, path, oldPath ?? undefined, scope, comparison, context))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
   ipcMain.handle('pr:list', (_e, roots: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : []))
@@ -1176,7 +1194,7 @@ function registerIpc(): void {
   ipcMain.handle('pr:open', (_e, root: unknown, branch: unknown) => {
     const page = pullRequestPage(root, branch)
     if (!page) return false
-    void shell.openExternal(page)
+    void openUrl(page)
     return true
   })
   // Worktrees for sessions (see worktrees.ts).
@@ -1226,7 +1244,7 @@ function registerIpc(): void {
   // An image a tool gave, in the program the system picks (to save it, edit it, zoom in).
   ipcMain.handle('chat-image:open', async (_e, address: unknown) => {
     const file = chatImageFile(address)
-    return file ? shell.openPath(file) : 'Not an image of the chat'
+    return file ? openLocalPath(file, { path: file, how: 'opened' }) : 'Not an image of the chat'
   })
   // The code editors installed here, to open a file or a session's folder in.
   ipcMain.handle('editors:list', () => installedEditors(hiddenWindow).map(({ id, label }) => ({ id, label })))
@@ -1244,30 +1262,21 @@ function registerIpc(): void {
     // An editor: `editor` is VS Code, `editor:<id>` one of the others (see editors.ts).
     const editor = how === 'editor' ? editorById('vscode') : typeof how === 'string' && how.startsWith('editor:') ? editorById(how.slice(7)) : undefined
     if (how === 'reveal' || editor) {
-      if (hiddenWindow) {
-        ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: editor ? `opened in ${editor.label}` : 'shown in its folder' }
-        return ''
-      }
       if (!editor) {
-        shell.showItemInFolder(full)
+        revealPath(full)
         return ''
       }
-      return shell.openExternal(editorUrl(editor, full)).then(
+      return openUrl(editorUrl(editor, full), { path: full, how: `opened in ${editor.label}` }).then(
         () => '',
         () => `${editor.label} could not be opened`,
       )
     }
     const onlyShow = found.isFile() && localFileRunsWhenOpened(full, found.mode)
-    // A test run opens nothing on the computer; it notes what it would have done.
-    if (hiddenWindow) {
-      ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: onlyShow ? 'shown in its folder' : 'opened' }
-      return ''
-    }
     if (onlyShow) {
-      shell.showItemInFolder(full)
+      revealPath(full)
       return ''
     }
-    return shell.openPath(full)
+    return openLocalPath(full, { path: full, how: 'opened' })
   })
   ipcMain.handle('dialog:pickFiles', async (e) => {
     const w = BrowserWindow.fromWebContents(e.sender)
@@ -2060,16 +2069,13 @@ function runMenuAction(action: unknown, w: BrowserWindow | null): void {
     case 'about':
       void showAbout(w)
       return
-    // In a test run, what would open is noted instead (no window of the system's may show).
     case 'logs':
-      if (hiddenWindow) (globalThis as { oyakataTestOpened?: string }).oyakataTestOpened = logsFolder()
-      else void shell.openPath(logsFolder())
+      void openLocalPath(logsFolder())
       return
     case 'reportProblem': {
       const url = problemReportUrl(aboutFacts())
       if (!url) return
-      if (hiddenWindow) (globalThis as { oyakataTestOpened?: string }).oyakataTestOpened = url
-      else void shell.openExternal(url)
+      void openUrl(url)
       return
     }
   }
@@ -2120,7 +2126,7 @@ async function showAbout(w: BrowserWindow): Promise<void> {
     noLink: true,
   })
   if (response === 1) clipboard.writeText(text)
-  if (response === 2) void shell.openExternal(REPOSITORY_URL)
+  if (response === 2) void openUrl(REPOSITORY_URL)
 }
 
 /**
@@ -2244,11 +2250,11 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   page.on('did-start-loading', pageGone)
 
   // A page of the app's browser that opens a window opens a tab of it instead.
-  guardWebviews(page, (url) => page.send('browser:open', url))
+  guardWebviews(page, (url) => page.send('browser:open', url), copyToClipboard)
 
   // Open links from terminals in the user's browser, never inside the app.
   page.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+    if (/^https?:\/\//.test(url)) void openUrl(url)
     return { action: 'deny' }
   })
 
@@ -2468,10 +2474,18 @@ function settleWindows(): void {
 function takePatch(from: AppWindow, n: number, patch: StatePatch): void {
   const now = appState()
   const { activeWorkbenchId: own, ...set } = patch.set ?? {}
+  // Only the main process records model choices. A pending settings edit from another window
+  // can still carry an older copy of that history.
+  const incoming = set.settings as AppSettings | undefined
+  const recentModels = (now as AppState | null)?.settings?.recentModels
+  const oldHistory = incoming && typeof incoming === 'object' &&
+    JSON.stringify(incoming.recentModels) !== JSON.stringify(recentModels)
+  if (oldHistory) set.settings = { ...incoming, recentModels }
   // Switching to a workbench another window shows: that window comes to the front, and this one
   // stays as it was (whatever the change did to the workbench itself stands).
   const showing = typeof own === 'string' ? openWindows().find((w) => w !== from && w.workbenchId === own) : undefined
-  const applied: StatePatch = showing ? { ...patch, set } : patch
+  const applied: StatePatch = showing ? { ...patch, set } :
+    oldHistory ? { ...patch, set: { ...patch.set, settings: set.settings } } : patch
   keepState(applyStatePatch(now && typeof now === 'object' ? now : {}, applied))
   for (const id of applied.sessions?.remove ?? []) {
     if (hasDraftSession(id)) continue
@@ -2481,6 +2495,7 @@ function takePatch(from: AppWindow, n: number, patch: StatePatch): void {
   from.applied = n
   if (typeof own === 'string' && !showing) from.workbenchId = own
   from.win.webContents.send('state:applied', n)
+  if (oldHistory) from.win.webContents.send('state:patched', { set: { settings: set.settings } }, n)
   if (showing && from.workbenchId) showWorkbenchIn(from, from.workbenchId)
   if (showing) showWindow(showing.win)
   const passed: StatePatch = { ...patch }

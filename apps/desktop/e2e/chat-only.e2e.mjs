@@ -36,6 +36,8 @@ writeFileSync(join(work, '資料', 'intro.md'), '# Introduction\n')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const movedPrompt = join(userData, 'moved-prompt.txt')
+const finishHello = join(userData, 'finish-hello')
+const finishCompact = join(userData, 'finish-compact')
 const appTemp = join(userData, 'tmp')
 mkdirSync(appTemp, { recursive: true })
 
@@ -130,13 +132,18 @@ if (!args.includes('-p')) {
   const shellFile = join(taskDir, 'shell-proof.output')
   const foreignFile = join(${JSON.stringify(appTemp)}, 'outside-proof.output')
   let stops = 0
-  const reply = async (text) => {
+  const waitForSignal = async (file) => {
+    while (!existsSync(file)) await new Promise((r) => setTimeout(r, 50))
+  }
+  const reply = async (text, waitAfterOpening) => {
     const mid = 'msg_' + ++n
     out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
     const words = text.split(/(?<= )/)
-    for (const w of words) {
+    for (const [index, w] of words.entries()) {
       out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: w } } })
-      await new Promise((r) => setTimeout(r, 250))
+      // The first turn stays open until the check has seen the two opening words.
+      if (waitAfterOpening && index === 1) await waitForSignal(waitAfterOpening)
+      else await new Promise((r) => setImmediate(r))
     }
     // What it thought, written out only when it was asked to (with no text otherwise, as Claude Code keeps it).
     const thought = { type: 'thinking', thinking: args.includes('--thinking-display') ? 'Weighing how to answer this.' : '', signature: 'sig' }
@@ -241,7 +248,7 @@ if (!args.includes('-p')) {
         // It compacts by itself in the middle of the turn, saying so with its hooks, and goes on.
         await hook('PreCompact', { trigger: 'auto', custom_instructions: null })
         const go = join(process.env.CLAUDE_CONFIG_DIR, 'compacted-go')
-        while (!existsSync(go)) await new Promise((r) => setTimeout(r, 100))
+        await waitForSignal(go)
         await hook('PostCompact', { trigger: 'auto' })
         await reply('Went on after compacting.')
         continue
@@ -277,8 +284,8 @@ if (!args.includes('-p')) {
         asked.set(rid, 'write')
         out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'note.txt', content: 'hi' }, permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }], tool_use_id: 'toolu_' + rid } })
       } else if (text === '/compact') {
-        // Compacts a while, then writes where it did and the summary it goes on from, as Claude Code does.
-        await new Promise((r) => setTimeout(r, 3000))
+        // Keep the turn open until the check has seen the compacting state.
+        await waitForSignal(${JSON.stringify(finishCompact)})
         record({ type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', uuid: 'c' + ++n, compactMetadata: { trigger: 'manual', preTokens: 107800 } })
         record({ type: 'user', isCompactSummary: true, uuid: 'cs' + n, message: { role: 'user', content: 'This session is being continued from a previous conversation that ran out of context.' } })
         out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
@@ -293,7 +300,8 @@ if (!args.includes('-p')) {
           record({ type: 'assistant', uuid: 'reading', message: { role: 'assistant', content: calls } })
           record({ type: 'user', uuid: 'reading-results', message: { role: 'user', content: calls.map((call) => ({ type: 'tool_result', tool_use_id: call.id, content: 'Sample file' })) } })
         }
-        await reply('Got it: ' + text + (images ? ' (with ' + images + ' image)' : '') + '. This reply came in pieces.')
+        await reply('Got it: ' + text + (images ? ' (with ' + images + ' image)' : '') + '. This reply came in pieces.',
+          text === 'hello' ? ${JSON.stringify(finishHello)} : undefined)
       }
     }
   })
@@ -419,7 +427,11 @@ try {
   check('the inserted folder name retains those characters', await until(async () => (await box.inputValue()) === 'Read @資料 '))
   await box.fill('hello')
   await box.press('Enter')
-  check('the reply shows while it is being written', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Got it')))
+  check('the first pieces are visible before the rest of the reply arrives', await until(async () => {
+    const partial = await page.locator('.chat-streaming').innerText()
+    return partial.includes('Got it') && !partial.includes('This reply came in pieces.')
+  }))
+  writeFileSync(finishHello, '')
   check('then from the conversation file, once', await until(async () => (await page.locator('.chat-list').innerText()).includes('This reply came in pieces.') && (await page.locator('.chat-streaming').count()) === 0))
   check('the message shows as the user’s', (await page.locator('.chat-user', { hasText: 'hello' }).count()) === 1)
   await page.waitForTimeout(500)
@@ -594,6 +606,7 @@ try {
   check('while it compacts, the working line says so', await until(async () => (await working.count()) === 1 && (await working.innerText()).includes('Compacting the session')), (await working.allInnerTexts()).join('|'))
   check('with how long it usually takes', (await working.innerText()).includes('usually 1–2 min'))
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-compacting.png') })
+  writeFileSync(finishCompact, '')
   const compacted = page.locator('.chat-compaction')
   check('once done, one line says where it compacted, from how many tokens', await until(async () => (await compacted.count()) === 1 && (await compacted.innerText()) === 'Session compacted · compacted from 108K tokens'), (await compacted.allInnerTexts()).join('|'))
   check('the summary it goes on from is not shown as the user’s', !(await page.locator('.chat-list').innerText()).includes('continued from a previous conversation'))

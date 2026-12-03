@@ -25,7 +25,9 @@ import {
   resumePastConversation,
   sessionOfConversation,
   type PastConversation,
+  closedBrowserPages,
   forgetClosedPages,
+  rememberClosedPages,
   isWebTab,
   isScheduledTab,
   SCHEDULED_TAB,
@@ -100,6 +102,7 @@ import {
   hasChatView,
   hasLaunchOptions,
   newSessionDefaults,
+  FILE_PATH_DRAG,
   resolvedTheme,
   resolvedLanguage,
   setLaunchOptions,
@@ -217,6 +220,7 @@ import { EditorJumpContext, FileEditor, setEditorLook, type EditorJump } from '.
 import { ScheduledPage } from './scheduled'
 import { SignInBar } from './signIn'
 import { WorktreeSetupBar } from './worktreeSetupBar'
+import { useWorkingMark } from './spin'
 import type { DraftWorktreeAttempt } from './newSession'
 
 // The chat view talks to the terminals drawn in this window.
@@ -248,6 +252,15 @@ function useAppearance(settings: AppState['settings'] | undefined, loaded: boole
   const scrollback = terminalScrollback(settings)
   const { fontFamily, lineHeight, padding, cursor, cursorBlink } = terminalLook(settings)
   const appFont = cleanFontFamily(settings?.appFontFamily)
+  const accent = settings?.accentColor
+  const density = settings?.interfaceDensity
+  useEffect(() => {
+    const root = document.documentElement
+    if (accent) root.dataset.accent = accent
+    else delete root.dataset.accent
+    if (density) root.dataset.density = density
+    else delete root.dataset.density
+  }, [accent, density])
   useEffect(() => {
     const root = document.documentElement.style
     if (appFont) root.setProperty('--app-font', `${appFont}, var(--default-app-font)`)
@@ -413,6 +426,12 @@ export function App() {
   // Sessions a rewind is under way for (see onRewind): one at a time each.
   const rewinding = useRef(new Set<string>())
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null)
+  const [jumpArrival, setJumpArrival] = useState<{ id: string; count: number } | null>(null)
+  useEffect(() => {
+    if (!jumpArrival) return
+    const timeout = window.setTimeout(() => setJumpArrival(null), 1000)
+    return () => window.clearTimeout(timeout)
+  }, [jumpArrival])
   const recentChats = useRef(new Map<string, string[]>()).current
   // The task chosen on the scheduled tasks' page (see scheduled.tsx); kept while its tab is closed.
   const [scheduledChosen, setScheduledChosen] = useState<string | null>(null)
@@ -437,8 +456,8 @@ export function App() {
   const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | null>(null)
   // A notification was clicked: show its session (set below, once the state is loaded).
-  const showSessionRef = useRef<(id: string) => void>(() => {})
-  useEffect(() => window.oyakata.onNotificationClick((id) => showSessionRef.current(id)), [])
+  const showSessionRef = useRef<(id: string, highlight?: boolean) => void>(() => {})
+  useEffect(() => window.oyakata.onNotificationClick((id, highlight) => showSessionRef.current(id, highlight)), [])
   // The main process keeps these views in memory while the window is folded to its icon.
   const [visits] = useState(() => new ConversationVisits())
   useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded({
@@ -728,6 +747,15 @@ export function App() {
   // Remember each session's vendor conversation so the next launch resumes it.
   const stateRef = useRef<AppState | null>(null)
   stateRef.current = state
+  // The browser pages whose tab was closed, to open again (Ctrl+Shift+T). Kept in memory only: not saved.
+  const closedPages = useRef<{ seen: BrowserPage[] | undefined; list: string[] }>({ seen: undefined, list: [] })
+  const browserPagesNow = state?.browserPages
+  useEffect(() => {
+    const kept = closedPages.current
+    const closed = closedBrowserPages(kept.seen, browserPagesNow)
+    if (closed.length) kept.list = rememberClosedPages(kept.list, closed)
+    kept.seen = browserPagesNow
+  }, [browserPagesNow])
   useEffect(() => {
     setWorktreeAttempts((current) => {
       if (!current.size) return current
@@ -903,11 +931,13 @@ export function App() {
     }
     window.addEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
     const off = window.oyakata.onBrowserOpen((url) => openPageRef.current(url))
+    const offReopen = window.oyakata.onBrowserReopen(() => shortcutActions.reopenClosedPage?.())
     return () => {
       window.removeEventListener(OPEN_IN_BROWSER_EVENT, asked)
       window.removeEventListener(OPEN_PDF_EVENT, pdf)
       window.removeEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
       off()
+      offReopen()
     }
   }, [])
   // What a phone asked this window to do in a session's terminal: send a message, type keys, or
@@ -1477,6 +1507,7 @@ export function App() {
       )
       if (pinned !== stateRef.current?.sessions.find((s) => s.id === session.id)?.launch) update((s) => updateDraft(s, session.id, { launch: pinned }))
       update((s) => startDraft(s, session.id, { message, view, worktree }))
+      if (session.launch?.model) window.oyakata.rememberModel(session.vendor, session.launch.model)
       // Before the pane draws the session, so one that waits for it does not start first.
       if (useWorktree && worktree) setUpWorktree(session.id, worktree, session.cwd)
       // The first message, with its attached files, goes in once the agent has started and gone quiet.
@@ -1657,6 +1688,11 @@ export function App() {
     },
     // Stamped now, so a later `/rename` in the agent still wins (see applyChosenNames).
     onRename: (session: Session, title: string) => update((s) => renameSession(s, session.id, title, Date.now())),
+    onToggleChatPin: (id: string) => update((s) => {
+      const target = s.sessions.find((item) => item.id === id)
+      return target && !target.archived ? setSessionPinned(s, id, !target.pinned) : s
+    }),
+    recentModels: state.settings?.recentModels,
     onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => {
       update((s) => setLaunchOptions(s, session.id, launch, permissionChosen))
       const next = setLaunchOptions(state, session.id, launch, permissionChosen).sessions.find((s) => s.id === session.id)!
@@ -1682,6 +1718,7 @@ export function App() {
     canClosePane: panesOf(wb.layout).length > 1,
     previewFiles,
     onKeepFile: keepFile,
+    jumpArrival,
     folderOfFile,
     referenceFile,
     pagesById,
@@ -1691,13 +1728,13 @@ export function App() {
     onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
 
-  showSessionRef.current = (id) => {
+  showSessionRef.current = (id, highlight = false) => {
     // Archived since it was notified: brought back to the list first, as clicking it in the archive does.
     if (state.sessions.find((s) => s.id === id)?.archived) update((s) => unarchiveSession(s, id))
     const holding = state.workbenches.find((w) => w.id === state.activeWorkbenchId && paneHolding(w.layout, id)) ?? state.workbenches.find((w) => paneHolding(w.layout, id))
     const session = state.sessions.find((s) => s.id === id)
     if (!session) return
-    jumpTo({ session, status: statuses[id] ?? terminals.statusOf(id), workbenchId: holding?.id ?? null, workbenchName: holding?.name ?? '' })
+    jumpTo({ session, status: statuses[id] ?? terminals.statusOf(id), workbenchId: holding?.id ?? null, workbenchName: holding?.name ?? '' }, highlight)
   }
 
   /**
@@ -1755,7 +1792,7 @@ export function App() {
   }
 
   /** Shows a session found in the jump palette: where a workbench holds it, else in the focused pane. */
-  const jumpTo = (item: JumpItem) => goTo(item.session.id, item.workbenchId)
+  const jumpTo = (item: JumpItem, highlight = true) => goTo(item.session.id, item.workbenchId, highlight && showsChat(item.session))
   /**
    * Asks a session's agent to fix its pull request's failing checks: the message (the checks, the
    * ends of their logs) is put in the session's box, shown, and not sent; the person reads it over
@@ -1840,10 +1877,11 @@ export function App() {
     setFocusedPaneId(holder ? holder.id : focusedId)
   }
   /** Shows a session in a workbench holding it (switching to it), else in the focused pane. */
-  const goTo = (id: string, workbenchId: string | null) => {
+  const goTo = (id: string, workbenchId: string | null, highlight = false) => {
     const target = state.workbenches.find((w) => w.id === workbenchId) ?? wb
     // Its workbench is in another window: that window comes to the front, and shows it.
-    if (target.id !== wb.id && elsewhere.has(target.id)) return window.oyakata.showSessionInWindow(target.id, id)
+    if (target.id !== wb.id && elsewhere.has(target.id)) return window.oyakata.showSessionInWindow(target.id, id, highlight)
+    if (highlight) setJumpArrival((last) => ({ id, count: (last?.count ?? 0) + 1 }))
     const holder = paneHolding(target.layout, id)
     update((s) => updateLayout(target.id === s.activeWorkbenchId ? s : setActiveWorkbench(s, target.id), target.id, (l) => (holder ? activateTab(l, holder.id, id) : setPaneSession(l, focusedId, id))))
     setFocusedPaneId(holder ? holder.id : focusedId)
@@ -1871,6 +1909,11 @@ export function App() {
     newTerminalTab: shownSession?.cwd && !shownSession.draft && !folderGone(shownSession)
       ? () => paneProps.onOpenShell(focusedId, shownSession.id)
       : undefined,
+    // The page closed last comes back as a tab of the pane in use (nothing happens when none was closed).
+    reopenClosedPage: () => {
+      const url = closedPages.current.list.pop()
+      if (url) openPage(url)
+    },
     jump: () => setOverlay('jump'),
     // The files of the folder of the pane in use (none while it shows no session).
     quickOpen: () => {
@@ -1926,7 +1969,9 @@ export function App() {
       shownSession && !shownSession.draft && (shownSession.vendor === 'codex' || (!(shownSession.view === 'chat' && hasChatView(shownSession.vendor)) && !runsChatOnly(shownSession)))
         ? () => setSearch((s) => ({ sessionId: shownSession.id, n: (s?.sessionId === shownSession.id ? s.n : 0) + 1 }))
         : undefined,
-    modelMenu: openChip('model'),
+    modelMenu: shownSession && !shownSession.draft && !folderGone(shownSession) && hasLaunchOptions(shownSession.vendor)
+      ? openChip('model')
+      : undefined,
     effortMenu: openChip('effort'),
     permissionMenu: openChip('permission'),
   } satisfies Partial<Record<ShortcutId, () => void>>)
@@ -2151,9 +2196,11 @@ type PaneProps = {
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
   shownFor: (vendor: VendorId) => boolean
+  recentModels?: NonNullable<AppState['settings']>['recentModels']
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
+  onToggleChatPin: (sessionId: string) => void
   onActivate: (paneId: string, sessionId: string) => void
   onCloseTab: (paneId: string, sessionId: string) => void
   onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom') => void
@@ -2170,6 +2217,7 @@ type PaneProps = {
   /** Files open only to be looked at: the next file opened takes their place (see openFileTab). */
   previewFiles: ReadonlySet<string>
   onKeepFile: (id: string) => void
+  jumpArrival: { id: string; count: number } | null
   /** The session's folder a file is in. */
   folderOfFile: (path: string) => string | null
   referenceFile: (path: string) => ((firstLine: number, lastLine: number) => void) | undefined
@@ -2208,6 +2256,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         pageNotes={props.pageNotes}
         previewFiles={props.previewFiles}
         onKeepFile={props.onKeepFile}
+        jumpArrival={props.jumpArrival}
         folderOfFile={props.folderOfFile}
         referenceFile={props.referenceFile}
         tabs={tabsOf(node).flatMap((id) => props.sessionsById.get(id) ?? [])}
@@ -2243,9 +2292,11 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onHandOff={props.onHandOff}
         commandFor={props.commandFor}
         shownFor={props.shownFor}
+        recentModels={props.recentModels}
         onApplyOptions={props.onApplyOptions}
         onSetView={props.onSetView}
         onRename={props.onRename}
+        onToggleChatPin={props.onToggleChatPin}
         folderGone={session ? props.folderGone(session) : false}
         onRemove={props.onRemove}
         onMakeWorktreeAgain={props.onMakeWorktreeAgain}
@@ -3652,9 +3703,10 @@ function TabMenu(props: {
 /** Status in words, color and a shape, so it never relies on color alone. */
 function StatusBadge(props: { status: SessionStatus; short?: boolean }) {
   const label = (props.short ? STATUS_SHORT_LABEL : STATUS_LABEL)[props.status]
+  const mark = useWorkingMark('turn', props.status === 'working' || props.status === 'background')
   return (
     <span className={`status st-${props.status}`} title={t(STATUS_LABEL[props.status])}>
-      <span className="st-icon" aria-hidden="true">
+      <span className="st-icon" aria-hidden="true" ref={mark}>
         {STATUS_ICON[props.status]}
       </span>
       {t(label)}
@@ -3852,9 +3904,11 @@ function Pane(props: {
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
   shownFor: (vendor: VendorId) => boolean
+  recentModels?: NonNullable<AppState['settings']>['recentModels']
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
+  onToggleChatPin: (sessionId: string) => void
   /** The shown session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
   folderGone: boolean
   onRemove: (session: Session) => void
@@ -3877,6 +3931,7 @@ function Pane(props: {
   pageNotes: PageNotesActions
   previewFiles: ReadonlySet<string>
   onKeepFile: (id: string) => void
+  jumpArrival: { id: string; count: number } | null
   folderOfFile: (path: string) => string | null
   referenceFile: (path: string) => ((firstLine: number, lastLine: number) => void) | undefined
 }) {
@@ -3890,6 +3945,7 @@ function Pane(props: {
   const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
   // The tab whose name is being edited in place, as a workbench's is.
   const [renaming, setRenaming] = useState<string | null>(null)
+  const renameFocus = useRef<HTMLElement | null>(null)
   const [fileTools, setFileTools] = useState<HTMLDivElement | null>(null)
   const closeTabMenu = useCallback(() => setTabMenu(null), [])
   const menuSession = tabMenu ? props.tabs.find((tab) => tab.id === tabMenu.sessionId) : undefined
@@ -4149,6 +4205,7 @@ function Pane(props: {
             onBlur={(e) => {
               // An unchanged name is not a new choice (it would outrank a later /rename).
               if (cleanName(e.currentTarget.value) !== tab.title) props.onRename(tab, e.currentTarget.value)
+              renameFocus.current = null
               setRenaming(null)
             }}
             onKeyDown={(e) => {
@@ -4159,11 +4216,14 @@ function Pane(props: {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return
               if (e.key !== 'Enter' && e.key !== 'Escape') return
               const tabElement = e.currentTarget.parentElement
+              const backToChat = renameFocus.current
+              renameFocus.current = null
               if (e.key === 'Enter') e.currentTarget.blur()
               else setRenaming(null)
               // Restore focus to the title button once it replaces the name input.
               setTimeout(() => {
-                if (renameFromTitle) tabElement?.querySelector<HTMLButtonElement>('.tab-rename')?.focus()
+                if (backToChat?.isConnected) backToChat.focus()
+                else if (renameFromTitle) tabElement?.querySelector<HTMLButtonElement>('.tab-rename')?.focus()
                 else terminals.focusSession(tab.id)
               }, 0)
             }}
@@ -4208,6 +4268,9 @@ function Pane(props: {
         if (session && !isDraft) terminals.focusSession(session.id)
       }}
     >
+      {props.focused && props.jumpArrival && props.jumpArrival.id === session?.id && (
+        <span className="pane-arrival" aria-hidden="true" key={props.jumpArrival.count} />
+      )}
       {tabMenu && menuSession && (
         <TabMenu
           at={tabMenu}
@@ -4395,10 +4458,23 @@ function Pane(props: {
           {!gone && (!isDraft || chat) && (
             <div
               className="pane-main"
-              onKeyDown={chat && !isDraft && session.vendor === 'codex' && session.cwd ? (event) => {
-                if (event.defaultPrevented || matchShortcut(event.nativeEvent) !== 'copyChatWorkingDirectory') return
+              onKeyDown={chat && !isDraft ? (event) => {
                 const target = event.target
-                if (!(target instanceof Element) || !event.currentTarget.contains(target)) return
+                if (event.defaultPrevented || !(target instanceof Element) || !event.currentTarget.contains(target)) return
+                const id = matchShortcut(event.nativeEvent)
+                if (id === 'pinChat' || id === 'renameChat') {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  if (!event.repeat) {
+                    if (id === 'pinChat') props.onToggleChatPin(session.id)
+                    else {
+                      renameFocus.current = target instanceof HTMLElement ? target : null
+                      setRenaming(session.id)
+                    }
+                  }
+                  return
+                }
+                if (id !== 'copyChatWorkingDirectory' || session.vendor !== 'codex' || !session.cwd) return
                 if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.selectionStart !== target.selectionEnd) return
                 if (window.getSelection()?.isCollapsed === false) return
                 event.preventDefault()
@@ -4406,7 +4482,29 @@ function Pane(props: {
                 if (!event.repeat) window.oyakata.copyText(session.cwd)
               } : undefined}
             >
-              {!isDraft && <div className={`pane-body ${chat ? 'hidden' : ''}`} ref={bodyRef} />}
+              {!isDraft && (
+                <div
+                  className={`pane-body ${chat ? 'hidden' : ''}`}
+                  ref={bodyRef}
+                  onDragOver={(e) => {
+                    if (!e.dataTransfer.types.includes(FILE_PATH_DRAG)) return
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = 'copy'
+                  }}
+                  onDrop={(e) => {
+                    const dropped = e.dataTransfer.getData(FILE_PATH_DRAG)
+                    if (!dropped || !session) return
+                    // A file from the file tree: its path is written where the cursor is, as typed.
+                    e.preventDefault()
+                    e.stopPropagation()
+                    // A path that would press Enter when pasted (a line break in its name) is not written.
+                    const typed = terminals.typedPath(session, dropped)
+                    if (typed === null) return
+                    terminals.pasteWithoutSending(session.id, typed)
+                    terminals.focusSession(session.id)
+                  }}
+                />
+              )}
               {chat && <ChatView
                 key={session.id}
                 session={session}
@@ -4427,6 +4525,7 @@ function Pane(props: {
                 session={session}
                 status={props.status}
                 command={props.commandFor(session.vendor)}
+                recentModels={props.recentModels?.[session.vendor]}
                 onApply={(launch, restart, permissionChosen) => props.onApplyOptions(session, launch, restart, permissionChosen)}
               />
             </footer>
@@ -4497,9 +4596,10 @@ function tabIndexAt(e: ReactDragEvent<HTMLElement>, count: number): number {
 /** The status of a tab as a symbol only; the words are in its tooltip and the pane's badge. */
 function TabStatus(props: { status: SessionStatus }) {
   const { status } = props
+  const mark = useWorkingMark('turn', status === 'working' || status === 'background')
   if (status === 'not-started' || status === 'running') return null
   return (
-    <span className={`tab-status ts-${status}`} title={t(STATUS_LABEL[status])} aria-label={t(STATUS_LABEL[status])}>
+    <span className={`tab-status ts-${status}`} title={t(STATUS_LABEL[status])} aria-label={t(STATUS_LABEL[status])} ref={mark}>
       {STATUS_ICON[status]}
     </span>
   )

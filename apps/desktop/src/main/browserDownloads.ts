@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
-import { shell, webContents, type DownloadItem, type Session, type WebContents } from 'electron'
+import { webContents, type DownloadItem, type Session, type WebContents } from 'electron'
+import { openLocalPath, revealPath } from './outsideApp'
 import type { BrowserDownload } from '../shared/api'
 import { localFileRunsWhenOpened } from './files'
 
@@ -122,10 +123,10 @@ export async function actOnBrowserDownload(owner: WebContents, guestId: unknown,
       sendShelf(guest, shelf)
       return false
     }
-    return await shell.openPath(entry.row.path) === ''
+    return await openLocalPath(entry.row.path, { path: entry.row.path, how: 'opened' }) === ''
   }
   if (action === 'reveal') {
-    shell.showItemInFolder(entry.row.path)
+    revealPath(entry.row.path)
     return true
   }
   return false

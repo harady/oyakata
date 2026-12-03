@@ -48,7 +48,7 @@ const server = createServer((req, res) => {
     return
   }
   const pages = {
-    '/': page('Home page', '<a id="next" href="/second">Second</a> <a id="away" href="/opened" target="_blank">Opened</a> <a id="save-report" href="/save-report" download>Save report</a> <a id="cancel-report" href="/cancel-report" download>Cancel report</a> <a id="save-runnable" href="/save-runnable" download>Save sample</a>'),
+    '/': page('Home page', '<a id="next" href="/second">Second</a> <a id="away" href="/opened" target="_blank">Opened</a> <a id="save-report" href="/save-report" download>Save report</a> <a id="cancel-report" href="/cancel-report" download>Cancel report</a> <a id="save-runnable" href="/save-runnable" download>Save sample</a><p>Page-search needle one</p><p>Page-search needle two</p>'),
     '/second': page('Second page', ''),
     '/opened': page('Opened page', ''),
     '/cached': '<!doctype html><title>Cached page</title><link rel="stylesheet" href="/cache.css"><h1>Cached page</h1>',
@@ -171,11 +171,91 @@ try {
   check('the page is kept apart from the app: its own session, no Node', (await guests()).every((g) => g.apart) && (await inPage(home, 'typeof require')) === 'undefined')
   await shot('browser-1-page.png')
 
+  await win.getByRole('button', { name: 'Browser options' }).click()
+  await win.getByRole('menuitem', { name: 'Find in page' }).click()
+  const search = win.getByRole('textbox', { name: 'Find in page' })
+  const count = win.locator('.web-find .ts-count')
+  await search.fill('Page-search needle')
+  check('find counts both matches in the current browser page', await until(win, async () => (await count.textContent()) === '1 / 2'))
+  await search.press('Enter')
+  check('Enter advances to the next match', await until(win, async () => (await count.textContent()) === '2 / 2'))
+  await win.getByRole('button', { name: 'Previous match' }).click()
+  check('Previous match goes back to the first hit', await until(win, async () => (await count.textContent()) === '1 / 2'))
+  await shot('browser-find.png')
+  await search.fill('no matching text')
+  check('find reports no matches and disables stepping', await until(win, async () => (await count.textContent()) === 'No results') &&
+    await win.getByRole('button', { name: 'Next match' }).isDisabled())
+  await search.dispatchEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+  check('Escape closes find', await until(win, async () => (await search.count()) === 0))
+  await app.evaluate(({ webContents }, [url, modifier]) => {
+    const page = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)
+    page?.sendInputEvent({ type: 'keyDown', keyCode: 'F', modifiers: [modifier] })
+    page?.sendInputEvent({ type: 'keyUp', keyCode: 'F', modifiers: [modifier] })
+  }, [home, process.platform === 'darwin' ? 'meta' : 'control'])
+  check('the find shortcut reaches the app from the browser page', await until(win, async () => (await search.count()) === 1))
+  await search.fill('Page-search needle')
+  check('the search has matches before a same-document navigation', await until(win, async () => (await count.textContent()) === '1 / 2'))
+  await inPage(home, "history.replaceState(null, '', '#section')")
+  check('a fragment change keeps the search open', await until(win, async () => (await address.inputValue()) === home + '#section') &&
+    (await count.textContent()) === '1 / 2')
+  await inPage(home + '#section', "history.replaceState(null, '', '/client-route'); document.querySelectorAll('p').forEach((node) => node.remove())")
+  check('a client-side route closes the search and discards its count', await until(win, async () =>
+    (await address.inputValue()) === home + 'client-route' && (await search.count()) === 0))
+  await inPage(home + 'client-route', "history.replaceState(null, '', '/')")
+  await win.getByRole('button', { name: 'Browser options' }).click()
+  await win.getByRole('menuitem', { name: 'Find in page' }).click()
+  await search.waitFor()
+
+  await app.evaluate(({ webContents }, [url, modifier]) => {
+    const page = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)
+    page?.sendInputEvent({ type: 'keyDown', keyCode: 'L', modifiers: [modifier] })
+    page?.sendInputEvent({ type: 'keyUp', keyCode: 'L', modifiers: [modifier] })
+  }, [home, process.platform === 'darwin' ? 'meta' : 'control'])
+  check('the web page address shortcut focuses and selects its address', await until(win, () => address.evaluate((field) =>
+    document.activeElement === field && field.selectionStart === 0 && field.selectionEnd === field.value.length),
+  ))
+  await address.blur()
+
   // Going somewhere, and back.
   await inPage(home, `document.getElementById('next').click()`)
   check('a link followed: the tab and the bar follow', await until(win, async () => (await webTab.innerText()).includes('Second page') && (await address.inputValue()) === `${home}second`))
+  check('navigation closes the old page search', await until(win, async () => (await search.count()) === 0))
+  const copyFromPage = (url, shift) => app.evaluate(({ webContents }, { url, shift }) => {
+    const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)
+    const mac = process.platform === 'darwin'
+    let taken = false
+    guest?.emit('before-input-event', { preventDefault: () => { taken = true } }, {
+      type: 'keyDown', key: 'C', code: 'KeyC', control: !mac, meta: mac, shift, alt: false,
+    })
+    return { taken, copied: globalThis.oyakataTestClipboard }
+  }, { url, shift })
+  const canCopyUrl = await copyFromPage(`${home}second`, true)
+  check('the browser keyboard shortcut copies the current URL after navigation',
+    canCopyUrl.taken && canCopyUrl.copied === `${home}second`, JSON.stringify(canCopyUrl))
+  check('the browser leaves the standard copy key for page text', !(await copyFromPage(`${home}second`, false)).taken)
   await win.getByRole('button', { name: 'Back' }).click()
   check('Back goes back', await until(win, async () => (await webTab.innerText()).includes('Home page')))
+  // A page opening a window opens a tab instead.
+  await inPage(home, `document.getElementById('away').click()`)
+  check('a page opening a window opens a tab of the browser', await until(win, async () => (await win.locator('.pane .tab.web-tab', { hasText: 'Opened page' }).count()) === 1))
+  // A closed page tab comes back with Ctrl+Shift+T, also when the key is pressed inside a page.
+  const openedTab = win.locator('.pane .tab.web-tab', { hasText: 'Opened page' })
+  await openedTab.first().click({ button: 'middle' })
+  check('a page tab closes', await until(win, async () => (await openedTab.count()) === 0))
+  const reopenFromPage = () => app.evaluate(({ webContents }, url) => {
+    const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)
+    const mac = process.platform === 'darwin'
+    let taken = false
+    guest?.emit('before-input-event', { preventDefault: () => { taken = true } }, {
+      type: 'keyDown', key: 'T', code: 'KeyT', control: !mac, meta: mac, shift: true, alt: false,
+    })
+    return taken
+  }, home)
+  check('Ctrl+Shift+T pressed inside a page is taken by the app', await reopenFromPage())
+  check('and the closed page tab is open again', await until(win, async () => (await openedTab.count()) === 1))
+  await openedTab.first().click({ button: 'middle' })
+  await until(win, async () => (await openedTab.count()) === 0)
+  await webTab.click()
   // Kept as it is: switching tabs and splitting the pane do not load it again.
   await inPage(home, 'window.mark = 42')
   await win.locator('.pane .tab', { hasText: 'Site work' }).click()
@@ -188,7 +268,8 @@ try {
 
   // A page opening a window opens a tab instead.
   await inPage(home, `document.getElementById('away').click()`)
-  check('a page opening a window opens a tab of the browser', await until(win, async () => (await win.locator('.pane .tab.web-tab', { hasText: 'Opened page' }).count()) === 1))
+  check('a page opening a window opens a tab of the browser', await until(win, async () => (await openedTab.count()) === 1))
+
   // An address typed: a host and port on http; something else is refused.
   await win.locator('.pane .tab.web-tab', { hasText: 'Opened page' }).first().click()
   // The pane split above shows a page too: the bar of the pane showing this one.
@@ -256,6 +337,52 @@ try {
   await widthMenu.getByRole('menuitemradio', { name: 'Fit to pane' }).click()
   check('the menu also restores the original width', await until(win, async () => (await inPage(cached, 'window.innerWidth')) === paneWidth))
 
+  // A custom size changes both live dimensions, without reloading the tab.
+  const paneHeight = await inPage(cached, 'window.innerHeight')
+  const otherHeight = await inPage(home, 'window.innerHeight')
+  const sizeDialog = win.getByRole('dialog', { name: 'Custom page size' })
+  const openSizeDialog = async () => {
+    await widthButton.click()
+    await widthMenu.getByRole('menuitem', { name: 'Custom page size…' }).click()
+    await sizeDialog.waitFor()
+  }
+  const widthField = sizeDialog.getByRole('spinbutton', { name: 'Width (px)' })
+  const heightField = sizeDialog.getByRole('spinbutton', { name: 'Height (px)' })
+  const applySize = sizeDialog.getByRole('button', { name: 'Apply', exact: true })
+  await inPage(cached, 'window.viewportMark = true')
+  await openSizeDialog()
+  await widthField.fill('360')
+  await heightField.fill('0')
+  check('an out-of-range size cannot be applied', await applySize.isDisabled())
+  await heightField.fill('240')
+  await shot('browser-4-custom-size.png')
+  await applySize.click()
+  const resetSize = cachedPane.getByRole('button', { name: 'Reset page size (360 × 240 px)' })
+  check('custom width and height change the viewport and its media queries', await until(win, async () =>
+    (await inPage(cached, 'window.innerWidth === 360 && window.innerHeight === 240 && matchMedia("(max-width: 375px) and (max-height: 250px)").matches')) === true))
+  check('the custom size is shown for its own tab and does not reload it', await resetSize.isVisible() &&
+    (await inPage(cached, 'window.viewportMark')) === true &&
+    (await inPage(home, 'window.innerWidth')) === otherWidth && (await inPage(home, 'window.innerHeight')) === otherHeight)
+  await openSizeDialog()
+  check('editing a custom size starts with the applied dimensions', (await widthField.inputValue()) === '360' && (await heightField.inputValue()) === '240')
+  await heightField.fill('1200')
+  await win.keyboard.press('Escape')
+  check('canceling an edit leaves the previous height', await until(win, async () => !(await sizeDialog.isVisible()) &&
+    (await inPage(cached, 'window.innerHeight')) === 240))
+  await openSizeDialog()
+  await widthField.fill('1600')
+  await heightField.fill('1200')
+  await applySize.click()
+  check('a viewport larger than its pane still gets the chosen dimensions', await until(win, async () =>
+    (await inPage(cached, 'window.innerWidth === 1600 && window.innerHeight === 1200')) === true))
+  await widthButton.click()
+  await widthMenu.getByRole('menuitemradio', { name: /Mobile S/ }).click()
+  check('a width preset clears the custom height', await until(win, async () =>
+    (await inPage(cached, 'window.innerWidth')) === 320 && (await inPage(cached, 'window.innerHeight')) === paneHeight))
+  await cachedPane.getByRole('button', { name: 'Reset page width (320 px)' }).click()
+  check('fitting to the pane restores both original dimensions', await until(win, async () =>
+    (await inPage(cached, 'window.innerWidth')) === paneWidth && (await inPage(cached, 'window.innerHeight')) === paneHeight))
+
   // Keep native save and file handling inside the test process and its temporary folder.
   const downloads = {
     'report.txt': join(userData, 'downloads', 'report.txt'),
@@ -268,9 +395,9 @@ try {
       if (path) item.setSavePath(path)
       else event.preventDefault()
     })
-    globalThis.fixtureShellCalls = []
-    shell.openPath = async (path) => { globalThis.fixtureShellCalls.push(['open', path]); return '' }
-    shell.showItemInFolder = (path) => { globalThis.fixtureShellCalls.push(['reveal', path]) }
+    shell.openPath = () => { throw new Error('A hidden download tried to open a file through the OS') }
+    shell.showItemInFolder = () => { throw new Error('A hidden download tried to show a folder through the OS') }
+    shell.openExternal = () => { throw new Error('A hidden page tried to open a URL through the OS') }
   }, downloads)
   const homePane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Home page' }) })
   const shelf = homePane.getByRole('list', { name: 'Downloads' })
@@ -289,12 +416,24 @@ try {
   pendingDownloads.get('report.txt')()
   await report.getByText('Completed', { exact: true }).waitFor()
   check('a completed download reaches the chosen file', readFileSync(downloads['report.txt']).equals(downloadPayload))
+  const recordedOpen = () => app.evaluate(() => globalThis.oyakataTestOpened)
+  const recordedFile = async (path, how) => {
+    const opened = await recordedOpen()
+    return opened?.path === path && opened.how === how
+  }
   await report.getByRole('button', { name: 'Open', exact: true }).click()
+  check('a hidden run records opening the actual downloaded file', await until(win, () => recordedFile(downloads['report.txt'], 'opened')))
   await report.getByRole('button', { name: 'Show in folder' }).click()
-  check('Open and Show in folder act on the actual downloaded file', await until(win, async () => {
-    const calls = await app.evaluate(() => globalThis.fixtureShellCalls)
-    return JSON.stringify(calls) === JSON.stringify([['open', downloads['report.txt']], ['reveal', downloads['report.txt']]])
-  }))
+  check('a hidden run records showing the actual downloaded file in its folder', await until(win, () => recordedFile(downloads['report.txt'], 'shown in its folder')))
+  await homePane.getByRole('button', { name: 'Open in your browser' }).click()
+  check('opening the page externally is recorded without launching the browser', await until(win, async () => (await recordedOpen()) === home))
+  const imageName = '3'.repeat(64) + '.png'
+  mkdirSync(join(userData, 'chat-images'), { recursive: true })
+  const imagePath = join(userData, 'chat-images', imageName)
+  writeFileSync(imagePath, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=', 'base64'))
+  const imageOpenError = await win.evaluate((address) => window.oyakata.openChatImage(address), `oyakata-image://chat/${imageName}`)
+  check('opening a chat image in another app is recorded without invoking the OS',
+    imageOpenError === '' && await recordedFile(imagePath, 'opened'))
   await inPage(home, 'document.getElementById("cancel-report").click()')
   const cancelled = shelf.getByRole('listitem').filter({ hasText: 'cancel.txt' })
   await cancelled.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -316,10 +455,7 @@ try {
     return row && !await window.oyakata.actOnBrowserDownload(guestId, row.id, 'open')
   }, homeGuest))
   await runnable.getByRole('button', { name: 'Show in folder' }).click()
-  check('the runnable download is passed only to the folder action', await until(win, async () => {
-    const calls = (await app.evaluate(() => globalThis.fixtureShellCalls)).filter(([, path]) => path === downloads['sample.cmd'])
-    return JSON.stringify(calls) === JSON.stringify([['reveal', downloads['sample.cmd']]])
-  }))
+  check('the runnable download is passed only to the folder action', await until(win, () => recordedFile(downloads['sample.cmd'], 'shown in its folder')))
 
   // An HTML file the agent made: from its link, in the app's browser.
   const fileMenu = await openFromTerminal('report.html')

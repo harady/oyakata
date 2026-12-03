@@ -18,6 +18,7 @@ import {
   findPathsInLine,
   mergeAgentInfo,
   shellLaunch,
+  pathForTerminal,
   isTerminalYenKey,
   osc52Text,
   terminalClipboardWrites,
@@ -106,6 +107,25 @@ interface Entry {
 type StatusListener = (sessionId: string, status: SessionStatus) => void
 
 const entries = new Map<string, Entry>()
+/** The shell each Shell session's terminal was started with (changing the setting does not change a running one). One started before this was kept is not here: its shell is not known. */
+const STARTED_SHELL_KEY = 'oyakata:started-shell:'
+const startedShells = new Map<string, string | undefined>()
+/** Kept past a restart, one key a session (windows must not overwrite each other's): a terminal the session host kept running is taken over with the shell it has. */
+function rememberStartedShell(sessionId: string, file: string | undefined): void {
+  startedShells.set(sessionId, file)
+  try {
+    localStorage.setItem(STARTED_SHELL_KEY + sessionId, file ?? '')
+  } catch { /* Not kept: the shell is then not known after a restart. */ }
+}
+/** The shell a Shell session's terminal was started with: undefined for the default one, null when it is not known. */
+function startedShellOf(sessionId: string): string | undefined | null {
+  // What is kept comes first: the same session may be started again from another window.
+  try {
+    const kept = localStorage.getItem(STARTED_SHELL_KEY + sessionId)
+    if (kept !== null) return kept || undefined
+  } catch { /* Not readable: what this window started is used. */ }
+  return startedShells.has(sessionId) ? startedShells.get(sessionId) : null
+}
 const statusListeners = new Set<StatusListener>()
 const screenListeners = new Map<string, Set<() => void>>()
 
@@ -712,6 +732,8 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   const commandShell = commandShells.get(session.id)
   commandShells.delete(session.id)
   const setupShell = setupShells.get(session.id)
+  const shell = session.vendor === 'shell' ? (commandShell ?? setupShell ?? shellLaunch(settingsSource())) : undefined
+  rememberStartedShell(session.id, shell?.file)
   const res = await window.oyakata.spawn({
     sessionId: session.id,
     vendor: session.vendor,
@@ -726,7 +748,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
-    shell: session.vendor === 'shell' ? (commandShell ?? setupShell ?? shellLaunch(settingsSource())) : undefined,
+    shell,
     worktreeSetup: setupShell?.worktree,
     env: vendorEnv(settingsSource(), session.vendor),
   })
@@ -1091,6 +1113,11 @@ const inputFreeAt = new Map<string, number>()
  * Puts text in a session's terminal as a paste, without pressing Enter: a person reads it over and
  * sends it. False when its terminal is not running here.
  */
+/** A file's path as it is typed into this session's terminal (quoted for the shell a Shell session runs), or null if it cannot be written safely. */
+export function typedPath(session: Session, path: string): string | null {
+  return pathForTerminal(path, window.oyakata.platform, session.vendor !== 'shell' ? undefined : startedShellOf(session.id))
+}
+
 export function pasteWithoutSending(sessionId: string, text: string): boolean {
   const e = entries.get(sessionId)
   const d = e?.drawing

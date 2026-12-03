@@ -4,31 +4,44 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { constants, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const gate = resolve(dirname(fileURLToPath(import.meta.url)), '../../../scripts/in-turn.mjs')
 
 /** Runs the command through the gate; what it printed, once it has ended well. */
-function through(folder: string, command: string[], extra: Record<string, string> = {}): Promise<string> {
+function through(folder: string, command: string[], extra: Record<string, string> = {}, entry = gate): Promise<string> {
+  return runGate(folder, [entry, 'test', ...command], extra)
+}
+
+function runGate(folder: string, args: string[], extra: Record<string, string> = {}, cpuLoad = 0): Promise<string> {
   const env: Record<string, string | undefined> = {
     ...process.env,
     TEMP: folder,
     TMP: folder,
     TMPDIR: folder,
-    // Next to no memory wanted and the processors not looked at: only the places count here.
+    // Run in a private ticket directory, with load sampled independently of the real computer.
     OYAKATA_E2E_MIN_FREE_GB: '0.001',
-    OYAKATA_CPU_MAX: '1000',
     OYAKATA_TURN_LOOK_MS: '50',
     ...extra,
   }
   // This test itself may run within a turn.
   delete env.OYAKATA_E2E_TURN_HELD
   delete env.OYAKATA_E2E_TURN
+  const cpuFixture = `data:text/javascript,${encodeURIComponent(`
+import os from 'node:os'
+import { syncBuiltinESMExports } from 'node:module'
+let sample = 0
+os.cpus = () => {
+  sample++
+  return [{ times: { idle: sample * ${100 - cpuLoad}, user: sample * ${cpuLoad}, nice: 0, sys: 0, irq: 0 } }]
+}
+syncBuiltinESMExports()
+`)}`
   return new Promise((done, fail) => {
-    const run = spawn(process.execPath, [gate, 'test', ...command], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const run = spawn(process.execPath, ['--import', cpuFixture, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
     run.stdout.on('data', (d) => (out += d))
     run.stderr.on('data', (d) => (out += d))
@@ -36,6 +49,62 @@ function through(folder: string, command: string[], extra: Record<string, string
     run.on('exit', (code) => (code === 0 ? done(out) : fail(new Error(`exit ${code}: ${out}`))))
   })
 }
+
+test('the heavy, check and CPU limits hold even when the environment asks for more', async (t) => {
+  const limits = [
+    { name: 'an older build ticket and a command use all three places', running: ['build', 'test'], kind: 'command', label: 'test', reason: /3 of 3 heavy places/ },
+    { name: 'a new build needs two free places', running: ['test', 'typecheck'], kind: 'command', label: 'build', reason: /2 of 3 heavy places/ },
+    { name: 'two checks block another even with a heavy place free', running: ['check-one', 'check-two'], kind: 'checks', label: 'check-three', reason: /at most 2 runs of checks/ },
+    { name: 'at 70 percent CPU a run waits', running: [], kind: 'command', label: 'test', cpuLoad: 70, reason: /70% busy \(OYAKATA_CPU_MAX=70\)/ },
+  ]
+  for (const { name, running, kind, label, cpuLoad, reason } of limits) {
+    await t.test(name, async () => {
+      const folder = mkdtempSync(join(tmpdir(), 'oyakata-turn-'))
+      try {
+        for (const [index, job] of running.entries()) {
+          const pid = [process.pid, process.ppid][index]
+          const dir = join(folder, job.startsWith('check') ? 'oyakata-e2e-turns' : 'oyakata-command-turns')
+          mkdirSync(dir, { recursive: true })
+          // No kind field, as in old tickets. Both processes used for the IDs are still live.
+          writeFileSync(join(dir, `${pid}.json`), JSON.stringify({ pid, label: job, running: true, since: Date.now(), first: false }))
+        }
+        const turn = pathToFileURL(resolve(dirname(gate), '../apps/desktop/e2e/turn.mjs')).href
+        const ask = `import { takeTurn } from ${JSON.stringify(turn)}; takeTurn(${JSON.stringify(label)}, ${JSON.stringify(kind)})`
+        await assert.rejects(
+          runGate(folder, ['--input-type=module', '-e', ask], {
+            OYAKATA_HEAVY_MAX: '8',
+            OYAKATA_E2E_MAX_RUNS: '8',
+            OYAKATA_CPU_MAX: '100',
+            OYAKATA_E2E_WAIT_MIN: '0.02',
+          }, cpuLoad),
+          (error: Error) => error.message.startsWith('exit 3:') && reason.test(error.message),
+        )
+      } finally {
+        rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+      }
+    })
+  }
+})
+
+test('a heavy command started by a normal-priority gate inherits BelowNormal on Windows', { skip: process.platform !== 'win32' }, async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'oyakata-turn-'))
+  try {
+    const entry = join(folder, 'normal-gate.mjs')
+    const work = join(folder, 'priority.mjs')
+    // The test runner may already be below normal. Reset only this disposable process to normal.
+    writeFileSync(entry, `import { constants, getPriority, setPriority } from 'node:os'
+const { PRIORITY_NORMAL } = constants.priority
+setPriority(PRIORITY_NORMAL)
+if (getPriority() !== PRIORITY_NORMAL) throw new Error('expected a normal-priority gate')
+await import(${JSON.stringify(pathToFileURL(gate).href)})
+`)
+    writeFileSync(work, "import { getPriority } from 'node:os'\nconsole.log(getPriority())\n")
+    const out = await through(folder, ['node', work], {}, entry)
+    assert.equal(Number(out.trim().split('\n').pop()), constants.priority.PRIORITY_BELOW_NORMAL)
+  } finally {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
 
 test('runs asking at the same moment never take more places than there are', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'oyakata-turn-'))
@@ -63,6 +132,21 @@ test('arguments reach the command as they were given', async () => {
     const args = ['plain', 'two words', 'a&b', '(x|y)', 'say "hi"', 'ends in\\', '--name=with space']
     const out = await through(folder, ['node', echo, ...args])
     assert.deepEqual(JSON.parse(out.trim().split('\n').pop()!), args)
+  } finally {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('a performance turn waits through the requested quiet interval', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'oyakata-turn-'))
+  try {
+    const work = join(folder, 'sample.mjs')
+    writeFileSync(work, "console.log('sample started')\n")
+    const started = performance.now()
+    const out = await through(folder, ['node', work], { OYAKATA_TURN_QUIET_MS: '500' })
+    assert.match(out, /waiting for 0.5s of low CPU load/)
+    assert.match(out, /sample started/)
+    assert.ok(performance.now() - started >= 500)
   } finally {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }

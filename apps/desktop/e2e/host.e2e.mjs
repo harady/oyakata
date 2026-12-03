@@ -599,6 +599,61 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
   }
 }
 
+// A session that waits for nothing but the host (a chat-only Codex one, run as a pipe in the host)
+// starts while a host of an earlier version's code is being replaced, slow to end as one with many
+// agents' processes is: it waits for the new host, and is not told there is none.
+{
+  const slowData = tempFolder()
+  mkdirSync(join(slowData, 'work'))
+  const starts = join(slowData, 'starts.log')
+  const fake = join(slowData, 'fake-codex.mjs')
+  writeFileSync(fake, `import { appendFileSync } from 'node:fs'\nappendFileSync(${JSON.stringify(starts)}, process.argv.slice(2).join(' ') + '\\n')\nprocess.stdin.resume()\n`)
+  const startsSoFar = () => (existsSync(starts) ? readFileSync(starts, 'utf8').split('\n').filter((l) => l.includes('app-server')).length : 0)
+  writeFileSync(
+    join(slowData, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      chosenPermissions: true,
+      sessions: [
+        { id: 's_codex', vendor: 'codex', cwd: join(slowData, 'work'), title: 'Codex', createdAt: 0, view: 'chat', chatOnly: true },
+        { id: 's_shell', vendor: 'shell', cwd: join(slowData, 'work'), title: 'Shell', createdAt: 1 },
+      ],
+      workbenches: [
+        { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_codex' } },
+        { id: 'wb_other', name: 'Other', layout: { kind: 'pane', id: 'p_1', sessionId: 's_shell' } },
+      ],
+      activeWorkbenchId: 'wb_main',
+      settings: { commands: { codex: `node '${fake}'` } },
+    }),
+  )
+  let oldHost = 0
+  const earlier = await launchKeeping(slowData, { OYAKATA_HOST_FINGERPRINT: 'an-earlier-version' })
+  try {
+    await until(() => (oldHost = hostOf(slowData)) > 0 && startsSoFar() > 0, 20_000)
+  } finally {
+    await quitKeeping(earlier)
+  }
+  const before = startsSoFar()
+  const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: slowData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TEST_HOST_STOP_MS: '6000' } })
+  let newHost = 0
+  try {
+    const page = await app.firstWindow({ timeout: 20_000 })
+    check('an old host slow to end is replaced', oldHost > 0 && (await until(() => !alive(oldHost), 15_000)), String(oldHost))
+    check('a chat-only session started meanwhile starts on the new host', await until(() => startsSoFar() > before && (newHost = hostOf(slowData)) > 0 && newHost !== oldHost, 30_000), `starts ${before} → ${startsSoFar()}, host ${newHost}`)
+    check('and is not told there is no host', (await page.getByText('session host is not running').count()) === 0)
+  } finally {
+    await app.close()
+    for (const pid of [oldHost, newHost]) {
+      if (pid && alive(pid)) {
+        if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
+        else process.kill(pid, 'SIGKILL')
+      }
+    }
+    await sleep(800)
+    rmSync(slowData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+}
+
 // A host of an earlier version, which keeps no statuses: the app keeps those of its terminals
 // itself, for the sessions it takes up there as for those it starts there.
 {

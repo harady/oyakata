@@ -16,7 +16,7 @@ test('the terminal remaps only the physical Yen key when it types an unmodified 
 test('each shortcut is matched by its keys', () => {
   assert.equal(matchShortcut(press('n', 'KeyN')), 'newSession')
   assert.equal(matchShortcut(press('t', 'KeyT')), 'newTerminalTab')
-  assert.equal(matchShortcut(press('T', 'KeyT', { shiftKey: true })), null)
+  assert.equal(matchShortcut(press('T', 'KeyT', { shiftKey: true })), 'reopenClosedPage')
   assert.equal(matchShortcut(press('f', 'KeyF')), 'findInTerminal')
   assert.equal(matchShortcut(press('w', 'KeyW')), 'closeTab')
   assert.equal(matchShortcut(press('w', 'KeyW', { altKey: true })), 'closeEditorTabs')
