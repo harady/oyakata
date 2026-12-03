@@ -40,6 +40,7 @@ import {
   isValidVendorSessionId,
   cleanCodexTurnOverrides,
   cleanStartingPoint,
+  repositoryPreference,
   claudeStreamArgs,
   claudeRewindFilesArgs,
   CLAUDE_FILE_CHECKPOINTS_ENV,
@@ -1199,16 +1200,23 @@ function registerIpc(): void {
   })
   // Worktrees for sessions (see worktrees.ts).
   ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
+  const preferredWorktreeBase = (root: string) => repositoryPreference(parseState(appState())?.settings, root, process.platform)?.base
   ipcMain.handle('worktree:create', async (_e, folder: unknown, options: unknown) => {
     if (typeof folder !== 'string' || !isAbsolute(folder)) return { ok: false, error: 'No folder' }
     const chosen = worktreeOptionsFrom(options)
-    if (chosen.pullRequest === undefined) return createWorktree(folder, chosen)
+    if (chosen.pullRequest === undefined) return createWorktree(folder, chosen, preferredWorktreeBase)
     // On a pull request's branch: looked up here again, as GitHub has it now (the page's copy is not trusted).
     const found = await viewPullRequest(folder, chosen.pullRequest)
     return found.ok ? createWorktreeForPullRequest(folder, found.pullRequest, chosen) : found
   })
   ipcMain.handle('worktree:list', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? listWorktrees(folder) : null))
-  ipcMain.handle('worktree:from', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? startingPoints(folder) : null))
+  ipcMain.handle('worktree:from', async (_e, folder: unknown) => {
+    if (typeof folder !== 'string' || !isAbsolute(folder)) return null
+    const points = await startingPoints(folder)
+    if (!points) return null
+    const preferred = preferredWorktreeBase(points.root)
+    return preferred && points.branches.includes(preferred) ? { ...points, default: preferred } : points
+  })
   // A pull request named by a number, its page or `gh pr checkout`: as GitHub has it, to show before a worktree is made on it.
   ipcMain.handle('worktree:pull-request', (_e, folder: unknown, text: unknown) => viewPullRequest(folder, text))
   // Past conversations of the agents, from their own files (the History tab, the jump palette).

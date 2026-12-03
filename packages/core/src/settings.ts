@@ -13,6 +13,7 @@ import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, PERMISSION_LE
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
 import { parseQuickCommands, type QuickCommand } from './quickCommands.ts'
+import { parseRepositoryPreferences, type RepositoryPreference } from './repositoryPreferences.ts'
 
 export type ThemeSetting = 'system' | 'light' | 'dark'
 export const THEME_CHOICES: readonly { id: ThemeSetting; label: string }[] = [
@@ -101,6 +102,8 @@ export const LANGUAGE_CHOICES: readonly { id: LanguageSetting; label: string }[]
 ]
 
 export interface AppSettings {
+  /** Local workbench settings for individual repositories and sidebar projects. */
+  repositoryPreferences?: RepositoryPreference[]
   /** Light or dark. Missing means the system's choice. */
   theme?: ThemeSetting
   /** The interface's accent. Missing uses the theme's neutral accent. */
@@ -748,6 +751,8 @@ export function parseSettings(raw: unknown): AppSettings {
   if (worktreeSetups) settings.worktreeSetups = worktreeSetups
   const quickCommands = parseQuickCommands(r.quickCommands)
   if (quickCommands) settings.quickCommands = quickCommands
+  const repositoryPreferences = parseRepositoryPreferences(r.repositoryPreferences)
+  if (repositoryPreferences) settings.repositoryPreferences = repositoryPreferences
   if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
   if (r.notifyFinished === false || r.notifyFinished === 'sound') settings.notifyFinished = r.notifyFinished
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false

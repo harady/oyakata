@@ -704,6 +704,27 @@ try {
   await page.locator('.new-page .start').click()
   const onFork = () => saved().sessions.find((s) => s.worktreeOnBranch?.branch === 'pr-8')
   check('a fork’s is fetched from the pull request’s ref, onto that branch', await until(page, async () => !!onFork(), GIT_CHAIN_MS) && existsSync(join(onFork().worktreeOnBranch.path, 'FORK.md')), await draftDetail())
+
+  await page.getByRole('button', { name: 'Settings' }).first().click()
+  const settings = page.locator('.settings')
+  await settings.getByRole('button', { name: 'New sessions' }).click()
+  await settings.getByRole('combobox', { name: 'Project', exact: true }).selectOption({ label: 'app' })
+  const base = settings.getByRole('combobox', { name: 'Default worktree starting branch' })
+  await base.selectOption('topic/docs')
+  await settings.getByRole('combobox', { name: 'Sidebar badge' }).selectOption('diamond')
+  const color = settings.getByLabel('Sidebar badge color')
+  await color.fill('#cc3377')
+  check('the defaults are saved for this repository', await until(page, async () =>
+    saved().settings?.repositoryPreferences?.some((entry) => entry.folder === repo && entry.base === 'topic/docs' && entry.badge?.color === '#cc3377')))
+  await page.keyboard.press('Escape')
+  const projectBadge = page.locator('.sidebar .project', { has: page.locator('.session', { hasText: 'In the repository' }) }).locator('.project-badge.diamond')
+  check('the sidebar uses the chosen mark and color', await projectBadge.evaluate((node) => getComputedStyle(node).backgroundColor) === 'rgb(204, 51, 119)')
+  const preferred = await page.evaluate((folder) => window.oyakata.worktreeStartingPoints(folder), repo)
+  check('the worktree picker shows the repository’s chosen branch as its default', preferred?.default === 'topic/docs')
+  const fromPreference = await page.evaluate((folder) => window.oyakata.createWorktree(folder, { name: 'preferred-source' }), repo)
+  check('a new worktree starts at the chosen branch', fromPreference.ok && git(fromPreference.path, 'rev-parse', 'HEAD') === git(repo, 'rev-parse', 'topic/docs'))
+  const explicit = await page.evaluate((folder) => window.oyakata.createWorktree(folder, { name: 'explicit-source', from: 'origin/main' }), repo)
+  check('an explicitly chosen branch still takes precedence', explicit.ok && existsSync(join(explicit.path, 'REMOTE.md')))
 } finally {
   await app.close()
   // git keeps the worktrees' bookkeeping in the repository, which goes with the folder. The session
