@@ -39,6 +39,8 @@ import {
   startLaunchOptions,
   type LaunchOptions,
   selectorOpen,
+  codexModelSwitchMenu,
+  type CodexModelSwitchMenu,
   compactionNews,
   signInCommand,
   signInNews,
@@ -1718,6 +1720,20 @@ export function typeKeys(sessionId: string, steps: readonly KeyStep[]): boolean 
       else d.term.paste(step.text)
     }, i * KEY_STEP_MS),
   )
+  return true
+}
+
+/** The screen check and the single key must happen together, since the picker can disappear. */
+export function chooseCodexModel(sessionId: string, menu: CodexModelSwitchMenu, number: number): boolean {
+  const e = entries.get(sessionId)
+  const d = e?.drawing
+  if (e?.vendor !== 'codex' || !d?.opened || replaying(d) || e.status === 'not-started' || e.status === 'exited' || e.status === 'needs-approval') return false
+  const now = Date.now()
+  if ((inputFreeAt.get(sessionId) ?? 0) > now || composing.has(sessionId)) return false
+  const current = codexModelSwitchMenu(screenLines(sessionId, 40, { currentScreen: true }))
+  if (!current?.options.some((option) => option.number === number) || JSON.stringify(current) !== JSON.stringify(menu)) return false
+  inputFreeAt.set(sessionId, now + KEY_STEP_MS)
+  d.term.input(String(number), true)
   return true
 }
 
