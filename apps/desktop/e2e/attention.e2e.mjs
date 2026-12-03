@@ -13,7 +13,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { questionsOf } from './dialogs.mjs'
 import { advanceMainTime } from './testClock.mjs'
@@ -24,6 +24,7 @@ const repo = resolve(appDir, '../..')
 const shotsDir = join(repo, '.scratch', 'e2e')
 const userData = tempFolder()
 mkdirSync(join(userData, 'claude-home'), { recursive: true })
+mkdirSync(join(userData, 'codex-home'), { recursive: true })
 mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
@@ -92,6 +93,9 @@ writeFileSync(
       { ...claude('s_kept', 'Earlier talk', 0), vendorSessionId: '0b7c1d2e-3f40-4a5b-8c6d-7e8f9a0b1c2d' },
       // One that worked with no conversation ID known, as Antigravity going on with its folder's.
       { id: 's_agy', vendor: 'antigravity', cwd: repo, title: 'Folder talk', createdAt: 5, lastActiveAt: 70 },
+      { id: 's_codex_saved', vendor: 'codex', cwd: repo, title: 'Codex · ' + basename(repo), createdAt: 6, vendorSessionId: '11223344-1234-4234-9234-123456789abc' },
+      { id: 's_codex_legacy_task', vendor: 'codex', cwd: repo, title: 'Nightly packaging', createdAt: 6, vendorSessionId: '22334455-1234-4234-9234-123456789abc' },
+      { id: 's_codex_named', vendor: 'codex', cwd: repo, title: 'My named Codex talk', titleSince: 7, createdAt: 7, vendorSessionId: '11223344-1234-4234-9234-123456789abc' },
     ],
     workbenches: [
       { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_main', tabs: ['s_main', 's_other', 's_shell'] } },
@@ -156,6 +160,14 @@ const tab = (title) => page.locator('.pane .tab', { hasText: title })
 
 try {
   await page.waitForSelector('.pane .xterm')
+  writeFileSync(join(userData, 'codex-home', 'session_index.jsonl'), [
+    { id: '11223344-1234-4234-9234-123456789abc', thread_name: 'Codex conversation title', updated_at: '2026-11-01T00:00:00Z' },
+    { id: '22334455-1234-4234-9234-123456789abc', thread_name: 'Packaging conversation', updated_at: '2026-11-01T00:00:00Z' },
+  ].map((name) => JSON.stringify(name)).join('\n') + '\n')
+  check('a new conversation name reaches the sidebar without starting Codex',
+    await until(page, async () => (await row('Codex conversation title').count()) === 1 && (await row('My named Codex talk').count()) === 1))
+  check('a saved task name with no recorded source is kept',
+    (await row('Nightly packaging').count()) === 1 && (await row('Packaging conversation').count()) === 0)
   // Show the other session once so it starts, then go back to the first.
   await tab('Other work').click()
   await page.waitForTimeout(1500)
@@ -368,6 +380,11 @@ try {
   check('a subagent working in the background is listed under its session', await until(page, async () => (await child.count()) === 1), await page.locator('.sidebar .sessions').innerText())
   check('while the session itself reads as done', await until(page, async () => (await row('Other work').innerText()).includes('Done')), await row('Other work').innerText())
   check('the subagent’s row says it is working', (await child.innerText()).includes('Working'), await child.innerText())
+  const childToggle = page.getByRole('button', { name: 'Subagents for Other work' })
+  await childToggle.click()
+  check('collapsing hides the child without stopping it', await child.count() === 0 && await childToggle.getAttribute('aria-expanded') === 'false')
+  await childToggle.press('Enter')
+  check('expanding restores the running child row', await child.count() === 1 && await childToggle.getAttribute('aria-expanded') === 'true')
   await shot('attention-3-subagent.png')
   cue('s_other', 'subagent-done')
   check('once it stops, its row goes', await until(page, async () => (await page.locator('.sidebar li.subagent').count()) === 0))

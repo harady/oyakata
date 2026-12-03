@@ -93,6 +93,18 @@ const api: OyakataApi = {
     ipcRenderer.on('mobile:devices-changed', handler)
     return () => ipcRenderer.removeListener('mobile:devices-changed', handler)
   },
+  detachedTerminalIds: () => ipcRenderer.invoke('pty:detached-terminals'),
+  onDetachedTerminalIds: (listener) => {
+    const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)
+    ipcRenderer.on('pty:detached-terminals', handler)
+    return () => ipcRenderer.removeListener('pty:detached-terminals', handler)
+  },
+  sleepWorktree: (sessionId, path) => ipcRenderer.invoke('pty:sleep-worktree', sessionId, path),
+  onWorktreeSlept: (listener) => {
+    const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)
+    ipcRenderer.on('pty:worktree-slept', handler)
+    return () => ipcRenderer.removeListener('pty:worktree-slept', handler)
+  },
   onWorkbenchesElsewhere: (listener) => {
     const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)
     ipcRenderer.on('window:elsewhere', handler)
@@ -366,6 +378,12 @@ const api: OyakataApi = {
   },
   answerCli: (id, reply) => ipcRenderer.send('cli:reply', id, reply),
   claudeNames: () => ipcRenderer.invoke('claude:names'),
+  codexNames: () => ipcRenderer.invoke('codex:names'),
+  onCodexNames: (listener) => {
+    const handler = (_e: IpcRendererEvent, names: [string, string][]) => listener(names)
+    ipcRenderer.on('codex:names', handler)
+    return () => ipcRenderer.removeListener('codex:names', handler)
+  },
   onClaudeNames: (listener) => {
     const handler = (_e: IpcRendererEvent, names: ClaudeNames) => listener(names)
     ipcRenderer.on('claude:names', handler)

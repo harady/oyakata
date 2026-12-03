@@ -611,6 +611,7 @@ export function addStartedSession(
     vendor: input.vendor,
     cwd: input.cwd,
     title: input.title || defaultTitle(input.vendor, input.cwd),
+    ...(input.title ? { titleSince: input.now } : {}),
     createdAt: input.now,
     unread: true,
     ...newSessionViewFields(state.settings, input.vendor, input.view),

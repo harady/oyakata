@@ -450,7 +450,7 @@ test('a Codex chat forks into a named chat in the same folder and resumes by its
   assert.equal(fork.state.sessions[0], chat)
   assert.deepEqual(fork.session, {
     id: 's_fork', vendor: 'codex', title: 'Work (fork)', createdAt: fork.session.createdAt, cwd: chat.cwd,
-    chatOnly: true, view: 'chat', forkOf: source, worktree: chat.worktree,
+    chatOnly: true, view: 'chat', forkOf: source, worktree: chat.worktree, titleTracksCodex: true,
     launch: chat.launch, chosenPermission: chat.chosenPermission,
   })
   const layout = fork.state.workbenches[0]!.layout

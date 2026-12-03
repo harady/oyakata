@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  addStartedSession,
   antigravityListed,
+  applyCodexThreadNames,
   archiveSession,
   codexThreadNames,
   createInitialState,
@@ -15,16 +17,79 @@ import {
   pastConversationMatches,
   pastConversationMetadata,
   pastHead,
+  openDraft,
+  parseState,
+  savedState,
+  startDraft,
   resumePastConversation,
   sessionOfConversation,
   wholeLines,
   conversationOf,
   isHistoryVendor,
   type AppState,
+  type Session,
 } from './index.ts'
 
 const ID = '11111111-1111-4111-8111-111111111111'
 const CODEX_ID = '22222222-2222-4222-8222-222222222222'
+
+test('Codex thread names update matching unnamed tabs and keep explicit names', () => {
+  const draft = openDraft(createInitialState(), { vendor: 'codex', cwd: '/work/app' }, 'first')
+  const started = startDraft(draft.state, draft.session.id, { message: 'Earlier' })
+  const codex = { ...started.sessions[0]!, vendorSessionId: CODEX_ID }
+  const state = parseState(savedState({ ...started, sessions: [
+    codex,
+    { ...codex, id: 'manual', title: 'Mine', titleSince: 3 },
+    { ...codex, id: 'claude', vendor: 'claude' },
+  ] }))!
+  const names = [[CODEX_ID, '  Another\nthread  ']] as const
+  const titled = applyCodexThreadNames(state, names)
+  assert.deepEqual(titled.sessions.map((s) => s.title), ['Another thread', 'Mine', 'Earlier'])
+  assert.equal(applyCodexThreadNames(titled, names), titled)
+})
+test('a name supplied at session creation stays ahead of the Codex name after a restart', () => {
+  const start = { vendor: 'codex', cwd: '/work/app', now: 5 } as const
+  const named = addStartedSession(createInitialState(), '', { ...start, id: 'explicit', title: 'The Oyakata name' }).state
+  const both = addStartedSession(named, '', { ...start, id: 'automatic' }).state
+  const restored = parseState(savedState(both))!
+  const withIds = { ...restored, sessions: restored.sessions.map((session) => ({ ...session, vendorSessionId: CODEX_ID })) }
+  assert.deepEqual(applyCodexThreadNames(withIds, [[CODEX_ID, 'The Codex title']]).sessions.map((session) => session.title),
+    ['The Oyakata name', 'The Codex title'])
+})
+
+test('legacy CLI names are preserved and automatic Codex names still follow renames across restarts', () => {
+  const start = { vendor: 'codex', cwd: '/work/app', now: 5 } as const
+  const caller: Session = { id: 'caller', vendor: 'shell', cwd: '/work/app', title: 'Caller', createdAt: 1 }
+  const state = { ...createInitialState(), sessions: [caller] }
+  const named = addStartedSession(state, caller.id, { ...start, id: 'legacy-name', title: 'Legacy CLI name' }).state
+  const both = addStartedSession(named, caller.id, { ...start, id: 'legacy-default' }).state
+  const oldFormat = { ...both, sessions: both.sessions.map((session) => {
+    const { titleSince: _missing, ...legacy } = session
+    return session.id === caller.id ? legacy : { ...legacy, vendorSessionId: CODEX_ID }
+  }) }
+  const loaded = parseState(savedState(oldFormat))!
+  const first = applyCodexThreadNames(loaded, [[CODEX_ID, 'First Codex title']])
+  assert.deepEqual(first.sessions.map((session) => session.title), ['Caller', 'Legacy CLI name', 'First Codex title'])
+  const restarted = parseState(savedState(first))!
+  const renamed = applyCodexThreadNames(restarted, [[CODEX_ID, 'Renamed in Codex']])
+  assert.deepEqual(renamed.sessions.map((session) => session.title), ['Caller', 'Legacy CLI name', 'Renamed in Codex'])
+})
+
+test('updates preserve a scheduled task name from before title tracking', () => {
+  const start = { vendor: 'codex', cwd: '/work/app', now: 5 } as const
+  const scheduled = addStartedSession(createInitialState(), '', { ...start, id: 'scheduled', title: 'Nightly packaging' }).state
+  const both = addStartedSession(scheduled, '', { ...start, id: 'automatic' }).state
+  const oldFormat = { ...both, sessions: both.sessions.map(({ titleSince: _missing, ...session }) =>
+    ({ ...session, vendorSessionId: session.id === 'scheduled' ? CODEX_ID : ID })) }
+  const loaded = parseState(savedState(oldFormat))!
+  assert.equal(loaded.sessions[0]!.startedBy, undefined)
+  assert.equal(loaded.sessions[0]!.titleSince, undefined)
+  const titled = applyCodexThreadNames(loaded, [[CODEX_ID, 'Packaging thread'], [ID, 'Automatic thread']])
+  const restarted = parseState(savedState(titled))!
+  const renamed = applyCodexThreadNames(restarted, [[CODEX_ID, 'Renamed packaging thread'], [ID, 'Renamed automatic thread']])
+  assert.deepEqual(renamed.sessions.map((session) => session.title), ['Nightly packaging', 'Renamed automatic thread'])
+})
+
 const lines = (...l: object[]) => l.map((x) => JSON.stringify(x)).join('\n') + '\n'
 const user = (text: string, extra: object = {}) => ({ type: 'user', uuid: `u${text.length}`, sessionId: ID, cwd: '/work/app', gitBranch: 'main', timestamp: '2026-11-01T10:00:00Z', message: { role: 'user', content: text }, ...extra })
 const reply = (text: string) => ({ type: 'assistant', uuid: `a${text.length}`, sessionId: ID, cwd: '/work/app', gitBranch: 'main', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text }] } })

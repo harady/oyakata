@@ -218,6 +218,7 @@ button { cursor: pointer; }
 /* A subagent its session's agent runs: a quieter row under the session. */
 .sessions li.subagent { align-items: center; gap: 6px; padding: 2px 6px 2px 22px; color: var(--muted); font-size: 12px; }
 .sessions li.subagent:hover { background: transparent; }
+.sessions .subagent-toggle { visibility: visible; flex: none; }
 .subagent-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .s-mark { flex: 0 0 3px; align-self: stretch; border-radius: 2px; background: var(--agent, var(--muted)); }
 .s-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
