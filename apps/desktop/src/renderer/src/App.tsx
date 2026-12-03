@@ -26,6 +26,7 @@ import {
   resumePastConversation,
   sessionOfConversation,
   type PastConversation,
+  type OpenChangeRequest,
   closedBrowserPages,
   forgetClosedPages,
   rememberClosedPages,
@@ -140,6 +141,7 @@ import {
   allowsSkippingPermissions,
   launchToStartAfterReading,
   addFileTab,
+  workbenchForSession,
   applyCliRequest,
   addStartedSession,
   isFolderIn,
@@ -216,6 +218,7 @@ import { headDetail, headLabel, useGitHead } from './gitHead'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
+import { RequestedChangeContext } from './requestedChange'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves } from './editorDocument'
 import { HtmlPreview } from './htmlPreview'
@@ -442,6 +445,7 @@ export function App() {
   const recentChats = useRef(new Map<string, string[]>()).current
   // The task chosen on the scheduled tasks' page (see scheduled.tsx); kept while its tab is closed.
   const [scheduledChosen, setScheduledChosen] = useState<string | null>(null)
+  const [cliChanges, setCliChanges] = useState<ReadonlyMap<string, OpenChangeRequest>>(() => new Map())
   const [drag, setDrag] = useState<DragSource | null>(null)
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
   const side = useSide()
@@ -1018,6 +1022,26 @@ export function App() {
           if (reply.ok) update((s) => addFileTab(s, sessionId, request.file).state)
           return window.oyakata.answerCli(id, reply)
         }
+        if (request.kind === 'open-change' || request.kind === 'open-changed-files') {
+          const session = current.sessions.find((s) => s.id === sessionId && s.cwd === request.folder)
+          if (!session || !workbenchForSession(current, sessionId)) {
+            return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: no workbench shows this session in that folder' })
+          }
+          if (request.kind === 'open-change') {
+            setCliChanges((pending) => new Map(pending).set(sessionId, request))
+            const result = { path: request.file.path, scope: request.scope }
+            const message = request.json ? JSON.stringify(result) : `Prepared the ${request.scope} diff for ${request.file.path} in Changes`
+            return window.oyakata.answerCli(id, { ok: true, message })
+          }
+          if (request.files.length > 0) {
+            update((s) => request.files.reduceRight((next, file) => addFileTab(next, sessionId, file).state, s))
+          }
+          const result = { files: request.files, more: request.more }
+          const message = request.json ? JSON.stringify(result) : request.files.length === 0
+            ? 'No changed files to open'
+            : `${request.files.length} changed file(s) available as tabs${request.more ? ' (more files remain)' : ''}`
+          return window.oyakata.answerCli(id, { ok: true, message })
+        }
         const now = Date.now()
         const { reply } = applyCliRequest(current, sessionId, request, now)
         if (reply.ok) update((s) => applyCliRequest(s, sessionId, request, now).state)
@@ -1275,6 +1299,16 @@ export function App() {
       : shownHere && isFileTab(shownHere) ? folderOfFile(fileTabPath(shownHere))
       : shownSession && !shownSession.draft && !folderGone(shownSession) ? shownSession.cwd : null
   const sideStatus = shownSession ? (statuses[shownSession.id] ?? terminals.statusOf(shownSession.id)) : 'idle'
+  const requestedChange = shownSession ? cliChanges.get(shownSession.id) : undefined
+  const changeToShow = shownSession && requestedChange && requestedChange.folder === sideFolder ? {
+    request: requestedChange,
+    shown: () => setCliChanges((pending) => {
+      if (pending.get(shownSession.id) !== requestedChange) return pending
+      const next = new Map(pending)
+      next.delete(shownSession.id)
+      return next
+    }),
+  } : null
   const sideBusy = sideStatus === 'working' || sideStatus === 'needs-approval'
   /**
    * Sends notes for an agent (on a diff, on a page) to a session as one message, with any files.
@@ -2026,7 +2060,7 @@ export function App() {
     permissionMenu: openChip('permission'),
   } satisfies Partial<Record<ShortcutId, () => void>>)
 
-  return (
+  const view = (
     <div className={`app ${drag ? 'dragging' : ''} own-title-bar ${window.oyakata.platform === 'darwin' ? 'mac' : window.oyakata.platform === 'linux' ? 'linux' : ''}`}>
       <TopBar
         state={state}
@@ -2184,6 +2218,7 @@ export function App() {
       )}
     </div>
   )
+  return <RequestedChangeContext.Provider value={changeToShow}>{view}</RequestedChangeContext.Provider>
 }
 
 type PaneProps = {

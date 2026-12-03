@@ -2853,9 +2853,9 @@ app.whenReady().then(async () => {
         caller,
         runsHere,
         (id, sessionId, request) => {
-          const lead = leadWindow()
-          if (!lead) return false
-          lead.webContents.send('cli:request', id, sessionId, request)
+          const window = (request.kind === 'open-change' ? openWindows().find((w) => w.shown.has(sessionId))?.win : null) ?? leadWindow()
+          if (!window) return false
+          window.webContents.send('cli:request', id, sessionId, request)
           return true
         },
         agentEndedHere,
