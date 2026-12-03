@@ -774,7 +774,11 @@ export async function cleanArchivedWorktreeHead(tree: Pick<SessionWorktree, 'roo
   const unique = await git(root, ['rev-list', '-1', commit, '--not', '--remotes'], 10_000, undefined, { localObjectsOnly: true })
   if (!unique.ok || unique.out.trim()) return null
   const status = await git(path, ['status', '--porcelain', '--ignored', '--untracked-files=normal', '--ignore-submodules=none'], 15_000)
-  return status.ok && !status.out ? commit : null
+  if (!status.ok || status.out) return null
+  // Status and worktree remove can both skip tracked files marked assume-unchanged or skip-worktree.
+  // Only ordinary cached entries (H) let us rely on a clean status.
+  const indexed = await git(path, ['ls-files', '-v', '-z'], 15_000)
+  return indexed.ok && indexed.out.split('\0').every((entry) => !entry || entry.startsWith('H ')) ? commit : null
 }
 
 /** A new change after listing keeps the checkout. The branch stays available to recreate it. */

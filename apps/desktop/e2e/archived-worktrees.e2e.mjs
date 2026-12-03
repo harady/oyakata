@@ -37,6 +37,7 @@ const tree = (name) => {
 const done = tree('done')
 const unselected = tree('unselected')
 const stale = tree('stale')
+const cachedStale = tree('cached-stale')
 const changed = tree('changed') // a change not committed: stays
 writeFileSync(join(changed.path, 'draft.txt'), 'not committed\n')
 const tracked = tree('tracked')
@@ -44,6 +45,14 @@ writeFileSync(join(tracked.path, 'README.md'), 'changed before commit\n')
 const ignored = tree('ignored')
 writeFileSync(join(repo, '.git', 'info', 'exclude'), 'private.txt\n')
 writeFileSync(join(ignored.path, 'private.txt'), 'ignored and local\n')
+const assumed = tree('assumed')
+const skipped = tree('skipped')
+const changeWithoutStatus = (worktree, flag) => {
+  git(worktree.path, 'update-index', flag, 'README.md')
+  writeFileSync(join(worktree.path, 'README.md'), 'an edit Git does not report\n')
+}
+changeWithoutStatus(assumed, '--assume-unchanged')
+changeWithoutStatus(skipped, '--skip-worktree')
 const ahead = tree('ahead')
 writeFileSync(join(ahead.path, 'work.txt'), 'work\n')
 git(ahead.path, 'add', 'work.txt')
@@ -70,9 +79,12 @@ writeFileSync(
       archived('s_done', done, now - 40 * DAY),
       archived('s_unselected', unselected, now - 40 * DAY),
       archived('s_stale', stale, now - 40 * DAY),
+      archived('s_cached_stale', cachedStale, now - 40 * DAY),
       archived('s_changed', changed, now - 40 * DAY),
       archived('s_tracked', tracked, now - 40 * DAY),
       archived('s_ignored', ignored, now - 40 * DAY),
+      archived('s_assumed', assumed, now - 40 * DAY),
+      archived('s_skipped', skipped, now - 40 * DAY),
       archived('s_ahead', ahead, now - 40 * DAY),
       archived('s_lately', lately, now - 10 * DAY),
       archived('s_used', used, now - 40 * DAY, { lastActiveAt: now - 5 * DAY }),
@@ -105,21 +117,30 @@ try {
   const cleanup = page.getByRole('dialog', { name: 'Clean up archived worktrees' })
   const choose = (id) => cleanup.getByRole('checkbox', { name: new RegExp(`^${id} `) })
   await choose('s_done').waitFor()
-  check('only older, clean worktrees with no local-only commits are candidates', await cleanup.getByRole('checkbox').count() === 3 &&
-    await choose('s_unselected').isVisible() && await choose('s_stale').isVisible())
+  check('only older, clean worktrees with no local-only commits are candidates', await cleanup.getByRole('checkbox').count() === 4 &&
+    await choose('s_unselected').isVisible() && await choose('s_stale').isVisible() && await choose('s_cached_stale').isVisible())
+  check('worktrees whose Git index can hide changes are left out of the preview',
+    await choose('s_assumed').count() === 0 && await choose('s_skipped').count() === 0)
   const remove = cleanup.getByRole('button', { name: 'Remove selected checkouts' })
   check('preview keeps the checkouts and requires a selection',
     await remove.isDisabled() && [done, unselected, stale].every((worktree) => existsSync(worktree.path)))
   await choose('s_done').check()
   await choose('s_stale').check()
+  await choose('s_cached_stale').check()
   await remove.click()
   check('cancelling checkout cleanup keeps the chosen worktrees', existsSync(done.path) && existsSync(stale.path))
   writeFileSync(join(stale.path, 'draft.txt'), 'added after preview\n')
+  changeWithoutStatus(cachedStale, '--assume-unchanged')
   await page.evaluate(() => { window.archiveAnswer = true })
   await remove.click()
-  await cleanup.getByText('Removed: 1. Kept: 1.', { exact: true }).waitFor()
+  await cleanup.getByText('Removed: 1. Kept: 2.', { exact: true }).waitFor()
   check('cleanup removes only the selected checkout still meeting the conditions', !existsSync(done.path) &&
     existsSync(unselected.path) && readFileSync(join(stale.path, 'draft.txt'), 'utf8') === 'added after preview\n')
+  check('cleanup keeps hidden changes and their original index flags',
+    [assumed, skipped, cachedStale].every((worktree) => readFileSync(join(worktree.path, 'README.md'), 'utf8') === 'an edit Git does not report\n') &&
+    git(assumed.path, 'ls-files', '-v', 'README.md').startsWith('h ') &&
+    git(skipped.path, 'ls-files', '-v', 'README.md').startsWith('S ') &&
+    git(cachedStale.path, 'ls-files', '-v', 'README.md').startsWith('h '))
   check('cleanup keeps the branch and archived session', branches().includes(done.branch) &&
     JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.some((s) => s.id === 's_done' && s.archived))
   await cleanup.getByRole('button', { name: 'Refresh' }).click()
