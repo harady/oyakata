@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -77,6 +77,5 @@ try {
   await previewPane.getByRole('tab', { name: /Interactive report/ }).waitFor()
   console.log('PASS The same document runs its script when opened in the browser')
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
+  await app.close().catch(() => {})
 }

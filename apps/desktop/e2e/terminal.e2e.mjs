@@ -12,7 +12,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -425,8 +425,7 @@ try {
   check('a session saved looser than chosen starts as chosen', await until(page, async () => launchOf('s_capped').permission === 'manual'), JSON.stringify(launchOf('s_capped')))
   check('and its chip shows that mode, nothing noted', await until(page, async () => (await page.locator('.pane-foot .permission-chip').innerText()) === 'Ask permissions' && (await noted()) === ''), `${await page.locator('.pane-foot .permission-chip').innerText()} ${await noted()}`)
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

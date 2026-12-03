@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -129,9 +129,8 @@ try {
   await dialog.locator('.setting', { has: page.getByRole('textbox', { name: 'Terminal font' }) }).getByRole('button', { name: 'Reset' }).click()
   check('back to the defaults, nothing of them is kept', await until(() => !('terminalCursor' in saved()) && !('terminalLineHeight' in saved()) && !('terminalPadding' in saved()) && !('terminalFontFamily' in saved())), JSON.stringify(saved()))
 } finally {
-  await app.close()
+  await app.close().catch(() => {})
   await sleep(1000)
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')
