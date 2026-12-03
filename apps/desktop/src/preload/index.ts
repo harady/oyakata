@@ -222,10 +222,13 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('files:changed', handler)
   },
   changeImages: (folder, group, path, oldPath, scope, comparison) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope, comparison),
+  changeConflict: (folder, path) => ipcRenderer.invoke('changes:conflict', folder, path),
   changeDiff: (folder, group, path, oldPath, scope, comparison, context) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope, comparison, context),
   pullRequests: (roots) => ipcRenderer.invoke('pr:list', roots),
   pullRequestChecks: (items) => ipcRenderer.invoke('pr:checks', items),
   pullRequestActivity: (root, number) => ipcRenderer.invoke('pr:activity', root, number),
+  changePullRequestState: (root, branch, confirmedUrl, state) => ipcRenderer.invoke('pr:state', root, branch, confirmedUrl, state),
+  githubIssues: (folder) => ipcRenderer.invoke('github:issues', folder),
   githubBudget: () => ipcRenderer.invoke('github:budget'),
   fixChecksText: (root, number) => ipcRenderer.invoke('pr:fix-checks', root, number),
   openPullRequest: (root, branch) => ipcRenderer.invoke('pr:open', root, branch),

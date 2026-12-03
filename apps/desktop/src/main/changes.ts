@@ -10,7 +10,7 @@ import { addedFile, insidePath, isNetworkPath, parseNumstat, parseUnifiedDiff, t
 import { HUNK_TEXT_MAX, indexedDiff, indexedHunkPatch } from './indexedHunk'
 import { readBoundedFile } from './readBoundedFile'
 import { git } from './worktrees'
-import type { ChangeContextRequest, ChangePatch, ComparisonCommit, ImageChange, StageChangeResult, StageHunkResult } from '../shared/api'
+import type { ChangeConflict, ChangeContextRequest, ChangePatch, ComparisonCommit, ConflictVersion, ImageChange, StageChangeResult, StageHunkResult } from '../shared/api'
 
 /** A repository's folder (its top, or a worktree's) and its git folder. */
 export interface Repo {
@@ -241,6 +241,7 @@ async function committedRange(repo: Repo, comparison: unknown): Promise<Committe
   const object = await gitIn(repo, ['cat-file', '--batch'], 10_000, `${commit}\n`)
   const header = object.out.split('\n\n', 1)[0]
   if (!object.ok || !header?.startsWith(`${commit} commit `)) return null
+  if ('since' in comparison && comparison.since === true) return { label: commit, before: commit, after: 'HEAD' }
   const firstParent = /^parent ([0-9a-f]{40}|[0-9a-f]{64})$/m.exec(header)?.[1] ?? null
   return { label: commit, before: firstParent, after: commit }
 }
@@ -416,6 +417,37 @@ export async function changeDiff(folder: unknown, group: unknown, path: unknown,
   const preimage = await hunkPreimage(repo, indexScope, diff)
   return preimage === 'too-large' ? { ...patch, hunkTooLarge: true }
     : preimage ? { ...patch, hunkRevision: diff.revision } : patch
+}
+
+const CONFLICT_TEXT_MAX = 128 * 1024
+
+/** Read the three unmerged index entries, which remain separate even if the working file is edited. */
+export async function changeConflict(folder: unknown, path: unknown): Promise<ChangeConflict | null> {
+  if (!folderOk(folder) || !indexPath(path)) return null
+  const repo = await repoOf(folder)
+  if (!repo) return null
+  const listed = await gitIn(repo, ['ls-files', '--unmerged', '-z', '--', pathspec(path)])
+  if (!listed.ok || !listed.out) return null
+  const entries = new Map<string, { mode: string; id: string }>()
+  for (const row of listed.out.split('\0')) {
+    const separator = row.indexOf('\t')
+    if (separator < 0 || row.slice(separator + 1) !== path) continue
+    const match = /^(\d{6}) ([a-f0-9]{40}|[a-f0-9]{64}) ([123])$/.exec(row.slice(0, separator))
+    if (match) entries.set(match[3]!, { mode: match[1]!, id: match[2]! })
+  }
+  if (!entries.size) return null
+  const version = async (stage: string): Promise<ConflictVersion> => {
+    const entry = entries.get(stage)
+    if (!entry) return 'absent'
+    // Symlinks and submodules are not regular text files.
+    if (entry.mode !== '100644' && entry.mode !== '100755') return 'unavailable'
+    const size = await gitIn(repo, ['cat-file', '-s', entry.id], 10_000)
+    if (!size.ok || !/^\d+$/.test(size.out.trim()) || Number(size.out.trim()) > CONFLICT_TEXT_MAX) return 'unavailable'
+    const blob = await gitIn(repo, ['cat-file', 'blob', entry.id], 10_000)
+    return blob.ok && !/[\0\uFFFD]/.test(blob.out) ? { text: blob.out } : 'unavailable'
+  }
+  const [base, current, incoming] = await Promise.all([version('1'), version('2'), version('3')])
+  return { base, current, incoming }
 }
 
 const IMAGE_MAX = 4 * 1024 * 1024

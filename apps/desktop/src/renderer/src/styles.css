@@ -365,6 +365,12 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-group h3 { margin: 8px 10px 4px; font-size: 11px; font-weight: 700; color: var(--muted); }
 .changes-count { font-weight: 400; }
 .changes-group ul { list-style: none; margin: 0; padding: 0; }
+.changes-folder > summary { padding: 3px 10px; color: var(--muted); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changes-folder > ul { padding-inline-start: min(10px, 3%); }
+.changes-conflict { margin: 4px 10px 8px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+.changes-conflict h4 { margin: 0 0 4px; font-size: inherit; }
+.changes-conflict summary { cursor: pointer; }
+.changes-conflict pre { max-height: 12em; margin: 4px 0; padding: 4px 6px; overflow: auto; background: var(--field); white-space: pre-wrap; overflow-wrap: anywhere; }
 .changes-file-heading { display: flex; align-items: center; }
 .changes-file-row { display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; padding: 3px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .changes-file-row:hover, .changes-file.open > .changes-file-heading { background: var(--accent-soft); }
@@ -416,6 +422,8 @@ button.p-branch:hover { text-decoration: underline; }
 .pr-activity-section li { padding: 8px 0; border-top: 1px solid var(--line); }
 .pr-activity-section li header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .pr-activity-section time, .github-budget-rows small { color: var(--muted); }
+.github-issue-filters { display: flex; gap: 8px; margin-bottom: 10px; }
+.github-issue-filters input { flex: 1; min-width: 0; }
 .pr-activity-section li p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .github-budget-rows { margin-top: 6px; }
 .github-budget-rows small { display: block; }
