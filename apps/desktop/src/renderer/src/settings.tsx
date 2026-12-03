@@ -98,7 +98,6 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'terminal-font': 'Terminal font',
     'terminal-line-spacing': 'Terminal line spacing',
     'terminal-padding': 'Terminal padding',
-    'repository-preferences': 'Repository preferences',
     'terminal-cursor': 'Terminal cursor',
     'terminal-scrollback': 'Terminal scrollback',
     'terminal-clipboard': 'Terminal clipboard',
@@ -119,6 +118,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     worktrees: 'Worktrees',
     'worktree-location': 'Location',
     'branch-prefix': 'Branch prefix',
+    'repository-preferences': ['Repository preferences', 'Default worktree starting branch', 'Sidebar badge'],
     'worktree-setup': 'Setup command for new worktrees',
   },
   agents: {

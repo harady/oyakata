@@ -185,7 +185,7 @@ button { cursor: pointer; }
 .project-head.project-drop-after { box-shadow: inset 0 -2px var(--focus); }
 .project-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; border: 0; background: transparent; padding: 2px 4px; border-radius: 6px; text-align: left; color: var(--muted); font-size: 12px; font-weight: 600; }
 .project-toggle:hover { color: var(--ink); }
-.project-badge { flex: 0 0 8px; height: 8px; margin: 0 2px; }
+.project-badge { order: -1; flex: 0 0 8px; height: 8px; margin: 0 2px; }
 .project-badge.circle { border-radius: 50%; }
 .project-badge.diamond { transform: rotate(45deg); }
 @media (forced-colors: active) { .project-badge { outline: 1px solid ButtonText; } }

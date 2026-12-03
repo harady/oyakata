@@ -2977,12 +2977,12 @@ function Sidebar(props: {
                           moveProject(g.key, target.key, down)
                         }}
                       >
-                        {badge && <span className={`project-badge ${badge.shape}`} style={{ backgroundColor: badge.color }} aria-hidden="true" />}
                         <span className="project-name">{heading}</span>
                         <span className="chevron" aria-hidden="true">
                           {folded ? '›' : '⌄'}
                         </span>
                         {folded && <AttentionDot sessions={g.sessions} statuses={props.statuses} />}
+                        {badge && <span className={`project-badge ${badge.shape}`} style={{ backgroundColor: badge.color }} aria-hidden="true" />}
                       </button>
                       {listView.groupBy === 'folder' && g.detail && (
                         <button

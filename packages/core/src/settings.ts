@@ -11,9 +11,9 @@ import { VENDORS, hasChatView, vendorById } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
+import { parseRepositoryPreferences, type RepositoryPreference } from './repositoryPreferences.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
 import { parseQuickCommands, type QuickCommand } from './quickCommands.ts'
-import { parseRepositoryPreferences, type RepositoryPreference } from './repositoryPreferences.ts'
 
 export type ThemeSetting = 'system' | 'light' | 'dark'
 export const THEME_CHOICES: readonly { id: ThemeSetting; label: string }[] = [
@@ -102,8 +102,6 @@ export const LANGUAGE_CHOICES: readonly { id: LanguageSetting; label: string }[]
 ]
 
 export interface AppSettings {
-  /** Local workbench settings for individual repositories and sidebar projects. */
-  repositoryPreferences?: RepositoryPreference[]
   /** Light or dark. Missing means the system's choice. */
   theme?: ThemeSetting
   /** The interface's accent. Missing uses the theme's neutral accent. */
@@ -168,6 +166,8 @@ export interface AppSettings {
   branchPrefix?: string
   /** Each project's command to run in its new worktrees, by project (see worktreeSetup.ts). */
   worktreeSetups?: Record<string, WorktreeSetup>
+  /** Local starting branches and sidebar marks. */
+  repositoryPreferences?: RepositoryPreference[]
   /** Commands explicitly saved by the person for a project folder. */
   quickCommands?: Record<string, QuickCommand>
   /**

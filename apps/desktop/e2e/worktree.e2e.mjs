@@ -707,7 +707,8 @@ try {
 
   await page.getByRole('button', { name: 'Settings' }).first().click()
   const settings = page.locator('.settings')
-  await settings.getByRole('button', { name: 'New sessions' }).click()
+  await settings.getByRole('searchbox', { name: 'Search settings' }).fill('Sidebar badge')
+  await settings.getByRole('button', { name: /Repository preferences/ }).click()
   await settings.getByRole('combobox', { name: 'Project', exact: true }).selectOption({ label: 'app' })
   const base = settings.getByRole('combobox', { name: 'Default worktree starting branch' })
   await base.selectOption('topic/docs')
