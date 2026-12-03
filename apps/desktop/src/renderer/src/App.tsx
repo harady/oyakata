@@ -207,7 +207,8 @@ import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
 import { addToChatDraft, insertChatReference, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
 import { attachDroppedFiles } from './draftAttachments'
-import { ChecksMark } from './checks'
+import { ChecksMark, PullRequestActivityDialog } from './checks'
+import { GitHubIssuesDialog } from './githubIssues'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
 import { headDetail, headLabel, useGitHead } from './gitHead'
@@ -1822,6 +1823,18 @@ export function App() {
     window.oyakata.copyText(made.text)
     return t('Its agent is not running: the message was copied, to paste once it runs.')
   }
+
+  const updatePullRequestState = async (root: string, branch: string, pr: PullRequest) => {
+    const state = pr.state === 'closed' ? 'open' : 'closed'
+    const question = state === 'open' ? 'Reopen pull request #{number}?' : 'Close pull request #{number}? The branch will be kept.'
+    if (!confirm(`${t(question, { number: pr.number })}\n${pr.url}`)) return
+    const reply = await window.oyakata.changePullRequestState(root, branch, pr.number, state).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
+    if (!reply.ok) return alert(t(reply.error))
+    setPulls((current) => current[root]?.[branch]?.number === pr.number
+      ? { ...current, [root]: { ...current[root], [branch]: reply.pullRequest } }
+      : current)
+    if (state === 'open') readChecks([{ root, number: pr.number }])
+  }
   /**
    * A past conversation (from the History tab or the jump palette): shown where a session holds
    * it already (brought back when archived), else resumed in a new session, as a tab of the pane
@@ -2053,6 +2066,7 @@ export function App() {
           pullRequestOf={pullRequestOf}
           checksOf={checksOf}
           onFixChecks={fixChecks}
+          onPullRequestState={updatePullRequestState}
           onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
           update={update}
@@ -2070,6 +2084,7 @@ export function App() {
           folder={sideFolder}
           busy={sideBusy}
           onOpenFile={openFileTab}
+          onPreviewHtml={previewHtmlBeside}
           history={historyProps}
           notes={sideNotes}
           reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
@@ -2622,6 +2637,7 @@ function Sidebar(props: {
   checksOf: (session: Session) => readonly PullRequestCheck[] | undefined
   /** Puts a message asking its agent to fix the failing checks in its box: why it could not be, or null. */
   onFixChecks: (session: Session) => Promise<string | null>
+  onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
   /** Opens the New session page, with this folder chosen when given (a project's ＋). */
   onNew: (cwd?: string) => void
   /** Opens the scheduled tasks' page. */
@@ -2676,8 +2692,14 @@ function Sidebar(props: {
   // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
   const { listed, archived } = listedSessions(props.state.sessions)
   const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id))
-  const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; keyboardFrom?: HTMLButtonElement } | null>(null)
+  const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; from?: HTMLButtonElement; keyboardFrom?: HTMLButtonElement } | null>(null)
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
+  const [prActivity, setPrActivity] = useState<{ root: string; pr: PullRequest; from?: HTMLElement } | null>(null)
+  const [issues, setIssues] = useState<{ folder: string; from?: HTMLElement } | null>(null)
+  const closePrActivity = useCallback(() => {
+    setPrActivity(null)
+    prActivity?.from?.focus()
+  }, [prActivity])
   const [renaming, setRenaming] = useState<string | null>(null)
   const sessionList = useRef<HTMLElement>(null)
   const renameReturn = useRef<string | null>(null)
@@ -2876,7 +2898,7 @@ function Sidebar(props: {
                           onKeyDown={(e) => sessionKeys(e, s.id)}
                           onContextMenu={(e) => {
                             e.preventDefault()
-                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
+                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
                           }}
                         >
                           <span className="s-mark" aria-hidden="true" />
@@ -3054,7 +3076,7 @@ function Sidebar(props: {
                               onKeyDown={(e) => sessionKeys(e, s.id, true)}
                               onContextMenu={(e) => {
                                 e.preventDefault()
-                                setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
+                                setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
                               }}
                               title={`${s.title}${s.note ? `\n${t('Note: {note}', { note: s.note })}` : ''}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
                               draggable
@@ -3144,7 +3166,7 @@ function Sidebar(props: {
                           }}
                           onContextMenu={(e) => {
                             e.preventDefault()
-                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
+                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
                           }}
                         >
                           <span className="s-mark" aria-hidden="true" />
@@ -3184,6 +3206,9 @@ function Sidebar(props: {
           session={menuSession}
           onSplit={() => props.onShow(menuSession.id, true)}
           pullRequest={props.pullRequestOf(menuSession)}
+          onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
+          onPullRequestState={props.onPullRequestState}
+          onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onRename={() => setRenaming(menuSession.id)}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
           onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}
@@ -3194,6 +3219,11 @@ function Sidebar(props: {
           onClose={closeRowMenu}
         />
       )}
+      {prActivity && <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />}
+      {issues && <GitHubIssuesDialog folder={issues.folder} onClose={() => {
+        setIssues(null)
+        issues.from?.focus()
+      }} />}
     </aside>
   )
 }
@@ -3308,6 +3338,9 @@ function SessionRowMenu(props: {
   keyboardFrom?: HTMLButtonElement
   session: Session
   pullRequest?: PullRequest
+  onPullRequestActivity: (root: string, pr: PullRequest) => void
+  onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
+  onGitHubIssues: () => void
   onSplit: () => void
   onRename: () => void
   onToggleRead: () => void
@@ -3354,8 +3387,14 @@ function SessionRowMenu(props: {
             />
             <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
             <MenuItem label={t('Copy pull request number')} onPick={pick(() => window.oyakata.copyText('#' + pullRequest.number))} />
+            <MenuItem label={t('Show pull request activity')} onPick={pick(() => props.onPullRequestActivity(worktree.root, pullRequest))} />
+            {pullRequest.state !== 'merged' && <MenuItem
+              label={t(pullRequest.state === 'closed' ? 'Reopen pull request…' : 'Close pull request…')}
+              onPick={pick(() => void props.onPullRequestState(worktree.root, worktree.branch, pullRequest))}
+            />}
           </>
         )}
+        {!session.archived && <MenuItem label={t('GitHub issues…')} onPick={pick(props.onGitHubIssues)} />}
         <MenuItem
           label={session.archived ? t('Unarchive') : t('Archive')}
           detail={session.archived ? t('Back to the list') : t('Out of the list and every workbench; it stops')}

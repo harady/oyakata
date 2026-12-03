@@ -291,6 +291,15 @@ button.p-branch:hover { text-decoration: underline; }
 .side-toggle:hover, .side-toggle[aria-pressed='true'] { color: var(--ink); background: var(--accent-soft); }
 /* A folder's files as a tree. Marks: the colors git's changes have elsewhere in the app. */
 .file-tree { list-style: none; margin: 0; padding: 4px 0 12px; font-size: 12px; }
+.file-tree-dialog { margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
+.file-tree-dialog::backdrop { background: var(--backdrop); }
+.file-tree-dialog .hint { overflow-wrap: anywhere; }
+.file-tree-form { display: flex; gap: 8px; margin-bottom: 10px; }
+.file-tree-form input { flex: 1; min-width: 0; }
+.file-search-matches { list-style: none; margin: 0; padding: 0; }
+.file-search-matches button { display: grid; gap: 4px; width: 100%; padding: 6px; border: 0; border-top: 1px solid var(--line); background: transparent; color: inherit; text-align: start; cursor: pointer; }
+.file-search-matches button:hover { background: var(--accent-soft); }
+.file-search-matches span { overflow-wrap: anywhere; }
 .file-row { display: flex; align-items: center; gap: 4px; padding-top: 2px; padding-bottom: 2px; padding-right: 8px; cursor: pointer; white-space: nowrap; outline: none; }
 .file-row:hover { background: var(--off-soft); }
 /* Where files dragged from the file manager would be copied: a folder, or the whole tree for its top. */
@@ -351,6 +360,12 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-group h3 { margin: 8px 10px 4px; font-size: 11px; font-weight: 700; color: var(--muted); }
 .changes-count { font-weight: 400; }
 .changes-group ul { list-style: none; margin: 0; padding: 0; }
+.changes-folder > summary { padding: 3px 10px; color: var(--muted); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changes-folder > ul { padding-inline-start: min(10px, 3%); }
+.changes-conflict { margin: 4px 10px 8px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+.changes-conflict h4 { margin: 0 0 4px; font-size: inherit; }
+.changes-conflict summary { cursor: pointer; }
+.changes-conflict pre { max-height: 12em; margin: 4px 0; padding: 4px 6px; overflow: auto; background: var(--field); white-space: pre-wrap; overflow-wrap: anywhere; }
 .changes-file-heading { display: flex; align-items: center; }
 .changes-file-row { display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; padding: 3px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .changes-file-row:hover, .changes-file.open > .changes-file-heading { background: var(--accent-soft); }
@@ -395,6 +410,18 @@ button.p-branch:hover { text-decoration: underline; }
 .image-viewer-body.actual { max-width: calc(100vw - 66px); max-height: calc(100vh - 106px); }
 .image-viewer-body.actual img { max-width: none; max-height: none; cursor: zoom-out; }
 .modal { width: min(560px, calc(100vw - 32px)); max-height: 80vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px 18px; box-shadow: 0 12px 40px var(--shadow); }
+.pr-activity { margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
+.pr-activity::backdrop { background: var(--backdrop); }
+.pr-activity-section h2 { font-size: 14px; margin: 12px 0 6px; }
+.pr-activity-section ul, .github-budget-rows { list-style: none; margin: 0; padding: 0; }
+.pr-activity-section li { padding: 8px 0; border-top: 1px solid var(--line); }
+.pr-activity-section li header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.pr-activity-section time, .github-budget-rows small { color: var(--muted); }
+.github-issue-filters { display: flex; gap: 8px; margin-bottom: 10px; }
+.github-issue-filters input { flex: 1; min-width: 0; }
+.pr-activity-section li p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.github-budget-rows { margin-top: 6px; }
+.github-budget-rows small { display: block; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; }
 .codex-worktree { color: var(--ink); }
 .codex-worktree::backdrop { background: var(--backdrop); }
@@ -1313,12 +1340,7 @@ button.check-name:hover { text-decoration: underline; }
 .change-images figure { flex: 1; min-width: 0; margin: 0; }
 .change-images figcaption { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
 .change-images img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; }
-.file-tree-dialog { margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
-.file-tree-dialog::backdrop { background: var(--backdrop); }
-.file-tree-dialog .hint { overflow-wrap: anywhere; }
-.file-tree-form { display: flex; gap: 8px; margin-bottom: 10px; }
-.file-tree-form input { flex: 1; min-width: 0; }
-.file-search-matches { list-style: none; margin: 0; padding: 0; }
-.file-search-matches button { display: grid; gap: 4px; width: 100%; padding: 6px; border: 0; border-top: 1px solid var(--line); background: transparent; color: inherit; text-align: start; cursor: pointer; }
-.file-search-matches button:hover { background: var(--accent-soft); }
-.file-search-matches span { overflow-wrap: anywhere; }
+.change-image-tools { display: flex; align-items: center; gap: 8px; padding: 8px 8px 0; }
+.change-image-tools input { min-width: 0; flex: 1; }
+.change-image-layers { display: grid; margin: 8px; height: 240px; }
+.change-image-layers img { grid-area: 1 / 1; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }

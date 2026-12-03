@@ -149,6 +149,9 @@ try {
   // feature.ts +3 (committed), README.md +1 −1 and notes.md +2 (not committed).
   check('in lines added and removed over both groups', (await chip.textContent()).replace(/\s+/g, ' ').trim() === '+6 −1', await chip.textContent())
   check('and how many files, for the pointer and a screen reader', (await chip.getAttribute('aria-label')) === `${linked ? 4 : 3} files changed: 6 lines added, 1 removed`, await chip.getAttribute('aria-label'))
+  check('the chip explains its line counts without adding another control',
+    (await chip.getAttribute('title')).includes('Source and other files: +6 −1') &&
+    (await chip.getAttribute('aria-description')) === 'Source and other files: +6 −1')
 
   await chip.click()
   const frame = page.locator('.right-side')
@@ -199,6 +202,17 @@ try {
     finishAdds.some((line) => line.includes('export const c = 3')) && !finishAdds.some((line) => line.includes('export const a = 1')))
   check('selecting a commit keeps the current uncommitted list', await uncommitted.locator('.changes-file-row', { hasText: 'README.md' }).count() === 1)
   await shot('changes-single-commit.png')
+  await comparison.selectOption(`since:${featureCommit}`)
+  const sinceFeature = group(`Changes since ${featureCommit.slice(0, 8)}`)
+  await sinceFeature.locator('.changes-file-row').click()
+  await sinceFeature.locator('.diff-box').waitFor()
+  const sinceAdds = await sinceFeature.locator('.diff-line.add').allTextContents()
+  check('comparing since a commit shows later committed lines, not the selected commit’s own changes',
+    sinceAdds.length === 2 && sinceAdds.some((line) => line.includes('export const c = 3')) &&
+    !sinceAdds.some((line) => line.includes('export const a = 1')), sinceAdds.join('|'))
+  await comparison.selectOption(`since:${finishCommit}`)
+  check('comparing since HEAD has no committed changes and keeps working changes visible',
+    await frame.getByText('No committed changes for this comparison.').waitFor().then(() => uncommitted.isVisible()))
   await comparison.selectOption('')
   await group('since origin/main').getByRole('button', { name: /feature\.ts/ }).click()
   await committedDiff.waitFor()
@@ -589,6 +603,44 @@ try {
     (await frame.count()) ? await frame.textContent() : 'no frame',
   )
 
+  const nested = 'src/nested/review.txt'
+  mkdirSync(join(localTree, 'src', 'nested'), { recursive: true })
+  writeFileSync(join(localTree, nested), 'nested review text\n')
+  writeFileSync(join(localTree, 'a.txt'), 'current text\n')
+  git(localTree, 'add', 'a.txt')
+  git(localTree, 'commit', '-q', '-m', 'Current version')
+  writeFileSync(join(local, 'a.txt'), 'incoming text\n')
+  git(local, 'add', 'a.txt')
+  git(local, 'commit', '-q', '-m', 'Incoming version')
+  try { git(localTree, 'merge', '--no-edit', 'main') } catch (error) {
+    if (error.status !== 1) throw error
+  }
+  const conflictIndex = git(localTree, 'ls-files', '--unmerged')
+  check('the fixture has all three conflict stages', conflictIndex.split('\n').length === 3)
+  await page.getByRole('tab', { name: 'Files', exact: true }).click()
+  await page.getByRole('tab', { name: 'Changes', exact: true }).click()
+  const nestedFolder = uncommitted.locator('.changes-folder').filter({ has: page.locator('summary', { hasText: /^nested$/ }) }).last()
+  const nestedRow = nestedFolder.getByRole('button', { name: /review\.txt/ })
+  await nestedRow.click()
+  const nestedDiff = nestedFolder.locator('.diff-box pre')
+  await nestedDiff.waitFor()
+  await nestedFolder.locator('summary').click()
+  check('a changed folder can collapse without discarding its loaded diff', !await nestedRow.isVisible())
+  await uncommitted.getByRole('button', { name: /a\.txt/ }).press('Control+f')
+  await find.fill('nested review text')
+  check('find reopens the folders for a result in a loaded diff',
+    await until(page, async () => await nestedDiff.locator('mark').isVisible()))
+  await find.press('Escape')
+  const conflictRow = uncommitted.locator('.changes-file').filter({ has: page.locator('.changes-name', { hasText: /^a\.txt$/ }) })
+  await conflictRow.locator('.changes-file-row').click()
+  const versions = conflictRow.getByRole('region', { name: 'Merge conflict' })
+  await versions.waitFor()
+  check('conflict shows the ancestor, current and incoming index versions',
+    (await versions.locator('pre').allTextContents()).join('|') === 'a\n|current text\n|incoming text\n')
+  check('viewing a conflict leaves the index and the working file intact',
+    git(localTree, 'ls-files', '--unmerged') === conflictIndex && readFileSync(join(localTree, 'a.txt'), 'utf8').includes('<<<<<<<'))
+  await shot('changes-conflict.png', frame)
+
   // The sidebar follows the tab shown, a session not on a branch of its own too: its own folder's.
   await page.locator('.pane .tab', { hasText: 'In the repository' }).click()
   check(
@@ -612,6 +664,13 @@ try {
   await after.waitFor()
   check('the expanded image row shows both revisions', (await before.getAttribute('src')).endsWith(beforeImage) && (await after.getAttribute('src')).endsWith(afterImage))
   await shot('changes-image-comparison.png')
+  const mode = icon.getByRole('combobox', { name: 'Image comparison mode' })
+  await mode.selectOption('swipe')
+  await icon.getByRole('slider', { name: 'Reveal after image' }).press('Home')
+  check('swipe can reveal only the before revision', (await after.evaluate((img) => img.style.clipPath)).includes('100%'))
+  await mode.selectOption('overlay')
+  await icon.getByRole('slider', { name: 'After image opacity' }).press('End')
+  check('overlay can reveal the after revision at full opacity', (await after.evaluate((img) => img.style.opacity)) === '1')
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
   await frame.locator('.right-side-folder', { hasText: 'feature' }).waitFor()
   check('the same image path in another folder opens without the previous image', (await after.count()) === 0 && (await icon.locator('.changes-file-row').getAttribute('aria-expanded')) === 'false')
@@ -653,10 +712,25 @@ try {
   await rootImage.waitFor()
   check('a historical image comes from the chosen commit after its removal from HEAD',
     (await rootImage.getAttribute('src')).endsWith(beforeImage) && (await root.getByRole('img', { name: 'Before' }).count()) === 0)
+  check('an added image has no two-image controls', await root.getByRole('combobox', { name: 'Image comparison mode' }).count() === 0)
   const changePath = (path) => page.evaluate(([folder, file]) => window.oyakata.changeFilePath(folder, file), [tree, path])
   check('a deleted historical file has no working copy to open', await changePath('icon.png') === null)
   check('a change path outside the session folder is refused', await changePath('../outside.txt') === null)
   await comparison.selectOption('')
+  writeFileSync(join(tree, 'preview.html'), '<h1>Working HTML preview</h1>\n')
+  const previewRow = uncommitted.locator('.changes-file', { has: page.getByText('preview.html', { exact: true }) })
+  check('the list picks up changes to the HTML file', await until(page, async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    return previewRow.isVisible()
+  }))
+  await previewRow.locator('.changes-file-row').click()
+  await previewRow.getByRole('button', { name: 'Open preview to the side' }).click()
+  check('the HTML action opens a preview beside the session', await until(page, async () =>
+    (await page.locator('.pane').count()) === 2 &&
+    await page.getByRole('tab', { name: 'Preview of preview.html' }).isVisible() &&
+    await page.getByRole('tab', { name: 'In the worktree' }).isVisible()))
+  await page.getByRole('button', { name: 'Close tab Preview of preview.html' }).click()
+  await page.getByRole('tab', { name: 'In the worktree' }).click()
   const changedFile = uncommitted.locator('.changes-file', { has: page.getByText('feature.ts', { exact: true }) })
   await changedFile.locator('.changes-file-row').click()
   await changedFile.getByRole('button', { name: 'Open file', exact: true }).click()

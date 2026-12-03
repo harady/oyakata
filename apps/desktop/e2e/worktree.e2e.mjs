@@ -65,6 +65,10 @@ writeFileSync(
   JSON.stringify({
     7: { number: 7, title: 'Review me', state: 'OPEN', isDraft: false, url: 'https://github.com/example/app/pull/7', headRefName: 'feature/review-me', isCrossRepository: false },
     8: { number: 8, title: 'From a fork', state: 'OPEN', isDraft: true, url: 'https://github.com/example/app/pull/8', headRefName: 'main', isCrossRepository: true },
+    12: {
+      comments: [{ author: { login: 'maintainer' }, body: '<b>Conversation comment</b>', createdAt: '2026-01-02T00:00:00Z' }],
+      reviews: [{ author: { login: 'reviewer' }, body: '', state: 'APPROVED', submittedAt: '2026-01-03T00:00:00Z' }],
+    },
   }),
 )
 // A folder that is no repository.
@@ -98,6 +102,14 @@ writeFileSync(
 
 // What gh would list for the repository: the hand-off's branch has an open pull request, and another branch had one.
 const pullRequests = join(userData, 'pull-requests.json')
+const pullRequestChecks = join(userData, 'pull-request-checks.json')
+const githubBudget = join(userData, 'github-budget.json')
+writeFileSync(pullRequestChecks, '{}')
+writeFileSync(githubBudget, JSON.stringify({ resources: {
+  core: { remaining: 190, limit: 200, reset: 1800000000 },
+  graphql: { remaining: 150, limit: 400, reset: 1800000000 },
+  search: { remaining: 14, limit: 30, reset: 1800000000 },
+} }))
 writeFileSync(
   pullRequests,
   JSON.stringify([
@@ -127,7 +139,9 @@ const branches = () => git(repo, 'branch', '--list', 'worktree-*', '--format=%(r
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_E2E_PULL_REQUESTS: pullRequests, OYAKATA_E2E_PULL_REQUEST_VIEW: pullRequestView },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'),
+    OYAKATA_E2E_PULL_REQUESTS: pullRequests, OYAKATA_E2E_PULL_REQUEST_VIEW: pullRequestView,
+    OYAKATA_E2E_PULL_REQUEST_CHECKS: pullRequestChecks, OYAKATA_E2E_GITHUB_BUDGET: githubBudget },
 })
 const page = await app.firstWindow()
 // Questions the app asks, answered in the page and kept to check their words: yes, unless told to say no.
@@ -195,6 +209,28 @@ try {
     (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 'https://github.com/example/app/pull/12',
   ))
   check('it closes the menu without opening the browser', (await copyPr.count()) === 0 && !(await app.evaluate(() => globalThis.oyakataTestOpened)))
+  await handedRow.click({ button: 'right' })
+  await page.locator('.session-menu .menu-item', { hasText: 'Show pull request activity' }).click()
+  const activity = page.getByRole('dialog', { name: 'Activity for pull request #12' })
+  await activity.getByText('Approved', { exact: true }).waitFor()
+  check('the pull request activity shows reviews and plain-text comments without GitHub checks',
+    await activity.getByRole('heading', { name: 'Reviews' }).isVisible() &&
+    await activity.getByText('reviewer', { exact: true }).isVisible() &&
+    await activity.getByText('<b>Conversation comment</b>', { exact: true }).isVisible())
+  const closeActivity = activity.getByRole('button', { name: 'Close' })
+  for (const key of ['Tab', 'Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key)
+    check(`${key} keeps focus in pull request activity`, await closeActivity.evaluate((button) => button === document.activeElement))
+  }
+  const tabs = page.locator('.pane .tab')
+  const beforeActivityShortcut = await tabs.allInnerTexts()
+  await page.keyboard.press('Control+w')
+  check('Ctrl+W leaves both the pull request activity and the tabs behind it open',
+    await activity.isVisible() && beforeActivityShortcut.length > 0 &&
+    JSON.stringify(await tabs.allInnerTexts()) === JSON.stringify(beforeActivityShortcut))
+  await page.keyboard.press('Escape')
+  await activity.waitFor({ state: 'detached' })
+  check('closing pull request activity restores its session row focus', await handedRow.evaluate((row) => row === document.activeElement))
   await handedRow.click({ button: 'right' })
   const openPr = page.locator('.session-menu .menu-item', { hasText: 'Open pull request #12' })
   check('its menu opens the pull request', await openPr.waitFor({ timeout: 3000 }).then(() => true, () => false))
@@ -503,6 +539,13 @@ try {
   await page.getByRole('button', { name: 'Settings' }).click()
   const modal = page.locator('.modal.settings')
   await modal.locator('.settings-nav button', { hasText: 'New sessions' }).click()
+  check('the budget is fetched only on request', await modal.getByText('REST: 190 of 200 remaining').count() === 0)
+  await modal.getByRole('button', { name: 'Check budget' }).click()
+  const restBudget = modal.getByText('REST: 190 of 200 remaining')
+  await restBudget.waitFor()
+  check('the budget shows REST, GraphQL and Search separately',
+    await restBudget.isVisible() && await modal.getByText('GraphQL: 150 of 400 remaining').isVisible() &&
+    await modal.getByText('Search: 14 of 30 remaining').isVisible())
   await modal.getByRole('button', { name: 'Use a folder…' }).last().click()
   check('the worktree folder can be one of the user’s own', await until(page, async () => (await modal.locator('.worktree-location').innerText()).startsWith(elsewhere), 5000), await modal.locator('.worktree-location').innerText())
   const prefix = modal.locator('#branch-prefix')

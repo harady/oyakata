@@ -4,14 +4,14 @@
 // (diffNotes.tsx); the notes are sent together from the bar above the changes.
 
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
+import { changeLineBreakdown, changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chat'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
 import { t } from './i18n'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
 import { ChangesFindContext, ChangesFindScope } from './changesFind'
 import { withoutTrimChanges } from './diffWhitespace'
-import type { ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, ImageChange } from '../../shared/api'
+import type { ChangeConflict, ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, ImageChange } from '../../shared/api'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
 
@@ -25,6 +25,7 @@ const lookedAt = new Map<string, number>()
 /** The window coming back looks again at most this often (it can come back many times a minute). */
 const BACK_GAP_MS = 5000
 const COMMIT_OPTION = 'commit:'
+const SINCE_OPTION = 'since:'
 const LAST_TURN_OPTION = ':last-turn'
 
 /**
@@ -97,14 +98,21 @@ export function ChangesChip(props: { folder: string; trigger: unknown; shown: bo
   useLookAgain(props.folder, props.trigger)
   const wasShown = useRef<boolean | null>(null)
   const totals = changeTotals(changes)
+  const breakdown = useMemo(() => changeLineBreakdown(changes), [changes])
   if (!totals.files) return null
   const label = t('{files} files changed: {added} lines added, {removed} removed', { files: totals.files, added: totals.added, removed: totals.removed })
+  const breakdownLabels = { source: t('Source and other files'), tests: t('Tests'), generated: t('Generated files') }
+  const details = (Object.keys(breakdown) as (keyof typeof breakdown)[])
+    .filter((kind) => breakdown[kind].added || breakdown[kind].removed)
+    .map((kind) => t('{category}: +{added} −{removed}', { category: breakdownLabels[kind], ...breakdown[kind] }))
+    .join('\n')
   return (
     <button
       className="mini changes-chip"
       aria-pressed={props.shown}
       aria-label={label}
-      title={`${label} (Ctrl+Shift+D)`}
+      aria-description={details || undefined}
+      title={[`${label} (Ctrl+Shift+D)`, details].filter(Boolean).join('\n')}
       onMouseDown={() => (wasShown.current = props.shown)}
       onClick={() => {
         props.onClick(wasShown.current ?? props.shown)
@@ -117,7 +125,7 @@ export function ChangesChip(props: { folder: string; trigger: unknown; shown: bo
 }
 
 /** A folder's changes in two groups, each file opening its diff in place. */
-export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string; onOpenFile: (path: string, keep: boolean) => void }) {
+export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string; onOpenFile: (path: string, keep: boolean) => void; onPreviewHtml: (path: string) => void }) {
   const sending = useRef(false)
   const [scope, setScope] = useState<UncommittedScope>('all')
   const [indexPending, setIndexPending] = useState(false)
@@ -133,11 +141,12 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const lastTurn = !!reviewSessionId && turnScope === reviewSessionId
   const comparison = choice?.folder === folder ? choice.comparison : undefined
   const commit = typeof comparison === 'object' ? comparison.commit : undefined
-  const comparisonValue = commit ? COMMIT_OPTION + commit : typeof comparison === 'string' ? comparison : ''
+  const sinceCommit = typeof comparison === 'object' && comparison.since
+  const comparisonValue = commit ? (sinceCommit ? SINCE_OPTION : COMMIT_OPTION) + commit : typeof comparison === 'string' ? comparison : ''
   const branches = localBranches?.folder === folder ? localBranches.branches : []
   const commits = recentCommits?.folder === folder ? recentCommits.commits : []
   const all = useChanges(props.folder)
-  const comparisonRefresh = typeof comparison === 'string' ? all : undefined
+  const comparisonRefresh = typeof comparison === 'string' || sinceCommit ? all : undefined
   const changes = useChanges(props.folder, scope)
   useLookAgain(folder, props.busy, requestOptions)
   useEffect(() => {
@@ -204,13 +213,24 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           const value = event.currentTarget.value
           setCompared(undefined)
           setTurnScope(value === LAST_TURN_OPTION ? reviewSessionId : undefined)
-          setChoice(value && value !== LAST_TURN_OPTION ? { folder, comparison: value.startsWith(COMMIT_OPTION) ? { commit: value.slice(COMMIT_OPTION.length) } : value } : undefined)
+          if (!value || value === LAST_TURN_OPTION) {
+            setChoice(undefined)
+          } else if (value.startsWith(SINCE_OPTION)) {
+            setChoice({ folder, comparison: { commit: value.slice(SINCE_OPTION.length), since: true } })
+          } else if (value.startsWith(COMMIT_OPTION)) {
+            setChoice({ folder, comparison: { commit: value.slice(COMMIT_OPTION.length) } })
+          } else {
+            setChoice({ folder, comparison: value })
+          }
         }}
       >
         <option value="">{t('Default comparison')}</option>
         {reviewSessionId && <option value={LAST_TURN_OPTION}>{t('Last turn')}</option>}
         {branches.length > 0 && <optgroup label={t('Local branches')}>
           {branches.map((name) => <option key={name} value={name}>{name}</option>)}
+        </optgroup>}
+        {commits.length > 0 && <optgroup label={t('Compare since a commit')}>
+          {commits.map(({ id, subject }) => <option key={id} value={SINCE_OPTION + id}>{[id.slice(0, 8), subject].filter(Boolean).join(' ')}</option>)}
         </optgroup>}
         {commits.length > 0 && <optgroup label={t('Recent commits')}>
           {commits.map(({ id, subject }) => <option key={id} value={COMMIT_OPTION + id}>{[id.slice(0, 8), subject].filter(Boolean).join(' ')}</option>)}
@@ -259,6 +279,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={changes.uncommitted} more={changes.more}
           notes={scope === 'all' ? props.notes : undefined}
           onOpenFile={props.onOpenFile}
+          onPreviewHtml={scope === 'all' ? props.onPreviewHtml : undefined}
           indexAction={scope === 'all' ? undefined : { stage: scope === 'unstaged', pending: indexPending, run: updateIndex }} />
         {!reviewSessionId && comparePicker}
         {comparison && !committed && <p className="changes-note" role="status">{t('Loading…')}</p>}
@@ -272,7 +293,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           folder={props.folder}
           group="committed"
           comparison={comparison}
-          title={commit ? t('Changes in {commit}', { commit: commit.slice(0, 8) }) :
+          title={commit ? t(sinceCommit ? 'Changes since {commit}' : 'Changes in {commit}', { commit: commit.slice(0, 8) }) :
             committed.base ? t('Committed on this branch (since {base})', { base: committed.base }) : t('Committed on this branch')}
           files={committed.committed}
           notes={comparison ? undefined : props.notes}
@@ -439,7 +460,44 @@ function displayContext(base: readonly DiffLine[], gaps: NonNullable<ChangePatch
   return { lines, originalRows, gapRows }
 }
 
-function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; patches?: ReadonlyMap<string, RecordedPatch | null>; operations?: ReadonlyMap<string, TurnDiffOperation>; onOpenFile?: (path: string, keep: boolean) => void }) {
+interface ChangedFolder {
+  files: BranchFile[]
+  folders: Map<string, ChangedFolder>
+}
+
+function changedTree(files: readonly BranchFile[]): ChangedFolder {
+  const root: ChangedFolder = { files: [], folders: new Map() }
+  for (const file of files) {
+    let node = root
+    for (const name of file.path.split('/').slice(0, -1)) {
+      let child = node.folders.get(name)
+      if (!child) {
+        child = { files: [], folders: new Map() }
+        node.folders.set(name, child)
+      }
+      node = child
+    }
+    node.files.push(file)
+  }
+  return root
+}
+
+function ChangedTreeRows({ node, fileRow }: { node: ChangedFolder; fileRow: (file: BranchFile) => ReactNode }) {
+  return <>
+    {[...node.folders].map(([name, child]) => (
+      <li key={name}>
+        <details className="changes-folder" open>
+          <summary title={name}>{name}</summary>
+          <ul><ChangedTreeRows node={child} fileRow={fileRow} /></ul>
+        </details>
+      </li>
+    ))}
+    {node.files.map(fileRow)}
+  </>
+}
+
+function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; patches?: ReadonlyMap<string, RecordedPatch | null>; operations?: ReadonlyMap<string, TurnDiffOperation>; onOpenFile?: (path: string, keep: boolean) => void; onPreviewHtml?: (path: string) => void }) {
+  const tree = useMemo(() => changedTree(props.files), [props.files])
   if (!props.files.length) return null
   return (
     <section className="changes-group" aria-label={props.title}>
@@ -447,10 +505,11 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: Un
         {props.title} <span className="changes-count">{props.more ? `${props.files.length}+` : props.files.length}</span>
       </h3>
       <ul>
-        {props.files.map((f) => (
+        <ChangedTreeRows node={tree} fileRow={(f) => (
           <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={f} notes={props.notes} indexAction={props.indexAction}
-            recorded={props.patches ? props.patches.get(f.path) ?? null : undefined} operation={props.operations?.get(f.path)} onOpenFile={props.onOpenFile} />
-        ))}
+            recorded={props.patches ? props.patches.get(f.path) ?? null : undefined} operation={props.operations?.get(f.path)}
+            onOpenFile={props.onOpenFile} onPreviewHtml={props.onPreviewHtml} />
+        )} />
       </ul>
     </section>
   )
@@ -458,6 +517,8 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: Un
 
 function ImageComparison({ folder, group, scope, comparison, file }: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; file: BranchFile }) {
   const [pair, setPair] = useState<ImageChange | null>()
+  const [mode, setMode] = useState('side-by-side')
+  const [position, setPosition] = useState(50)
   useEffect(() => {
     let live = true
     void window.oyakata.changeImages(folder, group, file.path, file.oldPath, scope, comparison).then(
@@ -467,17 +528,55 @@ function ImageComparison({ folder, group, scope, comparison, file }: { folder: s
     return () => { live = false }
   }, [folder, group, scope, comparison, file])
   if (!pair) return <p className="changes-note">{pair === undefined ? t('Loading…') : t('Image preview unavailable')}</p>
-  return <div className="change-images">{(['before', 'after'] as const).map((side) => {
-    const url = pair[side]
-    const label = side === 'before' ? t('Before') : t('After')
-    return url && <figure key={side}><figcaption>{label}</figcaption>
-      {url === 'unavailable' ? <span>{t('Image preview unavailable')}</span> : <img src={url} alt={label} />}
-    </figure>
-  })}</div>
+  const { before, after } = pair
+  const canCompare = before && after && before !== 'unavailable' && after !== 'unavailable'
+  const layered = canCompare && mode !== 'side-by-side'
+  return <>
+    {canCompare && <div className="change-image-tools">
+      <select aria-label={t('Image comparison mode')} value={mode} onChange={(e) => setMode(e.currentTarget.value)}>
+        <option value="side-by-side">{t('Side by side')}</option>
+        <option value="swipe">{t('Swipe')}</option>
+        <option value="overlay">{t('Overlay')}</option>
+      </select>
+      {layered && <input type="range" min="0" max="100" value={position}
+        aria-label={t(mode === 'swipe' ? 'Reveal after image' : 'After image opacity')}
+        onChange={(e) => setPosition(e.currentTarget.valueAsNumber)} />}
+    </div>}
+    {layered ? <div className="change-image-layers">
+      <img src={before} alt={t('Before')} style={mode === 'swipe'
+        ? { clipPath: `inset(0 0 0 ${position}%)` }
+        : undefined} />
+      <img src={after} alt={t('After')} style={mode === 'swipe'
+        ? { clipPath: `inset(0 ${100 - position}% 0 0)` }
+        : { opacity: position / 100 }} />
+    </div> : <div className="change-images">{(['before', 'after'] as const).map((side) => {
+      const url = pair[side]
+      const label = side === 'before' ? t('Before') : t('After')
+      return url && <figure key={side}><figcaption>{label}</figcaption>
+        {url === 'unavailable' ? <span>{t('Image preview unavailable')}</span> : <img src={url} alt={label} />}
+      </figure>
+    })}</div>}
+  </>
 }
 
-function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; file: BranchFile; notes?: ChangesNotes; indexAction?: IndexAction; recorded?: RecordedPatch | null; operation?: TurnDiffOperation; onOpenFile?: (path: string, keep: boolean) => void }) {
-  const { file, notes, indexAction, recorded, onOpenFile } = props
+const CONFLICT_LABELS = { base: 'Common ancestor', current: 'Current version', incoming: 'Incoming version' } as const
+
+function ConflictVersions({ versions }: { versions: ChangeConflict }) {
+  return <section className="changes-conflict" aria-label={t('Merge conflict')}>
+    <h4>{t('Merge conflict')}</h4>
+    {(['base', 'current', 'incoming'] as const).map((side) => {
+      const version = versions[side]
+      return <details key={side} open>
+        <summary>{t(CONFLICT_LABELS[side])}</summary>
+        {typeof version === 'object' ? <pre>{version.text}</pre> :
+          <p>{t(version === 'absent' ? 'File absent in this version' : 'Version unavailable')}</p>}
+      </details>
+    })}
+  </section>
+}
+
+function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; file: BranchFile; notes?: ChangesNotes; indexAction?: IndexAction; recorded?: RecordedPatch | null; operation?: TurnDiffOperation; onOpenFile?: (path: string, keep: boolean) => void; onPreviewHtml?: (path: string) => void }) {
+  const { file, notes, indexAction, recorded, onOpenFile, onPreviewHtml } = props
   const image = recorded === undefined && /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
   const canOpen = !!onOpenFile
   const [shown, setShown] = useState(false)
@@ -495,6 +594,16 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const [writing, setWriting] = useState<DiffLine | null>(null)
   const fileNotes = notes ? notes.notes.filter((n) => n.group === props.group && n.file === file.path) : []
   const requestKey = JSON.stringify([props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison])
+  const [conflict, setConflict] = useState<{ file: BranchFile; versions: ChangeConflict }>()
+  useEffect(() => {
+    if (!shown || file.untracked || props.group !== 'uncommitted') return
+    let live = true
+    void window.oyakata.changeConflict(props.folder, file.path).then(
+      (versions) => { if (live) setConflict(versions ? { file, versions } : undefined) },
+      () => { if (live) setConflict(undefined) },
+    )
+    return () => { live = false }
+  }, [shown, file, props.folder, props.group])
   const [liveDiff, setDiff] = useState<{ requestKey: string; file: BranchFile; result: ChangePatch | null }>()
   const sameDiff = liveDiff?.requestKey === requestKey ? liveDiff : undefined
   const fresh = sameDiff?.file === file
@@ -560,7 +669,14 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   useLayoutEffect(() => {
     if (row.current && lines?.length) return register?.({ row: row.current, lines })
   }, [lines, register])
-  useEffect(() => { if (hit) setShown(true) }, [hit])
+  useLayoutEffect(() => {
+    if (!hit) return
+    for (let parent = row.current?.parentElement; parent && !parent.classList.contains('changes-group'); parent = parent.parentElement) {
+      if (parent instanceof HTMLDetailsElement && parent.classList.contains('changes-folder')) parent.open = true
+    }
+    row.current?.querySelector('.diff-find-hit')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    setShown(true)
+  }, [hit])
   useEffect(() => { if (shown) return registerOpen?.() }, [shown, registerOpen])
   useLayoutEffect(() => { setShown(false) }, [collapseVersion])
   const name = file.path.split('/').pop() || file.path
@@ -591,7 +707,16 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
           disabled={indexAction.pending} onClick={() => indexAction.run(file)}>{t(indexAction.stage ? 'Stage' : 'Unstage')}</button>}
         {shown && openPath && onOpenFile && <button className="mini changes-open-file" title={t('Open file')} aria-label={t('Open file')}
           onClick={() => onOpenFile(openPath, true)}>↗</button>}
+        {shown && openPath && onPreviewHtml && /\.html?$/i.test(file.path) &&
+          <button className="mini changes-open-file" title={t('Open preview to the side')} aria-label={t('Open preview to the side')}
+            onClick={() => onPreviewHtml(openPath)}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+              <path d="M1 8c2-3 4.4-4.5 7-4.5S13 5 15 8c-2 3-4.4 4.5-7 4.5S3 11 1 8Z" />
+              <circle cx="8" cy="8" r="2" />
+            </svg>
+          </button>}
       </div>
+      {shown && conflict?.file === file && <ConflictVersions versions={conflict.versions} />}
       {shown && image && <ImageComparison folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={file} />}
       {shown && !image &&
         (diff === undefined ? (

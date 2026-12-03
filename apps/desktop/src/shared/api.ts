@@ -2,6 +2,7 @@
 // exposes an object of this shape as `window.oyakata`.
 
 import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
+import type { GitHubBudgetRow, PullRequestActivity } from '@oyakata/core'
 
 export interface BrowserDownload {
   id: string
@@ -247,7 +248,7 @@ export interface ChangeContextRequest {
 }
 
 /** Where the committed list and its file diffs are read from. A string is a local branch name. */
-export type ChangesComparison = string | { commit: string }
+export type ChangesComparison = string | { commit: string; since?: true }
 export interface ComparisonCommit {
   id: string
   subject: string
@@ -266,10 +267,26 @@ export interface FolderTextSearch {
   limited: boolean
 }
 
+export type PullRequestStateReply = { ok: true; pullRequest: PullRequest } | { ok: false; error: string }
+export interface GitHubIssue {
+  number: number
+  title: string
+  state: 'open' | 'closed'
+  url: string
+  updatedAt: string
+}
+
 export interface ImageChange {
   /** null for an absent side; 'unavailable' for a side too large or unreadable. */
   before: string | null
   after: string | null
+}
+
+export type ConflictVersion = { text: string } | 'absent' | 'unavailable'
+export interface ChangeConflict {
+  base: ConflictVersion
+  current: ConflictVersion
+  incoming: ConflictVersion
 }
 
 export interface CodexSideQuestion {
@@ -452,12 +469,17 @@ export interface OyakataApi {
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
   /** The two image versions for one file in this changes view. */
   changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ImageChange | null>
+  changeConflict(folder: string, path: string): Promise<ChangeConflict | null>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
   changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison, context?: ChangeContextRequest): Promise<ChangePatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
   pullRequestChecks(items: { root: string; number: number }[]): Promise<Record<string, PullRequestCheck[]>>
+  pullRequestActivity(root: string, number: number): Promise<{ ok: true; activity: PullRequestActivity } | { ok: false; error: string }>
+  changePullRequestState(root: string, branch: string, number: number, state: 'open' | 'closed'): Promise<PullRequestStateReply>
+  githubIssues(folder: string): Promise<{ ok: true; issues: GitHubIssue[] } | { ok: false; error: string }>
+  githubBudget(): Promise<{ ok: true; rows: GitHubBudgetRow[] } | { ok: false; error: string }>
   /** The message asking an agent to fix a pull request's failing checks (with the ends of their logs), or why there is none. */
   fixChecksText(root: string, number: number): Promise<{ ok: true; text: string } | { ok: false; error: string }>
   /** Opens the page of a branch's pull request in the browser. False when none was found. */
