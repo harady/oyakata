@@ -122,10 +122,12 @@ a time. The two commands can answer with --json, and neither switches the select
     oyakata worktree ps --json
     oyakata worktree current
     oyakata worktree show --worktree branch:feature/docs
+    oyakata reference list --worktree branch:feature/docs --json
 
 The repository list looks at local Git folders used in the app. The worktree commands inspect
 this session's Git repository. \`worktree ps\` lists checkouts with running sessions and their IDs.
 Use path:PATH to find a checkout by its full path.
+The reference list reads the GitHub links already saved for the checkout.
 
 ## Find terminals or installed agents
 
