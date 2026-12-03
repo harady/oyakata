@@ -96,7 +96,7 @@ try {
   const waitForText = (pattern, ms = 20_000) => until(async () => pattern.test(await terminalText()), ms)
   const run = async (command) => {
     await page.locator('.pane .xterm').click()
-    await page.keyboard.type(command)
+    await page.keyboard.insertText(command)
     await page.keyboard.press('Enter')
   }
 
@@ -304,7 +304,7 @@ const inPane = (page, n) => ({
   text: () => page.evaluate((i) => document.querySelectorAll('.pane .xterm-rows')[i]?.textContent ?? '', n),
   run: async (command) => {
     await page.locator('.pane .xterm').nth(n).click()
-    await page.keyboard.type(command)
+    await page.keyboard.insertText(command)
     await page.keyboard.press('Enter')
   },
 })
