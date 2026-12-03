@@ -129,6 +129,7 @@ import { keepMailForNextStart, mailNotTaken, mailSessionStopped, mailStatusChang
 import { stopAsks } from './ask'
 import { firstRunSeen, isFirstRun, noteFirstRun } from './firstRun'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
+import { currentCodexNames, stopWatchingCodexNames, watchCodexNames } from './codexNames'
 import { claudeVersion } from './claudeVersion'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
@@ -596,23 +597,25 @@ function withStatusHooks(req: SpawnRequest): { command: string; statusSource: St
   }
   const dir = sessionHooksDir(req.sessionId)
   const endpoint = hookServer.endpointFor(req.sessionId)
+  const statusHooks = Boolean(req.stream) || savedSettings().agentStatusHooks !== false
+  const statusSource = statusHooks ? 'hooks' : 'activity'
   if (req.vendor === 'claude') {
     const file = join(dir, 'claude-settings.json')
     mkdirSync(dir, { recursive: true })
-    const settings: Record<string, unknown> = claudeHookSettings(endpoint)
+    const settings: Record<string, unknown> = claudeHookSettings(endpoint, statusHooks)
     addUsageStatusLine(settings, dir, existsSync(req.cwd) ? req.cwd : homedir(), req.sessionId)
     // Settings passed with --settings hold for this session only; the user's own file is not touched.
     if (req.fastMode !== undefined) settings.fastMode = req.fastMode
     writeFileSync(file, JSON.stringify(settings, null, 2), 'utf8')
     claudeSessions.add(req.sessionId)
-    return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource: 'hooks', settingsFile: file }
+    return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource, settingsFile: file }
   }
   if (req.vendor === 'codex') {
     const relay = codexHookRelay(endpoint, process.platform)
     const permission = codexPermissionRelay(endpoint, process.platform)
     const file = relay ? join(dir, relay.fileName) : null
     const permissionFile = permission ? join(dir, permission.fileName) : null
-    const args = file && permissionFile ? codexHookArgs(file, process.platform, sha256Hex, permissionFile) : null
+    const args = file && permissionFile ? codexHookArgs(file, process.platform, sha256Hex, permissionFile, statusHooks) : null
     if (!relay || !permission || !file || !permissionFile || !args) return fallback
     mkdirSync(dir, { recursive: true })
     writeFileSync(file, relay.content, 'utf8')
@@ -623,7 +626,7 @@ function withStatusHooks(req: SpawnRequest): { command: string; statusSource: St
     }
     codexSessions.add(req.sessionId)
     const quoted = args.map((a) => (a === '-c' ? a : quoteShellArg(a, process.platform)))
-    return { command: [req.command, ...quoted].join(' '), statusSource: 'hooks' }
+    return { command: [req.command, ...quoted].join(' '), statusSource }
   }
   // Grok Build: the activity estimate until its record says more (see grokWatch.ts).
   return fallback
@@ -1529,9 +1532,10 @@ function registerIpc(): void {
     const stopped = stops.get(req.sessionId) ?? 0
     // Its hooks post to the session host's endpoint, which outlived the app: they reach it still.
     const viaHost = !!hostHookKeys() && process.env.OYAKATA_STATUS_SOURCE !== 'activity'
-    const statusSource: StatusSource = !AGENT_VENDORS.has(req.vendor) ? 'none' : viaHost && (req.vendor === 'claude' || req.vendor === 'codex') ? 'hooks' : 'activity'
-    const got = await adoptTerminal(req.sessionId, statusSource)
+    const fallbackSource: StatusSource = !AGENT_VENDORS.has(req.vendor) ? 'none' : viaHost && (req.vendor === 'claude' || req.vendor === 'codex') ? 'hooks' : 'activity'
+    const got = await adoptTerminal(req.sessionId, fallbackSource)
     if (!got) return { ok: false, error: 'The session is not running any more' }
+    const statusSource = got.source
     if (req.stream && req.vendor === 'codex' && (!got.cwd || !sameFolder(got.cwd, req.cwd))) {
       await stopCodexProcess(got.terminal)
       return { ok: false, error: 'The saved conversation is in a different folder' }
@@ -1553,8 +1557,8 @@ function registerIpc(): void {
       })
       return { ok: false, error: 'Started again' }
     }
-    if (statusSource === 'hooks' && req.vendor === 'claude') claudeSessions.add(req.sessionId)
-    if (statusSource === 'hooks' && req.vendor === 'codex') codexSessions.add(req.sessionId)
+    if (viaHost && req.vendor === 'claude') claudeSessions.add(req.sessionId)
+    if (viaHost && req.vendor === 'codex') codexSessions.add(req.sessionId)
     runTerminal(req, got.terminal, statusSource)
     if (got.agentEnded && !req.stream) endedAgents.add(req.sessionId)
     return { ok: true, statusSource }
@@ -1863,6 +1867,7 @@ function registerIpc(): void {
 
   ipcMain.on('cli:reply', (_e, id: unknown, reply: unknown) => cliAnswered(id, reply))
   ipcMain.handle('claude:names', () => currentClaudeNames())
+  ipcMain.handle('codex:names', () => currentCodexNames())
   ipcMain.handle('approval:pending', () => pendingApprovals())
   ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
   // Escape or Ctrl+C in the terminal declined the prompt there.
@@ -2977,6 +2982,7 @@ app.whenReady().then(async () => {
   })
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
+  watchCodexNames((names) => send('codex:names', names))
   cleanAttachments(app.getPath('userData'))
   void draftAttachments.prune().catch(() => {})
   initMobile({
@@ -3211,6 +3217,7 @@ app.on('before-quit', (e) => {
     ownHookServer?.close()
     stopAllCodexWatches()
     stopWatchingClaudeNames()
+    stopWatchingCodexNames()
     unwatchAllChats()
     stopUpdater()
     stopKeepAwake()
@@ -3233,6 +3240,7 @@ app.on('before-quit', (e) => {
   ownHookServer?.close()
   stopAllCodexWatches()
   stopWatchingClaudeNames()
+  stopWatchingCodexNames()
   unwatchAllChats()
   stopUpdater()
   stopKeepAwake()

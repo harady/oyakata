@@ -177,6 +177,8 @@ export interface AppSettings {
   editorWordWrap?: false
   /** An agent may be set to run without asking (the loosest mode) unless turned off; only `false` is stored. */
   allowSkippingPermissions?: false
+  /** Managed status hooks are enabled by default for new agent terminals. */
+  agentStatusHooks?: false
   /** How many lines a terminal keeps to scroll back to (one of TERMINAL_SCROLLBACK_CHOICES). Missing means the default. */
   terminalScrollback?: number
   /**
@@ -462,6 +464,7 @@ export function updateSettings(
     terminalCursorBlink?: boolean
     editorWordWrap?: boolean
     allowSkippingPermissions?: boolean
+    agentStatusHooks?: boolean
     installUpdatesOnQuit?: boolean
     notifyFinished?: boolean | 'sound'
     terminalClipboardWrites?: boolean
@@ -539,6 +542,10 @@ export function updateSettings(
   if ('allowSkippingPermissions' in patch) {
     if (patch.allowSkippingPermissions === false) next.allowSkippingPermissions = false
     else delete next.allowSkippingPermissions
+  }
+  if ('agentStatusHooks' in patch) {
+    if (patch.agentStatusHooks === false) next.agentStatusHooks = false
+    else delete next.agentStatusHooks
   }
   if ('editorWordWrap' in patch) {
     if (patch.editorWordWrap === false) next.editorWordWrap = false
@@ -817,6 +824,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.terminalCursorBlink === false) settings.terminalCursorBlink = false
   if (r.editorWordWrap === false) settings.editorWordWrap = false
   if (r.allowSkippingPermissions === false) settings.allowSkippingPermissions = false
+  if (r.agentStatusHooks === false) settings.agentStatusHooks = false
   if (isScrollbackChoice(r.terminalScrollback) && r.terminalScrollback !== DEFAULT_TERMINAL_SCROLLBACK) settings.terminalScrollback = r.terminalScrollback
   if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor
   if (r.defaultSessionView === 'terminal') settings.defaultSessionView = 'terminal'

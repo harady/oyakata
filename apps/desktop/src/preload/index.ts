@@ -363,6 +363,12 @@ const api: OyakataApi = {
   },
   answerCli: (id, reply) => ipcRenderer.send('cli:reply', id, reply),
   claudeNames: () => ipcRenderer.invoke('claude:names'),
+  codexNames: () => ipcRenderer.invoke('codex:names'),
+  onCodexNames: (listener) => {
+    const handler = (_e: IpcRendererEvent, names: [string, string][]) => listener(names)
+    ipcRenderer.on('codex:names', handler)
+    return () => ipcRenderer.removeListener('codex:names', handler)
+  },
   onClaudeNames: (listener) => {
     const handler = (_e: IpcRendererEvent, names: ClaudeNames) => listener(names)
     ipcRenderer.on('claude:names', handler)

@@ -136,6 +136,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
   agents: {
     ...Object.fromEntries(VENDORS.map((v) => [`agent-${v.id}`, vendorProgram(v.id)])),
     'allow-skipping-permissions': ['Permissions', 'Allow agents to run without asking'],
+    'agent-status-hooks': 'Agent status hooks',
     'other-agents': 'Other agents',
   },
   phone: { phone: 'Open Oyakata on the phone' },
@@ -897,6 +898,14 @@ function AgentsGroup(props: { settings: AppSettings | undefined; update: Update 
       <p className="hint setting-note">
         {t('Turned off, the mode that never asks (Bypass permissions, Full access) is not offered, and a session started by another session cannot use it. Sessions already running in it keep their mode.')}
       </p>
+      <div className="setting" {...settingTarget('agent-status-hooks')}>
+        <label className="check">
+          <input type="checkbox" checked={props.settings?.agentStatusHooks !== false}
+            onChange={(e) => props.update((s) => updateSettings(s, { agentStatusHooks: e.target.checked }))} />
+          {t('Agent status hooks')}
+        </label>
+      </div>
+      <p className="hint setting-note">{t('Estimate status from terminal activity when turned off. Applies when a Claude Code or Codex terminal starts.')}</p>
       <ul className="agent-rows">
         {AGENT_VENDORS.map((v) => (
           <AgentRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />

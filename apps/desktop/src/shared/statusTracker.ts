@@ -65,6 +65,13 @@ export class StatusTracker {
       this.apply(...events)
       return
     }
+    // Permission requests remain wired up in activity mode. They must not replace the
+    // activity estimate for the rest of the session.
+    if (this.source === 'activity' && event.name === 'PermissionRequest') {
+      this.clearQuiet()
+      this.apply(...events)
+      return
+    }
     this.source = 'hooks'
     this.clearQuiet()
     // Said even when the status stays: what it is read from has changed.
@@ -100,6 +107,7 @@ export class StatusTracker {
   /** A permission prompt was answered from the app; the agent carries on. */
   approvalAnswered(): void {
     this.apply({ kind: 'approval-answered' })
+    if (this.source === 'activity' && this.state.status === 'working') this.armQuiet()
   }
 
   exited(): void {

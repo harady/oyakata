@@ -24,6 +24,7 @@ const repo = resolve(appDir, '../..')
 const shotsDir = join(repo, '.scratch', 'e2e')
 const userData = tempFolder()
 mkdirSync(join(userData, 'claude-home'), { recursive: true })
+mkdirSync(join(userData, 'codex-home'), { recursive: true })
 mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
@@ -91,6 +92,8 @@ writeFileSync(
       { ...claude('s_kept', 'Earlier talk', 0), vendorSessionId: '0b7c1d2e-3f40-4a5b-8c6d-7e8f9a0b1c2d' },
       // One that worked with no conversation ID known, as Antigravity going on with its folder's.
       { id: 's_agy', vendor: 'antigravity', cwd: repo, title: 'Folder talk', createdAt: 5, lastActiveAt: 70 },
+      { id: 's_codex_saved', vendor: 'codex', cwd: repo, title: 'Unnamed Codex talk', createdAt: 6, vendorSessionId: '11223344-1234-4234-9234-123456789abc' },
+      { id: 's_codex_named', vendor: 'codex', cwd: repo, title: 'My named Codex talk', titleSince: 7, createdAt: 7, vendorSessionId: '11223344-1234-4234-9234-123456789abc' },
     ],
     workbenches: [
       { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_main', tabs: ['s_main', 's_other', 's_shell'] } },
@@ -155,6 +158,11 @@ const tab = (title) => page.locator('.pane .tab', { hasText: title })
 
 try {
   await page.waitForSelector('.pane .xterm')
+  writeFileSync(join(userData, 'codex-home', 'session_index.jsonl'), JSON.stringify({
+    id: '11223344-1234-4234-9234-123456789abc', thread_name: 'Codex conversation title', updated_at: '2026-11-01T00:00:00Z',
+  }) + '\n')
+  check('a new conversation name reaches the sidebar without starting Codex',
+    await until(page, async () => (await row('Codex conversation title').count()) === 1 && (await row('My named Codex talk').count()) === 1))
   // Show the other session once so it starts, then go back to the first.
   await tab('Other work').click()
   await page.waitForTimeout(1500)
@@ -367,6 +375,11 @@ try {
   check('a subagent working in the background is listed under its session', await until(page, async () => (await child.count()) === 1), await page.locator('.sidebar .sessions').innerText())
   check('while the session itself reads as done', await until(page, async () => (await row('Other work').innerText()).includes('Done')), await row('Other work').innerText())
   check('the subagent’s row says it is working', (await child.innerText()).includes('Working'), await child.innerText())
+  const childToggle = page.getByRole('button', { name: 'Subagents for Other work' })
+  await childToggle.click()
+  check('collapsing hides the child without stopping it', await child.count() === 0 && await childToggle.getAttribute('aria-expanded') === 'false')
+  await childToggle.press('Enter')
+  check('expanding restores the running child row', await child.count() === 1 && await childToggle.getAttribute('aria-expanded') === 'true')
   await shot('attention-3-subagent.png')
   cue('s_other', 'subagent-done')
   check('once it stops, its row goes', await until(page, async () => (await page.locator('.sidebar li.subagent').count()) === 0))

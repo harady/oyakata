@@ -656,6 +656,8 @@ export interface OyakataApi {
   /** Names people gave Claude Code conversations with `/rename`, now and whenever they change. */
   claudeNames(): Promise<ClaudeNames>
   onClaudeNames(listener: (names: ClaudeNames) => void): () => void
+  codexNames(): Promise<[string, string][]>
+  onCodexNames(listener: (names: [string, string][]) => void): () => void
 }
 
 export type MenuAction =

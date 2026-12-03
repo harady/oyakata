@@ -17,6 +17,7 @@ import { parseCodexRolloutLine } from './codexChat.ts'
 import { codexRolloutInfo } from './agentInfo.ts'
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
 import { newId } from './ids.ts'
+import { cleanName } from './names.ts'
 import { isValidVendorSessionId } from './resume.ts'
 import { unarchiveSession } from './sessionFlags.ts'
 import { newSessionViewFields } from './settings.ts'
@@ -257,6 +258,18 @@ export function codexThreadNames(text: string): Map<string, string> {
     if (!had || at >= had.at) names.set(id, { name, at })
   }
   return new Map([...names].map(([id, v]) => [id, v.name]))
+}
+
+/** Use the Codex conversation name until the user gives the tab its own name. */
+export function applyCodexThreadNames(state: AppState, entries: readonly (readonly [string, string])[]): AppState {
+  if (!entries.length) return state
+  const names = new Map(entries)
+  const sessions = state.sessions.map((session) => {
+    if (session.vendor !== 'codex' || session.draft || session.titleSince || !session.vendorSessionId) return session
+    const title = cleanName(names.get(session.vendorSessionId) ?? '')
+    return title && title !== session.title ? { ...session, title } : session
+  })
+  return sessions.some((session, i) => session !== state.sessions[i]) ? { ...state, sessions } : state
 }
 
 /**

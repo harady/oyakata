@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   antigravityListed,
+  applyCodexThreadNames,
   archiveSession,
   codexThreadNames,
   createInitialState,
@@ -25,6 +26,19 @@ import {
 
 const ID = '11111111-1111-4111-8111-111111111111'
 const CODEX_ID = '22222222-2222-4222-8222-222222222222'
+
+test('Codex thread names update matching unnamed tabs and keep explicit names', () => {
+  const codex = { vendor: 'codex', cwd: '/work/app', title: 'Earlier', createdAt: 1, vendorSessionId: CODEX_ID } as const
+  const state: AppState = { ...createInitialState(), sessions: [
+    { ...codex, id: 'first' },
+    { ...codex, id: 'manual', title: 'Mine', titleSince: 3 },
+    { ...codex, id: 'claude', vendor: 'claude' },
+  ] }
+  const names = [[CODEX_ID, '  Another\nthread  ']] as const
+  const titled = applyCodexThreadNames(state, names)
+  assert.deepEqual(titled.sessions.map((s) => s.title), ['Another thread', 'Mine', 'Earlier'])
+  assert.equal(applyCodexThreadNames(titled, names), titled)
+})
 const lines = (...l: object[]) => l.map((x) => JSON.stringify(x)).join('\n') + '\n'
 const user = (text: string, extra: object = {}) => ({ type: 'user', uuid: `u${text.length}`, sessionId: ID, cwd: '/work/app', gitBranch: 'main', timestamp: '2026-11-01T10:00:00Z', message: { role: 'user', content: text }, ...extra })
 const reply = (text: string) => ({ type: 'assistant', uuid: `a${text.length}`, sessionId: ID, cwd: '/work/app', gitBranch: 'main', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text }] } })
