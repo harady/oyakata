@@ -31,10 +31,10 @@ interface GitResult {
 
 /**
  * What every git the app runs starts with. A repository's own configuration can name commands
- * for git to run (a file system monitor); those never run for the app. Nor does it take locks it
- * can do without, so an agent committing meanwhile is never held up.
+ * for git to run (a file system monitor), which the app disables. Turn off optional locks and
+ * diff's separate index refresh so background reads do not race with staging or committing.
  */
-const SAFE_GIT = ['--no-optional-locks', '-c', 'core.fsmonitor=false']
+const SAFE_GIT = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'diff.autoRefreshIndex=false']
 
 /**
  * The git the app has running, by the folder each is about. On Windows a folder a process works
@@ -56,7 +56,7 @@ async function gitIdle(folder: string, ms = 10_000): Promise<void> {
   }
 }
 
-/** The same, for a program that runs git itself (gh): git takes it from its environment. */
+/** Disable optional locks and the repository's file system monitor for git spawned by gh. */
 export const SAFE_GIT_ENV: Record<string, string> = { GIT_OPTIONAL_LOCKS: '0', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: 'false' }
 
 /** The error of a read left out because its folder is being taken away. */
