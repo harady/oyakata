@@ -130,11 +130,15 @@ export async function repositoryRoot(folder: string): Promise<string | null> {
 export async function listWorktrees(folder: string, options: { includeMain?: boolean; localOnly?: boolean } = {}): Promise<WorktreeList | null> {
   const root = await repositoryRoot(folder)
   if (!root || (options.localOnly && isNetworkPath(root))) return null
-  const listed = await git(root, ['worktree', 'list', '--porcelain', '-z'], 15_000)
+  const args = ['worktree', 'list', '--porcelain']
+  const terminated = await git(root, [...args, '-z'], 15_000)
+  // Git versions that predate -z can still list worktrees in the original porcelain format.
+  const listed = terminated.ok ? terminated : await git(root, args, 15_000)
   if (!listed.ok) return { root, worktrees: [] }
   const worktrees: WorktreeList['worktrees'] = []
-  for (const block of listed.out.split('\0\0')) {
-    const lines = block.split('\0')
+  const blocks = listed.out.split(terminated.ok ? /\0\0/ : /\r?\n\r?\n/)
+  for (const block of blocks) {
+    const lines = block.split(terminated.ok ? /\0/ : /\r?\n/)
     const path = lines.find((l) => l.startsWith('worktree '))?.slice('worktree '.length)
     if (!path) continue
     const full = normalize(path)
