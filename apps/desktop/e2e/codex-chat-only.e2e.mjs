@@ -372,7 +372,7 @@ async function checkAdoptedHandoff() {
       await until(() => sent().some((m) => m.method === 'turn/start' &&
         m.params.threadId === THREAD && m.params.input.some((item) => item.text === 'Continue the adopted chat'))) &&
       host() === hostPid && appServers() === starts)
-    await page.locator('.chat-list').getByText('Got it: Continue the adopted chat', { exact: true }).waitFor()
+    await page.locator('.chat-list').getByText('Got it: Continue the adopted chat. This reply came in pieces.', { exact: true }).waitFor()
     check('the adopted conversation is at rest again', await settled(page))
     await page.locator('.pane .tab.on, .pane .pane-title').first().click({ button: 'right' })
     await page.locator('.tab-menu').getByText('Change working location…').click()
