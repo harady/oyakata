@@ -492,6 +492,7 @@ button.p-branch:hover { text-decoration: underline; }
 .file-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .file-editor-box { flex: 1; min-height: 0; }
 .file-editor-box.hidden { display: none; }
+.file-editor-diff { flex: 1; overflow: auto; padding: 6px; }
 .file-preview { flex: 1; min-height: 0; overflow: auto; padding: 12px 18px; color: var(--ink); overflow-wrap: anywhere; }
 .document-image { display: inline-block; min-width: 1px; min-height: 1px; }
 .notebook-cell { padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -1312,3 +1313,12 @@ button.check-name:hover { text-decoration: underline; }
 .change-images figure { flex: 1; min-width: 0; margin: 0; }
 .change-images figcaption { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
 .change-images img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; }
+.file-tree-dialog { margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
+.file-tree-dialog::backdrop { background: var(--backdrop); }
+.file-tree-dialog .hint { overflow-wrap: anywhere; }
+.file-tree-form { display: flex; gap: 8px; margin-bottom: 10px; }
+.file-tree-form input { flex: 1; min-width: 0; }
+.file-search-matches { list-style: none; margin: 0; padding: 0; }
+.file-search-matches button { display: grid; gap: 4px; width: 100%; padding: 6px; border: 0; border-top: 1px solid var(--line); background: transparent; color: inherit; text-align: start; cursor: pointer; }
+.file-search-matches button:hover { background: var(--accent-soft); }
+.file-search-matches span { overflow-wrap: anywhere; }

@@ -110,7 +110,7 @@ export function SideToggle() {
 export function RightSidebar(props: {
   folder: string | null
   busy: boolean
-  onOpenFile: (path: string, keep: boolean) => void
+  onOpenFile: (path: string, keep: boolean, position?: import('@oyakata/core').FileLinkPosition) => void
   /** For the History tab (see HistoryView). */
   history: {
     workbenchFolders: readonly string[]; projectFolder: string | null; inApp: ReadonlySet<string>

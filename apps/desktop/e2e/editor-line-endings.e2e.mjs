@@ -79,6 +79,25 @@ try {
   await page.keyboard.type('four')
   await page.keyboard.press('Control+S')
   check('and a save keeps CRLF', await until(page, async () => readFileSync(unix, 'utf8') === 'one\r\ntwo\r\nthree\r\nfour'), JSON.stringify(readFileSync(unix, 'utf8')))
+  const minimapRail = page.locator('.file-editor .minimap')
+  const minimapEnabled = () => minimapRail.evaluate((node) => node.clientWidth > 0)
+  check('the editor minimap starts off', !await minimapEnabled())
+  await page.getByRole('button', { name: 'Settings' }).first().click()
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  const minimap = settings.getByRole('checkbox', { name: 'Editor minimap' })
+  const newline = settings.getByRole('checkbox', { name: 'Insert final newline on save' })
+  await minimap.check()
+  await newline.check()
+  await settings.getByRole('button', { name: 'Close settings' }).click()
+  check('the minimap setting changes the open editor', await until(page, minimapEnabled))
+  await page.locator('.pane .file-editor .view-lines').click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.type(' more')
+  await page.keyboard.press('Control+S')
+  check('saving adds a final newline in the file’s current line ending', await until(page, async () =>
+    readFileSync(unix, 'utf8') === 'one\r\ntwo\r\nthree\r\nfour more\r\n'), JSON.stringify(readFileSync(unix, 'utf8')))
+  check('the open buffer has the same final newline as disk', await until(page, async () =>
+    await page.locator('.pane .file-editor .view-lines .view-line').count() === 5))
 } finally {
   await app.close().catch(() => {})
 }
