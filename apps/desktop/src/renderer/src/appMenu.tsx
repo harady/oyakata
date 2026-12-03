@@ -9,6 +9,7 @@ import { openInBrowser } from './browserOpen'
 import { toggleSide } from './rightSidebar'
 import { requestChangesFind } from './changesFind'
 import { requestBrowserFind } from './browser'
+import { WorktreeCleanup } from './worktreeCleanup'
 
 type Item = { label: string; keys?: string; run: () => void } | 'separator'
 
@@ -19,6 +20,7 @@ export function AppMenu(props: { onNewSession: () => void; onJump: () => void; o
   const [open, setOpen] = useState(false)
   const [group, setGroup] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
+  const [showCleanup, setShowCleanup] = useState(false)
 
   const groups: { name: string; items: Item[] }[] = [
     {
@@ -61,6 +63,7 @@ export function AppMenu(props: { onNewSession: () => void; onJump: () => void; o
         'separator',
         { label: t('Reload'), run: win('reload') },
         { label: t('Developer tools'), keys: 'F12', run: win('devTools') },
+        { label: t('Clean up archived worktrees…'), run: () => setShowCleanup(true) },
       ],
     },
     {
@@ -115,6 +118,7 @@ export function AppMenu(props: { onNewSession: () => void; onJump: () => void; o
 
   return (
     <div className="app-menu" ref={ref}>
+      {showCleanup && <WorktreeCleanup onClose={() => setShowCleanup(false)} />}
       <button
         className="app-menu-button"
         aria-label={t('Menu')}

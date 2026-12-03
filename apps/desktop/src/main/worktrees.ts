@@ -761,6 +761,40 @@ export async function worktreeHasChanges(root: string, path: string): Promise<bo
   return status.ok && status.out.length > 0
 }
 
+/** A clean checkout whose commits are all present in the repository's known remote refs. */
+export async function cleanArchivedWorktreeHead(tree: Pick<SessionWorktree, 'root' | 'path' | 'branch'>): Promise<string | null> {
+  const { root, path, branch } = tree
+  if (isNetworkPath(root) || isNetworkPath(path) || sameFolder(root, path) ||
+      !sameFolder(await realpath(path).catch(() => ''), path) || !(await registered(root, path))) return null
+  const ref = await git(path, ['symbolic-ref', '-q', 'HEAD'], 5_000)
+  if (!ref.ok || ref.out.trim() !== `refs/heads/${branch}`) return null
+  const head = await git(path, ['rev-parse', '--verify', 'HEAD'], 5_000)
+  const commit = head.ok ? cleanCommitId(head.out.trim()) : undefined
+  if (!commit) return null
+  const unique = await git(root, ['rev-list', '-1', commit, '--not', '--remotes'], 10_000, undefined, { localObjectsOnly: true })
+  if (!unique.ok || unique.out.trim()) return null
+  const status = await git(path, ['status', '--porcelain', '--ignored', '--untracked-files=normal', '--ignore-submodules=none'], 15_000)
+  return status.ok && !status.out ? commit : null
+}
+
+/** A new change after listing keeps the checkout. The branch stays available to recreate it. */
+export async function cleanArchivedWorktree(
+  tree: Pick<SessionWorktree, 'root' | 'path' | 'branch'>, expectedHead: string, stillEligible: () => boolean,
+): Promise<boolean> {
+  const key = folderKey(tree.path)
+  if (closing.has(key)) return false
+  closing.add(key)
+  try {
+    await gitIdle(tree.path)
+    if (await cleanArchivedWorktreeHead(tree) !== expectedHead || !stillEligible()) return false
+    const removed = await git(tree.root, ['worktree', 'remove', '--', tree.path], 60_000)
+    if (removed.ok) forgetMade(tree.path)
+    return removed.ok
+  } finally {
+    closing.delete(key)
+  }
+}
+
 /** Whether a folder has anything in it. */
 function hasFiles(folder: string): boolean {
   try {
