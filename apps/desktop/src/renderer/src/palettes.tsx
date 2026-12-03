@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   folderName,
+  isFolderIn,
   jumpItems,
   matchShortcut,
   pastConversationMatches,
@@ -255,6 +256,7 @@ export function JumpPalette(props: {
   currentFolder?: string
   onJump: (item: JumpItem) => void
   onCreateWorktree: (folder: string, name: string) => void
+  onOpenWorktree: (folder: string) => void
   /** The conversations sessions of the app hold (see conversationKey): those are found as sessions. */
   inApp: ReadonlySet<string>
   onResume: (c: PastConversation) => void
@@ -329,11 +331,20 @@ export function JumpPalette(props: {
   }).slice(0, PAST_IN_PALETTE) : []
   const worktrees = trees?.folder === props.currentFolder ? trees?.result : undefined
   const name = worktreeNameFrom(query)
-  const create = worktrees && name && matchesProject(projectKey(worktrees.root, platform)) &&
-    !worktrees.worktrees.some((tree) => folderName(tree.path).toLowerCase() === name.toLowerCase() || tree.branch.toLowerCase() === query.trim().toLowerCase())
-    ? { root: worktrees.root, name }
+  const projectTrees = worktrees && matchesProject(projectKey(worktrees.root, platform)) ? worktrees : null
+  const needle = query.trim().normalize('NFC').toLowerCase()
+  const existing = typed && projectTrees ? projectTrees.worktrees.filter((tree) =>
+    [folderName(tree.path), tree.branch].some((part) => part.normalize('NFC').toLowerCase().includes(needle)) &&
+    !props.state.sessions.some((session) => !session.draft && !session.archived && (session.worktree
+      ? projectKey(session.worktree.path, platform) === projectKey(tree.path, platform)
+      : isFolderIn(session.cwd, tree.path)))
+  ).slice(0, RECENT_JUMPS) : []
+  const create = projectTrees && name &&
+    !projectTrees.worktrees.some((tree) => folderName(tree.path).toLowerCase() === name.toLowerCase() || tree.branch.toLowerCase() === needle)
+    ? { root: projectTrees.root, name }
     : undefined
-  const count = items.length + recentTrees.length + past.length + Number(!!create)
+  const firstExisting = items.length + recentTrees.length + past.length
+  const count = firstExisting + existing.length + Number(!!create)
   const at = Math.min(index, Math.max(0, count - 1))
   useEffect(() => setIndex(0), [query])
   useEffect(() => {
@@ -356,6 +367,12 @@ export function JumpPalette(props: {
     if (c) {
       props.onClose()
       props.onResume(c)
+      return
+    }
+    const checkout = existing[i - firstExisting]
+    if (checkout) {
+      props.onClose()
+      props.onOpenWorktree(checkout.path)
     } else if (create && i === count - 1) {
       props.onClose()
       props.onCreateWorktree(create.root, create.name)
@@ -484,6 +501,17 @@ export function JumpPalette(props: {
               </span>
               <span className="palette-title">{c.title}</span>
               <span className="palette-meta">{[vendorById(c.vendor).label, folderName(c.cwd), c.branch].filter(Boolean).join(' · ')}</span>
+            </li>
+          )
+        })}
+        {existing.length > 0 && <li className="palette-section" role="presentation">{t('Existing worktrees')}</li>}
+        {existing.map((tree, j) => {
+          const i = firstExisting + j
+          return (
+            <li key={tree.path} role="option" aria-selected={i === at} className={i === at ? 'on' : ''} title={tree.path}
+              onMouseEnter={() => setIndex(i)} onMouseDown={(e) => { e.preventDefault(); choose(i) }}>
+              <span className="palette-title">{folderName(tree.path)}</span>
+              <span className="palette-meta">{tree.branch || t('Detached HEAD')} · {tree.path}</span>
             </li>
           )
         })}

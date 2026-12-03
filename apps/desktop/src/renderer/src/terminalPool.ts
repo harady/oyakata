@@ -2078,14 +2078,17 @@ function showLinkMenu(e: MouseEvent, link: TerminalLink): void {
   window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail }))
 }
 
-/** Modifier-click opens directly. Plain clicks on web links offer the choice of browser or copy. */
+/** Modifier-click opens directly. The web-link setting only affects an unmodified click. */
 function openLink(e: MouseEvent, link: TerminalLink, term?: Terminal): void {
   if (e.button !== 0) return
   if (e.ctrlKey || e.metaKey) {
     if (link.kind === 'url') openWebLink(link.target, e.shiftKey)
     else openTerminalLink(link)
-  } else if (term && term.modes.mouseTrackingMode === 'none' && !term.hasSelection() && !e.altKey && !e.shiftKey && /^https?:\/\//i.test(link.target)) {
-    showLinkMenu(e, link)
+  } else if (link.kind === 'url' && /^https?:\/\//i.test(link.target) &&
+    term?.modes.mouseTrackingMode === 'none' && !term.hasSelection() && !e.altKey && !e.shiftKey) {
+    const action = settingsSource()?.terminalUrlClick
+    if (action === 'open') openWebLink(link.target, false)
+    else if (action !== 'modifier') showLinkMenu(e, link)
   }
 }
 
@@ -2109,7 +2112,12 @@ export function openTerminalLink(link: TerminalLink): void {
 /** The pointer is on a link (or left it): remember it for a right-click, and say how it opens. */
 function pointAt(host: HTMLElement, e: MouseEvent | null, link: TerminalLink | null): void {
   hovered = e ? link : null
-  host.title = !e ? '' : link?.kind === 'url' && /^https?:\/\//i.test(link.target) ? t('Click for link actions') : t('Ctrl+click to open')
+  if (!e) host.title = ''
+  else if (link?.kind !== 'url' || !/^https?:\/\//i.test(link.target)) host.title = t('Ctrl+click to open')
+  else {
+    const action = settingsSource()?.terminalUrlClick
+    host.title = t(action === 'open' ? 'Click to open' : action === 'modifier' ? 'Ctrl+click to open' : 'Click for link actions')
+  }
 }
 
 /** Files on disk this session's output names, checked once each. */

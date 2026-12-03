@@ -242,6 +242,35 @@ try {
   check('clicking a web address offers its link actions and quick commands', urlItems.join(',') === 'Open link,Open in Oyakata,Copy link,Quick commands…', urlItems.join(','))
   await linkMenu.locator('.menu-item', { hasText: 'Copy link' }).click()
   check('Copy link copies it', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 'https://example.com/docs')
+  check('copying the URL keeps its terminal link menu open', await linkMenu.isVisible())
+  await page.keyboard.press('Escape')
+  check('Escape still dismisses the link menu', (await linkMenu.count()) === 0)
+  const setUrlClick = async (value) => {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    const setting = page.getByLabel('Terminal URL clicks', { exact: true })
+    await setting.selectOption(value)
+    await page.keyboard.press('Escape')
+    await page.mouse.move(urlPoint.x, urlPoint.y - 30)
+    await page.mouse.move(urlPoint.x, urlPoint.y, { steps: 5 })
+  }
+  await setUrlClick('modifier')
+  await page.mouse.click(urlPoint.x, urlPoint.y)
+  check('modifier-only links ignore plain clicks', (await linkMenu.count()) === 0 &&
+    (await app.evaluate(() => globalThis.oyakataTestOpened)) !== 'https://example.com/docs')
+  await page.keyboard.down(process.platform === 'darwin' ? 'Meta' : 'Control')
+  await page.mouse.click(urlPoint.x, urlPoint.y)
+  await page.keyboard.up(process.platform === 'darwin' ? 'Meta' : 'Control')
+  check('modifier-click opens the URL in modifier-only mode',
+    await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestOpened)) === 'https://example.com/docs'))
+  await app.evaluate(() => { globalThis.oyakataTestOpened = undefined })
+  await setUrlClick('open')
+  await page.mouse.click(urlPoint.x, urlPoint.y)
+  check('direct mode opens the URL on a plain click',
+    await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestOpened)) === 'https://example.com/docs'))
+  await page.locator('.pane .tab.on', { hasText: 'A shell' }).click({ button: 'right' })
+  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Copy session ID', exact: true }).click()
+  check('the terminal tab copies the session identifier used by the app',
+    await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 's_shell'))
   // Ctrl+click opens a file; one that would run when opened (a script, a program) is only shown in its folder.
   const ctrlClick = async (point) => {
     // The link is known once the pointer is on it (whether the file is there is asked first).

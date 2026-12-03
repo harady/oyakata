@@ -98,6 +98,21 @@ test('a saved status filter applies before grouping and sorting, including estim
   assert.deepEqual(labels(groupSessions(sessions, { ...saved, groupBy: 'status' }, ctx(statuses))), [['Done', ['quiet', 'waiting']]])
 })
 
+test('the detached filter uses Git paths and leaves other rows and older views intact', () => {
+  const tree = { root: '/app', path: '/trees/one', branch: 'feature/one' }
+  const sessions = [
+    s('root', '/app', 1),
+    s('detached', '/trees/one/src', 3, { worktree: tree }),
+    s('branch', '/trees/two', 2, { worktree: { ...tree, path: '/trees/two', branch: '' } }),
+  ]
+  const checkoutContext = { ...ctx(), detachedWorktrees: new Set(['/trees/one']) }
+  assert.deepEqual(labels(groupSessions(sessions, parseListView({}), checkoutContext)), [['app', ['detached', 'branch', 'root']]])
+  const filtered = parseListView({ hideDetached: true, projectFilter: '/app' })
+  assert.deepEqual(labels(groupSessions(sessions, filtered, checkoutContext)), [['app', ['branch', 'root']]])
+  assert.equal(isDefaultListView(parseListView({ hideDetached: true })), false)
+  assert.equal(isDefaultListView(parseListView({ hideDetached: 'true' })), true)
+})
+
 test('by date, sessions fall into today, yesterday, the last week, the last month and older', () => {
   const sessions = [
     s('today', '/a', TODAY + HOUR),
