@@ -8,6 +8,7 @@
 // command is typed into its terminal as a person or an agent would.
 
 import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, normalize, resolve } from 'node:path'
@@ -207,11 +208,12 @@ try {
   const checkoutList = await inspect(['list', '--json'])
   const checkout = await inspect(['current', '--json'], appDir)
   const here = checkout.ok ? JSON.parse(checkout.message) : null
-  const shownByPath = await inspect(['show', '--worktree', `path:${repo}`, '--json'])
+  const checkoutPath = normalize(execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: repo, encoding: 'utf8' }).trimEnd())
+  const shownByPath = await inspect(['show', '--worktree', `path:${checkoutPath}`, '--json'])
   const elsewhere = await inspect(['current', '--json'], userData)
   const unknownBranch = await inspect(['show', '--worktree', 'branch:no-such-branch---', '--json'])
-  check('worktree list includes the calling checkout', checkoutList.ok && JSON.parse(checkoutList.message).worktrees.some((entry) => normalize(entry.path) === normalize(repo)))
-  check('worktree current resolves a folder inside the checkout', here && normalize(here.path) === normalize(repo), checkout.message)
+  check('worktree list includes the calling checkout', checkoutList.ok && JSON.parse(checkoutList.message).worktrees.some((entry) => normalize(entry.path) === checkoutPath))
+  check('worktree current resolves a folder inside the checkout', here && normalize(here.path) === checkoutPath, here?.path ?? checkout.message)
   check('worktree show returns the same data as current for its path', shownByPath.ok && shownByPath.message === checkout.message)
   check('worktree current and show refuse locations outside the repository or absent selectors', !elsewhere.ok && !unknownBranch.ok)
   const asOther = await post(cliUrl.replace('session=s_cli', 'session=s_claude'), { session: 's_claude', args: ['session', 'rename', 'Taken'] })
