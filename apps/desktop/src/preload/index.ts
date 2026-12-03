@@ -192,6 +192,7 @@ const api: OyakataApi = {
   pastConversationDetails: (file, vendor) => ipcRenderer.invoke('history:details', file, vendor),
   pastTranscript: (file, vendor) => ipcRenderer.invoke('history:transcript', file, vendor),
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
+  worktreeHasChanges: (root, path) => ipcRenderer.invoke('worktree:has-changes', root, path),
   listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
   worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),
   codexWorktreePlan: (sessionId, target) => ipcRenderer.invoke('codex:worktree-plan', sessionId, target),

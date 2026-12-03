@@ -1741,6 +1741,25 @@ export function App() {
     jumpTo({ session, status: statuses[id] ?? terminals.statusOf(id), workbenchId: holding?.id ?? null, workbenchName: holding?.name ?? '' }, highlight)
   }
 
+  const archiveWithWorktree = async (id: string) => {
+    const session = stateRef.current?.sessions.find((s) => s.id === id)
+    if (!session || session.archived) return
+    const tree = session.worktree
+    const dirty = tree && await window.oyakata.worktreeHasChanges(tree.root, tree.path).catch(() => false)
+    const current = stateRef.current?.sessions.find((s) => s.id === id)
+    if (!current || current.archived || current.worktree?.path !== tree?.path || current.worktree?.root !== tree?.root) return
+    const working = terminals.mayBeWorking(id)
+    const title = current.title ?? ''
+    const changes = t('The worktree of "{title}" has uncommitted changes. Archiving keeps the files.', { title })
+    const question = working ? t('"{title}" is working. Archive it anyway? It stops.', { title })
+      : t('Archive "{title}"?', { title })
+    if ((dirty || working) && !confirm(dirty ? `${changes}\n\n${question}` : question)) return
+    const at = Date.now()
+    terminals.dispose(id)
+    update((s) => archiveSession(s, id, at))
+    setArchiveUndo({ session: current, at })
+  }
+
   /**
    * Removes a session (it stops). One in a worktree made for it takes the worktree and its branch
    * with it, unless another session works there. What that would lose (changes not committed, a
@@ -2048,16 +2067,7 @@ export function App() {
           }}
           onRemove={(id) => void removeWithWorktree(id)}
           onRemoveWorkbench={(id) => closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))}
-          onArchive={(id) => {
-            const working = terminals.mayBeWorking(id)
-            const session = state.sessions.find((s) => s.id === id)
-            if (!session || session.archived) return
-            if (working && !confirm(t('"{title}" is working. Archive it anyway? It stops.', { title: session.title ?? '' }))) return
-            const at = Date.now()
-            terminals.dispose(id)
-            update((s) => archiveSession(s, id, at))
-            setArchiveUndo({ session, at })
-          }}
+          onArchive={(id) => void archiveWithWorktree(id)}
           onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
           folderGone={folderGone}
           pullRequestOf={pullRequestOf}
