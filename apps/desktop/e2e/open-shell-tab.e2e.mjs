@@ -58,6 +58,16 @@ const app = await electron.launch({
   args: [appDir],
   env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home') },
 })
+const shot = async (name) => {
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  mkdirSync(shotsDir, { recursive: true })
+  writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
+}
 try {
   const page = await app.firstWindow()
   const source = page.locator('.tab').filter({ hasText: 'Worktree session' })
@@ -67,14 +77,7 @@ try {
   await source.click({ button: 'right' })
   const open = page.getByRole('menuitemradio', { name: 'Open terminal here', exact: true })
   await open.waitFor()
-  const png = await app.evaluate(async ({ BrowserWindow }) => {
-    const contents = BrowserWindow.getAllWindows()[0].webContents
-    contents.invalidate()
-    await new Promise((resolve) => setTimeout(resolve, 400))
-    return (await contents.capturePage()).toPNG().toString('base64')
-  })
-  mkdirSync(shotsDir, { recursive: true })
-  writeFileSync(join(shotsDir, 'open-shell-tab.png'), Buffer.from(png, 'base64'))
+  await shot('open-shell-tab.png')
   await open.click()
   await pane.locator('.tab[aria-selected="true"][data-vendor="shell"]').filter({ hasText: 'Shell · frontend' }).waitFor()
   assert.deepEqual(await pane.locator('.tab-title').allTextContents(), ['Worktree session', 'Shell · frontend', 'Active session', 'notes.txt'])
@@ -142,15 +145,9 @@ try {
     await options.getByRole('menuitem', { name: 'Open terminal with…' }).press('Enter')
     const presets = page.getByRole('menu', { name: 'Open terminal with…' })
     await presets.getByRole('menuitem', { name: 'Windows PowerShell' }).waitFor()
-    const presetsImage = await app.evaluate(async ({ BrowserWindow }) => {
-      const contents = BrowserWindow.getAllWindows()[0].webContents
-      contents.invalidate()
-      await new Promise((resolve) => setTimeout(resolve, 400))
-      return (await contents.capturePage()).toPNG().toString('base64')
-    })
-    writeFileSync(join(shotsDir, 'open-shell-with-preset.png'), Buffer.from(presetsImage, 'base64'))
+    await shot('open-shell-with-preset.png')
     await presets.getByRole('menuitem', { name: 'Command Prompt' }).press('Enter')
-    const prompt = pane.getByRole('tab', { name: 'Command Prompt', exact: true })
+    const prompt = pane.locator('.tab[data-vendor="shell"]').filter({ has: page.locator('.tab-title').getByText('Command Prompt', { exact: true }) })
     await prompt.waitFor()
     assert.equal(await prompt.getAttribute('aria-selected'), 'true')
     await pane.locator('.xterm-rows').getByText(/Microsoft Windows/).waitFor()
