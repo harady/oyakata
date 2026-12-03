@@ -170,7 +170,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('browser:open', listener)
   },
   onBrowserShortcut: (cb) => {
-    const listener = (_e: Electron.IpcRendererEvent, guestId: number, action: 'find' | 'address') => cb(guestId, action)
+    const listener = (_e: Electron.IpcRendererEvent, guestId: number, action: 'find' | 'address' | 'new-tab') => cb(guestId, action)
     ipcRenderer.on('browser:shortcut', listener)
     return () => ipcRenderer.removeListener('browser:shortcut', listener)
   },

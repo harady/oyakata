@@ -1136,7 +1136,11 @@ export function DiffView(props: {
         onKeyDown={(e) => {
           // Ctrl+Shift+A: a note on the change shown now (the first one before any is stepped to),
           // on the diff itself; the box being written in keeps its own keys.
-          if (props.notes && e.target === e.currentTarget && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'a' && !e.nativeEvent.isComposing) {
+          const noteKey = !e.altKey && !e.metaKey && (
+            e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'a' ||
+            !e.ctrlKey && !e.shiftKey && e.key === 'c'
+          )
+          if (props.notes && e.target === e.currentTarget && noteKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
             const run = current ?? runs[0]
             const line = run ? props.lines.slice(run.start, run.end).find((l) => l.newNo !== undefined) : props.lines.find((l) => l.newNo !== undefined)
             if (line) {
@@ -1164,7 +1168,13 @@ export function DiffView(props: {
                   className="diff-note-add"
                   aria-label={t('Add a note on line {n}', { n: l.newNo })}
                   title={t('Add a note on line {n}', { n: l.newNo })}
+                  aria-keyshortcuts="C"
                   onClick={() => props.notes?.onAdd(l)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'c' || e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing || e.keyCode === 229) return
+                    e.preventDefault()
+                    if (!e.repeat) props.notes?.onAdd(l)
+                  }}
                 />
               )}
               {numbers && (
