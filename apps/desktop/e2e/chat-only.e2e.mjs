@@ -803,6 +803,8 @@ try {
   await chatTab.click()
   writeFileSync(stopFile, '')
   check('the preview card goes away when its command ends', await until(async () => (await localPreviews.count()) === 0))
+  const previewTabs = page.locator('.pane .tab-title').filter({ hasText: /^Local preview command$/ })
+  const existingPreviewTabs = await previewTabs.count()
   rmSync(stopFile)
   const pids = () => readFileSync(previewPidFile, 'utf8').trim().split('\n').map(Number)
   const pidIsRunning = (pid) => {
@@ -825,13 +827,15 @@ try {
   const stopPreview = localPreviews.getByRole('button', { name: 'Stop preview Local preview command', exact: true })
   await stopPreview.first().click()
   const [, firstPreview, otherPreview] = pids()
-  check('stopping one preview ends its shell and keeps the other running', await until(async () =>
-    !pidIsRunning(firstPreview) && pidIsRunning(otherPreview) && (await stopPreview.count()) === 1))
+  check('stopping one preview ends its shell, closes its tab and keeps the other running', await until(async () =>
+    !pidIsRunning(firstPreview) && pidIsRunning(otherPreview) && (await stopPreview.count()) === 1 &&
+      (await previewTabs.count()) === existingPreviewTabs + 1))
   await startPreview(4)
   const latestPreview = pids()[3]
   await localPreviews.getByRole('button', { name: 'Stop all previews', exact: true }).click()
-  check('stopping all previews ends the remaining shells and closes the preview list', await until(async () =>
-    !pidIsRunning(otherPreview) && !pidIsRunning(latestPreview) && (await localPreviews.count()) === 0))
+  check('stopping all previews ends the remaining shells and closes their tabs and preview list', await until(async () =>
+    !pidIsRunning(otherPreview) && !pidIsRunning(latestPreview) && (await localPreviews.count()) === 0 &&
+      (await previewTabs.count()) === existingPreviewTabs))
   check('the chat remains available after stopping its previews', await box.isEditable())
   await turnEnded()
 

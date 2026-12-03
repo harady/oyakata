@@ -514,6 +514,10 @@ export function App() {
     if (!canStopCommandPreview(preview)) return
     setCommandPreviews((was) => was.map((item) => item.shellId === preview.shellId ? { ...item, stop: 'stopping' } : item))
     const stopped = await window.oyakata.stopProcess(preview.shellId).catch(() => false)
+    if (stopped) {
+      terminals.dispose(preview.shellId)
+      update((s) => removeTaskShell(s, preview.shellId))
+    }
     setCommandPreviews((was) => stopped
       ? was.filter((item) => item.shellId !== preview.shellId)
       : was.map((item) => item.shellId === preview.shellId ? { ...item, stop: 'failed' } : item))
@@ -1529,6 +1533,7 @@ export function App() {
               <span className="chat-command-preview-actions">
                 <button className="mini" onClick={() => openPage(preview.url, true, paneId)}>{t('Open in browser')}</button>
                 <button className="mini" disabled={!canStopCommandPreview(preview)} aria-label={t('Stop preview {name}', { name: preview.name })}
+                  title={t('Stop the preview and close its terminal')}
                   onClick={() => void stopCommandPreview(preview)}>
                   {t(preview.stop === 'stopping' ? 'Stopping…' : 'Stop')}
                 </button>
