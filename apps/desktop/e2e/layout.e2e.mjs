@@ -318,7 +318,7 @@ try {
   check('the second workbench also returns to its own original tab',
     await page.locator('.pane.focused .tab.on', { hasText: 'Shell delta' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
   await page.keyboard.press('Control+Alt+1')
-  const otherWorkbench = workbenchList.getByRole('button', { name: 'Workbench 2', exact: true })
+  const otherWorkbench = workbenchList.locator('.workbench', { has: page.getByText('Workbench 2', { exact: true }) })
   const activeWorkbench = workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Main' })
   await page.evaluate(() => {
     window.oyakataTestDialogs.length = 0
