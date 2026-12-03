@@ -2,7 +2,7 @@
 // the new session form and of each pane's options chip, and the signed-in
 // note.
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   continuesConversation,
   currentWindows,
@@ -491,7 +491,8 @@ export function ChipMenu(props: {
     setAt(null)
     const el = back.current
     back.current = null
-    if (giveBack && el?.isConnected) setTimeout(() => el.focus(), 0)
+    // A second menu can open on the next key press. It must remember the restored focus.
+    if (giveBack && el?.isConnected) el.focus()
   }, [])
   const open = (byKeys: boolean) => {
     const r = button.current?.getBoundingClientRect()
@@ -507,15 +508,8 @@ export function ChipMenu(props: {
     // Only a new request opens it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.openRequest])
-  // The keyboard moves into the menu, onto the current choice, so keys (arrows, digits, Esc)
-  // go to the menu and never to a terminal behind it.
-  useEffect(() => {
-    if (!at) return
-    const list = menu.current?.querySelector('.submenu') ?? menu.current
-    const item = list?.querySelector<HTMLElement>('.menu-item[aria-checked="true"]') ?? list?.querySelector<HTMLElement>('.menu-item')
-    item?.focus()
-  }, [at])
-  useEffect(() => {
+  // Once visible, the menu already owns the keyboard, including Escape.
+  useLayoutEffect(() => {
     if (!at) return
     // Capture phase, and kept from going further: Esc must close the menu, not reach a terminal and stop the agent.
     const onKey = (e: KeyboardEvent) => {
@@ -528,6 +522,9 @@ export function ChipMenu(props: {
     window.addEventListener('keydown', onKey, true)
     // Capture phase: the chips stop mousedown from reaching the pane, which would also hide it from here.
     window.addEventListener('mousedown', onDown, true)
+    const list = menu.current?.querySelector('.submenu') ?? menu.current
+    const item = list?.querySelector<HTMLElement>('.menu-item[aria-checked="true"]') ?? list?.querySelector<HTMLElement>('.menu-item')
+    item?.focus()
     return () => {
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('mousedown', onDown, true)
