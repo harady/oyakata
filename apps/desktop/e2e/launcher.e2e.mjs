@@ -6,22 +6,20 @@
 //   pnpm build && pnpm e2e launcher
 
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { installWindowsLauncher } from '../src/shared/windowsLauncher.ts'
-import { takeTurn } from './turn.mjs'
+import { tempFolder } from './testData.mjs'
 
 if (process.platform !== 'win32') {
   console.log('PASS nothing to check: the launcher is for Windows')
   process.exit(0)
 }
 
-takeTurn('launcher.e2e.mjs')
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // Japanese and a space in the folder's name, as in a Windows user's.
-const folder = mkdtempSync(join(tmpdir(), 'oyakata-e2e-起こし役 '))
+const folder = tempFolder('起こし役 ')
 copyFileSync(join(appDir, 'out', 'main', 'oyakata.exe'), join(folder, 'oyakata.exe'))
 writeFileSync(
   join(folder, 'oyakata-cli.js'),
@@ -113,6 +111,5 @@ for (const shell of ['powershell', 'pwsh']) {
 const cmd = run('cmd.exe', ['/d', '/s', '/c', '"oyakata "A&ver" "a>b" "x|y" -- plain"'], { windowsVerbatimArguments: true })
 check('cmd: quoted symbols arrive as written, found as `oyakata` on the PATH', same(given(cmd)[0]?.args, ['A&ver', 'a>b', 'x|y', '--', 'plain']), cmd.stdout || cmd.stderr)
 
-rmSync(folder, { recursive: true, force: true })
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed ? 1 : 0)

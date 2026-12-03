@@ -10,7 +10,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -92,9 +92,8 @@ try {
   await page.keyboard.type('x')
   check('cleared, it goes', await until(async () => (await drawn()) === 0, 5000), String(await drawn()))
 } finally {
-  await app.close()
+  await app.close().catch(() => {})
   await sleep(1000)
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')
