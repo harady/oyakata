@@ -11,7 +11,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -151,8 +151,7 @@ try {
   check('and says it finished', await until(async () => (await notifications()).some((n) => n.sessionId === 's_agent' && n.title.endsWith('finished'))), JSON.stringify(await notifications()))
   check('the computer is let sleep again', await until(async () => (await awake()).active === false), JSON.stringify(await awake()))
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

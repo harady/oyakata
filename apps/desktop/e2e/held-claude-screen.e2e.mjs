@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -205,6 +205,5 @@ try {
   assert(await until(() => readFileSync(join(plain.cwd, 'submitted'), 'utf8').includes('Wait for Backspace.')),
     'held mail reaches the empty composer after Backspace')
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
+  await app.close().catch(() => {})
 }
