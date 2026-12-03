@@ -395,6 +395,16 @@ button.p-branch:hover { text-decoration: underline; }
 .image-viewer-body.actual { max-width: calc(100vw - 66px); max-height: calc(100vh - 106px); }
 .image-viewer-body.actual img { max-width: none; max-height: none; cursor: zoom-out; }
 .modal { width: min(560px, calc(100vw - 32px)); max-height: 80vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px 18px; box-shadow: 0 12px 40px var(--shadow); }
+.pr-activity { margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
+.pr-activity::backdrop { background: var(--backdrop); }
+.pr-activity-section h2 { font-size: 14px; margin: 12px 0 6px; }
+.pr-activity-section ul, .github-budget-rows { list-style: none; margin: 0; padding: 0; }
+.pr-activity-section li { padding: 8px 0; border-top: 1px solid var(--line); }
+.pr-activity-section li header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.pr-activity-section time, .github-budget-rows small { color: var(--muted); }
+.pr-activity-section li p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.github-budget-rows { margin-top: 6px; }
+.github-budget-rows small { display: block; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; }
 .codex-worktree { color: var(--ink); }
 .codex-worktree::backdrop { background: var(--backdrop); }
@@ -1312,3 +1322,7 @@ button.check-name:hover { text-decoration: underline; }
 .change-images figure { flex: 1; min-width: 0; margin: 0; }
 .change-images figcaption { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
 .change-images img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; }
+.change-image-tools { display: flex; align-items: center; gap: 8px; padding: 8px 8px 0; }
+.change-image-tools input { min-width: 0; flex: 1; }
+.change-image-layers { display: grid; margin: 8px; height: 240px; }
+.change-image-layers img { grid-area: 1 / 1; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
