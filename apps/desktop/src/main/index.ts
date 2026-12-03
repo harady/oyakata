@@ -1192,7 +1192,7 @@ function registerIpc(): void {
   // The checks (CI) of sessions' pull requests, and the message asking an agent to fix the failing ones.
   ipcMain.handle('pr:checks', (_e, items: unknown) => pullRequestChecks(items))
   ipcMain.handle('pr:activity', (_e, root: unknown, number: unknown) => pullRequestActivity(root, number))
-  ipcMain.handle('pr:state', (_e, root, branch, number, state) => changePullRequestState(root, branch, number, state))
+  ipcMain.handle('pr:state', (_e, root, branch, confirmedUrl, state) => changePullRequestState(root, branch, confirmedUrl, state))
   ipcMain.handle('github:issues', (_e, folder) => githubIssues(folder))
   ipcMain.handle('github:budget', () => githubBudget())
   ipcMain.handle('pr:fix-checks', (_e, root: unknown, number: unknown) => fixChecksText(root, number))

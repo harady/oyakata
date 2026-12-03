@@ -1840,9 +1840,9 @@ export function App() {
     const state = pr.state === 'closed' ? 'open' : 'closed'
     const question = state === 'open' ? 'Reopen pull request #{number}?' : 'Close pull request #{number}? The branch will be kept.'
     if (!confirm(`${t(question, { number: pr.number })}\n${pr.url}`)) return
-    const reply = await window.oyakata.changePullRequestState(root, branch, pr.number, state).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
+    const reply = await window.oyakata.changePullRequestState(root, branch, pr.url, state).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
     if (!reply.ok) return alert(t(reply.error))
-    setPulls((current) => current[root]?.[branch]?.number === pr.number
+    setPulls((current) => current[root]?.[branch]?.url === pr.url
       ? { ...current, [root]: { ...current[root], [branch]: reply.pullRequest } }
       : current)
     if (state === 'open') readChecks([{ root, number: pr.number }])

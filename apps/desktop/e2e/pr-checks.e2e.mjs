@@ -213,6 +213,19 @@ try {
   await reopenPr.click()
   check('confirming reopen restores the checks badge', await until(page, async () => await mark.isVisible()))
 
+  // The list in main can already be newer than the one in the open window.
+  await openRowMenu()
+  const originalList = readFileSync(pullRequests, 'utf8')
+  const replacement = { ...pr(7, 'feature/loader', 'Fix the other loader'), url: 'https://github.com/example/other-app/pull/7' }
+  writeFileSync(pullRequests, JSON.stringify([replacement, pr(8, 'feature/docs', 'Tidy the docs')]))
+  const refresh = () => page.evaluate(async (root) => (await window.oyakata.pullRequests([root]))[root]['feature/loader'].url, repo)
+  check('the refreshed list points to a different repository with the same branch and number', await refresh() === replacement.url)
+  await closePr.click()
+  check('confirming the original URL does not close a replacement pull request', await until(page, () => page.evaluate(() =>
+    globalThis.oyakataTestDialogs.at(-1) === 'The pull request changed. Open its menu again.')) && await mark.isVisible())
+  writeFileSync(pullRequests, originalList)
+  await refresh()
+
   await openRowMenu()
   await sessionMenu.getByText('GitHub issues…', { exact: true }).click()
   const issueList = page.getByRole('dialog', { name: 'GitHub issues' })

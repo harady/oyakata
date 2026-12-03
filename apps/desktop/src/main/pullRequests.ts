@@ -192,8 +192,8 @@ export async function pullRequestActivity(root: unknown, number: unknown): Promi
 }
 
 /** Only the exact pull request shown for this branch can be closed or reopened. */
-export async function changePullRequestState(root: unknown, branch: unknown, number: unknown, state: unknown): Promise<PullRequestStateReply> {
-  if (typeof root !== 'string' || typeof branch !== 'string' || (state !== 'open' && state !== 'closed')) {
+export async function changePullRequestState(root: unknown, branch: unknown, confirmedUrl: unknown, state: unknown): Promise<PullRequestStateReply> {
+  if (typeof root !== 'string' || typeof branch !== 'string' || typeof confirmedUrl !== 'string' || (state !== 'open' && state !== 'closed')) {
     return { ok: false, error: 'There is no such pull request.' }
   }
   if (changing.has(root)) return { ok: false, error: 'A pull request is already being updated.' }
@@ -202,8 +202,8 @@ export async function changePullRequestState(root: unknown, branch: unknown, num
     await looking.get(root)
     const pulls = found.get(root)
     const pr = pulls?.[branch]
-    const asked = pullRequestAsked(pr?.url)
-    if (!pulls || !pr || pr.number !== number || !asked?.repo || asked.number !== pr.number ||
+    const asked = pullRequestAsked(confirmedUrl)
+    if (!pulls || !pr || pr.url !== confirmedUrl || !asked?.repo || asked.number !== pr.number ||
       (state === 'open' ? pr.state !== 'closed' : pr.state !== 'open' && pr.state !== 'draft')) {
       return { ok: false, error: 'The pull request changed. Open its menu again.' }
     }
