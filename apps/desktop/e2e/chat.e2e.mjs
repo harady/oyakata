@@ -346,7 +346,10 @@ process.stdin.on('data', (d) => {
       process.stdout.write('\\r\\n Login successful. Press Enter to continue…\\r\\n')
       continue
     }
-    if (text === 'This one is lost') continue
+    if (text === 'This one is lost') {
+      writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'unrecorded-input'), text)
+      continue
+    }
     if (text.startsWith('/add-dir ')) {
       appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'folder-command'), text + '\\n')
       selector = 'menu'
@@ -995,9 +998,17 @@ try {
   check('Continue asks the agent to go on, and the bar goes', (await chat.getByText('Echo: Please continue from where you left off.').waitFor({ timeout: 10_000 }).then(() => true, () => false)) && (await signInBar.count()) === 0)
 
   // A message that never shows in the conversation is not dropped without a word.
+  await page.clock.install()
   await box.fill('This one is lost')
   await box.press('Enter')
-  const lost = chat.locator('.chat-sent-card.lost', { hasText: 'This one is lost' })
+  const lostCard = chat.locator('.chat-sent-card', { hasText: 'This one is lost' })
+  await lostCard.getByText('Sending…', { exact: true }).waitFor({ timeout: 10_000 })
+  if (!(await soon(() => existsSync(join(claudeConfig, 'unrecorded-input'))))) {
+    throw new Error('The stand-in did not receive the unrecorded input')
+  }
+  // Let the real renderer expire the sent card without waiting for its full settle delay.
+  await page.clock.fastForward(8_100)
+  const lost = lostCard.and(chat.locator('.chat-sent-card.lost'))
   check('a message that never arrives is said to be not delivered', await lost.waitFor({ timeout: 20_000 }).then(() => true, () => false))
   await shot('chat-27-not-delivered.png')
   await showAs('Terminal')
@@ -1754,17 +1765,11 @@ try {
   app = await launch()
   page = await app.firstWindow()
   await page.locator('.chat .md table').first().waitFor({ timeout: 30_000 })
-  await page.waitForTimeout(4000)
-  const asks = await page.locator('.chat .chat-user-text', { hasText: 'Oyakata restarted while you were working' }).count()
-  check('an agent that had finished is not asked again', asks === 1, String(asks))
+  const restartShownAt = Date.now()
   // Each restart resumes the conversation under the name Claude Code makes up from the folder,
   // though the tab's name was sent before: it is sent again, with nothing typed in this run.
-  const resentAt = Date.now()
-  while (renames().length <= renamesBeforeSecondRestart && Date.now() - resentAt < 45_000) await page.waitForTimeout(500)
-  await page.waitForTimeout(7000)
-  check('the name is sent again to a conversation resumed after a restart', renames().slice(renamesBeforeSecondRestart).join('|') === 'Asked', renames().join('|'))
-  check('only the tab\'s name, never another', renames().slice(renamesBeforeRestart).every((r) => r === 'Asked'), renames().join('|'))
-  check('the tab keeps its name through the restarts', saved().sessions[0].title === 'Asked', saved().sessions[0].title)
+  await soon(() => renames().length > renamesBeforeSecondRestart, 45_000)
+  const observeRestartUntil = Math.max(restartShownAt + 4_000, Date.now() + RENAME_POLL_S * 1000)
   // The New session page takes files too: dropped on the page or pasted into its box, shown
   // as in the chat, and given to the agent with the first message.
   const draft = page.locator('.new-page')
@@ -1872,6 +1877,16 @@ try {
   // Without hooks the app only guesses from the terminal: an agent at its box may be working, so
   // nothing is typed, though the names differ again (the resumed conversation's made-up name).
   await page.locator('.pane .tab', { hasText: 'Asked' }).click()
+  // The app was left running during the attachment checks. Observe at least one more rename
+  // poll after the first receipt, as well as the startup window for a duplicate go-on prompt.
+  const remaining = observeRestartUntil - Date.now()
+  if (remaining > 0) await page.waitForTimeout(remaining)
+  await page.locator('.chat .md table').first().waitFor({ timeout: 10_000 })
+  const asks = await page.locator('.chat .chat-user-text', { hasText: 'Oyakata restarted while you were working' }).count()
+  check('an agent that had finished is not asked again', asks === 1, String(asks))
+  check('the name is sent again to a conversation resumed after a restart', renames().slice(renamesBeforeSecondRestart).join('|') === 'Asked', renames().join('|'))
+  check('only the tab\'s name, never another', renames().slice(renamesBeforeRestart).every((r) => r === 'Asked'), renames().join('|'))
+  check('the tab keeps its name through the restarts', saved().sessions[0].title === 'Asked', saved().sessions[0].title)
   await app.close()
   const unhookedFrom = renames().length
   app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })

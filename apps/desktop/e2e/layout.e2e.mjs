@@ -77,13 +77,15 @@ const savedShape = async (want) => {
 let app = await launch()
 let page = await app.firstWindow()
 // Captured by Electron itself after a repaint: CDP screenshots of an off-screen window can be stale.
-const shot = async (name) => {
-  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+const shot = async (name, region) => {
+  const rect = await region?.boundingBox()
+  const area = rect && { x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.ceil(rect.width), height: Math.ceil(rect.height) }
+  const b64 = await app.evaluate(async ({ BrowserWindow }, area) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents
     wc.invalidate()
     await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage()).toPNG().toString('base64')
-  })
+    return (await wc.capturePage(area)).toPNG().toString('base64')
+  }, area)
   writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
 }
 
@@ -245,6 +247,50 @@ try {
   await page.keyboard.press('Control+Shift+B')
   await settle(page)
   check('Ctrl+Shift+B makes them the same size', JSON.stringify(sizesOf(saved())) === '[[0.5,0.5],[0.5,0.5]]', JSON.stringify(sizesOf(saved())))
+
+  const plus = alpha2.getByRole('button', { name: 'New session in this pane', exact: true })
+  await plus.click({ button: 'right' })
+  const newTabMenu = page.getByRole('menu', { name: 'New tab options' })
+  const newTabActions = await newTabMenu.getByRole('menuitem').allTextContents()
+  const expectedNewTabActions = ['New session', 'Open terminal here', 'New browser tab']
+  if (process.platform === 'win32') expectedNewTabActions.push('Open terminal with…')
+  check('the pane plus offers a session, terminal and browser tab', expectedNewTabActions.every((label) =>
+    newTabActions.some((action) => action.includes(label))) && newTabActions.length === expectedNewTabActions.length)
+  await shot('layout-new-tab-menu.png', newTabMenu)
+  await newTabMenu.getByRole('menuitem', { name: 'New browser tab' }).click()
+  const blank = alpha2.locator('.web-tab.on')
+  await blank.waitFor()
+  await page.keyboard.press('Control+Backquote')
+  const terminalTab = alpha2.locator('.tab.on', { hasText: 'Shell alpha' })
+  check('the terminal shortcut selects the existing terminal from a browser tab', await terminalTab.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await page.keyboard.press('Control+Backquote')
+  check('pressing it again returns to the previous browser tab', await blank.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await plus.focus()
+  await plus.press('ArrowDown')
+  await newTabMenu.getByRole('menuitem', { name: 'New browser tab' }).click()
+  await alpha2.locator('.web-tab').nth(1).waitFor()
+  check('the new-tab menu also opens with the keyboard', await alpha2.locator('.web-tab').count() === 2)
+  await alpha2.locator('.web-tab').first().click({ button: 'right' })
+  const tabActions = page.getByRole('menu', { name: 'Tab actions' })
+  await tabActions.getByRole('menuitem', { name: 'Close tabs to the right' }).click()
+  await alpha2.locator('.web-tab').nth(1).waitFor({ state: 'detached' })
+  check('closing to the right keeps the selected tab and the tabs to its left', await alpha2.locator('.web-tab').count() === 1 &&
+    await alpha2.locator('.tab', { hasText: 'Shell alpha' }).count() === 1)
+  await alpha2.locator('.web-tab').click({ button: 'right' })
+  await tabActions.getByRole('menuitem', { name: 'Close tabs to the left' }).click()
+  await page.locator('.pane .tab', { hasText: 'Shell alpha' }).waitFor({ state: 'detached' })
+  check('closing to the left keeps the browser tab and leaves the session running', await page.locator('.web-tab').count() === 1 &&
+    await page.locator('.session', { hasText: 'Shell alpha' }).count() === 1 &&
+    await page.locator('.pane .tab', { hasText: 'Shell alpha' }).count() === 0)
+  const workbenchList = page.getByRole('region', { name: 'Workbenches', exact: true })
+  const workbenchToggle = workbenchList.locator('.section-toggle')
+  if ((await workbenchToggle.getAttribute('aria-expanded')) === 'false') await workbenchToggle.click()
+  await page.locator('.web-tab.on').focus()
+  await page.keyboard.press('Control+Alt+0')
+  await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Workbench 2' }).waitFor({ timeout: 5000 })
+  await page.keyboard.press('Control+Alt+1')
+  check('numbered workbench shortcuts create and switch between existing workbenches',
+    await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Main' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

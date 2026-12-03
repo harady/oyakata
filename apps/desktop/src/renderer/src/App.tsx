@@ -9,6 +9,9 @@ import {
   worktreeSetup,
   setupLaunch,
   shellLaunch,
+  WINDOWS_SHELL_PRESETS,
+  windowsShellPreset,
+  type WindowsShellPreset,
   quickCommandsFor,
   setQuickCommand,
   removeTaskShell,
@@ -26,6 +29,7 @@ import {
   resumePastConversation,
   sessionOfConversation,
   type PastConversation,
+  type OpenChangeRequest,
   closedBrowserPages,
   forgetClosedPages,
   rememberClosedPages,
@@ -140,6 +144,7 @@ import {
   allowsSkippingPermissions,
   launchToStartAfterReading,
   addFileTab,
+  workbenchForSession,
   applyCliRequest,
   addStartedSession,
   isFolderIn,
@@ -216,6 +221,7 @@ import { headDetail, headLabel, useGitHead } from './gitHead'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
+import { RequestedChangeContext } from './requestedChange'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves } from './editorDocument'
 import { HtmlPreview } from './htmlPreview'
@@ -442,6 +448,7 @@ export function App() {
   const recentChats = useRef(new Map<string, string[]>()).current
   // The task chosen on the scheduled tasks' page (see scheduled.tsx); kept while its tab is closed.
   const [scheduledChosen, setScheduledChosen] = useState<string | null>(null)
+  const [cliChanges, setCliChanges] = useState<ReadonlyMap<string, OpenChangeRequest>>(() => new Map())
   const [drag, setDrag] = useState<DragSource | null>(null)
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
   const side = useSide()
@@ -524,7 +531,8 @@ export function App() {
   const closeLinkMenu = useCallback(() => setLinkMenu(null), [])
   const closeQuickCommands = useCallback(() => setQuickCommandsTarget(null), [])
   // What each keyboard shortcut does now; filled in below once the state is loaded.
-  const shortcutActions = useRef<Partial<Record<ShortcutId, () => void>>>({}).current
+  const shortcutActions = useRef<Partial<Record<ShortcutId, (key?: string) => void>>>({}).current
+  const beforeTerminalPane = useRef<{ workbenchId: string; paneId: string; tab: string; terminal: string } | null>(null)
   useAppShortcuts(shortcutActions)
 
   // The state is the main process's, and each window shows it: loaded once, then each change
@@ -1018,6 +1026,26 @@ export function App() {
           if (reply.ok) update((s) => addFileTab(s, sessionId, request.file).state)
           return window.oyakata.answerCli(id, reply)
         }
+        if (request.kind === 'open-change' || request.kind === 'open-changed-files') {
+          const session = current.sessions.find((s) => s.id === sessionId && s.cwd === request.folder)
+          if (!session || !workbenchForSession(current, sessionId)) {
+            return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: no workbench shows this session in that folder' })
+          }
+          if (request.kind === 'open-change') {
+            setCliChanges((pending) => new Map(pending).set(sessionId, request))
+            const result = { path: request.file.path, scope: request.scope }
+            const message = request.json ? JSON.stringify(result) : `Prepared the ${request.scope} diff for ${request.file.path} in Changes`
+            return window.oyakata.answerCli(id, { ok: true, message })
+          }
+          if (request.files.length > 0) {
+            update((s) => request.files.reduceRight((next, file) => addFileTab(next, sessionId, file).state, s))
+          }
+          const result = { files: request.files, more: request.more }
+          const message = request.json ? JSON.stringify(result) : request.files.length === 0
+            ? 'No changed files to open'
+            : `${request.files.length} changed file(s) available as tabs${request.more ? ' (more files remain)' : ''}`
+          return window.oyakata.answerCli(id, { ok: true, message })
+        }
         const now = Date.now()
         const { reply } = applyCliRequest(current, sessionId, request, now)
         if (reply.ok) update((s) => applyCliRequest(s, sessionId, request, now).state)
@@ -1226,6 +1254,15 @@ export function App() {
     if (!session || session.draft) return 'draft'
     return showsChat(session) ? 'chat' : 'terminal'
   }
+  const switchWorkbench = (id: string) => {
+    if (elsewhere.has(id)) return window.oyakata.openWindow(id)
+    update((s) => setActiveWorkbench(s, id))
+    setFocusedPaneId(null)
+  }
+  const newWorkbench = () => {
+    update((s) => addWorkbench(s, t('Workbench {n}', { n: s.workbenches.length + 1 })))
+    setFocusedPaneId(null)
+  }
   const cycle = (step: 1 | -1, sameKind = false) => {
     const current = findPane(wb.layout, focusedId)?.sessionId
     if (!current) return
@@ -1275,6 +1312,16 @@ export function App() {
       : shownHere && isFileTab(shownHere) ? folderOfFile(fileTabPath(shownHere))
       : shownSession && !shownSession.draft && !folderGone(shownSession) ? shownSession.cwd : null
   const sideStatus = shownSession ? (statuses[shownSession.id] ?? terminals.statusOf(shownSession.id)) : 'idle'
+  const requestedChange = shownSession ? cliChanges.get(shownSession.id) : undefined
+  const changeToShow = shownSession && requestedChange && requestedChange.folder === sideFolder ? {
+    request: requestedChange,
+    shown: () => setCliChanges((pending) => {
+      if (pending.get(shownSession.id) !== requestedChange) return pending
+      const next = new Map(pending)
+      next.delete(shownSession.id)
+      return next
+    }),
+  } : null
   const sideBusy = sideStatus === 'working' || sideStatus === 'needs-approval'
   /**
    * Sends notes for an agent (on a diff, on a page) to a session as one message, with any files.
@@ -1405,10 +1452,10 @@ export function App() {
    * where openDraft puts it. The folder is the one asked for, else the pane's
    * own session's folder, else the most recent one.
    */
-  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string } = {}) => {
+  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; vendor?: VendorId } = {}) => {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
-    const vendor = defaultVendor(state.settings)
+    const vendor = opts.vendor ?? defaultVendor(state.settings)
     const input = {
       vendor,
       launch: newSessionDefaults(state.settings, vendor),
@@ -1465,6 +1512,7 @@ export function App() {
     sessionsById,
     folders,
     onNewHere: (paneId: string) => openNew({ paneId }),
+    onNewShellDraft: (paneId: string) => openNew({ paneId, vendor: 'shell' }),
     defaultSessionView: defaultSessionView(state.settings),
     worktreeAttempts,
     worktreeDraft,
@@ -1585,11 +1633,13 @@ export function App() {
       setFocusedPaneId(paneId)
       setDrag(null)
     },
-    onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom') => {
+    onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => {
       const id = newId('s')
       const target = side ? newId('p') : paneId
       const placement = side ? { split: { side, paneId: target } } : { asTab: true }
-      update((s) => shellBeside(s, sessionId, { id, ...placement })?.state ?? s)
+      const preset = windowsShellPreset(windowsShell)
+      const title = preset ? t(preset.label) : undefined
+      update((s) => shellBeside(s, sessionId, { id, title, windowsShell, ...placement })?.state ?? s)
       setFocusedPaneId(target)
       setTimeout(() => terminals.focusSession(id), 0)
     },
@@ -1936,6 +1986,16 @@ export function App() {
     focusView(id)
   }
 
+  const shownTerminal = shownHere && tabKind(shownHere) === 'terminal' ? shownHere : null
+  const beforeTerminal = beforeTerminalPane.current
+  const returnFromTerminal = beforeTerminal && beforeTerminal.workbenchId === wb.id && beforeTerminal.terminal === shownTerminal
+    && paneHolding(wb.layout, beforeTerminal.tab)?.id === beforeTerminal.paneId ? beforeTerminal : null
+  const terminalInPane = tabsOf(activePane).find((id) => tabKind(id) === 'terminal')
+  const otherTerminalPane = panesOf(wb.layout).find((pane) => pane.sessionId && tabKind(pane.sessionId) === 'terminal')
+  const terminalTarget = terminalInPane
+    ? { paneId: focusedId, tab: terminalInPane }
+    : otherTerminalPane?.sessionId ? { paneId: otherTerminalPane.id, tab: otherTerminalPane.sessionId } : null
+
   const moveConversation = (step: -1 | 1) => {
     const visit = visits.move(step, ({ workbenchId, sessionId }) => {
       const session = sessionsById.get(sessionId)
@@ -1968,6 +2028,18 @@ export function App() {
     // The files of the folder of the pane in use (none while it shows no session).
     quickOpen: () => {
       if (sideFolder) setOverlay('files')
+    },
+    terminalPane: returnFromTerminal ? () => {
+      beforeTerminalPane.current = null
+      paneProps.onActivate(returnFromTerminal.paneId, returnFromTerminal.tab)
+    } : !shownTerminal && terminalTarget ? () => {
+      beforeTerminalPane.current = shownHere ? { workbenchId: wb.id, paneId: focusedId, tab: shownHere, terminal: terminalTarget.tab } : null
+      paneProps.onActivate(terminalTarget.paneId, terminalTarget.tab)
+    } : undefined,
+    workbenchSlot: (key?: string) => {
+      if (key === '0') return newWorkbench()
+      const target = state.workbenches[Number(key) - 1]
+      if (target) switchWorkbench(target.id)
     },
     shortcuts: () => setOverlay('shortcuts'),
     settings: () => setShowSettings(true),
@@ -2024,9 +2096,9 @@ export function App() {
       : undefined,
     effortMenu: openChip('effort'),
     permissionMenu: openChip('permission'),
-  } satisfies Partial<Record<ShortcutId, () => void>>)
+  } satisfies Partial<Record<ShortcutId, (key?: string) => void>>)
 
-  return (
+  const view = (
     <div className={`app ${drag ? 'dragging' : ''} own-title-bar ${window.oyakata.platform === 'darwin' ? 'mac' : window.oyakata.platform === 'linux' ? 'linux' : ''}`}>
       <TopBar
         state={state}
@@ -2087,7 +2159,8 @@ export function App() {
           onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
           update={update}
-          onSwitch={() => setFocusedPaneId(null)}
+          onNewWorkbench={newWorkbench}
+          onSwitchWorkbench={switchWorkbench}
         />
         <main className="layout-root">
           <EditorJumpContext.Provider value={{
@@ -2184,6 +2257,7 @@ export function App() {
       )}
     </div>
   )
+  return <RequestedChangeContext.Provider value={changeToShow}>{view}</RequestedChangeContext.Provider>
 }
 
 type PaneProps = {
@@ -2197,6 +2271,7 @@ type PaneProps = {
   onOpenSession: (id: string) => void
   folders: string[]
   onNewHere: (paneId: string) => void
+  onNewShellDraft: (paneId: string) => void
   defaultSessionView: SessionView
   defaultSessionAgent: VendorId
   worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>
@@ -2248,7 +2323,7 @@ type PaneProps = {
   onToggleChatPin: (sessionId: string) => void
   onActivate: (paneId: string, sessionId: string) => void
   onCloseTab: (paneId: string, sessionId: string) => void
-  onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom') => void
+  onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => void
   /** The terminal being searched, and how many times Ctrl+F asked (to give the box the keyboard again). */
   search: { sessionId: string; n: number } | null
   onCloseSearch: () => void
@@ -2318,7 +2393,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onTabDrop={(index) => props.onTabDrop(node.id, index)}
         onActivate={(sessionId) => props.onActivate(node.id, sessionId)}
         onCloseTab={(sessionId) => props.onCloseTab(node.id, sessionId)}
-        onOpenShell={(sessionId, side) => props.onOpenShell(node.id, sessionId, side)}
+        onOpenShell={(sessionId, side, windowsShell) => props.onOpenShell(node.id, sessionId, side, windowsShell)}
         searchRequest={session && props.search?.sessionId === session.id ? props.search.n : 0}
         onCloseSearch={props.onCloseSearch}
         onCloseOtherTabs={(sessionId) => props.onCloseOtherTabs(node.id, sessionId)}
@@ -2328,6 +2403,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onSplit={(side) => props.onSplit(node.id, side)}
         onClose={() => props.onClose(node.id)}
         onNewHere={() => props.onNewHere(node.id)}
+        onNewShellDraft={() => props.onNewShellDraft(node.id)}
         draft={props}
         onStartFresh={props.onStartFresh}
         onSignIn={props.onSignIn}
@@ -2673,7 +2749,8 @@ function Sidebar(props: {
   onDragEnd: () => void
   update: (fn: (s: AppState) => AppState) => void
   /** A workbench was switched or added; the focused pane is forgotten. */
-  onSwitch: () => void
+  onNewWorkbench: () => void
+  onSwitchWorkbench: (id: string) => void
   /** The workbenches other windows show. */
   elsewhere: ReadonlySet<string>
   /** Shows a session in a workbench holding it (its window, when another window shows it). */
@@ -2819,10 +2896,7 @@ function Sidebar(props: {
             className="head-action"
             title={t('New workbench')}
             aria-label={t('New workbench')}
-            onClick={() => {
-              props.update((s) => addWorkbench(s, t('Workbench {n}', { n: s.workbenches.length + 1 })))
-              props.onSwitch()
-            }}
+            onClick={props.onNewWorkbench}
           >
             ＋
           </button>
@@ -2868,12 +2942,7 @@ function Sidebar(props: {
                     className="workbench"
                     aria-current={w.id === props.state.activeWorkbenchId ? 'true' : undefined}
                     title={props.elsewhere.has(w.id) ? t('Open in another window. Click to go to it.') : t('Click to switch. Double-click to rename.')}
-                    onClick={() => {
-                      // Shown in another window: that window comes to the front.
-                      if (props.elsewhere.has(w.id)) return window.oyakata.openWindow(w.id)
-                      props.update((s) => setActiveWorkbench(s, w.id))
-                      props.onSwitch()
-                    }}
+                    onClick={() => props.onSwitchWorkbench(w.id)}
                     onDoubleClick={() => setEditingWb(w.id)}
                     onContextMenu={(e) => {
                       e.preventDefault()
@@ -3294,6 +3363,50 @@ function useMenuDismiss(ref: React.RefObject<HTMLDivElement | null>, onClose: ()
       window.removeEventListener('mousedown', onDown, true)
     }
   }, [ref, onClose, keyboardFrom])
+}
+
+type PaneMenuTarget = { tab: string | null; x: number; y: number; from: HTMLElement }
+
+function PaneActionsMenu(props: {
+  target: PaneMenuTarget
+  label: string
+  actions: readonly { label: string; run: () => void }[]
+  onOpenWindowsShell?: (preset: WindowsShellPreset) => void
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [choosingShell, setChoosingShell] = useState(false)
+  const [wsl, setWsl] = useState(false)
+  useMenuDismiss(ref, props.onClose, props.target.from)
+  useLayoutEffect(() => { ref.current?.querySelector<HTMLElement>('.menu-item')?.focus() }, [props.target, choosingShell])
+  useEffect(() => {
+    if (!choosingShell) return
+    let live = true
+    void window.oyakata.hasWindowsWslShell().then((available) => { if (live) setWsl(available) }, () => {})
+    return () => { live = false }
+  }, [choosingShell])
+  const actions = choosingShell ? WINDOWS_SHELL_PRESETS.filter((preset) => wsl || preset.id !== 'wsl')
+    .map((preset) => ({ label: t(preset.label), run: () => props.onOpenWindowsShell?.(preset.id) })) : props.actions
+  return (
+    <div ref={ref} className="options-menu tab-menu" role="menu" aria-label={choosingShell ? t('Open terminal with…') : props.label}
+      style={{ left: Math.max(4, Math.min(props.target.x, window.innerWidth - 268)), top: Math.max(4, Math.min(props.target.y, window.innerHeight - 170)) }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => menuKeys(e.nativeEvent)}>
+      <MenuList>
+        {choosingShell && (
+          <button type="button" className="menu-item" role="menuitem" onClick={() => setChoosingShell(false)}>
+            <span className="mi-text"><span className="mi-label">‹ {t('Back to new tab options')}</span></span>
+          </button>
+        )}
+        {actions.map(({ label, run }) => (
+          <button key={label} type="button" className="menu-item" role="menuitem" onClick={() => { props.onClose(); run() }}>
+            <span className="mi-text"><span className="mi-label">{label}</span></span>
+          </button>
+        ))}
+        {!choosingShell && props.onOpenWindowsShell && <MenuItem label={t('Open terminal with…')} arrow onPick={() => setChoosingShell(true)} />}
+      </MenuList>
+    </div>
+  )
 }
 
 /** A workbench's menu in the sidebar (right-click on its row). */
@@ -3938,7 +4051,7 @@ function Pane(props: {
   onTabDrop: (index: number) => void
   onActivate: (sessionId: string) => void
   onCloseTab: (sessionId: string) => void
-  onOpenShell: (sessionId: string, side?: 'right' | 'bottom') => void
+  onOpenShell: (sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => void
   /** Above 0 while the shown session's terminal is being searched; each Ctrl+F counts one up. */
   searchRequest: number
   onCloseSearch: () => void
@@ -3950,6 +4063,7 @@ function Pane(props: {
   onClose: () => void
   /** The ＋: the New session page in this pane (a new tab when it holds sessions). */
   onNewHere: () => void
+  onNewShellDraft: () => void
   draft: DraftActions
   onStartFresh: (session: Session) => void
   /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
@@ -4005,6 +4119,8 @@ function Pane(props: {
   const [dropSide, setDropSide] = useState<DropSide | null>(null)
   const [tabDropAt, setTabDropAt] = useState<number | null>(null)
   const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
+  const [paneMenu, setPaneMenu] = useState<PaneMenuTarget | null>(null)
+  const closePaneMenu = useCallback(() => setPaneMenu(null), [])
   // The tab whose name is being edited in place, as a workbench's is.
   const [renaming, setRenaming] = useState<string | null>(null)
   const renameFocus = useRef<HTMLElement | null>(null)
@@ -4012,6 +4128,8 @@ function Pane(props: {
   const closeTabMenu = useCallback(() => setTabMenu(null), [])
   const menuSession = tabMenu ? props.tabs.find((tab) => tab.id === tabMenu.sessionId) : undefined
   const menuIndex = menuSession ? props.tabIds.indexOf(menuSession.id) : -1
+  const auxiliaryTab = paneMenu?.tab
+  const auxiliaryIndex = auxiliaryTab ? props.tabIds.indexOf(auxiliaryTab) : -1
   const { session } = props
   const tabById = new Map(props.tabs.map((tab) => [tab.id, tab]))
   // The tab shown: a session's, a file's, or a page's.
@@ -4094,11 +4212,29 @@ function Pane(props: {
     },
   }
   // The ＋ sits right after the tabs (or among the buttons of an empty pane).
+  const paneMenuEvents = (tab: string | null) => ({
+    onContextMenu: (e: ReactMouseEvent<HTMLElement>) => {
+      e.preventDefault()
+      e.stopPropagation()
+      setPaneMenu({ tab, x: e.clientX, y: e.clientY, from: e.currentTarget })
+    },
+    onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => {
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return
+      if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10') && !(tab === null && e.key === 'ArrowDown')) return
+      e.preventDefault()
+      e.stopPropagation()
+      const { left, bottom } = e.currentTarget.getBoundingClientRect()
+      setPaneMenu({ tab, x: left, y: bottom, from: e.currentTarget })
+    },
+  })
   const newButton = (
-    <button className="tab-new" title={t('New session in this pane')} aria-label={t('New session in this pane')} onClick={props.onNewHere}>
+    <button className="tab-new" title={t('New session in this pane. Right-click for more options.')}
+      aria-label={t('New session in this pane')} aria-haspopup="menu" aria-expanded={paneMenu?.tab === null}
+      onClick={props.onNewHere} {...paneMenuEvents(null)}>
       ＋
     </button>
   )
+  const canOpenShell = session && !isDraft && session.cwd && !props.folderGone
   const paneButtons = (
     <>
       <button className="mini icon" title={t('Split right')} aria-label={t('Split right')} onClick={() => props.onSplit('right')}>
@@ -4136,6 +4272,7 @@ function Pane(props: {
         title={preview ? `${path}\n${t('Only looked at: the next file opened takes its place. Double-click to keep it open.')}` : path}
         onClick={() => props.onActivate(id)}
         onDoubleClick={() => props.onKeepFile(id)}
+        {...paneMenuEvents(id)}
         onMouseDown={(e) => {
           // Middle click closes the tab.
           if (e.button === 1) {
@@ -4174,6 +4311,7 @@ function Pane(props: {
       dropBefore={tabDropAt === i}
       onActivate={() => props.onActivate(id)}
       onClose={() => props.onCloseTab(id)}
+      menuEvents={paneMenuEvents(id)}
     />
   )
 
@@ -4188,6 +4326,7 @@ function Pane(props: {
         tabIndex={on ? 0 : -1}
         className={`tab scheduled-tab ${on ? 'on' : ''} ${tabDropAt === i ? 'drop-before' : ''}`}
         onClick={() => props.onActivate(id)}
+        {...paneMenuEvents(id)}
         onMouseDown={(e) => {
           // Middle click closes the tab.
           if (e.button === 1) {
@@ -4333,6 +4472,23 @@ function Pane(props: {
       {props.focused && props.jumpArrival && props.jumpArrival.id === session?.id && (
         <span className="pane-arrival" aria-hidden="true" key={props.jumpArrival.count} />
       )}
+      {paneMenu?.tab === null && <PaneActionsMenu target={paneMenu} label={t('New tab options')} onClose={closePaneMenu}
+        onOpenWindowsShell={canOpenShell && window.oyakata.platform === 'win32'
+          ? (preset) => props.onOpenShell(session.id, undefined, preset)
+          : undefined}
+        actions={[
+          { label: t('New session'), run: props.onNewHere },
+          { label: t('Open terminal here'), run: canOpenShell
+            ? () => props.onOpenShell(session.id)
+            : props.onNewShellDraft },
+          { label: t('New browser tab'), run: () => props.onNewBrowserTab(props.paneId) },
+        ]} />}
+      {paneMenu && auxiliaryTab && auxiliaryIndex >= 0 && <PaneActionsMenu target={paneMenu} label={t('Tab actions')} onClose={closePaneMenu}
+        actions={[
+          { label: t('Close tab'), run: () => props.onCloseTab(auxiliaryTab) },
+          ...(auxiliaryIndex > 0 ? [{ label: t('Close tabs to the left'), run: () => props.onCloseTabsBeside(auxiliaryTab, 'left') }] : []),
+          ...(auxiliaryIndex < props.tabIds.length - 1 ? [{ label: t('Close tabs to the right'), run: () => props.onCloseTabsBeside(auxiliaryTab, 'right') }] : []),
+        ]} />}
       {tabMenu && menuSession && (
         <TabMenu
           at={tabMenu}
@@ -4686,7 +4842,7 @@ function ClockIcon(props: { className?: string }) {
   )
 }
 
-function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; dropBefore: boolean; onActivate: () => void; onClose: () => void }) {
+function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; dropBefore: boolean; onActivate: () => void; onClose: () => void; menuEvents: Pick<React.HTMLAttributes<HTMLDivElement>, 'onContextMenu' | 'onKeyDown'> }) {
   const title = usePageTabTitle(props.page)
   return (
     <div
@@ -4696,6 +4852,7 @@ function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean
       className={`tab web-tab ${props.on ? 'on' : ''} ${props.dropBefore ? 'drop-before' : ''}`}
       title={props.page?.url || title}
       onClick={props.onActivate}
+      {...props.menuEvents}
       onMouseDown={(e) => {
         // Middle click closes the tab.
         if (e.button === 1) {

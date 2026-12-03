@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { questionsOf } from './dialogs.mjs'
+import { advanceMainTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -171,8 +172,9 @@ try {
   check('kept across a restart', await until(page, async () => sessionOf('s_other').unread === true))
   await shot('attention-1-unread.png')
 
-  // It asks for approval: notified again (after the few seconds between two notifications of one session).
-  await page.waitForTimeout(5200)
+  // It asks for approval after the notification cooldown. Only the main process's wall clock
+  // moves ahead; the stand-in still posts the permission request through its real hook.
+  await advanceMainTime(app, 5_200)
   cue('s_other', 'ask')
   check('an agent that needs the user notifies', await until(page, async () => (await notifications()).length === 2))
   check('saying so', (await notifications())[1]?.title === 'Other work - Claude needs you', JSON.stringify((await notifications())[1]))
@@ -241,7 +243,8 @@ try {
   await openSettings()
   await finishDelivery().selectOption('unread')
   await page.keyboard.press('Escape')
-  await page.waitForTimeout(5200)
+  // Past the cooldown, so the choice of Unread mark only is what prevents a notification.
+  await advanceMainTime(app, 5_200)
   cue('s_other', 'turn')
   check('with its notification off, it is only made unread', (await until(page, async () => sessionOf('s_other')?.unread === true)) && (await notifications()).length === 2)
   check('Unread mark only plays no sound', (await sounds()) === 0)
