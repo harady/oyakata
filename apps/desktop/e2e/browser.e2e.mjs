@@ -171,8 +171,9 @@ try {
   check('its bar shows where it is', (await address.inputValue()) === home, await address.inputValue())
   check('the page is kept apart from the app: its own session, no Node', (await guests()).every((g) => g.apart) && (await inPage(home, 'typeof require')) === 'undefined')
   await inPage(home, 'globalThis.keptWhenReopened = 1')
-  const sameLinkMenu = await openFromTerminal('127.0.0.1')
-  await sameLinkMenu.getByRole('menuitem', { name: 'Open in Oyakata' }).click()
+  await win.locator('.pane .tab', { hasText: 'Site work' }).click()
+  await address.waitFor({ state: 'hidden' })
+  await win.evaluate((url) => window.dispatchEvent(new CustomEvent('oyakata:open-in-browser', { detail: url })), home)
   check('opening the same link selects the existing browser tab without reloading', await until(win, async () =>
     await address.isVisible() && (await webTab.count()) === 1 && (await inPage(home, 'globalThis.keptWhenReopened')) === 1,
   ))
