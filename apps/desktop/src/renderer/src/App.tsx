@@ -1530,11 +1530,13 @@ export function App() {
       let worktree: (SessionWorktree & { cwd: string }) | undefined
       if (useWorktree) {
         const typedLink = choice?.githubLink?.trim()
-        const link = githubWorkItem(typedLink || (choice?.mode === 'pullRequest' ? choice.pullRequest : undefined))
+        const pullRequest = choice?.mode === 'pullRequest' ? pullRequestAsked(choice.pullRequest) : null
+        const pullRequestUrl = pullRequest?.repo ? `https://github.com/${pullRequest.repo}/pull/${pullRequest.number}` : undefined
+        const link = githubWorkItem(typedLink || pullRequestUrl)
         if (typedLink && !link) return t('Enter a GitHub issue or pull request URL.')
         // On a branch that is there (worked on as it is), or on a new one.
         if (choice?.mode === 'branch' && !choice.branch) return t('Choose the branch to work on.')
-        if (choice?.mode === 'pullRequest' && !pullRequestAsked(choice.pullRequest)) return t('Type a pull request’s number (#42) or its address.')
+        if (choice?.mode === 'pullRequest' && !pullRequest) return t('Type a pull request’s number (#42) or its address.')
         const chosen = choice?.mode === 'branch'
           ? { branch: choice.branch }
           : choice?.mode === 'pullRequest'
