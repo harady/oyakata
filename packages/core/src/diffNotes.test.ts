@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   addDiffNote,
+  canSendDiffNote,
+  setDiffNoteResolved,
   applyStatePatch,
   createInitialState,
   diffNotesMessage,
@@ -66,6 +68,19 @@ test('notes go to the agents working in the folder: the one shown first, then th
     ],
   }
   assert.deepEqual(diffNoteTargets(s, '/work/app', 'c').map((x) => x.id), ['c', 'b', 'a'])
+})
+
+test('resolving a note keeps it across saves, and old notes are still open', () => {
+  const legacy = addDiffNote(createInitialState(), note(2, 'Check the read path'), 'old', 10)
+  const oldState = parseState(JSON.parse(JSON.stringify(savedState(legacy))))!
+  assert.equal(oldState.diffNotes?.[0]?.resolved, undefined)
+  assert.equal(oldState.diffNotes?.filter(canSendDiffNote).length, 1)
+  const resolved = setDiffNoteResolved(oldState, 'old', true)
+  const restored = parseState(JSON.parse(JSON.stringify(savedState(resolved))))!
+  assert.equal(restored.diffNotes?.[0]?.body, 'Check the read path')
+  assert.equal(restored.diffNotes?.[0]?.resolved, true)
+  assert.deepEqual(restored.diffNotes?.filter(canSendDiffNote), [])
+  assert.deepEqual(setDiffNoteResolved(restored, 'old', false), oldState)
 })
 
 test('notes are kept with the state, read back cleaned, and go between windows one by one', () => {

@@ -5,7 +5,7 @@
 // for a while. A person can explicitly close or reopen the pull request of a session's branch.
 
 import { execFileHidden } from '../shared/hiddenChild'
-import { readFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import {
   actionsJobOf,
@@ -33,7 +33,7 @@ import {
   type PullRequestToWorkOn,
 } from '@oyakata/core'
 import { repositoryRoot, SAFE_GIT_ENV } from './worktrees'
-import type { GitHubIssue, PullRequestStateReply } from '../shared/api'
+import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -139,14 +139,16 @@ const GITHUB_READ_MESSAGES: Record<GitHubReadError, string> = {
 }
 
 /** A rate limit applies across repositories. The budget probe is still available on request. */
-function gh(root: string | undefined, args: string[], maxBuffer = 4 * 1024 * 1024, budgetProbe = false):
+function gh(root: string | undefined, args: string[], maxBuffer = 4 * 1024 * 1024, budgetProbe = false, credential?: { token?: string; input?: string }):
   Promise<{ out: string; failed: false } | { out: string; err: string; kind: GitHubReadError; failed: true }> {
   if (!budgetProbe && Date.now() < rateLimitedUntil) {
     return Promise.resolve({ out: '', err: GITHUB_READ_MESSAGES['rate-limited'], kind: 'rate-limited', failed: true })
   }
   return new Promise((resolve) => {
     // gh runs git in the repository to find it on GitHub: no command its configuration names runs.
-    execFileHidden('gh', args, { cwd: root, timeout: GH_TIMEOUT_MS, maxBuffer, env: { ...process.env, ...SAFE_GIT_ENV } }, (err, stdout, stderr) => {
+    const child = execFileHidden('gh', args, { cwd: root, timeout: GH_TIMEOUT_MS, maxBuffer,
+      env: { ...process.env, ...SAFE_GIT_ENV, ...(credential?.token ? { GH_TOKEN: credential.token } : {}) },
+    }, (err, stdout, stderr) => {
       const out = String(stdout ?? '')
       if (!err) return resolve({ out, failed: false })
       const why = String(stderr || err.message)
@@ -154,6 +156,10 @@ function gh(root: string | undefined, args: string[], maxBuffer = 4 * 1024 * 102
       if (kind === 'rate-limited') rateLimitedUntil = Date.now() + RATE_LIMIT_PAUSE_MS
       resolve({ out, err: why, kind, failed: true })
     })
+    if (credential?.input !== undefined) {
+      child.stdin?.on('error', () => {})
+      child.stdin?.end(credential.input)
+    }
   })
 }
 
@@ -189,6 +195,126 @@ export async function pullRequestActivity(root: unknown, number: unknown): Promi
   if (result.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
   const activity = parsePullRequestActivity(result.out)
   return activity ? { ok: true, activity } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
+}
+
+type ReviewCommentResult = { ok: true; comments: PullRequestReviewComment[] } | { ok: false; error: string }
+type ReviewActorResult = { ok: true; login: string } | { ok: false; error: string }
+type ReviewWriteResult = { ok: true } | { ok: false; error: string }
+const REVIEW_COMMENTS_LIMIT = 30
+const writingReviewComments = new Set<string>()
+
+function reviewResource(root: unknown, number: unknown) {
+  if (typeof root !== 'string' || typeof number !== 'number') return null
+  const pr = Object.values(found.get(root) ?? {}).find((pr) => pr.number === number)
+  const asked = pullRequestAsked(pr?.url)
+  if (!asked?.repo || asked.number !== number || asked.repo.split('/').some((part) => part === '.' || part === '..')) return null
+  return { root, url: pr!.url, repository: `repos/${asked.repo}`, pull: `repos/${asked.repo}/pulls/${number}` }
+}
+
+function reviewRow(raw: unknown, pull: string): PullRequestReviewComment | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as { id?: number; in_reply_to_id?: number; path?: string; line?: number; original_line?: number;
+    body?: string; user?: { login?: string }; reactions?: { total_count?: number }; pull_request_url?: string }
+  if (typeof r.pull_request_url !== 'string' || r.pull_request_url.toLowerCase() !== `https://api.github.com/${pull}` ||
+      !Number.isSafeInteger(r.id) || r.id! <= 0 || typeof r.path !== 'string' || typeof r.body !== 'string') return null
+  const line = r.line ?? r.original_line
+  return { id: r.id!, replyTo: Number.isSafeInteger(r.in_reply_to_id) ? r.in_reply_to_id : undefined,
+    path: r.path.slice(0, 1000), line: Number.isSafeInteger(line) ? line : undefined,
+    body: r.body.slice(0, 8000), author: typeof r.user?.login === 'string' ? r.user.login.slice(0, 100) : '',
+    reactions: Number.isSafeInteger(r.reactions?.total_count) ? r.reactions!.total_count! : 0 }
+}
+
+/** Fixtures serve the same REST records as gh. Never send a request while the review fixture is active. */
+function reviewFixture(): { login: string; comments: unknown[]; fail?: boolean } | undefined {
+  const stand = process.env.OYAKATA_E2E_REVIEW_COMMENTS
+  if (stand) return JSON.parse(readFileSync(stand, 'utf8'))
+}
+
+export async function listPullRequestReviewComments(root: unknown, number: unknown): Promise<ReviewCommentResult> {
+  const target = reviewResource(root, number)
+  if (!target) return { ok: false, error: 'There is no such pull request.' }
+  try {
+    const stand = reviewFixture()
+    const result = stand ? null : await gh(target.root, ['api', '--hostname', 'github.com',
+      `${target.pull}/comments?per_page=${REVIEW_COMMENTS_LIMIT}&sort=created&direction=desc`])
+    if (result?.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
+    const list: unknown = stand?.comments ?? JSON.parse(result?.out ?? 'null')
+    if (!Array.isArray(list)) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    return { ok: true, comments: list.slice(0, REVIEW_COMMENTS_LIMIT)
+      .map((row) => reviewRow(row, target.pull)).filter((row) => row !== null) }
+  } catch {
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  }
+}
+
+export async function pullRequestReviewActor(root: unknown, number: unknown, token?: string): Promise<ReviewActorResult> {
+  const target = reviewResource(root, number)
+  if (!target) return { ok: false, error: 'There is no such pull request.' }
+  try {
+    const stand = reviewFixture()
+    const result = stand ? null : await gh(target.root, ['api', '--hostname', 'github.com', 'user', '--jq', '.login'], 32 * 1024, false, { token })
+    if (result?.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
+    const login = (stand?.login ?? result?.out ?? '').trim()
+    return /^[\w-]{1,100}$/.test(login) ? { ok: true, login } : { ok: false, error: GITHUB_READ_MESSAGES.authentication }
+  } catch {
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  }
+}
+
+export async function writePullRequestReviewComment(root: unknown, number: unknown, request: unknown): Promise<ReviewWriteResult> {
+  const target = reviewResource(root, number)
+  if (!target || !request || typeof request !== 'object') return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  const asked = request as Partial<ReviewCommentWrite>
+  if (asked.url !== target.url) return { ok: false, error: 'The pull request changed. Open its menu again.' }
+  if (!Number.isSafeInteger(asked.id) || asked.id! <= 0 || typeof asked.login !== 'string' || !/^[\w-]{1,100}$/.test(asked.login))
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  const body = 'body' in asked && typeof asked.body === 'string' ? asked.body.trim() : ''
+  const reaction = 'reaction' in asked ? asked.reaction : undefined
+  if (asked.kind === 'reply' ? !body || body.length > 8000 : asked.kind !== 'reaction' || !GITHUB_REACTIONS.some((value) => value === reaction)) {
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  }
+  const key = target.pull
+  if (writingReviewComments.has(key)) return { ok: false, error: 'A GitHub response is still pending.' }
+  writingReviewComments.add(key)
+  try {
+    const stand = reviewFixture()
+    let token: string | undefined
+    if (!stand) {
+      // Pin the exact credential for both the account check and the write.
+      token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN
+      if (!token) {
+        const auth = await gh(target.root, ['auth', 'token', '--hostname', 'github.com'], 32 * 1024)
+        if (auth.failed || !auth.out.trim()) return { ok: false, error: GITHUB_READ_MESSAGES.authentication }
+        token = auth.out.trim()
+      }
+    }
+    const actor = await pullRequestReviewActor(root, number, token)
+    if (!actor.ok) return actor
+    if (actor.login.toLowerCase() !== asked.login.toLowerCase()) return { ok: false, error: 'The GitHub account changed. Reopen this action and try again.' }
+    const comment = `${target.repository}/pulls/comments/${asked.id}`
+    const read = stand ? null : await gh(target.root, ['api', '--hostname', 'github.com', comment], 1024 * 1024, false, { token })
+    if (read?.failed) return { ok: false, error: GITHUB_READ_MESSAGES[read.kind] }
+    const row = reviewRow(stand?.comments.find((record) => (record as { id?: unknown })?.id === asked.id) ??
+      JSON.parse(read?.out ?? 'null'), target.pull)
+    if (!row || row.id !== asked.id || (asked.kind === 'reply' && row.replyTo !== undefined)) {
+      return { ok: false, error: 'This review comment is no longer available.' }
+    }
+    if (stand) {
+      if (stand.fail) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+      // Keep the request available for the isolated test. Results are read from its fixture.
+      appendFileSync(process.env.OYAKATA_E2E_REVIEW_COMMENTS + '.writes', JSON.stringify(asked) + '\n')
+      return { ok: true }
+    }
+    const resource = asked.kind === 'reply' ? `${target.pull}/comments/${asked.id}/replies` : comment + '/reactions'
+    const input = JSON.stringify(asked.kind === 'reply' ? { body } : { content: reaction })
+    const sent = await gh(target.root, ['api', '--hostname', 'github.com', '--method', 'POST', resource, '--input', '-'],
+      1024 * 1024, false, { token, input })
+    return sent.failed ? { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] } : { ok: true }
+  } catch {
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  } finally {
+    writingReviewComments.delete(key)
+  }
 }
 
 /** Only the exact pull request shown for this branch can be closed or reopened. */
@@ -317,6 +443,19 @@ async function failedLog(root: string, check: PullRequestCheck): Promise<string>
   if (stand) return logTail(String((JSON.parse(readFileSync(stand, 'utf8')) as Record<string, unknown>)[`${job.run}/${job.job}`] ?? ''))
   const r = await gh(root, ['run', 'view', job.run, '--job', job.job, '--log-failed'], 32 * 1024 * 1024)
   return r.failed && !r.out ? '' : logTail(r.out)
+}
+
+export async function pullRequestCheckLog(root: unknown, number: unknown, link: unknown): Promise<
+  { ok: true; text: string } | { ok: false; error: string }> {
+  if (typeof root !== 'string' || typeof number !== 'number' || typeof link !== 'string' || !actionsJobOf(link) ||
+    !Object.values(found.get(root) ?? {}).some((pr) => pr.number === number)) {
+    return { ok: false, error: 'Its checks could not be read.' }
+  }
+  const checks = (await pullRequestChecks([{ root, number }]))[checksKey(root, number)] ?? []
+  const check = failingChecks(checks).find((check) => check.link === link)
+  if (!check) return { ok: false, error: 'This check no longer has a failed job.' }
+  const text = await failedLog(root, check)
+  return text ? { ok: true, text } : { ok: false, error: 'The failed job log could not be read.' }
 }
 
 /**

@@ -3,14 +3,15 @@
 // Reading changes leaves the repository alone. Explicit stage and unstage actions update its
 // index. Only folders of the app's own sessions are looked at.
 
-import { lstat, readFile, realpath } from 'node:fs/promises'
+import { lstat, readFile, realpath, unlink } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { addedFile, insidePath, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup } from '@oyakata/core'
 import { HUNK_TEXT_MAX, indexedDiff, indexedHunkPatch } from './indexedHunk'
 import { readBoundedFile } from './readBoundedFile'
 import { git } from './worktrees'
-import type { ChangeConflict, ChangeContextRequest, ChangePatch, ComparisonCommit, ConflictVersion, ImageChange, StageChangeResult, StageHunkResult } from '../shared/api'
+import type { ChangeConflict, ChangeContextRequest, ChangePatch, ComparisonCommit, ConflictVersion, GitOperation, ImageChange, OperationResult, StageChangeResult, StageHunkResult } from '../shared/api'
 
 /** A repository's folder (its top, or a worktree's) and its git folder. */
 export interface Repo {
@@ -96,19 +97,22 @@ const exactIndexPathspec = (file: string, ignoreCase = false) =>
   `:(top,glob${ignoreCase ? ',icase' : ''})${file.replace(/[\\*?\[]|.$/gsu, '\\$&')}`
 const NO_INDEX_HOOKS = ['-c', 'core.hooksPath=/dev/null']
 
-async function indexFilterOptions(repo: Repo, paths: string[]): Promise<string[] | 'filtered' | 'failed'> {
+async function indexFilterOptions(repo: Repo, paths: string[], checkout = false): Promise<string[] | 'filtered' | 'failed'> {
   const attrs = await gitIn(repo, ['check-attr', '-z', '--stdin', 'filter'], undefined, paths.join('\0') + '\0')
   if (!attrs.ok) return 'failed'
   if (attrs.out.split('\0').some((value, i) => i % 3 === 2 && value !== 'unspecified' && value !== 'unset')) return 'filtered'
-  // Disable configured drivers if attributes change after checking them. A newly selected
-  // driver fails conversion rather than quietly omitting a required filter.
+  return disabledFilters(repo, checkout)
+}
+
+// A newly selected driver fails conversion instead of executing a configured program.
+async function disabledFilters(repo: Repo, checkout: boolean): Promise<string[] | 'failed'> {
   const config = await gitIn(repo, ['config', '--null', '--list', '--name-only'])
   if (!config.ok) return 'failed'
   const drivers = new Set(config.out.split('\0').flatMap((key) => {
-    const driver = /^(filter\..+)\.(?:clean|process)$/s.exec(key)?.[1]
+    const driver = /^(filter\..+)\.(?:clean|smudge|process)$/s.exec(key)?.[1]
     return driver ? [driver] : []
   }))
-  return [...drivers].flatMap((driver) => ['-c', `${driver}.clean=`, '-c', `${driver}.process=`, '-c', `${driver}.required=true`])
+  return [...drivers].flatMap((driver) => ['-c', `${driver}.${checkout ? 'smudge' : 'clean'}=`, '-c', `${driver}.process=`, '-c', `${driver}.required=true`])
 }
 
 /** Update just the named file in the index, with both sides in the same operation for a rename. */
@@ -123,6 +127,90 @@ export async function stageChangeFile(folder: unknown, stage: unknown, path: unk
   const outcome = await gitIn(repo, [...NO_INDEX_HOOKS, ...filters, ...(stage ? ['add'] : ['reset', '--no-refresh', 'HEAD']),
     '--', ...paths.map((path) => exactIndexPathspec(path))])
   return outcome.ok ? 'ok' : 'failed'
+}
+
+/** Restores just this unstaged file from the index, or removes the confirmed untracked file. */
+export async function discardChangeFile(folder: unknown, path: unknown, untracked: unknown): Promise<OperationResult> {
+  if (!folderOk(folder) || !indexPath(path) || typeof untracked !== 'boolean') return 'failed'
+  const repo = await repoOf(folder)
+  if (!repo) return 'failed'
+  try {
+    const file = join(repo.top, path)
+    const metadata = await lstat(file).catch((error) => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    })
+    if (metadata?.isDirectory()) return 'stale'
+    const selector = exactIndexPathspec(path)
+    if (untracked) {
+      if (!metadata || (!metadata.isFile() && !metadata.isSymbolicLink())) return 'stale'
+      const root = await realpath(repo.top)
+      const parent = await realpath(dirname(file))
+      if (!sameFolder(parent, resolve(root, dirname(path)))) return 'stale'
+      const current = await newFiles(repo, selector)
+      if (!current?.includes(path)) return 'stale'
+      await unlink(file)
+      return 'ok'
+    }
+    const filters = await indexFilterOptions(repo, [path], true)
+    if (typeof filters === 'string') return filters
+    const diff = await gitIn(repo, ['-c', 'diff.autoRefreshIndex=false', 'diff', '--name-only', '-z', '--diff-filter=MDT', '--no-renames', '--no-ext-diff', '--no-textconv', '--', selector])
+    if (!diff.ok || !diff.out.split('\0').includes(path)) return 'stale'
+    const index = await gitIn(repo, ['ls-files', '--stage', '-z', '--', selector])
+    if (!index.ok || !/^(100(?:644|755)|120000) [0-9a-f]{40,64} 0\t/.test(index.out) ||
+      index.out.slice(index.out.indexOf('\t') + 1) !== path + '\0') return 'stale'
+    return (await gitIn(repo, [...NO_INDEX_HOOKS, ...filters, 'restore', '--worktree', '--', selector])).ok ? 'ok' : 'failed'
+  } catch {
+    return 'failed'
+  }
+}
+
+async function operationOf(repo: Repo): Promise<Omit<GitOperation, 'conflicts'> | null> {
+  const read = async (file: string) => {
+    try {
+      const path = join(repo.gitDir, file)
+      if (!(await lstat(path)).isFile()) return null
+      return (await readBoundedFile(path, 8192))?.toString('utf8').trim() || null
+    } catch {
+      return null
+    }
+  }
+  for (const dir of ['rebase-merge', 'rebase-apply']) {
+    const onto = await read(dir + '/onto')
+    const orig = onto && await read(dir + '/orig-head')
+    if (onto && orig && OBJECT_ID.test(onto) && OBJECT_ID.test(orig)) {
+      const step = await read(dir + '/msgnum') ?? await read(dir + '/next')
+      return { kind: 'rebase', token: createHash('sha256').update(JSON.stringify([dir, onto, orig, step])).digest('hex') }
+    }
+  }
+  const merge = await read('MERGE_HEAD')
+  const start = merge && await read('ORIG_HEAD')
+  return merge && start ? { kind: 'merge', token: createHash('sha256').update(merge + '\n' + start).digest('hex') } : null
+}
+
+export async function gitOperation(folder: unknown): Promise<GitOperation | null> {
+  const repo = folderOk(folder) && await repoOf(folder)
+  if (!repo) return null
+  const operation = await operationOf(repo)
+  if (!operation) return null
+  const found = await gitIn(repo, ['ls-files', '--unmerged', '-z'])
+  const paths = found.ok ? found.out.split('\0').flatMap((row) => {
+    const separator = row.indexOf('\t')
+    return separator >= 0 ? [row.slice(separator + 1)] : []
+  }).filter(indexPath) : []
+  return { ...operation, conflicts: [...new Set(paths)].slice(0, 100) }
+}
+
+export async function abortGitOperation(folder: unknown, kind: unknown, token: unknown): Promise<OperationResult> {
+  if (!folderOk(folder) || (kind !== 'merge' && kind !== 'rebase') || typeof token !== 'string') return 'failed'
+  const repo = await repoOf(folder)
+  if (!repo) return 'failed'
+  const filters = await disabledFilters(repo, true)
+  if (filters === 'failed') return filters
+  const current = await operationOf(repo)
+  if (current?.kind !== kind || current.token !== token) return 'stale'
+  const result = await gitIn(repo, [...NO_INDEX_HOOKS, ...filters, kind, '--abort'])
+  return result.ok ? 'ok' : /required filter|external filter/i.test(result.err) ? 'filtered' : 'failed'
 }
 
 type IndexDiffScope = 'staged' | 'unstaged'

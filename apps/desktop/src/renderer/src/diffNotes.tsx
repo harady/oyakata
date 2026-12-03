@@ -3,7 +3,7 @@
 // changes that sends them, together, to a session working in the folder.
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { STATUS_SHORT_LABEL, vendorById, type DiffNote, type SessionStatus, type VendorId } from '@oyakata/core'
+import { canSendDiffNote, STATUS_SHORT_LABEL, vendorById, type DiffNote, type SessionStatus, type VendorId } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
 import { t } from './i18n'
 
@@ -22,6 +22,7 @@ export interface ChangesNotes {
   targets: readonly NoteTarget[]
   add: (note: Pick<DiffNote, 'group' | 'file' | 'line' | 'text' | 'body'>) => void
   edit: (id: string, body: string) => void
+  resolve: (id: string, resolved: boolean) => void
   remove: (ids: readonly string[]) => void
   /** Sends the notes to a session in one message; whether it went. */
   send: (targetId: string, ids: readonly string[]) => Promise<boolean>
@@ -65,9 +66,16 @@ export function NoteEditor(props: { initial?: string; saveLabel: string; onSave:
 }
 
 /** A note as it shows under its line: what it says, whether it was sent; to edit or take away. */
-export function NoteCard(props: { note: DiffNote; showLine?: boolean; onEdit: (body: string) => void; onRemove: () => void }) {
+export function NoteCard(props: { note: DiffNote; showLine?: boolean; onEdit: (body: string) => void; onResolve: (resolved: boolean) => void; onRemove: () => void }) {
   const { note } = props
   const [editing, setEditing] = useState(false)
+  if (note.resolved) return (
+    <details className="diff-note sent">
+      <summary>{props.showLine ? t('Resolved note on line {n}', { n: note.line }) : t('Resolved note')}</summary>
+      <span className="diff-note-body">{note.body}</span>
+      <button type="button" className="mini" onClick={() => props.onResolve(false)}>{t('Reopen note')}</button>
+    </details>
+  )
   if (editing)
     return (
       <NoteEditor
@@ -89,6 +97,7 @@ export function NoteCard(props: { note: DiffNote; showLine?: boolean; onEdit: (b
           <button type="button" className="mini" onClick={() => setEditing(true)}>
             {t('Edit')}
           </button>
+          <button type="button" className="mini" onClick={() => props.onResolve(true)}>{t('Resolve note')}</button>
           <button type="button" className="mini" aria-label={t('Delete note')} title={t('Delete note')} onClick={props.onRemove}>
             ×
           </button>
@@ -107,7 +116,8 @@ export function NoteCard(props: { note: DiffNote; showLine?: boolean; onEdit: (b
  */
 export function NotesBar(props: { notes: ChangesNotes }) {
   const { notes, targets } = props.notes
-  const unsent = notes.filter((n) => n.sentAt === undefined)
+  const open = notes.filter(canSendDiffNote)
+  const unsent = open.filter((n) => n.sentAt === undefined)
   const [said, setSaid] = useState<string | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -117,23 +127,23 @@ export function NotesBar(props: { notes: ChangesNotes }) {
     timer.current = setTimeout(() => setSaid(null), 4000)
   }
   if (!notes.length) return null
-  const ids = (unsent.length ? unsent : notes).map((n) => n.id)
+  const ids = (unsent.length ? unsent : open).map((n) => n.id)
   return (
     <div className="notes-bar" role="group" aria-label={t('Notes for the agent')}>
       <span className="notes-count" aria-live="polite">
-        {said ?? (unsent.length ? t(unsent.length === 1 ? '1 note to send' : '{n} notes to send', { n: unsent.length }) : t('All notes sent'))}
+        {said ?? (unsent.length ? t(unsent.length === 1 ? '1 note to send' : '{n} notes to send', { n: unsent.length }) : t(open.length ? 'All notes sent' : 'All notes resolved'))}
       </span>
       <ChipMenu
         className="notes-send"
         below
-        label={unsent.length ? t('Send notes') : t('Send again')}
+        label={t(unsent.length ? 'Send notes' : open.length ? 'Send again' : 'Review notes')}
         title={t('Send notes to')}
       >
         {(close) => (
           <>
-            <p className="menu-heading">{t('Send notes to')}</p>
-            {targets.length === 0 && <p className="menu-note">{t('No agent works in this folder.')}</p>}
-            {targets.map((s, i) => (
+            {open.length > 0 && <p className="menu-heading">{t('Send notes to')}</p>}
+            {open.length > 0 && targets.length === 0 && <p className="menu-note">{t('No agent works in this folder.')}</p>}
+            {open.length > 0 && targets.map((s, i) => (
               <MenuItem
                 key={s.id}
                 label={s.title}
@@ -150,7 +160,7 @@ export function NotesBar(props: { notes: ChangesNotes }) {
               label={t('Copy notes')}
               onPick={() => {
                 close()
-                props.notes.copy(ids)
+                props.notes.copy(ids.length ? ids : notes.map((note) => note.id))
                 say(t('Copied'))
               }}
             />
