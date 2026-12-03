@@ -615,7 +615,9 @@ function makeDrawing(session: Session, e: Entry): Drawing {
   term.onData((data) => {
     if (!mutedReplies && d.replaying) return
     window.oyakata.write(session.id, data)
-    lastInputAt.set(session.id, Date.now())
+    // The terminal's word that it gained or lost focus (sent once the program asks for it, as the
+    // person moves between panes) is no typing there.
+    if (!FOCUS_REPORT.test(data)) lastInputAt.set(session.id, Date.now())
     // A lone Escape or Ctrl+C declines a prompt or interrupts the turn (its status follows where
     // its process runs, which sees the same keys): a prompt open in the chat goes.
     if (data === '\x1b' || data === '\x03') window.oyakata.releaseApprovals(session.id)
@@ -1823,6 +1825,8 @@ export function mayBeWorking(sessionId: string): boolean {
 // When something was last typed or sent into each terminal, so the app does not type
 // over someone in the middle of writing there.
 const lastInputAt = new Map<string, number>()
+/** What a terminal sends as it gains or loses focus, once the program asks for it (focus reporting). */
+const FOCUS_REPORT = /^\x1b\[[IO]$/
 export function inputWithin(sessionId: string, ms: number): boolean {
   return Date.now() - (lastInputAt.get(sessionId) ?? 0) < ms
 }
