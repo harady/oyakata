@@ -281,6 +281,11 @@ try {
   check('the transcript opens in a read-only viewer', await until(page, async () =>
     (await transcript.locator('pre').innerText()).includes('the headings are in order now')) &&
     !(await transcript.getByRole('textbox').count()))
+  const workbenchTabs = page.locator('.pane .tab')
+  const beforeTranscriptShortcut = await workbenchTabs.allInnerTexts()
+  await page.keyboard.press('Control+w')
+  check('the transcript keeps Ctrl+W from closing its workbench tab', await transcript.isVisible() &&
+    beforeTranscriptShortcut.length > 0 && JSON.stringify(await workbenchTabs.allInnerTexts()) === JSON.stringify(beforeTranscriptShortcut))
   await page.keyboard.press('Escape')
   check('closing the viewer returns to the history row', !(await transcript.isVisible()) &&
     await readmeHead.evaluate((el) => el === document.activeElement))
