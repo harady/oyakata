@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -132,6 +132,7 @@ try {
   for (const s of [other, behind, beside]) assert.equal(asked(s).length, 1, `${s.title} should be asked once`)
   assert.equal(asked(picking).length, 0, 'the one waiting on a choice is not asked over it')
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
+  // Its folder goes when it ends (see testData.mjs), as far as it can: removed here, a file still
+  // held would fail the check, and over the error it failed with, if any.
+  await app.close().catch(() => {})
 }
