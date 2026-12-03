@@ -42,6 +42,8 @@ export type ShortcutId =
   | 'nextSameKindTab'
   | 'previousSameKindTab'
   | 'recentTab'
+  | 'terminalPane'
+  | 'workbenchSlot'
   | 'conversationBack'
   | 'conversationForward'
   | 'toggleView'
@@ -100,6 +102,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'splitDown', keys: 'Ctrl+Shift+\\', label: 'Split down', group: 'Panes' },
   { id: 'closePane', keys: 'Ctrl+Shift+W', label: 'Close pane', group: 'Panes' },
   { id: 'evenPanes', keys: 'Ctrl+Shift+B', label: 'Make the panes the same size', group: 'Panes' },
+  { id: 'terminalPane', keys: 'Ctrl+`', label: 'Switch to the terminal or back', group: 'Panes' },
   { keys: 'Ctrl+L / Cmd+L', label: 'Go to line in the editor', group: 'Panes' },
   { keys: 'Alt+K', label: 'Reference selection in chat', group: 'Panes' },
   { keys: 'Ctrl+Shift+C / Shift+Cmd+C', label: 'Copy page URL (browser)', group: 'Panes' },
@@ -128,6 +131,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'clearUnread', keys: 'Shift+Esc', label: 'Mark all sessions as read', group: 'Window' },
   { id: 'shortcuts', keys: 'Ctrl+/', label: 'Keyboard shortcuts', group: 'Window' },
   { id: 'settings', keys: 'Ctrl+,', label: 'Settings', group: 'Window' },
+  { id: 'workbenchSlot', keys: 'Ctrl+Alt+1–9 / Ctrl+Alt+0', label: 'Switch workbench or create one', group: 'Window' },
   { id: 'zoomIn', keys: 'Ctrl+=', label: 'Zoom in', group: 'Window' },
   { id: 'zoomOut', keys: 'Ctrl+-', label: 'Zoom out', group: 'Window' },
   { id: 'resetZoom', keys: 'Ctrl+0', label: 'Actual size', group: 'Window' },
@@ -162,6 +166,7 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
   if (e.altKey) {
     if (!ctrl && !shift && letter(e, 'm') && !e.getModifierState?.('AltGraph')) return 'modelMenu'
     if (!ctrl || shift || e.getModifierState?.('AltGraph')) return null
+    if (/^[0-9]$/.test(e.key)) return 'workbenchSlot'
     if (e.key === ']') return 'nextSameKindTab'
     if (e.key === '[') return 'previousSameKindTab'
     if (letter(e, 'p')) return 'pinChat'
@@ -175,6 +180,8 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
     return null
   }
   if (e.key === 'Tab') return shift ? 'previousTab' : 'recentTab'
+  // A Japanese keyboard types the backtick with Shift, a US one without.
+  if (e.key === '`') return 'terminalPane'
   if (!shift && e.key === '[') return 'conversationBack'
   if (!shift && e.key === ']') return 'conversationForward'
   if (!shift && isBackslash(e)) return 'splitRight'
