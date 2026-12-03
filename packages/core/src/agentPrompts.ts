@@ -110,6 +110,45 @@ export function screenChoices(lines: readonly string[]): { number: number; label
   return out
 }
 
+export interface CodexModelSwitchMenu {
+  title: string
+  question: string
+  options: { number: number; label: string; description: string }[]
+}
+
+/**
+ * Codex's rate-limit model switch picker. Its numbers accept the options immediately. Other
+ * selectors may use different keys or require confirmation, so leave those to the terminal.
+ */
+export function codexModelSwitchMenu(lines: readonly string[]): CodexModelSwitchMenu | null {
+  if (lines.findLast((line) => line.trim())?.trim() !== 'enter select · esc back') return null
+  const screen = lines.filter((line) => line.trim())
+  const title = 'Approaching rate limits'
+  const start = screen.findLastIndex((line) => line.trim() === title)
+  if (start < 0 || screen.length - start > 14) return null
+  const question = screen[start + 1]?.trim() ?? ''
+  const model = /^Switch to ([\w.-]+) for lower credit usage\?$/.exec(question)?.[1]
+  if (!model) return null
+  const labels = [`Switch to ${model}`, 'Keep current model', 'Keep current model (never show again)']
+  const options: CodexModelSwitchMenu['options'] = []
+  let selected = 0
+  for (const line of screen.slice(start + 2, -1)) {
+    const row = /^\s*([›❯]\s+)?([1-3])\.\s+(\S.*)$/.exec(line)
+    if (row) {
+      const number = Number(row[2])
+      const [label = '', description = ''] = row[3]!.trim().split(/\s{2,}/, 2)
+      if (number !== options.length + 1 || label !== labels[number - 1]) return null
+      if (row[1]) selected++
+      options.push({ number, label, description })
+    } else {
+      const option = options.at(-1)
+      if (!option?.description || !/^\s{4,}\S/.test(line)) return null
+      option.description += ` ${line.trim()}`
+    }
+  }
+  return options.length === labels.length && selected === 1 ? { title, question, options } : null
+}
+
 /** A line of Claude Code's input box: the rule drawn above and below the prompt. */
 const INPUT_RULE = /^\s*─{8,}\s*$/
 /**

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { askAnswered, askAnswerKeys, claudeInputEmpty, claudeInputHolds, claudeInputTyped, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, selectorOpen } from './index.ts'
+import { askAnswered, askAnswerKeys, claudeInputEmpty, claudeInputHolds, claudeInputTyped, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, selectorOpen } from './index.ts'
 
 const color = { question: 'Which color?', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }
 const toppings = { question: 'Which toppings?', options: [{ label: 'Egg' }, { label: 'Leek' }, { label: 'Pork' }], multiSelect: true }
@@ -51,6 +51,38 @@ test('the choices a selector shows are read off the screen, in order from 1', ()
   assert.deepEqual(screenChoices(['Steps: 2. not a list', 'nothing here']), [])
   assert.equal(isFeedbackChoice('Tell Claude what to change'), true)
   assert.equal(isFeedbackChoice('Yes, manually approve edits'), false)
+})
+
+const modelSwitch = [
+  '  Approaching rate limits',
+  '  Switch to sample-mini for lower credit usage?',
+  '',
+  '› 1. Switch to sample-mini                  Uses fewer credits',
+  '                                            for short tasks.',
+  '  2. Keep current model',
+  '  3. Keep current model (never show again)  Hide model reminders.',
+  '',
+  '  enter select · esc back',
+]
+
+test('reads the Codex model switch question and its numbered shortcuts', () => {
+  assert.deepEqual(codexModelSwitchMenu(['  1. Old output', ...modelSwitch]), {
+    title: 'Approaching rate limits',
+    question: 'Switch to sample-mini for lower credit usage?',
+    options: [
+      { number: 1, label: 'Switch to sample-mini', description: 'Uses fewer credits for short tasks.' },
+      { number: 2, label: 'Keep current model', description: '' },
+      { number: 3, label: 'Keep current model (never show again)', description: 'Hide model reminders.' },
+    ],
+  })
+})
+
+test('leaves other or partial menus to the terminal', () => {
+  assert.equal(codexModelSwitchMenu(modelSwitch.slice(1)), null)
+  assert.equal(codexModelSwitchMenu(modelSwitch.filter((line) => !line.startsWith('  2.'))), null)
+  assert.equal(codexModelSwitchMenu([...modelSwitch, '› Write a test']), null)
+  assert.equal(codexModelSwitchMenu(modelSwitch.map((line) => line.replace('enter select', 'enter continue'))), null)
+  assert.equal(codexModelSwitchMenu(modelSwitch.map((line) => line.replace('› 1.', '  1.'))), null)
 })
 
 // Screens as Claude Code 2.1 and Codex draw them, read off a terminal and trimmed (private
