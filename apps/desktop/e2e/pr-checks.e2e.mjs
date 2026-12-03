@@ -46,13 +46,14 @@ writeFileSync(issues, JSON.stringify([
   { number: 12, title: 'Invalid address', state: 'OPEN', url: 'file:///tmp/issue', updatedAt: '2026-01-01T00:00:00Z' },
 ]))
 const job = (n) => `https://github.com/example/app/actions/runs/11/job/${n}`
+const buildJob = 'https://github.com/other-org/build-checks/actions/runs/11/job/2?pr=7'
 const checksFile = join(userData, 'checks.json')
 writeFileSync(
   checksFile,
   JSON.stringify({
     7: [
       { bucket: 'pass', name: 'lint', state: 'SUCCESS', link: job(1), workflow: 'CI' },
-      { bucket: 'fail', name: 'build', state: 'FAILURE', link: job(2), workflow: 'CI' },
+      { bucket: 'fail', name: 'build', state: 'FAILURE', link: buildJob, workflow: 'CI' },
       { bucket: 'pending', name: 'e2e', state: 'IN_PROGRESS', link: job(3), workflow: 'CI' },
     ],
     8: [{ bucket: 'fail', name: 'spelling', state: 'FAILURE', link: job(4), workflow: 'Docs' }],
@@ -71,7 +72,11 @@ reviewFixture('first-user')
 const reviewWrites = reviewComments + '.writes'
 const writes = () => existsSync(reviewWrites) ? readFileSync(reviewWrites, 'utf8').trim().split('\n').map(JSON.parse) : []
 const logsFile = join(userData, 'logs.json')
-writeFileSync(logsFile, JSON.stringify({ '11/2': 'compiling…\nsrc/loader.ts(3,7): error TS2322: expected 2\n', '11/4': 'teh: did you mean the?\n' }))
+writeFileSync(logsFile, JSON.stringify({
+  [JSON.stringify(['run', 'view', '11', '--repo', 'github.com/other-org/build-checks', '--job', '2', '--log-failed'])]:
+    'compiling…\nsrc/loader.ts(3,7): error TS2322: expected 2\n',
+  [JSON.stringify(['run', 'view', '11', '--repo', 'github.com/example/app', '--job', '4', '--log-failed'])]: 'teh: did you mean the?\n',
+}))
 
 // The stand-in: draws a prompt, writes down a paste when it ends, and whether Enter followed.
 const fake = join(userData, 'fake-agent.mjs')
@@ -178,7 +183,7 @@ try {
   await shot('pr-checks-1-list.png')
   await list.getByRole('button', { name: 'View failed log for build' }).click()
   const failedLog = list.getByRole('region', { name: 'Failed log for build' })
-  check('a failed GitHub Actions job opens its log in the check list', await until(page, async () =>
+  check('a failed GitHub Actions job opens its log from the repository in its link', await until(page, async () =>
     (await failedLog.locator('pre').textContent())?.includes('error TS2322: expected 2')))
   check('running and passing jobs have no failed log action', (await list.getByRole('button', { name: /View failed log/ }).count()) === 1)
   await list.getByRole('button', { name: 'View failed log for build' }).click()
@@ -188,7 +193,7 @@ try {
   const pasted = join(userData, 'codex.paste.txt')
   check('Fix failing checks puts a message in the agent’s terminal', await until(page, async () => existsSync(pasted), 15000))
   const got = existsSync(pasted) ? readFileSync(pasted, 'utf8').replace(/\r/g, '\n') : ''
-  check('naming the pull request and its failing check, with where it is', got.startsWith('Look into the failing checks of pull request #7 (Fix the loader), https://github.com/example/app/pull/7') && got.includes(`- build (CI): ${job(2)}`), got.slice(0, 300))
+  check('naming the pull request and its failing check, with where it is', got.startsWith('Look into the failing checks of pull request #7 (Fix the loader), https://github.com/example/app/pull/7') && got.includes(`- build (CI): ${buildJob}`), got.slice(0, 300))
   check('with the end of its log', got.includes('error TS2322: expected 2'))
   check('only the failing one', !got.includes('- lint') && !got.includes('- e2e'))
   check('and the list closes', (await list.count()) === 0)
@@ -206,7 +211,7 @@ try {
   await shot('pr-checks-2-chat.png')
 
   // All passed since: the mark says so, read again with the pull requests.
-  writeFileSync(checksFile, JSON.stringify({ 7: [{ bucket: 'pass', name: 'build', state: 'SUCCESS', link: job(2), workflow: 'CI' }], 8: [] }))
+  writeFileSync(checksFile, JSON.stringify({ 7: [{ bucket: 'pass', name: 'build', state: 'SUCCESS', link: buildJob, workflow: 'CI' }], 8: [] }))
   // A pull request's checks are read again no sooner than 20 seconds after they were.
   await advanceMainTime(app, 21_000)
   await page.reload()

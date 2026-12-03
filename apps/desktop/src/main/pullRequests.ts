@@ -439,9 +439,10 @@ export async function pullRequestChecks(items: unknown): Promise<Record<string, 
 async function failedLog(root: string, check: PullRequestCheck): Promise<string> {
   const job = actionsJobOf(check.link)
   if (!job) return ''
+  const args = ['run', 'view', job.run, '--repo', `github.com/${job.repo}`, '--job', job.job, '--log-failed']
   const stand = process.env.OYAKATA_E2E_CHECK_LOGS
-  if (stand) return logTail(String((JSON.parse(readFileSync(stand, 'utf8')) as Record<string, unknown>)[`${job.run}/${job.job}`] ?? ''))
-  const r = await gh(root, ['run', 'view', job.run, '--job', job.job, '--log-failed'], 32 * 1024 * 1024)
+  if (stand) return logTail(String((JSON.parse(readFileSync(stand, 'utf8')) as Record<string, unknown>)[JSON.stringify(args)] ?? ''))
+  const r = await gh(root, args, 32 * 1024 * 1024)
   return r.failed && !r.out ? '' : logTail(r.out)
 }
 
