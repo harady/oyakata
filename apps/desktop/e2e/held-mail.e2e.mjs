@@ -185,10 +185,12 @@ const launch = async (keep) => {
   return { proc, browser, page }
 }
 const quit = async ({ proc, browser, page }) => {
-  await page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
-  await until(() => !alive(proc.pid), 30_000)
-  await browser.close().catch(() => {})
-  await sleep(1000)
+  // Electron can quit before the renderer answers. Wait for this instance to exit and let
+  // Playwright disconnect without waiting for the closed browser's reply (as in host.e2e.mjs).
+  void page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
+  const exited = await until(() => proc.exitCode !== null || proc.signalCode !== null, 30_000)
+  void browser.close().catch(() => {})
+  if (!exited) throw new Error(`App ${proc.pid} did not quit`)
 }
 const statusOf = (page, title) => page.locator('.sidebar .session', { hasText: title }).first().locator('.status').getAttribute('title').catch(() => null)
 /** `oyakata <args>`, run in the Codex stand-in's session (its own address). */
