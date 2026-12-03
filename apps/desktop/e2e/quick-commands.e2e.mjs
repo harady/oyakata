@@ -1,7 +1,7 @@
 // Runs hidden against two project folders and a linked checkout made for this check.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -197,6 +197,5 @@ try {
   assert.equal(await menu().getByRole('textbox', { name: 'Local preview address' }).inputValue(), previewAddress, 'the saved preview address is restored when editing')
   console.log('PASS the edited command survives an app restart and can be deleted')
 } finally {
-  await app?.close()
-  rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  await app?.close().catch(() => {})
 }
