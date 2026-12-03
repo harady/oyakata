@@ -2,9 +2,13 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { BrowserSiteDataResult } from '../../shared/api'
 import { t } from './i18n'
 
-export function BrowserSiteDataDialog(props: { guestId: number; origin: string; onClose: () => void }) {
+export function BrowserSiteDataDialog(props: (
+  { guestId: number; origin: string } | { guestId?: never; origin?: never }
+) & { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
+  const site = props.origin
+  const action = site ? 'Clear site data' : 'Clear browser cookies'
   const [cookies, setCookies] = useState(false)
   const [status, setStatus] = useState<'ready' | 'clearing' | BrowserSiteDataResult>('ready')
   useEffect(() => { dialog.current?.showModal() }, [])
@@ -12,7 +16,10 @@ export function BrowserSiteDataDialog(props: { guestId: number; origin: string; 
   const clear = async () => {
     if (status !== 'ready' && status !== 'failed') return
     setStatus('clearing')
-    const result = await window.oyakata.clearBrowserSiteData(props.guestId, props.origin, cookies).catch(() => 'failed' as const)
+    const operation = props.origin === undefined
+      ? window.oyakata.clearBrowserCookies()
+      : window.oyakata.clearBrowserSiteData(props.guestId, props.origin, cookies)
+    const result = await operation.catch(() => 'failed' as const)
     setStatus(result)
   }
 
@@ -28,26 +35,26 @@ export function BrowserSiteDataDialog(props: { guestId: number; origin: string; 
         if (!clearing) props.onClose()
       }}
     >
-      <header className="modal-head"><h1 id={title}>{t('Clear site data')}</h1></header>
-      <p className="browser-site-origin"><strong>{props.origin}</strong></p>
+      <header className="modal-head"><h1 id={title}>{t(action)}</h1></header>
+      {site && <p className="browser-site-origin"><strong>{site}</strong></p>}
       {status === 'cleared' ? (
-        <p role="status">{t('Site data cleared.')}</p>
+        <p role="status">{t(site ? 'Site data cleared.' : 'Browser cookies cleared.')}</p>
       ) : status === 'site-changed' ? (
         <p role="alert">{t('The tab has moved to a different site. Open the menu again to clear its data.')}</p>
       ) : (
         <>
-          <p>{t('Remove saved storage for this site in the built-in browser?')}</p>
-          <label className="browser-site-cookies">
+          <p>{t(site ? 'Remove saved storage for this site in the built-in browser?' : 'Remove cookies for every site in the built-in browser? This may sign you out of sites.')}</p>
+          {site && <label className="browser-site-cookies">
             <input type="checkbox" checked={cookies} disabled={clearing} onChange={(e) => setCookies(e.target.checked)} />
             {t('Also clear cookies')}
-          </label>
+          </label>}
           {cookies && <p>{t('Clearing cookies may sign you out of this site. Other pages that share its cookies may also be affected.')}</p>}
-          {status === 'failed' && <p role="alert">{t('Could not finish clearing the selected site data.')}</p>}
+          {status === 'failed' && <p role="alert">{t(site ? 'Could not finish clearing the selected site data.' : 'Could not clear browser cookies.')}</p>}
         </>
       )}
       <footer>
         <button type="button" disabled={clearing} onClick={props.onClose} autoFocus>{t(finished ? 'Close' : 'Cancel')}</button>
-        {!finished && <button type="button" className="primary" disabled={clearing} onClick={() => void clear()}>{t(clearing ? 'Clearing…' : 'Clear site data')}</button>}
+        {!finished && <button type="button" className="primary" disabled={clearing} onClick={() => void clear()}>{t(clearing ? 'Clearing…' : action)}</button>}
       </footer>
     </dialog>
   )

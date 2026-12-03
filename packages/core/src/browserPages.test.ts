@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import {
   addWorkbench,
   browserAddress,
+  browserAddressOrSearch,
+  matchLocalBrowserPages,
+  matchingWebAddress,
   closeTab,
   createInitialState,
   fileAddress,
@@ -34,6 +37,30 @@ test('what an address typed or a link is taken to mean', () => {
   assert.equal(browserAddress('file:///C:/site/report.html'), 'file:///C:/site/report.html')
   // Nothing else is ever loaded.
   for (const no of ['', 'javascript:alert(1)', 'data:text/html,x', 'chrome://settings', 'ftp://example.com', 'two words', 'file://server/share']) assert.equal(browserAddress(no), null, no)
+})
+
+test('the address field searches words and an explicit query while retaining address validation', () => {
+  assert.equal(browserAddressOrSearch(' localhost:5173/app '), 'http://localhost:5173/app')
+  assert.equal(browserAddressOrSearch('file:///C:/docs/page.html'), 'file:///C:/docs/page.html')
+  for (const query of ['hello world', '? example.com', '? one/two & three']) {
+    const address = new URL(browserAddressOrSearch(query)!)
+    assert.equal(address.hostname, 'www.google.com')
+    assert.equal(address.searchParams.get('q'), query.replace(/^\?\s*/, ''))
+  }
+  for (const input of ['', '? ', 'javascript:alert(1)', 'https://', './docs/index.html', 'C:\\docs\\index.html']) {
+    assert.equal(browserAddressOrSearch(input), null, input)
+  }
+})
+
+test('history ranks exact matches first and web tabs keep distinct destinations', () => {
+  const approximate = 'http://localhost:3000/newest-page'
+  const exact = 'http://localhost:3000/nepa'
+  assert.deepEqual(matchLocalBrowserPages([approximate, exact, 'http://localhost/a'], 'NEPA'), [exact, approximate])
+  const address = new URL('https://example.com/path?term=old#section')
+  assert.equal(matchingWebAddress('https://EXAMPLE.com:443/path?term=old#section', address), true)
+  assert.equal(matchingWebAddress('https://example.com/path?term=new#section', address), false)
+  assert.equal(matchingWebAddress('https://example.com/path?term=old#other', address), false)
+  assert.equal(matchingWebAddress('about:blank', address), false)
 })
 
 test('a file’s address from its path', () => {

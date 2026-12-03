@@ -3,9 +3,9 @@
 // the tab is shown and when refreshed; nothing of it runs while the tab is not shown (see
 // main/history.ts for how little of each file is read).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { folderName, HISTORY_VENDORS, pastConversationIn, pastConversationMatches, planLaunch, vendorById, type HistoryVendor, type PastConversation, type PastTurn, type VendorId } from '@oyakata/core'
+import { folderName, HISTORY_VENDORS, pastConversationIn, pastConversationMatches, planLaunch, vendorById, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript, type VendorId } from '@oyakata/core'
 import { AgentMark } from './agentMark'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
@@ -42,7 +42,7 @@ export function HistoryView(props: {
   projectFolder: string | null
   /** The conversations sessions of the app hold (see conversationKey). */
   inApp: ReadonlySet<string>
-  onResume: (c: PastConversation) => void
+  onResume: (c: PastConversation, view?: 'terminal') => void
   commandFor: (vendor: VendorId) => string
 }) {
   const [scope, setScopeState] = useState<HistoryScope>(loadScope)
@@ -143,7 +143,7 @@ export function HistoryView(props: {
               open={open === c.file}
               inApp={props.inApp.has(key)}
               onToggle={() => setOpen(open === c.file ? null : c.file)}
-              onResume={() => props.onResume(c)}
+              onResume={(view) => props.onResume(c, view)}
               commandFor={props.commandFor}
             />
           )
@@ -175,11 +175,12 @@ export function HistoryView(props: {
 
 function HistoryRow(props: {
   c: PastConversation; now: number; time: number; open: boolean; inApp: boolean
-  onToggle: () => void; onResume: () => void; commandFor: (vendor: VendorId) => string
+  onToggle: () => void; onResume: (view?: 'terminal') => void; commandFor: (vendor: VendorId) => string
 }) {
   const { c } = props
   const row = useRef<HTMLButtonElement>(null)
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const [readingTranscript, setReadingTranscript] = useState(false)
   const close = useCallback((restoreFocus: boolean) => {
     setAt(null)
     if (restoreFocus) row.current?.focus()
@@ -193,7 +194,7 @@ function HistoryRow(props: {
         className="history-head"
         aria-expanded={props.open}
         onClick={props.onToggle}
-        onDoubleClick={props.onResume}
+        onDoubleClick={() => props.onResume()}
         onContextMenu={(e) => {
           e.preventDefault()
           e.stopPropagation()
@@ -215,13 +216,19 @@ function HistoryRow(props: {
         </span>
       </button>
       {props.open && <HistoryDetails c={c} inApp={props.inApp} onResume={props.onResume} />}
-      {at && <HistoryCopyMenu conversation={c} at={at} command={props.commandFor(c.vendor)} close={close} />}
+      {at && <HistoryMenu conversation={c} at={at} command={props.commandFor(c.vendor)} close={close}
+        openTranscript={() => setReadingTranscript(true)} resumeInTerminal={props.inApp ? undefined : () => props.onResume('terminal')} />}
+      {readingTranscript && <HistoryTranscriptDialog conversation={c} onClose={() => {
+        setReadingTranscript(false)
+        row.current?.focus()
+      }} />}
     </li>
   )
 }
 
-function HistoryCopyMenu(props: {
+function HistoryMenu(props: {
   conversation: PastConversation; at: { x: number; y: number }; command: string; close: (restoreFocus: boolean) => void
+  openTranscript: () => void; resumeInTerminal?: () => void
 }) {
   const menu = useRef<HTMLDivElement>(null)
   const { close, conversation: c } = props
@@ -258,25 +265,67 @@ function HistoryCopyMenu(props: {
       className="options-menu tab-menu"
       role="menu"
       aria-label={t('Conversation actions')}
-      style={{ left: Math.min(props.at.x, window.innerWidth - 248), top: Math.min(props.at.y, window.innerHeight - 120) }}
+      style={{ left: Math.min(props.at.x, window.innerWidth - 248), top: Math.max(8, Math.min(props.at.y, window.innerHeight - 220)), maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' }}
       onKeyDown={(e) => menuKeys(e.nativeEvent)}
     >
       <MenuList>
+        {resume.resumed && props.resumeInTerminal && (
+          <button type="button" className="menu-item" role="menuitem" onClick={() => { close(true); props.resumeInTerminal?.() }}>
+            {t('Resume in terminal')}
+          </button>
+        )}
         {resume.resumed && (
           <button type="button" className="menu-item" role="menuitem" onClick={() => copy(resume.command)}>{t('Copy resume command')}</button>
         )}
         <button type="button" className="menu-item" role="menuitem" onClick={() => copy(c.id)}>{t('Copy conversation ID')}</button>
         <button type="button" className="menu-item" role="menuitem" onClick={() => copy(c.file)}>{t('Copy transcript path')}</button>
+        <button type="button" className="menu-item" role="menuitem" onClick={() => { close(false); props.openTranscript() }}>
+          {t('Open transcript')}
+        </button>
+        <button type="button" className="menu-item" role="menuitem" onClick={() => {
+          close(true)
+          void window.oyakata.openFile(c.file, undefined, 'reveal').then((why) => { if (why) window.alert(t(why)) })
+        }}>{t('Reveal transcript')}</button>
       </MenuList>
     </div>,
     document.body,
   )
 }
 
+function HistoryTranscriptDialog({ conversation, onClose }: { conversation: PastConversation; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const title = useId()
+  const [result, setResult] = useState<PastTranscript | null>()
+  useEffect(() => {
+    let live = true
+    dialog.current?.showModal()
+    void window.oyakata.pastTranscript(conversation.file, conversation.vendor).then(
+      (transcript) => { if (live) setResult(transcript) },
+      () => { if (live) setResult(null) },
+    )
+    return () => { live = false }
+  }, [conversation.file, conversation.vendor])
+  const close = () => {
+    dialog.current?.close()
+    onClose()
+  }
+  return <dialog ref={dialog} className="modal history-transcript" aria-labelledby={title}
+    onCancel={(event) => { event.preventDefault(); close() }}>
+    <header className="modal-head">
+      <h1 id={title}>{t('Conversation transcript')}</h1>
+      <button type="button" className="mini" aria-label={t('Close')} autoFocus onClick={close}>×</button>
+    </header>
+    {result ? <>
+      {result.truncated && <p className="history-note">{t('Showing the latest part of this transcript.')}</p>}
+      <pre tabIndex={0}>{result.text}</pre>
+    </> : <p role="status" className="history-note">{t(result === null ? 'The conversation could not be read.' : 'Reading…')}</p>}
+  </dialog>
+}
+
 /** A conversation's details, read when it is opened: where it was had, what was asked first, and its latest turns. */
 function HistoryDetails(props: { c: PastConversation; inApp: boolean; onResume: () => void }) {
   const { c } = props
-  const [details, setDetails] = useState<{ firstPrompt: string; turns: PastTurn[]; folderThere: boolean } | null | undefined>(undefined)
+  const [details, setDetails] = useState<PastConversationDetails | null>()
   useEffect(() => {
     let live = true
     void window.oyakata.pastConversationDetails(c.file, c.vendor).then((d) => live && setDetails(d))
@@ -297,6 +346,10 @@ function HistoryDetails(props: { c: PastConversation; inApp: boolean; onResume: 
         <p className="history-note">{t('The conversation could not be read.')}</p>
       ) : (
         <>
+          {(details.model || details.messageCount !== undefined) && <p className="history-note">
+            {[details.model && t('Model: {model}', { model: details.model }),
+              details.messageCount !== undefined && t('{n} text messages', { n: details.messageCount })].filter(Boolean).join(' · ')}
+          </p>}
           {details.firstPrompt && (
             <section>
               <h4>
