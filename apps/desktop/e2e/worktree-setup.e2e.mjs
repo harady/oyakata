@@ -23,16 +23,17 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
 // While this file is there, the setup fails.
 const failing = join(userData, 'fail-setup')
+const holdSetup = join(userData, 'hold-setup')
 const repo = join(userData, 'app')
 mkdirSync(repo)
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' }).trim()
 git(repo, 'init', '-q', '-b', 'main')
-// The setup: takes a moment, then leaves a file in the worktree it ran in, or fails.
+// The setup can be held while the UI is checked, then leaves a file in its worktree or fails.
 writeFileSync(
   join(repo, 'setup.mjs'),
   `import { existsSync, writeFileSync } from 'node:fs'
 console.log('setting up')
-await new Promise((r) => setTimeout(r, 2500))
+while (existsSync(${JSON.stringify(holdSetup)})) await new Promise((r) => setTimeout(r, 100))
 if (existsSync(${JSON.stringify(failing)})) {
   console.log('the setup broke')
   process.exit(3)
@@ -128,11 +129,13 @@ const setupEnvMatches = (session) => {
 try {
   await page.waitForSelector('.pane .xterm')
 
-  // It succeeds: the agent waits for it, then starts, and the setup's own terminal goes.
+  // It succeeds: hold it until we have seen the agent waiting beside the running setup.
+  writeFileSync(holdSetup, '')
   const first = await startInWorktree()
   check('the agent waits while the setup runs, and the pane says so', (await until(async () => (await bar.innerText()).includes('The agent starts once the setup command has finished.'), 10_000)) && !ran(first, 'agent-started.txt'))
-  check('the setup runs in a terminal beside it', await until(() => setupShells().length === 1, 10_000))
+  check('the setup runs in a terminal beside it', await until(async () => setupShells().length === 1 && (await page.locator('.pane .xterm-rows', { hasText: 'setting up' }).count()) === 1, 10_000))
   await shot('worktree-setup-1-running.png')
+  rmSync(holdSetup)
   check('then the agent starts', await until(() => ran(first, 'agent-started.txt')))
   check('after the setup, in the new worktree', ran(first, 'setup-done.txt') && statSync(join(first.cwd, 'agent-started.txt')).mtimeMs >= statSync(join(first.cwd, 'setup-done.txt')).mtimeMs)
   check('the setup gets the main checkout, the new checkout and its name', setupEnvMatches(first))

@@ -1,11 +1,12 @@
 import { basename, isAbsolute } from 'node:path'
 import {
-  defaultVendor, isNetworkPath, projectKey, SESSION_NEW_AGENTS, vendorById, vendorCommand,
+  defaultVendor, githubWorkItem, isNetworkPath, projectKey, SESSION_NEW_AGENTS, vendorById, vendorCommand,
   type AppState, type CliInventoryRequest, type CliReply, type Session,
 } from '@oyakata/core'
-import { currentCheckout } from './cliWorktrees'
+import type { WorktreeList } from '../shared/api'
+import { currentCheckout, selectCheckout } from './cliWorktrees'
 import { canStart } from './hiddenRun'
-import { listRepositoryCheckouts } from './worktrees'
+import { listRepositoryCheckouts, sameFolder } from './worktrees'
 
 interface RunningSession {
   folder: string
@@ -41,32 +42,47 @@ async function repositories(state: AppState, json: boolean): Promise<CliReply> {
   return listing(rows, json, (row) => `${JSON.stringify(row.name)}\t${JSON.stringify(row.path)}`, 'No local repositories found')
 }
 
+async function references(repo: WorktreeList, sessions: Session[], from: string, selector: string, json: boolean): Promise<CliReply> {
+  const checkout = await selectCheckout(from, repo.worktrees, selector)
+  if (!checkout) return { ok: false, message: "oyakata: no matching checkout in this session's Git repository" }
+  const links = sessions.flatMap((session) => {
+    const tree = session.worktree
+    if (session.draft || !tree || tree.branch !== checkout.branch || !sameFolder(tree.root, repo.root) || !sameFolder(tree.path, checkout.path)) return []
+    const link = githubWorkItem(tree.githubLink)
+    return link ? [link] : []
+  })
+  const unique = new Map(links.map((link) => [link.url.toLowerCase(), link]))
+  return listing([...unique.values()], json, (link) => link.url, 'No saved links for this checkout')
+}
+
 export async function inventoryCommand(
   request: CliInventoryRequest,
   state: AppState | null,
   home: string | undefined,
+  from: string | undefined,
   running: (session: Session) => RunningSession | undefined,
 ): Promise<CliReply> {
   if (!state) return { ok: false, message: 'oyakata: the app is still loading' }
   if (request.what === 'agents') return installedAgents(state.settings, request.json)
   if (request.what === 'repos') return repositories(state, request.json)
 
-  const live = state.sessions.flatMap((session) => {
+  const live = () => state.sessions.flatMap((session) => {
     if (session.draft || session.archived) return []
     const process = running(session)
     if (!process) return []
     return [{ id: session.id, name: session.title, agent: session.vendor, ...process }]
   })
   if (request.what === 'terminals') {
-    const terminals = live.filter((row) => row.terminal).map(({ terminal: _terminal, ...row }) => row)
+    const terminals = live().filter((row) => row.terminal).map(({ terminal: _terminal, ...row }) => row)
     return listing(terminals, request.json, (row) => `${row.id}\t${JSON.stringify(row.name)}\t${row.agent}\t${JSON.stringify(row.folder)}`, 'No running terminals')
   }
   if (!home) return { ok: false, message: 'oyakata: the folder of this session is not known' }
   const repo = await listRepositoryCheckouts(home)
   if (!repo?.worktrees.length) return { ok: false, message: "oyakata: could not list checkouts of this session's Git repository" }
+  if (request.what === 'references') return references(repo, state.sessions, from ?? home, request.selector, request.json)
   const sessionIdsByPath = new Map(repo.worktrees.map((checkout) => [checkout.path, [] as string[]]))
   const byFolder = new Map<string, Awaited<ReturnType<typeof currentCheckout>>>()
-  for (const { id, folder } of live) {
+  for (const { id, folder } of live()) {
     if (!byFolder.has(folder)) byFolder.set(folder, await currentCheckout(folder, repo.worktrees))
     const checkout = byFolder.get(folder)
     if (checkout) sessionIdsByPath.get(checkout.path)?.push(id)

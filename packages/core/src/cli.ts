@@ -103,11 +103,10 @@ export type CliWorktreeRequest = { kind: 'worktree-inspect'; json: boolean } & (
   | { action: 'show'; selector: string }
 )
 
-export interface CliInventoryRequest {
-  kind: 'inventory'
-  what: 'repos' | 'worktrees' | 'terminals' | 'agents'
-  json: boolean
-}
+export type CliInventoryRequest = { kind: 'inventory'; json: boolean } & (
+  | { what: 'repos' | 'worktrees' | 'terminals' | 'agents' }
+  | { what: 'references'; selector: string }
+)
 
 export type CliRequest =
   /** `session`: another session to rename (set by the app once it has checked it may; never typed). */
@@ -197,6 +196,8 @@ export const CLI_HELP = [
   '  repo list [--json]         List local Git repositories used in the app',
   '  terminal list [--json]     List running terminal sessions',
   '  agent installed [--json]   List installed agents available to session new',
+  '  reference list [--worktree <current|active|path:PATH|branch:NAME>] [--json]',
+  '                            List saved GitHub links for a checkout in this repository',
   '  file diff <file> [--staged] [--json]',
   '                            Open the file’s unstaged or staged diff in Changes',
   '  file open-changed [--json] Open changed files as tabs beside this session',
@@ -215,7 +216,7 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (!target || target === 'help' || target === '--help' || target === '-h') return { ok: true, message: CLI_HELP }
   // Asked about a command: the help, and nothing done (a session is never renamed "--help").
   const asksHelp = (word: string | undefined) => word === '--help' || word === '-h'
-  if (asksHelp(action) || (rest.length === 1 && action !== '--' && asksHelp(rest[0])) || (['session', 'workbench', 'worktree', 'repo', 'terminal', 'agent'].includes(target) && action === 'help' && !rest.length)) {
+  if (asksHelp(action) || (rest.length === 1 && action !== '--' && asksHelp(rest[0])) || (['session', 'workbench', 'worktree', 'repo', 'terminal', 'agent', 'reference'].includes(target) && action === 'help' && !rest.length)) {
     return { ok: true, message: CLI_HELP }
   }
   if (target === 'guide') return { ok: true, message: OYAKATA_GUIDE.trimEnd() }
@@ -224,6 +225,7 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (target === 'repo' && action === 'list') return parseInventory('repo list', rest, 'repos')
   if (target === 'terminal' && action === 'list') return parseInventory('terminal list', rest, 'terminals')
   if (target === 'agent' && action === 'installed') return parseInventory('agent installed', rest, 'agents')
+  if (target === 'reference' && action === 'list') return parseReferenceList(rest)
   if (target === 'worktree') return parseWorktree(action, rest)
   if (target === 'file') return parseFileCommand(action, rest)
   if (target === 'session' && action === 'new') return parseSessionNew(rest)
@@ -301,9 +303,22 @@ function parseListing(command: string, rest: readonly string[], what: SessionLis
   return { kind: 'session-list', ...(what ? { what } : {}), ...(json ? { json: true as const } : {}) }
 }
 
-function parseInventory(command: string, rest: readonly string[], what: CliInventoryRequest['what']): CliInventoryRequest | CliReply {
+function parseInventory(command: string, rest: readonly string[], what: Exclude<CliInventoryRequest['what'], 'references'>): CliInventoryRequest | CliReply {
   const json = listingJson(command, rest)
   return typeof json === 'boolean' ? { kind: 'inventory', what, json } : json
+}
+
+const isWorktreeSelector = (selector: string) => /^(?:current|active|(?:path|branch):[^\0\r\n]+)$/.test(selector)
+
+function parseReferenceList(rest: readonly string[]): CliInventoryRequest | CliReply {
+  const words = rest.filter((word) => word !== '--json')
+  const json = listingJson('reference list', rest.filter((word) => word === '--json'))
+  if (typeof json !== 'boolean') return json
+  if (!words.length) return { kind: 'inventory', what: 'references', selector: 'current', json }
+  if (words.length === 2 && words[0] === '--worktree' && isWorktreeSelector(words[1]!)) {
+    return { kind: 'inventory', what: 'references', selector: words[1]!, json }
+  }
+  return { ok: false, message: 'oyakata: use reference list [--worktree <current|active|path:PATH|branch:NAME>] [--json]' }
 }
 
 function parseWorktree(action: string | undefined, rest: readonly string[]): CliWorktreeRequest | CliReply {
@@ -315,7 +330,7 @@ function parseWorktree(action: string | undefined, rest: readonly string[]): Cli
   }
   if (action === 'show' && words.length === 2 && words[0] === '--worktree') {
     const selector = words[1]!
-    if (/^(?:current|active|(?:path|branch):[^\0\r\n]+)$/.test(selector)) {
+    if (isWorktreeSelector(selector)) {
       return { kind: 'worktree-inspect', action, selector, json }
     }
   }

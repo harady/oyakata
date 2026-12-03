@@ -45,6 +45,7 @@ execFileSync('git', ['-C', unbornRepo, 'init', '-q', '-b', 'main'])
 writeFileSync(join(unbornRepo, 'initial.txt'), 'initial contents\n')
 const bareRepo = join(userData, 'bare.git')
 const linkedCheckout = join(userData, 'checkout with spaces')
+const linkedIssue = 'https://github.com/example/app/issues/42'
 const gitBare = (...args) => execFileSync(
   'git',
   [`--git-dir=${bareRepo}`, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', ...args],
@@ -53,6 +54,9 @@ const gitBare = (...args) => execFileSync(
 execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bareRepo])
 const emptyTree = gitBare('hash-object', '-t', 'tree', '-w', '--stdin')
 gitBare('update-ref', 'refs/heads/main', gitBare('commit-tree', emptyTree, '-m', 'Start the fixture'))
+gitBare('worktree', 'add', '--quiet', '-b', 'retired', linkedCheckout, 'main')
+gitBare('worktree', 'remove', linkedCheckout)
+gitBare('branch', '-d', 'retired')
 gitBare('worktree', 'add', '--quiet', linkedCheckout, 'main')
 
 // Claude Code's session files live here, so names given with `/rename` can be written by the test.
@@ -146,6 +150,14 @@ writeFileSync(
       { id: 's_cli_files', vendor: 'shell', cwd: filesRepo, title: 'Files shell', createdAt: Date.now() - 500 },
       { id: 's_cli_unborn', vendor: 'shell', cwd: unbornRepo, title: 'Initial files shell', createdAt: Date.now() - 700 },
       { id: 's_linked', vendor: 'shell', cwd: linkedCheckout, title: 'Linked checkout', createdAt: Date.now() - 500 },
+      ...['s_reference', 's_reference_copy'].map((id) => ({
+        id, vendor: 'shell', cwd: linkedCheckout, title: id, createdAt: Date.now() - 600, archived: true,
+        worktreeOnBranch: { root: bareRepo, path: linkedCheckout, branch: 'main', githubLink: `${linkedIssue}?source=sidebar` },
+      })),
+      {
+        id: 's_retired_reference', vendor: 'shell', cwd: linkedCheckout, title: 'Retired worktree', createdAt: Date.now() - 700, archived: true,
+        worktreeOnBranch: { root: bareRepo, path: linkedCheckout, branch: 'retired', githubLink: 'https://github.com/example/app/issues/98' },
+      },
       { id: 's_plain_folder', vendor: 'shell', cwd: userData, title: 'Plain folder', createdAt: Date.now() - 800 },
       { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Claude Code', createdAt: Date.now() - 1000, vendorSessionId: CONVERSATION },
       // Chosen by a person to run without asking, in no workbench until the test shows it.
@@ -270,6 +282,10 @@ try {
   const agents = await inventory('agent', 'installed')
   check('agent installed finds a command on PATH and honors the configured default', agents.some((row) => row.id === 'grok') &&
     agents.some((row) => row.id === 'claude' && row.default === true) && !agents.some((row) => row.id === 'shell'), JSON.stringify(agents))
+  const oldReferences = await post(cliUrl, { args: ['reference', 'list', '--json'], cwd: appDir }).then((r) => r.json())
+  check('reference list is empty for a checkout with no saved link', oldReferences.ok && oldReferences.message === '[]', oldReferences.message)
+  const otherReferences = await post(cliUrl, { args: ['reference', 'list', '--worktree', `path:${linkedCheckout}`], cwd: repo }).then((r) => r.json())
+  check('reference list refuses a checkout in another repository', !otherReferences.ok && /no matching checkout/.test(otherReferences.message), otherReferences.message)
   const asOther = await post(cliUrl.replace('session=s_cli', 'session=s_claude'), { session: 's_claude', args: ['session', 'rename', 'Taken'] })
   check('another session’s ID with this token is refused', asOther.status === 404, String(asOther.status))
   const inBody = await post(cliUrl, { session: 's_claude', args: ['session', 'rename', 'Taken'] }).then((r) => r.json())
@@ -483,6 +499,12 @@ try {
   const registered = linkedList.ok ? JSON.parse(linkedList.message).worktrees : []
   check('only the registered checkout of a bare repository is listed', registered.length === 1 && normalize(registered[0].path) === normalize(linkedCheckout), linkedList.message)
   check('current resolves that checkout to its branch', linkedCurrent.ok && JSON.parse(linkedCurrent.message).branch === 'main', linkedCurrent.message)
+  const references = await post(linkedUrl, { args: ['reference', 'list', '--worktree', 'branch:main', '--json'], cwd: linkedCheckout }).then((r) => r.json())
+  const referenceRows = references.ok ? JSON.parse(references.message) : []
+  check('reference list deduplicates saved links on the current branch and omits links from the branch that used this path before', referenceRows.length === 1 &&
+    referenceRows[0].url === linkedIssue && referenceRows[0].kind === 'issues' && referenceRows[0].number === '42', references.message)
+  const defaultReferences = await post(linkedUrl, { args: ['reference', 'list', '--json'], cwd: linkedCheckout }).then((r) => r.json())
+  check('reference list defaults to the current checkout with the same result', defaultReferences.ok && defaultReferences.message === references.message)
 
   await page.locator('.sidebar .session').filter({ has: page.getByText('Files shell', { exact: true }) }).click()
   await waitForText(/>\s*$|\$\s*$/)
