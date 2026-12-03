@@ -118,7 +118,7 @@ import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
 import { changePullRequestState, githubIssues, pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText, pullRequestActivity, githubBudget } from './pullRequests'
-import { listPastConversations, pastConversationDetails } from './history'
+import { listPastConversations, pastConversationDetails, pastTranscript } from './history'
 import { copyFileToClipboard } from './fileClipboard'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
@@ -1195,7 +1195,7 @@ function registerIpc(): void {
   // The checks (CI) of sessions' pull requests, and the message asking an agent to fix the failing ones.
   ipcMain.handle('pr:checks', (_e, items: unknown) => pullRequestChecks(items))
   ipcMain.handle('pr:activity', (_e, root: unknown, number: unknown) => pullRequestActivity(root, number))
-  ipcMain.handle('pr:state', (_e, root, branch, number, state) => changePullRequestState(root, branch, number, state))
+  ipcMain.handle('pr:state', (_e, root, branch, confirmedUrl, state) => changePullRequestState(root, branch, confirmedUrl, state))
   ipcMain.handle('github:issues', (_e, folder) => githubIssues(folder))
   ipcMain.handle('github:budget', () => githubBudget())
   ipcMain.handle('pr:fix-checks', (_e, root: unknown, number: unknown) => fixChecksText(root, number))
@@ -1225,6 +1225,7 @@ function registerIpc(): void {
   // Past conversations of the agents, from their own files (the History tab, the jump palette).
   ipcMain.handle('history:list', (_e, limit: unknown, fresh: unknown, vendors: unknown) => listPastConversations(limit, fresh, vendors))
   ipcMain.handle('history:details', (_e, file: unknown, vendor: unknown) => pastConversationDetails(file, vendor))
+  ipcMain.handle('history:transcript', (_e, file: unknown, vendor: unknown) => pastTranscript(file, vendor))
   ipcMain.handle('worktree:of', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? worktreeOf(folder) : null))
   ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) ? gitHead(folder) : null))
   ipcMain.handle('folder:missing', (_e, folders: unknown) =>

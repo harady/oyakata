@@ -115,7 +115,7 @@ export function RightSidebar(props: {
   /** For the History tab (see HistoryView). */
   history: {
     workbenchFolders: readonly string[]; projectFolder: string | null; inApp: ReadonlySet<string>
-    onResume: (c: PastConversation) => void; commandFor: (vendor: VendorId) => string
+    onResume: (c: PastConversation, view?: 'terminal') => void; commandFor: (vendor: VendorId) => string
   }
   /** Notes on the folder's changes, for an agent (the Changes tab). */
   notes?: ChangesNotes
