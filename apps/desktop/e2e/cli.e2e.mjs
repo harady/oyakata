@@ -24,6 +24,22 @@ const printCliUrl = process.platform === 'win32' ? 'Write-Output ("URL=" + $env:
 const clearEndedMark = process.platform === 'win32' ? "$env:OYAKATA_AGENT_ENDED = '';" : 'OYAKATA_AGENT_ENDED= '
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
+const filesRepo = join(userData, 'files-repo')
+mkdirSync(filesRepo)
+const filesGit = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false', ...args], { cwd: filesRepo, stdio: 'ignore' })
+filesGit('init', '-q', '-b', 'main')
+writeFileSync(join(filesRepo, 'edit.txt'), 'before\n')
+writeFileSync(join(filesRepo, 'removed.txt'), 'before\n')
+writeFileSync(join(filesRepo, '.gitignore'), 'ignored.txt\n')
+filesGit('add', 'edit.txt', 'removed.txt', '.gitignore')
+filesGit('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'Start the fixture')
+writeFileSync(join(filesRepo, 'edit.txt'), 'staged text\n')
+filesGit('add', 'edit.txt')
+writeFileSync(join(filesRepo, 'edit.txt'), 'unstaged text\n')
+writeFileSync(join(filesRepo, 'new.txt'), 'untracked\n')
+writeFileSync(join(filesRepo, 'ignored.txt'), 'ignored\n')
+rmSync(join(filesRepo, 'removed.txt'))
+
 // Claude Code's session files live here, so names given with `/rename` can be written by the test.
 const claudeDir = tempFolder('claude-')
 mkdirSync(join(claudeDir, 'sessions'))
@@ -112,6 +128,7 @@ writeFileSync(
     version: 2,
     sessions: [
       { id: 's_cli', vendor: 'shell', cwd: repo, title: 'Shell', createdAt: Date.now() },
+      { id: 's_cli_files', vendor: 'shell', cwd: filesRepo, title: 'Files shell', createdAt: Date.now() - 500 },
       { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Claude Code', createdAt: Date.now() - 1000, vendorSessionId: CONVERSATION },
       // Chosen by a person to run without asking, in no workbench until the test shows it.
       { id: 's_ended', vendor: 'codex', cwd: repo, title: 'Ended agent', createdAt: Date.now() - 2000, launch: { permission: 'full-access' }, chosenPermission: 'full-access' },
@@ -417,6 +434,30 @@ try {
   // A question not answered in time: the command says so (and the vendor's CLI is stopped).
   const slow = await post(endedUrl, { session: 's_ended', cwd: helperDir, args: ['ask', '--agent', 'codex', '--timeout', '3', 'Answer slowly'] }).then((r) => r.json())
   check('ask gives up after its time limit', slow.ok === false && /did not answer within 3 seconds/.test(slow.message), JSON.stringify(slow))
+
+  await page.locator('.sidebar .session', { hasText: 'Files shell' }).click()
+  await waitForText(/>\s*$|\$\s*$/)
+  await run(printCliUrl)
+  await waitForText(/URL=http\S+?=END/)
+  const filesUrl = /URL=(http\S+?)=END/.exec(await terminalText())?.[1] ?? ''
+  const fileCommand = (...args) => post(filesUrl, { args: ['file', ...args], cwd: filesRepo }).then((r) => r.json())
+  const staged = await fileCommand('diff', 'edit.txt', '--staged', '--json')
+  check('file diff prepares the staged scope without showing the sidebar', staged.ok && JSON.parse(staged.message).scope === 'staged' && !(await page.locator('.right-side').count()), staged.message)
+  await page.getByRole('button', { name: 'Files, changes and history', exact: true }).click()
+  await page.getByRole('tab', { name: 'Changes', exact: true }).click()
+  const diff = page.locator('.changes-file.open')
+  await diff.getByText('staged text', { exact: true }).waitFor()
+  check('the requested staged file is already expanded in Changes', !(await diff.getByText('unstaged text', { exact: true }).count()))
+  const unstaged = await fileCommand('diff', 'edit.txt', '--json')
+  await diff.getByText('unstaged text', { exact: true }).waitFor()
+  check('file diff without --staged opens the unstaged change', unstaged.ok && JSON.parse(unstaged.message).scope === 'unstaged', unstaged.message)
+  check('file diff refuses paths outside the session', !(await fileCommand('diff', '../outside.txt')).ok)
+  const opened = await fileCommand('open-changed', '--json')
+  const changed = opened.ok ? JSON.parse(opened.message).files : []
+  check('only present changed files are opened once', changed.length === 2 && changed.includes(join(filesRepo, 'edit.txt')) && changed.includes(join(filesRepo, 'new.txt')), opened.message)
+  await page.locator('.pane .file-tab', { hasText: 'new.txt' }).waitFor()
+  await fileCommand('open-changed')
+  check('the new tabs keep the selected session and are not duplicated', (await page.locator('.pane .tab.on .tab-title').textContent()) === 'Files shell' && (await page.locator('.pane .file-tab').count()) === 2)
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
