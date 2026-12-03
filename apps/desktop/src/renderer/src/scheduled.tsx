@@ -28,6 +28,7 @@ const AGENTS = VENDORS.filter((v) => !v.extra)
 const RUNS_PER_PAGE = 10
 type TaskStatusFilter = 'all' | 'enabled' | 'paused'
 type TaskOrder = 'added' | 'name' | 'last-run'
+const EMPTY_TASKS: { tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> } = { tasks: [], runs: {} }
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -81,6 +82,46 @@ function TaskLaunchFields(props: { vendor: VendorId; command: string; cwd: strin
   return <LaunchOptionFields vendor={props.vendor} check={check} value={props.value} onChange={props.onChange} />
 }
 
+function useScheduledList() {
+  const [list, setList] = useState<typeof EMPTY_TASKS>()
+  useEffect(() => {
+    let latest = 0
+    const load = () => {
+      const request = ++latest
+      void window.oyakata.scheduledTasks().then((next) => {
+        if (request === latest) setList(next)
+      }, () => {})
+    }
+    const off = window.oyakata.onScheduledChanged(load)
+    load()
+    return () => {
+      ++latest
+      off()
+    }
+  }, [])
+  return list
+}
+
+/** The sidebar asks for task rows when expanded and opens the existing task page. */
+export function ScheduledTaskLinks(props: { chosen: string | null; onChoose: (id: string) => void }) {
+  const list = useScheduledList()
+  if (!list) return null
+  if (!list.tasks.length) return <p className="scheduled-empty">{t('No scheduled tasks')}</p>
+  return (
+    <ul className="sessions scheduled-task-links" aria-label={t('Scheduled tasks')}>
+      {list.tasks.map((task) => (
+        <li key={task.id}>
+          <button className="side-nav" title={task.name} aria-current={task.id === props.chosen ? 'true' : undefined}
+            onClick={() => props.onChoose(task.id)}>
+            <span className="s-title">{task.name}</span>
+            {!task.enabled && <span className="si-when">{t('Paused')}</span>}
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function ScheduledPage(props: {
   folders: string[]
   chosen: string | null
@@ -89,18 +130,13 @@ export function ScheduledPage(props: {
   /** The command an agent starts with (as the settings say), for its models. */
   commandFor: (vendor: VendorId) => string
 }) {
-  const [list, setList] = useState<{ tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> }>({ tasks: [], runs: {} })
+  const list = useScheduledList() ?? EMPTY_TASKS
   const [draft, setDraft] = useState<ScheduledTask | null>(null)
   const [problem, setProblem] = useState('')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>('all')
   const [order, setOrder] = useState<TaskOrder>('added')
   const [history, setHistory] = useState<{ taskId: string; limit: number }>()
-  useEffect(() => {
-    const load = () => void window.oyakata.scheduledTasks().then(setList)
-    load()
-    return window.oyakata.onScheduledChanged(load)
-  }, [])
   // The task chosen (from the sidebar or the list) is the one edited; "new" starts a blank one.
   const saved = list.tasks.find((x) => x.id === props.chosen) ?? null
   useEffect(() => {

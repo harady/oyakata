@@ -876,6 +876,13 @@ export function foundTerminal(id: string): { agentEnded: boolean } | undefined {
   return t && { agentEnded: t.agentEnded === true }
 }
 
+/** Processes still running in the host that this app has not taken up yet. */
+export function foundTerminalPids(): { id: string; pid: number }[] {
+  return connection && !connection.closed
+    ? [...connection.found.values()].map(({ id, pid }) => ({ id, pid }))
+    : []
+}
+
 /** Whether a host left running runs this session's terminal still, to be taken up. */
 export async function adoptable(id: string): Promise<boolean> {
   const c = await host()
