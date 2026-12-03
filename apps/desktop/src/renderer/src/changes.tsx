@@ -9,6 +9,7 @@ import { DiffView } from './chat'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
 import { t } from './i18n'
 import { RequestedChangeContext } from './requestedChange'
+import type { OpenChangeRequest } from '@oyakata/core'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
 import { ChangesFindContext, ChangesFindScope } from './changesFind'
 import { withoutTrimChanges } from './diffWhitespace'
@@ -121,6 +122,7 @@ export function ChangesChip(props: { folder: string; trigger: unknown; shown: bo
 export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string; onOpenFile: (path: string, keep: boolean) => void }) {
   const sending = useRef(false)
   const [scope, setScope] = useState<UncommittedScope>('all')
+  const [selectedChange, setSelectedChange] = useState<OpenChangeRequest>()
   const [indexPending, setIndexPending] = useState(false)
   const [indexError, setIndexError] = useState<{ folder: string; scope: UncommittedScope; message: string }>()
   const [choice, setChoice] = useState<{ folder: string; comparison: ChangesComparison }>()
@@ -144,6 +146,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   useLookAgain(folder, props.busy, requestOptions)
   useEffect(() => {
     if (!requestedChange) return
+    setSelectedChange(requestedChange)
     setScope(requestedChange.scope)
     setTurnScope(undefined)
     setIndexError(undefined)
@@ -201,7 +204,11 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     }
   }
   const committed = !comparison ? changes : compared?.folder === folder && compared.comparison === comparison ? compared.changes : undefined
-  const empty = !comparison && !changes.uncommitted.length && !changes.committed.length
+  const selected = requestedChange ?? selectedChange
+  const extraFile = selected?.folder === folder && selected.scope === scope &&
+    !changes.uncommitted.some((file) => file.path === selected.file.path) ? selected.file : undefined
+  const uncommitted = extraFile ? [extraFile, ...changes.uncommitted] : changes.uncommitted
+  const empty = !comparison && !uncommitted.length && !changes.committed.length
   const notes = lastTurn ? undefined : props.notes
   const comparePicker = (reviewSessionId || branches.length > 0 || commits.length > 0) && (
     <label className="changes-review">
@@ -257,7 +264,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         {props.notes && <NotesBar notes={props.notes} />}
         <label className="changes-review">
           {t('Show uncommitted changes')}
-            <select value={scope} onChange={(e) => { setIndexError(undefined); setScope(e.currentTarget.value as UncommittedScope) }}>
+            <select value={scope} onChange={(e) => { setSelectedChange(undefined); setIndexError(undefined); setScope(e.currentTarget.value as UncommittedScope) }}>
             <option value="all">{t('All uncommitted changes')}</option>
             <option value="staged">{t('Staged changes')}</option>
             <option value="unstaged">{t('Unstaged changes')}</option>
@@ -265,7 +272,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         </label>
         {empty && <p className="changes-none">{t('No changes')}</p>}
         {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
-        <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={changes.uncommitted} more={changes.more}
+        <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={uncommitted} more={changes.more} previewFile={extraFile}
           notes={scope === 'all' ? props.notes : undefined}
           onOpenFile={props.onOpenFile}
           indexAction={scope === 'all' ? undefined : { stage: scope === 'unstaged', pending: indexPending, run: updateIndex }} />
@@ -448,7 +455,7 @@ function displayContext(base: readonly DiffLine[], gaps: NonNullable<ChangePatch
   return { lines, originalRows, gapRows }
 }
 
-function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; patches?: ReadonlyMap<string, RecordedPatch | null>; operations?: ReadonlyMap<string, TurnDiffOperation>; onOpenFile?: (path: string, keep: boolean) => void }) {
+function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; patches?: ReadonlyMap<string, RecordedPatch | null>; operations?: ReadonlyMap<string, TurnDiffOperation>; onOpenFile?: (path: string, keep: boolean) => void; previewFile?: BranchFile }) {
   if (!props.files.length) return null
   return (
     <section className="changes-group" aria-label={props.title}>
@@ -457,7 +464,7 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: Un
       </h3>
       <ul>
         {props.files.map((f) => (
-          <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={f} notes={props.notes} indexAction={props.indexAction}
+          <ChangedFileRow key={JSON.stringify([props.folder, f.path])} folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={f} notes={props.notes} indexAction={f === props.previewFile ? undefined : props.indexAction}
             recorded={props.patches ? props.patches.get(f.path) ?? null : undefined} operation={props.operations?.get(f.path)} onOpenFile={props.onOpenFile} />
         ))}
       </ul>
@@ -492,7 +499,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const [shown, setShown] = useState(false)
   const pending = useContext(RequestedChangeContext)
   const showRequested = props.group === 'uncommitted' && pending?.request.folder === props.folder &&
-    pending.request.scope === props.scope && pending.request.path === file.path ? pending.shown : undefined
+    pending.request.scope === props.scope && pending.request.file.path === file.path ? pending.shown : undefined
   useEffect(() => {
     if (!showRequested) return
     setShown(true)

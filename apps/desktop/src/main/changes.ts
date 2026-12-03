@@ -92,7 +92,8 @@ function indexPath(path: unknown): path is string {
 
 // Escape the last character as well as any metacharacters. A literal pathspec can match
 // descendants after a file becomes a directory, whereas this matches only the file itself.
-const exactIndexPathspec = (file: string) => `:(top,glob)${file.replace(/[\\*?\[]|.$/gsu, '\\$&')}`
+const exactIndexPathspec = (file: string, ignoreCase = false) =>
+  `:(top,glob${ignoreCase ? ',icase' : ''})${file.replace(/[\\*?\[]|.$/gsu, '\\$&')}`
 const NO_INDEX_HOOKS = ['-c', 'core.hooksPath=/dev/null']
 
 async function indexFilterOptions(repo: Repo, paths: string[]): Promise<string[] | 'filtered' | 'failed'> {
@@ -120,7 +121,7 @@ export async function stageChangeFile(folder: unknown, stage: unknown, path: unk
   const filters = stage ? await indexFilterOptions(repo, paths) : []
   if (typeof filters === 'string') return filters
   const outcome = await gitIn(repo, [...NO_INDEX_HOOKS, ...filters, ...(stage ? ['add'] : ['reset', '--no-refresh', 'HEAD']),
-    '--', ...paths.map(exactIndexPathspec)])
+    '--', ...paths.map((path) => exactIndexPathspec(path))])
   return outcome.ok ? 'ok' : 'failed'
 }
 
@@ -279,14 +280,39 @@ async function newFileText(root: string, path: string): Promise<string | 'binary
 }
 
 /** The new files git does not know yet (not ignored ones), as git lists them. */
-async function newFiles(repo: Repo): Promise<string[] | null> {
-  const out = await gitIn(repo, ['ls-files', '--others', '--exclude-standard', '-z'])
+async function newFiles(repo: Repo, selector?: string): Promise<string[] | null> {
+  const out = await gitIn(repo, ['ls-files', '--others', '--exclude-standard', '-z', ...(selector ? ['--', selector] : [])])
   return out.ok ? out.out.split('\0').filter(Boolean) : null
 }
 
 function uncommittedArgs(scope: unknown): string[] {
-  if (scope === 'staged') return ['--cached', 'HEAD']
+  // With no HEAD yet, Git compares the index with the empty tree.
+  if (scope === 'staged') return ['--cached']
   return scope === 'unstaged' ? [] : ['HEAD']
+}
+
+/** Look up one requested path, without enumerating the Changes list or its untracked-file limit. */
+export async function uncommittedFile(repo: Repo, path: string, scope: IndexDiffScope): Promise<BranchFile | null | undefined> {
+  if (!indexPath(path)) return null
+  const selector = exactIndexPathspec(path, process.platform === 'win32')
+  const matches = (candidate: string) => sameFolder(join(repo.top, candidate), join(repo.top, path))
+  const tracked = await gitIn(repo, ['diff', '--numstat', '-z', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv',
+    ...uncommittedArgs(scope), '--', selector])
+  if (!tracked.ok) return undefined
+  const file = parseNumstat(tracked.out).find((entry) => matches(entry.path))
+  if (file || scope === 'staged') return file ?? null
+  const untracked = await newFiles(repo, selector)
+  if (!untracked) return undefined
+  const found = untracked.find(matches)
+  return found ? describeNewFile(found, await newFileText(repo.top, found)) : null
+}
+
+function describeNewFile(path: string, text: string | null): BranchFile {
+  const file: BranchFile = { path, added: 0, removed: 0, untracked: true }
+  if (text === 'binary') file.binary = true
+  else if (text === null) file.uncounted = true
+  else file.added = text.split('\n').length - (text.endsWith('\n') ? 1 : 0)
+  return file
 }
 
 /** The changes of a session's folder. None outside git, or when git cannot tell. */
@@ -306,14 +332,8 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
   let read = 0
   for (const path of (untracked ?? []).slice(0, NEW_FILES_MAX)) {
     const text = read < NEW_FILES_READ_MAX ? await newFileText(repo.top, path) : null
-    const file: BranchFile = { path, added: 0, removed: 0, untracked: true }
-    if (text === 'binary') file.binary = true
-    else if (text === null) file.uncounted = true
-    else {
-      read += text.length
-      file.added = text.split('\n').length - (text.endsWith('\n') ? 1 : 0)
-    }
-    uncommitted.push(file)
+    if (text !== null && text !== 'binary') read += text.length
+    uncommitted.push(describeNewFile(path, text))
   }
   return { uncommitted, ...committed, ...((untracked?.length ?? 0) > NEW_FILES_MAX ? { more: true as const } : {}) }
 }
@@ -376,11 +396,11 @@ export async function changeDiff(folder: unknown, group: unknown, path: unknown,
     const out = await gitIn(repo, committedDiff(range, ['--full-index', '-U3', '-p'], paths))
     return out.ok ? withUnchangedLines(repo, parseUnifiedDiff(out.out), indexedDiff(out.out), context) : null
   }
-  if (scope !== 'staged') {
+  if (scope !== 'staged' && indexPath(path)) {
     // A new file git does not know yet: read only one git lists as such (not an ignored one).
-    const known = await newFiles(repo)
-      if (known?.includes(path)) {
-        if (context !== undefined) return null
+    const known = await newFiles(repo, exactIndexPathspec(path))
+    if (known?.includes(path)) {
+      if (context !== undefined) return null
       const text = await newFileText(repo.top, path)
       return text === null || text === 'binary' ? null : addedFile(text)
     }

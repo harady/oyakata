@@ -12,6 +12,7 @@ import { activateTab, fileTabId, paneHolding, sessionsInLayout, setPaneSession, 
 import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
+import type { BranchFile } from './branchChanges.ts'
 import { canStartAsChat, newSessionViewFields, withoutForbiddenPermission } from './settings.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
 import { OYAKATA_GUIDE } from './agentGuide.ts'
@@ -83,7 +84,7 @@ export type CliFileRequest = { kind: 'file-command'; json: boolean } & (
 export interface OpenChangeRequest {
   kind: 'open-change'
   folder: string
-  path: string
+  file: BranchFile
   scope: 'staged' | 'unstaged'
   json: boolean
 }

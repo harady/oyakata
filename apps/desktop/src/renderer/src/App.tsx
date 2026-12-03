@@ -1025,8 +1025,8 @@ export function App() {
           }
           if (request.kind === 'open-change') {
             setCliChanges((pending) => new Map(pending).set(sessionId, request))
-            const result = { path: request.path, scope: request.scope }
-            const message = request.json ? JSON.stringify(result) : `Prepared the ${request.scope} diff for ${request.path} in Changes`
+            const result = { path: request.file.path, scope: request.scope }
+            const message = request.json ? JSON.stringify(result) : `Prepared the ${request.scope} diff for ${request.file.path} in Changes`
             return window.oyakata.answerCli(id, { ok: true, message })
           }
           if (request.files.length > 0) {
