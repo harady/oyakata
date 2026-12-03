@@ -572,6 +572,7 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-command-previews { flex: 0 1 auto; max-height: min(160px, 24vh); overflow: auto; display: grid; gap: 4px; padding: 6px 12px 0; }
 .chat-command-preview { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
 .chat-command-preview .mini { flex: none; }
+.chat-command-preview-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
 .chat-command-preview-text { min-width: 0; display: grid; gap: 2px; }
 .chat-command-preview-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-command-preview-text > span { color: var(--muted); }
