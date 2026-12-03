@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 
 import { matchShortcut, PROBLEM_REPORTS_URL, repeatsWhileHeld, type ShortcutId } from '@oyakata/core'
 import type { MenuAction } from '../../shared/api'
 import { t } from './i18n'
-import { openInBrowser } from './browser'
+import { openInBrowser } from './browserOpen'
 import { toggleSide } from './rightSidebar'
 import { requestChangesFind } from './changesFind'
 import { requestBrowserFind } from './browser'

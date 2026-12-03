@@ -190,12 +190,6 @@ export function BrowserSlot(props: { pageId: string }) {
   return <div ref={ref} className="web-slot" data-page={props.pageId} />
 }
 
-/** Asks the window to open a web page (or a file) in the app's browser, as a tab of the pane in use. */
-export const OPEN_IN_BROWSER_EVENT = 'oyakata:open-in-browser'
-export function openInBrowser(url: string): void {
-  window.dispatchEvent(new CustomEvent(OPEN_IN_BROWSER_EVENT, { detail: url }))
-}
-
 function browserUserAgent(clean: boolean): string {
   const native = navigator.userAgent
   return clean ? native.replace(/\s+(?:Oyakata|Electron)\/\S+/gi, '') : native

@@ -65,7 +65,7 @@ import { noteSignIn, signInStateOf } from './signIn'
 import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 import { droppedFiles, openFile } from './files'
-import { openInBrowser } from './browser'
+import { openInBrowser } from './browserOpen'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
 
 interface Drawing {
