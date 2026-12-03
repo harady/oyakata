@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  addStartedSession,
   antigravityListed,
   applyCodexThreadNames,
   archiveSession,
@@ -16,6 +17,8 @@ import {
   pastConversationMatches,
   pastConversationMetadata,
   pastHead,
+  parseState,
+  savedState,
   resumePastConversation,
   sessionOfConversation,
   wholeLines,
@@ -39,6 +42,16 @@ test('Codex thread names update matching unnamed tabs and keep explicit names', 
   assert.deepEqual(titled.sessions.map((s) => s.title), ['Another thread', 'Mine', 'Earlier'])
   assert.equal(applyCodexThreadNames(titled, names), titled)
 })
+test('a name supplied at session creation stays ahead of the Codex name after a restart', () => {
+  const start = { vendor: 'codex', cwd: '/work/app', now: 5 } as const
+  const named = addStartedSession(createInitialState(), '', { ...start, id: 'explicit', title: 'The Oyakata name' }).state
+  const both = addStartedSession(named, '', { ...start, id: 'automatic' }).state
+  const restored = parseState(savedState(both))!
+  const withIds = { ...restored, sessions: restored.sessions.map((session) => ({ ...session, vendorSessionId: CODEX_ID })) }
+  assert.deepEqual(applyCodexThreadNames(withIds, [[CODEX_ID, 'The Codex title']]).sessions.map((session) => session.title),
+    ['The Oyakata name', 'The Codex title'])
+})
+
 const lines = (...l: object[]) => l.map((x) => JSON.stringify(x)).join('\n') + '\n'
 const user = (text: string, extra: object = {}) => ({ type: 'user', uuid: `u${text.length}`, sessionId: ID, cwd: '/work/app', gitBranch: 'main', timestamp: '2026-11-01T10:00:00Z', message: { role: 'user', content: text }, ...extra })
 const reply = (text: string) => ({ type: 'assistant', uuid: `a${text.length}`, sessionId: ID, cwd: '/work/app', gitBranch: 'main', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text }] } })

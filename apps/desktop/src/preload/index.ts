@@ -93,6 +93,12 @@ const api: OyakataApi = {
     ipcRenderer.on('mobile:devices-changed', handler)
     return () => ipcRenderer.removeListener('mobile:devices-changed', handler)
   },
+  detachedTerminalIds: () => ipcRenderer.invoke('pty:detached-terminals'),
+  onDetachedTerminalIds: (listener) => {
+    const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)
+    ipcRenderer.on('pty:detached-terminals', handler)
+    return () => ipcRenderer.removeListener('pty:detached-terminals', handler)
+  },
   onWorkbenchesElsewhere: (listener) => {
     const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)
     ipcRenderer.on('window:elsewhere', handler)

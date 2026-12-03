@@ -2019,6 +2019,7 @@ function registerIpc(): void {
       // The process may have exited between the resize and this call.
     }
   })
+  ipcMain.handle('pty:detached-terminals', () => [...terminalWindows.keys()])
   ipcMain.on('pty:kill', (_e, sessionId: string) => killSession(sessionId))
   // Stopped, and the process waited for: its folder is let go of (Windows will not delete a folder in use).
   ipcMain.handle('pty:stop', (_e, sessionId: string) => {
@@ -2362,11 +2363,15 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   page.on('did-create-window', (child, { frameName }) => {
     const id = frameName.slice(TERMINAL_WINDOW_PREFIX.length)
     terminalWindows.set(id, { win: child, opener: page.id })
+    send('pty:detached-terminals', [...terminalWindows.keys()])
     child.webContents.on('will-navigate', (e) => e.preventDefault())
     child.webContents.on('will-attach-webview', (e) => e.preventDefault())
     child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     child.on('closed', () => {
-      if (terminalWindows.get(id)?.win === child) terminalWindows.delete(id)
+      if (terminalWindows.get(id)?.win === child) {
+        terminalWindows.delete(id)
+        send('pty:detached-terminals', [...terminalWindows.keys()])
+      }
       readWorkbench(me)
       if (!w.isDestroyed() && !w.isVisible() && !terminalWindows.size) foldLater()
     })

@@ -385,6 +385,8 @@ export interface OyakataApi {
   removeMobileDevice(id: string): Promise<void>
   /** Called when a phone is paired or removed. */
   onMobileDevices(listener: () => void): () => void
+  detachedTerminalIds(): Promise<string[]>
+  onDetachedTerminalIds(listener: (sessionIds: string[]) => void): () => void
   onWorkbenchesElsewhere(listener: (workbenchIds: string[]) => void): () => void
   /** Shows a session in the window that shows the workbench, bringing that window to the front. */
   showSessionInWindow(workbenchId: string, sessionId: string, highlight?: boolean): void

@@ -2971,6 +2971,19 @@ function Sidebar(props: {
     }
   }
   const menuSession = rowMenu ? props.state.sessions.find((s) => s.id === rowMenu.sessionId) : undefined
+  const [detachedTerminals, setDetachedTerminals] = useState<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    let live = true
+    let received = false
+    const off = window.oyakata.onDetachedTerminalIds((ids) => {
+      received = true
+      setDetachedTerminals(new Set(ids))
+    })
+    void window.oyakata.detachedTerminalIds().then((ids) => {
+      if (live && !received) setDetachedTerminals(new Set(ids))
+    }, () => {})
+    return () => { live = false; off() }
+  }, [])
   const menuWorktreePath = menuSession?.worktree?.path
   const sleepGroup = menuWorktreePath && !menuSession?.archived
     ? listed.filter((s) => s.worktree?.path && projectKey(s.worktree.path, window.oyakata.platform) === projectKey(menuWorktreePath, window.oyakata.platform))
@@ -2980,7 +2993,7 @@ function Sidebar(props: {
     .filter((w) => w.id === props.state.activeWorkbenchId || props.elsewhere.has(w.id))
     .flatMap((w) => sessionsInLayout(w.layout))) : null
   const worktreeCanSleep = sleepTargets.length > 0 && sleepGroup.every((s) =>
-    !openWindowTabs?.has(s.id) &&
+    !openWindowTabs?.has(s.id) && !detachedTerminals.has(s.id) &&
     !['working', 'background', 'needs-approval'].includes(statusOf(s.id)))
   const listContext = { platform: window.oyakata.platform, statusOf, startOfToday: new Date().setHours(0, 0, 0, 0) }
   const matchingPulls = pullFilter ? listed.filter((s) => (props.pullRequestOf(s)?.state ?? 'none') === pullFilter) : listed
@@ -3522,8 +3535,11 @@ function Sidebar(props: {
           onSleepWorktree={worktreeCanSleep ? () => {
             const ids = sleepTargets.map((s) => s.id)
             if (!confirm(t('Put this worktree to sleep? Its running sessions stop. Select a session to start it again.'))) return
-            setSleepingSessions((previous) => new Set([...previous, ...ids]))
-            terminals.sleepSessions(ids)
+            void window.oyakata.detachedTerminalIds().then((open) => {
+              if (sleepGroup.some((session) => open.includes(session.id))) return
+              setSleepingSessions((previous) => new Set([...previous, ...ids]))
+              terminals.sleepSessions(ids)
+            }, () => {})
           } : undefined}
           onArchive={() => (menuSession.archived ? props.onUnarchive(menuSession.id) : props.onArchive([menuSession.id]))}
           onRemove={() => {

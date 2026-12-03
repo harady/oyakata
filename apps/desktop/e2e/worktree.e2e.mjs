@@ -323,10 +323,23 @@ try {
   await startedRow.click({ button: 'right' })
   check('the worktree cannot sleep while its tab is open', await page.getByText('Sleep worktree', { exact: true }).count() === 0)
   await page.keyboard.press('Escape')
+  const startedRunning = () => page.evaluate((id) => window.oyakata.adoptable(id), started.id)
+  await page.locator('.pane .tab.on').click({ button: 'right' })
+  const popupOpened = app.waitForEvent('window')
+  await page.getByRole('menu', { name: 'Tab', exact: true }).getByText('Open terminal in new window', { exact: true }).click()
+  const popup = await popupOpened
+  const dock = popup.getByRole('button', { name: 'Return terminal to pane' })
+  await dock.waitFor()
   await page.getByRole('button', { name: `Close tab ${started.title}` }).click()
   await startedRow.click({ button: 'right' })
+  check('a detached terminal still prevents sleep after its original tab closes',
+    await dock.isVisible() && await startedRunning() && await page.getByText('Sleep worktree', { exact: true }).count() === 0)
+  await page.keyboard.press('Escape')
+  const popupClosed = popup.waitForEvent('close')
+  await dock.click()
+  await popupClosed
+  await startedRow.click({ button: 'right' })
   await page.getByText('Sleep worktree', { exact: true }).click()
-  const startedRunning = () => page.evaluate((id) => window.oyakata.adoptable(id), started.id)
   check('sleep stops the hidden process and keeps the worktree files and branch',
     await until(page, async () => !(await startedRunning())) && existsSync(tree.path) && branches().includes(tree.branch))
   await startedRow.click()
