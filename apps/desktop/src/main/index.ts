@@ -129,6 +129,7 @@ import { hookEndpoints, startHookServer, type HookServer } from '../host/hookSer
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { attentionMarks, clearUnread, delegated, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
+import { inventoryCommand } from './cliInventory'
 import { keepMailForNextStart, mailNotTaken, mailSessionStopped, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
 import { firstRunSeen, isFirstRun, noteFirstRun } from './firstRun'
@@ -2952,6 +2953,14 @@ app.whenReady().then(async () => {
         sessionsCommand,
         sessionStarted,
         (seconds) => startProfile(seconds, logsFolder(), () => BrowserWindow.getAllWindows().map((w) => w.webContents)),
+        (request, home) => inventoryCommand(request, parseState(appState()), home, (session) => {
+          const id = session.id
+          if (!runsHere(id)) return undefined
+          const terminal = ptys.has(id)
+            ? !isStreamSession(id) && !isCodexServerSession(id) && !isAcpSession(id)
+            : !session.chatOnly
+          return { folder: sessionFolders.get(id) ?? session.cwd, terminal }
+        }),
       ),
   }
   startSessionMail(

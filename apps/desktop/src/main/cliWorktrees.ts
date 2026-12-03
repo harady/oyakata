@@ -9,7 +9,7 @@ type Checkout = WorktreeList['worktrees'][number]
 const display = (checkout: Checkout) => `${checkout.branch || '(detached)'}\t${checkout.path.replace(/[\r\n\t]/g, (mark) => JSON.stringify(mark).slice(1, -1))}`
 
 /** Resolve the shell location only within a registered, local checkout of the session's repository. */
-async function currentCheckout(from: string, checkouts: Checkout[]): Promise<Checkout | undefined> {
+export async function currentCheckout(from: string, checkouts: Checkout[]): Promise<Checkout | undefined> {
   if (isNetworkPath(from)) return
   for (const checkout of checkouts) {
     if (isNetworkPath(checkout.path) || !(await isInRealDirectory(from, checkout.path))) continue
