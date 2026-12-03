@@ -418,6 +418,7 @@ process.stdin.on('data', (d) => {
     }
     if (busy) {
       held.push(text)
+      writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'queued-input'), text)
       continue
     }
     n++
@@ -653,7 +654,12 @@ try {
   const cardText = [await sentCard.locator('.chat-sent-state').innerText(), await sentCard.locator('.chat-sent-text').innerText()].join(' ')
   check('a message sent while working shows as queued above the box', cardText === 'Queued Also check the tests', cardText)
   await shot('chat-5-queued.png')
-  // The turn ends now (the stand-in looks for busy-done), taking in what was queued.
+  // The card appears as soon as the app queues the text. Keep the turn working until the
+  // stand-in has taken the terminal input, even if its process was slow to read it.
+  const queuedInput = join(claudeConfig, 'queued-input')
+  if (!(await soon(() => readFileSync(queuedInput, 'utf8') === 'Also check the tests', 15_000))) {
+    throw new Error('The stand-in did not receive the queued text while working')
+  }
   writeFileSync(join(claudeConfig, 'busy-done'), '')
   await chat.getByText('Took in: Also check the tests').waitFor({ timeout: 15_000 })
   const shown = await chat.locator('.chat-user-text').allInnerTexts()
