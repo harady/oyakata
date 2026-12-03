@@ -27,6 +27,8 @@ test('each shortcut is matched by its keys', () => {
   assert.equal(matchShortcut(press('J', 'KeyJ', { shiftKey: true })), 'jump')
   assert.equal(matchShortcut(press('a', 'KeyA', { altKey: true })), null)
   assert.equal(matchShortcut(press('`', 'Backquote')), 'terminalPane')
+  assert.equal(matchShortcut(press('`', 'BracketLeft', { shiftKey: true })), 'terminalPane')
+  assert.equal(matchShortcut(press('~', 'Backquote', { shiftKey: true })), null)
   assert.equal(matchShortcut(press('0', 'Digit0', { altKey: true })), 'workbenchSlot')
   assert.equal(matchShortcut(press('9', 'Digit9', { altKey: true })), 'workbenchSlot')
   assert.equal(matchShortcut(press('1', 'Digit1', { altKey: true, getModifierState: (key) => key === 'AltGraph' })), null)

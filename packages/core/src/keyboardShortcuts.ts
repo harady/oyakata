@@ -180,7 +180,8 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
     return null
   }
   if (e.key === 'Tab') return shift ? 'previousTab' : 'recentTab'
-  if (!shift && e.key === '`') return 'terminalPane'
+  // A Japanese keyboard types the backtick with Shift, a US one without.
+  if (e.key === '`') return 'terminalPane'
   if (!shift && e.key === '[') return 'conversationBack'
   if (!shift && e.key === ']') return 'conversationForward'
   if (!shift && isBackslash(e)) return 'splitRight'
