@@ -615,7 +615,8 @@ try {
   await box.press('Enter')
   check('sending the folder command opens the terminal for the agent’s confirmation',
     await soon(async () => existsSync(folderCommand) && readFileSync(folderCommand, 'utf8').trimEnd() === expectedCommand &&
-      saved().sessions[0].view === 'terminal', 15000))
+      saved().sessions[0].view === undefined && (await page.locator('.pane .chat').count()) === 0, 15000),
+    `received: ${existsSync(folderCommand)}, view: ${saved().sessions[0].view ?? 'terminal'}`)
   await page.keyboard.press('Escape')
   await showAs('Chat')
   await app.evaluate(({ dialog }) => { dialog.showOpenDialog = globalThis.originalFolderPicker })
