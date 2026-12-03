@@ -10,7 +10,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -56,9 +56,8 @@ try {
   check('an error nothing caught is written down, with where it was thrown', await until(async () => existsSync(told) && /made on purpose by uncaught\.e2e[\s\S]*\n\s+at /.test(readFileSync(told, 'utf8'))), existsSync(told) ? readFileSync(told, 'utf8') : 'nothing')
   check('and the app goes on', (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)) === 1)
 } finally {
-  await app.close()
+  await app.close().catch(() => {})
   await sleep(1000)
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

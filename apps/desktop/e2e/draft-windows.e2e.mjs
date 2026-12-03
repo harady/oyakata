@@ -10,7 +10,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -114,8 +114,7 @@ try {
   await again.waitForTimeout(1500)
   check('started again, the app opens with no New session page left from before', (await again.locator('.new-page').count()) === 0 && !(await again.locator('.pane .tab-title').allInnerTexts()).includes('New session'), JSON.stringify(await again.locator('.pane .tab-title').allInnerTexts()))
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

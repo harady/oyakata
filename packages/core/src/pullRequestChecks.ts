@@ -70,10 +70,10 @@ export function failingChecks(checks: readonly PullRequestCheck[]): PullRequestC
   return checks.filter((c) => c.state === 'fail' || c.state === 'cancelled')
 }
 
-/** The GitHub Actions run and job of a check, from its page's address; null for another CI's. */
-export function actionsJobOf(link: string | undefined): { run: string; job: string } | null {
-  const m = link ? /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/actions\/runs\/(\d{1,20})\/job\/(\d{1,20})(?:[/?#]|$)/.exec(link) : null
-  return m ? { run: m[1]!, job: m[2]! } : null
+/** The repository, run, and job of a check, from its GitHub Actions page. */
+export function actionsJobOf(link: string | undefined): { repo: string; run: string; job: string } | null {
+  const m = link ? /^https:\/\/github\.com\/([a-z0-9-]+\/(?!\.{1,2}\/)[\w.-]+)\/actions\/runs\/(\d{1,20})\/job\/(\d{1,20})(?:[/?#]|$)/i.exec(link) : null
+  return m ? { repo: m[1]!, run: m[2]!, job: m[3]! } : null
 }
 
 /** Lines kept of a failing job's log, and checks given their logs, at most. */
