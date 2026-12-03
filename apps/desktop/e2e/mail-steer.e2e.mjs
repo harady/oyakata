@@ -224,6 +224,8 @@ const as = (id, ...args) =>
   )
 const send = (from, to, message) => as(from, 'session', 'send', '--to', to, '--message', message)
 const pastes = (id) => read(id, 'paste').split('\n====\n').filter((p) => p.trim())
+const codexDeliveryNotices = (id) =>
+  (read(id, 'paste').match(/your message to the session "Codex chat" \([^)]*\) has been typed in there now/g) ?? []).length
 
 /** The app, started (again, on the same data folder: the sessions start anew). */
 const launch = () =>
@@ -331,6 +333,7 @@ try {
     await until(() => /\[Oyakata: your message to the session "Codex chat" \(sent at \d\d:\d\d, held while it was busy\) has been typed in there now\./.test(read('s_helper', 'paste')), 30_000),
     read('s_helper', 'paste').slice(-300),
   )
+  const beforeSlowRefusal = codexDeliveryNotices('s_other')
   const refusedLate = await send('s_other', 'Codex chat', 'slow refusal please')
   check('another, refused only after a while, is offered mid-turn', refusedLate.ok && (await until(() => count('turn/steer', 'slow refusal') === 1, 30_000)), JSON.stringify(refusedLate))
   // Its refusal comes 12 seconds after it was offered; then the turn ends.
@@ -344,6 +347,8 @@ try {
     count('turn/start', 'slow refusal') === 1 && count('turn/steer', 'slow refusal') === 1,
     `turn/start ${count('turn/start', 'slow refusal')}, turn/steer ${count('turn/steer', 'slow refusal')}`,
   )
+  check('the sender of the late refusal is told it went in after the turn',
+    await until(() => codexDeliveryNotices('s_other') > beforeSlowRefusal, 30_000), read('s_other', 'paste').slice(-400))
 
   await until(async () => (await statusOf('Codex chat')) !== 'Working', 10_000)
   await sleep(1000)
@@ -377,17 +382,17 @@ try {
     }
   }
   check('unacknowledged mail is kept on disk', await until(heldOnDisk))
-  const notices = () => (read('s_helper', 'paste').match(/"Codex chat" \([^)]*\) has been typed in there now/g) ?? []).length
-  const beforeAck = notices()
+  const beforeAck = codexDeliveryNotices('s_helper')
   await sleep(4000)
   check('waiting for a reply does not send a second copy', count('turn/start', pendingText) === 1 && heldOnDisk())
   cue('codex', 'ack')
-  check('the late acknowledgement settles it and tells the sender', await until(() => notices() > beforeAck && !heldOnDisk(), 30_000))
+  check('the late acknowledgement settles it and tells the sender', await until(() => codexDeliveryNotices('s_helper') > beforeAck && !heldOnDisk(), 30_000))
   check('and only the first copy went in', count('turn/start', pendingText) === 1)
   await waitForCodexDone()
   const retryText = 'retry with its options'
   const optionsFor = () => sent().filter((m) => m.method === 'turn/start' && textOf(m).includes(retryText)).map((m) => m.params)
   await page.evaluate(() => window.oyakata.codexSetTurnOptions('s_codex', { model: 'stand-in-retry', effort: 'low' }))
+  const beforeRetry = codexDeliveryNotices('s_helper')
   const retry = send('s_helper', 'Codex chat', retryText)
   check('the initially offered mail includes the chosen model and effort',
     await until(() => optionsFor()[0]?.model === 'stand-in-retry' && optionsFor()[0]?.effort === 'low'))
@@ -397,16 +402,20 @@ try {
   check('the retry keeps the model and the newer effort when the previous turn was rejected',
     retried.ok && await until(() => optionsFor()[1]?.model === 'stand-in-retry' && optionsFor()[1]?.effort === 'high'),
     JSON.stringify(optionsFor()))
+  if (retried.message.startsWith('Held for "Codex chat"')) {
+    check('the retry that was held tells its sender when it goes in',
+      await until(() => codexDeliveryNotices('s_helper') > beforeRetry, 30_000), read('s_helper', 'paste').slice(-400))
+  }
   await advanceMainTime(app, 61_000)
 
-  // D. Two taken mid-turn, then refused late, A first, then B: held again in the order they were
-  // sent. Then one Codex never answers for, its app-server stopping: its sender is told it was not
-  // delivered, never that it went in.
+  // D. Two offered mid-turn, then refused late, A first, then B: held again in the order they were sent.
   await waitForCodexDone()
   const longTurn = () => sent().filter((m) => m.method === 'turn/start' && textOf(m).includes('work long')).length
   const longBefore = longTurn()
   await send('s_lead', 'Codex chat', 'please work long once more')
   check('a long turn starts once more', await until(() => longTurn() > longBefore) && (await until(async () => (await statusOf('Codex chat')) === 'Working')), String(await statusOf('Codex chat')))
+  const senders = ['s_helper', 's_other']
+  const beforeBatch = senders.map(codexDeliveryNotices)
   const sentA = await send('s_helper', 'Codex chat', 'refused late A')
   const sentB = await send('s_other', 'Codex chat', 'refused late B')
   check('A and B are offered mid-turn, one after the other', sentA.ok && sentB.ok && (await until(() => count('turn/steer', 'refused late A') === 1 && count('turn/steer', 'refused late B') === 1, 40_000)))
@@ -419,21 +428,27 @@ try {
     (await until(() => !!both(), 30_000)) && textOf(both()).indexOf('refused late A') < textOf(both()).indexOf('refused late B'),
     JSON.stringify(sent().slice(-2)).slice(0, 400),
   )
+  // The start request can be logged before either sender receives its notice. Wait for both before
+  // using their notice counts to test the unanswered messages below.
+  check('both senders are told that their held messages went in',
+    await until(() => senders.every((id, i) => codexDeliveryNotices(id) > beforeBatch[i]), 30_000),
+    JSON.stringify(senders.map(codexDeliveryNotices)))
 
   // E. One Codex says neither took nor refused: never said to have gone in, nor given again. The app
   // going meanwhile, its sender is told at the next start that it may not have gone in. Its session
   // stopping, likewise; and one given just before, unanswered when it stops, was not delivered.
-  const toldIn = () => (read('s_helper', 'paste').match(/your message to the session "Codex chat" \([^)]*\) has been typed in there now/g) ?? []).length
+  const noNewDeliveryNotices = (before) => senders.every((id, i) => codexDeliveryNotices(id) === before[i])
   await advanceMainTime(app, 61_000)
   await waitForCodexDone()
   await send('s_lead', 'Codex chat', 'please work long, before going')
   check('a long turn before the app goes', await until(async () => (await statusOf('Codex chat')) === 'Working', 20_000), String(await statusOf('Codex chat')))
-  const toldInBeforeQuit = toldIn()
+  const toldInBeforeQuit = senders.map(codexDeliveryNotices)
   const unansweredAtQuit = await send('s_helper', 'Codex chat', 'no answer at quit')
   check('one never answered for is held, for now', unansweredAtQuit.ok && unansweredAtQuit.message.startsWith('Held for "Codex chat"'), JSON.stringify(unansweredAtQuit))
   await until(() => count('turn/steer', 'no answer at quit') === 1)
   await sleep(11_000)
-  check('not said to have gone in, though not refused either', toldIn() === toldInBeforeQuit, `${toldIn()} ${toldInBeforeQuit}`)
+  check('not said to have gone in, though not refused either', noNewDeliveryNotices(toldInBeforeQuit),
+    `${senders.map(codexDeliveryNotices)} vs ${toldInBeforeQuit}`)
   // Another, its answer not come yet (a moment after it was given, well within the while), as the app goes.
   const goingSoon = send('s_other', 'Codex chat', 'no answer, the app going soon')
   await until(() => count('turn/steer', 'no answer, the app going soon') === 1)
@@ -475,13 +490,14 @@ try {
     ['no answer at quit', 'no answer, the app going soon'].every((words) => count('turn/start', words) === 0 && count('turn/steer', words) === 1),
     ['no answer at quit', 'no answer, the app going soon'].map((words) => `${count('turn/start', words)}/${count('turn/steer', words)}`).join(' '),
   )
-  check('nor said to have gone in', toldIn() === toldInBeforeQuit)
+  check('nor said to have gone in', noNewDeliveryNotices(toldInBeforeQuit),
+    `${senders.map(codexDeliveryNotices)} vs ${toldInBeforeQuit}`)
 
   // Started anew: its session stops with one unanswered past the while, and one given just before.
   await until(async () => !['Not started', 'Working', null].includes(await statusOf('Codex chat')), 30_000)
   await send('s_lead', 'Codex chat', 'please work long, the last')
   check('a long turn once more', await until(async () => (await statusOf('Codex chat')) === 'Working', 20_000), String(await statusOf('Codex chat')))
-  const toldInBeforeStop = toldIn()
+  const toldInBeforeStop = senders.map(codexDeliveryNotices)
   await send('s_helper', 'Codex chat', 'no answer, then it stops')
   await until(() => count('turn/steer', 'no answer, then it stops') === 1)
   await sleep(11_000)
@@ -498,7 +514,8 @@ try {
     read('s_helper', 'paste').slice(-300),
   )
   await sleep(2000)
-  check('and never that it went in', toldIn() === toldInBeforeStop, `${toldIn()} ${toldInBeforeStop}`)
+  check('and never that it went in', noNewDeliveryNotices(toldInBeforeStop),
+    `${senders.map(codexDeliveryNotices)} vs ${toldInBeforeStop}`)
 } finally {
   await app.close()
   try {
