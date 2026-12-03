@@ -9,7 +9,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -722,13 +722,8 @@ try {
     (await emptyTab.count()) === 1 &&
     (await restored.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Address'))
 } finally {
-  await app.close()
+  await app.close().catch(() => {})
   server.close()
-  try {
-    rmSync(userData, { recursive: true, force: true, maxRetries: 3 })
-  } catch {
-    // Windows may still hold a file a moment.
-  }
 }
 if (failed) {
   console.log(`${failed} failed`)

@@ -10,7 +10,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime } from './testClock.mjs'
@@ -187,12 +187,7 @@ try {
   check('once they pass, the mark says so', await until(page, async () => (await page.locator('.sidebar .session', { hasText: 'Loader work' }).locator('.s-checks').innerText().catch(() => '')) === '✓', 20000))
   check('a pull request with no checks shows no mark', (await page.locator('.sidebar .session', { hasText: 'Docs work' }).locator('.s-checks').count()) === 0)
 } finally {
-  await app.close()
-  try {
-    rmSync(userData, { recursive: true, force: true, maxRetries: 3 })
-  } catch {
-    // Windows may still hold a file a moment.
-  }
+  await app.close().catch(() => {})
 }
 if (failed) {
   console.log(`${failed} failed`)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -217,5 +217,4 @@ try {
   console.log('PASS a stopped agent shows a readable plain-text diagnostic and can be restarted')
 } finally {
   await app.close().catch(() => {})
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
 }
