@@ -683,6 +683,18 @@ export function shellLaunch(settings: AppSettings | undefined): { file: string; 
   return file ? { file, args } : undefined
 }
 
+export const WINDOWS_SHELL_PRESETS = [
+  { id: 'powershell', command: 'powershell.exe -NoLogo', label: 'Windows PowerShell' },
+  { id: 'cmd', command: 'cmd.exe', label: 'Command Prompt' },
+  { id: 'wsl', command: 'wsl.exe', label: 'WSL' },
+] as const
+
+export type WindowsShellPreset = (typeof WINDOWS_SHELL_PRESETS)[number]['id']
+
+export function windowsShellPreset(id: unknown): (typeof WINDOWS_SHELL_PRESETS)[number] | undefined {
+  return WINDOWS_SHELL_PRESETS.find((preset) => preset.id === id)
+}
+
 /** Where new worktrees go, and what their branches start with: as set, else the defaults. */
 export function worktreeOptions(settings: AppSettings | undefined): { folder?: string; branchPrefix: string } {
   const folder = cleanFolder(settings?.worktreeFolder)

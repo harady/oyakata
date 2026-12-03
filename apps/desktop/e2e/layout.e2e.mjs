@@ -77,13 +77,15 @@ const savedShape = async (want) => {
 let app = await launch()
 let page = await app.firstWindow()
 // Captured by Electron itself after a repaint: CDP screenshots of an off-screen window can be stale.
-const shot = async (name) => {
-  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+const shot = async (name, region) => {
+  const rect = await region?.boundingBox()
+  const area = rect && { x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.ceil(rect.width), height: Math.ceil(rect.height) }
+  const b64 = await app.evaluate(async ({ BrowserWindow }, area) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents
     wc.invalidate()
     await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage()).toPNG().toString('base64')
-  })
+    return (await wc.capturePage(area)).toPNG().toString('base64')
+  }, area)
   writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
 }
 
@@ -245,6 +247,106 @@ try {
   await page.keyboard.press('Control+Shift+B')
   await settle(page)
   check('Ctrl+Shift+B makes them the same size', JSON.stringify(sizesOf(saved())) === '[[0.5,0.5],[0.5,0.5]]', JSON.stringify(sizesOf(saved())))
+
+  const plus = alpha2.getByRole('button', { name: 'New session in this pane', exact: true })
+  await plus.click({ button: 'right' })
+  const newTabMenu = page.getByRole('menu', { name: 'New tab options' })
+  const newTabActions = await newTabMenu.getByRole('menuitem').allTextContents()
+  const expectedNewTabActions = ['New session', 'Open terminal here', 'New browser tab']
+  if (process.platform === 'win32') expectedNewTabActions.push('Open terminal with…')
+  check('the pane plus offers a session, terminal and browser tab', expectedNewTabActions.every((label) =>
+    newTabActions.some((action) => action.includes(label))) && newTabActions.length === expectedNewTabActions.length)
+  await shot('layout-new-tab-menu.png', newTabMenu)
+  await newTabMenu.getByRole('menuitem', { name: 'New browser tab' }).click()
+  const blank = alpha2.locator('.web-tab.on')
+  await blank.waitFor()
+  await page.keyboard.press('Control+Backquote')
+  const terminalTab = alpha2.locator('.tab.on', { hasText: 'Shell alpha' })
+  check('the terminal shortcut selects the existing terminal from a browser tab', await terminalTab.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await page.keyboard.press('Control+Backquote')
+  check('pressing it again returns to the previous browser tab', await blank.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await alpha2.locator('.tab', { hasText: 'Shell alpha' }).click()
+  const switchBrowser = async () => {
+    await page.getByRole('button', { name: 'Menu', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'View', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Switch to the browser or back', exact: true }).click()
+  }
+  await switchBrowser()
+  check('the View menu switches to the existing browser tab', await blank.isVisible() && (await alpha2.locator('.web-tab').count()) === 1)
+  await switchBrowser()
+  check('the same menu command returns to the original terminal', await terminalTab.isVisible())
+  await alpha2.locator('.web-tab').click()
+  await plus.focus()
+  await plus.press('ArrowDown')
+  await newTabMenu.getByRole('menuitem', { name: 'New browser tab' }).click()
+  await alpha2.locator('.web-tab').nth(1).waitFor()
+  check('the new-tab menu also opens with the keyboard', await alpha2.locator('.web-tab').count() === 2)
+  await alpha2.locator('.web-tab').first().click({ button: 'right' })
+  const tabActions = page.getByRole('menu', { name: 'Tab actions' })
+  await tabActions.getByRole('menuitem', { name: 'Close tabs to the right' }).click()
+  await alpha2.locator('.web-tab').nth(1).waitFor({ state: 'detached' })
+  check('closing to the right keeps the selected tab and the tabs to its left', await alpha2.locator('.web-tab').count() === 1 &&
+    await alpha2.locator('.tab', { hasText: 'Shell alpha' }).count() === 1)
+  await alpha2.locator('.web-tab').click({ button: 'right' })
+  await tabActions.getByRole('menuitem', { name: 'Close tabs to the left' }).click()
+  await page.locator('.pane .tab', { hasText: 'Shell alpha' }).waitFor({ state: 'detached' })
+  check('closing to the left keeps the browser tab and leaves the session running', await page.locator('.web-tab').count() === 1 &&
+    await page.locator('.session', { hasText: 'Shell alpha' }).count() === 1 &&
+    await page.locator('.pane .tab', { hasText: 'Shell alpha' }).count() === 0)
+  const workbenchList = page.getByRole('region', { name: 'Workbenches', exact: true })
+  const workbenchToggle = workbenchList.locator('.section-toggle')
+  if ((await workbenchToggle.getAttribute('aria-expanded')) === 'false') await workbenchToggle.click()
+  await page.locator('.pane .tab', { hasText: 'Shell gamma' }).click()
+  await switchBrowser()
+  await page.locator('.pane.focused .web-tab.on').waitFor()
+  await page.locator('.web-tab.on').focus()
+  await page.keyboard.press('Control+Alt+0')
+  await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Workbench 2' }).waitFor({ timeout: 5000 })
+  await page.locator('.sidebar .session', { hasText: 'Shell delta' }).click()
+  await switchBrowser()
+  await page.locator('.pane.focused .web-tab.on').waitFor()
+  await page.locator('.web-tab.on').focus()
+  await page.keyboard.press('Control+Alt+1')
+  check('numbered workbench shortcuts create and switch between existing workbenches',
+    await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Main' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await switchBrowser()
+  check('the first workbench returns to its original pane after using another workbench',
+    await page.locator('.pane.focused .tab.on', { hasText: 'Shell gamma' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await page.keyboard.press('Control+Alt+2')
+  await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Workbench 2' }).waitFor({ timeout: 5000 })
+  await switchBrowser()
+  check('the second workbench also returns to its own original tab',
+    await page.locator('.pane.focused .tab.on', { hasText: 'Shell delta' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await page.keyboard.press('Control+Alt+1')
+  const otherWorkbench = workbenchList.locator('.workbench', { has: page.getByText('Workbench 2', { exact: true }) })
+  const activeWorkbench = workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Main' })
+  await page.evaluate(() => {
+    window.oyakataTestDialogs.length = 0
+    window.oyakataTestSayNoTo = 'Workbench 2'
+  })
+  // The empty browser focuses its address when switching back. The key belongs to text there.
+  await page.getByRole('combobox', { name: 'Address' }).focus()
+  await otherWorkbench.hover()
+  await page.keyboard.press('Control+Shift+Backspace')
+  check('an address field keeps its editing shortcut', await page.evaluate(() => window.oyakataTestDialogs.length) === 0)
+  await activeWorkbench.focus()
+  await otherWorkbench.hover()
+  await page.keyboard.press('Control+Shift+Backspace')
+  const removalAsked = await page.evaluate(() => window.oyakataTestDialogs.at(-1) ?? '')
+  check('the shortcut asks about the hovered workbench and cancel leaves it', removalAsked.includes('Workbench 2') && await otherWorkbench.isVisible())
+  await page.evaluate(() => { window.oyakataTestSayNoTo = null })
+  await otherWorkbench.hover()
+  await page.keyboard.press('Control+Shift+Backspace')
+  await otherWorkbench.waitFor({ state: 'detached', timeout: 5000 })
+  check('confirming removes the hovered workbench while the current one stays active', await activeWorkbench.isVisible())
+
+  const beta = page.locator('.pane .tab', { hasText: 'Shell beta' })
+  await beta.click()
+  await page.keyboard.press('Control+Alt+W')
+  await beta.waitFor({ state: 'detached', timeout: 5000 })
+  check('without editor tabs, Ctrl+Alt+W takes the selected session out of the split without stopping it',
+    (await page.locator('.pane').count()) === 2 &&
+    await page.locator('.sidebar .session', { hasText: 'Shell beta' }).isVisible())
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

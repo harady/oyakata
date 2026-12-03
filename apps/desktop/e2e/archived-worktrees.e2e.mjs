@@ -1,7 +1,5 @@
-// End-to-end check of archived sessions' worktrees: a month after a session was archived (or last
-// used), its own worktree is taken away, with its branch, when nothing would be lost; one with
-// changes, or a commit only it has, stays, and so does one archived lately. Drives a build of the
-// app with Playwright, hidden like layout.e2e.mjs.
+// Checks manual cleanup of archived sessions' clean worktrees with no local-only commits,
+// and Undo after archiving a session.
 //
 //   pnpm build && pnpm e2e archived-worktrees
 
@@ -26,22 +24,46 @@ git(repo, 'init', '-q', '-b', 'main')
 writeFileSync(join(repo, 'README.md'), '# app\n')
 git(repo, 'add', 'README.md')
 git(repo, 'commit', '-q', '-m', 'first')
+const remote = join(userData, 'remote')
+mkdirSync(remote)
+git(remote, 'init', '-q', '--bare')
+git(repo, 'remote', 'add', 'origin', remote)
+git(repo, 'push', '-q', '-u', 'origin', 'main')
 const tree = (name) => {
   const path = join(repo, '.claude', 'worktrees', name)
   git(repo, 'worktree', 'add', '-q', '-b', `worktree-${name}`, path, 'main')
   return { root: repo, path, branch: `worktree-${name}` }
 }
-const done = tree('done') // clean, archived 40 days ago: goes
+const done = tree('done')
+const unselected = tree('unselected')
+const stale = tree('stale')
+const cachedStale = tree('cached-stale')
 const changed = tree('changed') // a change not committed: stays
 writeFileSync(join(changed.path, 'draft.txt'), 'not committed\n')
-const ahead = tree('ahead') // a commit only it has: stays
+const tracked = tree('tracked')
+writeFileSync(join(tracked.path, 'README.md'), 'changed before commit\n')
+const ignored = tree('ignored')
+writeFileSync(join(repo, '.git', 'info', 'exclude'), 'private.txt\n')
+writeFileSync(join(ignored.path, 'private.txt'), 'ignored and local\n')
+const assumed = tree('assumed')
+const skipped = tree('skipped')
+const changeWithoutStatus = (worktree, flag) => {
+  git(worktree.path, 'update-index', flag, 'README.md')
+  writeFileSync(join(worktree.path, 'README.md'), 'an edit Git does not report\n')
+}
+changeWithoutStatus(assumed, '--assume-unchanged')
+changeWithoutStatus(skipped, '--skip-worktree')
+const ahead = tree('ahead')
 writeFileSync(join(ahead.path, 'work.txt'), 'work\n')
 git(ahead.path, 'add', 'work.txt')
 git(ahead.path, 'commit', '-q', '-m', 'work')
+git(ahead.path, 'branch', 'also-local')
 const lately = tree('lately') // archived 10 days ago: stays
 const used = tree('used') // archived 40 days ago, but used 5 days ago: stays
 const dirty = tree('dirty')
 writeFileSync(join(dirty.path, 'draft.txt'), 'keep this draft\n')
+const clean = tree('clean')
+const spare = tree('spare')
 const work = join(userData, 'work')
 mkdirSync(work)
 const archived = (id, t, archivedAt, extra = {}) => ({ id, vendor: 'shell', cwd: t.path, title: id, createdAt: 1, archived: true, archivedAt, worktree: t, ...extra })
@@ -52,8 +74,17 @@ writeFileSync(
     sessions: [
       { id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 },
       { id: 's_dirty', vendor: 'shell', cwd: dirty.path, title: 'Dirty worktree', createdAt: 1, existingWorktree: dirty },
+      { id: 's_clean', vendor: 'shell', cwd: clean.path, title: 'Clean worktree', createdAt: 2, existingWorktree: clean },
+      { id: 's_spare', vendor: 'shell', cwd: spare.path, title: 'Spare worktree', createdAt: 3, existingWorktree: spare },
       archived('s_done', done, now - 40 * DAY),
+      archived('s_unselected', unselected, now - 40 * DAY),
+      archived('s_stale', stale, now - 40 * DAY),
+      archived('s_cached_stale', cachedStale, now - 40 * DAY),
       archived('s_changed', changed, now - 40 * DAY),
+      archived('s_tracked', tracked, now - 40 * DAY),
+      archived('s_ignored', ignored, now - 40 * DAY),
+      archived('s_assumed', assumed, now - 40 * DAY),
+      archived('s_skipped', skipped, now - 40 * DAY),
       archived('s_ahead', ahead, now - 40 * DAY),
       archived('s_lately', lately, now - 10 * DAY),
       archived('s_used', used, now - 40 * DAY, { lastActiveAt: now - 5 * DAY }),
@@ -73,22 +104,6 @@ const app = await electron.launch({ executablePath: electronPath, args: [appDir]
 const page = await app.firstWindow()
 try {
   await page.waitForSelector('.pane .xterm')
-  // Looked at a little after the start.
-  let gone = false
-  for (let i = 0; i < 60 && !gone; i++) {
-    await page.waitForTimeout(1000)
-    gone = !existsSync(done.path) && !branches().includes(done.branch)
-  }
-  check('a month after it was archived, a clean worktree goes', gone)
-  check('with its branch', !branches().includes(done.branch), branches().join(','))
-  check('one with a change not committed stays', existsSync(join(changed.path, 'draft.txt')) && branches().includes(changed.branch))
-  check('one with a commit only it has stays', existsSync(ahead.path) && branches().includes(ahead.branch))
-  check('one archived lately stays', existsSync(lately.path))
-  check('one used lately stays', existsSync(used.path))
-  const saved = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
-  check('the session itself stays archived', saved.sessions.some((s) => s.id === 's_done' && s.archived))
-  check('and keeps when it was archived', saved.sessions.find((s) => s.id === 's_lately')?.archivedAt === now - 10 * DAY)
-
   // Answer the prompt in the test window without opening an operating-system dialog.
   await page.evaluate(() => {
     window.confirm = (message) => {
@@ -96,6 +111,43 @@ try {
       return window.archiveAnswer === true
     }
   })
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'View', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Clean up archived worktrees…' }).click()
+  const cleanup = page.getByRole('dialog', { name: 'Clean up archived worktrees' })
+  const choose = (id) => cleanup.getByRole('checkbox', { name: new RegExp(`^${id} `) })
+  await choose('s_done').waitFor()
+  check('only older, clean worktrees with no local-only commits are candidates', await cleanup.getByRole('checkbox').count() === 4 &&
+    await choose('s_unselected').isVisible() && await choose('s_stale').isVisible() && await choose('s_cached_stale').isVisible())
+  check('worktrees whose Git index can hide changes are left out of the preview',
+    await choose('s_assumed').count() === 0 && await choose('s_skipped').count() === 0)
+  const remove = cleanup.getByRole('button', { name: 'Remove selected checkouts' })
+  check('preview keeps the checkouts and requires a selection',
+    await remove.isDisabled() && [done, unselected, stale].every((worktree) => existsSync(worktree.path)))
+  await choose('s_done').check()
+  await choose('s_stale').check()
+  await choose('s_cached_stale').check()
+  await remove.click()
+  check('cancelling checkout cleanup keeps the chosen worktrees', existsSync(done.path) && existsSync(stale.path))
+  writeFileSync(join(stale.path, 'draft.txt'), 'added after preview\n')
+  changeWithoutStatus(cachedStale, '--assume-unchanged')
+  await page.evaluate(() => { window.archiveAnswer = true })
+  await remove.click()
+  await cleanup.getByText('Removed: 1. Kept: 2.', { exact: true }).waitFor()
+  check('cleanup removes only the selected checkout still meeting the conditions', !existsSync(done.path) &&
+    existsSync(unselected.path) && readFileSync(join(stale.path, 'draft.txt'), 'utf8') === 'added after preview\n')
+  check('cleanup keeps hidden changes and their original index flags',
+    [assumed, skipped, cachedStale].every((worktree) => readFileSync(join(worktree.path, 'README.md'), 'utf8') === 'an edit Git does not report\n') &&
+    git(assumed.path, 'ls-files', '-v', 'README.md').startsWith('h ') &&
+    git(skipped.path, 'ls-files', '-v', 'README.md').startsWith('S ') &&
+    git(cachedStale.path, 'ls-files', '-v', 'README.md').startsWith('h '))
+  check('cleanup keeps the branch and archived session', branches().includes(done.branch) &&
+    JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.some((s) => s.id === 's_done' && s.archived))
+  await cleanup.getByRole('button', { name: 'Refresh' }).click()
+  await choose('s_unselected').waitFor()
+  check('refresh drops the checkout that now has changes from the candidates', await cleanup.getByRole('checkbox').count() === 1)
+  await cleanup.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.evaluate(() => { window.archiveAnswer = false })
   const dirtyRow = page.locator('.sidebar .session', { hasText: 'Dirty worktree' })
   const archiveDirty = async () => {
     await dirtyRow.click({ button: 'right' })
@@ -113,6 +165,37 @@ try {
     readFileSync(join(dirty.path, 'draft.txt'), 'utf8') === 'keep this draft\n' && branches().includes(dirty.branch))
   await undo.click()
   check('Undo brings the session back to the project', await dirtyRow.isVisible())
+
+  const rows = page.locator('.sidebar button.session[aria-pressed]')
+  const selected = page.locator('.sidebar button.session[aria-pressed="true"]')
+  const openSelection = async () => {
+    await selected.last().click({ button: 'right' })
+    return page.getByRole('menu', { name: 'Selected worktrees' })
+  }
+  await rows.first().click({ modifiers: ['Control'] })
+  await rows.last().click({ modifiers: ['Control'] })
+  check('Ctrl-click selects distinct worktree rows', await selected.count() === 2)
+  const bulk = await openSelection()
+  check('the multiple-selection menu offers only Archive',
+    (await bulk.getByRole('menuitem').allTextContents()).join() === 'Archive 2 selected sessions')
+  await page.evaluate(() => { window.archiveAnswer = false })
+  await bulk.getByRole('menuitem', { name: 'Archive 2 selected sessions' }).click()
+  check('cancelling a multiple archive leaves all rows present', await rows.count() === 3)
+
+  await rows.first().click()
+  await rows.last().click({ modifiers: ['Shift'] })
+  check('Shift-click selects the visible worktree range', await selected.count() === 3)
+  const menu = await openSelection()
+  await page.evaluate(() => { window.archiveAnswer = true })
+  await menu.getByRole('menuitem', { name: 'Archive 3 selected sessions' }).click()
+  await undo.waitFor()
+  check('only the selected sessions are archived', await rows.count() === 0 &&
+    await page.locator('.sidebar [data-session-id="s_one"]').isVisible())
+  check('bulk archive keeps the worktrees and the uncommitted file',
+    [clean, spare, dirty].every((worktree) => existsSync(worktree.path) && branches().includes(worktree.branch)) &&
+    readFileSync(join(dirty.path, 'draft.txt'), 'utf8') === 'keep this draft\n')
+  await undo.click()
+  check('Undo restores every session in the batch', await rows.count() === 3)
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })

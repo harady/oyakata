@@ -173,7 +173,7 @@ async function fileInSession(path: unknown, fromFolder?: string): Promise<string
 }
 
 /** A diff names a file from the repository root; open only a live file in this session's folder. */
-async function changeFilePath(folder: unknown, path: unknown): Promise<string | null> {
+export async function changeFilePath(folder: unknown, path: unknown): Promise<string | null> {
   if (!folderOk(folder) || typeof path !== 'string' || !insidePath(path)) return null
   const repo = await repoOf(folder)
   if (!repo) return null

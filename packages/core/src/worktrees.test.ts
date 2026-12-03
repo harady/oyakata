@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   cleanWorktree,
   groupSessions,
+  githubWorkItem,
   handOffSession,
   isFolderIn,
   isWorktreeName,
@@ -156,6 +157,22 @@ test('a worktree made for a session is deleted with it, unless another session w
   assert.equal(worktreeToDelete([a], { id: 'n', cwd: '/x' }), null)
   assert.ok(isFolderIn('/work/app/src', '/work/app/'))
   assert.equal(isFolderIn('/work/apple', '/work/app'), false)
+})
+
+test('one GitHub work item survives saved worktrees and older state has no link', () => {
+  const issue = 'https://github.com/example/app/issues/42'
+  const pull = 'https://github.com/example/app/pull/14'
+  assert.deepEqual(githubWorkItem(`${issue}?source=menu#issuecomment-17`), { url: issue, kind: 'issues', number: '42' })
+  assert.deepEqual(githubWorkItem(pull), { url: pull, kind: 'pull', number: '14' })
+  assert.equal(githubWorkItem('https://github.com.example.invalid/example/app/issues/42'), undefined)
+  assert.equal(githubWorkItem('https://github.com/example/app/issues/0'), undefined)
+  const opened = openDraft(createInitialState(), { vendor: 'shell', cwd: '/work/app' })
+  const tree = { root: '/work/app', path: '/work/app/topic', branch: 'topic' }
+  for (const worktree of [tree, { ...tree, githubLink: pull, keepsBranch: true as const }, { ...tree, githubLink: issue }]) {
+    const started = startDraft(opened.state, opened.session.id, { worktree: { ...worktree, cwd: worktree.path } })
+    assert.deepEqual(parseState(savedState(started))?.sessions.find((session) => session.id === opened.session.id)?.worktree, worktree)
+  }
+  assert.deepEqual(cleanWorktree({ ...tree, githubLink: 'https://example.invalid' }), tree)
 })
 
 test('a session handed off from one in a worktree works there too, and keeps it while either is there', () => {
