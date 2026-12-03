@@ -59,7 +59,7 @@ export function unarchiveSession(state: AppState, id: string): AppState {
   })
 }
 
-/** An archived session's own worktree is taken away this long after it was archived or last used. */
+/** An archived session's own worktree becomes a cleanup candidate after this many days. */
 export const ARCHIVED_WORKTREE_DAYS = 30
 const DAY_MS = 24 * 60 * 60 * 1000
 

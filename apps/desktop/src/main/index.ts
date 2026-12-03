@@ -42,6 +42,8 @@ import {
   cleanCodexTurnOverrides,
   cleanStartingPoint,
   repositoryPreference,
+  archivedWorktreesToRemove,
+  worktreeToDelete,
   claudeStreamArgs,
   claudeRewindFilesArgs,
   CLAUDE_FILE_CHECKPOINTS_ENV,
@@ -115,6 +117,7 @@ import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwat
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState, worktreeHasChanges } from './worktrees'
 import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, setSessionFolders, stageChangeFile, stageDiffHunk } from './changes'
+import { cleanArchivedWorktree, cleanArchivedWorktreeHead } from './worktrees'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { clearBrowserCookies, clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
@@ -1248,6 +1251,32 @@ function registerIpc(): void {
   )
   // Only a worktree of the app's own, in the repository's worktree folder, on a branch of the app's own.
   const sessionWorktree = madeWorktree
+  const cleanupCandidates = () => {
+    const state = parseState(appState(), { drafts: true })
+    if (!state) return []
+    const byId = new Map(state.sessions.map((s) => [s.id, s]))
+    return archivedWorktreesToRemove(state, Date.now()).flatMap(({ sessionId, root, path, branch }) => {
+      const session = byId.get(sessionId)
+      if (!session || ptys.has(sessionId) || starting.has(sessionId) || ending.has(sessionId) || foundTerminal(sessionId) ||
+          !worktreeToDelete(state.sessions, session) || !sessionWorktree(root, path, branch)) return []
+      return [{ id: sessionId, title: session.title, root, path, branch }]
+    })
+  }
+  ipcMain.handle('worktree:cleanup-preview', async () => {
+    const found = []
+    for (const tree of cleanupCandidates()) {
+      const head = await cleanArchivedWorktreeHead(tree)
+      if (head) found.push({ id: tree.id, title: tree.title, branch: tree.branch, path: tree.path, head })
+    }
+    return found
+  })
+  ipcMain.handle('worktree:cleanup', async (_e, id: unknown, head: unknown) => {
+    if (typeof id !== 'string' || typeof head !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) return false
+    const tree = cleanupCandidates().find((candidate) => candidate.id === id)
+    return tree ? cleanArchivedWorktree(tree, head, () => cleanupCandidates().some((candidate) =>
+      candidate.id === id && candidate.root === tree.root && candidate.path === tree.path && candidate.branch === tree.branch,
+    )) : false
+  })
   ipcMain.handle('worktree:has-changes', (_e, root: unknown, path: unknown) => {
     if (typeof root !== 'string' || typeof path !== 'string' || !isAbsolute(root) || !isAbsolute(path) ||
       isNetworkPath(root) || isNetworkPath(path)) return false
