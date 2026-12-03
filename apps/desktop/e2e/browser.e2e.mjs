@@ -28,6 +28,7 @@ const stylesheetRequests = []
 const pendingDownloads = new Map()
 const downloadPayload = Buffer.alloc(999_990, 97)
 const downloadFirstChunk = 999_950
+let recentPageRequests = 0
 const server = createServer((req, res) => {
   if (req.url === '/cache.css') {
     stylesheetRequests.push(req.headers['cache-control'])
@@ -55,7 +56,9 @@ const server = createServer((req, res) => {
     '/recent-test': page('Recent page', ''),
     '/search-fixture': page('Search results', ''),
   }
-  const html = pages[(req.url ?? '/').split('?', 1)[0]]
+  const path = (req.url ?? '/').split('?', 1)[0]
+  if (path === '/recent-test') recentPageRequests++
+  const html = pages[path]
   res.writeHead(html ? 200 : 404, { 'content-type': 'text/html' })
   res.end(html ?? 'not found')
 })
@@ -491,18 +494,43 @@ try {
   await shot('browser-2-tabs.png')
 
   // Loaded again (as when a window let go of comes back): the pages are opened again where they were.
+  const blankPane = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'New tab' }) })
+  const blankPageId = await blankPane.locator('.web-slot').getAttribute('data-page')
+  // Reproduce an Enter sent after other tabs load, while the addressed tab still has to attach.
+  await win.addInitScript((pageId) => {
+    let blankView
+    const holdReady = (event) => {
+      if (event.target.closest?.('.web-frame')?.dataset.page !== pageId) return
+      event.stopImmediatePropagation()
+      blankView = event.target
+      document.documentElement.dataset.blankGuestReadyHeld = pageId
+    }
+    window.addEventListener('dom-ready', holdReady, true)
+    window.addEventListener('release-blank-guest-ready', () => {
+      window.removeEventListener('dom-ready', holdReady, true)
+      blankView.dispatchEvent(new Event('dom-ready'))
+    }, { once: true })
+  }, blankPageId)
   await win.reload()
   await win.waitForSelector('.pane')
   check('after the page is loaded again, the pages are there again, where they were', await until(win, async () => (await guests()).some((g) => g.url === home) && (await win.locator('.pane .tab.web-tab', { hasText: 'Home page' }).count()) === 1, 20000))
 
   const localPage = `${home}recent-test`
-  const newAddress = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'New tab' }) }).getByRole('combobox', { name: 'Address' })
-  await newAddress.fill(`${localPage}?key=sample#section`)
+  const newAddress = blankPane.getByRole('combobox', { name: 'Address' })
+  const entered = `${localPage}?key=sample#section`
+  await win.waitForFunction((id) => document.documentElement.dataset.blankGuestReadyHeld === id, blankPageId)
+  await newAddress.fill(entered)
   await submitAddress(newAddress)
+  await submitAddress(newAddress)
+  check('an address confirmed before its tab is ready stays in the field and has yet to load',
+    (await newAddress.inputValue()) === entered && recentPageRequests === 0)
+  await win.evaluate(() => window.dispatchEvent(new Event('release-blank-guest-ready')))
   check('only clean local URLs opened through the address field appear in saved history', await until(win, () => {
     const history = saved().workbenches.find((w) => w.id === 'wb_main').recentLocalPages
     return history?.join('\n') === [localPage, cached, `${home}second`].join('\n')
   }))
+  check('the address loads once when the tab is ready, with its full URL saved in that tab',
+    recentPageRequests === 1 && saved().browserPages.find((p) => p.id === blankPageId)?.url === entered)
   await app.close()
   app = await launch()
   const restored = await app.firstWindow()
