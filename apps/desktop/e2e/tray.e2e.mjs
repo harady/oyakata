@@ -137,7 +137,6 @@ try {
 } finally {
   await app.close().catch(() => {})
   await sleep(800)
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
 // Folded: a window closed a while is let go, with its page; the app, its sessions and its host
@@ -243,7 +242,6 @@ process.stdin.resume()
   } finally {
     await foldApp.close().catch(() => {})
     await sleep(800)
-    rmSync(foldData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
   }
 }
 

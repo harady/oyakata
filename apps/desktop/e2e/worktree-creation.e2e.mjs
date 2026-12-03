@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -87,6 +87,5 @@ try {
   assert.match(git('worktree', 'list', '--porcelain'), /branch refs\/heads\/worktree-try-once-more/)
   console.log('PASS Retry creates the chosen worktree and removes the draft row')
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
+  await app.close().catch(() => {})
 }
