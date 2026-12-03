@@ -30,7 +30,7 @@ function DocumentImage({ path, src, alt }: { path: string; src: string; alt: str
 
 const CALLOUTS = { NOTE: 'Note', TIP: 'Tip', IMPORTANT: 'Important', WARNING: 'Warning', CAUTION: 'Caution' } as const
 
-function Quote({ children }: { children: ReactNode }) {
+function Quote({ children }: { children?: ReactNode }) {
   const blocks = Children.toArray(children)
   const index = blocks.findIndex(isValidElement)
   const paragraph = blocks[index]
