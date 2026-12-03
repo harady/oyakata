@@ -132,8 +132,18 @@ try {
   check('listed in the sidebar', await until(async () => (await page.locator('.sidebar .session', { hasText: 'Hourly check' }).count()) === 1))
 
   // The page: opened from the sidebar as a tab, listing the task with when it runs and its runs.
-  await page.locator('.sidebar .side-nav', { hasText: 'Scheduled' }).click()
+  const sidebar = page.locator('.sidebar')
+  const sidebarTasks = sidebar.getByRole('list', { name: 'Scheduled tasks' })
+  check('scheduled task rows are folded at first', !(await sidebarTasks.isVisible()))
+  await sidebar.getByRole('button', { name: 'Show scheduled tasks', exact: true }).click()
+  const directTask = sidebarTasks.getByRole('button', { name: 'Hourly check', exact: true })
+  await directTask.click()
   check('the sidebar opens the scheduled tasks page as a tab', await until(async () => (await page.locator('.pane .scheduled-tab.on').count()) === 1 && (await page.locator('.scheduled-page').count()) === 1))
+  check('the sidebar row selects its task directly', await until(async () =>
+    (await directTask.getAttribute('aria-current')) === 'true' &&
+      (await page.locator('.scheduled-edit input').first().inputValue()) === 'Hourly check'))
+  await sidebar.getByRole('button', { name: 'Hide scheduled tasks', exact: true }).click()
+  check('the sidebar list can be folded without closing the task', !(await sidebarTasks.isVisible()) && await page.locator('.scheduled-tab.on').isVisible())
   const item = page.locator('.scheduled-item', { hasText: 'Hourly check' })
   check('it lists the task, with when it runs', await until(async () => (await item.count()) === 1 && (await item.innerText()).includes('Every hour at :00')))
   check('the list shows the latest result and time', (await item.locator('.si-last').innerText()).startsWith('Last run: Started · '))

@@ -66,6 +66,7 @@ export async function watchConsoleWindows() {
   const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
   let seen = []
   let buffer = ''
+  let startupTimer
   const ready = new Promise((resolve) => {
     child.stdout.on('data', (d) => {
       buffer += d.toString()
@@ -77,9 +78,12 @@ export async function watchConsoleWindows() {
       }
     })
     child.on('exit', () => resolve(false))
-    setTimeout(() => resolve(false), 30_000)
+    startupTimer = setTimeout(() => resolve(false), 30_000)
   })
-  if (!(await ready)) {
+  const started = await ready
+  // Do not keep the runner and its turn alive after a quick check has finished.
+  clearTimeout(startupTimer)
+  if (!started) {
     child.kill()
     console.log('(console windows not watched: the watcher did not start)')
     return null

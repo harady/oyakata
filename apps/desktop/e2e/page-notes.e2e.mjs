@@ -103,8 +103,9 @@ try {
   await sleep(500)
 
   // Annotate: the part under the pointer is outlined and named; a click picks it, and the page gets no click.
-  await annotate.click()
-  check('Annotate turns picking on', await until(async () => (await annotate.getAttribute('aria-pressed')) === 'true' && (await inPage('!!document.querySelector("[data-oyakata-pick]")'))))
+  const browserKey = process.platform === 'darwin' ? 'Meta+Shift+S' : 'Control+Shift+S'
+  await win.getByRole('combobox', { name: 'Address' }).press(browserKey)
+  check('the shortcut from the address field turns picking on', await until(async () => (await annotate.getAttribute('aria-pressed')) === 'true' && (await inPage('!!document.querySelector("[data-oyakata-pick]")'))))
   const at = await middleOf('#save')
   await input([{ type: 'mouseMove', x: at.x, y: at.y }])
   check('the part under the pointer is named, with its size', await until(async () => /button#save\.primary\s+\d+×\d+/.test(await inPage('[...document.querySelectorAll("[data-oyakata-pick]")].map((e) => e.textContent).join(" ")'))))
@@ -120,8 +121,10 @@ try {
   await win.keyboard.type('Make it green')
 
   // Esc on the page stops a pick, with nothing noted.
-  await annotate.click()
-  await until(async () => (await annotate.getAttribute('aria-pressed')) === 'true')
+  const modifiers = [process.platform === 'darwin' ? 'meta' : 'control', 'shift']
+  await input([{ type: 'keyDown', keyCode: 'S', modifiers }, { type: 'keyUp', keyCode: 'S', modifiers }])
+  check('the same shortcut from the web page turns picking on',
+    await until(async () => (await annotate.getAttribute('aria-pressed')) === 'true' && (await inPage('!!document.querySelector("[data-oyakata-pick]")'))))
   await input([{ type: 'keyDown', keyCode: 'Escape' }])
   check('Esc stops picking, with nothing noted', await until(async () => (await annotate.getAttribute('aria-pressed')) === 'false') && (await notes.count()) === 1)
   await shot('page-notes.png')

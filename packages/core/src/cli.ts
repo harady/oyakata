@@ -103,6 +103,11 @@ export type CliWorktreeRequest = { kind: 'worktree-inspect'; json: boolean } & (
   | { action: 'show'; selector: string }
 )
 
+export type CliInventoryRequest = { kind: 'inventory'; json: boolean } & (
+  | { what: 'repos' | 'worktrees' | 'terminals' | 'agents' }
+  | { what: 'references'; selector: string }
+)
+
 export type CliRequest =
   /** `session`: another session to rename (set by the app once it has checked it may; never typed). */
   | { kind: 'session-rename'; name: string; session?: string }
@@ -120,6 +125,7 @@ export type CliRequest =
   | DebugProfileRequest
   | OpenFileRequest
   | CliWorktreeRequest
+  | CliInventoryRequest
   | CliFileRequest
   | OpenChangeRequest
   | OpenChangedFilesRequest
@@ -135,7 +141,7 @@ export const DEBUG_PROFILE_SECONDS = 60
 export const DEBUG_PROFILE_MAX_SECONDS = 300
 
 /** The requests the app's main process answers itself; the others go to the window. */
-export type MainCliRequest = AskRequest | SessionRenameOtherRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest | CliFileRequest
+export type MainCliRequest = AskRequest | SessionRenameOtherRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest | CliInventoryRequest | CliFileRequest
 /** The requests the window answers, as it holds the state they change. */
 export type WindowCliRequest = Exclude<CliRequest, MainCliRequest>
 
@@ -183,9 +189,15 @@ export const CLI_HELP = [
   '  open <file>             Open a file in the app, as a tab beside this session (what is shown',
   '                            does not change, and the window is not brought forward)',
   '  worktree list [--json]     List the checkouts of this session\'s repository',
+  '  worktree ps [--json]       List the checkouts of this repository with running sessions',
   '  worktree current [--json]  Show the checkout containing the shell\'s current folder',
   '  worktree show --worktree <current|active|path:PATH|branch:NAME> [--json]',
   '                            Show one checkout in the same repository',
+  '  repo list [--json]         List local Git repositories used in the app',
+  '  terminal list [--json]     List running terminal sessions',
+  '  agent installed [--json]   List installed agents available to session new',
+  '  reference list [--worktree <current|active|path:PATH|branch:NAME>] [--json]',
+  '                            List saved GitHub links for a checkout in this repository',
   '  file diff <file> [--staged] [--json]',
   '                            Open the file’s unstaged or staged diff in Changes',
   '  file open-changed [--json] Open changed files as tabs beside this session',
@@ -204,11 +216,16 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (!target || target === 'help' || target === '--help' || target === '-h') return { ok: true, message: CLI_HELP }
   // Asked about a command: the help, and nothing done (a session is never renamed "--help").
   const asksHelp = (word: string | undefined) => word === '--help' || word === '-h'
-  if (asksHelp(action) || (rest.length === 1 && action !== '--' && asksHelp(rest[0])) || ((target === 'session' || target === 'workbench' || target === 'worktree') && action === 'help' && !rest.length)) {
+  if (asksHelp(action) || (rest.length === 1 && action !== '--' && asksHelp(rest[0])) || (['session', 'workbench', 'worktree', 'repo', 'terminal', 'agent', 'reference'].includes(target) && action === 'help' && !rest.length)) {
     return { ok: true, message: CLI_HELP }
   }
   if (target === 'guide') return { ok: true, message: OYAKATA_GUIDE.trimEnd() }
   if (target === 'open') return parseOpen(words.slice(1))
+  if (target === 'worktree' && action === 'ps') return parseInventory('worktree ps', rest, 'worktrees')
+  if (target === 'repo' && action === 'list') return parseInventory('repo list', rest, 'repos')
+  if (target === 'terminal' && action === 'list') return parseInventory('terminal list', rest, 'terminals')
+  if (target === 'agent' && action === 'installed') return parseInventory('agent installed', rest, 'agents')
+  if (target === 'reference' && action === 'list') return parseReferenceList(rest)
   if (target === 'worktree') return parseWorktree(action, rest)
   if (target === 'file') return parseFileCommand(action, rest)
   if (target === 'session' && action === 'new') return parseSessionNew(rest)
@@ -273,11 +290,35 @@ export function sessionNameTakenRefusal(state: AppState, sessionId: string, name
   return other ? `oyakata: another session is named "${other.title}" already (${other.id}); pick a name no other session has` : null
 }
 
-/** `oyakata session list`, `workbench list` and `status`: nothing but `--json` may follow. */
-function parseListing(command: string, rest: readonly string[], what: SessionListRequest['what']): SessionListRequest | CliReply {
+/** Listings that take no arguments other than `--json`. */
+function listingJson(command: string, rest: readonly string[]): boolean | CliReply {
   if (rest.some((w) => w !== '--json')) return { ok: false, message: `oyakata: ${command} takes only --json` }
   if (rest.length > 1) return { ok: false, message: 'oyakata: give --json once' }
-  return { kind: 'session-list', ...(what ? { what } : {}), ...(rest.length ? { json: true as const } : {}) }
+  return rest.length === 1
+}
+
+function parseListing(command: string, rest: readonly string[], what: SessionListRequest['what']): SessionListRequest | CliReply {
+  const json = listingJson(command, rest)
+  if (typeof json !== 'boolean') return json
+  return { kind: 'session-list', ...(what ? { what } : {}), ...(json ? { json: true as const } : {}) }
+}
+
+function parseInventory(command: string, rest: readonly string[], what: Exclude<CliInventoryRequest['what'], 'references'>): CliInventoryRequest | CliReply {
+  const json = listingJson(command, rest)
+  return typeof json === 'boolean' ? { kind: 'inventory', what, json } : json
+}
+
+const isWorktreeSelector = (selector: string) => /^(?:current|active|(?:path|branch):[^\0\r\n]+)$/.test(selector)
+
+function parseReferenceList(rest: readonly string[]): CliInventoryRequest | CliReply {
+  const words = rest.filter((word) => word !== '--json')
+  const json = listingJson('reference list', rest.filter((word) => word === '--json'))
+  if (typeof json !== 'boolean') return json
+  if (!words.length) return { kind: 'inventory', what: 'references', selector: 'current', json }
+  if (words.length === 2 && words[0] === '--worktree' && isWorktreeSelector(words[1]!)) {
+    return { kind: 'inventory', what: 'references', selector: words[1]!, json }
+  }
+  return { ok: false, message: 'oyakata: use reference list [--worktree <current|active|path:PATH|branch:NAME>] [--json]' }
 }
 
 function parseWorktree(action: string | undefined, rest: readonly string[]): CliWorktreeRequest | CliReply {
@@ -289,11 +330,11 @@ function parseWorktree(action: string | undefined, rest: readonly string[]): Cli
   }
   if (action === 'show' && words.length === 2 && words[0] === '--worktree') {
     const selector = words[1]!
-    if (/^(?:current|active|(?:path|branch):[^\0\r\n]+)$/.test(selector)) {
+    if (isWorktreeSelector(selector)) {
       return { kind: 'worktree-inspect', action, selector, json }
     }
   }
-  return { ok: false, message: 'oyakata: use worktree list, worktree current, or worktree show --worktree <current|active|path:PATH|branch:NAME>, with optional --json' }
+  return { ok: false, message: 'oyakata: use worktree list, worktree ps, worktree current, or worktree show --worktree <current|active|path:PATH|branch:NAME>, with optional --json' }
 }
 
 function parseFileCommand(action: string | undefined, rest: readonly string[]): CliFileRequest | CliReply {
