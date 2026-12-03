@@ -12,6 +12,7 @@ import { createRequire } from 'node:module'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { advancePageTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -293,8 +294,8 @@ try {
   const notesCommit = git(tree, 'rev-parse', 'HEAD')
   git(tree, 'branch', 'fresh-comparison', 'review-base')
   appendFileSync(join(tree, 'feature.ts'), 'export const d = 4\n')
-  // The window coming back looks again at most every few seconds.
-  await page.waitForTimeout(5500)
+  // Age the refresh timestamp while keeping the focus event and Git queries real.
+  await advancePageTime(page, 5_500)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   check('a new local branch appears after refocusing without closing Changes',
     await comparison.locator('option[value="fresh-comparison"]').waitFor({ state: 'attached', timeout: 5000 }).then(() => true, () => false))
@@ -309,7 +310,7 @@ try {
   await comparison.selectOption('fresh-comparison')
   await group('since fresh-comparison').waitFor()
   git(tree, 'branch', '-D', 'fresh-comparison')
-  await page.waitForTimeout(5500)
+  await advancePageTime(page, 5_500)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   check('after the selected branch is deleted, both the selector and the list return to the default', await until(page, async () =>
     (await comparison.inputValue()) === '' &&
@@ -604,7 +605,7 @@ try {
   await icon.waitFor()
   await page.locator('.pane .tab', { hasText: 'In the repository' }).click()
   writeFileSync(join(repo, 'icon.png'), Buffer.from(afterImage, 'base64'))
-  await page.waitForTimeout(5100)
+  await advancePageTime(page, 5_100)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await icon.locator('.changes-file-row').click()
   const before = icon.getByRole('img', { name: 'Before' })
