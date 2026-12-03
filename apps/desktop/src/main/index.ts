@@ -111,7 +111,7 @@ import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState } from './worktrees'
-import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, setSessionFolders, stageChangeFile, stageDiffHunk } from './changes'
+import { branchChanges, changeConflict, changeDiff, changeImages, comparisonBranches, comparisonCommits, setSessionFolders, stageChangeFile, stageDiffHunk } from './changes'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
@@ -1184,6 +1184,7 @@ function registerIpc(): void {
   ipcMain.handle('changes:stage', (_e, folder, stage, path, oldPath) => stageChangeFile(folder, stage, path, oldPath))
   ipcMain.handle('changes:stage-hunk', (_e, folder, scope, path, revision, hunk) => stageDiffHunk(folder, scope, path, revision, hunk))
   ipcMain.handle('changes:images', (_e, folder, group, path, oldPath, scope, comparison) => changeImages(folder, group, path, oldPath, scope, comparison))
+  ipcMain.handle('changes:conflict', (_e, folder, path) => changeConflict(folder, path))
   ipcMain.handle('changes:diff', (_e, folder, group, path, oldPath, scope, comparison, context) => changeDiff(folder, group, path, oldPath ?? undefined, scope, comparison, context))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.

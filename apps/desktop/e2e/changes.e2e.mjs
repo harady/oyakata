@@ -199,6 +199,17 @@ try {
     finishAdds.some((line) => line.includes('export const c = 3')) && !finishAdds.some((line) => line.includes('export const a = 1')))
   check('selecting a commit keeps the current uncommitted list', await uncommitted.locator('.changes-file-row', { hasText: 'README.md' }).count() === 1)
   await shot('changes-single-commit.png')
+  await comparison.selectOption(`since:${featureCommit}`)
+  const sinceFeature = group(`Changes since ${featureCommit.slice(0, 8)}`)
+  await sinceFeature.locator('.changes-file-row').click()
+  await sinceFeature.locator('.diff-box').waitFor()
+  const sinceAdds = await sinceFeature.locator('.diff-line.add').allTextContents()
+  check('comparing since a commit shows later committed lines, not the selected commit’s own changes',
+    sinceAdds.length === 2 && sinceAdds.some((line) => line.includes('export const c = 3')) &&
+    !sinceAdds.some((line) => line.includes('export const a = 1')), sinceAdds.join('|'))
+  await comparison.selectOption(`since:${finishCommit}`)
+  check('comparing since HEAD has no committed changes and keeps working changes visible',
+    await frame.getByText('No committed changes for this comparison.').waitFor().then(() => uncommitted.isVisible()))
   await comparison.selectOption('')
   await group('since origin/main').getByRole('button', { name: /feature\.ts/ }).click()
   await committedDiff.waitFor()
@@ -588,6 +599,44 @@ try {
     await until(page, async () => (await localCommitted.count()) === 1 && (await localCommitted.locator('h3').textContent()).includes('since main') && (await localCommitted.locator('.changes-name').allTextContents()).join(',') === 'b.txt'),
     (await frame.count()) ? await frame.textContent() : 'no frame',
   )
+
+  const nested = 'src/nested/review.txt'
+  mkdirSync(join(localTree, 'src', 'nested'), { recursive: true })
+  writeFileSync(join(localTree, nested), 'nested review text\n')
+  writeFileSync(join(localTree, 'a.txt'), 'current text\n')
+  git(localTree, 'add', 'a.txt')
+  git(localTree, 'commit', '-q', '-m', 'Current version')
+  writeFileSync(join(local, 'a.txt'), 'incoming text\n')
+  git(local, 'add', 'a.txt')
+  git(local, 'commit', '-q', '-m', 'Incoming version')
+  try { git(localTree, 'merge', '--no-edit', 'main') } catch (error) {
+    if (error.status !== 1) throw error
+  }
+  const conflictIndex = git(localTree, 'ls-files', '--unmerged')
+  check('the fixture has all three conflict stages', conflictIndex.split('\n').length === 3)
+  await page.getByRole('tab', { name: 'Files', exact: true }).click()
+  await page.getByRole('tab', { name: 'Changes', exact: true }).click()
+  const nestedFolder = uncommitted.locator('.changes-folder').filter({ has: page.locator('summary', { hasText: /^nested$/ }) }).last()
+  const nestedRow = nestedFolder.getByRole('button', { name: /review\.txt/ })
+  await nestedRow.click()
+  const nestedDiff = nestedFolder.locator('.diff-box pre')
+  await nestedDiff.waitFor()
+  await nestedFolder.locator('summary').click()
+  check('a changed folder can collapse without discarding its loaded diff', !await nestedRow.isVisible())
+  await uncommitted.getByRole('button', { name: /a\.txt/ }).press('Control+f')
+  await find.fill('nested review text')
+  check('find reopens the folders for a result in a loaded diff',
+    await until(page, async () => await nestedDiff.locator('mark').isVisible()))
+  await find.press('Escape')
+  const conflictRow = uncommitted.locator('.changes-file').filter({ has: page.locator('.changes-name', { hasText: /^a\.txt$/ }) })
+  await conflictRow.locator('.changes-file-row').click()
+  const versions = conflictRow.getByRole('region', { name: 'Merge conflict' })
+  await versions.waitFor()
+  check('conflict shows the ancestor, current and incoming index versions',
+    (await versions.locator('pre').allTextContents()).join('|') === 'a\n|current text\n|incoming text\n')
+  check('viewing a conflict leaves the index and the working file intact',
+    git(localTree, 'ls-files', '--unmerged') === conflictIndex && readFileSync(join(localTree, 'a.txt'), 'utf8').includes('<<<<<<<'))
+  await shot('changes-conflict.png', frame)
 
   // The sidebar follows the tab shown, a session not on a branch of its own too: its own folder's.
   await page.locator('.pane .tab', { hasText: 'In the repository' }).click()

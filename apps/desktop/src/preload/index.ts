@@ -219,6 +219,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('files:changed', handler)
   },
   changeImages: (folder, group, path, oldPath, scope, comparison) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope, comparison),
+  changeConflict: (folder, path) => ipcRenderer.invoke('changes:conflict', folder, path),
   changeDiff: (folder, group, path, oldPath, scope, comparison, context) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope, comparison, context),
   pullRequests: (roots) => ipcRenderer.invoke('pr:list', roots),
   pullRequestChecks: (items) => ipcRenderer.invoke('pr:checks', items),

@@ -247,7 +247,7 @@ export interface ChangeContextRequest {
 }
 
 /** Where the committed list and its file diffs are read from. A string is a local branch name. */
-export type ChangesComparison = string | { commit: string }
+export type ChangesComparison = string | { commit: string; since?: true }
 export interface ComparisonCommit {
   id: string
   subject: string
@@ -257,6 +257,13 @@ export interface ImageChange {
   /** null for an absent side; 'unavailable' for a side too large or unreadable. */
   before: string | null
   after: string | null
+}
+
+export type ConflictVersion = { text: string } | 'absent' | 'unavailable'
+export interface ChangeConflict {
+  base: ConflictVersion
+  current: ConflictVersion
+  incoming: ConflictVersion
 }
 
 export interface CodexSideQuestion {
@@ -436,6 +443,7 @@ export interface OyakataApi {
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
   /** The two image versions for one file in this changes view. */
   changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ImageChange | null>
+  changeConflict(folder: string, path: string): Promise<ChangeConflict | null>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
   changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison, context?: ChangeContextRequest): Promise<ChangePatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
