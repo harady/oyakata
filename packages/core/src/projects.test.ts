@@ -106,9 +106,10 @@ test('the detached filter uses Git paths and leaves other rows and older views i
     s('branch', '/trees/two', 2, { worktree: { ...tree, path: '/trees/two', branch: '' } }),
   ]
   const checkoutContext = { ...ctx(), detachedWorktrees: new Set(['/trees/one']) }
-  assert.deepEqual(labels(groupSessions(sessions, parseListView({}), checkoutContext)), [['app', ['detached', 'branch', 'root']]])
-  const filtered = parseListView({ hideDetached: true, projectFilter: '/app' })
+  assert.deepEqual(labels(groupSessions(sessions, parseListView({}), checkoutContext)), [['src', ['detached']], ['app', ['branch', 'root']]])
+  const filtered = parseListView({ hideDetached: true })
   assert.deepEqual(labels(groupSessions(sessions, filtered, checkoutContext)), [['app', ['branch', 'root']]])
+  assert.deepEqual(groupSessions(sessions, { ...filtered, projectFilter: '/app/src' }, checkoutContext), [])
   assert.equal(isDefaultListView(parseListView({ hideDetached: true })), false)
   assert.equal(isDefaultListView(parseListView({ hideDetached: 'true' })), true)
 })
