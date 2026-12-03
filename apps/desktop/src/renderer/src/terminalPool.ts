@@ -79,7 +79,7 @@ interface Drawing {
   replaying: boolean
   replayCompleted?: true
   linesBack: number
-  /** A Ctrl+C in the idle Claude Code composer, awaiting its next live draw. */
+  /** A key that may have cleared the idle Claude Code composer, awaiting its next live draw. */
   claudeDraftCancelAt?: number
 }
 
@@ -649,12 +649,18 @@ function makeDrawing(session: Session, e: Entry): Drawing {
     // Forward terminal-generated focus reports without treating them as input.
     if (FOCUS_REPORT.test(data)) return
     const at = Date.now()
+    const previousInputAt = lastInputAt.get(session.id) ?? 0
     lastInputAt.set(session.id, at)
     if (e.vendor === 'claude') {
       d.claudeDraftCancelAt = undefined
-      if (data === '\x03' && e.claudeDraftEdited && (e.status === 'waiting' || e.status === 'quiet') && !composing.has(session.id)) {
+      const deleteChar = data === '\x7f' || data === '\x08' || data === '\x1b[3~'
+      if ((data === '\x03' || deleteChar) && e.claudeDraftEdited && (e.status === 'waiting' || e.status === 'quiet') && !composing.has(session.id)) {
         const lines = screenLines(session.id, 40, { currentScreen: true })
-        if (claudeInputTyped(lines) && !selectorOpen(lines)) d.claudeDraftCancelAt = at
+        const draft = claudeInputTyped(lines)
+        // A deletion can leave a real draft that looks like the example. Only the last visible
+        // character can turn one deletion into a fresh hint, and it must have drawn since typing.
+        const lastChar = deleteChar && draft && [...draft].length === 1 && (outputAt.get(session.id) ?? 0) >= previousInputAt
+        if (draft && (data === '\x03' || lastChar) && !selectorOpen(lines)) d.claudeDraftCancelAt = at
       }
       if (data === '\r') e.claudeEnterPending = true
       else if ((!e.claudeDraftEdited || e.claudeEnterPending) && e.status !== 'needs-approval') {

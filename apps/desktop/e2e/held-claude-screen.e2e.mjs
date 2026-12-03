@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { advanceMainTime } from './testClock.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -34,10 +35,10 @@ if (kind === 'claude') {
   const plain = basename(process.cwd()) === 'empty'
   const example = 'Try "fix typecheck errors"'
   const drawn = plain ? example : '\x1b[2m' + example + '\x1b[22m'
-  const draw = () => {
+  const draw = (text = drawn, position = 3) => {
     const rule = '─'.repeat(process.stdout.columns || 80)
     // Claude Code with NO_COLOR draws the example as ordinary text, then puts the cursor before it.
-    process.stdout.write('\x1b[2J\x1b[H\x1b[?2004hReceiver ready\r\n' + rule + '\r\n❯\u00a0' + drawn + '\r\n' + rule + '\r\n  [model]\x1b[3;3H')
+    process.stdout.write('\x1b[2J\x1b[H\x1b[?2004hReceiver ready\r\n' + rule + '\r\n❯\u00a0' + text + '\r\n' + rule + '\r\n  [model]\x1b[3;' + position + 'H')
   }
   draw()
   const settings = args[args.indexOf('--settings') + 1]
@@ -57,10 +58,14 @@ if (kind === 'claude') {
       appendFileSync('submitted', input + '\n')
       input = ''
       void hook('UserPromptSubmit').then(() => hook('Stop')).then(draw)
-    } else if (plain && input === '\x03') {
+    } else if (plain && (input === '\x03' || input === '\x7f' || input === '\x08')) {
       rmSync('draft', { force: true })
       input = ''
       draw()
+    } else if (plain && input === 'x') {
+      writeFileSync('draft', input)
+      input = ''
+      draw('x', 4)
     } else if (plain && input === example) {
       // Someone typed the same words and moved to the start: the screen looks exactly like a hint.
       writeFileSync('draft', input)
@@ -184,6 +189,21 @@ try {
   await page.clock.fastForward(5_000)
   assert(await until(arrived), 'the pending message arrives after Ctrl+C without anyone submitting a draft')
   console.log('Held mail reaches the colorless composer after its draft is cleared.')
+  await advanceMainTime(app, 61_000)
+  assert(await until(async () => (await rows.textContent()).includes('Try')))
+  await page.keyboard.type('x')
+  assert(await until(async () => existsSync(draft) && /❯\s*x\s/.test(await rows.textContent() ?? '')), 'the last typed character is visible')
+  await page.clock.fastForward(5_000)
+  const backspaceReply = await fetch(readFileSync(cliFile, 'utf8'), {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ session: 's-sender', args: ['session', 'send', '--to', plain.title, '--message', 'Wait for Backspace.'] }),
+  }).then((r) => r.json())
+  assert.match(backspaceReply.message, /has words in it that were not sent/)
+  await page.keyboard.press('Backspace')
+  assert(await until(() => !existsSync(draft)), 'Backspace removed the last character')
+  await page.clock.fastForward(5_000)
+  assert(await until(() => readFileSync(join(plain.cwd, 'submitted'), 'utf8').includes('Wait for Backspace.')),
+    'held mail reaches the empty composer after Backspace')
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
