@@ -22,6 +22,7 @@ import {
   usesClaudeStream,
   newId,
   projectFolder,
+  repositoryPreference,
   resumePastConversation,
   sessionOfConversation,
   type PastConversation,
@@ -32,6 +33,7 @@ import {
   isScheduledTab,
   SCHEDULED_TAB,
   openBrowserPage,
+  matchingWebAddress,
   setBrowserPage,
   rememberLocalBrowserPage,
   webTabId,
@@ -197,7 +199,8 @@ import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { ConversationVisits } from './conversationVisits'
-import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
+import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, usePageTabTitle } from './browser'
+import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
 import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { pathsOf, TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
@@ -427,6 +430,7 @@ export function App() {
   )
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
   const [worktreeAttempts, setWorktreeAttempts] = useState<ReadonlyMap<string, DraftWorktreeAttempt>>(() => new Map())
+  const [worktreeDraft, setWorktreeDraft] = useState<{ id: string; name: string }>()
   // Sessions a rewind is under way for (see onRewind): one at a time each.
   const rewinding = useRef(new Set<string>())
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null)
@@ -926,7 +930,7 @@ export function App() {
   const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
   const openChatEditorRef = useRef<(file: OpenChatEditor) => void>(() => {})
   useEffect(() => {
-    const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''))
+    const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
     const pdf = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
     window.addEventListener(OPEN_IN_BROWSER_EVENT, asked)
     window.addEventListener(OPEN_PDF_EVENT, pdf)
@@ -992,7 +996,7 @@ export function App() {
     if (act.kind === 'keys') return terminals.typeKeys(sessionId, act.steps)
     // A message from another session (`oyakata session send`): only if the agent is at rest now, or
     // (Claude Code at work) into the turn under way, its input box free.
-    if (act.kind === 'mail') return terminals.typeMail(sessionId, act.text, session.vendor, act.midTurn === true)
+    if (act.kind === 'mail') return terminals.typeMail(sessionId, act.text, session.vendor, act.midTurn === true, act.checkOnly === true)
     // Its /compact, asked from another session (`oyakata session compact`): only if the agent is at rest now.
     if (act.kind === 'command') return terminals.typeAgentCommand(sessionId, act.text, session.vendor)
     return terminals.sendMessage(sessionId, act.text, session.vendor)
@@ -1402,7 +1406,7 @@ export function App() {
    * where openDraft puts it. The folder is the one asked for, else the pane's
    * own session's folder, else the most recent one.
    */
-  const openNew = (opts: { paneId?: string; cwd?: string } = {}) => {
+  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string } = {}) => {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
     const vendor = defaultVendor(state.settings)
@@ -1417,7 +1421,12 @@ export function App() {
     }
     const id = newId('s')
     const opened = openDraft(state, input, id)
-    update((s) => openDraft(s, input, id).state)
+    const worktreeName = opts.worktreeName
+    if (worktreeName) setWorktreeDraft({ id: opened.session.id, name: worktreeName })
+    update((s) => {
+      const draft = openDraft(s, input, id)
+      return worktreeName ? updateDraft(draft.state, draft.session.id, { useWorktree: true }) : draft.state
+    })
     const holder = paneHolding(activeWorkbench(opened.state).layout, opened.session.id)
     if (holder) setFocusedPaneId(holder.id)
   }
@@ -1459,6 +1468,7 @@ export function App() {
     onNewHere: (paneId: string) => openNew({ paneId }),
     defaultSessionView: defaultSessionView(state.settings),
     worktreeAttempts,
+    worktreeDraft,
     defaultSessionAgent: defaultVendor(state.settings),
     onDraftVendor: (session: Session, vendor: VendorId) =>
       update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor) })),
@@ -1728,6 +1738,7 @@ export function App() {
     pagesById,
     recentLocalPages: wb.recentLocalPages,
     onVisitBrowserAddress: (address: string) => update((s) => rememberLocalBrowserPage(s, wb.id, address)),
+    onNewBrowserTab: (paneId: string) => openPage('', false, paneId),
     pageNotes: pageNotesSending,
     onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
@@ -1885,15 +1896,23 @@ export function App() {
   const openPage = (url: string, reuse = false, paneId = focusedId, beside = false) => {
     const id = newId('w')
     const tab = webTabId(id)
+    const address = reuse && /^https?:\/\//i.test(url) && URL.canParse(url) ? new URL(url) : null
     // A PDF opened again from the chat or files keeps the viewer and its place in the document.
     const findPage = (layout: LayoutNode, pages: readonly BrowserPage[]) => {
+      let found: { pane: string; tab: string } | null = null
       for (const page of pages) {
-        if (page.url.split('#', 1)[0] !== url) continue
+        if (!page.url || (address ? !matchingWebAddress(page.url, address) : page.url.split('#', 1)[0] !== url)) continue
         const tab = webTabId(page.id)
         const holder = paneHolding(layout, tab)
-        if (holder) return { pane: holder.id, tab }
+        if (!holder) continue
+        if (!address || holder.id === paneId) return { pane: holder.id, tab }
+        if (!found || holder.sessionId === tab) found = { pane: holder.id, tab }
       }
-      return null
+      return found
+    }
+    const targetPane = (layout: LayoutNode) => {
+      if (!address || isWebTab(findPane(layout, paneId)?.sessionId ?? '')) return paneId
+      return panesOf(layout).find((pane) => isWebTab(pane.sessionId ?? ''))?.id ?? paneId
     }
     update((s) => {
       if (reuse) {
@@ -1902,11 +1921,14 @@ export function App() {
         if (found) return updateLayout(s, wb.id, (l) => activateTab(l, found.pane, found.tab))
       }
       const opened = openBrowserPage(s, url, id)
-      return updateLayout(opened.state, wb.id, (layout) => beside
-        ? splitPane(layout, paneId, 'right', tab).layout
-        : setPaneSession(layout, paneId, tab))
+      return updateLayout(opened.state, wb.id, (layout) => {
+        const target = targetPane(layout)
+        return beside && target === paneId && !isWebTab(findPane(layout, target)?.sessionId ?? '')
+          ? splitPane(layout, target, 'right', tab).layout
+          : setPaneSession(layout, target, tab)
+      })
     })
-    setFocusedPaneId((reuse ? findPage(wb.layout, shownPages)?.pane : undefined) ?? paneId)
+    setFocusedPaneId((reuse ? findPage(wb.layout, shownPages)?.pane : undefined) ?? targetPane(wb.layout))
   }
   openPageRef.current = openPage
   /** Opens the scheduled tasks' page: where it already is in this workbench, else as a tab of the pane in use. */
@@ -1945,7 +1967,9 @@ export function App() {
   for (const key of Object.keys(shortcutActions)) delete shortcutActions[key as ShortcutId]
   Object.assign(shortcutActions, {
     newSession: () => openNew(),
-    newTerminalTab: shownSession?.cwd && !shownSession.draft && !folderGone(shownSession)
+    newTerminalTab: shownHere && isWebTab(shownHere)
+      ? () => openPage('')
+      : shownSession?.cwd && !shownSession.draft && !folderGone(shownSession)
       ? () => paneProps.onOpenShell(focusedId, shownSession.id)
       : undefined,
     // The page closed last comes back as a tab of the pane in use (nothing happens when none was closed).
@@ -2096,7 +2120,7 @@ export function App() {
           notes={sideNotes}
           reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
         />}
-        <BrowserLayer pages={shownPages} openPages={state.browserPages} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
+        <BrowserLayer pages={shownPages} openPages={state.browserPages} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
       <UsageBar state={state} update={update} />
       <ImageViewer />
@@ -2105,7 +2129,7 @@ export function App() {
       {linkMenu && <TerminalLinkMenu
         {...linkMenu}
         onPreviewHtml={(path) => previewHtmlBeside(path, linkTerminalId)}
-        onOpenBrowser={linkMenu.fromChat && linkMenu.link.kind === 'url' ? (url) => openPage(url, false, focusedId, true) : undefined}
+        onOpenBrowser={linkMenu.fromChat && linkMenu.link.kind === 'url' ? (url) => openPage(url, true, focusedId, true) : undefined}
         chatSession={linkMenu.link.sessionId || shownHere}
         onQuickCommands={linkTerminalId ? () => setQuickCommandsTarget({ sessionId: linkTerminalId, x: linkMenu.x, y: linkMenu.y, mode: 'insert' }) : undefined}
         onClose={closeLinkMenu}
@@ -2149,7 +2173,9 @@ export function App() {
           state={state}
           statusOf={paneProps.statusOf}
           currentSessionId={shownHere}
+          currentFolder={shownSession && !shownSession.draft ? shownSession.cwd : undefined}
           onJump={jumpTo}
+          onCreateWorktree={(cwd, worktreeName) => openNew({ cwd, worktreeName })}
           inApp={historyProps.inApp}
           onResume={historyProps.onResume}
           onClose={() => setOverlay(null)}
@@ -2188,6 +2214,7 @@ type PaneProps = {
   defaultSessionView: SessionView
   defaultSessionAgent: VendorId
   worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>
+  worktreeDraft?: { id: string; name: string }
   onDraftVendor: (session: Session, vendor: VendorId) => void
   onSetDefaultAgent: (vendor: VendorId) => void
   onDraftFolder: (session: Session, cwd: string) => void
@@ -2257,11 +2284,12 @@ type PaneProps = {
   pagesById: ReadonlyMap<string, BrowserPage>
   recentLocalPages?: readonly string[]
   onVisitBrowserAddress: (address: string) => void
+  onNewBrowserTab: (paneId: string) => void
   pageNotes: PageNotesActions
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'worktreeAttempts'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'worktreeAttempts' | 'worktreeDraft'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 function LayoutView(props: PaneProps & { node: LayoutNode }) {
@@ -2285,6 +2313,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         pagesById={props.pagesById}
         recentLocalPages={props.recentLocalPages}
         onVisitBrowserAddress={props.onVisitBrowserAddress}
+        onNewBrowserTab={props.onNewBrowserTab}
         pageNotes={props.pageNotes}
         previewFiles={props.previewFiles}
         onKeepFile={props.onKeepFile}
@@ -2966,6 +2995,8 @@ function Sidebar(props: {
               const folded = g.label !== '' && isFolded(g.key)
               // Folder names are the user's own; status and date headings are the app's words.
               const heading = listView.groupBy === 'folder' ? g.label : t(g.label)
+              const badge = listView.groupBy === 'folder' && g.detail
+                ? repositoryPreference(props.state.settings, g.detail, window.oyakata.platform)?.badge : undefined
               return (
                 <section key={g.key} className="project" aria-label={g.label ? heading : t('All sessions')}>
                   {g.label !== '' && (
@@ -3013,11 +3044,12 @@ function Sidebar(props: {
                           moveProject(g.key, target.key, down)
                         }}
                       >
-                        <span className="project-name">{heading}</span>
+                        <span className={`project-name${listView.groupBy === 'folder' && g.sessions.some((s) => s.worktree && s.unread) ? ' unread' : ''}`}>{heading}</span>
                         <span className="chevron" aria-hidden="true">
                           {folded ? '›' : '⌄'}
                         </span>
                         {folded && <AttentionDot sessions={g.sessions} statuses={props.statuses} />}
+                        {badge && <span className={`project-badge ${badge.shape}`} style={{ backgroundColor: badge.color }} aria-hidden="true" />}
                       </button>
                       {listView.groupBy === 'folder' && g.detail && (
                         <button
@@ -3983,6 +4015,7 @@ function Pane(props: {
   pagesById: ReadonlyMap<string, BrowserPage>
   recentLocalPages?: readonly string[]
   onVisitBrowserAddress: (address: string) => void
+  onNewBrowserTab: (paneId: string) => void
   /** Where notes on parts of a page can go, and how (see pageNotes.tsx). */
   pageNotes: PageNotesActions
   previewFiles: ReadonlySet<string>
@@ -4379,6 +4412,7 @@ function Pane(props: {
                 initialUrl={props.pagesById.get(webTabPage(shownPage))?.url ?? ''}
                 recentLocalPages={props.recentLocalPages}
                 onVisitAddress={props.onVisitBrowserAddress}
+                onNewTab={() => props.onNewBrowserTab(props.paneId)}
                 tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />}
               />
               <BrowserDownloadShelf pageId={webTabPage(shownPage)} />
@@ -4479,6 +4513,7 @@ function Pane(props: {
               key={session.id}
               session={session}
               attempt={props.draft.worktreeAttempts.get(session.id)}
+              worktreeDraft={props.draft.worktreeDraft?.id === session.id ? props.draft.worktreeDraft : undefined}
               defaultView={props.draft.defaultSessionView}
               defaultAgent={props.draft.defaultSessionAgent}
               folders={props.draft.folders}

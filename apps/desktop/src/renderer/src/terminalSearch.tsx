@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { MenuItem, MenuList } from './agents'
 import { openFileWith, useEditors } from './files'
 import { t } from './i18n'
-import { openInBrowser } from './browser'
+import { openInBrowser } from './browserOpen'
 import { fileAddress, folderName, insidePath } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { ATTACH_EVENT, chatTakesFiles } from './attachments'

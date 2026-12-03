@@ -79,6 +79,46 @@ export function browserAddress(input: string): string | null {
   return null
 }
 
+/** Resolves an address-bar submission. A leading question mark explicitly searches the web. */
+export function browserAddressOrSearch(input: string): string | null {
+  const text = input.trim()
+  const forceSearch = text.startsWith('?')
+  if (!forceSearch) {
+    const address = browserAddress(text)
+    if (address) return address
+    // Leave incomplete addresses, other schemes and paths in the field for correction.
+    if (/^[a-z][a-z0-9+.-]*:|[/\\]/i.test(text)) return null
+  }
+  const query = (forceSearch ? text.slice(1) : text).trim()
+  return query ? `https://www.google.com/search?${new URLSearchParams({ q: query })}` : null
+}
+
+/** Prefers exact substrings, then matches letters in order. Only local history is searched. */
+export function matchLocalBrowserPages(pages: readonly string[], input: string): string[] {
+  const query = input.trim().toLowerCase()
+  const exact: string[] = []
+  const approximate: string[] = []
+  for (const page of pages) {
+    const address = page.toLowerCase()
+    if (address.includes(query)) {
+      exact.push(page)
+      continue
+    }
+    let from = 0
+    for (const letter of query) {
+      from = address.indexOf(letter, from) + 1
+      if (from === 0) break
+    }
+    if (from) approximate.push(page)
+  }
+  return [...exact, ...approximate]
+}
+
+/** Compares the full address, including query and fragment, after normal URL normalization. */
+export function matchingWebAddress(candidate: string, address: URL): boolean {
+  return URL.canParse(candidate) && new URL(candidate).href === address.href
+}
+
 /** A file's address, from its path on this computer (Windows or POSIX). */
 export function fileAddress(path: string): string {
   const unified = path.replace(/\\/g, '/')

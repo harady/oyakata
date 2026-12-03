@@ -9,6 +9,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFile
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir, release, type } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, relative } from 'node:path'
+import { stripVTControlCharacters } from 'node:util'
 import {
   applyStatePatch,
   rememberModel,
@@ -40,6 +41,7 @@ import {
   isValidVendorSessionId,
   cleanCodexTurnOverrides,
   cleanStartingPoint,
+  repositoryPreference,
   claudeStreamArgs,
   claudeRewindFilesArgs,
   CLAUDE_FILE_CHECKPOINTS_ENV,
@@ -113,7 +115,7 @@ import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState, worktreeHasChanges } from './worktrees'
 import { branchChanges, changeConflict, changeDiff, changeImages, comparisonBranches, comparisonCommits, setSessionFolders, stageChangeFile, stageDiffHunk } from './changes'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
-import { clearBrowserSiteData, guardWebviews, picturePart } from './browser'
+import { clearBrowserCookies, clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
 import { changePullRequestState, githubIssues, pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText, pullRequestActivity, githubBudget } from './pullRequests'
 import { listPastConversations, pastConversationDetails, pastTranscript } from './history'
@@ -175,6 +177,7 @@ import {
   codexServerSend,
   codexServerSetTurnOptions,
   codexServerStarted,
+  codexServerStartMail,
   codexServerSteer,
   codexServerTurnUnderWay,
   editCodexFollowUp,
@@ -1159,6 +1162,7 @@ function registerIpc(): void {
   ipcMain.handle('browser:downloads', (e, guestId: unknown) => browserDownloads(e.sender, guestId))
   ipcMain.handle('browser:download-action', (e, guestId: unknown, id: unknown, action: unknown) => actOnBrowserDownload(e.sender, guestId, id, action))
   ipcMain.handle('browser:clear-site-data', (e, guestId: unknown, origin: unknown, cookies: unknown) => clearBrowserSiteData(e.sender, guestId, origin, cookies))
+  ipcMain.handle('browser:clear-cookies', (e) => e.senderFrame === e.sender.mainFrame && windowOf(e.sender) ? clearBrowserCookies() : 'failed')
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
   // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
   ipcMain.handle('file:exists', async (_e, path: unknown, cwd: unknown) => {
@@ -1204,16 +1208,19 @@ function registerIpc(): void {
   })
   // Worktrees for sessions (see worktrees.ts).
   ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
+  const preferredWorktreeBase = (root: string) => repositoryPreference(parseState(appState())?.settings, root, process.platform)?.base
   ipcMain.handle('worktree:create', async (_e, folder: unknown, options: unknown) => {
     if (typeof folder !== 'string' || !isAbsolute(folder)) return { ok: false, error: 'No folder' }
     const chosen = worktreeOptionsFrom(options)
-    if (chosen.pullRequest === undefined) return createWorktree(folder, chosen)
+    if (chosen.pullRequest === undefined) return createWorktree(folder, chosen, preferredWorktreeBase)
     // On a pull request's branch: looked up here again, as GitHub has it now (the page's copy is not trusted).
     const found = await viewPullRequest(folder, chosen.pullRequest)
     return found.ok ? createWorktreeForPullRequest(folder, found.pullRequest, chosen) : found
   })
   ipcMain.handle('worktree:list', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? listWorktrees(folder) : null))
-  ipcMain.handle('worktree:from', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? startingPoints(folder) : null))
+  ipcMain.handle('worktree:from', (_e, folder: unknown) =>
+    typeof folder === 'string' && isAbsolute(folder) ? startingPoints(folder, preferredWorktreeBase) : null,
+  )
   // A pull request named by a number, its page or `gh pr checkout`: as GitHub has it, to show before a worktree is made on it.
   ipcMain.handle('worktree:pull-request', (_e, folder: unknown, text: unknown) => viewPullRequest(folder, text))
   // Past conversations of the agents, from their own files (the History tab, the jump palette).
@@ -1738,6 +1745,13 @@ function registerIpc(): void {
   /** Why a Codex session's app-server was let go of, to say with its end. */
   const codexFailures = new Map<string, string>()
 
+  function retainedCodexThread(req: SpawnRequest): { id: string; cwd: string } | undefined {
+    if (!req.adopt) return undefined
+    const saved = parseState(appState())?.sessions.find((s) => s.id === req.sessionId)
+    if (!saved || !sameFolder(saved.cwd, req.cwd) || !isValidVendorSessionId(saved.vendorSessionId)) return undefined
+    return { id: saved.vendorSessionId, cwd: req.cwd }
+  }
+
   /**
    * A session's process, started or taken up: what it prints goes to the page, and its end too.
    * A chat-only session's output is read here instead (see claudeStreamSessions.ts and
@@ -1774,6 +1788,7 @@ function registerIpc(): void {
               },
               // The person's words, as what they send from the message box (see stream:send).
               () => delegated.personPrompted(req.sessionId),
+              retainedCodexThread(req),
             )
           : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)
       ptys.set(req.sessionId, p)
@@ -1818,7 +1833,7 @@ function registerIpc(): void {
         mailStatusChanged(req.sessionId, status.status)
       })
       p.onExit(({ exitCode, error: printed, tail }) => {
-        const error = printed ?? codexFailures.get(req.sessionId)
+        const error = stripVTControlCharacters(printed ?? codexFailures.get(req.sessionId) ?? '').trim() || undefined
         codexReady?.(error ?? 'Codex exited before reopening the conversation.')
         codexFailures.delete(req.sessionId)
         if (streamed && acpStart) acpEnded(req.sessionId, p)
@@ -2862,6 +2877,12 @@ app.whenReady().then(async () => {
       status: (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
       agentEnded: agentEndedHere,
       type: (id, text) => actInWindow(id, { kind: 'mail', text }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
+      startCodex: async (id, text, beforeSend, later) => {
+        const ready = await actInWindow(id, { kind: 'mail', text: '', checkOnly: true }, PHONE_ACT_MS, (why) => mailNotTaken(id, why))
+        if (ready !== true || movingCodex.has(id) || unconfirmedCodex.has(id)) return 'refused'
+        mailNotTaken(id, 'codex-not-ready')
+        return codexServerStartMail(id, text, beforeSend, later)
+      },
       command: (id, text) => phoneAct(id, { kind: 'command', text }),
       delegated: (id, plain) => delegated.asked(id, plain),
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window

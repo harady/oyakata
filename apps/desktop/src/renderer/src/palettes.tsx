@@ -16,12 +16,14 @@ import {
   RECENT_JUMPS,
   SHORTCUTS,
   vendorById,
+  worktreeNameFrom,
   type AppState,
   type JumpItem,
   type PastConversation,
   type SessionStatus,
   type ShortcutGroup,
 } from '@oyakata/core'
+import type { WorktreeList } from '../../shared/api'
 import { AgentMark, STATUS_ICON } from './agentMark'
 import { menuKeys, MenuItem, MenuList } from './agents'
 import { conversationKey, HISTORY_STEP } from './history'
@@ -220,7 +222,7 @@ export function ShortcutSheet(props: { onClearUnread: () => void; onClose: () =>
             <h2>{t(group)}</h2>
             <dl>
               {rows.map((s) => (
-                <div key={s.keys} className="shortcut-row">
+                <div key={s.keys + ' ' + s.label} className="shortcut-row">
                   <dt>
                     {s.id === 'clearUnread' ? <button type="button" className="shortcut-action" onClick={props.onClearUnread}>{s.label}</button> : s.label}
                   </dt>
@@ -250,7 +252,9 @@ export function JumpPalette(props: {
   state: AppState
   statusOf: (sessionId: string) => SessionStatus
   currentSessionId: string | null
+  currentFolder?: string
   onJump: (item: JumpItem) => void
+  onCreateWorktree: (folder: string, name: string) => void
   /** The conversations sessions of the app hold (see conversationKey): those are found as sessions. */
   inApp: ReadonlySet<string>
   onResume: (c: PastConversation) => void
@@ -281,6 +285,17 @@ export function JumpPalette(props: {
   // The list of recent sessions is fixed while the palette is open, so rows do not move under the cursor.
   const recent = useMemo(() => jumpItems(props.state, props.statusOf, '', props.currentSessionId), [])
   const typed = query.trim() !== ''
+  const [trees, setTrees] = useState<{ folder: string; result: WorktreeList | null }>()
+  useEffect(() => {
+    const folder = props.currentFolder
+    if (!typed || !folder || trees?.folder === folder) return
+    let live = true
+    void window.oyakata.listWorktrees(folder).then(
+      (result) => { if (live) setTrees({ folder, result }) },
+      () => { if (live) setTrees({ folder, result: null }) },
+    )
+    return () => { live = false }
+  }, [typed, props.currentFolder, trees?.folder])
   const matchesProject = (key: string) => selected.length === 0 || selected.includes(key)
   const matchesSession = (item: JumpItem) => matchesProject(projectKey(projectFolder(item.session), platform))
   const recentMatches = selected.length > 0 ? recent.filter(matchesSession) : recent
@@ -300,7 +315,13 @@ export function JumpPalette(props: {
     const cwd = projectKey(c.cwd, platform)
     return matchesProject(projectByCwd.get(cwd) ?? cwd) && !props.inApp.has(conversationKey(c.vendor, c.id)) && pastConversationMatches(c, query)
   }).slice(0, PAST_IN_PALETTE) : []
-  const count = items.length + past.length
+  const worktrees = trees?.folder === props.currentFolder ? trees?.result : undefined
+  const name = worktreeNameFrom(query)
+  const create = worktrees && name && matchesProject(projectKey(worktrees.root, platform)) &&
+    !worktrees.worktrees.some((tree) => folderName(tree.path).toLowerCase() === name.toLowerCase() || tree.branch.toLowerCase() === query.trim().toLowerCase())
+    ? { root: worktrees.root, name }
+    : undefined
+  const count = items.length + past.length + Number(!!create)
   const at = Math.min(index, Math.max(0, count - 1))
   useEffect(() => setIndex(0), [query])
   useEffect(() => {
@@ -317,9 +338,13 @@ export function JumpPalette(props: {
   const choose = (i: number) => {
     if (i < items.length) return jump(items[i])
     const c = past[i - items.length]
-    if (!c) return
-    props.onClose()
-    props.onResume(c)
+    if (c) {
+      props.onClose()
+      props.onResume(c)
+    } else if (create && i === items.length + past.length) {
+      props.onClose()
+      props.onCreateWorktree(create.root, create.name)
+    }
   }
   const closeFilter = () => {
     setFilterOpen(false)
@@ -353,7 +378,7 @@ export function JumpPalette(props: {
         ref={input}
         autoFocus
         value={query}
-        placeholder={t('Search sessions by title, agent or folder')}
+        placeholder={t('Search sessions by title, agent, project or branch')}
         aria-label={t('Jump to a session')}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={onKeyDown}
@@ -403,12 +428,12 @@ export function JumpPalette(props: {
             </span>
             <span className="palette-title">{item.session.title}</span>
             <span className="palette-meta">
-              {[vendorById(item.session.vendor).label, folderName(item.session.cwd), item.workbenchName].filter(Boolean).join(' · ')}
+              {[vendorById(item.session.vendor).label, folderName(projectFolder(item.session)), item.session.worktree?.branch, item.workbenchName].filter(Boolean).join(' · ')}
             </span>
             {!typed && i < RECENT_JUMPS && <kbd className="palette-digit">Ctrl+{i + 1}</kbd>}
           </li>
         ))}
-        {items.length === 0 && past.length === 0 && <li className="palette-empty">{t('No sessions found')}</li>}
+        {count === 0 && <li className="palette-empty">{t('No sessions found')}</li>}
         {past.length > 0 && (
           <li className="palette-section" role="presentation">
             {t('Past conversations')}
@@ -436,6 +461,19 @@ export function JumpPalette(props: {
             </li>
           )
         })}
+        {create && (
+          <li
+            role="option"
+            aria-selected={at === count - 1}
+            className={at === count - 1 ? 'on' : ''}
+            onMouseEnter={() => setIndex(count - 1)}
+            onMouseDown={(e) => { e.preventDefault(); choose(count - 1) }}
+          >
+            <span className="palette-mark" aria-hidden>＋</span>
+            <span className="palette-title">{t('Create worktree {name}', { name: create.name })}</span>
+            <span className="palette-meta">{folderName(create.root)}</span>
+          </li>
+        )}
       </ul>
       {!typed && recentMatches.length > RECENT_JUMPS && (
         <button

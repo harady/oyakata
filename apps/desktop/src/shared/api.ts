@@ -475,14 +475,15 @@ export interface OyakataApi {
   /** The branches a new worktree may start from (and be on), and those checked out in a worktree already. */
   /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */
   onBrowserOpen(cb: (url: string) => void): () => void
-  onBrowserShortcut(cb: (guestId: number, action: 'find' | 'address') => void): () => void
+  onBrowserShortcut(cb: (guestId: number, action: 'find' | 'address' | 'new-tab') => void): () => void
   /** Ctrl+Shift+T pressed inside a page: the app reopens the last closed page. */
   onBrowserReopen(cb: () => void): () => void
   browserDownloads(guestId: number): Promise<BrowserDownload[]>
   onBrowserDownloads(cb: (guestId: number, rows: BrowserDownload[]) => void): () => void
   actOnBrowserDownload(guestId: number, id: string, action: BrowserDownloadAction): Promise<boolean>
+  clearBrowserCookies(): Promise<BrowserSiteDataResult>
   clearBrowserSiteData(guestId: number, origin: string, cookies: boolean): Promise<BrowserSiteDataResult>
-  worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[]; inUse: string[] } | null>
+  worktreeStartingPoints(folder: string): Promise<{ root: string; default: string | null; branches: string[]; inUse: string[] } | null>
   /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
   worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>
   /**

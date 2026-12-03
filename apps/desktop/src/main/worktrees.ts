@@ -318,21 +318,31 @@ async function startingPoint(root: string): Promise<string> {
   return (await git(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`], 10_000)).ok ? `origin/${branch}` : 'HEAD'
 }
 
-/**
- * A branch the user chose to start from: a remote's branch is fetched first (best effort, as for
- * the default one). Null when there is no such branch.
- */
-async function chosenStartingPoint(root: string, ref: string): Promise<string | null> {
-  // The page's word is checked again here: only a plain branch name, and only one of this repository's.
+/** Finds the exact branch ref independently of the picker's recent list. */
+async function resolveStartingBranch(root: string, ref: string): Promise<{ full: string; remote?: { name: string; branch: string } } | null> {
   const clean = cleanStartingPoint(ref)
   if (!clean || clean !== ref) return null
-  const listed = await startingPoints(root)
-  if (!listed?.branches.includes(ref)) return null
+  const local = `refs/heads/${ref}`
+  if ((await git(root, ['show-ref', '--verify', '--quiet', local], 10_000)).ok) return { full: local }
   const remote = /^([\w.-]+)\/(.+)$/.exec(ref)
-  if (remote && (await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/remotes/${ref}`], 10_000)).ok) {
-    await git(root, ['fetch', '--quiet', '--end-of-options', remote[1]!, remote[2]!], 30_000)
+  if (!remote || remote[2] === 'HEAD') return null
+  const full = `refs/remotes/${ref}`
+  return (await git(root, ['show-ref', '--verify', '--quiet', full], 10_000)).ok
+    ? { full, remote: { name: remote[1]!, branch: remote[2]! } }
+    : null
+}
+
+/** Resolves the chosen branch to a commit, fetching a remote branch first when reachable. */
+async function chosenStartingPoint(root: string, ref: string): Promise<string | null> {
+  const branch = await resolveStartingBranch(root, ref)
+  if (!branch) return null
+  if (branch.remote) {
+    await git(root, ['fetch', '--quiet', '--end-of-options', branch.remote.name, branch.remote.branch], 30_000)
   }
-  return (await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`], 10_000)).ok ? ref : null
+  // Pass the qualified revision through to worktree add: a bare commit ID could be a branch name.
+  const revision = `${branch.full}^{commit}`
+  const commit = await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', revision], 10_000)
+  return commit.ok ? revision : null
 }
 
 /** Resolve the object ID independently of any branch or tag with the same name. */
@@ -351,7 +361,10 @@ async function chosenCommit(root: string, value: string): Promise<string | null>
  * The branches a new worktree of the repository may start from, newest first (the local ones and
  * the remotes'), and the one it starts from unless another is picked. Nothing is fetched.
  */
-export async function startingPoints(folder: string): Promise<{ default: string | null; branches: string[]; inUse: string[] } | null> {
+export async function startingPoints(
+  folder: string,
+  preferredBase?: (root: string) => string | undefined,
+): Promise<{ root: string; default: string | null; branches: string[]; inUse: string[] } | null> {
   const root = await repositoryRoot(folder)
   if (!root) return null
   const listed = await git(root, ['for-each-ref', '--sort=-committerdate', '--count=500', '--format=%(refname)', 'refs/heads', 'refs/remotes'], 20_000)
@@ -369,7 +382,13 @@ export async function startingPoints(folder: string): Promise<{ default: string 
   const inUse = trees.out
     .split(/\r?\n/)
     .flatMap((line) => (line.startsWith('branch refs/heads/') ? [line.slice('branch refs/heads/'.length).trim()] : []))
-  return { default: noted.startsWith('origin/') ? noted : fallback, branches, inUse }
+  const preferred = preferredBase?.(root)
+  if (preferred && await resolveStartingBranch(root, preferred)) {
+    // Keep the picker bounded, but still show the saved base, even if it is much older.
+    if (!branches.includes(preferred)) branches.unshift(preferred)
+    return { root, default: preferred, branches, inUse }
+  }
+  return { root, default: noted.startsWith('origin/') ? noted : fallback, branches, inUse }
 }
 
 /** Keeps the worktrees out of the repository's own `git status`, in its local exclude file (never committed). */
@@ -549,7 +568,7 @@ async function branchToWorkOn(root: string, ref: string): Promise<{ branch: stri
   return { branch: remote[2]!, from: ref }
 }
 
-export async function createWorktree(folder: string, options: WorktreeOptions = {}): Promise<CreateWorktreeResult> {
+export async function createWorktree(folder: string, options: WorktreeOptions = {}, preferredBase?: (root: string) => string | undefined): Promise<CreateWorktreeResult> {
   const root = await repositoryRoot(folder)
   if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
   if (options.branch) return createWorktreeOnBranch(root, folder, options.branch, options)
@@ -569,9 +588,11 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
   if (existsSync(path) || (await git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], 10_000)).ok) {
     return { ok: false, error: `The name ${name} is taken. Please try again.` }
   }
+  const preferred = !options.from && options.commit === undefined ? preferredBase?.(root) : undefined
   const base = options.commit !== undefined
     ? await chosenCommit(root, options.commit)
-    : options.from ? await chosenStartingPoint(root, options.from) : await startingPoint(root)
+    : options.from ? await chosenStartingPoint(root, options.from)
+      : (preferred && await chosenStartingPoint(root, preferred)) || await startingPoint(root)
   if (!base) {
     const error = options.commit !== undefined
       ? 'Enter a commit ID that uniquely identifies a commit in this repository.'

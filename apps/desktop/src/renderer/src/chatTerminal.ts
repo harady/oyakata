@@ -2,7 +2,7 @@
 // (the app's own page, through terminalPool.ts), or on the computer a phone's page is served from
 // (the phone asks the app to do it). The page sets it once, as it starts.
 
-import type { ChatAttachment, KeyStep, Session, SessionStatus } from '@oyakata/core'
+import type { ChatAttachment, CodexModelSwitchMenu, KeyStep, Session, SessionStatus } from '@oyakata/core'
 import type { CodexSideReply } from '../../shared/api'
 
 export interface ChatTerminal {
@@ -11,6 +11,8 @@ export interface ChatTerminal {
    * nor a terminal shown in place of the chat.
    */
   readonly remote?: true
+  /** Opens a desktop chat's web link according to the browser preference. */
+  openWebLink?(url: string, alternate: boolean): void
   /** Sends a message to the agent (once it is ready for one); false when it could not be sent. */
   sendMessage(sessionId: string, text: string, vendor?: string, attachments?: readonly ChatAttachment[]): boolean | Promise<boolean>
   /** Local desktop only: starts or closes a side question without routing it to the terminal. */
@@ -22,7 +24,9 @@ export interface ChatTerminal {
   /** Types keys into the terminal (answering a question or a plan); false when it could not. */
   typeKeys(sessionId: string, steps: readonly KeyStep[]): boolean
   /** The lines its screen shows now; none where the screen is not drawn here. */
-  screenLines(sessionId: string): string[]
+  screenLines(sessionId: string, count?: number, options?: { currentScreen?: boolean }): string[]
+  /** Answers the same model switch picker if it is still on the live screen. */
+  chooseCodexModel?(sessionId: string, menu: CodexModelSwitchMenu, number: number): boolean
   /** Changes to the local terminal's screen, if one can be drawn here. */
   onScreenChange?(sessionId: string, listener: () => void): () => void
   /** A permission prompt of the session was answered from the chat. */

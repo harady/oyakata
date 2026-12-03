@@ -15,7 +15,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { advanceMainTime } from './testClock.mjs'
+import { advanceMainTime, advancePageTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -185,7 +185,10 @@ process.stdin.on('data', (d) => {
     }
     // A turn: it starts, and ends at once unless it was told to work on.
     void hook('UserPromptSubmit', { prompt: last }).then(() => {
-      if (!working) setTimeout(() => void hook('Stop').then(() => box()), ends)
+      if (!working) setTimeout(() => void hook('Stop').then(() => {
+        box()
+        appendFileSync(out('finished'), last + '\\n----\\n')
+      }), ends)
     })
   } else {
     void codexTurn(last)
@@ -305,6 +308,8 @@ const app = await electron.launch({
   env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_E2E_OUT: userData },
 })
 const page = await app.firstWindow()
+const leadTerminal = page.locator('.pane').nth(1)
+const leadMenu = leadTerminal.locator('.xterm-rows').filter({ hasText: 'Enter to confirm · Esc to close' })
 const consoleText = () => page.evaluate(() => document.querySelectorAll('.pane .xterm-rows')[0]?.textContent ?? '')
 const waitForConsole = (pattern, timeout = 20_000) =>
   page
@@ -454,7 +459,7 @@ try {
   cue('claude', 'work')
   check('the Claude stand-in works', await until(async () => (await statusOf('Lead')) === 'Working'), String(await statusOf('Lead')))
   cue('claude', 'menu')
-  await sleep(1000)
+  await leadMenu.waitFor()
   const held = await send('--to', 'Lead', '--message', 'Wait for me')
   check(
     'a message to Claude Code at work, its input box covered, is held, saying so',
@@ -497,7 +502,7 @@ try {
   // so. A minute on, so the console's messages sent above count no more; and over 5 seconds after
   // the app last typed there (Codex's answer, above), as keys pressed there count as someone typing
   // for that long, the app's own as well.
-  await sleep(MAIL_AFTER_INPUT_MS)
+  await advancePageTime(page, MAIL_AFTER_INPUT_MS)
   await advanceMainTime(app, 61_000)
   const joined = await send('--to', 'Lead', '--message', 'Join the turn')
   check('a message to Claude Code at work goes into the turn it is working on', joined.ok && joined.message === 'Sent to "Lead", into the turn it is working on', JSON.stringify(joined))
@@ -509,10 +514,11 @@ try {
   // message goes. Answered with keys in the terminal, and words typed into the box at once (drawn
   // there a moment later, as Claude Code at work does): where the keys went is not known for sure,
   // so it is never sent, left in the box for them, nor typed in again.
-  const leadKeys = page.locator('.pane').nth(1).locator('.xterm-helper-textarea')
+  const leadKeys = leadTerminal.locator('.xterm-helper-textarea')
   const covers = () => read('claude', 'covered').split('\n').filter(Boolean).length
   cue('claude', 'cover-on-enter')
-  await sleep(MAIL_AFTER_INPUT_MS)
+  if (!(await until(() => !existsSync(out('claude', 'cue')), 5_000))) throw new Error('Claude did not take the cover-on-enter cue')
+  await advancePageTime(page, MAIL_AFTER_INPUT_MS)
   const overAnswer = send('--to', 'Lead', '--message', 'Answered over')
   check('a screen of its own comes over the box as Enter is pressed', await until(() => covers() === 1, 20_000), read('claude', 'paste').slice(-200))
   await sleep(1500)
@@ -521,7 +527,8 @@ try {
   check('its sender is answered', (await overAnswer).ok, JSON.stringify(await overAnswer))
   await until(() => !existsSync(out('claude', 'cue')), 5_000)
   cue('claude', 'cover-on-enter')
-  await sleep(MAIL_AFTER_INPUT_MS)
+  if (!(await until(() => !existsSync(out('claude', 'cue')), 5_000))) throw new Error('Claude did not take the cover-on-enter cue')
+  await advancePageTime(page, MAIL_AFTER_INPUT_MS)
   const typedOver = send('--to', 'Lead', '--message', 'Typed over')
   check('a screen comes over the box again', await until(() => covers() === 2, 20_000), read('claude', 'paste').slice(-200))
   const entersThen = read('claude', 'enter').length
@@ -548,7 +555,7 @@ try {
   // why; a while later Codex is told once it is still held, and why; it goes once the choice is made.
   await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
   cue('claude', 'menu')
-  await sleep(1000)
+  await leadMenu.waitFor()
   const codexUrl = readFileSync(join(userData, 'url.s_codex.txt'), 'utf8')
   const asCodex = (...args) =>
     fetch(codexUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_codex', cwd: userData, args }) }).then((r) => r.json())
@@ -583,11 +590,14 @@ try {
 
   // One that stops first, as it works, the message typed into its input box and Enter not pressed
   // yet: never said to have gone in; held, not delivered, and its sender (an agent) told so.
-  await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
+  // Done may still be from the previous turn until the pasted message's start hook arrives.
+  if (!(await until(async () => read('claude', 'finished').includes('Behind the choice') && (await statusOf('Lead')) === 'Done'))) {
+    throw new Error('Lead did not finish the message sent after closing the menu')
+  }
   cue('claude', 'work')
-  await until(async () => (await statusOf('Lead')) === 'Working')
+  if (!(await until(async () => (await statusOf('Lead')) === 'Working'))) throw new Error('Lead did not start the next turn')
   cue('claude', 'die-on-paste')
-  await sleep(500)
+  if (!(await until(() => !existsSync(out('claude', 'cue')), 5_000))) throw new Error('Claude did not take the die-on-paste cue')
   const entersBefore = read('claude', 'enter').length
   const wentIn = () => (read('codex', 'paste').match(/your message to the session "Lead" \([^)]*\) has been typed in there now/g) ?? []).length
   const wentInBefore = wentIn()
@@ -625,9 +635,9 @@ try {
     read('codex', 'paste').slice(-400),
   )
   check('nor does the first turn of a session an agent started with a message', (await finishedNotes('Worker')) === 0, String(await finishedNotes('Worker')))
-  // From the shell, a person's own: the same session's turn notifies (after the few seconds
-  // between two notifications of one session, had there been one).
-  await page.waitForTimeout(6000)
+  // From the shell, a person's own: let the first turn age past the input and notification gaps.
+  await advancePageTime(page, 6000)
+  await advanceMainTime(app, 6000)
   const mine = await send('--to', 'Worker', 'my own question')
   check('a shell sends to the started session', mine.ok, JSON.stringify(mine))
   check('the end of a turn a person asked for notifies', await until(async () => (await finishedNotes('Worker')) === 1, 30_000), String(await finishedNotes('Worker')))

@@ -10,6 +10,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { advanceMainTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -155,6 +156,9 @@ try {
   assert(await until(() => given(composer).includes('dropped'), 2 * GAP_MS + 15_000), 'the request to go on should be pasted and entered on the right: ' + given(composer).join(', '))
   await page.evaluate(() => document.querySelectorAll('.pane .xterm-helper-textarea')[1].dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' })))
   const composingFrom = given(composer).length - 1
+  // Let the hidden terminal take the next slot. The dropped Enters and view retention still use
+  // the real renderer and stand-in clocks.
+  await advanceMainTime(app, GAP_MS)
   // Behind: Enter is pressed again until the stand-in, ready at last, takes it.
   assert(await until(() => read(behind.cwd, 'submitted').includes(goOn), GAP_MS + READY_MS + 20_000),
     `the request to go on should be sent once its agent is ready (Enters: ${read(behind.cwd, 'enters').split('\n').filter(Boolean).join(', ')})`)
