@@ -977,15 +977,32 @@ try {
   check('and goes once the screen has passed', await chat.getByText('Echo: Please').waitFor({ timeout: 10_000 }).then(() => true, () => false))
 
   // A command is entered once: a second Enter would choose from the screen it opened.
+  await page.clock.install()
+  await app.evaluate(({ ipcMain }) => {
+    let enters = null
+    const countEnter = (_event, id, data) => {
+      if (id !== 's_claude') return
+      if (enters === null && data.includes('/accounts')) enters = 0
+      if (enters !== null && data === '\r') enters++
+    }
+    ipcMain.on('pty:write', countEnter)
+    globalThis.finishAccountEnterCheck = () => {
+      ipcMain.removeListener('pty:write', countEnter)
+      return enters
+    }
+  })
   const passes = () => page.evaluate(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/signed in/g) ?? []).length)
   await box.fill('/accounts')
   await box.press('Enter')
   await showAs('Terminal')
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('Choose an account'), null, { timeout: 15_000 })
   const passedBefore = await passes()
-  // Past the times an unanswered message is entered again.
-  await page.waitForTimeout(7_000)
-  check('a command is not entered again', (await passes()) === passedBefore, `${passedBefore} → ${await passes()}`)
+  // Run past the retry ticks and drain writes to main before reading the count.
+  await page.clock.runFor(7_000)
+  await page.evaluate(() => window.oyakata.claudeNames())
+  const enters = await app.evaluate(() => globalThis.finishAccountEnterCheck())
+  const passed = await passes()
+  check('a command is not entered again', passed === passedBefore && enters === 1, `${passedBefore} → ${passed}, ${enters} Enter`)
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Enter')
   await showAs('Chat')
@@ -1008,7 +1025,6 @@ try {
   check('Continue asks the agent to go on, and the bar goes', (await chat.getByText('Echo: Please continue from where you left off.').waitFor({ timeout: 10_000 }).then(() => true, () => false)) && (await signInBar.count()) === 0)
 
   // A message that never shows in the conversation is not dropped without a word.
-  await page.clock.install()
   await box.fill('This one is lost')
   await box.press('Enter')
   const lostCard = chat.locator('.chat-sent-card', { hasText: 'This one is lost' })
