@@ -33,6 +33,7 @@ import {
   isScheduledTab,
   SCHEDULED_TAB,
   openBrowserPage,
+  matchingWebAddress,
   setBrowserPage,
   rememberLocalBrowserPage,
   webTabId,
@@ -198,7 +199,8 @@ import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { ConversationVisits } from './conversationVisits'
-import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, OPEN_IN_BROWSER_EVENT, usePageTabTitle } from './browser'
+import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, usePageTabTitle } from './browser'
+import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
 import { AnnotateButton, PageNotesTray, type PageNotesActions } from './pageNotes'
 import { pathsOf, TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
@@ -927,7 +929,7 @@ export function App() {
   const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
   const openChatEditorRef = useRef<(file: OpenChatEditor) => void>(() => {})
   useEffect(() => {
-    const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''))
+    const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
     const pdf = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
     window.addEventListener(OPEN_IN_BROWSER_EVENT, asked)
     window.addEventListener(OPEN_PDF_EVENT, pdf)
@@ -1881,15 +1883,23 @@ export function App() {
   const openPage = (url: string, reuse = false, paneId = focusedId, beside = false) => {
     const id = newId('w')
     const tab = webTabId(id)
+    const address = reuse && /^https?:\/\//i.test(url) && URL.canParse(url) ? new URL(url) : null
     // A PDF opened again from the chat or files keeps the viewer and its place in the document.
     const findPage = (layout: LayoutNode, pages: readonly BrowserPage[]) => {
+      let found: { pane: string; tab: string } | null = null
       for (const page of pages) {
-        if (page.url.split('#', 1)[0] !== url) continue
+        if (!page.url || (address ? !matchingWebAddress(page.url, address) : page.url.split('#', 1)[0] !== url)) continue
         const tab = webTabId(page.id)
         const holder = paneHolding(layout, tab)
-        if (holder) return { pane: holder.id, tab }
+        if (!holder) continue
+        if (!address || holder.id === paneId) return { pane: holder.id, tab }
+        if (!found || holder.sessionId === tab) found = { pane: holder.id, tab }
       }
-      return null
+      return found
+    }
+    const targetPane = (layout: LayoutNode) => {
+      if (!address || isWebTab(findPane(layout, paneId)?.sessionId ?? '')) return paneId
+      return panesOf(layout).find((pane) => isWebTab(pane.sessionId ?? ''))?.id ?? paneId
     }
     update((s) => {
       if (reuse) {
@@ -1898,11 +1908,14 @@ export function App() {
         if (found) return updateLayout(s, wb.id, (l) => activateTab(l, found.pane, found.tab))
       }
       const opened = openBrowserPage(s, url, id)
-      return updateLayout(opened.state, wb.id, (layout) => beside
-        ? splitPane(layout, paneId, 'right', tab).layout
-        : setPaneSession(layout, paneId, tab))
+      return updateLayout(opened.state, wb.id, (layout) => {
+        const target = targetPane(layout)
+        return beside && target === paneId && !isWebTab(findPane(layout, target)?.sessionId ?? '')
+          ? splitPane(layout, target, 'right', tab).layout
+          : setPaneSession(layout, target, tab)
+      })
     })
-    setFocusedPaneId((reuse ? findPage(wb.layout, shownPages)?.pane : undefined) ?? paneId)
+    setFocusedPaneId((reuse ? findPage(wb.layout, shownPages)?.pane : undefined) ?? targetPane(wb.layout))
   }
   openPageRef.current = openPage
   /** Opens the scheduled tasks' page: where it already is in this workbench, else as a tab of the pane in use. */
@@ -2093,7 +2106,7 @@ export function App() {
           notes={sideNotes}
           reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
         />}
-        <BrowserLayer pages={shownPages} openPages={state.browserPages} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
+        <BrowserLayer pages={shownPages} openPages={state.browserPages} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
       <UsageBar state={state} update={update} />
       <ImageViewer />
@@ -2102,7 +2115,7 @@ export function App() {
       {linkMenu && <TerminalLinkMenu
         {...linkMenu}
         onPreviewHtml={(path) => previewHtmlBeside(path, linkTerminalId)}
-        onOpenBrowser={linkMenu.fromChat && linkMenu.link.kind === 'url' ? (url) => openPage(url, false, focusedId, true) : undefined}
+        onOpenBrowser={linkMenu.fromChat && linkMenu.link.kind === 'url' ? (url) => openPage(url, true, focusedId, true) : undefined}
         chatSession={linkMenu.link.sessionId || shownHere}
         onQuickCommands={linkTerminalId ? () => setQuickCommandsTarget({ sessionId: linkTerminalId, x: linkMenu.x, y: linkMenu.y, mode: 'insert' }) : undefined}
         onClose={closeLinkMenu}

@@ -187,6 +187,7 @@ const api: OyakataApi = {
   },
   actOnBrowserDownload: (guestId, id, action) => ipcRenderer.invoke('browser:download-action', guestId, id, action),
   clearBrowserSiteData: (guestId, origin, cookies) => ipcRenderer.invoke('browser:clear-site-data', guestId, origin, cookies),
+  clearBrowserCookies: () => ipcRenderer.invoke('browser:clear-cookies'),
   worktreePullRequest: (folder, text) => ipcRenderer.invoke('worktree:pull-request', folder, text),
   pastConversations: (limit, fresh, vendors) => ipcRenderer.invoke('history:list', limit, fresh, vendors),
   pastConversationDetails: (file, vendor) => ipcRenderer.invoke('history:details', file, vendor),

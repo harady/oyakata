@@ -53,6 +53,7 @@ const server = createServer((req, res) => {
     '/opened': page('Opened page', ''),
     '/cached': '<!doctype html><title>Cached page</title><link rel="stylesheet" href="/cache.css"><h1>Cached page</h1>',
     '/recent-test': page('Recent page', ''),
+    '/search-fixture': page('Search results', ''),
   }
   const html = pages[(req.url ?? '/').split('?', 1)[0]]
   res.writeHead(html ? 200 : 404, { 'content-type': 'text/html' })
@@ -105,13 +106,13 @@ const launch = () => electron.launch({
 })
 let app = await launch()
 const win = await app.firstWindow()
-const shot = async (name) => {
-  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+const shot = async (name, bounds) => {
+  const b64 = await app.evaluate(async ({ BrowserWindow }, bounds) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents
     wc.invalidate()
     await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage()).toPNG().toString('base64')
-  })
+    return (await wc.capturePage(bounds)).toPNG().toString('base64')
+  }, bounds)
   writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
 }
 /** The app's browser pages: their addresses, and whether they are kept apart from the app. */
@@ -126,8 +127,8 @@ const guests = () =>
 const inPage = (url, script) =>
   app.evaluate(({ webContents }, [url, script]) => webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)?.executeJavaScript(script, true), [url, script])
 // Where a piece of the session's first line is drawn.
-const pointAt = (needle) =>
-  win.evaluate((needle) => {
+const pointAt = (needle, window = win) =>
+  window.evaluate((needle) => {
     const row = [...document.querySelectorAll('.pane .xterm-rows > div')].find((d) => d.textContent.includes('Docs at'))
     if (!row) return null
     let offset = row.textContent.indexOf(needle) + 2
@@ -169,6 +170,13 @@ try {
   const address = win.getByRole('combobox', { name: 'Address' })
   check('its bar shows where it is', (await address.inputValue()) === home, await address.inputValue())
   check('the page is kept apart from the app: its own session, no Node', (await guests()).every((g) => g.apart) && (await inPage(home, 'typeof require')) === 'undefined')
+  await inPage(home, 'globalThis.keptWhenReopened = 1')
+  await win.locator('.pane .tab', { hasText: 'Site work' }).click()
+  await address.waitFor({ state: 'hidden' })
+  await win.evaluate((url) => window.dispatchEvent(new CustomEvent('oyakata:open-in-browser', { detail: url })), home)
+  check('opening the same link selects the existing browser tab without reloading', await until(win, async () =>
+    await address.isVisible() && (await webTab.count()) === 1 && (await inPage(home, 'globalThis.keptWhenReopened')) === 1,
+  ))
   await shot('browser-1-page.png')
 
   await win.getByRole('button', { name: 'Browser options' }).click()
@@ -500,11 +508,11 @@ try {
   const restored = await app.firstWindow()
   check('download rows last for the running app', !(await restored.getByRole('list', { name: 'Downloads' }).isVisible()))
   const restoredAddress = restored.locator('.pane', { has: restored.locator('.tab.web-tab.on', { hasText: 'Recent page' }) }).getByRole('combobox', { name: 'Address' })
-  await restoredAddress.fill('RECENT-TEST')
+  await restoredAddress.fill('RCNT-TST')
   const list = restored.getByRole('listbox', { name: 'Recent local pages' })
   const option = list.getByRole('option', { name: localPage, exact: true })
   await option.waitFor()
-  check('a restart restores a clean, case-insensitive partial match', (await list.getByRole('option').count()) === 1)
+  check('a restart restores a clean, case-insensitive fuzzy match', (await list.getByRole('option').count()) === 1)
   await shot('browser-5-history.png')
   await restored.keyboard.press('ArrowDown')
   check('the address field can highlight a history result from the keyboard', (await option.getAttribute('aria-selected')) === 'true')
@@ -591,6 +599,82 @@ try {
     await siteDialog.getByText(/has moved to a different site/).isVisible() &&
     (await inPage(otherSite, "localStorage.getItem('fixture')")) === 'there'))
   await siteDialog.getByRole('button', { name: 'Close', exact: true }).click()
+  // Old settings keep their original browser behavior.
+  const settings = restored.getByRole('dialog', { name: 'Settings', exact: true })
+  const openBrowserSettings = async () => {
+    await restored.keyboard.press('Control+,')
+    await settings.getByRole('searchbox', { name: 'Search settings' }).fill('browser user agent')
+    await settings.getByRole('button', { name: /Browser user agent.*General/ }).click()
+  }
+  await openBrowserSettings()
+  const linkBrowser = settings.getByRole('combobox', { name: 'Open web links in' })
+  const userAgent = settings.getByRole('combobox', { name: 'Browser user agent' })
+  check('existing preferences keep system links and the native user agent', (await linkBrowser.inputValue()) === 'system' &&
+    (await userAgent.inputValue()) === 'native' && /Electron\//.test(await inPage(otherSite, 'navigator.userAgent')))
+  await linkBrowser.selectOption('built-in')
+  await userAgent.selectOption('chromium')
+  const browserSection = settings.getByRole('region', { name: 'Built-in browser', exact: true })
+  await browserSection.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+  const settingsBounds = await browserSection.boundingBox()
+  if (settingsBounds) {
+    await shot('browser-settings.png', {
+      x: Math.floor(settingsBounds.x), y: Math.floor(settingsBounds.y),
+      width: Math.ceil(settingsBounds.width), height: Math.ceil(settingsBounds.height),
+    })
+  }
+
+  const openCookies = settings.getByRole('button', { name: 'Clear browser cookies…' })
+  await app.evaluate(({ session }, url) => session.fromPartition('persist:oyakata-browser').cookies.set({ url, name: 'fixture', value: 'here-again' }), home)
+  const cookiesDialog = restored.getByRole('dialog', { name: 'Clear browser cookies', exact: true })
+  await openCookies.click()
+  await cookiesDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  check('cancelling the profile confirmation keeps the cookies', (await inPage(otherSite, 'document.cookie'))?.includes('fixture=there'))
+  await openCookies.click()
+  await cookiesDialog.getByRole('button', { name: 'Clear browser cookies', exact: true }).click()
+  await cookiesDialog.getByRole('status').getByText('Browser cookies cleared.').waitFor()
+  check('profile-wide clearing removes only the built-in browser cookies', await app.evaluate(async ({ session }, url) =>
+    (await session.fromPartition('persist:oyakata-browser').cookies.get({})).length === 0 &&
+    (await session.defaultSession.cookies.get({ url })).some((cookie) => cookie.value === 'separate-partition'), home) &&
+    (await inPage(otherSite, "localStorage.getItem('fixture')")) === 'there')
+  await cookiesDialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await settings.getByRole('button', { name: 'Close settings' }).click()
+  await restored.locator('.tab', { hasText: 'Site work' }).click()
+  await restored.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('Docs at'))
+  const point = await pointAt('127.0.0.1', restored)
+  if (!point) throw new Error('Could not find the terminal browser link')
+  const primary = process.platform === 'darwin' ? 'Meta' : 'Control'
+  const tabsBefore = await restored.locator('.tab.web-tab').count()
+  await restored.mouse.move(point.x, point.y)
+  await restored.keyboard.down(primary)
+  await restored.keyboard.down('Shift')
+  await restored.mouse.click(point.x, point.y)
+  await restored.keyboard.up('Shift')
+  await restored.keyboard.up(primary)
+  check('the terminal Shift modifier reverses the built-in browser preference', await until(restored, async () =>
+    (await app.evaluate(() => globalThis.oyakataTestOpened)) === home))
+  await restored.keyboard.down(primary)
+  await restored.mouse.click(point.x, point.y)
+  await restored.keyboard.up(primary)
+  check('the default opens in a visible browser pane with the cleaned user agent', await until(restored, async () => {
+    if (!(await restored.locator('.tab.web-tab.on', { hasText: 'Home page' }).isVisible())) return false
+    const ua = await inPage(home, 'navigator.userAgent')
+    return /Chrome\//.test(ua) && !/(?:Electron|Oyakata)\//i.test(ua) &&
+      (await restored.locator('.tab.web-tab').count()) === tabsBefore + 1
+  }))
+
+  const searchResult = home + 'search-fixture'
+  await app.evaluate(({ session }, localUrl) => {
+    session.fromPartition('persist:oyakata-browser').webRequest.onBeforeRequest(
+      { urls: ['https://www.google.com/search*'] },
+      ({ url }, reply) => reply({ redirectURL: localUrl + '?' + new URL(url).searchParams.toString() }),
+    )
+  }, searchResult)
+  const searchBox = restored.locator('.pane', { has: restored.locator('.tab.web-tab.on', { hasText: 'Home page' }) }).getByRole('combobox', { name: 'Address' })
+  await searchBox.fill('? example.com & example two')
+  await submitAddress(searchBox)
+  check('the search prefix encodes a query as a search instead of opening its host', await until(restored, async () =>
+    (await guests()).some(({ url }) => url.startsWith(searchResult + '?') && new URL(url).searchParams.get('q') === 'example.com & example two')))
+
   const recentTab = restored.locator('.pane .tab.web-tab', { hasText: 'Recent page' })
   await recentTab.click()
   const countBeforeShortcut = await restored.locator('.pane .tab.web-tab').count()
