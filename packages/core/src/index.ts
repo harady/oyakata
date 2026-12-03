@@ -99,6 +99,8 @@ export interface Session {
    * while the title is the default one.
    */
   titleSince?: number
+  /** The title was read from the Codex conversation, and may follow its next rename. */
+  titleFromCodex?: true
   /** The last name seen given with Claude Code's `/rename`, so seeing it again changes nothing. */
   chosenName?: string
   createdAt: number
@@ -805,7 +807,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, titleSince, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, titleSince, titleFromCodex, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -832,6 +834,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     }
     if (typeof lastActiveAt === 'number' && Number.isFinite(lastActiveAt) && lastActiveAt > 0) out.lastActiveAt = lastActiveAt
     if (typeof titleSince === 'number' && Number.isFinite(titleSince) && titleSince > 0) out.titleSince = titleSince
+    if (out.vendor === 'codex' && titleFromCodex === true) out.titleFromCodex = true
     if (typeof chosenName === 'string' && cleanName(chosenName)) out.chosenName = cleanName(chosenName)
     if (typeof startedBy === 'string' && cleanName(startedBy)) out.startedBy = cleanName(startedBy)
     if (typeof note === 'string' && cleanNote(note)) out.note = cleanNote(note)

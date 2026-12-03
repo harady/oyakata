@@ -15,7 +15,7 @@
 import { parseClaudeTranscriptLine, type ChatEntry } from './chat.ts'
 import { parseCodexRolloutLine } from './codexChat.ts'
 import { codexRolloutInfo } from './agentInfo.ts'
-import type { AppState, Session, SessionView, VendorId } from './index.ts'
+import { defaultTitle, type AppState, type Session, type SessionView, type VendorId } from './index.ts'
 import { newId } from './ids.ts'
 import { cleanName } from './names.ts'
 import { isValidVendorSessionId } from './resume.ts'
@@ -266,8 +266,11 @@ export function applyCodexThreadNames(state: AppState, entries: readonly (readon
   const names = new Map(entries)
   const sessions = state.sessions.map((session) => {
     if (session.vendor !== 'codex' || session.draft || session.titleSince || !session.vendorSessionId) return session
+    // Older CLI sessions kept the caller and the title but did not mark explicit names.
+    // The title generated without --name is exactly the vendor-and-folder default.
+    if (session.startedBy && !session.titleFromCodex && session.title !== defaultTitle(session.vendor, session.cwd)) return session
     const title = cleanName(names.get(session.vendorSessionId) ?? '')
-    return title && title !== session.title ? { ...session, title } : session
+    return title && title !== session.title ? { ...session, title, titleFromCodex: true as const } : session
   })
   return sessions.some((session, i) => session !== state.sessions[i]) ? { ...state, sessions } : state
 }

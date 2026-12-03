@@ -25,6 +25,7 @@ import {
   conversationOf,
   isHistoryVendor,
   type AppState,
+  type Session,
 } from './index.ts'
 
 const ID = '11111111-1111-4111-8111-111111111111'
@@ -50,6 +51,24 @@ test('a name supplied at session creation stays ahead of the Codex name after a 
   const withIds = { ...restored, sessions: restored.sessions.map((session) => ({ ...session, vendorSessionId: CODEX_ID })) }
   assert.deepEqual(applyCodexThreadNames(withIds, [[CODEX_ID, 'The Codex title']]).sessions.map((session) => session.title),
     ['The Oyakata name', 'The Codex title'])
+})
+
+test('legacy CLI names are preserved and automatic Codex names still follow renames across restarts', () => {
+  const start = { vendor: 'codex', cwd: '/work/app', now: 5 } as const
+  const caller: Session = { id: 'caller', vendor: 'shell', cwd: '/work/app', title: 'Caller', createdAt: 1 }
+  const state = { ...createInitialState(), sessions: [caller] }
+  const named = addStartedSession(state, caller.id, { ...start, id: 'legacy-name', title: 'Legacy CLI name' }).state
+  const both = addStartedSession(named, caller.id, { ...start, id: 'legacy-default' }).state
+  const oldFormat = { ...both, sessions: both.sessions.map((session) => {
+    const { titleSince: _missing, ...legacy } = session
+    return session.id === caller.id ? legacy : { ...legacy, vendorSessionId: CODEX_ID }
+  }) }
+  const loaded = parseState(savedState(oldFormat))!
+  const first = applyCodexThreadNames(loaded, [[CODEX_ID, 'First Codex title']])
+  assert.deepEqual(first.sessions.map((session) => session.title), ['Caller', 'Legacy CLI name', 'First Codex title'])
+  const restarted = parseState(savedState(first))!
+  const renamed = applyCodexThreadNames(restarted, [[CODEX_ID, 'Renamed in Codex']])
+  assert.deepEqual(renamed.sessions.map((session) => session.title), ['Caller', 'Legacy CLI name', 'Renamed in Codex'])
 })
 
 const lines = (...l: object[]) => l.map((x) => JSON.stringify(x)).join('\n') + '\n'
