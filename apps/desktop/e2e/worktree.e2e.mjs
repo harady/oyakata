@@ -83,7 +83,18 @@ const projectDir = join(userData, 'claude-home', 'projects', 'e2e-project')
 mkdirSync(projectDir, { recursive: true })
 writeFileSync(join(projectDir, `${ID}.jsonl`), JSON.stringify({ type: 'user', uuid: 'h1', message: { role: 'user', content: 'Tidy the README' } }) + '\n')
 const standIn = join(userData, 'stand-in.mjs')
-writeFileSync(standIn, "process.stdout.write('stand-in ready\\r\\n> ')\nprocess.stdin.resume()\n")
+const crashAgent = join(userData, 'crash-agent')
+writeFileSync(standIn, [
+  "import { existsSync, unlinkSync } from 'node:fs'",
+  "process.stdout.write('stand-in ready\\r\\n> ')",
+  'process.stdin.resume()',
+  'if (process.env.OYAKATA_SESSION_ID === "s_claude") setInterval(() => {',
+  '  const cue = ' + JSON.stringify(crashAgent),
+  '  if (!existsSync(cue)) return',
+  '  unlinkSync(cue)',
+  '  process.exit(1)',
+  '}, 100)',
+].join('\n'))
 
 writeFileSync(
   join(userData, 'state.json'),
@@ -93,6 +104,7 @@ writeFileSync(
       { id: 's_plain', vendor: 'shell', cwd: plain, title: 'Plain folder', createdAt: 1, lastActiveAt: 101 },
       { id: 's_repo', vendor: 'shell', cwd: repo, title: 'In the repository', createdAt: 2, lastActiveAt: 102 },
       { id: 's_claude', vendor: 'claude', cwd: handed, title: 'Handed work', createdAt: 3, lastActiveAt: 90, vendorSessionId: ID, worktree: { root: repo, path: handed, branch: 'worktree-handed' } },
+      { id: 's_handed_shell', vendor: 'shell', cwd: handed, title: 'Worktree shell', createdAt: 4, worktree: { root: repo, path: handed, branch: 'worktree-handed' } },
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_repo', tabs: ['s_plain', 's_repo', 's_claude'] } }],
     activeWorkbenchId: 'wb_main',
@@ -471,7 +483,24 @@ try {
   await app.evaluate(() => globalThis.releaseWorktreeSleep())
   check('sleeping the worktree leaves the newly working agent running',
     await until(page, () => app.evaluate(() => globalThis.worktreeSleepHandled === true)) && await handedRunning())
-  await page.evaluate(() => window.oyakata.statusHook('s_claude', { name: 'Stop' }))
+  // The agent can crash mid-turn, leaving its shell open and its interrupted turn recorded.
+  const worktreeShell = page.locator('.sidebar .session[data-session-id="s_handed_shell"]')
+  const shellRunning = () => page.evaluate(() => window.oyakata.adoptable('s_handed_shell'))
+  await worktreeShell.click()
+  check('the second terminal in the same worktree starts', await until(page, shellRunning))
+  await page.getByRole('button', { name: 'Close tab Worktree shell' }).click()
+  writeFileSync(crashAgent, '')
+  check('the working agent exits without ending its turn and its shell remains',
+    await until(page, async () => await handedRow.locator('.st-exited').count() > 0) && await handedRunning() && await shellRunning())
+  const interrupted = () => JSON.parse(readFileSync(join(userData, 'working-sessions.json'), 'utf8'))
+  check('the interrupted turn is recorded before sleeping the worktree', interrupted().includes('s_claude'))
+  await worktreeShell.click({ button: 'right' })
+  await page.getByText('Sleep worktree', { exact: true }).click()
+  check('both terminals can sleep after the agent has exited',
+    await until(page, async () => !(await handedRunning()) && !(await shellRunning())))
+  check('sleep leaves the interrupted turn recorded for recovery', interrupted().includes('s_claude'))
+  await removeSessionRow('Worktree shell')
+  await worktreeShell.waitFor({ state: 'detached' })
 
   // Handed off from a session in a worktree: the new one works there too, and keeps it while it is there.
   await handedRow.click()

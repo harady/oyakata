@@ -2099,8 +2099,12 @@ function sleepHiddenWorktree(sessionId: string, path: string): string[] {
   const openWorkbenches = new Set(openWindows().map((w) => w.workbenchId))
   const openTabs = new Set(state.workbenches.filter((w) => openWorkbenches.has(w.id)).flatMap((w) => sessionsInLayout(w.layout)))
   const approvals = new Set(pendingApprovals().map((p) => p.sessionId))
-  if (members.some(({ id }) => openTabs.has(id) || terminalWindows.has(id) || starting.has(id) ||
-    (runsHere(id) && (workingNow.has(id) || approvals.has(id))))) return []
+  if (members.some(({ id }) => {
+    if (openTabs.has(id) || terminalWindows.has(id) || starting.has(id)) return true
+    // An exited agent may still have a shell and an interrupted turn saved for recovery.
+    const status = statuses.get(id)?.status
+    return runsHere(id) && status !== 'exited' && (isWorkingStatus(status) || approvals.has(id))
+  })) return []
 
   const stopped = members.map((s) => s.id).filter(runsHere)
   for (const id of stopped) {
@@ -2768,13 +2772,17 @@ function showNotification(note: AttentionNote): void {
   notification.show()
 }
 
+function isWorkingStatus(status: SessionStatus | undefined): boolean {
+  return status === 'working' || status === 'needs-approval' || status === 'background'
+}
+
 // Sessions whose agent is in the middle of a turn (working, waiting for an answer, or working in
 // the background: its work ends with the app, and it is asked to go on again), written at
 // once on every change, so the list outlives a quit or a crash: each is asked to continue when it
 // is resumed. One whose agent exits as the app closes stays on it; one put away or removed goes.
 const workingNow = new Set<string>()
 function noteWorking(sessionId: string, status: SessionStatus): void {
-  if (status === 'working' || status === 'needs-approval' || status === 'background') workingNow.add(sessionId)
+  if (isWorkingStatus(status)) workingNow.add(sessionId)
   else if (status !== 'exited') workingNow.delete(sessionId)
   else return agentsWorkingChanged()
   saveWorking()
