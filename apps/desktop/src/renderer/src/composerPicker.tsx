@@ -203,7 +203,13 @@ export function PickerList(props: { picker: Picker }) {
 }
 
 /** The ＋ at the left of the message box: attach files, or start the `/` or `@` picker. */
-export function PlusMenu(props: { disabled: boolean; includeFolders: boolean; onAttach: () => void; onInsert: (sigil: '/' | '@') => void }) {
+export function PlusMenu(props: {
+  disabled: boolean
+  includeFolders: boolean
+  onAttach: () => void
+  onAddFolder?: () => void
+  onInsert: (sigil: '/' | '@') => void
+}) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -221,6 +227,7 @@ export function PlusMenu(props: { disabled: boolean; includeFolders: boolean; on
     setOpen(false)
     fn()
   }
+  const addFolder = props.onAddFolder && choose(props.onAddFolder)
   return (
     <div className="plus" ref={root}>
       <button type="button" className="plus-button" disabled={props.disabled} aria-label={t('Add')} aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -231,6 +238,13 @@ export function PlusMenu(props: { disabled: boolean; includeFolders: boolean; on
           <li role="menuitem" onClick={choose(props.onAttach)}>
             {t('Add files or photos…')}
           </li>
+          {addFolder && <li role="menuitem" tabIndex={0} onClick={addFolder} onKeyDown={(event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return
+            event.preventDefault()
+            addFolder()
+          }}>
+            {t('Add working folder…')}
+          </li>}
           <li role="menuitem" onClick={choose(() => props.onInsert('/'))}>
             {t('Commands and skills')} <kbd>/</kbd>
           </li>
