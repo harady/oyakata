@@ -9,6 +9,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFile
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir, release, type } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, relative } from 'node:path'
+import { stripVTControlCharacters } from 'node:util'
 import {
   applyStatePatch,
   rememberModel,
@@ -1807,7 +1808,7 @@ function registerIpc(): void {
         mailStatusChanged(req.sessionId, status.status)
       })
       p.onExit(({ exitCode, error: printed, tail }) => {
-        const error = printed ?? codexFailures.get(req.sessionId)
+        const error = stripVTControlCharacters(printed ?? codexFailures.get(req.sessionId) ?? '').trim() || undefined
         codexReady?.(error ?? 'Codex exited before reopening the conversation.')
         codexFailures.delete(req.sessionId)
         if (streamed && acpStart) acpEnded(req.sessionId, p)
