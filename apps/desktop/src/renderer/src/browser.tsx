@@ -71,6 +71,8 @@ export interface PageNav {
 
 const views = new Map<string, WebviewElement>()
 const ready = new Set<string>()
+// An address can be confirmed before its webview is ready to load it.
+const pendingAddressLoads = new Map<string, (view: WebviewElement) => void>()
 const navs = new Map<string, PageNav>()
 const listeners = new Set<() => void>()
 const changed = () => {
@@ -227,9 +229,10 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
     for (const id of [...navs.keys()]) if (!open.has(id)) navs.delete(id)
   }, [ids])
   useEffect(() => {
-    if (!viewportSizes.size) return
+    if (!viewportSizes.size && !pendingAddressLoads.size) return
     const open = new Set(props.openPages?.map((page) => page.id))
     for (const id of viewportSizes.keys()) if (!open.has(id)) viewportSizes.delete(id)
+    for (const id of pendingAddressLoads.keys()) if (!open.has(id)) pendingAddressLoads.delete(id)
   }, [props.openPages])
   return (
     <div className="web-layer">
@@ -286,6 +289,9 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; cleanUserAgent
       }
       ready.add(id)
       update()
+      const loadAddress = pendingAddressLoads.get(id)
+      pendingAddressLoads.delete(id)
+      loadAddress?.(view)
     })
     view.addEventListener('did-navigate', went)
     view.addEventListener('did-navigate-in-page', went)
@@ -586,13 +592,18 @@ export function BrowserBar(props: {
   const view = () => views.get(props.pageId)
   const go = (address: string | null) => {
     if (!address) return setRefused(true)
-    const target = view()
-    if (!target || !ready.has(props.pageId)) return
     setRefused(false)
-    setTyped(null)
     hideHistory()
-    void target.loadURL(address).then(() => props.onVisitAddress(address)).catch(() => {})
-    target.focus()
+    const field = input.current
+    const load = (target: WebviewElement, wasDeferred: boolean) => {
+      // Keep any new text typed while waiting, and leave focus where the user moved it.
+      setTyped((value) => value === typed ? null : value)
+      void target.loadURL(address).then(() => props.onVisitAddress(address)).catch(() => {})
+      if (!wasDeferred || field === document.activeElement) target.focus()
+    }
+    const target = view()
+    if (target && ready.has(props.pageId)) load(target, false)
+    else pendingAddressLoads.set(props.pageId, (target) => load(target, true))
   }
   const keys = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return

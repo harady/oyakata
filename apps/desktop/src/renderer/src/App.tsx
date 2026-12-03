@@ -425,14 +425,14 @@ type CommandPreview = { sessionId: string; shellId: string; workbenchId: string;
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
-  const [archiveUndo, setArchiveUndo] = useState<{ session: Session; at: number } | null>(null)
+  const [archiveUndo, setArchiveUndo] = useState<{ sessions: Session[]; at: number } | null>(null)
   useEffect(() => {
     if (!archiveUndo) return
     const timeout = window.setTimeout(() => setArchiveUndo(null), 5000)
     return () => window.clearTimeout(timeout)
   }, [archiveUndo])
   const canUndoArchive = archiveUndo && state?.sessions.some((session) =>
-    session.id === archiveUndo.session.id && session.archived && session.archivedAt === archiveUndo.at,
+    session.archived && session.archivedAt === archiveUndo.at && archiveUndo.sessions.some((before) => before.id === session.id),
   )
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
   const [worktreeAttempts, setWorktreeAttempts] = useState<ReadonlyMap<string, DraftWorktreeAttempt>>(() => new Map())
@@ -1806,7 +1806,24 @@ export function App() {
     jumpTo({ session, status: statuses[id] ?? terminals.statusOf(id), workbenchId: holding?.id ?? null, workbenchName: holding?.name ?? '' }, highlight)
   }
 
-  const archiveWithWorktree = async (id: string) => {
+  const archiveSessions = (sessions: Session[]) => {
+    const at = Date.now()
+    for (const session of sessions) terminals.dispose(session.id)
+    update((s) => sessions.reduce((next, session) => archiveSession(next, session.id, at), s))
+    setArchiveUndo({ sessions, at })
+  }
+
+  const archiveWithWorktree = async (ids: readonly string[]) => {
+    if (ids.length > 1) {
+      const selected = new Set(ids)
+      const sessions = stateRef.current?.sessions.filter((s) => selected.has(s.id) && s.worktree && !s.archived && !s.draft)
+      if (sessions?.length && confirm(t('Archive {count} selected sessions? Any running processes stop. Worktree files are kept.', { count: sessions.length }))) {
+        archiveSessions(sessions)
+      }
+      return
+    }
+    const id = ids[0]
+    if (!id) return
     const session = stateRef.current?.sessions.find((s) => s.id === id)
     if (!session || session.archived) return
     const tree = session.worktree
@@ -1819,10 +1836,7 @@ export function App() {
     const question = working ? t('"{title}" is working. Archive it anyway? It stops.', { title })
       : t('Archive "{title}"?', { title })
     if ((dirty || working) && !confirm(dirty ? `${changes}\n\n${question}` : question)) return
-    const at = Date.now()
-    terminals.dispose(id)
-    update((s) => archiveSession(s, id, at))
-    setArchiveUndo({ session: current, at })
+    archiveSessions([current])
   }
 
   /**
@@ -2155,7 +2169,7 @@ export function App() {
           }}
           onRemove={(id) => void removeWithWorktree(id)}
           onRemoveWorkbench={(id) => closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))}
-          onArchive={(id) => void archiveWithWorktree(id)}
+          onArchive={(ids) => void archiveWithWorktree(ids)}
           onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
           folderGone={folderGone}
           pullRequestOf={pullRequestOf}
@@ -2248,15 +2262,17 @@ export function App() {
       {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} onOpen={(path) => openFileTab(path, true)} onClose={() => setOverlay(null)} />}
       {canUndoArchive && (
         <div className="archive-undo">
-          <span role="status">{t('Archived "{title}"', { title: archiveUndo.session.title ?? '' })}</span>
+          <span role="status">{archiveUndo.sessions.length === 1
+            ? t('Archived "{title}"', { title: archiveUndo.sessions[0]!.title })
+            : t('Archived {count} sessions', { count: archiveUndo.sessions.length })}</span>
           <button type="button" className="mini" onClick={() => {
-            const { session: { id, pinned, unread }, at } = archiveUndo
+            const { sessions, at } = archiveUndo
             setArchiveUndo(null)
-            update((s) => {
+            update((state) => sessions.reduce((s, { id, pinned, unread }) => {
               if (!s.sessions.some((session) => session.id === id && session.archived && session.archivedAt === at)) return s
               const restored = unarchiveSession(s, id)
               return setSessionUnread(setSessionPinned(restored, id, !!pinned), id, !!unread)
-            })
+            }, state))
           }}>{t('Undo')}</button>
         </div>
       )}
@@ -2748,7 +2764,7 @@ function Sidebar(props: {
   onRemove: (id: string) => void
   onRemoveWorkbench: (id: string) => void
   /** Puts a session away (it stops), or brings it back to the list. */
-  onArchive: (id: string) => void
+  onArchive: (ids: readonly string[]) => void
   onUnarchive: (id: string) => void
   onDragStart: (id: string) => void
   onDragEnd: () => void
@@ -2784,10 +2800,14 @@ function Sidebar(props: {
     if (confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: w.name }))) props.onRemoveWorkbench(w.id)
   }
   const [listView, setListView] = useState<ListView>(loadListView)
+  const [selectedWorktreeRows, setSelectedWorktreeRows] = useState<readonly string[]>([])
+  const worktreeSelectionAnchor = useRef<string | null>(null)
   const [projectOrder, setProjectOrder] = useState(() => loadSidebarKeys(PROJECT_ORDER_KEY))
   const draggedProject = useRef<string | null>(null)
   const [projectDrop, setProjectDrop] = useState<string | null>(null)
   const changeListView = (view: ListView) => {
+    setSelectedWorktreeRows([])
+    worktreeSelectionAnchor.current = null
     setListView(view)
     saveListView(view)
   }
@@ -2859,6 +2879,34 @@ function Sidebar(props: {
     const rank = (key: string) => ranks.get(key) ?? ranks.size
     groups.sort((a, b) => rank(a.key) - rank(b.key))
   }
+  const visibleWorktreeRows = groups
+    .filter((group) => !group.label || !isFolded(group.key))
+    .flatMap((group) => group.sessions.filter((s) => s.worktree).map((s) => s.id))
+  const selectedHere = visibleWorktreeRows.filter((id) => selectedWorktreeRows.includes(id))
+  const clickSession = (event: ReactMouseEvent<HTMLButtonElement>, session: Session) => {
+    const toggle = event.ctrlKey || event.metaKey
+    if (session.worktree && !event.altKey && (toggle || event.shiftKey)) {
+      const anchor = worktreeSelectionAnchor.current
+      const from = anchor ? visibleWorktreeRows.indexOf(anchor) : -1
+      const to = visibleWorktreeRows.indexOf(session.id)
+      if (event.shiftKey && from >= 0 && to >= 0) {
+        const range = visibleWorktreeRows.slice(Math.min(from, to), Math.max(from, to) + 1)
+        setSelectedWorktreeRows(toggle ? [...new Set([...selectedHere, ...range])] : range)
+      } else {
+        worktreeSelectionAnchor.current = session.id
+        setSelectedWorktreeRows(toggle && !selectedHere.includes(session.id)
+          ? [...selectedHere, session.id]
+          : toggle ? selectedHere.filter((id) => id !== session.id) : [session.id])
+      }
+      return
+    }
+    worktreeSelectionAnchor.current = session.worktree ? session.id : null
+    setSelectedWorktreeRows([])
+    // React also receives a click before the double-click event. Show the session only once.
+    if (event.detail < 2) props.onShow(session.id, event.altKey)
+  }
+  const menuFrom = rowMenu?.keyboardFrom ?? rowMenu?.from
+  const bulkArchive = !!menuSession && !!menuFrom && selectedHere.length > 1 && selectedHere.includes(menuSession.id)
   const canReorderProjects = listView.groupBy === 'folder' && !listView.statusFilter && groups.length > 1
   const saveProjectOrder = (keys: string[]) => {
     setProjectOrder(keys)
@@ -3164,13 +3212,11 @@ function Sidebar(props: {
                               className={`session ${s.unread ? 'unread' : ''}`}
                               data-session-id={s.id}
                               data-vendor={s.vendor}
+                              aria-pressed={s.worktree ? selectedHere.includes(s.id) : undefined}
                               aria-keyshortcuts="F2 Shift+F10 ContextMenu"
                               {...fileDrop(s)}
-                              onClick={(e) => {
-                                // React also receives a click before the double-click event. Show the session only once.
-                                if (e.detail < 2) props.onShow(s.id, e.altKey)
-                              }}
-                              onDoubleClick={(e) => { if (!e.altKey) setRenaming(s.id) }}
+                              onClick={(e) => clickSession(e, s)}
+                              onDoubleClick={(e) => { if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) setRenaming(s.id) }}
                               onKeyDown={(e) => sessionKeys(e, s.id, true)}
                               onContextMenu={(e) => {
                                 e.preventDefault()
@@ -3304,7 +3350,19 @@ function Sidebar(props: {
           onClose={closeWbMenu}
         />
       )}
-      {rowMenu && menuSession && (
+      {rowMenu && bulkArchive && menuFrom && (
+        <PaneActionsMenu
+          target={{ tab: null, x: rowMenu.x, y: rowMenu.y, from: menuFrom }}
+          label={t('Selected worktrees')}
+          actions={[{ label: t('Archive {count} selected sessions', { count: selectedHere.length }), run: () => {
+            props.onArchive(selectedHere)
+            setSelectedWorktreeRows([])
+            worktreeSelectionAnchor.current = null
+          } }]}
+          onClose={closeRowMenu}
+        />
+      )}
+      {rowMenu && menuSession && !bulkArchive && (
         <SessionRowMenu
           at={rowMenu}
           keyboardFrom={rowMenu.keyboardFrom}
@@ -3315,7 +3373,7 @@ function Sidebar(props: {
           onRename={() => setRenaming(menuSession.id)}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
           onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}
-          onArchive={() => (menuSession.archived ? props.onUnarchive(menuSession.id) : props.onArchive(menuSession.id))}
+          onArchive={() => (menuSession.archived ? props.onUnarchive(menuSession.id) : props.onArchive([menuSession.id]))}
           onRemove={() => {
             if (confirm(removeQuestion(props.state, menuSession))) props.onRemove(menuSession.id)
           }}
