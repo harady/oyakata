@@ -77,13 +77,15 @@ const savedShape = async (want) => {
 let app = await launch()
 let page = await app.firstWindow()
 // Captured by Electron itself after a repaint: CDP screenshots of an off-screen window can be stale.
-const shot = async (name) => {
-  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+const shot = async (name, region) => {
+  const rect = await region?.boundingBox()
+  const area = rect && { x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.ceil(rect.width), height: Math.ceil(rect.height) }
+  const b64 = await app.evaluate(async ({ BrowserWindow }, area) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents
     wc.invalidate()
     await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage()).toPNG().toString('base64')
-  })
+    return (await wc.capturePage(area)).toPNG().toString('base64')
+  }, area)
   writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
 }
 
@@ -250,6 +252,7 @@ try {
   await plus.click({ button: 'right' })
   const newTabMenu = page.getByRole('menu', { name: 'New tab options' })
   check('the pane plus offers a session, terminal and browser tab', (await newTabMenu.getByRole('menuitem').count()) === 3)
+  await shot('layout-new-tab-menu.png', newTabMenu)
   await newTabMenu.getByRole('menuitem', { name: 'New browser tab' }).click()
   const blank = alpha2.locator('.web-tab.on')
   await blank.waitFor()
