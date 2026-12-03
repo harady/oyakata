@@ -199,14 +199,28 @@ try {
   check('Esc closes the menu', (await modelMenu.count()) === 0)
   check('and gives the keyboard back to the terminal', await page.evaluate(() => document.activeElement?.closest('.xterm') !== null))
   await page.keyboard.press('Control+Shift+KeyE')
-  check('Ctrl+Shift+E opens the effort list', await page.locator('.options-menu.submenu[aria-label="Effort"]').waitFor({ timeout: 5_000 }).then(() => true, () => false))
-  await page.keyboard.press('Escape')
-  await page.keyboard.press('Control+Shift+KeyM')
-  check('Ctrl+Shift+M opens the permission menu', await page.locator('.options-menu[aria-label="Permission mode"]').waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  const effortMenu = page.locator('.options-menu.submenu[aria-label="Effort"]')
+  check('Ctrl+Shift+E opens the effort list', await effortMenu.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  await page.waitForFunction(() => !!document.activeElement?.closest('.options-menu[aria-label="Effort"]'), null, { timeout: 5_000 })
+  // Close Effort and open Permissions in the same task, before any delayed focus callback.
+  const restoredBeforeOpen = await page.evaluate(() => {
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }))
+    const inTerminal = !!document.activeElement?.closest('.xterm')
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'M', code: 'KeyM', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true,
+    }))
+    return inTerminal
+  })
+  check('closing Effort gives the terminal focus before the next shortcut', restoredBeforeOpen)
+  const permissionMenu = page.locator('.options-menu[aria-label="Permission mode"]')
+  check('Ctrl+Shift+M opens the permission menu', await permissionMenu.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  check('the permission menu takes focus when it opens', await page.evaluate(() =>
+    !!document.activeElement?.closest('.options-menu[aria-label="Permission mode"]')))
   await page.keyboard.press('Escape')
 
-  // Wait for the permission menu to return the keyboard to the terminal.
-  await page.waitForFunction(() => Boolean(document.activeElement?.closest('.xterm')))
+  check('closing the permission menu restores the same terminal', await page.waitForFunction(
+    () => !!document.activeElement?.closest('.xterm') && !document.querySelector('.options-menu[aria-label="Permission mode"]'),
+    null, { timeout: 5_000 }).then(() => true, () => false))
   // The shortcut sheet.
   await page.keyboard.press('Control+Slash')
   const sheet = page.locator('.shortcut-sheet')
