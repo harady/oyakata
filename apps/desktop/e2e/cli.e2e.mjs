@@ -8,9 +8,10 @@
 // command is typed into its terminal as a person or an agent would.
 
 import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
@@ -22,6 +23,18 @@ const userData = tempFolder('日本語-')
 const printCliUrl = process.platform === 'win32' ? 'Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")' : 'echo "URL=$OYAKATA_CLI_URL=END"'
 const clearEndedMark = process.platform === 'win32' ? "$env:OYAKATA_AGENT_ENDED = '';" : 'OYAKATA_AGENT_ENDED= '
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+
+const bareRepo = join(userData, 'bare.git')
+const linkedCheckout = join(userData, 'checkout with spaces')
+const gitBare = (...args) => execFileSync(
+  'git',
+  [`--git-dir=${bareRepo}`, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', ...args],
+  { encoding: 'utf8', input: '' },
+).trim()
+execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bareRepo])
+const emptyTree = gitBare('hash-object', '-t', 'tree', '-w', '--stdin')
+gitBare('update-ref', 'refs/heads/main', gitBare('commit-tree', emptyTree, '-m', 'Start the fixture'))
+gitBare('worktree', 'add', '--quiet', linkedCheckout, 'main')
 
 // Claude Code's session files live here, so names given with `/rename` can be written by the test.
 const claudeDir = tempFolder('claude-')
@@ -111,6 +124,7 @@ writeFileSync(
     version: 2,
     sessions: [
       { id: 's_cli', vendor: 'shell', cwd: repo, title: 'Shell', createdAt: Date.now() },
+      { id: 's_linked', vendor: 'shell', cwd: linkedCheckout, title: 'Linked checkout', createdAt: Date.now() - 500 },
       { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Claude Code', createdAt: Date.now() - 1000, vendorSessionId: CONVERSATION },
       // Chosen by a person to run without asking, in no workbench until the test shows it.
       { id: 's_ended', vendor: 'codex', cwd: repo, title: 'Ended agent', createdAt: Date.now() - 2000, launch: { permission: 'full-access' }, chosenPermission: 'full-access' },
@@ -202,6 +216,19 @@ try {
   const cliUrl = /URL=(http\S+?)=END/.exec(await terminalText())?.[1] ?? ''
   check('the session’s address carries its own token and ID', /\/cli\/[0-9a-f]{64}\?session=s_cli$/.test(cliUrl), cliUrl)
   const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  // Use the command's actual session endpoint and match by path, which also works on a detached HEAD.
+  const inspect = (args, cwd = repo) => post(cliUrl, { args: ['worktree', ...args], cwd }).then((r) => r.json())
+  const checkoutList = await inspect(['list', '--json'])
+  const checkout = await inspect(['current', '--json'], appDir)
+  const here = checkout.ok ? JSON.parse(checkout.message) : null
+  const checkoutPath = normalize(execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: repo, encoding: 'utf8' }).trimEnd())
+  const shownByPath = await inspect(['show', '--worktree', `path:${checkoutPath}`, '--json'])
+  const elsewhere = await inspect(['current', '--json'], userData)
+  const unknownBranch = await inspect(['show', '--worktree', 'branch:no-such-branch---', '--json'])
+  check('worktree list includes the calling checkout', checkoutList.ok && JSON.parse(checkoutList.message).worktrees.some((entry) => normalize(entry.path) === checkoutPath))
+  check('worktree current resolves a folder inside the checkout', here && normalize(here.path) === checkoutPath, here?.path ?? checkout.message)
+  check('worktree show returns the same data as current for its path', shownByPath.ok && shownByPath.message === checkout.message)
+  check('worktree current and show refuse locations outside the repository or absent selectors', !elsewhere.ok && !unknownBranch.ok)
   const asOther = await post(cliUrl.replace('session=s_cli', 'session=s_claude'), { session: 's_claude', args: ['session', 'rename', 'Taken'] })
   check('another session’s ID with this token is refused', asOther.status === 404, String(asOther.status))
   const inBody = await post(cliUrl, { session: 's_claude', args: ['session', 'rename', 'Taken'] }).then((r) => r.json())
@@ -403,6 +430,18 @@ try {
   // A question not answered in time: the command says so (and the vendor's CLI is stopped).
   const slow = await post(endedUrl, { session: 's_ended', cwd: helperDir, args: ['ask', '--agent', 'codex', '--timeout', '3', 'Answer slowly'] }).then((r) => r.json())
   check('ask gives up after its time limit', slow.ok === false && /did not answer within 3 seconds/.test(slow.message), JSON.stringify(slow))
+
+  await page.locator('.sidebar .session', { hasText: 'Linked checkout' }).click()
+  await waitForText(/>\s*$|\$\s*$/)
+  await run(printCliUrl)
+  await waitForText(/URL=http\S+?=END/)
+  const linkedUrl = /URL=(http\S+?)=END/.exec(await terminalText())?.[1] ?? ''
+  const linked = (action) => post(linkedUrl, { args: ['worktree', action, '--json'], cwd: linkedCheckout }).then((r) => r.json())
+  const linkedList = await linked('list')
+  const linkedCurrent = await linked('current')
+  const registered = linkedList.ok ? JSON.parse(linkedList.message).worktrees : []
+  check('only the registered checkout of a bare repository is listed', registered.length === 1 && normalize(registered[0].path) === normalize(linkedCheckout), linkedList.message)
+  check('current resolves that checkout to its branch', linkedCurrent.ok && JSON.parse(linkedCurrent.message).branch === 'main', linkedCurrent.message)
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

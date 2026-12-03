@@ -108,6 +108,14 @@ Update it when you finish a part, change course, or are stuck waiting.
 Opens the file in the app as a tab beside this session. What is on screen does not change, and the
 window is not brought forward: the person finds it when they look. The file must exist.
 
+## Find a checkout
+
+    oyakata worktree list --json
+    oyakata worktree current
+    oyakata worktree show --worktree branch:feature/docs
+
+These inspect this session's Git repository. Use path:PATH to find a checkout by its full path.
+
 ## Messages from other sessions
 
 A message that starts with "[Oyakata: ...]" was typed in by the app: from another session, or
