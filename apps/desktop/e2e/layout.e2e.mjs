@@ -296,12 +296,28 @@ try {
   const workbenchList = page.getByRole('region', { name: 'Workbenches', exact: true })
   const workbenchToggle = workbenchList.locator('.section-toggle')
   if ((await workbenchToggle.getAttribute('aria-expanded')) === 'false') await workbenchToggle.click()
+  await page.locator('.pane .tab', { hasText: 'Shell gamma' }).click()
+  await switchBrowser()
+  await page.locator('.pane.focused .web-tab.on').waitFor()
   await page.locator('.web-tab.on').focus()
   await page.keyboard.press('Control+Alt+0')
   await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Workbench 2' }).waitFor({ timeout: 5000 })
+  await page.locator('.sidebar .session', { hasText: 'Shell delta' }).click()
+  await switchBrowser()
+  await page.locator('.pane.focused .web-tab.on').waitFor()
+  await page.locator('.web-tab.on').focus()
   await page.keyboard.press('Control+Alt+1')
   check('numbered workbench shortcuts create and switch between existing workbenches',
     await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Main' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await switchBrowser()
+  check('the first workbench returns to its original pane after using another workbench',
+    await page.locator('.pane.focused .tab.on', { hasText: 'Shell gamma' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await page.keyboard.press('Control+Alt+2')
+  await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Workbench 2' }).waitFor({ timeout: 5000 })
+  await switchBrowser()
+  check('the second workbench also returns to its own original tab',
+    await page.locator('.pane.focused .tab.on', { hasText: 'Shell delta' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await page.keyboard.press('Control+Alt+1')
   const otherWorkbench = workbenchList.getByRole('button', { name: 'Workbench 2', exact: true })
   const activeWorkbench = workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Main' })
   await page.evaluate(() => {

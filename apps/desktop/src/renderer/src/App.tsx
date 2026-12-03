@@ -534,7 +534,14 @@ export function App() {
   // What each keyboard shortcut does now; filled in below once the state is loaded.
   const shortcutActions = useRef<Partial<Record<ShortcutId, (key?: string) => void>>>({}).current
   const beforeTerminalPane = useRef<{ workbenchId: string; paneId: string; tab: string; terminal: string } | null>(null)
-  const beforeBrowser = useRef<{ workbenchId: string; paneId: string; tab: string } | null>(null)
+  const beforeBrowser = useRef(new Map<string, string>()).current
+  const workbenchesForBrowser = state?.workbenches
+  useEffect(() => {
+    if (!beforeBrowser.size || !workbenchesForBrowser) return
+    for (const id of beforeBrowser.keys()) {
+      if (!workbenchesForBrowser.some((workbench) => workbench.id === id)) beforeBrowser.delete(id)
+    }
+  }, [beforeBrowser, workbenchesForBrowser])
   useAppShortcuts(shortcutActions)
 
   // The state is the main process's, and each window shows it: loaded once, then each change
@@ -2005,10 +2012,11 @@ export function App() {
   const switchBrowser = () => {
     const panes = panesOf(wb.layout)
     if (shownHere && isWebTab(shownHere)) {
-      const earlier = beforeBrowser.current
-      beforeBrowser.current = null
-      if (earlier?.workbenchId === wb.id && paneHolding(wb.layout, earlier.tab)?.id === earlier.paneId) {
-        return paneProps.onActivate(earlier.paneId, earlier.tab)
+      const earlier = beforeBrowser.get(wb.id)
+      beforeBrowser.delete(wb.id)
+      if (earlier) {
+        const holder = paneHolding(wb.layout, earlier)
+        if (holder) return paneProps.onActivate(holder.id, earlier)
       }
       const recent = recentTabs.get(focusedId)?.find((id) => !isWebTab(id) && tabsOf(activePane).includes(id))
       if (recent) return paneProps.onActivate(focusedId, recent)
@@ -2016,7 +2024,8 @@ export function App() {
       if (other?.sessionId) paneProps.onActivate(other.id, other.sessionId)
       return
     }
-    beforeBrowser.current = shownHere ? { workbenchId: wb.id, paneId: focusedId, tab: shownHere } : null
+    if (shownHere) beforeBrowser.set(wb.id, shownHere)
+    else beforeBrowser.delete(wb.id)
     const browserHere = tabsOf(activePane).find(isWebTab)
     if (browserHere) return paneProps.onActivate(focusedId, browserHere)
     const visibleBrowser = panes.find((p) => p.sessionId && isWebTab(p.sessionId))
