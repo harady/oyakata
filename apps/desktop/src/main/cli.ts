@@ -30,6 +30,7 @@ import {
 } from '@oyakata/core'
 import { installWindowsLauncher } from '../shared/windowsLauncher'
 import { runAsk } from './ask'
+import { inspectWorktrees } from './cliWorktrees'
 
 /** Writes the launchers and the script. Returns the folder to put on PATH, or null if it cannot be written. */
 export function installCli(userData: string, platform: string): string | null {
@@ -120,6 +121,12 @@ export function handleCli(
     )
   }
   if (read.kind === 'debug-profile') return Promise.resolve(profile(read.seconds))
+  if (read.kind === 'worktree-inspect') {
+    const home = folderOf(sessionId)
+    if (!home) return Promise.resolve({ ok: false, message: 'oyakata: the folder of this session is not known' })
+    const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : home
+    return inspectWorktrees(home, from, read)
+  }
   if (read.kind === 'session-list' || read.kind === 'session-read' || read.kind === 'session-watch' || read.kind === 'session-compact') return sessions(sessionId, read)
   if (read.kind === 'session-send') {
     if (read.message !== undefined) return sessions(sessionId, { ...read, message: read.message })

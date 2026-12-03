@@ -50,6 +50,9 @@ import {
   folderName,
   projectFolder,
   projectKey,
+  PROJECT_BADGES,
+  repositoryPreference,
+  setRepositoryPreference,
   setWorktreeSetup,
   worktreeSetup,
   vendorCommand,
@@ -124,6 +127,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     worktrees: 'Worktrees',
     'worktree-location': 'Location',
     'branch-prefix': 'Branch prefix',
+    'repository-preferences': ['Repository preferences', 'Default worktree starting branch', 'Sidebar badge'],
     'worktree-setup': 'Setup command for new worktrees',
   },
   agents: {
@@ -621,6 +625,7 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
       <WorktreeSettings settings={props.settings} update={props.update} />
       <GitHubBudgetSetting />
       <WorktreeSetupSettings state={props.state} update={props.update} />
+      <RepositoryPreferencesSettings state={props.state} update={props.update} />
     </>
   )
 }
@@ -700,6 +705,74 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
       <p className="hint setting-note">
         {t('A new worktree’s branch is named {example}. Worktrees already made stay where they are.', { example: `${branchPrefix}<${t('name')}>` })}
       </p>
+    </>
+  )
+}
+
+function RepositoryPreferencesSettings(props: { state: AppState; update: Update }) {
+  const platform = window.oyakata.platform
+  const folders = new Map<string, string>()
+  for (const folder of [...props.state.sessions.map(projectFolder), ...(props.state.settings?.repositoryPreferences ?? []).map((entry) => entry.folder)]) {
+    if (folder) folders.set(projectKey(folder, platform), folder)
+  }
+  const sorted = [...folders.values()].sort((a, b) => folderName(a).localeCompare(folderName(b)))
+  const [picked, setPicked] = useState('')
+  const folder = folders.get(picked) ?? sorted[0] ?? ''
+  type Points = NonNullable<Awaited<ReturnType<typeof window.oyakata.worktreeStartingPoints>>>
+  const [points, setPoints] = useState<{ folder: string; result: Points }>()
+  useEffect(() => {
+    if (!folder) return
+    let current = true
+    void window.oyakata.worktreeStartingPoints(folder).then((result) => {
+      if (current) setPoints(result ? { folder, result } : undefined)
+    }).catch(() => {
+      if (current) setPoints(undefined)
+    })
+    return () => { current = false }
+  }, [folder])
+  const branches = points?.folder === folder ? points.result : undefined
+  const base = branches && repositoryPreference(props.state.settings, branches.root, platform)?.base
+  const badge = folder ? repositoryPreference(props.state.settings, folder, platform)?.badge : undefined
+  if (!folder) return null
+  return (
+    <>
+      <h3 className="setting-group" {...settingTarget('repository-preferences')}>{t('Repository preferences')}</h3>
+      <div className="setting">
+        <label className="setting-name" htmlFor="repository-preference-project">{t('Project')}</label>
+        <select id="repository-preference-project" value={projectKey(folder, platform)} onChange={(event) => setPicked(event.currentTarget.value)}>
+          {sorted.map((path) => <option key={path} value={projectKey(path, platform)} title={path}>{folderName(path)}</option>)}
+        </select>
+      </div>
+      {branches && (
+        <div className="setting">
+          <label className="setting-name" htmlFor="repository-worktree-base">{t('Default worktree starting branch')}</label>
+          <select id="repository-worktree-base" value={base ?? ''} onChange={(event) => {
+            const ref = event.currentTarget.value || undefined
+            props.update((state) => setRepositoryPreference(state, branches.root, { base: ref }, platform))
+          }}>
+            <option value="">{t('Use the repository default')}</option>
+            {base && !branches.branches.includes(base) && <option value={base} disabled>{base}</option>}
+            {[...new Set(branches.branches)].map((branch) => <option key={branch} value={branch}>{branch}</option>)}
+          </select>
+        </div>
+      )}
+      <div className="setting">
+        <label className="setting-name" htmlFor="sidebar-project-badge">{t('Sidebar badge')}</label>
+        <div className="stepper">
+          <select id="sidebar-project-badge" value={badge?.shape ?? ''} onChange={(event) => {
+            const shape = PROJECT_BADGES.find(({ id }) => id === event.currentTarget.value)?.id
+            const next = shape ? { shape, color: badge?.color ?? '#347ac6' } : undefined
+            props.update((state) => setRepositoryPreference(state, folder, { badge: next }, platform))
+          }}>
+            <option value="">{t('None')}</option>
+            {PROJECT_BADGES.map(({ id, label }) => <option key={id} value={id}>{t(label)}</option>)}
+          </select>
+          {badge && <input type="color" aria-label={t('Sidebar badge color')} value={badge.color} onChange={(event) => {
+            const color = event.currentTarget.value
+            props.update((state) => setRepositoryPreference(state, folder, { badge: { ...badge, color } }, platform))
+          }} />}
+        </div>
+      </div>
     </>
   )
 }

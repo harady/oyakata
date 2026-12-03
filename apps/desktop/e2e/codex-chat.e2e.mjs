@@ -94,6 +94,18 @@ writeFileSync(file, history.map((h) => JSON.stringify(h)).join('\n') + '\n')
 // -c arguments) and waits for the hook's answer. Allowed or denied, it goes on;
 // with no decision, it draws its own prompt and waits for a key.
 const fake = join(userData, 'fake-codex.mjs')
+const menuKeys = join(userData, 'menu-keys.jsonl')
+const modelMenu = [
+  '  Approaching rate limits',
+  '  Switch to sample-mini for lower credit usage?',
+  '',
+  '› 1. Switch to sample-mini                  Uses fewer credits.',
+  '  2. Keep current model',
+  '  3. Keep current model (never show again)  Hide model reminders.',
+  '',
+  '  enter select · esc back',
+].join('\r\n')
+writeFileSync(menuKeys, '')
 writeFileSync(
   fake,
   `import { appendFileSync, readFileSync } from 'node:fs'
@@ -113,6 +125,7 @@ process.stdout.write('\\x1b[?2004h' + 'stand-in codex ready' + (permissionRelay 
 let n = 0
 let buf = ''
 let asking = false
+let menu = null
 const line = (payload) => JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload })
 const ask = () => {
   const body = JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 'x', tool_name: 'Bash', tool_input: { command: 'pnpm build', description: 'The build writes to dist.' } })
@@ -139,6 +152,14 @@ const ask = () => {
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (d) => {
+  if (menu) {
+    appendFileSync(${JSON.stringify(menuKeys)}, JSON.stringify(d) + '\\n')
+    if ((menu === 'model' && /^[123]$/.test(d)) || d === '\\x1b') {
+      menu = null
+      process.stdout.write('\\x1b[2J\\x1b[HCodex ready\\r\\n')
+    }
+    return
+  }
   if (asking) {
     asking = false
     const answer = d === 'y' ? 'proceed' : d === 'p' ? 'always' : d === '\\x1b' ? 'declined' : 'key ' + JSON.stringify(d)
@@ -173,7 +194,11 @@ process.stdin.on('data', (d) => {
         line({ type: 'message', id: 'ma' + n, role: 'assistant', content: [{ type: 'output_text', text: 'Codex echo: ' + text }] }),
       ].join('\\n') + '\\n',
     )
-    process.stdout.write('got: ' + text + '\\r\\n')
+    if (text === 'show model choices' || text === 'show another menu') {
+      menu = text === 'show model choices' ? 'model' : 'other'
+      const screen = menu === 'model' ? ${JSON.stringify(modelMenu)} : 'Choose a workspace\\r\\n› 1. Open it\\r\\n  2. Stay here\\r\\n  enter select · esc back'
+      process.stdout.write('\\x1b[2J\\x1b[H' + screen)
+    } else process.stdout.write('got: ' + text + '\\r\\n')
   }
 })
 `,
@@ -494,6 +519,33 @@ try {
     !(await latestPlan.locator('.task-panel-body').isVisible()))
   await latestPlan.locator('summary').click()
   check('opening the plan shows the completed step', await latestPlan.locator('.task.completed').getByText('Read the docs', { exact: true }).isVisible())
+
+  await box.fill('show model choices')
+  await box.press('Enter')
+  const picker = chat.getByRole('group', { name: 'Approaching rate limits' })
+  await picker.waitFor({ timeout: 10_000 })
+  const choices = picker.locator('.question-option-label')
+  check('the terminal model question and all choices are visible in the chat',
+    await picker.getByText('Switch to sample-mini for lower credit usage?', { exact: true }).isVisible() &&
+    (await choices.allTextContents()).join('|') === 'Switch to sample-mini|Keep current model|Keep current model (never show again)')
+  await shot('codex-chat-model-choice.png')
+  await box.fill('This draft should wait')
+  const send = chat.getByRole('button', { name: 'Send', exact: true })
+  check('the open menu holds the composer draft', await send.isDisabled() && readFileSync(menuKeys, 'utf8') === '')
+  await picker.getByRole('button', { name: 'Keep current model', exact: true }).click()
+  await picker.waitFor({ state: 'detached', timeout: 5_000 })
+  check('the selection sends just its number and leaves the draft alone',
+    readFileSync(menuKeys, 'utf8') === '"2"\n' && await box.inputValue() === 'This draft should wait' && await send.isEnabled())
+  await box.press('Enter')
+  check('the draft can be sent normally once the picker closes',
+    await chat.getByText('Codex echo: This draft should wait', { exact: true }).waitFor({ timeout: 5_000 }).then(() => true, () => false))
+
+  await box.fill('show another menu')
+  await box.press('Enter')
+  const fallback = chat.locator('.composer-note', { hasText: 'Waiting for a choice in the terminal.' })
+  await fallback.waitFor({ timeout: 5_000 })
+  check('an unknown terminal menu still offers Show terminal',
+    await fallback.getByRole('button', { name: 'Show terminal' }).isVisible() && await chat.locator('.question-option').count() === 0)
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
