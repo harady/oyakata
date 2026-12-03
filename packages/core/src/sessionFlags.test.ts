@@ -115,7 +115,7 @@ test('the marks kept apart from the state decide which sessions are unread and w
   assert.equal(withAttentionMarks(next, { unread: ['b'], lastActive: { a: 10 } }), next)
 })
 
-test('an archived session notes when, and its own worktree is taken away a month after that or its last use', () => {
+test('an archived session notes when, and its worktree becomes eligible for cleanup a month after that or its last use', () => {
   const DAY = 24 * 60 * 60 * 1000
   const tree = (name: string, existing = false) => ({ root: '/r', path: `/r/.claude/worktrees/${name}`, branch: `worktree-${name}`, ...(existing ? { existing: true as const } : {}) })
   const s = (id: string, extra: Partial<Session>): Session => ({ id, vendor: 'shell', cwd: '/r', title: id, createdAt: 0, ...extra })

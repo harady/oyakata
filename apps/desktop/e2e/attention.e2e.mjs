@@ -68,6 +68,7 @@ setInterval(() => {
   if (what === 'subagent-done') void hook('SubagentStop', { agent_id: 'a1', agent_type: 'general-purpose' })
   // A turn that goes on (until the agent is stopped).
   if (what === 'busy') void hook('UserPromptSubmit')
+  if (what === 'done') void hook('Stop')
 }, 150)
 // What the app types to it, kept to see whether it was asked to continue.
 process.stdin.on('data', (d) => appendFileSync(cue + '.typed', d))
@@ -468,6 +469,42 @@ try {
   await page.waitForTimeout(6000)
   const typed = existsSync(join(cueDir, 's_other.typed')) ? readFileSync(join(cueDir, 's_other.typed'), 'utf8') : ''
   check('and is not asked to continue the work that was stopped', !typed.includes('continue'), JSON.stringify(typed.slice(0, 120)))
+
+  // A terminal in its own window is still being watched, regardless of the workbench selected.
+  await openSettings()
+  await finishDelivery().selectOption('system')
+  await page.keyboard.press('Escape')
+  await tab('Main work').click()
+  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'))
+  await tab('Main work').click({ button: 'right' })
+  const popOut = page.getByRole('menu', { name: 'Tab', exact: true }).getByText('Open terminal in new window', { exact: true })
+  const [popup] = await Promise.all([app.waitForEvent('window', { timeout: 15_000 }), popOut.click()])
+  await popup.locator('.terminal-window .xterm').waitFor()
+  await page.locator('.workbench', { hasText: 'Docs' }).click()
+  await tab('Docs shell').waitFor()
+  const shownBefore = (await notifications()).length
+  const completeTurn = async () => {
+    const status = row('Main work').locator('.status')
+    cue('s_main', 'busy')
+    await status.and(page.locator('[title="Working"]')).waitFor({ timeout: 10_000 })
+    cue('s_main', 'done')
+    await status.and(page.locator('[title="Done"]')).waitFor({ timeout: 10_000 })
+  }
+  await completeTurn()
+  check('finishing in the visible terminal window stays read and quiet', !sessionOf('s_main').unread && (await notifications()).length === shownBefore)
+
+  const terminalWindow = await app.browserWindow(popup)
+  await terminalWindow.evaluate((win) => win.hide())
+  await page.locator('.workbench', { hasText: 'Main' }).click()
+  await page.getByRole('button', { name: 'Show terminal window' }).waitFor()
+  const hiddenBefore = (await notifications()).length
+  await completeTurn()
+  check('finishing in the hidden terminal window marks it unread and notifies', await until(page, async () =>
+    sessionOf('s_main').unread === true && (await notifications()).slice(hiddenBefore).some((n) => n.sessionId === 's_main')))
+  await terminalWindow.evaluate((win) => win.showInactive())
+  check('showing the terminal window reads the session again', await until(page, async () => !sessionOf('s_main').unread))
+  await popup.getByRole('button', { name: 'Return terminal to pane' }).click()
+  await terminalWindow.dispose()
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

@@ -265,6 +265,17 @@ try {
   check('the terminal shortcut selects the existing terminal from a browser tab', await terminalTab.waitFor({ timeout: 5000 }).then(() => true, () => false))
   await page.keyboard.press('Control+Backquote')
   check('pressing it again returns to the previous browser tab', await blank.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await alpha2.locator('.tab', { hasText: 'Shell alpha' }).click()
+  const switchBrowser = async () => {
+    await page.getByRole('button', { name: 'Menu', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'View', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Switch to the browser or back', exact: true }).click()
+  }
+  await switchBrowser()
+  check('the View menu switches to the existing browser tab', await blank.isVisible() && (await alpha2.locator('.web-tab').count()) === 1)
+  await switchBrowser()
+  check('the same menu command returns to the original terminal', await terminalTab.isVisible())
+  await alpha2.locator('.web-tab').click()
   await plus.focus()
   await plus.press('ArrowDown')
   await newTabMenu.getByRole('menuitem', { name: 'New browser tab' }).click()
@@ -285,12 +296,57 @@ try {
   const workbenchList = page.getByRole('region', { name: 'Workbenches', exact: true })
   const workbenchToggle = workbenchList.locator('.section-toggle')
   if ((await workbenchToggle.getAttribute('aria-expanded')) === 'false') await workbenchToggle.click()
+  await page.locator('.pane .tab', { hasText: 'Shell gamma' }).click()
+  await switchBrowser()
+  await page.locator('.pane.focused .web-tab.on').waitFor()
   await page.locator('.web-tab.on').focus()
   await page.keyboard.press('Control+Alt+0')
   await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Workbench 2' }).waitFor({ timeout: 5000 })
+  await page.locator('.sidebar .session', { hasText: 'Shell delta' }).click()
+  await switchBrowser()
+  await page.locator('.pane.focused .web-tab.on').waitFor()
+  await page.locator('.web-tab.on').focus()
   await page.keyboard.press('Control+Alt+1')
   check('numbered workbench shortcuts create and switch between existing workbenches',
     await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Main' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await switchBrowser()
+  check('the first workbench returns to its original pane after using another workbench',
+    await page.locator('.pane.focused .tab.on', { hasText: 'Shell gamma' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await page.keyboard.press('Control+Alt+2')
+  await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Workbench 2' }).waitFor({ timeout: 5000 })
+  await switchBrowser()
+  check('the second workbench also returns to its own original tab',
+    await page.locator('.pane.focused .tab.on', { hasText: 'Shell delta' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await page.keyboard.press('Control+Alt+1')
+  const otherWorkbench = workbenchList.locator('.workbench', { has: page.getByText('Workbench 2', { exact: true }) })
+  const activeWorkbench = workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Main' })
+  await page.evaluate(() => {
+    window.oyakataTestDialogs.length = 0
+    window.oyakataTestSayNoTo = 'Workbench 2'
+  })
+  // The empty browser focuses its address when switching back. The key belongs to text there.
+  await page.getByRole('combobox', { name: 'Address' }).focus()
+  await otherWorkbench.hover()
+  await page.keyboard.press('Control+Shift+Backspace')
+  check('an address field keeps its editing shortcut', await page.evaluate(() => window.oyakataTestDialogs.length) === 0)
+  await activeWorkbench.focus()
+  await otherWorkbench.hover()
+  await page.keyboard.press('Control+Shift+Backspace')
+  const removalAsked = await page.evaluate(() => window.oyakataTestDialogs.at(-1) ?? '')
+  check('the shortcut asks about the hovered workbench and cancel leaves it', removalAsked.includes('Workbench 2') && await otherWorkbench.isVisible())
+  await page.evaluate(() => { window.oyakataTestSayNoTo = null })
+  await otherWorkbench.hover()
+  await page.keyboard.press('Control+Shift+Backspace')
+  await otherWorkbench.waitFor({ state: 'detached', timeout: 5000 })
+  check('confirming removes the hovered workbench while the current one stays active', await activeWorkbench.isVisible())
+
+  const beta = page.locator('.pane .tab', { hasText: 'Shell beta' })
+  await beta.click()
+  await page.keyboard.press('Control+Alt+W')
+  await beta.waitFor({ state: 'detached', timeout: 5000 })
+  check('without editor tabs, Ctrl+Alt+W takes the selected session out of the split without stopping it',
+    (await page.locator('.pane').count()) === 2 &&
+    await page.locator('.sidebar .session', { hasText: 'Shell beta' }).isVisible())
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

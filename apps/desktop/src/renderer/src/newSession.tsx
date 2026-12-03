@@ -22,6 +22,7 @@ import {
   type AgentReadiness,
   type LaunchOptions,
   type PullRequestToWorkOn,
+  githubWorkItem,
   type Session,
   type SessionView,
   type VendorId,
@@ -442,6 +443,7 @@ export interface WorktreeChoiceValue {
   mode?: 'branch' | 'pullRequest'
   branch?: string
   pullRequest?: string
+  githubLink?: string
 }
 type StartingPoints = { default: string | null; branches: string[]; inUse: string[] }
 /** The branches listed to start from, at most: more are found by searching. */
@@ -460,6 +462,7 @@ function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoi
   }
   const plain = worktreeNameFrom(props.value.name)
   const onBranch = props.value.mode === 'branch'
+  const invalidLink = !!props.value.githubLink?.trim() && !githubWorkItem(props.value.githubLink)
   const def = props.points?.default ?? null
   const chosen = onBranch ? (props.value.branch ?? null) : props.value.commit ? null : props.value.from || def
   // To work on as it is, only a branch no worktree has checked out (those are listed below, under
@@ -531,6 +534,19 @@ function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoi
       </div>
         </>
       )}
+      <label className="wc-field">
+        <span className="wc-label">{t('GitHub issue or PR URL (optional)')}</span>
+        <input
+          value={props.value.githubLink ?? ''}
+          aria-invalid={invalidLink || undefined}
+          placeholder="https://github.com/…"
+          inputMode="url"
+          spellCheck={false}
+          onChange={(event) => props.onChange({ ...props.value, githubLink: event.currentTarget.value })}
+          onKeyDown={keep}
+        />
+      </label>
+      {invalidLink && <p className="wc-hint">{t('Enter a GitHub issue or pull request URL.')}</p>}
     </div>
   )
 }
