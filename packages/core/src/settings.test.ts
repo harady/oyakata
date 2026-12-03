@@ -61,6 +61,16 @@ test('browser preferences remain opt-in and survive loading saved settings', () 
   assert.equal(invalid.cleanBrowserUserAgent, undefined)
 })
 
+test('existing settings keep the terminal link menu unless another click action is chosen', () => {
+  assert.equal(parseSettings({ theme: 'dark' }).terminalUrlClick, undefined)
+  assert.equal(parseSettings({ terminalUrlClick: 'unknown' }).terminalUrlClick, undefined)
+  for (const action of ['open', 'modifier'] as const) {
+    const chosen = updateSettings(createInitialState(), { terminalUrlClick: action })
+    assert.equal(parseSettings(JSON.parse(JSON.stringify(chosen.settings))).terminalUrlClick, action)
+    assert.equal(updateSettings(chosen, { terminalUrlClick: 'menu' }).settings?.terminalUrlClick, undefined)
+  }
+})
+
 test('environment variables are read one NAME=value a line', () => {
   assert.deepEqual(parseEnvLines('# proxy\nHTTPS_PROXY = http://proxy:8080\n\nEMPTY=\nA=b=c'), { HTTPS_PROXY: 'http://proxy:8080', EMPTY: '', A: 'b=c' })
   // Not a name, no "=", or the app's own: skipped.

@@ -3,6 +3,7 @@
 // shows the new one) and when the window comes back to the front; nothing runs on a timer.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { projectKey, type Session } from '@oyakata/core'
 import type { GitHead } from '../../shared/api'
 import { t } from './i18n'
 
@@ -47,6 +48,47 @@ export function useGitHead(folder: string | undefined, busy: boolean) {
   }, [folder, readHead])
   const head = current?.folder === folder ? current?.head ?? null : null
   return { head, readHead }
+}
+
+/** Read each represented repository once when filtering, and again when the window regains focus. */
+export function useDetachedWorktreePaths(sessions: readonly Session[], enabled: boolean) {
+  const platform = window.oyakata.platform
+  const folders = new Map<string, string>()
+  if (enabled) {
+    for (const session of sessions) {
+      const root = session.worktree?.root
+      if (root) folders.set(projectKey(root, platform), root)
+    }
+  }
+  const roots = JSON.stringify([...folders.values()].sort())
+  const [found, setFound] = useState<ReadonlySet<string>>()
+  useEffect(() => {
+    if (!enabled) {
+      setFound(undefined)
+      return
+    }
+    let live = true
+    let revision = 0
+    const read = async () => {
+      const request = ++revision
+      const paths = new Set<string>()
+      for (const root of JSON.parse(roots) as string[]) {
+        const result = await window.oyakata.listWorktrees(root).catch(() => null)
+        if (!live || request !== revision) return
+        for (const tree of result?.worktrees ?? []) {
+          if (!tree.branch) paths.add(projectKey(tree.path, platform))
+        }
+      }
+      if (live && request === revision) setFound(paths)
+    }
+    void read()
+    window.addEventListener('focus', read)
+    return () => {
+      live = false
+      window.removeEventListener('focus', read)
+    }
+  }, [enabled, platform, roots])
+  return enabled ? found : undefined
 }
 
 /** The words for a checkout: the branch, or where it is left without one. */
