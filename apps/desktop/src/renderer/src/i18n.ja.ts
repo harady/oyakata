@@ -4,6 +4,14 @@
 // (新しいセッション, 設定, 権限をバイパス, …).
 
 export const ja: Readonly<Record<string, string>> = {
+  'Resource manager…': 'リソース マネージャー…',
+  'Resource manager': 'リソース マネージャー',
+  'System CPU': 'システム全体の CPU 使用率',
+  'System memory available': 'システム全体の空きメモリ',
+  '{free} of {total} GiB': '{total} GiB 中 {free} GiB',
+  'Running sessions': '実行中のセッション',
+  'No session processes are running.': '実行中のセッションはありません。',
+  'Could not read session resources.': 'リソース情報を読み取れませんでした。',
   'Quick commands': '定型コマンド',
   'Copy recent output': '最近の出力をコピー',
   'Jump to latest': '最新の出力へ移動',

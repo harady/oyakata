@@ -2,7 +2,12 @@
 // exposes an object of this shape as `window.oyakata`.
 
 import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PullRequestCheck } from '@oyakata/core'
-import type { GitHubBudgetRow, PullRequestActivity } from '@oyakata/core'
+import type { GitHubBudgetRow, PullRequestActivity, SystemRoom } from '@oyakata/core'
+
+export interface SessionResourcesSnapshot {
+  room: SystemRoom | null
+  processes: { id: string; pid: number }[]
+}
 
 export const TERMINAL_WINDOW_PREFIX = 'oyakata-terminal:'
 
@@ -332,6 +337,7 @@ export interface OyakataApi {
   workbenchesElsewhere(): Promise<string[]>
   /** Every running session's status (each told as it changes with onAgentStatus). */
   agentStatuses(): Promise<[string, SessionStatus][]>
+  sessionResources(): Promise<SessionResourcesSnapshot>
   /** Opens or closes the phone's page (see MobileStatus). */
   mobileOpen(open: boolean): Promise<MobileStatus>
   /**
