@@ -497,6 +497,12 @@ const MARKDOWN: Components = {
         href={href}
         target="_blank"
         rel="noreferrer"
+        onClick={webAddress ? (e) => {
+          const open = chatTerminal().openWebLink
+          if (!open) return
+          e.preventDefault()
+          open(webAddress, e.shiftKey)
+        } : undefined}
         onContextMenu={webAddress ? (e) => {
           if (!chatTerminal().remote) showLinkMenu(e, { kind: 'url', target: webAddress, sessionId: '' })
         } : undefined}

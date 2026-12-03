@@ -8,7 +8,7 @@
 // may do is kept apart from the app by the main process (main/browser.ts).
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import { browserAddress, isPdfFile, type BrowserPage } from '@oyakata/core'
+import { browserAddressOrSearch, isPdfFile, matchLocalBrowserPages, type BrowserPage } from '@oyakata/core'
 import { browserOrigin } from '../../shared/browserOrigin'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { BrowserDownloads } from './browserDownloads'
@@ -25,6 +25,7 @@ interface WebviewElement extends HTMLElement {
   loadURL(url: string): Promise<void>
   getURL(): string
   getTitle(): string
+  setUserAgent(agent: string): void
   canGoBack(): boolean
   canGoForward(): boolean
   goBack(): void
@@ -195,13 +196,18 @@ export function openInBrowser(url: string): void {
   window.dispatchEvent(new CustomEvent(OPEN_IN_BROWSER_EVENT, { detail: url }))
 }
 
+function browserUserAgent(clean: boolean): string {
+  const native = navigator.userAgent
+  return clean ? native.replace(/\s+(?:Oyakata|Electron)\/\S+/gi, '') : native
+}
+
 type Rect = { left: number; top: number; width: number; height: number }
 
 /**
  * Every page of the window, each laid over its place when its tab is shown, hidden (and kept)
  * when not. `onChange` is told where a page went and its title, to keep with the state.
  */
-export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?: readonly BrowserPage[]; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
+export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?: readonly BrowserPage[]; cleanUserAgent: boolean; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
   const [rects, setRects] = useState<Map<string, Rect>>(new Map())
   const measure = useCallback(() => {
     const next = new Map<string, Rect>()
@@ -234,7 +240,7 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
   return (
     <div className="web-layer">
       {props.pages.map((p) => (
-        <PageFrame key={p.id} page={p} rect={rects.get(p.id) ?? null} onChange={props.onChange} />
+        <PageFrame key={p.id} page={p} rect={rects.get(p.id) ?? null} cleanUserAgent={props.cleanUserAgent} onChange={props.onChange} />
       ))}
     </div>
   )
@@ -250,11 +256,13 @@ function same(a: Map<string, Rect>, b: Map<string, Rect>): boolean {
 }
 
 /** One page: its <webview>, made once, loading the page's address at first and never again by itself. */
-function PageFrame(props: { page: BrowserPage; rect: Rect | null; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
+function PageFrame(props: { page: BrowserPage; rect: Rect | null; cleanUserAgent: boolean; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
   const { page } = props
   const viewport = useViewportSize(page.id)
   const onChange = useRef(props.onChange)
   onChange.current = props.onChange
+  const cleanUserAgent = useRef(props.cleanUserAgent)
+  cleanUserAgent.current = props.cleanUserAgent
   const holder = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const box = holder.current
@@ -264,6 +272,8 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; onChange: (pag
     view.setAttribute('allowpopups', '')
     // The browser's own session, apart from the app's (the main process refuses any other).
     view.setAttribute('partition', BROWSER_PARTITION)
+    const cleanAtAttach = cleanUserAgent.current
+    if (cleanAtAttach) view.setAttribute('useragent', browserUserAgent(true))
     const id = page.id
     const update = () => {
       if (!ready.has(id)) return
@@ -277,6 +287,9 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; onChange: (pag
       if (url) onChange.current(id, { url })
     }
     view.addEventListener('dom-ready', () => {
+      if (!ready.has(id) && cleanAtAttach !== cleanUserAgent.current) {
+        view.setUserAgent(browserUserAgent(cleanUserAgent.current))
+      }
       ready.add(id)
       update()
     })
@@ -301,6 +314,10 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; onChange: (pag
     // Made once for the page: its address changing (it went somewhere) does not load it again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page.id])
+  useLayoutEffect(() => {
+    const view = views.get(page.id)
+    if (view && ready.has(page.id)) view.setUserAgent(browserUserAgent(props.cleanUserAgent))
+  }, [page.id, props.cleanUserAgent])
   const r = props.rect
   const lastRect = useRef<Rect | null>(null)
   if (r) lastRect.current = r
@@ -547,8 +564,8 @@ export function BrowserBar(props: {
   const historyId = useId()
   const [historyAnchor, setHistoryAnchor] = useState<DOMRect | null>(null)
   const [selected, setSelected] = useState(-1)
-  const query = (typed ?? '').trim().toLowerCase()
-  const matches = props.recentLocalPages?.filter((address) => address.toLowerCase().includes(query)) ?? []
+  const query = (typed ?? '').trim()
+  const matches = query.startsWith('?') ? [] : matchLocalBrowserPages(props.recentLocalPages ?? [], query)
   const expanded = !!historyAnchor && matches.length > 0
   const setSize = (size: ViewportSize | undefined) => setViewportSize(props.pageId, size)
   const closeSize = () => {
@@ -588,7 +605,7 @@ export function BrowserBar(props: {
       setSelected((index) => index < 0 ? (step > 0 ? 0 : matches.length - 1) : (index + step + matches.length) % matches.length)
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      go((expanded && matches[selected]) || browserAddress(typed ?? url))
+      go((expanded && matches[selected]) || browserAddressOrSearch(typed ?? url))
     } else if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
@@ -624,7 +641,7 @@ export function BrowserBar(props: {
           <input
             ref={input}
             value={typed ?? url}
-            placeholder={t('Type an address (localhost:3000, example.com)')}
+            placeholder={t('Type an address or search')}
             aria-label={t('Address')}
             role="combobox"
             aria-autocomplete="list"
@@ -632,7 +649,7 @@ export function BrowserBar(props: {
             aria-controls={expanded ? historyId : undefined}
             aria-activedescendant={expanded && matches[selected] ? `${historyId}-${selected}` : undefined}
             aria-invalid={refused || undefined}
-            title={refused ? t('Only web addresses (http, https) and files open here') : undefined}
+            title={refused ? t('Enter a web or file address, or start the search with ?') : undefined}
             spellCheck={false}
             onChange={(e) => {
               setTyped(e.target.value)

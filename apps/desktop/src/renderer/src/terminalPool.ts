@@ -65,6 +65,7 @@ import { noteSignIn, signInStateOf } from './signIn'
 import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 import { droppedFiles, openFile } from './files'
+import { openInBrowser } from './browser'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
 
 interface Drawing {
@@ -2002,10 +2003,18 @@ function showLinkMenu(e: MouseEvent, link: TerminalLink): void {
 function openLink(e: MouseEvent, link: TerminalLink, term?: Terminal): void {
   if (e.button !== 0) return
   if (e.ctrlKey || e.metaKey) {
-    openTerminalLink(link)
+    if (link.kind === 'url') openWebLink(link.target, e.shiftKey)
+    else openTerminalLink(link)
   } else if (term && term.modes.mouseTrackingMode === 'none' && !term.hasSelection() && !e.altKey && !e.shiftKey && /^https?:\/\//i.test(link.target)) {
     showLinkMenu(e, link)
   }
+}
+
+export function openWebLink(url: string, alternate: boolean): void {
+  if (!/^https?:\/\//i.test(url)) return
+  const inApp = settingsSource()?.browserLinksInApp === true
+  if (inApp !== alternate) openInBrowser(url)
+  else window.open(url)
 }
 
 /** Opens a web address in the browser, or a file the way the app opens files. */
