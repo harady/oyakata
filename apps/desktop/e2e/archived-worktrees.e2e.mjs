@@ -53,6 +53,8 @@ const lately = tree('lately') // archived 10 days ago: stays
 const used = tree('used') // archived 40 days ago, but used 5 days ago: stays
 const dirty = tree('dirty')
 writeFileSync(join(dirty.path, 'draft.txt'), 'keep this draft\n')
+const clean = tree('clean')
+const spare = tree('spare')
 const work = join(userData, 'work')
 mkdirSync(work)
 const archived = (id, t, archivedAt, extra = {}) => ({ id, vendor: 'shell', cwd: t.path, title: id, createdAt: 1, archived: true, archivedAt, worktree: t, ...extra })
@@ -63,6 +65,8 @@ writeFileSync(
     sessions: [
       { id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 },
       { id: 's_dirty', vendor: 'shell', cwd: dirty.path, title: 'Dirty worktree', createdAt: 1, existingWorktree: dirty },
+      { id: 's_clean', vendor: 'shell', cwd: clean.path, title: 'Clean worktree', createdAt: 2, existingWorktree: clean },
+      { id: 's_spare', vendor: 'shell', cwd: spare.path, title: 'Spare worktree', createdAt: 3, existingWorktree: spare },
       archived('s_done', done, now - 40 * DAY),
       archived('s_unselected', unselected, now - 40 * DAY),
       archived('s_stale', stale, now - 40 * DAY),
@@ -140,6 +144,37 @@ try {
     readFileSync(join(dirty.path, 'draft.txt'), 'utf8') === 'keep this draft\n' && branches().includes(dirty.branch))
   await undo.click()
   check('Undo brings the session back to the project', await dirtyRow.isVisible())
+
+  const rows = page.locator('.sidebar button.session[aria-pressed]')
+  const selected = page.locator('.sidebar button.session[aria-pressed="true"]')
+  const openSelection = async () => {
+    await selected.last().click({ button: 'right' })
+    return page.getByRole('menu', { name: 'Selected worktrees' })
+  }
+  await rows.first().click({ modifiers: ['Control'] })
+  await rows.last().click({ modifiers: ['Control'] })
+  check('Ctrl-click selects distinct worktree rows', await selected.count() === 2)
+  const bulk = await openSelection()
+  check('the multiple-selection menu offers only Archive',
+    (await bulk.getByRole('menuitem').allTextContents()).join() === 'Archive 2 selected sessions')
+  await page.evaluate(() => { window.archiveAnswer = false })
+  await bulk.getByRole('menuitem', { name: 'Archive 2 selected sessions' }).click()
+  check('cancelling a multiple archive leaves all rows present', await rows.count() === 3)
+
+  await rows.first().click()
+  await rows.last().click({ modifiers: ['Shift'] })
+  check('Shift-click selects the visible worktree range', await selected.count() === 3)
+  const menu = await openSelection()
+  await page.evaluate(() => { window.archiveAnswer = true })
+  await menu.getByRole('menuitem', { name: 'Archive 3 selected sessions' }).click()
+  await undo.waitFor()
+  check('only the selected sessions are archived', await rows.count() === 0 &&
+    await page.locator('.sidebar [data-session-id="s_one"]').isVisible())
+  check('bulk archive keeps the worktrees and the uncommitted file',
+    [clean, spare, dirty].every((worktree) => existsSync(worktree.path) && branches().includes(worktree.branch)) &&
+    readFileSync(join(dirty.path, 'draft.txt'), 'utf8') === 'keep this draft\n')
+  await undo.click()
+  check('Undo restores every session in the batch', await rows.count() === 3)
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
