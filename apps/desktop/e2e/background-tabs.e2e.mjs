@@ -103,8 +103,12 @@ const launchKeeping = async () => {
 }
 const quitKeeping = async ({ proc, browser, page }) => {
   await page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
-  await until(() => !alive(proc.pid), 20_000)
-  await browser.close().catch(() => {})
+  // The debugger socket can linger after Electron has exited. Reopen only after the process ends.
+  void browser.close().catch(() => {})
+  if (!(await until(() => !alive(proc.pid), 20_000))) {
+    proc.kill()
+    throw new Error('The app did not quit while leaving its host running')
+  }
   await sleep(1000)
 }
 
