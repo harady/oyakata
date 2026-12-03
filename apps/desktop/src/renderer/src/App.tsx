@@ -521,7 +521,8 @@ export function App() {
   const closeLinkMenu = useCallback(() => setLinkMenu(null), [])
   const closeQuickCommands = useCallback(() => setQuickCommandsTarget(null), [])
   // What each keyboard shortcut does now; filled in below once the state is loaded.
-  const shortcutActions = useRef<Partial<Record<ShortcutId, () => void>>>({}).current
+  const shortcutActions = useRef<Partial<Record<ShortcutId, (key?: string) => void>>>({}).current
+  const beforeTerminalPane = useRef<{ workbenchId: string; paneId: string; tab: string; terminal: string } | null>(null)
   useAppShortcuts(shortcutActions)
 
   // The state is the main process's, and each window shows it: loaded once, then each change
@@ -1223,6 +1224,15 @@ export function App() {
     if (!session || session.draft) return 'draft'
     return showsChat(session) ? 'chat' : 'terminal'
   }
+  const switchWorkbench = (id: string) => {
+    if (elsewhere.has(id)) return window.oyakata.openWindow(id)
+    update((s) => setActiveWorkbench(s, id))
+    setFocusedPaneId(null)
+  }
+  const newWorkbench = () => {
+    update((s) => addWorkbench(s, t('Workbench {n}', { n: s.workbenches.length + 1 })))
+    setFocusedPaneId(null)
+  }
   const cycle = (step: 1 | -1, sameKind = false) => {
     const current = findPane(wb.layout, focusedId)?.sessionId
     if (!current) return
@@ -1402,10 +1412,10 @@ export function App() {
    * where openDraft puts it. The folder is the one asked for, else the pane's
    * own session's folder, else the most recent one.
    */
-  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string } = {}) => {
+  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; vendor?: VendorId } = {}) => {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
-    const vendor = defaultVendor(state.settings)
+    const vendor = opts.vendor ?? defaultVendor(state.settings)
     const input = {
       vendor,
       launch: newSessionDefaults(state.settings, vendor),
@@ -1462,6 +1472,7 @@ export function App() {
     sessionsById,
     folders,
     onNewHere: (paneId: string) => openNew({ paneId }),
+    onNewShellDraft: (paneId: string) => openNew({ paneId, vendor: 'shell' }),
     defaultSessionView: defaultSessionView(state.settings),
     worktreeAttempts,
     worktreeDraft,
@@ -1899,6 +1910,16 @@ export function App() {
     focusView(id)
   }
 
+  const shownTerminal = shownHere && tabKind(shownHere) === 'terminal' ? shownHere : null
+  const beforeTerminal = beforeTerminalPane.current
+  const returnFromTerminal = beforeTerminal && beforeTerminal.workbenchId === wb.id && beforeTerminal.terminal === shownTerminal
+    && paneHolding(wb.layout, beforeTerminal.tab)?.id === beforeTerminal.paneId ? beforeTerminal : null
+  const terminalInPane = tabsOf(activePane).find((id) => tabKind(id) === 'terminal')
+  const otherTerminalPane = panesOf(wb.layout).find((pane) => pane.sessionId && tabKind(pane.sessionId) === 'terminal')
+  const terminalTarget = terminalInPane
+    ? { paneId: focusedId, tab: terminalInPane }
+    : otherTerminalPane?.sessionId ? { paneId: otherTerminalPane.id, tab: otherTerminalPane.sessionId } : null
+
   const moveConversation = (step: -1 | 1) => {
     const visit = visits.move(step, ({ workbenchId, sessionId }) => {
       const session = sessionsById.get(sessionId)
@@ -1931,6 +1952,18 @@ export function App() {
     // The files of the folder of the pane in use (none while it shows no session).
     quickOpen: () => {
       if (sideFolder) setOverlay('files')
+    },
+    terminalPane: returnFromTerminal ? () => {
+      beforeTerminalPane.current = null
+      paneProps.onActivate(returnFromTerminal.paneId, returnFromTerminal.tab)
+    } : !shownTerminal && terminalTarget ? () => {
+      beforeTerminalPane.current = shownHere ? { workbenchId: wb.id, paneId: focusedId, tab: shownHere, terminal: terminalTarget.tab } : null
+      paneProps.onActivate(terminalTarget.paneId, terminalTarget.tab)
+    } : undefined,
+    workbenchSlot: (key?: string) => {
+      if (key === '0') return newWorkbench()
+      const target = state.workbenches[Number(key) - 1]
+      if (target) switchWorkbench(target.id)
     },
     shortcuts: () => setOverlay('shortcuts'),
     settings: () => setShowSettings(true),
@@ -1987,7 +2020,7 @@ export function App() {
       : undefined,
     effortMenu: openChip('effort'),
     permissionMenu: openChip('permission'),
-  } satisfies Partial<Record<ShortcutId, () => void>>)
+  } satisfies Partial<Record<ShortcutId, (key?: string) => void>>)
 
   return (
     <div className={`app ${drag ? 'dragging' : ''} own-title-bar ${window.oyakata.platform === 'darwin' ? 'mac' : window.oyakata.platform === 'linux' ? 'linux' : ''}`}>
@@ -2059,7 +2092,8 @@ export function App() {
           onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
           update={update}
-          onSwitch={() => setFocusedPaneId(null)}
+          onNewWorkbench={newWorkbench}
+          onSwitchWorkbench={switchWorkbench}
         />
         <main className="layout-root">
           <EditorJumpContext.Provider value={{
@@ -2168,6 +2202,7 @@ type PaneProps = {
   onOpenSession: (id: string) => void
   folders: string[]
   onNewHere: (paneId: string) => void
+  onNewShellDraft: (paneId: string) => void
   defaultSessionView: SessionView
   defaultSessionAgent: VendorId
   worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>
@@ -2299,6 +2334,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onSplit={(side) => props.onSplit(node.id, side)}
         onClose={() => props.onClose(node.id)}
         onNewHere={() => props.onNewHere(node.id)}
+        onNewShellDraft={() => props.onNewShellDraft(node.id)}
         draft={props}
         onStartFresh={props.onStartFresh}
         onSignIn={props.onSignIn}
@@ -2644,7 +2680,8 @@ function Sidebar(props: {
   onDragEnd: () => void
   update: (fn: (s: AppState) => AppState) => void
   /** A workbench was switched or added; the focused pane is forgotten. */
-  onSwitch: () => void
+  onNewWorkbench: () => void
+  onSwitchWorkbench: (id: string) => void
   /** The workbenches other windows show. */
   elsewhere: ReadonlySet<string>
   /** Shows a session in a workbench holding it (its window, when another window shows it). */
@@ -2785,10 +2822,7 @@ function Sidebar(props: {
             className="head-action"
             title={t('New workbench')}
             aria-label={t('New workbench')}
-            onClick={() => {
-              props.update((s) => addWorkbench(s, t('Workbench {n}', { n: s.workbenches.length + 1 })))
-              props.onSwitch()
-            }}
+            onClick={props.onNewWorkbench}
           >
             ＋
           </button>
@@ -2834,12 +2868,7 @@ function Sidebar(props: {
                     className="workbench"
                     aria-current={w.id === props.state.activeWorkbenchId ? 'true' : undefined}
                     title={props.elsewhere.has(w.id) ? t('Open in another window. Click to go to it.') : t('Click to switch. Double-click to rename.')}
-                    onClick={() => {
-                      // Shown in another window: that window comes to the front.
-                      if (props.elsewhere.has(w.id)) return window.oyakata.openWindow(w.id)
-                      props.update((s) => setActiveWorkbench(s, w.id))
-                      props.onSwitch()
-                    }}
+                    onClick={() => props.onSwitchWorkbench(w.id)}
                     onDoubleClick={() => setEditingWb(w.id)}
                     onContextMenu={(e) => {
                       e.preventDefault()
@@ -3255,6 +3284,29 @@ function useMenuDismiss(ref: React.RefObject<HTMLDivElement | null>, onClose: ()
       window.removeEventListener('mousedown', onDown, true)
     }
   }, [ref, onClose, keyboardFrom])
+}
+
+type PaneMenuTarget = { tab: string | null; x: number; y: number; from: HTMLElement }
+
+function PaneActionsMenu(props: {
+  target: PaneMenuTarget
+  label: string
+  actions: readonly { label: string; run: () => void }[]
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useMenuDismiss(ref, props.onClose, props.target.from)
+  useLayoutEffect(() => { ref.current?.querySelector<HTMLElement>('.menu-item')?.focus() }, [props.target])
+  return (
+    <div ref={ref} className="options-menu tab-menu" role="menu" aria-label={props.label}
+      style={{ left: Math.max(4, Math.min(props.target.x, window.innerWidth - 268)), top: Math.max(4, Math.min(props.target.y, window.innerHeight - 140)) }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => menuKeys(e.nativeEvent)}>
+      <MenuList>
+        {props.actions.map(({ label, run }) => <MenuItem key={label} label={label} onPick={() => { props.onClose(); run() }} />)}
+      </MenuList>
+    </div>
+  )
 }
 
 /** A workbench's menu in the sidebar (right-click on its row). */
@@ -3907,6 +3959,7 @@ function Pane(props: {
   onClose: () => void
   /** The ＋: the New session page in this pane (a new tab when it holds sessions). */
   onNewHere: () => void
+  onNewShellDraft: () => void
   draft: DraftActions
   onStartFresh: (session: Session) => void
   /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
@@ -3962,6 +4015,8 @@ function Pane(props: {
   const [dropSide, setDropSide] = useState<DropSide | null>(null)
   const [tabDropAt, setTabDropAt] = useState<number | null>(null)
   const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
+  const [paneMenu, setPaneMenu] = useState<PaneMenuTarget | null>(null)
+  const closePaneMenu = useCallback(() => setPaneMenu(null), [])
   // The tab whose name is being edited in place, as a workbench's is.
   const [renaming, setRenaming] = useState<string | null>(null)
   const renameFocus = useRef<HTMLElement | null>(null)
@@ -4051,8 +4106,25 @@ function Pane(props: {
     },
   }
   // The ＋ sits right after the tabs (or among the buttons of an empty pane).
+  const paneMenuEvents = (tab: string | null) => ({
+    onContextMenu: (e: ReactMouseEvent<HTMLElement>) => {
+      e.preventDefault()
+      e.stopPropagation()
+      setPaneMenu({ tab, x: e.clientX, y: e.clientY, from: e.currentTarget })
+    },
+    onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => {
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return
+      if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10') && !(tab === null && e.key === 'ArrowDown')) return
+      e.preventDefault()
+      e.stopPropagation()
+      const { left, bottom } = e.currentTarget.getBoundingClientRect()
+      setPaneMenu({ tab, x: left, y: bottom, from: e.currentTarget })
+    },
+  })
   const newButton = (
-    <button className="tab-new" title={t('New session in this pane')} aria-label={t('New session in this pane')} onClick={props.onNewHere}>
+    <button className="tab-new" title={t('New session in this pane. Right-click for more options.')}
+      aria-label={t('New session in this pane')} aria-haspopup="menu" aria-expanded={paneMenu?.tab === null}
+      onClick={props.onNewHere} {...paneMenuEvents(null)}>
       ＋
     </button>
   )
@@ -4093,6 +4165,7 @@ function Pane(props: {
         title={preview ? `${path}\n${t('Only looked at: the next file opened takes its place. Double-click to keep it open.')}` : path}
         onClick={() => props.onActivate(id)}
         onDoubleClick={() => props.onKeepFile(id)}
+        {...paneMenuEvents(id)}
         onMouseDown={(e) => {
           // Middle click closes the tab.
           if (e.button === 1) {
@@ -4131,6 +4204,7 @@ function Pane(props: {
       dropBefore={tabDropAt === i}
       onActivate={() => props.onActivate(id)}
       onClose={() => props.onCloseTab(id)}
+      menuEvents={paneMenuEvents(id)}
     />
   )
 
@@ -4145,6 +4219,7 @@ function Pane(props: {
         tabIndex={on ? 0 : -1}
         className={`tab scheduled-tab ${on ? 'on' : ''} ${tabDropAt === i ? 'drop-before' : ''}`}
         onClick={() => props.onActivate(id)}
+        {...paneMenuEvents(id)}
         onMouseDown={(e) => {
           // Middle click closes the tab.
           if (e.button === 1) {
@@ -4290,6 +4365,25 @@ function Pane(props: {
       {props.focused && props.jumpArrival && props.jumpArrival.id === session?.id && (
         <span className="pane-arrival" aria-hidden="true" key={props.jumpArrival.count} />
       )}
+      {paneMenu?.tab === null && <PaneActionsMenu target={paneMenu} label={t('New tab options')} onClose={closePaneMenu}
+        actions={[
+          { label: t('New session'), run: props.onNewHere },
+          { label: t('Open terminal here'), run: session && !isDraft && session.cwd && !props.folderGone
+            ? () => props.onOpenShell(session.id)
+            : props.onNewShellDraft },
+          { label: t('New browser tab'), run: () => props.onNewBrowserTab(props.paneId) },
+        ]} />}
+      {paneMenu?.tab && (() => {
+        const tab = paneMenu.tab
+        const index = props.tabIds.indexOf(tab)
+        if (index < 0) return null
+        return <PaneActionsMenu target={paneMenu} label={t('Tab actions')} onClose={closePaneMenu}
+          actions={[
+            { label: t('Close tab'), run: () => props.onCloseTab(tab) },
+            ...(index > 0 ? [{ label: t('Close tabs to the left'), run: () => props.onCloseTabsBeside(tab, 'left') }] : []),
+            ...(index < props.tabIds.length - 1 ? [{ label: t('Close tabs to the right'), run: () => props.onCloseTabsBeside(tab, 'right') }] : []),
+          ]} />
+      })()}
       {tabMenu && menuSession && (
         <TabMenu
           at={tabMenu}
@@ -4642,7 +4736,7 @@ function ClockIcon(props: { className?: string }) {
   )
 }
 
-function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; dropBefore: boolean; onActivate: () => void; onClose: () => void }) {
+function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; dropBefore: boolean; onActivate: () => void; onClose: () => void; menuEvents: Pick<React.HTMLAttributes<HTMLDivElement>, 'onContextMenu' | 'onKeyDown'> }) {
   const title = usePageTabTitle(props.page)
   return (
     <div
@@ -4652,6 +4746,7 @@ function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean
       className={`tab web-tab ${props.on ? 'on' : ''} ${props.dropBefore ? 'drop-before' : ''}`}
       title={props.page?.url || title}
       onClick={props.onActivate}
+      {...props.menuEvents}
       onMouseDown={(e) => {
         // Middle click closes the tab.
         if (e.button === 1) {
