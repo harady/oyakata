@@ -92,13 +92,12 @@ process.stdout.write('\\x1b[?2004h' + (asking ? ' Do you trust the files in this
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (d) => {
+  appendFileSync('received.txt', d)
   // Enter answers the question (the folder is trusted), and the prompt is drawn.
   if (asking && d.includes('\\r')) {
     asking = false
     process.stdout.write('\\x1b[2J\\x1b[H Trusted.\\r\\n> ')
-    return
   }
-  appendFileSync('received.txt', d)
 })
 }
 `,
@@ -400,6 +399,8 @@ try {
     await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
   }
   check('it was started at once, unseen, and its first message reached it', got().includes('Read the notes'), `${JSON.stringify(got().slice(0, 120))} ${helperScreen}`)
+  // Install the clock before these sessions register their first-message polls.
+  await page.clock.install()
   // A first message never goes into a selector the agent shows (Enter would answer it): it waits.
   const trustDir = join(userData, 'trust')
   mkdirSync(trustDir)
@@ -408,9 +409,13 @@ try {
   // Shown at once: a terminal fitted to its pane is redrawn by the system's console, which knows
   // nothing of what the app wrote in it before.
   await page.locator('.pane .tab', { hasText: 'Asking' }).click()
-  await page.waitForTimeout(8000)
-  check('a first message waits while the agent asks to trust its folder', !receivedIn(trustDir)().includes('Should wait'), JSON.stringify(receivedIn(trustDir)()))
-  check('and its terminal says it waits for the answer', await waitForText(/sends the first message once this is answered/), (await terminalText()).slice(-300))
+  const waitingForAnswer = await waitForText(/sends the first message once this is answered/)
+  // Run the polling intervals with the selector still open. The stand-in records even a bare Enter.
+  await page.clock.runFor(8_000)
+  const askingScreen = await terminalText()
+  const trustInput = receivedIn(trustDir)
+  check('a first message waits while the agent asks to trust its folder', /Do you trust the files/.test(askingScreen) && !trustInput(), JSON.stringify(trustInput()))
+  check('and its terminal says it waits for the answer', waitingForAnswer, askingScreen.slice(-300))
   // Answered, and then typed in by the person: the session is theirs, the message is dropped.
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Enter')
@@ -418,8 +423,8 @@ try {
   await page.waitForTimeout(700)
   await page.keyboard.type('x')
   check('typed in after the answer, the first message is dropped, said so', await waitForText(/did not send the first message/), (await terminalText()).slice(-300))
-  await page.waitForTimeout(2500)
-  check('and never sent', !receivedIn(trustDir)().includes('Should wait'), JSON.stringify(receivedIn(trustDir)()))
+  await page.clock.runFor(2_500)
+  check('and never sent', await waitForSaved(() => trustInput().includes('x')) && trustInput() === '\rx', JSON.stringify(trustInput()))
   await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
   // Answered and left alone: it goes, once the agent waits at its prompt.
   const trustDir2 = join(userData, 'trust2')
