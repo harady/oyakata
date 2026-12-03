@@ -125,6 +125,7 @@ const api: OyakataApi = {
   copyText: (text) => ipcRenderer.send('clipboard:write', text),
   copyFile: (path) => ipcRenderer.invoke('clipboard:file', path),
   workingAtStart: () => ipcRenderer.invoke('working:atStart'),
+  goOnTurn: (sessionId: string, shown: boolean) => ipcRenderer.invoke('go-on:turn', sessionId, shown),
   setFileEdits: (dirty, saving) => ipcRenderer.send('editor:dirty', dirty, saving),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
   setUnread: (sessionId, on) => ipcRenderer.send('attention:set-unread', sessionId, on),
@@ -172,6 +173,11 @@ const api: OyakataApi = {
     const listener = (_e: Electron.IpcRendererEvent, guestId: number, action: 'find' | 'address') => cb(guestId, action)
     ipcRenderer.on('browser:shortcut', listener)
     return () => ipcRenderer.removeListener('browser:shortcut', listener)
+  },
+  onBrowserReopen: (cb) => {
+    const listener = () => cb()
+    ipcRenderer.on('browser:reopen', listener)
+    return () => ipcRenderer.removeListener('browser:reopen', listener)
   },
   browserDownloads: (guestId) => ipcRenderer.invoke('browser:downloads', guestId),
   onBrowserDownloads: (cb) => {

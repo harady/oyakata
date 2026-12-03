@@ -337,8 +337,11 @@ export interface OyakataApi {
    * asked, and messages from other sessions to type in (`oyakata session send`).
    */
   phoneActs(): Promise<{ n: number; sessionId: string; act: MobileAct | SessionMailAct | SessionCommandAct }[]>
-  /** Whether a phone's act was done; for a message from another session not typed in, why (see typeMail). */
-  phoneActDone(n: number, ok: boolean, why?: MailNotNow): void
+  /**
+   * Whether a phone's act was done; for a message from another session not typed in, why (see
+   * typeMail); 'unsure' for one typed into Claude Code's input box as it works, never seen sent.
+   */
+  phoneActDone(n: number, ok: boolean | 'unsure', why?: MailNotNow): void
   /** Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), taken once. */
   scheduledStarts(): Promise<{ n: number; task: ScheduledTask }[]>
   /** One of them started (or why not). */
@@ -454,6 +457,8 @@ export interface OyakataApi {
   /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */
   onBrowserOpen(cb: (url: string) => void): () => void
   onBrowserShortcut(cb: (guestId: number, action: 'find' | 'address') => void): () => void
+  /** Ctrl+Shift+T pressed inside a page: the app reopens the last closed page. */
+  onBrowserReopen(cb: () => void): () => void
   browserDownloads(guestId: number): Promise<BrowserDownload[]>
   onBrowserDownloads(cb: (guestId: number, rows: BrowserDownload[]) => void): () => void
   actOnBrowserDownload(guestId: number, id: string, action: BrowserDownloadAction): Promise<boolean>
@@ -516,6 +521,12 @@ export interface OyakataApi {
   copyFile(path: string): Promise<string>
   /** The sessions that were in the middle of a turn when the app last went away. */
   workingAtStart(): Promise<string[]>
+  /**
+   * Asked again and again for a session cut off mid-turn, ready to be asked to go on (`shown`: the
+   * window shows it): true gives it its turn, decided for every window together (one at a time, a
+   * while apart, with room on the computer, one a window shows first).
+   */
+  goOnTurn(sessionId: string, shown: boolean): Promise<boolean>
   /** The sessions the window shows in its panes: those the person can see are read (see main/attention.ts). */
   setShownSessions(sessionIds: string[]): void
   /** Unsaved file edits and writes still in progress in this window. */

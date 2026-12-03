@@ -25,7 +25,9 @@ import {
   resumePastConversation,
   sessionOfConversation,
   type PastConversation,
+  closedBrowserPages,
   forgetClosedPages,
+  rememberClosedPages,
   isWebTab,
   isScheduledTab,
   SCHEDULED_TAB,
@@ -728,9 +730,14 @@ export function App() {
     document.documentElement.style.setProperty('--editor-font', editorFont)
   }, [editorFont])
   // What the window shows (the sessions in the panes of its workbench): the main process reads
-  // those the person can see, with the window in front, and notifies only of the others.
+  // those the person can see, with the window in front, and notifies only of the others. Those
+  // waiting to be asked to go on after a restart are asked first (see terminalPool.ts).
   const shownKey = state ? panesOf(activeWorkbench(state).layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])).join('\n') : ''
-  useEffect(() => window.oyakata.setShownSessions(shownKey ? shownKey.split('\n') : []), [shownKey])
+  useEffect(() => {
+    const shown = shownKey ? shownKey.split('\n') : []
+    window.oyakata.setShownSessions(shown)
+    terminals.noteShownSessions(shown)
+  }, [shownKey])
   // The number of unread sessions on the taskbar button.
   const unread = state ? unreadCount(state) : 0
   useEffect(() => {
@@ -740,6 +747,15 @@ export function App() {
   // Remember each session's vendor conversation so the next launch resumes it.
   const stateRef = useRef<AppState | null>(null)
   stateRef.current = state
+  // The browser pages whose tab was closed, to open again (Ctrl+Shift+T). Kept in memory only: not saved.
+  const closedPages = useRef<{ seen: BrowserPage[] | undefined; list: string[] }>({ seen: undefined, list: [] })
+  const browserPagesNow = state?.browserPages
+  useEffect(() => {
+    const kept = closedPages.current
+    const closed = closedBrowserPages(kept.seen, browserPagesNow)
+    if (closed.length) kept.list = rememberClosedPages(kept.list, closed)
+    kept.seen = browserPagesNow
+  }, [browserPagesNow])
   useEffect(() => {
     setWorktreeAttempts((current) => {
       if (!current.size) return current
@@ -915,11 +931,13 @@ export function App() {
     }
     window.addEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
     const off = window.oyakata.onBrowserOpen((url) => openPageRef.current(url))
+    const offReopen = window.oyakata.onBrowserReopen(() => shortcutActions.reopenClosedPage?.())
     return () => {
       window.removeEventListener(OPEN_IN_BROWSER_EVENT, asked)
       window.removeEventListener(OPEN_PDF_EVENT, pdf)
       window.removeEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
       off()
+      offReopen()
     }
   }, [])
   // What a phone asked this window to do in a session's terminal: send a message, type keys, or
@@ -935,10 +953,16 @@ export function App() {
           if (!acts.length) break
           for (const a of acts) {
             const since = Date.now()
-            const done = await doPhoneAct(a.sessionId, a.act).catch(() => false)
             // A message from another session not typed in: the main process is told why (see typeMail).
-            const why = !done && a.act.kind === 'mail' ? (terminals.mailNotTypedWhy(a.sessionId, since) ?? 'drawing') : undefined
-            window.oyakata.phoneActDone(a.n, done, why)
+            const report = (done: boolean | 'unsure') => {
+              const why = done === false && a.act.kind === 'mail' ? (terminals.mailNotTypedWhy(a.sessionId, since) ?? 'drawing') : undefined
+              window.oyakata.phoneActDone(a.n, done, why)
+            }
+            const doing = doPhoneAct(a.sessionId, a.act).catch(() => false as const)
+            // One typed into Claude Code's turn under way is done once seen sent, which may take
+            // minutes (a screen of its own over its input box): the acts after it go meanwhile.
+            if (a.act.kind === 'mail' && a.act.midTurn) void doing.then(report)
+            else report(await doing)
           }
         }
       } finally {
@@ -948,7 +972,7 @@ export function App() {
     void take()
     return window.oyakata.onPhoneActsWaiting(() => void take())
   }, [])
-  const doPhoneAct = async (sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct): Promise<boolean> => {
+  const doPhoneAct = async (sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct): Promise<boolean | 'unsure'> => {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
     for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
     const session = stateRef.current?.sessions.find((s) => s.id === sessionId)
@@ -962,8 +986,9 @@ export function App() {
       return true
     }
     if (act.kind === 'keys') return terminals.typeKeys(sessionId, act.steps)
-    // A message from another session (`oyakata session send`): only if the agent is at rest now.
-    if (act.kind === 'mail') return terminals.typeMail(sessionId, act.text, session.vendor)
+    // A message from another session (`oyakata session send`): only if the agent is at rest now, or
+    // (Claude Code at work) into the turn under way, its input box free.
+    if (act.kind === 'mail') return terminals.typeMail(sessionId, act.text, session.vendor, act.midTurn === true)
     // Its /compact, asked from another session (`oyakata session compact`): only if the agent is at rest now.
     if (act.kind === 'command') return terminals.typeAgentCommand(sessionId, act.text, session.vendor)
     return terminals.sendMessage(sessionId, act.text, session.vendor)
@@ -1884,6 +1909,11 @@ export function App() {
     newTerminalTab: shownSession?.cwd && !shownSession.draft && !folderGone(shownSession)
       ? () => paneProps.onOpenShell(focusedId, shownSession.id)
       : undefined,
+    // The page closed last comes back as a tab of the pane in use (nothing happens when none was closed).
+    reopenClosedPage: () => {
+      const url = closedPages.current.list.pop()
+      if (url) openPage(url)
+    },
     jump: () => setOverlay('jump'),
     // The files of the folder of the pane in use (none while it shows no session).
     quickOpen: () => {

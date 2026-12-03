@@ -44,6 +44,8 @@ import {
   signInNews,
   signedInShown,
   claudeInputEmpty,
+  claudeInputHolds,
+  claudeInputTyped,
   vendorCommand,
   vendorEnv,
   type AppSettings,
@@ -474,6 +476,49 @@ async function wasInterrupted(sessionId: string): Promise<boolean> {
   return (await interruptedAtStart).delete(sessionId)
 }
 
+/** What a session cut off mid-turn is asked as it resumes. */
+const goOnWords = () => t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.')
+/** Sessions whose turn to be asked to go on is asked about now, and those given it, and when, to be asked when next ready. */
+const goOnAsking = new Set<string>()
+const goOnGiven = new Map<string, number>()
+/**
+ * A turn given and not taken this soon (the session no longer ready by then) is asked for again:
+ * another may have been given its own since.
+ */
+const GO_ON_GIVEN_MS = 5000
+/** How often a chat-only one waiting looks whether its turn has come. */
+const GO_ON_LOOK_MS = 1000
+/** The sessions the window shows in the panes of its workbench (see App.tsx). */
+let shownSessions = new Set<string>()
+
+/** The sessions the window shows now: one of them waiting to be asked to go on is asked first. */
+export function noteShownSessions(ids: readonly string[]): void {
+  shownSessions = new Set(ids)
+}
+
+/**
+ * Whether a session waiting to be asked to go on may be asked now, ready for it: the main process
+ * says whose turn it is, for every window together (one at a time, a while apart, with room on the
+ * computer, one a window shows first: see goOnTurns.ts). Asked again and again while it waits; true
+ * once it has been given its turn, lately (GO_ON_GIVEN_MS).
+ */
+function goOnNow(sessionId: string): boolean {
+  const givenAt = goOnGiven.get(sessionId)
+  goOnGiven.delete(sessionId)
+  if (givenAt !== undefined && Date.now() - givenAt <= GO_ON_GIVEN_MS) return true
+  if (goOnAsking.has(sessionId)) return false
+  goOnAsking.add(sessionId)
+  // Counted from the asking, given no sooner: an answer long on its way is given long ago.
+  const askedAt = Date.now()
+  void window.oyakata
+    .goOnTurn(sessionId, shownSessions.has(sessionId))
+    .then((given) => {
+      if (given && entries.has(sessionId)) goOnGiven.set(sessionId, askedAt)
+    }, () => {})
+    .finally(() => goOnAsking.delete(sessionId))
+  return false
+}
+
 /**
  * The status of a session we have never taken up in this window, as the main process tells it.
  */
@@ -590,7 +635,9 @@ function makeDrawing(session: Session, e: Entry): Drawing {
   term.onData((data) => {
     if (!mutedReplies && d.replaying) return
     window.oyakata.write(session.id, data)
-    lastInputAt.set(session.id, Date.now())
+    // The terminal's word that it gained or lost focus (sent once the program asks for it, as the
+    // person moves between panes) is no typing there.
+    if (!FOCUS_REPORT.test(data)) lastInputAt.set(session.id, Date.now())
     // A lone Escape or Ctrl+C declines a prompt or interrupts the turn (its status follows where
     // its process runs, which sees the same keys): a prompt open in the chat goes.
     if (data === '\x1b' || data === '\x03') window.oyakata.releaseApprovals(session.id)
@@ -677,10 +724,10 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   })
   if (plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   if (plan.resumed) d.term.write(`\x1b[90m[${t('resuming the previous conversation')}]\x1b[0m\r\n`)
-  // Its turn was cut short when the app went away: ask it to go on once it is ready. Set up
-  // before it starts, so its first output counts towards being ready.
+  // Its turn was cut short when the app went away: ask it to go on once it is ready, and its turn
+  // has come (see goOnNow). Set up before it starts, so its first output counts towards being ready.
   if (plan.resumed && (await wasInterrupted(session.id))) {
-    sendWhenReady(session.id, t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.'))
+    sendWhenReady(session.id, goOnWords(), undefined, undefined, () => goOnNow(session.id))
   }
   const commandShell = commandShells.get(session.id)
   commandShells.delete(session.id)
@@ -757,9 +804,17 @@ async function startStream(session: Session, e: Entry): Promise<void> {
   if (res.ok) {
     e.statusSource = res.statusSource
     refusedForFolder.delete(session.id)
-    // Its turn was cut short when the app went away: asked to go on, as a terminal's is.
+    // Its turn was cut short when the app went away: asked to go on when its turn has come, as a
+    // terminal's is.
     if (plan.resumed && (await wasInterrupted(session.id))) {
-      sendMessage(session.id, t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.'), session.vendor)
+      const timer = setInterval(() => {
+        const now = entries.get(session.id)
+        if (now === e && now.status !== 'exited') {
+          if (!goOnNow(session.id)) return
+          sendMessage(session.id, goOnWords(), session.vendor)
+        }
+        clearInterval(timer)
+      }, GO_ON_LOOK_MS)
     }
     return
   }
@@ -976,14 +1031,16 @@ function scheduleRelease(): void {
     const delay = at.shown && recent++ < RECENT_LIMIT ? RECENT_RELEASE_MS : RELEASE_MS
     let due = Math.max(at.since + delay, at.retryAt ?? 0)
     if (due <= now) {
-      // A held start or a pending input still uses the view. A failed start's message may only
-      // exist in xterm, so keep that view until an explicit restart or close.
+      // A held start or a pending input still uses the view (a message left in Claude Code's box
+      // too, Enter pressed again for it). A failed start's message may only exist in xterm, so keep
+      // that view until an explicit restart or close.
       if (e.status === 'exited' && !e.exit) {
         parked.delete(id)
         continue
       }
       if (e.starting || held.has(id) || replaying(d) || firstMessages.has(id) || composing.has(id) ||
-          (inputFreeAt.get(id) ?? 0) + 2 * SUBMIT_CHECK_MS > now || signInStateOf(id) === 'signing-in') {
+          (inputFreeAt.get(id) ?? 0) + 2 * SUBMIT_CHECK_MS > now || signInStateOf(id) === 'signing-in' ||
+          (e.vendor === 'claude' && unsentInBox(id))) {
         due = at.retryAt = now + RELEASE_MS
       } else {
         const { baseY, viewportY } = d.term.buffer.active
@@ -1092,11 +1149,18 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   // still waits for its Enter starts after it, so the two do not run into one.
   const now = Date.now()
   let at = Math.max(0, (inputFreeAt.get(sessionId) ?? 0) - now)
-  for (const paste of pastes) {
+  // When the app's own last paste went in: keys pressed after it are someone's. A paste is input in
+  // the terminal too, so keys pressed between two of its pastes (an image's and the words') are
+  // noted as the next goes in.
+  let pastedAt = now
+  let typedBetween = false
+  for (const [i, paste] of pastes.entries()) {
     setTimeout(() => {
+      if (i > 0 && typedSince(sessionId, pastedAt)) typedBetween = true
       if (e.drawing === d) d.term.paste(paste)
+      pastedAt = Date.now()
     }, at)
-    at += paste === pastes[pastes.length - 1] ? 0 : IMAGE_PASTE_MS
+    at += i === pastes.length - 1 ? 0 : IMAGE_PASTE_MS
   }
   const last = pastes[pastes.length - 1] ?? ''
   // A long paste takes the agent longer to take in before Enter counts as sending it. Codex
@@ -1106,12 +1170,47 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   inputFreeAt.set(sessionId, freeAt)
   setTimeout(() => {
     if (e.drawing !== d) return
+    // Someone has typed there since the first paste, or is putting words together with an IME:
+    // Enter would send their words with it. The message is left in the box, where they see it.
+    if (typedBetween || typedSince(sessionId, pastedAt)) return
     d.term.input('\r', true)
+    entered.set(sessionId, { text: last, since: Date.now(), at: Date.now() })
     // A command is never entered again: it may start no turn, and Enter would then answer the
     // screen it opened (as the choice of how to sign in).
     if (!COMMAND.test(text.trimStart())) confirmSubmitted(sessionId, 2, freeAt)
   }, wait)
   return true
+}
+
+/**
+ * What was last pasted into each terminal for a message sent (see sendMessage), when Enter was
+ * first pressed for it, and when last.
+ */
+const entered = new Map<string, { text: string; since: number; at: number }>()
+
+/** How long Enter is pressed again while Claude Code's box still holds the message sent (see confirmSubmitted). */
+const UNSENT_ENTER_MS = 5 * 60_000
+
+/**
+ * Whether Claude Code's input box holds, unsent, the message last sent to it here: the box holds
+ * just that paste, and nothing has been typed in the terminal since its Enter. Claude Code takes a
+ * paste while it is still getting ready (resuming a long conversation, say), but drops an Enter
+ * then: the message is left in its box, as if someone had written it there. Only for a while after
+ * it was sent: Enter is pressed again meanwhile, and the terminal's view kept for it.
+ */
+function unsentInBox(sessionId: string): boolean {
+  const last = entered.get(sessionId)
+  if (!last || Date.now() - last.since > UNSENT_ENTER_MS || (lastInputAt.get(sessionId) ?? 0) > last.at) return false
+  const typed = claudeInputTyped(screenLines(sessionId, 40, { currentScreen: true, withoutDim: true }))
+  return typed !== null && claudeInputHolds(typed, last.text)
+}
+
+/**
+ * Whether someone has typed in a session's terminal after `at`, or is putting words together with
+ * an IME there (not in the terminal yet, so no key has been seen).
+ */
+function typedSince(sessionId: string, at: number): boolean {
+  return (lastInputAt.get(sessionId) ?? 0) > at || composing.has(sessionId)
 }
 
 /** Time for the agent to read an image pasted as its path before the next paste. */
@@ -1161,6 +1260,9 @@ const SUBMIT_CHECK_MS = 3000
  * input box. With hooks, the prompt being taken changes the status; when
  * nothing at all has changed by then, Enter is pressed again, unless something else has been
  * sent since (`freeAt` marks this message): that Enter would then go to what the later one opened.
+ * Claude Code shows it: while its box still holds the message, Enter is pressed again whatever has
+ * changed (a resumed session reports its start meanwhile), for a while. Never once someone has
+ * typed in the terminal since the paste, nor while they put words together with an IME.
  */
 function confirmSubmitted(sessionId: string, tries: number, freeAt: number): void {
   const e = entries.get(sessionId)
@@ -1171,11 +1273,17 @@ function confirmSubmitted(sessionId: string, tries: number, freeAt: number): voi
   const before = e.changes
   setTimeout(() => {
     const now = entries.get(sessionId)
-    if (now !== e || !now.drawing || tries <= 0 || now.changes !== before || now.status === 'exited' || now.status === 'needs-approval') return
+    if (now !== e || !now.drawing || now.status === 'exited' || now.status === 'needs-approval') return
     if (inputFreeAt.get(sessionId) !== freeAt) return
     // A screen of the agent's own has opened since: Enter would answer it.
     if (selectorOpen(screenLines(sessionId))) return
+    // Someone has typed there since, or is putting words together with an IME: Enter would send
+    // their words with it.
+    const last = entered.get(sessionId)
+    if (typedSince(sessionId, last?.at ?? Date.now())) return
+    if (!(now.vendor === 'claude' && unsentInBox(sessionId)) && (tries <= 0 || now.changes !== before)) return
     now.drawing.term.input('\r', true)
+    if (last) last.at = Date.now()
     confirmSubmitted(sessionId, tries - 1, freeAt)
   }, SUBMIT_CHECK_MS)
 }
@@ -1183,13 +1291,15 @@ function confirmSubmitted(sessionId: string, tries: number, freeAt: number): voi
 /**
  * Sends a session's first message (a handoff brief, or what was written on the New session
  * page, with its attached files) once its agent has started and drawn its prompt: the
- * terminal has printed something and then stayed still for a moment.
+ * terminal has printed something and then stayed still for a moment. With `turnCome`, only once
+ * that also says so (asked each time it is ready), however long that takes.
  */
 export function sendWhenReady(
   sessionId: string,
   text: string,
   onDone?: (sent: boolean) => void,
   files: { vendor: string; attachments: readonly ChatAttachment[] } = { vendor: '', attachments: [] },
+  turnCome?: () => boolean,
 ): void {
   const old = firstMessages.get(sessionId)
   if (old) clearInterval(old.timer)
@@ -1274,6 +1384,11 @@ export function sendWhenReady(
       }
       if (now - m.lastOutputAt < quiet) return
       if (m.toldWaiting && (!['waiting', 'running', 'quiet'].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS))) return
+      // Ready, but its turn has not come (see goOnNow): the clock stops meanwhile.
+      if (turnCome && !turnCome()) {
+        m.since = now
+        return
+      }
       finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
     }, 300),
   }
@@ -1292,16 +1407,91 @@ const MAIL_AFTER_INPUT_MS = 5000
  * rest at its prompt now: its turn over, its screen drawn and still, no selector of its own open,
  * nothing typed there lately or being put together, and (Claude Code) its input box empty, so the
  * message never takes in someone's half-written words. False when not now: the app tries again,
- * and why is kept for it (see mailNotTypedWhy).
+ * and why is kept for it (see mailNotTypedWhy). `midTurn`: into the turn under way instead, while
+ * Claude Code in a terminal works (see typeIntoTurn).
  */
-export function typeMail(sessionId: string, text: string, vendor: string): boolean | Promise<boolean> {
-  const why = mailNotNow(sessionId, vendor)
+export function typeMail(sessionId: string, text: string, vendor: string, midTurn = false): boolean | Promise<boolean | 'unsure'> {
+  const why = mailNotNow(sessionId, vendor, midTurn)
   if (why) {
     mailNotTyped.set(sessionId, { why, at: Date.now() })
     return false
   }
   mailNotTyped.delete(sessionId)
-  return sendMessage(sessionId, text, vendor)
+  return midTurn ? typeIntoTurn(sessionId, text, vendor) : sendMessage(sessionId, text, vendor)
+}
+
+/** How long a message typed into a turn may wait in the box for Enter, a screen of Claude Code's own over it (see typeIntoTurn). */
+const INTO_TURN_HOLD_MS = 10 * 60_000
+/** How often the box is looked at meanwhile. */
+const INTO_TURN_LOOK_MS = 250
+
+/**
+ * Types a message from another session into Claude Code's input box while it works, and sends it:
+ * Claude Code takes it into the turn at its next step, as one a person sends meanwhile. Only into
+ * its empty box (see mailNotNow). At work, Claude Code shows a paste in its box only a moment (a few
+ * seconds) later: Enter waits till the box shows it, and while a screen of Claude Code's own covers
+ * the box (a permission prompt or a question, opened since), as Enter would answer that. It goes
+ * once the box is back with the message in it; never once someone types there meanwhile, into the
+ * box (it would send their words with it) or over such a screen: keys pressed then may have answered
+ * it, or gone into the box after it, and an agent at work may draw them there only later, so where
+ * they went is never known for sure. The message is left in the box then, for them to send.
+ *
+ * Done once it is seen sent (the box empty after Enter); false if its agent ends before Enter (it
+ * was never sent: why is kept, as typeMail keeps it); 'unsure' if it may be left in the box, never
+ * seen sent (someone typed there, the box stayed covered too long, Enter did not send it, or its
+ * terminal was drawn afresh), so that it is never given again.
+ */
+function typeIntoTurn(sessionId: string, text: string, vendor: string): false | Promise<boolean | 'unsure'> {
+  const e = entries.get(sessionId)
+  const d = e?.drawing
+  const paste = chatPastes(vendor, text, [])[0]
+  if (!e || !d?.opened || replaying(d) || !paste) return false
+  d.term.paste(paste)
+  const pastedAt = Date.now()
+  // What was last typed there by this: anything typed after it is someone else's.
+  let ours = pastedAt
+  const wait = SUBMIT_AFTER_MS + (paste.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(paste.length / 40))
+  inputFreeAt.set(sessionId, pastedAt + wait + SUBMIT_AFTER_MS)
+  // Times Enter was pressed, and when last; times in a row the box was seen holding the message,
+  // free for it, and seen empty after Enter.
+  let entered = 0
+  let enteredAt = 0
+  let seen = 0
+  let empty = 0
+  return new Promise((resolve) => {
+    const end = (outcome: boolean | 'unsure') => {
+      if (outcome === false) mailNotTyped.set(sessionId, { why: 'not-at-rest', at: Date.now() })
+      resolve(outcome)
+    }
+    const look = () => {
+      // Its agent gone: before Enter, the message went with it, never sent.
+      if (e.status === 'exited') return end(entered ? 'unsure' : false)
+      if (entries.get(sessionId) !== e || e.drawing !== d || composing.has(sessionId)) return end('unsure')
+      // Keys pressed since, into the box or over a screen of Claude Code's own: never sent.
+      if ((lastInputAt.get(sessionId) ?? 0) > ours) return end('unsure')
+      const typed = claudeInputTyped(screenLines(sessionId, 40, { currentScreen: true, withoutDim: true }))
+      const box = typed === null ? null : typed === ''
+      // Empty after Enter, seen so twice in a row: taken in (nobody's words left in the box).
+      empty = box === true && entered ? empty + 1 : 0
+      if (empty >= 2) return end(true)
+      const open = selectorOpen(screenLines(sessionId, 40, { currentScreen: true })) || e.status === 'needs-approval'
+      // Just pressed: given a moment to go before Enter is pressed again.
+      const going = entered > 0 && Date.now() - enteredAt < SUBMIT_CHECK_MS
+      seen = box === false && !open && !going ? seen + 1 : 0
+      // Seen so twice in a row, so the paste has been taken in whole. Pressed again once, should
+      // the first Enter have come too soon.
+      if (seen >= 2) {
+        if (entered === 2) return end('unsure')
+        d.term.input('\r', true)
+        ours = enteredAt = Date.now()
+        entered++
+        seen = 0
+      }
+      if (Date.now() - pastedAt < INTO_TURN_HOLD_MS) setTimeout(look, INTO_TURN_LOOK_MS)
+      else end('unsure')
+    }
+    setTimeout(look, wait)
+  })
 }
 
 /**
@@ -1347,10 +1537,14 @@ function replayHiddenMailScreen(id: string): void {
   window.oyakata.restoreTerminalView(id)
 }
 
-/** Why the agent cannot take a message from another session now; null when it can (see typeMail). */
-function mailNotNow(sessionId: string, vendor: string): MailNotNow | null {
+/**
+ * Why the agent cannot take a message from another session now; null when it can (see typeMail).
+ * `midTurn`: into the turn under way, only Claude Code in a terminal at work: 'not-at-rest' says it
+ * is not (its turn over, a question of its own asked).
+ */
+function mailNotNow(sessionId: string, vendor: string, midTurn = false): MailNotNow | null {
   const e = entries.get(sessionId)
-  if (!e || !['waiting', 'running', 'quiet', 'background'].includes(e.status)) return 'not-at-rest'
+  if (!e || !(midTurn ? e.status === 'working' && vendor === 'claude' && !e.stream : ['waiting', 'running', 'quiet', 'background'].includes(e.status))) return 'not-at-rest'
   if (inputWithin(sessionId, MAIL_AFTER_INPUT_MS)) return 'typing'
   if (composing.has(sessionId)) return 'composing'
   if (firstMessages.has(sessionId)) return 'first-message'
@@ -1361,6 +1555,8 @@ function mailNotNow(sessionId: string, vendor: string): MailNotNow | null {
   if (selectorOpen(lines)) return 'menu'
   const empty = vendor === 'claude' ? claudeInputEmpty(screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })) : null
   if (vendor === 'claude' && empty !== true) return empty === false ? 'draft' : 'no-input-box'
+  // At work, its screen never keeps still (what it is doing is drawn as it goes): its empty box will do.
+  if (midTurn) return null
   if (Date.now() - (outputAt.get(sessionId) ?? 0) < (empty ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS)) return 'changing'
   return null
 }
@@ -1562,6 +1758,9 @@ export function dispose(sessionId: string): void {
   startedIn.delete(sessionId)
   outputAt.delete(sessionId)
   inputFreeAt.delete(sessionId)
+  goOnAsking.delete(sessionId)
+  goOnGiven.delete(sessionId)
+  entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (!e) return
   if (infos.has(sessionId)) setInfo(sessionId, undefined)
@@ -1653,6 +1852,8 @@ export function mayBeWorking(sessionId: string): boolean {
 // When something was last typed or sent into each terminal, so the app does not type
 // over someone in the middle of writing there.
 const lastInputAt = new Map<string, number>()
+/** What a terminal sends as it gains or loses focus, once the program asks for it (focus reporting). */
+const FOCUS_REPORT = /^\x1b\[[IO]$/
 export function inputWithin(sessionId: string, ms: number): boolean {
   return Date.now() - (lastInputAt.get(sessionId) ?? 0) < ms
 }

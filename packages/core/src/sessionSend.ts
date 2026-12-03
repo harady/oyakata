@@ -36,6 +36,12 @@ export interface SessionSendRequest {
 export interface SessionMailAct {
   kind: 'mail'
   text: string
+  /**
+   * Into the turn under way instead: only while Claude Code in a terminal works, its input box
+   * free. It takes a message sent as it works into that turn at its next step, as one a person
+   * sends meanwhile.
+   */
+  midTurn?: true
 }
 
 /** The longest message `oyakata session send` takes. */
