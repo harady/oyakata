@@ -214,7 +214,8 @@ import { buildHandoff, HandOffButton } from './handoff'
 import { headDetail, headLabel, useGitHead } from './gitHead'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
-import { ChangesChip, RequestedChangeContext } from './changes'
+import { ChangesChip } from './changes'
+import { RequestedChangeContext } from './requestedChange'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves } from './editorDocument'
 import { HtmlPreview } from './htmlPreview'
@@ -1295,6 +1296,15 @@ export function App() {
       : shownSession && !shownSession.draft && !folderGone(shownSession) ? shownSession.cwd : null
   const sideStatus = shownSession ? (statuses[shownSession.id] ?? terminals.statusOf(shownSession.id)) : 'idle'
   const requestedChange = shownSession ? cliChanges.get(shownSession.id) : undefined
+  const changeToShow = shownSession && requestedChange && requestedChange.folder === sideFolder ? {
+    request: requestedChange,
+    shown: () => setCliChanges((pending) => {
+      if (pending.get(shownSession.id) !== requestedChange) return pending
+      const next = new Map(pending)
+      next.delete(shownSession.id)
+      return next
+    }),
+  } : null
   const sideBusy = sideStatus === 'working' || sideStatus === 'needs-approval'
   /**
    * Sends notes for an agent (on a diff, on a page) to a session as one message, with any files.
@@ -2003,7 +2013,7 @@ export function App() {
     permissionMenu: openChip('permission'),
   } satisfies Partial<Record<ShortcutId, () => void>>)
 
-  return (
+  const view = (
     <div className={`app ${drag ? 'dragging' : ''} own-title-bar ${window.oyakata.platform === 'darwin' ? 'mac' : window.oyakata.platform === 'linux' ? 'linux' : ''}`}>
       <TopBar
         state={state}
@@ -2083,26 +2093,14 @@ export function App() {
             <LayoutView node={wb.layout} {...paneProps} />
           </EditorJumpContext.Provider>
         </main>
-        {side.open && (
-          <RequestedChangeContext.Provider value={shownSession && requestedChange && requestedChange.folder === sideFolder ? {
-            request: requestedChange,
-            shown: () => setCliChanges((pending) => {
-              if (pending.get(shownSession.id) !== requestedChange) return pending
-              const next = new Map(pending)
-              next.delete(shownSession.id)
-              return next
-            }),
-          } : null}>
-            <RightSidebar
-              folder={sideFolder}
-              busy={sideBusy}
-              onOpenFile={openFileTab}
-              history={historyProps}
-              notes={sideNotes}
-              reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
-            />
-          </RequestedChangeContext.Provider>
-        )}
+        {side.open && <RightSidebar
+          folder={sideFolder}
+          busy={sideBusy}
+          onOpenFile={openFileTab}
+          history={historyProps}
+          notes={sideNotes}
+          reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
+        />}
         <BrowserLayer pages={shownPages} openPages={state.browserPages} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
       <UsageBar state={state} update={update} />
@@ -2179,6 +2177,7 @@ export function App() {
       )}
     </div>
   )
+  return <RequestedChangeContext.Provider value={changeToShow}>{view}</RequestedChangeContext.Provider>
 }
 
 type PaneProps = {

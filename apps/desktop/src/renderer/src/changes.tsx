@@ -3,7 +3,7 @@
 // shown in the right sidebar (rightSidebar.tsx). A line of a diff takes a note for an agent
 // (diffNotes.tsx); the notes are sent together from the bar above the changes.
 
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chat'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
@@ -12,9 +12,7 @@ import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
 import { ChangesFindContext, ChangesFindScope } from './changesFind'
 import { withoutTrimChanges } from './diffWhitespace'
 import type { ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, ImageChange } from '../../shared/api'
-import type { OpenChangeRequest } from '@oyakata/core'
-
-export const RequestedChangeContext = createContext<{ request: OpenChangeRequest; shown: () => void } | null>(null)
+import { RequestedChangeContext } from './requestedChange'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
 
