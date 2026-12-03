@@ -124,11 +124,11 @@ const app = await electron.launch({ executablePath: electronPath, args: [appDir]
   OYAKATA_CLI_URL: '', OYAKATA_SESSION_ID: '', CLAUDE_CONFIG_DIR: join(userData, 'fake-config'),
   OYAKATA_TEST_SYSTEM_ROOM: roomFile,
 } })
-const until = async (fn, timeout = 15_000) => {
+const until = async (fn, timeout = 15_000, interval = 100) => {
   const end = Date.now() + timeout
   do {
     if (await fn()) return true
-    await new Promise((done) => setTimeout(done, 100))
+    await new Promise((done) => setTimeout(done, interval))
   } while (Date.now() < end)
   return false
 }
@@ -141,21 +141,31 @@ try {
   // What a stand-in was given, in order: pastes, keys, and Enters (dropped or taken).
   const given = ({ cwd }) => read(cwd, 'enters').split('\n').filter(Boolean)
   const entersAfter = (list, i) => list.slice(i + 1).filter((x) => x === 'dropped' || x === 'taken')
-  // In front, left: someone presses a key there as soon as the request to go on is pasted, most
-  // often before the Enter that follows a paste. No Enter is pressed after it, then or later.
   await page.locator('.pane .xterm').first().click()
-  const pastedSoon = async () => {
-    for (const end = Date.now() + 2 * GAP_MS + 15_000; Date.now() < end; await new Promise((done) => setTimeout(done, 5))) {
-      if (given(typed).includes('paste')) return true
-    }
-    return false
+  const waitForTurn = 2 * GAP_MS + 15_000
+  const typedPasted = () => given(typed).includes('paste')
+  const composerEntered = () => given(composer).includes('dropped')
+  // In front, left: someone presses a key as soon as the request is pasted, most often before
+  // the Enter that follows it. No Enter is pressed after the key, then or later.
+  const typeAfterPaste = async () => {
+    assert(await until(typedPasted, waitForTurn, 5), 'the request to go on should be pasted on the left')
+    await page.keyboard.press('ArrowLeft')
+    assert(await until(() => given(typed).includes('key')), 'the agent received the key')
   }
-  assert(await pastedSoon(), 'the request to go on should be pasted in front')
-  await page.keyboard.press('ArrowLeft')
   // In front, right: its Enter dropped, someone starts putting words together with an IME there.
-  assert(await until(() => given(composer).includes('dropped'), 2 * GAP_MS + 15_000), 'the request to go on should be pasted and entered on the right: ' + given(composer).join(', '))
-  await page.evaluate(() => document.querySelectorAll('.pane .xterm-helper-textarea')[1].dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' })))
-  const composingFrom = given(composer).length - 1
+  let composingFrom = 0
+  const composeAfterEnter = async () => {
+    assert(await until(composerEntered, waitForTurn), 'the request to go on should be pasted and entered on the right: ' + given(composer).join(', '))
+    await page.evaluate(() => document.querySelectorAll('.pane .xterm-helper-textarea')[1].dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' })))
+    composingFrom = given(composer).length - 1
+  }
+  // Either visible terminal can be ready first. Act on it before opening the next scheduler slot.
+  assert(await until(() => typedPasted() || composerEntered(), waitForTurn, 5), 'a visible terminal should get the first request')
+  const [first, second] = typedPasted() ? [typeAfterPaste, composeAfterEnter] : [composeAfterEnter, typeAfterPaste]
+  await first()
+  // Leave time for the waiting views to report again before the next slot.
+  await advanceMainTime(app, GAP_MS - 3_000)
+  await second()
   // Let the hidden terminal take the next slot. The dropped Enters and view retention still use
   // the real renderer and stand-in clocks.
   await advanceMainTime(app, GAP_MS)
@@ -163,6 +173,12 @@ try {
   assert(await until(() => read(behind.cwd, 'submitted').includes(goOn), GAP_MS + READY_MS + 20_000),
     `the request to go on should be sent once its agent is ready (Enters: ${read(behind.cwd, 'enters').split('\n').filter(Boolean).join(', ')})`)
   const enters = given(behind).filter((x) => x !== 'paste')
+  const turns = readFileSync(`${roomFile}.turns`, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  const order = turns.map(({ sessionId }) => sessionId)
+  assert.deepEqual(order.slice(0, 2).sort(), [typed.id, composer.id].sort(), 'the two visible sessions get their turns first')
+  assert.deepEqual(order.slice(2), [behind.id], 'the hidden session gets only the last turn')
+  assert(turns[1].at - turns[0].at >= GAP_MS && turns[2].at - turns[1].at >= GAP_MS, 'the scheduler leaves a full gap between turns')
+  console.log(`The visible sessions were granted their turns first (${order.join(', ')}).`)
   assert(enters.filter((e) => e === 'dropped').length >= 3, `Enter should have been pressed again while it was getting ready: ${enters.join(', ')}`)
   console.log(`The request to go on was sent after ${enters.length - 1} Enters went unheard.`)
   // Then a message from another session goes in, as usual, nothing left in the box.

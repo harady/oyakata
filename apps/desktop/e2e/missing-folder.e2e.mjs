@@ -10,7 +10,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -58,6 +58,17 @@ const movedAway = join(userData, 'moved-away')
 const movedTo = join(userData, 'moved-to')
 const archivedIn = join(userData, 'archived-in')
 mkdirSync(movedTo)
+const startLog = join(userData, 'shell-starts.txt')
+const shellProbe = join(userData, 'shell-probe.mjs')
+// Keep a record even if a shell starts briefly and exits before the process check.
+writeFileSync(shellProbe, [
+  "import { appendFileSync } from 'node:fs'",
+  "const cwd = process.cwd()",
+  "appendFileSync(" + JSON.stringify(startLog) + ", cwd + '\\n')",
+  "process.stdout.write(cwd + '\\r\\n> ')",
+  "process.stdin.resume()",
+].join('\n'))
+const startedFolders = () => existsSync(startLog) ? readFileSync(startLog, 'utf8').split('\n').filter(Boolean) : []
 const now = Date.now()
 writeFileSync(
   join(userData, 'state.json'),
@@ -74,6 +85,7 @@ writeFileSync(
       { id: 'wb_b', name: 'B', layout: { kind: 'pane', id: 'p_2', sessionId: 's_moved' } },
     ],
     activeWorkbenchId: 'wb_a',
+    settings: { shell: `"${process.execPath}" "${shellProbe}"` },
   }),
 )
 
@@ -115,20 +127,26 @@ try {
   check('a session whose folder is not there says so in its pane', await gone.waitFor({ timeout: 20_000 }).then(() => true, () => false))
   check('it names the folder, and offers to choose it or remove the session', (await gone.innerText()).includes(comesBack) && (await gone.getByRole('button', { name: 'Choose the folder…' }).count()) === 1 && (await gone.getByRole('button', { name: 'Remove the session' }).count()) === 1)
   check('its row in the sidebar says the folder is missing', (await page.locator('.sidebar .session', { hasText: 'Back' }).innerText()).includes('Folder missing'))
-  check('it is not started anywhere else', (await page.locator('.pane-body:not(.hidden)').count()) === 0)
+  check('it is not started anywhere else', (await page.locator('.pane-body:not(.hidden)').count()) === 0 && startedFolders().length === 0)
   await shot('missing-folder-1.png')
 
-  // The folder comes back (a drive connected again): the session starts there by itself.
+  // Both folders come back. Give the app time to look for them while checking that the
+  // unarchived session starts by itself.
+  mkdirSync(archivedIn)
+  const observeArchiveUntil = performance.now() + 8000
   mkdirSync(comesBack)
   const started = await until(async () => (await gone.count()) === 0 && (await terminalText(page)).includes('comes-back'), 30_000)
   check('when the folder is back, the session starts there by itself', started, (await terminalText(page)).slice(0, 200))
 
-  // An archived session does not start when its folder comes back: nothing runs in it.
-  mkdirSync(archivedIn)
-  await page.waitForTimeout(8000)
-  check('an archived session does not start when its folder comes back', !runsIn(archivedIn))
-  // (The check can tell: something runs in the folder of the session that did start.)
-  check('(the folder a started session runs in is told as such, so the check above means something)', runsIn(comesBack))
+  // The startup log covers the full interval, even if a wrongly started shell already exited.
+  const remaining = observeArchiveUntil - performance.now()
+  if (remaining > 0) await page.waitForTimeout(remaining)
+  const starts = startedFolders()
+  const restored = realpathSync(comesBack)
+  const archived = realpathSync(archivedIn)
+  check('an archived session does not start when its folder comes back', !starts.includes(archived) && !runsIn(archived), JSON.stringify(starts))
+  // The ordinary session provides a positive control for both checks.
+  check('a started shell is recorded and runs in its folder', starts.includes(restored) && runsIn(restored), JSON.stringify(starts))
 
   // A folder that moved: choosing where it is now moves the session there, and starts it.
   await app.evaluate(({ dialog }, folder) => {

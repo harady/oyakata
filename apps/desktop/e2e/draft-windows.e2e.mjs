@@ -84,20 +84,17 @@ try {
 
   // A change made in the second window reaches the first.
   const title = second.locator('.pane .tab-title').first()
-  await title.dblclick()
   const edit = second.getByRole('textbox', { name: 'Session name' })
-  await edit.fill('Renamed in the second')
-  await edit.press('Enter')
-  check('a change made in the other window reaches this one', await until(async () => (await first.locator('.sidebar').innerText()).includes('Renamed in the second')))
-  // And another a few seconds on, as sessions' statuses and titles come.
-  await first.waitForTimeout(2500)
-  await title.dblclick()
-  await edit.fill('Renamed again')
-  await edit.press('Enter')
-  await until(async () => (await first.locator('.sidebar').innerText()).includes('Renamed again'))
-  await first.waitForTimeout(2500)
-
-  check('the New session page is still there', (await page.count()) === 1, JSON.stringify(await tabs()))
+  const renameInOtherWindow = async (name) => {
+    await title.dblclick()
+    await edit.fill(name)
+    await edit.press('Enter')
+    return until(async () => (await first.locator('.sidebar').innerText()).includes(name))
+  }
+  check('a change made in the other window reaches this one', await renameInOtherWindow('Renamed in the second'))
+  // Send another change once the first window has applied the preceding one.
+  const renamedAgain = await renameInOtherWindow('Renamed again')
+  check('the New session page is still there', renamedAgain && (await page.count()) === 1, JSON.stringify(await tabs()))
   check('its tab is still there', JSON.stringify(await tabs()) === JSON.stringify(tabsBefore), `${JSON.stringify(tabsBefore)} then ${JSON.stringify(await tabs())}`)
   check('with what was typed and chosen on it', await kept().catch(() => false))
 
@@ -106,12 +103,8 @@ try {
   await first.locator('.pane .tab', { hasText: 'One' }).first().hover()
   await first.getByRole('button', { name: 'Close tab One' }).click()
   check('closing the other tab leaves the page as the pane’s only one', await until(async () => (await page.count()) === 1 && (await first.locator('.pane .tab-title').count()) <= 1))
-  await title.dblclick()
-  await edit.fill('Renamed a third time')
-  await edit.press('Enter')
-  await until(async () => (await first.locator('.sidebar').innerText()).includes('Renamed a third time'))
-  await first.waitForTimeout(2500)
-  check('a page alone in its pane stays too', await kept().catch(() => false))
+  const renamedThird = await renameInOtherWindow('Renamed a third time')
+  check('a page alone in its pane stays too', renamedThird && (await kept().catch(() => false)))
 
   // Quit and started again: a page nothing was started on is not opened again.
   await app.close()

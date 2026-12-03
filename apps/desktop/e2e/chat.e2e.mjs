@@ -418,6 +418,7 @@ process.stdin.on('data', (d) => {
     }
     if (busy) {
       held.push(text)
+      writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'queued-input'), text)
       continue
     }
     n++
@@ -427,6 +428,10 @@ process.stdin.on('data', (d) => {
     ]
     appendFileSync(file, lines.map((l) => JSON.stringify(l)).join('\\n') + '\\n')
     process.stdout.write('got: ' + text + '\\r\\n')
+    if (text.startsWith('Oyakata restarted while you were working')) {
+      void post('UserPromptSubmit', { prompt: text }).then(() => post('Stop', {}))
+      box('')
+    }
   }
 })
 `,
@@ -509,7 +514,7 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,Open terminal in new window,Quick commands…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Split terminal right,Split terminal down,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
+  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,Copy session ID,Open terminal in new window,Quick commands…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Split terminal right,Split terminal down,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
   check('the menu shows the name other sessions send messages to', (await nameItem.innerText()).includes('oyakata-e2e-f4'))
@@ -649,7 +654,12 @@ try {
   const cardText = [await sentCard.locator('.chat-sent-state').innerText(), await sentCard.locator('.chat-sent-text').innerText()].join(' ')
   check('a message sent while working shows as queued above the box', cardText === 'Queued Also check the tests', cardText)
   await shot('chat-5-queued.png')
-  // The turn ends now (the stand-in looks for busy-done), taking in what was queued.
+  // The card appears as soon as the app queues the text. Keep the turn working until the
+  // stand-in has taken the terminal input, even if its process was slow to read it.
+  const queuedInput = join(claudeConfig, 'queued-input')
+  if (!(await soon(() => readFileSync(queuedInput, 'utf8') === 'Also check the tests', 15_000))) {
+    throw new Error('The stand-in did not receive the queued text while working')
+  }
   writeFileSync(join(claudeConfig, 'busy-done'), '')
   await chat.getByText('Took in: Also check the tests').waitFor({ timeout: 15_000 })
   const shown = await chat.locator('.chat-user-text').allInnerTexts()
@@ -1696,17 +1706,30 @@ try {
       return []
     }
   }
+  await app.evaluate(({ ipcMain }) => {
+    globalThis.renamePastes = []
+    ipcMain.on('pty:write', (_event, id, data) => {
+      const name = id === 's_claude' && /^(?:\x1b\[200~)?\/rename ([^\x1b\r\n]+)/.exec(data)?.[1]
+      if (name) globalThis.renamePastes.push(name)
+    })
+  })
+  const renamePastes = async () => {
+    // Wait for a reply from main after the renderer's earlier writes before reading them.
+    await page.evaluate(() => window.oyakata.claudeNames())
+    return app.evaluate(() => globalThis.renamePastes.join('|'))
+  }
+  const checkRenamePastes = async (message, expected) => {
+    const actual = await renamePastes()
+    check(message, actual === expected, actual)
+  }
   const send = async (text) => {
     await box.fill(text)
     await box.press('Enter')
   }
-  const renamedTo = async (name, seconds) => {
-    for (let i = 0; i < seconds * 2; i++) {
-      if (saved().sessions[0].chosenName === name) return true
-      await page.waitForTimeout(500)
-    }
-    return false
-  }
+  const renamedTo = (name, seconds) => soon(() => saved().sessions[0].chosenName === name, seconds * 1000)
+  const RENAME_POLL_MS = 7_000
+  const pollForRename = () => page.clock.runFor(RENAME_POLL_MS)
+  const renameStatus = { ready: 'waiting', draft: 'waiting', menu: 'waiting', busy: 'working', ask: 'needs-approval', settled: 'waiting' }
   const startRenameCase = async (text, state) => {
     const marker = join(claudeConfig, 'rename-case')
     rmSync(marker, { force: true })
@@ -1714,32 +1737,33 @@ try {
     if (!(await soon(() => existsSync(marker) && readFileSync(marker, 'utf8') === state, 15_000))) {
       throw new Error(`The rename fixture did not reach ${state}`)
     }
-    // Age the input past the 15-second typing guard. The real five-second rename polling still
-    // runs, so the next assertion exercises the condition even after that guard has expired.
-    await advancePageTime(page, 15_000)
+    await page.locator(`.pane .status.st-${renameStatus[state]}`).waitFor({ timeout: 10_000 })
+    // The reload for diff settings installed the clock before the renderer started its timers.
+    // Advance past the typing guard, then let the rename poll and its delayed Enter both run.
+    await page.clock.fastForward(15_000)
+    await pollForRename()
   }
-  const RENAME_POLL_S = 7
   const before = renames().length
   await startRenameCase('run: oyakata session rename "Release prep"', 'ready')
   check('a name given with the oyakata command is also sent to Claude Code as /rename', await renamedTo('Release prep', 30), JSON.stringify(saved().sessions[0]))
   check('it is typed once the turn is over', renames().slice(before).join('|') === 'Release prep', renames().join('|'))
-  await page.waitForTimeout(7000)
-  check('and only once', renames().length === before + 1, renames().join('|'))
+  await pollForRename()
+  check('and only once', (await renamePastes()) === 'Release prep' && renames().length === before + 1, renames().join('|'))
   check('the tab keeps the name', saved().sessions[0].title === 'Release prep')
 
   // Never typed over something: words half-typed in the box, a menu of its own, a turn still going.
   await startRenameCase('run-draft: oyakata session rename "Held back"', 'draft')
-  check('not typed while words are half-typed in its box', !(await renamedTo('Held back', RENAME_POLL_S)), renames().join('|'))
+  await checkRenamePastes('not typed while words are half-typed in its box', 'Release prep')
   await startRenameCase('run-menu: echo menu', 'menu')
-  check('not typed while a menu of its own is open', !(await renamedTo('Held back', RENAME_POLL_S)), renames().join('|'))
+  await checkRenamePastes('not typed while a menu of its own is open', 'Release prep')
   await startRenameCase('run-busy: echo busy', 'busy')
-  check('not typed while the agent works', !(await renamedTo('Held back', RENAME_POLL_S)), renames().join('|'))
+  await checkRenamePastes('not typed while the agent works', 'Release prep')
   const settledAt = Date.now()
   await send('settle')
   check('typed once the box is empty again and the turn is over', await renamedTo('Held back', 40), renames().join('|'))
   check('but not within 15 seconds of something typed there', Date.now() - settledAt >= 14_000, String(Date.now() - settledAt))
   await startRenameCase('run-ask: oyakata session rename "Asked"', 'ask')
-  check('not typed while the agent waits for an approval', !(await renamedTo('Asked', RENAME_POLL_S)), renames().join('|'))
+  await checkRenamePastes('not typed while the agent waits for an approval', 'Release prep|Held back')
   await startRenameCase('settle', 'settled')
   check('typed once the approval is settled', await renamedTo('Asked', 40), renames().join('|'))
   check('each name was typed once', renames().slice(before).join('|') === 'Release prep|Held back|Asked', renames().join('|'))
@@ -1759,7 +1783,8 @@ try {
     .waitFor({ timeout: 30_000 })
     .then(() => true, () => false)
   check('an agent cut off by a restart is asked to continue once it is resumed', asked)
-  await resumed.getByText(/^Echo: Oyakata restarted while you were working/).waitFor({ timeout: 10_000 }).catch(() => {})
+  await resumed.getByText(/^Echo: Oyakata restarted while you were working/).waitFor({ timeout: 10_000 })
+  await page.locator('.pane .status.st-waiting').waitFor({ timeout: 10_000 })
   const renamesBeforeSecondRestart = renames().length
   await app.close()
   app = await launch()
@@ -1769,7 +1794,7 @@ try {
   // Each restart resumes the conversation under the name Claude Code makes up from the folder,
   // though the tab's name was sent before: it is sent again, with nothing typed in this run.
   await soon(() => renames().length > renamesBeforeSecondRestart, 45_000)
-  const observeRestartUntil = Math.max(restartShownAt + 4_000, Date.now() + RENAME_POLL_S * 1000)
+  const observeRestartUntil = Math.max(restartShownAt + 4_000, Date.now() + RENAME_POLL_MS)
   // The New session page takes files too: dropped on the page or pasted into its box, shown
   // as in the chat, and given to the agent with the first message.
   const draft = page.locator('.new-page')
@@ -1900,7 +1925,7 @@ try {
       && [...document.querySelectorAll('.pane .xterm-rows')].some((rows) => rows.textContent.includes('Try "fix typecheck errors"'))
   }, saved().sessions[0].vendorSessionId, { timeout: 20_000 })
   await advancePageTime(page, 15_000)
-  await page.waitForTimeout(RENAME_POLL_S * 1000)
+  await page.waitForTimeout(RENAME_POLL_MS)
   check('nothing is typed into a session whose status is only guessed', renames().length === unhookedFrom, renames().join('|'))
 } finally {
   await app.close()

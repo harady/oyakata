@@ -9,7 +9,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -222,12 +222,7 @@ try {
   await page.getByRole('menu', { name: 'Send notes to' }).locator('.menu-item', { hasText: 'Delete all notes' }).click()
   check('Delete all notes takes them away', await until(page, async () => !saved().diffNotes && (await page.locator('.notes-bar').count()) === 0))
 } finally {
-  await app.close()
-  try {
-    rmSync(userData, { recursive: true, force: true, maxRetries: 3 })
-  } catch {
-    // Windows may still hold a file a moment.
-  }
+  await app.close().catch(() => {})
 }
 if (failed) {
   console.log(`${failed} failed`)

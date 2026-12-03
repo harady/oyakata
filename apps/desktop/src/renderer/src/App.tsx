@@ -219,7 +219,7 @@ import { ChecksMark, PullRequestActivityDialog } from './checks'
 import { GitHubIssuesDialog } from './githubIssues'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
-import { headDetail, headLabel, useGitHead } from './gitHead'
+import { headDetail, headLabel, useDetachedWorktreePaths, useGitHead } from './gitHead'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { ChangesChip } from './changes'
@@ -418,7 +418,18 @@ function closeFileTabs(
   close()
 }
 
-type CommandPreview = { sessionId: string; shellId: string; workbenchId: string; name: string; url: string }
+type CommandPreview = {
+  sessionId: string
+  shellId: string
+  workbenchId: string
+  name: string
+  url: string
+  stop?: 'stopping' | 'failed'
+}
+
+function canStopCommandPreview(preview: CommandPreview): boolean {
+  return preview.stop !== 'stopping' && terminals.statusOf(preview.shellId) !== 'not-started'
+}
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
@@ -496,6 +507,18 @@ export function App() {
       return kept.length === was.length ? was : kept
     })
   }, [previewSessions])
+  const stopCommandPreview = async (preview: CommandPreview) => {
+    if (!canStopCommandPreview(preview)) return
+    setCommandPreviews((was) => was.map((item) => item.shellId === preview.shellId ? { ...item, stop: 'stopping' } : item))
+    const stopped = await window.oyakata.stopProcess(preview.shellId).catch(() => false)
+    if (stopped) {
+      terminals.dispose(preview.shellId)
+      update((s) => removeTaskShell(s, preview.shellId))
+    }
+    setCommandPreviews((was) => stopped
+      ? was.filter((item) => item.shellId !== preview.shellId)
+      : was.map((item) => item.shellId === preview.shellId ? { ...item, stop: 'failed' } : item))
+  }
   useEffect(() => {
     const leaving = (event: BeforeUnloadEvent) => {
       if (hasFileEdits()) event.returnValue = false
@@ -1435,7 +1458,7 @@ export function App() {
    * where openDraft puts it. The folder is the one asked for, else the pane's
    * own session's folder, else the most recent one.
    */
-  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; vendor?: VendorId } = {}) => {
+  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; existingWorktree?: boolean; vendor?: VendorId } = {}) => {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
     const vendor = opts.vendor ?? defaultVendor(state.settings)
@@ -1452,9 +1475,12 @@ export function App() {
     const opened = openDraft(state, input, id)
     const worktreeName = opts.worktreeName
     if (worktreeName) setWorktreeDraft({ id: opened.session.id, name: worktreeName })
+    else if (opts.existingWorktree) setWorktreeDraft((draft) => draft?.id === opened.session.id ? undefined : draft)
     update((s) => {
       const draft = openDraft(s, input, id)
-      return worktreeName ? updateDraft(draft.state, draft.session.id, { useWorktree: true }) : draft.state
+      return worktreeName || opts.existingWorktree
+        ? updateDraft(draft.state, draft.session.id, { useWorktree: !!worktreeName })
+        : draft.state
     })
     const holder = paneHolding(activeWorkbench(opened.state).layout, opened.session.id)
     if (holder) setFocusedPaneId(holder.id)
@@ -1476,13 +1502,27 @@ export function App() {
       if (!previews.length) return null
       return (
         <div className="chat-command-previews" role="region" aria-label={t('Local previews')}>
+          {previews.length > 1 && <div className="chat-command-preview-actions">
+            <button className="mini" disabled={!previews.every(canStopCommandPreview)}
+              onClick={() => previews.forEach((preview) => void stopCommandPreview(preview))}>
+              {t('Stop all previews')}
+            </button>
+          </div>}
           {previews.map((preview) => (
             <div className="chat-command-preview" key={preview.shellId}>
               <span className="chat-command-preview-text">
                 <strong>{preview.name}</strong>
                 <span title={preview.url}>{preview.url}</span>
+                {preview.stop === 'failed' && <span role="status">{t('Could not stop this preview. Try again.')}</span>}
               </span>
-              <button className="mini" onClick={() => openPage(preview.url, true, paneId)}>{t('Open in browser')}</button>
+              <span className="chat-command-preview-actions">
+                <button className="mini" onClick={() => openPage(preview.url, true, paneId)}>{t('Open in browser')}</button>
+                <button className="mini" disabled={!canStopCommandPreview(preview)} aria-label={t('Stop preview {name}', { name: preview.name })}
+                  title={t('Stop the preview and close its terminal')}
+                  onClick={() => void stopCommandPreview(preview)}>
+                  {t(preview.stop === 'stopping' ? 'Stopping…' : 'Stop')}
+                </button>
+              </span>
             </div>
           ))}
         </div>
@@ -2260,6 +2300,7 @@ export function App() {
       {linkMenu && <TerminalLinkMenu
         {...linkMenu}
         onPreviewHtml={(path) => previewHtmlBeside(path, linkTerminalId)}
+        keepUrlMenuOnCopy={!!linkTerminalId}
         onOpenBrowser={linkMenu.fromChat && linkMenu.link.kind === 'url' ? (url) => openPage(url, true, focusedId, true) : undefined}
         chatSession={linkMenu.link.sessionId || shownHere}
         onQuickCommands={linkTerminalId ? () => setQuickCommandsTarget({ sessionId: linkTerminalId, x: linkMenu.x, y: linkMenu.y, mode: 'insert' }) : undefined}
@@ -2307,6 +2348,7 @@ export function App() {
           currentFolder={shownSession && !shownSession.draft ? shownSession.cwd : undefined}
           onJump={jumpTo}
           onCreateWorktree={(cwd, worktreeName) => openNew({ cwd, worktreeName })}
+          onOpenWorktree={(cwd) => openNew({ cwd, existingWorktree: true })}
           inApp={historyProps.inApp}
           onResume={historyProps.onResume}
           onClose={() => setOverlay(null)}
@@ -2871,6 +2913,7 @@ function Sidebar(props: {
   const statusOf = (id: string) => props.statuses[id] ?? terminals.statusOf(id)
   // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
   const { listed, archived } = listedSessions(props.state.sessions)
+  const detachedWorktrees = useDetachedWorktreePaths(listed, !!listView.hideDetached)
   const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id))
   const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; from?: HTMLButtonElement; keyboardFrom?: HTMLButtonElement } | null>(null)
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
@@ -2929,7 +2972,7 @@ function Sidebar(props: {
     }
   }
   const menuSession = rowMenu ? props.state.sessions.find((s) => s.id === rowMenu.sessionId) : undefined
-  const listContext = { platform: window.oyakata.platform, statusOf, startOfToday: new Date().setHours(0, 0, 0, 0) }
+  const listContext = { platform: window.oyakata.platform, statusOf, detachedWorktrees, startOfToday: new Date().setHours(0, 0, 0, 0) }
   const groups = groupSessions(listed, listView, listContext)
   const projectChoices = () => groupSessions(listed, { ...DEFAULT_LIST_VIEW, sortBy: 'name', ascending: true }, listContext)
   if (listView.groupBy === 'folder' && projectOrder.length) {
@@ -3162,7 +3205,7 @@ function Sidebar(props: {
           <>
             {listed.length === 0 && <p className="hint">{t('No sessions yet.')}</p>}
             {listed.length > 0 && groups.length === 0 && (
-              <p className="hint">{t(listView.projectFilter ? 'No sessions match these filters.' : 'No sessions match this status.')}</p>
+              <p className="hint">{t(listView.projectFilter || listView.hideDetached ? 'No sessions match these filters.' : 'No sessions match this status.')}</p>
             )}
             {groups.map((g, index) => {
               const folded = g.label !== '' && isFolded(g.key)
@@ -3817,6 +3860,8 @@ function ListViewMenu(props: { view: ListView; onChange: (view: ListView) => voi
             {STATUS_FILTERS.map((g) => (
               <MenuItem key={g.key} label={t(g.label)} checked={view.statusFilter === g.key} onPick={() => set({ statusFilter: g.key })} />
             ))}
+            <MenuItem label={t('Hide detached worktrees')} toggle checked={!!view.hideDetached}
+              onPick={() => { set({ hideDetached: view.hideDetached ? undefined : true }); close(); trigger.current?.focus() }} />
             <hr />
             <p className="menu-heading">{t('Group by')}</p>
             {(Object.keys(GROUP_BY_LABEL) as GroupBy[]).map((g) => (
@@ -3998,6 +4043,8 @@ function TabMenu(props: {
             <hr />
           </>
         )}
+        {!props.session.draft && view === 'terminal' && !runsChatOnly(props.session) && <MenuItem label={t('Copy session ID')}
+          onPick={pick(() => window.oyakata.copyText(props.session.id))} />}
         {props.onOpenTerminalWindow && <MenuItem label={t('Open terminal in new window')} onPick={pick(props.onOpenTerminalWindow)} />}
         {props.onQuickCommands && <MenuItem label={t('Quick commands…')} onPick={pick(props.onQuickCommands)} />}
         {props.session.worktree?.branch && (
