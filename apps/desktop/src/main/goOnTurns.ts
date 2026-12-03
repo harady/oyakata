@@ -2,7 +2,7 @@
 // away (see mayGoOn in packages/core/src/goOn.ts): decided here, for every window together, so that
 // windows restored together still ask one session at a time.
 
-import { readFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 import { cpus, freemem, totalmem } from 'node:os'
 import { cpuBusy, mayGoOn, type SystemRoom } from '@oyakata/core'
 
@@ -18,16 +18,17 @@ let roomAskedAt = 0
 const ROOM_READ_MS = 2000
 /** A session not asked about for this long waits no more (its window closed, its agent ended). */
 const GONE_MS = 5000
+/** The screen test supplies its own room and checks the times at which turns are granted. */
+const testRoomFile = process.env.OYAKATA_TEST_SYSTEM_ROOM
 
 /**
  * The computer's memory free and how busy its processors are, over half a second. A test run gives
  * it in a file (OYAKATA_TEST_SYSTEM_ROOM), changed as it goes.
  */
 async function readRoom(): Promise<SystemRoom | null> {
-  const test = process.env.OYAKATA_TEST_SYSTEM_ROOM
-  if (test) {
+  if (testRoomFile) {
     try {
-      return JSON.parse(readFileSync(test, 'utf8')) as SystemRoom
+      return JSON.parse(readFileSync(testRoomFile, 'utf8')) as SystemRoom
     } catch {
       return null
     }
@@ -62,5 +63,7 @@ export function goOnTurn(sessionId: string, shown: boolean, now = Date.now()): b
   if (!mayGoOn({ now, lastAt, room, roomAt, shown, shownWaiting })) return false
   waiting.delete(sessionId)
   lastAt = now
+  // Receiving the prompt in a terminal also includes the time to send its input and Enter.
+  if (testRoomFile) appendFileSync(`${testRoomFile}.turns`, `${JSON.stringify({ sessionId, at: now })}\n`)
   return true
 }

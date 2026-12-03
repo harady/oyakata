@@ -74,6 +74,12 @@ export interface OpenFileRequest {
   file: string
 }
 
+/** Inspect the checkouts of the caller's repository. */
+export type CliWorktreeRequest = { kind: 'worktree-inspect'; json: boolean } & (
+  | { action: 'list' | 'current' }
+  | { action: 'show'; selector: string }
+)
+
 export type CliRequest =
   /** `session`: another session to rename (set by the app once it has checked it may; never typed). */
   | { kind: 'session-rename'; name: string; session?: string }
@@ -90,6 +96,7 @@ export type CliRequest =
   | SessionCompactRequest
   | DebugProfileRequest
   | OpenFileRequest
+  | CliWorktreeRequest
 
 /** `oyakata debug profile`: where the app's time goes, measured for a while (see debugProfile.ts). */
 export interface DebugProfileRequest {
@@ -102,7 +109,7 @@ export const DEBUG_PROFILE_SECONDS = 60
 export const DEBUG_PROFILE_MAX_SECONDS = 300
 
 /** The requests the app's main process answers itself; the others go to the window. */
-export type MainCliRequest = AskRequest | SessionRenameOtherRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest
+export type MainCliRequest = AskRequest | SessionRenameOtherRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest
 /** The requests the window answers, as it holds the state they change. */
 export type WindowCliRequest = Exclude<CliRequest, MainCliRequest>
 
@@ -149,6 +156,10 @@ export const CLI_HELP = [
   '                            messages, kept in its logs folder (no conversation text)',
   '  open <file>             Open a file in the app, as a tab beside this session (what is shown',
   '                            does not change, and the window is not brought forward)',
+  '  worktree list [--json]     List the checkouts of this session\'s repository',
+  '  worktree current [--json]  Show the checkout containing the shell\'s current folder',
+  '  worktree show --worktree <current|active|path:PATH|branch:NAME> [--json]',
+  '                            Show one checkout in the same repository',
   '  guide                     How to work with the other sessions, with examples',
   '  help                      Show this help',
   '',
@@ -164,11 +175,12 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (!target || target === 'help' || target === '--help' || target === '-h') return { ok: true, message: CLI_HELP }
   // Asked about a command: the help, and nothing done (a session is never renamed "--help").
   const asksHelp = (word: string | undefined) => word === '--help' || word === '-h'
-  if (asksHelp(action) || (rest.length === 1 && action !== '--' && asksHelp(rest[0])) || ((target === 'session' || target === 'workbench') && action === 'help' && !rest.length)) {
+  if (asksHelp(action) || (rest.length === 1 && action !== '--' && asksHelp(rest[0])) || ((target === 'session' || target === 'workbench' || target === 'worktree') && action === 'help' && !rest.length)) {
     return { ok: true, message: CLI_HELP }
   }
   if (target === 'guide') return { ok: true, message: OYAKATA_GUIDE.trimEnd() }
   if (target === 'open') return parseOpen(words.slice(1))
+  if (target === 'worktree') return parseWorktree(action, rest)
   if (target === 'session' && action === 'new') return parseSessionNew(rest)
   if (target === 'session' && action === 'list') return parseListing('session list', rest, undefined)
   if (target === 'workbench' && action === 'list') return parseListing('workbench list', rest, 'workbenches')
@@ -236,6 +248,22 @@ function parseListing(command: string, rest: readonly string[], what: SessionLis
   if (rest.some((w) => w !== '--json')) return { ok: false, message: `oyakata: ${command} takes only --json` }
   if (rest.length > 1) return { ok: false, message: 'oyakata: give --json once' }
   return { kind: 'session-list', ...(what ? { what } : {}), ...(rest.length ? { json: true as const } : {}) }
+}
+
+function parseWorktree(action: string | undefined, rest: readonly string[]): CliWorktreeRequest | CliReply {
+  const json = rest.includes('--json')
+  const words = rest.filter((word) => word !== '--json')
+  if (rest.length - words.length > 1) return { ok: false, message: 'oyakata: give --json once' }
+  if ((action === 'list' || action === 'current') && words.length === 0) {
+    return { kind: 'worktree-inspect', action, json }
+  }
+  if (action === 'show' && words.length === 2 && words[0] === '--worktree') {
+    const selector = words[1]!
+    if (/^(?:current|active|(?:path|branch):[^\0\r\n]+)$/.test(selector)) {
+      return { kind: 'worktree-inspect', action, selector, json }
+    }
+  }
+  return { ok: false, message: 'oyakata: use worktree list, worktree current, or worktree show --worktree <current|active|path:PATH|branch:NAME>, with optional --json' }
 }
 
 /** `oyakata debug profile [--seconds <n>]`. */

@@ -2,12 +2,79 @@
 // failing, running) that opens their list, with a way to ask the session's agent to fix the
 // failing ones. Asking only puts the message in the session's box: the person reads it and sends it.
 
-import { useEffect, useRef, useState } from 'react'
-import { checksMark, failingChecks, type CheckState, type PullRequest, type PullRequestCheck } from '@oyakata/core'
+import { useEffect, useId, useRef, useState } from 'react'
+import { checksMark, failingChecks, type CheckState, type PullRequest, type PullRequestActivityRow, type PullRequestCheck } from '@oyakata/core'
 import { t } from './i18n'
 
 const STATE_LABEL: Record<CheckState, string> = { pass: 'Passed', fail: 'Failed', pending: 'Running', skipped: 'Skipped', cancelled: 'Cancelled' }
 const STATE_ICON: Record<CheckState, string> = { pass: '✓', fail: '✕', pending: '●', skipped: '–', cancelled: '✕' }
+
+const REVIEW_STATE = new Map([
+  ['APPROVED', 'Approved'], ['CHANGES_REQUESTED', 'Changes requested'], ['COMMENTED', 'Commented'],
+  ['DISMISSED', 'Dismissed'], ['PENDING', 'Pending'],
+])
+
+function ActivityRows(props: { title: string; empty: string; rows: readonly PullRequestActivityRow[] }) {
+  return <section className="pr-activity-section" aria-label={props.title}>
+    <h2>{props.title}</h2>
+    {props.rows.length === 0 ? <p className="hint">{props.empty}</p> : <ul>
+      {props.rows.map((row, i) => <li key={i}>
+        <header><b>{row.author || t('Unknown author')}</b>
+          {REVIEW_STATE.has(row.state) && <span>{t(REVIEW_STATE.get(row.state)!)}</span>}
+          {row.at && <time dateTime={row.at}>{new Date(row.at).toLocaleString()}</time>}
+        </header>
+        {row.body && <p>{row.body}</p>}
+      </li>)}
+    </ul>}
+  </section>
+}
+
+/** Read-only reviews and conversation comments, fetched when this dialog is opened. */
+export function PullRequestActivityDialog({ root, pr, onClose }: { root: string; pr: PullRequest; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const title = useId()
+  const closeButton = useRef<HTMLButtonElement>(null)
+  const [result, setResult] = useState<Awaited<ReturnType<typeof window.oyakata.pullRequestActivity>>>()
+  useEffect(() => {
+    let live = true
+    void window.oyakata.pullRequestActivity(root, pr.number).then(
+      (result) => { if (live) setResult(result) },
+      () => { if (live) setResult({ ok: false, error: 'The GitHub request failed.' }) },
+    )
+    return () => { live = false }
+  }, [root, pr.number])
+  useEffect(() => { dialog.current?.showModal() }, [])
+  const close = () => {
+    dialog.current?.close()
+    onClose()
+  }
+  return <dialog
+    ref={dialog}
+    className="modal pr-activity"
+    aria-labelledby={title}
+    onCancel={(event) => { event.preventDefault(); close() }}
+    onKeyDown={(event) => {
+      // Close is the only tab stop. Keep both directions there instead of leaving the document.
+      if (event.key !== 'Tab') return
+      event.preventDefault()
+      closeButton.current?.focus()
+    }}
+    onMouseDown={(event) => {
+      if (event.target !== event.currentTarget) return
+      const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect()
+      if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) close()
+    }}
+  >
+    <header className="modal-head">
+      <h1 id={title}>{t('Activity for pull request #{number}', { number: pr.number })}</h1>
+      <button ref={closeButton} type="button" className="mini" aria-label={t('Close')} onClick={close} autoFocus>×</button>
+    </header>
+    {result?.ok ? <>
+      <ActivityRows title={t('Reviews')} empty={t('No reviews yet.')} rows={result.activity.reviews} />
+      <ActivityRows title={t('Comments')} empty={t('No comments yet.')} rows={result.activity.comments} />
+    </> : <p className="hint" role="status">{t(result?.error ?? 'Loading…')}</p>}
+  </dialog>
+}
 
 /** How the checks stand, in words: how many failed, run and passed. */
 export function checksSummary(checks: readonly PullRequestCheck[]): string {

@@ -22,6 +22,7 @@ import {
   usesClaudeStream,
   newId,
   projectFolder,
+  repositoryPreference,
   resumePastConversation,
   sessionOfConversation,
   type PastConversation,
@@ -208,7 +209,7 @@ import { setLanguage, systemLanguage, t } from './i18n'
 import { SettingsDialog } from './settings'
 import { addToChatDraft, insertChatReference, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
 import { attachDroppedFiles } from './draftAttachments'
-import { ChecksMark } from './checks'
+import { ChecksMark, PullRequestActivityDialog } from './checks'
 import { UsageBar } from './usage'
 import { buildHandoff, HandOffButton } from './handoff'
 import { headDetail, headLabel, useGitHead } from './gitHead'
@@ -994,7 +995,7 @@ export function App() {
     if (act.kind === 'keys') return terminals.typeKeys(sessionId, act.steps)
     // A message from another session (`oyakata session send`): only if the agent is at rest now, or
     // (Claude Code at work) into the turn under way, its input box free.
-    if (act.kind === 'mail') return terminals.typeMail(sessionId, act.text, session.vendor, act.midTurn === true)
+    if (act.kind === 'mail') return terminals.typeMail(sessionId, act.text, session.vendor, act.midTurn === true, act.checkOnly === true)
     // Its /compact, asked from another session (`oyakata session compact`): only if the agent is at rest now.
     if (act.kind === 'command') return terminals.typeAgentCommand(sessionId, act.text, session.vendor)
     return terminals.sendMessage(sessionId, act.text, session.vendor)
@@ -1750,6 +1751,25 @@ export function App() {
     jumpTo({ session, status: statuses[id] ?? terminals.statusOf(id), workbenchId: holding?.id ?? null, workbenchName: holding?.name ?? '' }, highlight)
   }
 
+  const archiveWithWorktree = async (id: string) => {
+    const session = stateRef.current?.sessions.find((s) => s.id === id)
+    if (!session || session.archived) return
+    const tree = session.worktree
+    const dirty = tree && await window.oyakata.worktreeHasChanges(tree.root, tree.path).catch(() => false)
+    const current = stateRef.current?.sessions.find((s) => s.id === id)
+    if (!current || current.archived || current.worktree?.path !== tree?.path || current.worktree?.root !== tree?.root) return
+    const working = terminals.mayBeWorking(id)
+    const title = current.title ?? ''
+    const changes = t('The worktree of "{title}" has uncommitted changes. Archiving keeps the files.', { title })
+    const question = working ? t('"{title}" is working. Archive it anyway? It stops.', { title })
+      : t('Archive "{title}"?', { title })
+    if ((dirty || working) && !confirm(dirty ? `${changes}\n\n${question}` : question)) return
+    const at = Date.now()
+    terminals.dispose(id)
+    update((s) => archiveSession(s, id, at))
+    setArchiveUndo({ session: current, at })
+  }
+
   /**
    * Removes a session (it stops). One in a worktree made for it takes the worktree and its branch
    * with it, unless another session works there. What that would lose (changes not committed, a
@@ -1830,14 +1850,18 @@ export function App() {
    * it already (brought back when archived), else resumed in a new session, as a tab of the pane
    * in use.
    */
-  const resumeConversation = async (c: PastConversation) => {
+  const resumeConversation = async (c: PastConversation, view?: 'terminal') => {
     const had = sessionOfConversation(state, c.vendor, c.id)
     if (had && !had.archived) return goTo(had.id, state.workbenches.find((w) => sessionsInLayout(w.layout).includes(had.id))?.id ?? null)
+    if (view === 'terminal' && (await window.oyakata.missingFolders([c.cwd])).length) {
+      window.alert(t('Its folder is not there.'))
+      return
+    }
     // In a folder of a worktree there: the session keeps which repository and branch it is (it never deletes that worktree).
     const tree = had ? null : await window.oyakata.worktreeOf(c.cwd).catch(() => null)
     const id = had?.id ?? newId('s')
     update((s) => {
-      const r = resumePastConversation(s, { ...c, ...(tree ? { worktree: tree } : {}) }, id)
+      const r = resumePastConversation(s, { ...c, ...(tree ? { worktree: tree } : {}) }, id, view)
       return r ? updateLayout(r.state, r.state.activeWorkbenchId, (l) => setPaneSession(l, focusedId, r.session.id)) : s
     })
     setFocusedPaneId(focusedId)
@@ -1852,7 +1876,7 @@ export function App() {
     workbenchFolders: shownProjects,
     projectFolder: shownSession && !shownSession.draft ? projectFolder(shownSession) : sideFolder,
     inApp: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && !s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
-    onResume: (c: PastConversation) => void resumeConversation(c),
+    onResume: (c: PastConversation, view?: 'terminal') => void resumeConversation(c, view),
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
   }
   /** Opens an address in the built-in browser, in a pane or beside it. */
@@ -2054,16 +2078,7 @@ export function App() {
           }}
           onRemove={(id) => void removeWithWorktree(id)}
           onRemoveWorkbench={(id) => closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))}
-          onArchive={(id) => {
-            const working = terminals.mayBeWorking(id)
-            const session = state.sessions.find((s) => s.id === id)
-            if (!session || session.archived) return
-            if (working && !confirm(t('"{title}" is working. Archive it anyway? It stops.', { title: session.title ?? '' }))) return
-            const at = Date.now()
-            terminals.dispose(id)
-            update((s) => archiveSession(s, id, at))
-            setArchiveUndo({ session, at })
-          }}
+          onArchive={(id) => void archiveWithWorktree(id)}
           onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
           folderGone={folderGone}
           pullRequestOf={pullRequestOf}
@@ -2086,6 +2101,7 @@ export function App() {
           folder={sideFolder}
           busy={sideBusy}
           onOpenFile={openFileTab}
+          onPreviewHtml={previewHtmlBeside}
           history={historyProps}
           notes={sideNotes}
           reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
@@ -2697,8 +2713,13 @@ function Sidebar(props: {
   // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
   const { listed, archived } = listedSessions(props.state.sessions)
   const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id))
-  const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; keyboardFrom?: HTMLButtonElement } | null>(null)
+  const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; from?: HTMLButtonElement; keyboardFrom?: HTMLButtonElement } | null>(null)
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
+  const [prActivity, setPrActivity] = useState<{ root: string; pr: PullRequest; from?: HTMLElement } | null>(null)
+  const closePrActivity = useCallback(() => {
+    setPrActivity(null)
+    prActivity?.from?.focus()
+  }, [prActivity])
   const [renaming, setRenaming] = useState<string | null>(null)
   const sessionList = useRef<HTMLElement>(null)
   const renameReturn = useRef<string | null>(null)
@@ -2897,7 +2918,7 @@ function Sidebar(props: {
                           onKeyDown={(e) => sessionKeys(e, s.id)}
                           onContextMenu={(e) => {
                             e.preventDefault()
-                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
+                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
                           }}
                         >
                           <span className="s-mark" aria-hidden="true" />
@@ -2958,6 +2979,8 @@ function Sidebar(props: {
               const folded = g.label !== '' && isFolded(g.key)
               // Folder names are the user's own; status and date headings are the app's words.
               const heading = listView.groupBy === 'folder' ? g.label : t(g.label)
+              const badge = listView.groupBy === 'folder' && g.detail
+                ? repositoryPreference(props.state.settings, g.detail, window.oyakata.platform)?.badge : undefined
               return (
                 <section key={g.key} className="project" aria-label={g.label ? heading : t('All sessions')}>
                   {g.label !== '' && (
@@ -3010,6 +3033,7 @@ function Sidebar(props: {
                           {folded ? '›' : '⌄'}
                         </span>
                         {folded && <AttentionDot sessions={g.sessions} statuses={props.statuses} />}
+                        {badge && <span className={`project-badge ${badge.shape}`} style={{ backgroundColor: badge.color }} aria-hidden="true" />}
                       </button>
                       {listView.groupBy === 'folder' && g.detail && (
                         <button
@@ -3075,7 +3099,7 @@ function Sidebar(props: {
                               onKeyDown={(e) => sessionKeys(e, s.id, true)}
                               onContextMenu={(e) => {
                                 e.preventDefault()
-                                setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
+                                setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
                               }}
                               title={`${s.title}${s.note ? `\n${t('Note: {note}', { note: s.note })}` : ''}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
                               draggable
@@ -3165,7 +3189,7 @@ function Sidebar(props: {
                           }}
                           onContextMenu={(e) => {
                             e.preventDefault()
-                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY })
+                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
                           }}
                         >
                           <span className="s-mark" aria-hidden="true" />
@@ -3205,6 +3229,7 @@ function Sidebar(props: {
           session={menuSession}
           onSplit={() => props.onShow(menuSession.id, true)}
           pullRequest={props.pullRequestOf(menuSession)}
+          onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onRename={() => setRenaming(menuSession.id)}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
           onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}
@@ -3215,6 +3240,7 @@ function Sidebar(props: {
           onClose={closeRowMenu}
         />
       )}
+      {prActivity && <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />}
     </aside>
   )
 }
@@ -3329,6 +3355,7 @@ function SessionRowMenu(props: {
   keyboardFrom?: HTMLButtonElement
   session: Session
   pullRequest?: PullRequest
+  onPullRequestActivity: (root: string, pr: PullRequest) => void
   onSplit: () => void
   onRename: () => void
   onToggleRead: () => void
@@ -3375,6 +3402,7 @@ function SessionRowMenu(props: {
             />
             <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
             <MenuItem label={t('Copy pull request number')} onPick={pick(() => window.oyakata.copyText('#' + pullRequest.number))} />
+            <MenuItem label={t('Show pull request activity')} onPick={pick(() => props.onPullRequestActivity(worktree.root, pullRequest))} />
           </>
         )}
         <MenuItem
