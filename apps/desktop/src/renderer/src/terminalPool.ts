@@ -942,12 +942,11 @@ export function canOpenTerminalWindow(id: string): boolean {
 }
 
 function moveTerminalDrawing(d: Drawing, container: HTMLElement): void {
-  // Xterm changes its rendering window when opened again. Its debouncer can still be waiting
-  // for an animation frame in the window it is leaving. Cancel that frame before a popup closes,
-  // so the next refresh can ask the new window for a frame.
+  // Moving a focused element can schedule another frame as it loses focus. Cancel the old
+  // window's queued frame after the move, while xterm still uses that window to cancel it.
+  container.appendChild(d.host)
   const term = d.term as Terminal & { _core?: { _renderService?: { _renderDebouncer?: { dispose?: () => void } } } }
   term._core?._renderService?._renderDebouncer?.dispose?.()
-  container.appendChild(d.host)
   d.term.open(d.host)
 }
 

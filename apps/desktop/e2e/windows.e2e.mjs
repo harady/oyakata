@@ -232,8 +232,9 @@ try {
   check('the second window draws the first’s session too, from what it printed lately', await until(async () => (await termText(second)).includes('shell-ready s_one')))
   await first.locator('.pane .xterm').first().click()
   await first.keyboard.type('hello from the first\r')
-  check('what it prints shows in both windows', await until(async () => (await termText(first)).includes('said: hello from the first') && (await termText(second)).includes('said: hello from the first')))
+  const printedInBoth = await until(async () => (await termText(first)).includes('said: hello from the first') && (await termText(second)).includes('said: hello from the first'))
   const [a, b] = [await termText(first), await termText(second)]
+  check('what it prints shows in both windows', printedInBoth, printedInBoth ? '' : JSON.stringify({ first: a, second: b }))
   check('what it printed lately came once to the window drawing it anew, and not again to the other', count(a, 'shell-ready s_one') === 1 && count(b, 'shell-ready s_one') === 1, `${count(a, 'shell-ready s_one')}, ${count(b, 'shell-ready s_one')}`)
   await shot(second, 'windows-2-drawn-in-both.png')
 
