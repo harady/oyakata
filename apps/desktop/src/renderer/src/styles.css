@@ -186,6 +186,7 @@ button { cursor: pointer; }
 .project-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; border: 0; background: transparent; padding: 2px 4px; border-radius: 6px; text-align: left; color: var(--muted); font-size: 12px; font-weight: 600; }
 .project-toggle:hover { color: var(--ink); }
 .project-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-name.unread { color: var(--ink); font-weight: 750; }
 .chevron { font-size: 11px; width: 10px; text-align: center; }
 .row-action { border: 0; background: transparent; color: var(--muted); padding: 0 6px; border-radius: 6px; visibility: hidden; }
 .project-head:hover .row-action, .sessions li:hover .row-action, .row-action:focus-visible { visibility: visible; }
