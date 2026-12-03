@@ -41,7 +41,7 @@ const subscribe = (l: () => void) => {
 }
 
 /** Picks a part of the page and makes a note of it, with its picture; again stops the pick. */
-async function togglePick(pageId: string, add: (note: PageNote) => void): Promise<void> {
+export async function togglePagePick(pageId: string, add: (note: PageNote) => void): Promise<void> {
   if (picking.has(pageId)) {
     cancelPickOnPage(pageId)
     return
@@ -73,8 +73,9 @@ export function AnnotateButton(props: { pageId: string; notes: PageNotesActions 
       className={`mini annotate${on ? ' on' : ''}`}
       aria-pressed={on}
       aria-label={t('Annotate')}
+      aria-keyshortcuts="Control+Shift+S Meta+Shift+S"
       title={on ? t('Click a part of the page to note it for an agent (Esc stops)') : t('Annotate: pick a part of the page to send to an agent')}
-      onClick={() => void togglePick(props.pageId, props.notes.add)}
+      onClick={() => void togglePagePick(props.pageId, props.notes.add)}
     >
       <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true">
         <path d="M2 1.5l8 4-3.4 1.1L5 10z" fill="none" stroke="currentColor" strokeLinejoin="round" />
