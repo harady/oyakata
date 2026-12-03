@@ -83,7 +83,10 @@ process.stdin.on('data', (d) => {
   process.stdout.write('\\r\\n(got ' + last.length + ' characters)\\r\\n')
   if (who === 'claude') {
     void hook('UserPromptSubmit').then(() => {
-      if (!working) setTimeout(() => void hook('Stop').then(box), 300)
+      if (!working) setTimeout(() => void hook('Stop').then((reply) => {
+        box()
+        if (reply?.ok) appendFileSync(out('settled'), last + '\\n----\\n')
+      }), 300)
     })
   } else process.stdout.write('› ')
 })
@@ -185,10 +188,12 @@ const launch = async (keep) => {
   return { proc, browser, page }
 }
 const quit = async ({ proc, browser, page }) => {
-  await page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
-  await until(() => !alive(proc.pid), 30_000)
-  await browser.close().catch(() => {})
-  await sleep(1000)
+  // Electron can quit before the renderer answers. Wait for this instance to exit and let
+  // Playwright disconnect without waiting for the closed browser's reply (as in host.e2e.mjs).
+  void page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
+  const exited = await until(() => proc.exitCode !== null || proc.signalCode !== null, 30_000)
+  void browser.close().catch(() => {})
+  if (!exited) throw new Error(`App ${proc.pid} did not quit`)
 }
 const statusOf = (page, title) => page.locator('.sidebar .session', { hasText: title }).first().locator('.status').getAttribute('title').catch(() => null)
 /** `oyakata <args>`, run in the Codex stand-in's session (its own address). */
@@ -262,13 +267,27 @@ try {
     check('and the file beside it is gone', await until(() => !existsSync(join(userData, 'held-messages.json.more-1.json'))))
 
     // 3. Held again, and the app quits as usual, stopping the agents.
-    await until(async () => (await statusOf(run.page, 'Lead')) !== 'Working', 10_000)
-    await sleep(1000)
+    // The previous messages can arrive in one batch or in separate turns. Wait for the Stop
+    // acknowledgments covering both messages, so one cannot end the next long turn.
+    if (!(await until(async () => {
+      const settled = read('claude', 'settled').split('\n')
+      return settled.includes('Kept across a restart') &&
+        settled.includes('Sent long before, the app gone a moment') &&
+        (await statusOf(run.page, 'Lead')) === 'Done'
+    }, 30_000))) {
+      const detail = read('claude', 'settled').slice(-400)
+      await quit(run)
+      throw new Error(`The previous two deliveries did not finish: ${detail}`)
+    }
     cue('claude', 'work')
     check('Lead works again', await until(async () => (await statusOf(run.page, 'Lead')) === 'Working'), String(await statusOf(run.page, 'Lead')))
     const again = await asCodex('session', 'send', '--to', 'Lead', '--message', 'Kept across a quit')
     check('held again', again.ok && again.message.startsWith('Held for "Lead"'), JSON.stringify(again))
-    check('and kept', await until(() => heldNow()?.length === 1), JSON.stringify(heldNow()))
+    check('and kept', await until(async () => {
+      const messages = heldNow()
+      return messages?.length === 1 && messages[0].text.endsWith('Kept across a quit') &&
+        (await statusOf(run.page, 'Lead')) === 'Working' && typedInLead('Kept across a quit') === 0
+    }), JSON.stringify(heldNow()))
     await quit(run)
   }
   check('quitting as usual ends the host', await until(() => !alive(host), 15_000), String(host))
