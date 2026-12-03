@@ -332,14 +332,50 @@ export function JumpPalette(props: {
   const worktrees = trees?.folder === props.currentFolder ? trees?.result : undefined
   const name = worktreeNameFrom(query)
   const projectTrees = worktrees && matchesProject(projectKey(worktrees.root, platform)) ? worktrees : null
+  const represented = new Set<string>()
+  const unknown = new Map<string, string>()
+  if (typed && projectTrees) {
+    const paths = new Set(projectTrees.worktrees.map((tree) => projectKey(tree.path, platform)))
+    for (const session of props.state.sessions) {
+      if (session.draft || session.archived) continue
+      if (session.worktree) {
+        represented.add(projectKey(session.worktree.path, platform))
+        continue
+      }
+      const cwd = projectKey(session.cwd, platform)
+      if (paths.has(cwd)) represented.add(cwd)
+      else if (projectTrees.worktrees.some((tree) => isFolderIn(session.cwd, tree.path))) unknown.set(cwd, session.cwd)
+    }
+  }
+  // A saved session without worktree metadata may be in a nested repository. Use Git to
+  // identify its checkout, and keep the results when only the search text changes.
+  const repo = typed ? projectTrees?.root : undefined
+  const folders = JSON.stringify([...unknown.values()].sort())
+  const [lookup, setLookup] = useState<{ repo: string; folders: string; paths: ReadonlySet<string> }>()
+  useEffect(() => {
+    if (!repo || folders === '[]') return
+    let live = true
+    const read = async () => {
+      const paths = new Set<string>()
+      for (const folder of JSON.parse(folders) as string[]) {
+        const found = await window.oyakata.worktreeOf(folder).catch(() => null)
+        if (!live) return
+        if (found && projectKey(found.root, platform) === projectKey(repo, platform)) paths.add(projectKey(found.path, platform))
+      }
+      setLookup({ repo, folders, paths })
+    }
+    void read()
+    return () => { live = false }
+  }, [repo, folders, platform])
+  const resolved = lookup && lookup.repo === repo && lookup.folders === folders ? lookup.paths : undefined
+  const worktreeResultsReady = folders === '[]' || resolved !== undefined
   const needle = query.trim().normalize('NFC').toLowerCase()
-  const existing = typed && projectTrees ? projectTrees.worktrees.filter((tree) =>
-    [folderName(tree.path), tree.branch].some((part) => part.normalize('NFC').toLowerCase().includes(needle)) &&
-    !props.state.sessions.some((session) => !session.draft && !session.archived && (session.worktree
-      ? projectKey(session.worktree.path, platform) === projectKey(tree.path, platform)
-      : isFolderIn(session.cwd, tree.path)))
-  ).slice(0, RECENT_JUMPS) : []
-  const create = projectTrees && name &&
+  const existing = typed && projectTrees && worktreeResultsReady ? projectTrees.worktrees.filter((tree) => {
+    const path = projectKey(tree.path, platform)
+    return !represented.has(path) && !resolved?.has(path) &&
+      [folderName(tree.path), tree.branch].some((part) => part.normalize('NFC').toLowerCase().includes(needle))
+  }).slice(0, RECENT_JUMPS) : []
+  const create = projectTrees && name && worktreeResultsReady &&
     !projectTrees.worktrees.some((tree) => folderName(tree.path).toLowerCase() === name.toLowerCase() || tree.branch.toLowerCase() === needle)
     ? { root: projectTrees.root, name }
     : undefined

@@ -42,6 +42,14 @@ const tree = join(repo, '.claude', 'worktrees', 'feature')
 git(repo, 'worktree', 'add', '-q', '-b', 'feature/changes', tree, 'main')
 const externalTree = join(userData, 'external-worktree')
 git(repo, 'worktree', 'add', '-q', '-b', 'outside/topic', externalTree, 'main')
+const nestedRepo = join(externalTree, 'nested-repository')
+mkdirSync(nestedRepo)
+git(nestedRepo, 'init', '-q', '-b', 'main')
+git(nestedRepo, 'commit', '-q', '--allow-empty', '-m', 'nested')
+const usedTree = join(userData, 'external-in-use')
+git(repo, 'worktree', 'add', '-q', '-b', 'outside/in-use', usedTree, 'main')
+const legacyFolder = join(usedTree, 'subfolder')
+mkdirSync(legacyFolder)
 writeFileSync(join(tree, 'feature.ts'), 'export const a = 1\n')
 git(tree, 'add', 'feature.ts')
 git(tree, 'commit', '-q', '-m', 'feature')
@@ -104,6 +112,8 @@ writeFileSync(
       { id: 's_tree', vendor: 'shell', cwd: tree, title: 'In the worktree', createdAt: 1, lastActiveAt: 3, existingWorktree: { root: repo, path: tree, branch: 'feature/changes' } },
       { id: 's_repo', vendor: 'shell', cwd: repo, title: 'In the repository', createdAt: 2, lastActiveAt: 2 },
       { id: 's_local', vendor: 'shell', cwd: localTree, title: 'No remote', createdAt: 3, lastActiveAt: 1, existingWorktree: { root: local, path: localTree, branch: 'side' } },
+      { id: 's_nested', vendor: 'shell', cwd: nestedRepo, title: 'Nested repository', createdAt: 4, lastActiveAt: 1 },
+      { id: 's_legacy', vendor: 'shell', cwd: legacyFolder, title: 'Legacy session', createdAt: 5, lastActiveAt: 1 },
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_tree', tabs: ['s_tree', 's_repo', 's_local'] } }],
     activeWorkbenchId: 'wb_main',
@@ -174,10 +184,12 @@ try {
   await page.getByTitle('Close the New session page').click()
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
   await page.keyboard.press('Control+j')
-  await jump.getByRole('textbox').fill('outside/topic')
+  await jump.getByRole('textbox').fill('outside/')
   await jump.getByRole('option', { name: /external-worktree.*outside\/topic/ }).waitFor()
-  check('a worktree made outside the app is available alongside session results',
+  check('a session in a nested repository does not hide its containing external worktree',
     await jump.getByText('Existing worktrees', { exact: true }).isVisible())
+  check('a legacy session in a worktree subfolder still represents its checkout',
+    (await jump.getByRole('option', { name: /external-in-use.*outside\/in-use/ }).count()) === 0)
   const checkoutsBefore = git(repo, 'worktree', 'list', '--porcelain')
   await jump.getByRole('textbox').press('Enter')
   await page.locator('.new-page .worktree-chip', { hasText: 'external-worktree' }).waitFor()
