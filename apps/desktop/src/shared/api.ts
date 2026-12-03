@@ -2,7 +2,14 @@
 // exposes an object of this shape as `window.oyakata`.
 
 import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PullRequestCheck } from '@oyakata/core'
-import type { GitHubBudgetRow, PullRequestActivity } from '@oyakata/core'
+import type { GitHubBudgetRow, PullRequestActivity, SystemRoom } from '@oyakata/core'
+
+export interface SessionResourcesSnapshot {
+  room: SystemRoom | null
+  processes: { id: string; pid: number }[]
+}
+
+export const TERMINAL_WINDOW_PREFIX = 'oyakata-terminal:'
 
 export interface BrowserDownload {
   id: string
@@ -113,6 +120,14 @@ export interface WorktreeState {
   ignored: string[]
   /** Null when it could not be found out. */
   unmerged: boolean | null
+}
+
+export interface ArchivedWorktreeCandidate {
+  id: string
+  title: string
+  branch: string
+  path: string
+  head: string
 }
 
 /**
@@ -330,6 +345,7 @@ export interface OyakataApi {
   workbenchesElsewhere(): Promise<string[]>
   /** Every running session's status (each told as it changes with onAgentStatus). */
   agentStatuses(): Promise<[string, SessionStatus][]>
+  sessionResources(): Promise<SessionResourcesSnapshot>
   /** Opens or closes the phone's page (see MobileStatus). */
   mobileOpen(open: boolean): Promise<MobileStatus>
   /**
@@ -478,6 +494,8 @@ export interface OyakataApi {
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
+  archivedWorktreeCandidates(): Promise<ArchivedWorktreeCandidate[]>
+  cleanArchivedWorktree(id: string, head: string): Promise<boolean>
   worktreeHasChanges(root: string, path: string): Promise<boolean>
   /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
   makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }>

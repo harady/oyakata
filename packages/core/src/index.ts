@@ -144,7 +144,7 @@ export interface Session {
   unread?: true
   /** Put away: not listed with the others and in no workbench, kept to come back to. */
   archived?: true
-  /** When it was archived (ms since 1970): its worktree is taken away a month after that (see archivedWorktreesToRemove). */
+  /** When it was archived (ms since 1970), used to find older worktrees for cleanup. */
   archivedAt?: number
   /** The session that started it with `oyakata session new`, by its name then. */
   startedBy?: string
