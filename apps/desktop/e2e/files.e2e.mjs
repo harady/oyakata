@@ -9,7 +9,7 @@ import { _electron as electron } from 'playwright-core'
 import { questionsOf } from './dialogs.mjs'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -246,8 +246,7 @@ try {
   await page.waitForSelector('.pane .xterm')
   check('open or not is remembered', await side.waitFor({ timeout: 5000 }).then(() => true, () => false))
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

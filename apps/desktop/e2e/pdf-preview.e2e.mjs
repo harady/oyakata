@@ -1,6 +1,6 @@
 // The Files tree and a chat link share a local PDF tab without losing the reading position.
 import assert from 'node:assert/strict'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -122,5 +122,4 @@ try {
   console.log('PASS Files and chat open one sandboxed PDF tab and preserve its reading position')
 } finally {
   await app.close().catch(() => {})
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
 }
