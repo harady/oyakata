@@ -41,6 +41,7 @@ const badResume = join(userData, 'bad-resume')
 const activeOnRead = join(userData, 'thread-active')
 const releaseFollowUps = join(userData, 'release-follow-ups')
 const finishFirstCompaction = join(userData, 'finish-first-compaction')
+const finishFailedCompaction = join(userData, 'finish-failed-compaction')
 const finishHello = join(userData, 'finish-hello')
 const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prompt')
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
@@ -184,13 +185,8 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         if (!fails) appendFileSync(file, JSON.stringify({ type: 'compacted', payload: { message: '', replacement_history: [] } }) + '\\n')
         out({ method: 'turn/completed', params: { threadId, turn: { id: compactingTurn, status: fails ? 'failed' : 'completed', error: fails ? { message: 'Compaction failed during the turn.' } : null } } })
       }
-      if (compactions === 1) {
-        const timer = setInterval(() => {
-          if (!existsSync(${JSON.stringify(finishFirstCompaction)})) return
-          clearInterval(timer)
-          finish()
-        }, 50)
-      } else setTimeout(finish, 2200)
+      const signal = fails ? ${JSON.stringify(finishFailedCompaction)} : ${JSON.stringify(finishFirstCompaction)}
+      void waitForSignal(signal).then(finish)
     } else if (m.method === 'turn/interrupt') {
       out({ id: m.id, result: {} })
       if (held) {
@@ -549,6 +545,8 @@ try {
   check('a rejected request shows why', await until(async () => (await compactAlert.innerText()).includes('Compaction rejected by the server.')))
   check('a rejected request clears progress', !(await compacting.isVisible()))
   await openCompact()
+  check('an accepted compaction shows progress before it fails', await until(() => compacting.isVisible()))
+  writeFileSync(finishFailedCompaction, '')
   check('an accepted but failed compaction shows why', await until(async () => (await compactAlert.innerText()).includes('Compaction failed during the turn.')))
   check('a failed turn clears progress too', !(await compacting.isVisible()))
 
