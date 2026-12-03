@@ -7,7 +7,7 @@
 import { powerMonitor } from 'electron'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { addRuns, cleanLaunchOptions, cleanPrecheck, decideDue, nextDue, parseSchedule, quoteShellArg, sessionEnv, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import { addRuns, cleanCatchUpMinutes, cleanLaunchOptions, cleanPrecheck, decideDue, nextDue, parseSchedule, quoteShellArg, sessionEnv, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
 import { runHidden } from './hiddenRun'
 
 /** What starting a run gave: the session it started, or why it did not. */
@@ -66,6 +66,7 @@ export function parseTask(value: unknown): ScheduledTask | null {
   if (!schedule || typeof t.id !== 'string' || !/^[\w-]{1,64}$/.test(t.id)) return null
   if (typeof t.vendor !== 'string' || typeof t.cwd !== 'string' || !t.cwd || typeof t.prompt !== 'string' || !t.prompt.trim()) return null
   const launch = t.vendor === 'shell' ? undefined : cleanLaunchOptions(t.launch)
+  const catchUpMinutes = cleanCatchUpMinutes(t.catchUpMinutes)
   return {
     id: t.id,
     name: typeof t.name === 'string' && t.name.trim() ? t.name.trim().slice(0, 120) : t.prompt.trim().slice(0, 60),
@@ -77,6 +78,7 @@ export function parseTask(value: unknown): ScheduledTask | null {
     ...(launch ? { launch } : {}),
     ...(t.worktree === true ? { worktree: true } : {}),
     ...(cleanPrecheck(t.precheck) ? { precheck: cleanPrecheck(t.precheck) } : {}),
+    ...(catchUpMinutes !== undefined ? { catchUpMinutes } : {}),
     createdAt: typeof t.createdAt === 'number' ? t.createdAt : Date.now(),
   }
 }

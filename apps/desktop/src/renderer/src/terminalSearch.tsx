@@ -120,6 +120,7 @@ export function TerminalLinkMenu(props: {
   chatSession: string | null
   onPreviewHtml: (path: string) => void
   onOpenBrowser?: (url: string) => void
+  keepUrlMenuOnCopy?: boolean
   onQuickCommands?: () => void
   fileActions?: readonly { label: string; run: () => void }[]
   onClose: () => void
@@ -192,7 +193,10 @@ export function TerminalLinkMenu(props: {
             <MenuItem label={t('Copy file name')} onPick={pick(() => window.oyakata.copyText(folderName(paths.full)))} />
           </>
         ) : (
-          <MenuItem label={t('Copy link')} onPick={pick(() => window.oyakata.copyText(link.target))} />
+          <MenuItem label={t('Copy link')} onPick={() => {
+            if (!props.keepUrlMenuOnCopy) onClose()
+            window.oyakata.copyText(link.target)
+          }} />
         )}
         {props.onQuickCommands && <><hr /><MenuItem label={t('Quick commands…')} onPick={pick(props.onQuickCommands)} /></>}
         {props.fileActions?.length ? <>
