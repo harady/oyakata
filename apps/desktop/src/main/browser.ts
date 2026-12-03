@@ -66,6 +66,9 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void, 
         if (!url || url === 'about:blank' || !loadable(url)) return
         event.preventDefault()
         if (!input.isAutoRepeat) onCopy(url)
+      } else if (input.shift && key === 't') {
+        event.preventDefault()
+        if (!input.isAutoRepeat && !page.isDestroyed()) page.send('browser:reopen')
       } else if (!input.shift && (key === 'f' || key === 'l')) {
         event.preventDefault()
         if (!input.isAutoRepeat && !page.isDestroyed()) page.send('browser:shortcut', guest.id, key === 'f' ? 'find' : 'address')

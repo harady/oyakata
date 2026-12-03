@@ -173,6 +173,11 @@ const api: OyakataApi = {
     ipcRenderer.on('browser:shortcut', listener)
     return () => ipcRenderer.removeListener('browser:shortcut', listener)
   },
+  onBrowserReopen: (cb) => {
+    const listener = () => cb()
+    ipcRenderer.on('browser:reopen', listener)
+    return () => ipcRenderer.removeListener('browser:reopen', listener)
+  },
   browserDownloads: (guestId) => ipcRenderer.invoke('browser:downloads', guestId),
   onBrowserDownloads: (cb) => {
     const listener = (_e: IpcRendererEvent, guestId: number, rows: BrowserDownload[]) => cb(guestId, rows)
