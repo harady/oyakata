@@ -901,6 +901,16 @@ export function canOpenTerminalWindow(id: string): boolean {
   return !!d.detached || (!!d.host.parentElement && d.host.parentElement !== pool)
 }
 
+function moveTerminalDrawing(d: Drawing, container: HTMLElement): void {
+  // Xterm changes its rendering window when opened again. Its debouncer can still be waiting
+  // for an animation frame in the window it is leaving. Cancel that frame before a popup closes,
+  // so the next refresh can ask the new window for a frame.
+  const term = d.term as Terminal & { _core?: { _renderService?: { _renderDebouncer?: { dispose?: () => void } } } }
+  term._core?._renderService?._renderDebouncer?.dispose?.()
+  container.appendChild(d.host)
+  d.term.open(d.host)
+}
+
 /** Moves the existing drawing. Its process and all keyboard and output handling stay with this page. */
 export function openTerminalWindow(session: Session): void {
   const { id, title } = session
@@ -940,9 +950,7 @@ export function openTerminalWindow(session: Session): void {
   button.addEventListener('click', () => popup.focus())
   source.appendChild(button)
   d.detached = { window: popup, button }
-  body.appendChild(d.host)
-  // Opening an already-open xterm rebinds its rendering to the element's current window.
-  d.term.open(d.host)
+  moveTerminalDrawing(d, body)
   const size = new ResizeObserver(() => safeFit(d))
   size.observe(body)
   popup.addEventListener('pagehide', () => {
@@ -953,8 +961,7 @@ export function openTerminalWindow(session: Session): void {
     d.detached = undefined
     if (entries.get(id)?.drawing !== d) return
     const pane = original?.isConnected ? original : poolElement()
-    pane.appendChild(d.host)
-    d.term.open(d.host)
+    moveTerminalDrawing(d, pane)
     if (pane === pool) parkDrawing(id, true)
     else showSession(id)
   }, { once: true })

@@ -104,8 +104,12 @@ try {
   // same session even when its tab is hidden and shown again.
   const openTerminalWindow = async () => {
     await first.locator('.pane .tab', { hasText: 'One' }).click({ button: 'right' })
-    const opened = app.waitForEvent('window', { timeout: 15_000 })
-    await first.getByRole('menuitem', { name: 'Open terminal in new window' }).click({ timeout: 10_000 })
+    const action = first.getByRole('menu', { name: 'Tab', exact: true }).getByText('Open terminal in new window', { exact: true })
+    await action.waitFor({ timeout: 10_000 })
+    const [opened] = await Promise.all([
+      app.waitForEvent('window', { timeout: 15_000 }),
+      action.click(),
+    ])
     return opened
   }
   await first.evaluate(() => { globalThis.testOriginalTerminal = document.querySelector('.pane .xterm') })
