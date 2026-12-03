@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -266,7 +266,7 @@ try {
   const declinedFirst = await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('approval: declined'), null, { timeout: 5_000 }).then(() => true, () => false)
   check('Esc in the terminal answers it there', declinedFirst, await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.slice(-300)))
   const menuItems = (await tabMenuItems()).join(',')
-  check('a Codex tab offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Open terminal in new window,Quick commands…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Split terminal right,Split terminal down,Close tab$/.test(menuItems), menuItems)
+  check('a Codex tab offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy session ID,Open terminal in new window,Quick commands…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Split terminal right,Split terminal down,Close tab$/.test(menuItems), menuItems)
   check('the pane header has no Terminal | Chat switch', (await page.locator('.view-switch').count()) === 0)
 
   await showAs('Chat')
@@ -547,8 +547,7 @@ try {
   check('an unknown terminal menu still offers Show terminal',
     await fallback.getByRole('button', { name: 'Show terminal' }).isVisible() && await chat.locator('.question-option').count() === 0)
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

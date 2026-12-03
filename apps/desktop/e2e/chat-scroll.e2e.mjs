@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -406,8 +406,7 @@ With a second paragraph about it.` }] } })
     check('and the message box holds what was typed', (await again.locator('.chat').getByRole('textbox').inputValue()) === 'kept while folded')
   }
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

@@ -10,7 +10,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -101,9 +101,8 @@ try {
   const hooks = join(grokHome, 'hooks')
   check('nothing is placed in Grok’s own settings', !existsSync(hooks) || readdirSync(hooks).length === 0, existsSync(hooks) ? readdirSync(hooks).join(', ') : '')
 } finally {
-  await app.close()
+  await app.close().catch(() => {})
   await sleep(1000)
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

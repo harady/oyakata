@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import {
   CODEX_PERMISSION_TIMEOUT_SEC,
   CODEX_STATUS_HOOKS,
+  claudeHookSettings,
   codexHookArgs,
   codexHookIdentity,
   codexHookRelay,
@@ -16,6 +17,15 @@ import {
 
 const sha256Hex = (text: string) => createHash('sha256').update(text).digest('hex')
 const ENDPOINT = 'http://127.0.0.1:51234/hook/0123abcd?session=s_abc123'
+
+test('turning status hooks off keeps the approval relay for both agents', () => {
+  assert.deepEqual(Object.keys(claudeHookSettings(ENDPOINT, false).hooks), ['PermissionRequest'])
+  const args = codexHookArgs('/data/status.sh', 'linux', sha256Hex, '/data/permission.sh', false)
+  assert.ok(args)
+  assert.equal(args.length, 4)
+  assert.match(args[1]!, /^hooks\.PermissionRequest=.*\/data\/permission\.sh/)
+  assert.match(args[3]!, /^hooks\.state=/)
+})
 
 test('the trust identity has the shape Codex hashes', () => {
   // Checked against hashes that Codex 0.172 wrote to its config after a user

@@ -12,7 +12,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime } from './testClock.mjs'
@@ -27,6 +27,7 @@ const out = (who, what) => join(userData, `${who}.${what}.txt`)
 const read = (who, what) => (existsSync(out(who, what)) ? readFileSync(out(who, what), 'utf8').replace(/\r\n?/g, '\n') : '')
 const cue = (who, what) => writeFileSync(out(who, 'cue'), what)
 const THREAD = '0a0b0c0d-2222-7222-8333-944455566677'
+const firstLongPrompt = 'please work long'
 
 // Codex's app-server, a stand-in: a turn whose message says "work long" lasts until the test says
 // 'finish'; any other ends at once. A message into the turn under way is taken, unless it says
@@ -42,6 +43,7 @@ if (!args.includes('app-server')) setInterval(() => {}, 1000)
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 let n = 0
 let turn = null
+const reportStarted = () => out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
 const complete = () => {
   if (!turn) return
   const done = turn
@@ -56,6 +58,7 @@ setInterval(() => {
   if (what === 'finish') complete()
   if (what === 'ack') acknowledge?.()
   if (what === 'refuse-start') refuseStart?.()
+  if (what === 'started') reportStarted()
 }, 100)
 let acknowledge
 let refuseStart
@@ -76,7 +79,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', (d
         acknowledge = undefined
         turn = 'turn-' + ++n
         out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
-        out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
+        if (!text.endsWith(${JSON.stringify('\n' + firstLongPrompt)})) reportStarted()
         if (!text.includes('work long')) setTimeout(complete, 300)
       }
       if (text.includes('wait for start acknowledgement')) acknowledge = accept
@@ -331,10 +334,14 @@ try {
   await passRateLimitWindow()
 
   // B. A Codex chat at work takes a message in the middle of its turn.
-  const start = await send('s_lead', 'Codex chat', 'please work long')
+  const start = await send('s_lead', 'Codex chat', firstLongPrompt)
   check('a message to the Codex chat at rest starts a turn', start.ok && start.message === 'Sent to "Codex chat"', JSON.stringify(start))
-  const opened = () => sent().find((m) => m.method === 'turn/start' && textOf(m).includes('please work long'))
+  const opened = () => sent().find((m) => m.method === 'turn/start' && textOf(m).endsWith('\n' + firstLongPrompt))
   check('it starts a turn with it', await until(() => !!opened(), 20_000), JSON.stringify(sent().slice(-2)).slice(0, 300))
+  // Let mail observe the start after it has acknowledged the turn. A start notification sharing
+  // the reply's packet can arrive before mail records the acknowledgement, leaving the next
+  // delivery waiting for the fallback guard after this turn is over.
+  cue('codex', 'started')
   check('the Codex chat works', await until(async () => (await statusOf('Codex chat')) === 'Working'), String(await statusOf('Codex chat')))
   const steered = await send('s_helper', 'Codex chat', 'steer me in')
   check('a message to it at work goes in at once, into the turn it is working on', steered.ok && steered.message === 'Sent to "Codex chat", into the turn it is working on', JSON.stringify(steered))
@@ -549,12 +556,7 @@ try {
   check('and never that it went in', noNewDeliveryNotices(toldInBeforeStop),
     `${senders.map(codexDeliveryNotices)} vs ${toldInBeforeStop}`)
 } finally {
-  await app.close()
-  try {
-    rmSync(userData, { recursive: true, force: true, maxRetries: 3 })
-  } catch {
-    // Windows may still hold a file a moment.
-  }
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

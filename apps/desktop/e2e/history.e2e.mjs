@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -389,12 +389,7 @@ try {
     saved().sessions.some((session) => session.vendorSessionId === olderId && session.cwd === other && !session.chatOnly) &&
     launches().some((args) => Array.isArray(args) && !args.includes('-p') && args[args.indexOf('--resume') + 1] === olderId)))
 } finally {
-  await electronApp.close()
-  try {
-    rmSync(userData, { recursive: true, force: true, maxRetries: 3 })
-  } catch {
-    // Windows may still hold a file a moment.
-  }
+  await electronApp.close().catch(() => {})
 }
 if (failed) {
   console.log(`${failed} failed`)

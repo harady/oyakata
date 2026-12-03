@@ -273,8 +273,25 @@ try {
   await editorFont.press('Enter')
   await shot('settings-5-fonts.png')
 
+  await modal.locator('.settings-nav').getByRole('button', { name: 'Agents', exact: true }).click()
+  const statusHooks = modal.getByRole('checkbox', { name: 'Agent status hooks' })
+  check('old settings enable status hooks', await statusHooks.isChecked())
+  await statusHooks.uncheck()
+  check('turning status hooks off is saved', await waitUntil(() => saved().settings?.agentStatusHooks === false))
+  const standIn = join(userData, 'status-stand-in.cjs')
+  writeFileSync(standIn, 'setInterval(() => {}, 1000)\n')
+  const probeId = 's_status_probe'
+  const probe = await page.evaluate(({ cwd, script, sessionId }) => window.oyakata.spawn({
+    cwd, sessionId, vendor: 'claude', command: `node "${script}"`, cols: 80, rows: 25,
+  }), { cwd: userData, script: standIn, sessionId: probeId })
+  const probeSettings = join(userData, 'session-hooks', probeId, 'claude-settings.json')
+  check('a new terminal uses activity with only the approval hook',
+    probe.ok && probe.statusSource === 'activity' &&
+    Object.keys(JSON.parse(readFileSync(probeSettings, 'utf8')).hooks).join(',') === 'PermissionRequest')
+  await page.evaluate((id) => window.oyakata.stopProcess(id), probeId)
+  await statusHooks.check()
+  check('turning status hooks back on clears the override', await waitUntil(() => saved().settings?.agentStatusHooks === undefined))
   if (process.platform === 'win32') {
-    await modal.locator('.settings-nav').getByRole('button', { name: 'Agents', exact: true }).click()
     const preset = modal.getByLabel('Shell preset')
     const shell = modal.getByRole('textbox', { name: 'Shell and its arguments' })
     const kept = async (command) => {

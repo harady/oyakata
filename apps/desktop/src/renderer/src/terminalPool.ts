@@ -254,6 +254,7 @@ function wireIpc(): void {
     const e = entries.get(id)
     if (e?.drawing) drawOutput(id, e, e.drawing, data, again, size)
   })
+  window.oyakata.onWorktreeSlept((ids) => ids.forEach(forgetTerminal))
   window.oyakata.onExit((id, code, error, tail) => {
     noteCompacting(id, false)
     setupEnded(id, code)
@@ -1924,8 +1925,14 @@ function emitVendorSession(sessionId: string, vendorSessionId: string): void {
 
 /** Stops the process and forgets the terminal. */
 export function dispose(sessionId: string): void {
-  const e = entries.get(sessionId)
   window.oyakata.kill(sessionId)
+  forgetTerminal(sessionId)
+}
+
+/** Lets go of cached terminal state after a process has been told to stop. */
+function forgetTerminal(sessionId: string): void {
+  const e = entries.get(sessionId)
+  const drewElsewhere = drawnElsewhere.delete(sessionId)
   forgetWorking(sessionId)
   // Gone (removed, archived): it does not start by itself when its folder comes back.
   refusedForFolder.delete(sessionId)
@@ -1936,13 +1943,14 @@ export function dispose(sessionId: string): void {
   goOnGiven.delete(sessionId)
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
-  if (!e) return
-  if (infos.has(sessionId)) setInfo(sessionId, undefined)
-  disposeDrawing(sessionId, e)
-  scheduleRelease()
-  entries.delete(sessionId)
+  if (e) {
+    if (infos.has(sessionId)) setInfo(sessionId, undefined)
+    disposeDrawing(sessionId, e)
+    scheduleRelease()
+    entries.delete(sessionId)
+  }
   // It no longer runs: a session brought back (from the archive) starts from not started.
-  for (const l of statusListeners) l(sessionId, 'not-started')
+  if (e || drewElsewhere) for (const l of statusListeners) l(sessionId, 'not-started')
 }
 
 function disposeDrawing(id: string, e: Entry): void {
@@ -2161,14 +2169,17 @@ function showLinkMenu(e: MouseEvent, link: TerminalLink): void {
   window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail }))
 }
 
-/** Modifier-click opens directly. Plain clicks on web links offer the choice of browser or copy. */
+/** Modifier-click opens directly. The web-link setting only affects an unmodified click. */
 function openLink(e: MouseEvent, link: TerminalLink, term?: Terminal): void {
   if (e.button !== 0) return
   if (e.ctrlKey || e.metaKey) {
     if (link.kind === 'url') openWebLink(link.target, e.shiftKey)
     else openTerminalLink(link)
-  } else if (term && term.modes.mouseTrackingMode === 'none' && !term.hasSelection() && !e.altKey && !e.shiftKey && /^https?:\/\//i.test(link.target)) {
-    showLinkMenu(e, link)
+  } else if (link.kind === 'url' && /^https?:\/\//i.test(link.target) &&
+    term?.modes.mouseTrackingMode === 'none' && !term.hasSelection() && !e.altKey && !e.shiftKey) {
+    const action = settingsSource()?.terminalUrlClick
+    if (action === 'open') openWebLink(link.target, false)
+    else if (action !== 'modifier') showLinkMenu(e, link)
   }
 }
 
@@ -2192,7 +2203,12 @@ export function openTerminalLink(link: TerminalLink): void {
 /** The pointer is on a link (or left it): remember it for a right-click, and say how it opens. */
 function pointAt(host: HTMLElement, e: MouseEvent | null, link: TerminalLink | null): void {
   hovered = e ? link : null
-  host.title = !e ? '' : link?.kind === 'url' && /^https?:\/\//i.test(link.target) ? t('Click for link actions') : t('Ctrl+click to open')
+  if (!e) host.title = ''
+  else if (link?.kind !== 'url' || !/^https?:\/\//i.test(link.target)) host.title = t('Ctrl+click to open')
+  else {
+    const action = settingsSource()?.terminalUrlClick
+    host.title = t(action === 'open' ? 'Click to open' : action === 'modifier' ? 'Ctrl+click to open' : 'Click for link actions')
+  }
 }
 
 /** Files on disk this session's output names, checked once each. */
