@@ -420,7 +420,18 @@ function closeFileTabs(
   close()
 }
 
-type CommandPreview = { sessionId: string; shellId: string; workbenchId: string; name: string; url: string }
+type CommandPreview = {
+  sessionId: string
+  shellId: string
+  workbenchId: string
+  name: string
+  url: string
+  stop?: 'stopping' | 'failed'
+}
+
+function canStopCommandPreview(preview: CommandPreview): boolean {
+  return preview.stop !== 'stopping' && terminals.statusOf(preview.shellId) !== 'not-started'
+}
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
@@ -498,6 +509,18 @@ export function App() {
       return kept.length === was.length ? was : kept
     })
   }, [previewSessions])
+  const stopCommandPreview = async (preview: CommandPreview) => {
+    if (!canStopCommandPreview(preview)) return
+    setCommandPreviews((was) => was.map((item) => item.shellId === preview.shellId ? { ...item, stop: 'stopping' } : item))
+    const stopped = await window.oyakata.stopProcess(preview.shellId).catch(() => false)
+    if (stopped) {
+      terminals.dispose(preview.shellId)
+      update((s) => removeTaskShell(s, preview.shellId))
+    }
+    setCommandPreviews((was) => stopped
+      ? was.filter((item) => item.shellId !== preview.shellId)
+      : was.map((item) => item.shellId === preview.shellId ? { ...item, stop: 'failed' } : item))
+  }
   useEffect(() => {
     const leaving = (event: BeforeUnloadEvent) => {
       if (hasFileEdits()) event.returnValue = false
@@ -1479,13 +1502,27 @@ export function App() {
       if (!previews.length) return null
       return (
         <div className="chat-command-previews" role="region" aria-label={t('Local previews')}>
+          {previews.length > 1 && <div className="chat-command-preview-actions">
+            <button className="mini" disabled={!previews.every(canStopCommandPreview)}
+              onClick={() => previews.forEach((preview) => void stopCommandPreview(preview))}>
+              {t('Stop all previews')}
+            </button>
+          </div>}
           {previews.map((preview) => (
             <div className="chat-command-preview" key={preview.shellId}>
               <span className="chat-command-preview-text">
                 <strong>{preview.name}</strong>
                 <span title={preview.url}>{preview.url}</span>
+                {preview.stop === 'failed' && <span role="status">{t('Could not stop this preview. Try again.')}</span>}
               </span>
-              <button className="mini" onClick={() => openPage(preview.url, true, paneId)}>{t('Open in browser')}</button>
+              <span className="chat-command-preview-actions">
+                <button className="mini" onClick={() => openPage(preview.url, true, paneId)}>{t('Open in browser')}</button>
+                <button className="mini" disabled={!canStopCommandPreview(preview)} aria-label={t('Stop preview {name}', { name: preview.name })}
+                  title={t('Stop the preview and close its terminal')}
+                  onClick={() => void stopCommandPreview(preview)}>
+                  {t(preview.stop === 'stopping' ? 'Stopping…' : 'Stop')}
+                </button>
+              </span>
             </div>
           ))}
         </div>
