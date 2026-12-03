@@ -12,7 +12,7 @@ import { _electron as electron } from 'playwright-core'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { questionsOf } from './dialogs.mjs'
@@ -805,10 +805,7 @@ try {
   const afterDelete = await page.evaluate((folder) => window.oyakata.createWorktree(folder, { name: 'default-source' }), repo)
   check('a deleted preference falls back to the repository default', restoreDefault?.default === 'origin/main' && afterDelete.ok && existsSync(join(afterDelete.path, 'REMOTE.md')))
 } finally {
-  await app.close()
-  // git keeps the worktrees' bookkeeping in the repository, which goes with the folder. The session
-  // host, whose copy is in the folder, may take a moment more to end.
-  rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

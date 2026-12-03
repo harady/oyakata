@@ -16,6 +16,7 @@ export interface ListView {
   /** Oldest (or A) first when true. */
   ascending: boolean
   statusFilter?: (typeof STATUS_FILTERS)[number]['key']
+  hideDetached?: true
 }
 
 export const DEFAULT_LIST_VIEW: ListView = { groupBy: 'folder', sortBy: 'updated', ascending: false }
@@ -33,6 +34,7 @@ export function parseListView(raw: unknown): ListView {
     ascending: typeof r.ascending === 'boolean' ? r.ascending : DEFAULT_LIST_VIEW.ascending,
     ...(typeof r.projectFilter === 'string' && r.projectFilter && { projectFilter: r.projectFilter }),
     ...(statusFilter && { statusFilter }),
+    ...(r.hideDetached === true && { hideDetached: true }),
   }
 }
 
@@ -42,7 +44,8 @@ export function isDefaultListView(view: ListView): boolean {
     view.sortBy === DEFAULT_LIST_VIEW.sortBy &&
     view.ascending === DEFAULT_LIST_VIEW.ascending &&
     view.projectFilter === undefined &&
-    view.statusFilter === undefined
+    view.statusFilter === undefined &&
+    !view.hideDetached
   )
 }
 
@@ -105,6 +108,8 @@ function dateGroup(time: number, startOfToday: number): { key: string; label: st
 export interface ListContext {
   platform: string
   statusOf: (sessionId: string) => SessionStatus
+  /** Normalized paths reported by Git; a session's saved branch can be out of date. */
+  detachedWorktrees?: ReadonlySet<string>
   /** Local midnight today, for the date groups. */
   startOfToday: number
 }
@@ -130,7 +135,10 @@ export function groupSessions(allSessions: readonly Session[], view: ListView, c
   const matches = view.statusFilter === ATTENTION_FILTER.key
     ? needsAttention
     : filter ? (status: SessionStatus) => filter.includes(status) : null
-  const sorted = (matches ? sessions.filter((s) => matches(ctx.statusOf(s.id))) : [...sessions]).sort(compareSessions(view))
+  const sorted = sessions.filter((s) =>
+    (!matches || matches(ctx.statusOf(s.id))) &&
+    !(view.hideDetached && s.worktree && ctx.detachedWorktrees?.has(projectKey(s.worktree.path, ctx.platform)))
+  ).sort(compareSessions(view))
   if (view.groupBy === 'none') return sorted.length ? [{ key: 'all', label: '', sessions: sorted }] : []
 
   if (view.groupBy === 'status') {

@@ -40,6 +40,16 @@ git(repo, 'remote', 'add', 'origin', remote)
 git(repo, 'push', '-q', 'origin', 'main')
 const tree = join(repo, '.claude', 'worktrees', 'feature')
 git(repo, 'worktree', 'add', '-q', '-b', 'feature/changes', tree, 'main')
+const externalTree = join(userData, 'external-worktree')
+git(repo, 'worktree', 'add', '-q', '-b', 'outside/topic', externalTree, 'main')
+const nestedRepo = join(externalTree, 'nested-repository')
+mkdirSync(nestedRepo)
+git(nestedRepo, 'init', '-q', '-b', 'main')
+git(nestedRepo, 'commit', '-q', '--allow-empty', '-m', 'nested')
+const usedTree = join(userData, 'external-in-use')
+git(repo, 'worktree', 'add', '-q', '-b', 'outside/in-use', usedTree, 'main')
+const legacyFolder = join(usedTree, 'subfolder')
+mkdirSync(legacyFolder)
 writeFileSync(join(tree, 'feature.ts'), 'export const a = 1\n')
 git(tree, 'add', 'feature.ts')
 git(tree, 'commit', '-q', '-m', 'feature')
@@ -102,6 +112,8 @@ writeFileSync(
       { id: 's_tree', vendor: 'shell', cwd: tree, title: 'In the worktree', createdAt: 1, lastActiveAt: 3, existingWorktree: { root: repo, path: tree, branch: 'feature/changes' } },
       { id: 's_repo', vendor: 'shell', cwd: repo, title: 'In the repository', createdAt: 2, lastActiveAt: 2 },
       { id: 's_local', vendor: 'shell', cwd: localTree, title: 'No remote', createdAt: 3, lastActiveAt: 1, existingWorktree: { root: local, path: localTree, branch: 'side' } },
+      { id: 's_nested', vendor: 'shell', cwd: nestedRepo, title: 'Nested repository', createdAt: 4, lastActiveAt: 1 },
+      { id: 's_legacy', vendor: 'shell', cwd: legacyFolder, title: 'Legacy session', createdAt: 5, lastActiveAt: 1 },
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_tree', tabs: ['s_tree', 's_repo', 's_local'] } }],
     activeWorkbenchId: 'wb_main',
@@ -171,6 +183,37 @@ try {
   await page.keyboard.press('Escape')
   await page.getByTitle('Close the New session page').click()
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
+  await page.keyboard.press('Control+j')
+  await jump.getByRole('textbox').fill('outside/')
+  await jump.getByRole('option', { name: /external-worktree.*outside\/topic/ }).waitFor()
+  check('a session in a nested repository does not hide its containing external worktree',
+    await jump.getByText('Existing worktrees', { exact: true }).isVisible())
+  check('a legacy session in a worktree subfolder still represents its checkout',
+    (await jump.getByRole('option', { name: /external-in-use.*outside\/in-use/ }).count()) === 0)
+  const checkoutsBefore = git(repo, 'worktree', 'list', '--porcelain')
+  await jump.getByRole('textbox').press('Enter')
+  await page.locator('.new-page .worktree-chip', { hasText: 'external-worktree' }).waitFor()
+  check('picking it prepares the existing checkout without creating a branch',
+    git(repo, 'worktree', 'list', '--porcelain') === checkoutsBefore)
+  await page.getByTitle('Close the New session page').click()
+  await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
+
+  const detachedRow = page.locator('button.session[data-session-id="s_local"]')
+  git(localTree, 'switch', '-q', '--detach')
+  await page.getByRole('button', { name: 'Group, sort and filter' }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Hide detached worktrees' }).click()
+  check('the sidebar can hide a worktree detached after the session started',
+    await until(page, async () => (await detachedRow.count()) === 0))
+  await page.keyboard.press('Control+j')
+  await jump.getByRole('textbox').fill('No remote')
+  check('a typed search can still find the hidden session', await jump.getByRole('option', { name: /No remote/ }).isVisible())
+  await page.keyboard.press('Escape')
+  git(localTree, 'switch', '-q', 'side')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  check('on returning to the window, a worktree back on its branch is visible again',
+    await until(page, async () => await detachedRow.isVisible()))
+  await page.getByRole('button', { name: 'Group, sort and filter' }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Hide detached worktrees' }).click()
 
   const projectName = page.locator('.project-name').filter({ hasText: repo.split(/[\\/]/).pop() })
   await page.evaluate(() => window.oyakata.setUnread('s_tree', true))
@@ -786,8 +829,7 @@ try {
   await page.locator('.right-side-head button', { hasText: '×' }).click()
   check('× closes the sidebar', await frame.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

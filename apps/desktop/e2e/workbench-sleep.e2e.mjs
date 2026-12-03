@@ -49,8 +49,20 @@ const shells = () => {
   const host = hostOf()
   if (!host) return 0
   return process.platform === 'win32'
-    ? spawnSync('powershell.exe', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "ParentProcessId=${host}" | Where-Object { $_.Name -ne 'conhost.exe' -and $_.Name -ne 'OpenConsole.exe' } | ForEach-Object { $_.ProcessId }`], { encoding: 'utf8' }).stdout.split(/\r?\n/).filter(Boolean).length
+    ? spawnSync('powershell.exe', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "ParentProcessId=${host}" | Where-Object { $_.Name -ne 'conhost.exe' -and $_.Name -ne 'OpenConsole.exe' } | ForEach-Object { $_.ProcessId }`], { encoding: 'utf8', windowsHide: true }).stdout.split(/\r?\n/).filter(Boolean).length
     : spawnSync('pgrep', ['-P', String(host)], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).length
+}
+const waitForShellCount = async (expected, timeout) => {
+  let count
+  await until(() => {
+    count = shells()
+    return count === expected
+  }, timeout)
+  return count
+}
+const checkShellCount = async (name, expected, timeout) => {
+  const count = await waitForShellCount(expected, timeout)
+  check(name, count === expected, String(count))
 }
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
 
@@ -77,7 +89,7 @@ try {
     try {
       const page = await app.firstWindow({ timeout: 20_000 })
       await page.locator('.sidebar').waitFor({ timeout: 20_000 })
-      check('every workbench’s sessions run at first', await until(() => shells() === 3, 30_000), String(shells()))
+      await checkShellCount('every workbench’s sessions run at first', 3, 30_000)
       // The menu of the workbench shown offers no Sleep: shown, it would wake at once.
       await row(page, 'Main').locator('.workbench').click({ button: 'right' })
       check('the workbench shown offers no Sleep', (await page.locator('.workbench-menu .menu-item', { hasText: /^Sleep/ }).count()) === 0)
@@ -85,7 +97,7 @@ try {
       await row(page, 'Other').locator('.workbench').click({ button: 'right' })
       await page.locator('.workbench-menu .menu-item', { hasText: /^Sleep/ }).click()
       check('a workbench put to sleep says so', await until(async () => (await row(page, 'Other').locator('.wb-asleep').count()) === 1), await row(page, 'Other').textContent())
-      check('its sessions stop', await until(() => shells() === 1, 15_000), String(shells()))
+      await checkShellCount('its sessions stop', 1, 15_000)
       check('it is kept asleep', await until(() => saved().workbenches.find((w) => w.id === 'wb_other')?.asleep === true))
       check('the workbench shown runs on', (await row(page, 'Main').locator('.wb-asleep').count()) === 0)
     } finally {
@@ -100,10 +112,15 @@ try {
       await page.locator('.sidebar').waitFor({ timeout: 20_000 })
       check('opened again, it is still asleep', (await row(page, 'Other').locator('.wb-asleep').count()) === 1)
       await sleep(4000)
-      check('and its sessions are not started', await until(() => shells() === 1, 15_000) && (await sleep(1500), shells() === 1), String(shells()))
+      let asleepCount = await waitForShellCount(1)
+      if (asleepCount === 1) {
+        await sleep(1500)
+        asleepCount = shells()
+      }
+      check('and its sessions are not started', asleepCount === 1, String(asleepCount))
       await row(page, 'Other').locator('.workbench').click()
       check('opened, it wakes', await until(async () => (await row(page, 'Other').locator('.wb-asleep').count()) === 0))
-      check('its sessions start again, the tab behind too', await until(() => shells() === 3, 30_000), String(shells()))
+      await checkShellCount('its sessions start again, the tab behind too', 3, 30_000)
       check('it is kept awake', await until(() => saved().workbenches.find((w) => w.id === 'wb_other')?.asleep === undefined))
     } finally {
       await app.close()
