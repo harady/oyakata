@@ -765,12 +765,12 @@ export function savedState(state: AppState): unknown {
     ...state,
     sessions: state.sessions.map((s) => {
       if (s.worktree?.existing) {
-        const { worktree, ...rest } = s
-        return { ...rest, existingWorktree: { root: worktree.root, path: worktree.path, branch: worktree.branch } }
+        const { worktree: { existing: _existing, keepsBranch: _keepsBranch, ...tree }, ...rest } = s
+        return { ...rest, existingWorktree: tree }
       }
       if (s.worktree?.keepsBranch) {
-        const { worktree, ...rest } = s
-        return { ...rest, worktreeOnBranch: { root: worktree.root, path: worktree.path, branch: worktree.branch } }
+        const { worktree: { keepsBranch: _keepsBranch, ...tree }, ...rest } = s
+        return { ...rest, worktreeOnBranch: tree }
       }
       return s
     }),
