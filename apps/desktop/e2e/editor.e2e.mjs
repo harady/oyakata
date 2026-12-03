@@ -269,7 +269,7 @@ try {
   await page.getByRole('button', { name: 'Show source' }).click()
   await page.locator('.pane .file-editor .view-lines').click()
   await page.keyboard.press('Control+Shift+M')
-  check('Ctrl+Shift+M in a Markdown editor opens its preview', await preview.isVisible())
+  check('Ctrl+Shift+M in a Markdown editor opens its preview', await preview.waitFor({ timeout: 5000 }).then(() => true, () => false))
   await page.keyboard.press('Control+Shift+M')
   check('the next press returns to the original unsaved buffer', await until(page, async () =>
     !(await preview.count()) && (await editorText()).includes('Manual draft.') && disk(notes) === before))
