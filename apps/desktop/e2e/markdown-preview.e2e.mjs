@@ -20,7 +20,7 @@ const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })
 writeFileSync(join(work, 'with-front.md'), '---\ntitle: Release notes\ntags: [a, b]\n---\n# Heading\n\nBody text.\n')
 const filler = Array.from({ length: 60 }, (_, i) => `Line ${i} of the text.\n`).join('\n')
-writeFileSync(join(work, 'long.md'), `# Guide\n\n**First** needle.\n\n${filler}\n## Second part\n\n${filler}\n### Detail\n\n${filler}\n## Last part\n\nFIRST needle.\n`)
+writeFileSync(join(work, 'long.md'), `# Guide\n\n**First** needle.\n\n${filler}\n## Second part\n\n${filler}\n### Detail\n\n${filler}\n## Last part\n\nFIRST needle.\n\nSoft wrapped\nphrase.\n\nSpace **around**  formatting.\n\nAcross a separate\n\nparagraph.\n\nHard wrapped  \nline.\n`)
 writeFileSync(join(work, 'flow.md'), '# Flow\n\n```mermaid\ngraph TD\n  A[Start] --> B[Done]\n```\n\nNot finished:\n\n```mermaid\ngraph TD\n  A -->\n```\n')
 writeFileSync(join(work, 'chart.mmd'), 'graph TD\n  X[Begin] --> Y[End]\n')
 writeFileSync(join(work, 'plain.md'), '# Only a heading\n\n---\n\nA rule above, not front matter.\n\n> [!WARNING]\n> Read **before** proceeding.\n\n> Ordinary quote.\n')
@@ -94,6 +94,18 @@ try {
   check('preview search finds the displayed words across inline formatting', await until(page, async () => await picked() === 'First needle'))
   await find.press('Enter')
   check('the next rendered occurrence is selected', await until(page, async () => await picked() === 'FIRST needle' && await preview.evaluate((p) => p.scrollTop > 500)))
+  await find.fill('Soft wrapped phrase.')
+  check('search follows the collapsed soft line break and highlights the original text',
+    await until(page, async () => await picked() === 'Soft wrapped\nphrase.'))
+  await find.fill('Space around formatting.')
+  check('the highlight maps a visible space back to a run of spaces across formatted text',
+    await until(page, async () => await picked() === 'Space around  formatting.'))
+  await find.fill('a separate paragraph.')
+  check('the search keeps two paragraphs separate',
+    await until(page, async () => await page.locator('.document-find .ts-count').innerText() === 'No results' && !(await picked())))
+  await find.fill('Hard wrapped line.')
+  check('a Markdown hard break still separates the two lines',
+    await until(page, async () => await page.locator('.document-find .ts-count').innerText() === 'No results' && !(await picked())))
   await find.press('Escape')
   check('closing preview search clears its highlight', await until(page, async () => !(await find.isVisible()) && !(await picked())))
   // With OYAKATA_SHOT set, a picture of the page is saved there (for a pull request).
