@@ -10,7 +10,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -113,8 +113,7 @@ try {
   writeFileSync(cue, '')
   check('once it ends, PowerShell is left, its last words kept', await until(async () => /exe agent done[\s\S]*PS [^\n]*>\s*$/.test(await screen(1))), (await screen(1)).slice(-300))
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true, maxRetries: 3 })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')
