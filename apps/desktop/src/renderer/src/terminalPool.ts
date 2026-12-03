@@ -202,7 +202,10 @@ export function setAppearance(next: Appearance): void {
   const resized = next.fontSize !== appearance.fontSize || next.fontFamily !== appearance.fontFamily || next.lineHeight !== appearance.lineHeight || next.padding !== appearance.padding
   if (next.padding !== appearance.padding) document.documentElement.style.setProperty('--terminal-padding', `${next.padding}px`)
   appearance = next
-  terminalTheme = next.forcedColors ? forcedTerminalTheme() : next.palette ?? TERMINAL_THEMES[next.theme]
+  const palette = next.palette
+  if (next.forcedColors) terminalTheme = forcedTerminalTheme()
+  else if (palette) terminalTheme = { ...palette, cursor: palette.cursor ?? palette.foreground, cursorAccent: palette.background }
+  else terminalTheme = TERMINAL_THEMES[next.theme]
   document.documentElement.style.setProperty('--terminal-background', terminalTheme.background ?? '')
   for (const e of entries.values()) {
     const d = e.drawing

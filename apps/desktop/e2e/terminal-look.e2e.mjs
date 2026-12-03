@@ -63,6 +63,7 @@ try {
       const rows = document.querySelector('.pane .xterm-rows')
       const row = rows?.querySelector(':scope > div')
       const cursor = document.querySelector('.pane .xterm-cursor')
+      const cursorStyle = cursor && getComputedStyle(cursor)
       const host = rows?.closest('.term-host')
       return {
         font: rows ? getComputedStyle(rows).fontFamily : '',
@@ -70,6 +71,8 @@ try {
         padding: host ? getComputedStyle(host).paddingLeft : '',
         inset: host && row ? row.getBoundingClientRect().left - host.getBoundingClientRect().left : 0,
         cursor: cursor ? [...cursor.classList].find((c) => /^xterm-cursor-(bar|underline|block)$/.test(c)) ?? 'xterm-cursor-block' : '',
+        cursorBorder: cursorStyle?.borderBottomColor,
+        cursorShadow: cursorStyle?.boxShadow,
       }
     })
   }
@@ -83,15 +86,19 @@ try {
   await colorTheme.selectOption('midnight')
   check('the terminal theme applies immediately', await until(async () => await background() === 'rgb(18, 27, 46)' && saved().terminalColorTheme === 'midnight'))
   const themeInput = dialog.locator('input[type=file]')
-  await themeInput.setInputFiles({ name: 'Key palette', mimeType: 'text/plain', buffer: Buffer.from('background = #103050\nforeground = #eeeeee\npalette = 1=#ab1111\n') })
-  check('imports a key-value palette', await until(async () => await background() === 'rgb(16, 48, 80)' && saved().terminalPalettes?.['import:Key palette']?.red === '#ab1111'))
-  await themeInput.setInputFiles({ name: 'Color palette.yaml', mimeType: 'application/yaml', buffer: Buffer.from('background: "#204060"\nforeground: "#ffffff"\nterminal_colors:\n  bright:\n    green: "#a0d060"\n') })
+  await themeInput.setInputFiles({ name: 'Key palette', mimeType: 'text/plain', buffer: Buffer.from('background = #ffffff\nforeground = #171717\npalette = 1=#ab1111\n') })
+  check('imports a key-value palette', await until(async () => await background() === 'rgb(255, 255, 255)' && saved().terminalPalettes?.['import:Key palette']?.red === '#ab1111'))
+  await themeInput.setInputFiles({ name: 'Color palette.yaml', mimeType: 'application/yaml', buffer: Buffer.from('background: "#204060"\nforeground: "#ffffff"\ncursor: "#ffaa77"\nterminal_colors:\n  bright:\n    green: "#a0d060"\n') })
   check('imports a YAML palette alongside the first import', await until(async () => await background() === 'rgb(32, 64, 96)' &&
     saved().terminalPalettes?.['import:Color palette']?.brightGreen === '#a0d060' && !!saved().terminalPalettes?.['import:Key palette']))
+  await dialog.getByRole('radio', { name: 'Underline' }).click()
+  await dialog.getByRole('checkbox', { name: 'Blink' }).uncheck()
+  await page.keyboard.press('Escape')
+  const yamlCursor = await drawn()
+  check('a cursor color set in the file is used', yamlCursor.cursor === 'xterm-cursor-underline' && yamlCursor.cursorBorder === 'rgb(255, 170, 119)', JSON.stringify(yamlCursor))
+  await page.getByRole('button', { name: 'Settings' }).first().click()
   await dialog.getByRole('button', { name: 'Remove theme' }).click()
   await colorTheme.selectOption('import:Key palette')
-  await dialog.getByRole('button', { name: 'Remove theme' }).click()
-  check('removing the active imported theme follows the app again', await until(() => !saved().terminalColorTheme && !saved().terminalPalettes))
   await dialog.getByRole('radio', { name: 'Bar' }).click()
   await dialog.getByRole('group', { name: 'Terminal line spacing' }).getByRole('button', { name: 'More' }).click()
   await dialog.getByRole('group', { name: 'Terminal padding' }).getByRole('button', { name: 'More' }).click()
@@ -107,11 +114,15 @@ try {
   const after = await drawn()
   check('the terminal takes the font at once', /Consolas/.test(after.font), after.font)
   check('and the cursor', after.cursor === 'xterm-cursor-bar', after.cursor)
+  check('a theme without a cursor color uses the foreground for the bar', after.cursorShadow?.includes('rgb(23, 23, 23)'), after.cursorShadow)
   check('and the line spacing (its rows taller)', after.rowHeight > before.rowHeight * 1.1, `${before.rowHeight} → ${after.rowHeight}`)
   check('padding moves the terminal grid and is saved', before.padding === '0px' && after.padding === '4px' && after.inset > before.inset && saved().terminalPadding === 4, JSON.stringify(after))
 
   // Back to the defaults: nothing is kept of them.
   await page.getByRole('button', { name: 'Settings' }).first().click()
+  await dialog.getByRole('button', { name: 'Remove theme' }).click()
+  check('removing the active imported theme follows the app again', await until(() => !saved().terminalColorTheme && !saved().terminalPalettes))
+  await dialog.getByRole('checkbox', { name: 'Blink' }).check()
   await dialog.getByRole('radio', { name: 'Block' }).click()
   await dialog.getByRole('group', { name: 'Terminal line spacing' }).getByRole('button', { name: 'Reset' }).click()
   await dialog.getByRole('group', { name: 'Terminal padding' }).getByRole('button', { name: 'Reset' }).click()
