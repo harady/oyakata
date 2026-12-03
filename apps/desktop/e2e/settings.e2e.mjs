@@ -109,7 +109,7 @@ try {
   await page.getByRole('menuitem', { name: 'Resource manager…' }).click()
   const resources = page.getByRole('dialog', { name: 'Resource manager' })
   await resources.getByText('35%', { exact: true }).waitFor()
-  const processRow = resources.getByRole('row').filter({ has: resources.getByRole('button', { name: 'Shell', exact: true }) })
+  const processRow = resources.getByRole('row').filter({ has: page.getByRole('button', { name: 'Shell', exact: true }) })
   check('the resource manager shows system load and a running shell process',
     await resources.getByText('4 of 8 GiB', { exact: true }).isVisible() &&
     /^\d+$/.test(await processRow.getByRole('cell').last().innerText()))
