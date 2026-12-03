@@ -133,6 +133,21 @@ try {
 
   // The page: opened from the sidebar as a tab, listing the task with when it runs and its runs.
   const sidebar = page.locator('.sidebar')
+  const searchTasks = page.getByRole('searchbox', { name: 'Search tasks' })
+  const selectedTask = page.locator('.scheduled-item.on .si-name')
+  const searchFocused = () => searchTasks.evaluate((input) => input === document.activeElement)
+  await sidebar.getByRole('button', { name: 'Scheduled', exact: true }).click()
+  await page.locator('.scheduled-item', { hasText: 'Hourly check' }).waitFor()
+  check('opening the scheduled page without a task leaves the list unselected',
+    (await selectedTask.count()) === 0 && (await page.locator('.scheduled-edit input').count()) === 0)
+  await searchTasks.fill('check')
+  await searchTasks.press('ArrowDown')
+  check('ArrowDown in the unselected list chooses the first visible task and keeps search focused',
+    (await selectedTask.innerText()) === 'Hourly check' && (await searchFocused()))
+  await searchTasks.press('ArrowDown')
+  check('the next visible row can be chosen before the page is closed', (await selectedTask.innerText()) === 'Chat check')
+  await page.getByRole('button', { name: 'Close tab Scheduled', exact: true }).click()
+
   const sidebarTasks = sidebar.getByRole('list', { name: 'Scheduled tasks' })
   check('scheduled task rows are folded at first', !(await sidebarTasks.isVisible()))
   await sidebar.getByRole('button', { name: 'Show scheduled tasks', exact: true }).click()
@@ -147,7 +162,6 @@ try {
   const item = page.locator('.scheduled-item', { hasText: 'Hourly check' })
   check('it lists the task, with when it runs', await until(async () => (await item.count()) === 1 && (await item.innerText()).includes('Every hour at :00')))
   check('the list shows the latest result and time', (await item.locator('.si-last').innerText()).startsWith('Last run: Started · '))
-  const searchTasks = page.getByRole('searchbox', { name: 'Search tasks' })
   const filterMenu = page.locator('.scheduled-filter-menu summary')
   await filterMenu.click()
   const taskStatus = page.getByRole('combobox', { name: 'Filter tasks by status' })
@@ -182,13 +196,13 @@ try {
   check('newer runs sort before older runs, with tasks that never ran at the end', byLastRun.slice(0, 2).sort().join(',') === 'Gated check,Hourly check' && byLastRun.slice(2).join(',') === 'Chat check,Git check,Tree check')
   await taskOrder.selectOption('added')
   await searchTasks.fill('check')
+  check('the sidebar-selected task is still selected when the search starts', (await selectedTask.innerText()) === 'Hourly check')
   await searchTasks.press('ArrowDown')
-  check('ArrowDown in search selects the first visible task', (await page.locator('.scheduled-item.on .si-name').innerText()) === 'Hourly check')
-  await searchTasks.press('ArrowDown')
-  check('ArrowDown moves to the next row and keeps the search focused', (await page.locator('.scheduled-item.on .si-name').innerText()) === 'Chat check' &&
-    await searchTasks.evaluate((input) => input === document.activeElement))
+  check('ArrowDown moves from the selected task to the next row and keeps search focused',
+    (await selectedTask.innerText()) === 'Chat check' && (await searchFocused()))
   await searchTasks.press('ArrowUp')
-  check('ArrowUp returns to the previous row', (await page.locator('.scheduled-item.on .si-name').innerText()) === 'Hourly check')
+  check('ArrowUp returns to the previous row and keeps search focused',
+    (await selectedTask.innerText()) === 'Hourly check' && (await searchFocused()))
   await searchTasks.clear()
   await item.click()
   check('chosen, its form shows it', await until(async () => (await page.locator('.scheduled-edit input').first().inputValue()) === 'Hourly check'))
