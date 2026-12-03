@@ -146,6 +146,7 @@ writeFileSync(
       { id: 's_cli_files', vendor: 'shell', cwd: filesRepo, title: 'Files shell', createdAt: Date.now() - 500 },
       { id: 's_cli_unborn', vendor: 'shell', cwd: unbornRepo, title: 'Initial files shell', createdAt: Date.now() - 700 },
       { id: 's_linked', vendor: 'shell', cwd: linkedCheckout, title: 'Linked checkout', createdAt: Date.now() - 500 },
+      { id: 's_plain_folder', vendor: 'shell', cwd: userData, title: 'Plain folder', createdAt: Date.now() - 800 },
       { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Claude Code', createdAt: Date.now() - 1000, vendorSessionId: CONVERSATION },
       // Chosen by a person to run without asking, in no workbench until the test shows it.
       { id: 's_ended', vendor: 'codex', cwd: repo, title: 'Ended agent', createdAt: Date.now() - 2000, launch: { permission: 'full-access' }, chosenPermission: 'full-access' },
@@ -250,6 +251,23 @@ try {
   check('worktree current resolves a folder inside the checkout', here && normalize(here.path) === checkoutPath, here?.path ?? checkout.message)
   check('worktree show returns the same data as current for its path', shownByPath.ok && shownByPath.message === checkout.message)
   check('worktree current and show refuse locations outside the repository or absent selectors', !elsewhere.ok && !unknownBranch.ok)
+  const inventory = async (...args) => {
+    const reply = await post(cliUrl, { args: [...args, '--json'], cwd: userData }).then((r) => r.json())
+    if (!reply.ok) throw new Error(reply.message)
+    return JSON.parse(reply.message)
+  }
+  const repos = (await inventory('repo', 'list')).map((row) => normalize(row.path))
+  check('repo list finds open projects once, including unborn and bare-backed repositories', new Set(repos).size === repos.length &&
+    [checkoutPath, filesRepo, unbornRepo, bareRepo].map(normalize).every((path) => repos.includes(path)) && !repos.includes(normalize(userData)), JSON.stringify(repos))
+  const occupied = await inventory('worktree', 'ps')
+  check('worktree ps lists the actual running shell in its own repository, even when the command cwd differs', occupied.length === 1 &&
+    normalize(occupied[0].path) === checkoutPath && JSON.stringify(occupied[0].sessionIds) === JSON.stringify(['s_cli']), JSON.stringify(occupied))
+  const terminals = await inventory('terminal', 'list')
+  check('terminal list includes the live shell, not saved sessions that never started', terminals.length === 1 &&
+    terminals[0].id === 's_cli' && terminals[0].agent === 'shell' && normalize(terminals[0].folder) === normalize(repo), JSON.stringify(terminals))
+  const agents = await inventory('agent', 'installed')
+  check('agent installed finds a command on PATH and honors the configured default', agents.some((row) => row.id === 'grok') &&
+    agents.some((row) => row.id === 'claude' && row.default === true) && !agents.some((row) => row.id === 'shell'), JSON.stringify(agents))
   const asOther = await post(cliUrl.replace('session=s_cli', 'session=s_claude'), { session: 's_claude', args: ['session', 'rename', 'Taken'] })
   check('another session’s ID with this token is refused', asOther.status === 404, String(asOther.status))
   const inBody = await post(cliUrl, { session: 's_claude', args: ['session', 'rename', 'Taken'] }).then((r) => r.json())

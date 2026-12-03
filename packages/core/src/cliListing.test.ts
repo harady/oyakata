@@ -19,6 +19,21 @@ test('session list, workbench list and status take only --json', () => {
   }
 })
 
+test('inventory commands accept only a single optional --json', () => {
+  for (const [target, action, what] of [
+    ['repo', 'list', 'repos'],
+    ['worktree', 'ps', 'worktrees'],
+    ['terminal', 'list', 'terminals'],
+    ['agent', 'installed', 'agents'],
+  ]) {
+    const args = [target, action]
+    assert.deepEqual(parseCliArgs(args), { kind: 'inventory', what, json: false })
+    assert.deepEqual(parseCliArgs([...args, '--json']), { kind: 'inventory', what, json: true })
+    assert.deepEqual(parseCliArgs([...args, 'extra']), { ok: false, message: `oyakata: ${target} ${action} takes only --json` })
+    assert.deepEqual(parseCliArgs([...args, '--json', '--json']), { ok: false, message: 'oyakata: give --json once' })
+  }
+})
+
 test('session list --json gives each session as a field a script can read', () => {
   const s = state([session('s_me', 'Me', { note: 'Fixing' }), session('s_sh', 'Logs', { vendor: 'shell' }), session('s_old', 'Old', { archived: true })])
   const rows = JSON.parse(sessionListJson(s, 's_me', (id) => (id === 's_me' ? 'working' : undefined)))
