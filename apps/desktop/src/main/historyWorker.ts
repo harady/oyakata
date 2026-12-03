@@ -326,7 +326,9 @@ async function pastTranscript(file: unknown, vendor: unknown): Promise<PastTrans
     const text = await readAt(handle, size - bytes, bytes)
     const truncated = bytes < size
     const lineStart = truncated ? text.indexOf('\n') + 1 : 0
-    return { text: text.slice(lineStart), truncated }
+    const lines = text.slice(lineStart)
+    // A final record can fill the entire sample. If there are no later records, keep its tail.
+    return { text: lineStart > 0 && !lines.trim() ? text : lines, truncated }
   } finally {
     await handle.close()
   }

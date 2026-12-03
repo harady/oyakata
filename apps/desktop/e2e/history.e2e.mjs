@@ -98,7 +98,7 @@ claudeFile(ids.held, app, [user(ids.held, app, 'Held by a session already', 'h1'
 claudeFile(ids.gone, gone, [user(ids.gone, gone, 'In a folder taken away since', 'g1')])
 // A long one: its first prompt at the head, then a lot, then its title at the end (only both ends are read).
 const filler = Array.from({ length: 400 }, (_, i) => ({ type: 'user', uuid: `f${i}`, sessionId: ids.big, cwd: app, timestamp: at(30), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${i}`, content: 'x'.repeat(1000) }] } }))
-claudeFile(ids.big, app, [user(ids.big, app, 'Rewrite the parser', 'b1'), ...filler, { type: 'custom-title', customTitle: 'Parser rewrite', sessionId: ids.big }])
+const bigFile = claudeFile(ids.big, app, [user(ids.big, app, 'Rewrite the parser', 'b1'), ...filler, { type: 'custom-title', customTitle: 'Parser rewrite', sessionId: ids.big }])
 
 // Codex: <home>/sessions/YYYY/MM/DD/rollout-*.jsonl, named in session_index.jsonl.
 const codexHome = join(userData, 'codex-home')
@@ -295,6 +295,16 @@ try {
     const opened = await electronApp.evaluate(() => globalThis.oyakataTestOpened)
     return opened?.path === readmeFile && opened?.how === 'shown in its folder'
   }))
+  const tailMarker = 'the end of an oversized record'
+  appendFileSync(bigFile, JSON.stringify(agent(ids.big, app, 'x'.repeat(300 * 1024) + tailMarker, 'b2')) + '\n')
+  const bigHead = rows.filter({ hasText: 'Parser rewrite' }).locator('.history-head')
+  await bigHead.press('Shift+F10')
+  await copyMenu.getByRole('menuitem', { name: 'Open transcript' }).click()
+  await transcript.getByText('Showing the latest part of this transcript.').waitFor()
+  const bigTail = await transcript.locator('pre').textContent()
+  check('an oversized final record keeps its readable tail within the display limit',
+    bigTail?.includes(tailMarker) && bigTail.length <= 256 * 1024)
+  await page.keyboard.press('Escape')
 
   // A row opens to its details, and resumes it.
   await readmeRow.locator('.history-head').click()
