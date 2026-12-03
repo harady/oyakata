@@ -819,7 +819,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Add a message to the queue…': 'メッセージをキューに追加…',
   'Stops the current turn (Esc)': '今の作業を止めます（Esc）',
   Stop: '止める',
-  '{agent} is not running. Restart it from the pane header.': '{agent} は動いていません。パネルの見出しから再起動してください。',
+  '{agent} is not running. Click Restart above the chat.': '{agent} は動いていません。チャットの上にある［再起動］を押してください。',
   'The message could not be sent. Try again in a moment.': 'メッセージを送れませんでした。少し待ってから、もう一度送ってください。',
   'Message {agent}…': '{agent} へのメッセージ…',
   'Sent messages': '送ったメッセージ',

@@ -2359,6 +2359,7 @@ function Composer(props: {
   const keepPasteInline = useRef(false)
   const running = RUNNING.includes(status)
   const label = vendorById(session.vendor).label
+  const stoppedError = running ? undefined : chatTerminal().exitError(session.id)
   const approval = approvals.useApproval(session.id)
   const plan = approval?.plan === undefined ? props.plan : undefined
   const checklist = props.todos ?? []
@@ -2785,9 +2786,14 @@ function Composer(props: {
         </div>
       )}
       {!running && status !== 'not-started' && (
-        <div className="composer-note" role="status">
-          ■ {t('{agent} is not running. Restart it from the pane header.', { agent: label })}
-          {chatTerminal().exitError(session.id) && <pre className="composer-error">{t(chatTerminal().exitError(session.id) ?? '')}</pre>}
+        <div className="composer-note composer-stopped" role="status">
+          <span>
+            <span aria-hidden="true">■ </span>
+            {t(status === 'exited' && !chatTerminal().remote
+              ? '{agent} is not running. Click Restart above the chat.'
+              : '{agent} is not running', { agent: label })}
+          </span>
+          {stoppedError && <pre className="composer-error">{t(stoppedError)}</pre>}
         </div>
       )}
       {failed && running && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
