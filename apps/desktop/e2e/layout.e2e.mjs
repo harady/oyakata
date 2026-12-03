@@ -303,20 +303,26 @@ try {
   check('numbered workbench shortcuts create and switch between existing workbenches',
     await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Main' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
   const otherWorkbench = workbenchList.getByRole('button', { name: 'Workbench 2', exact: true })
-  let removalAsked = ''
-  await otherWorkbench.hover()
-  page.once('dialog', async (d) => {
-    removalAsked = d.message()
-    await d.dismiss()
+  const activeWorkbench = workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Main' })
+  await page.evaluate(() => {
+    window.oyakataTestDialogs.length = 0
+    window.oyakataTestSayNoTo = 'Workbench 2'
   })
-  await page.keyboard.press('Control+Shift+Backspace')
-  check('the shortcut asks about the hovered workbench and cancel leaves it', removalAsked.includes('Workbench 2') && await otherWorkbench.isVisible())
+  // The empty browser focuses its address when switching back. The key belongs to text there.
+  await page.getByRole('combobox', { name: 'Address' }).focus()
   await otherWorkbench.hover()
-  page.once('dialog', (d) => void d.accept())
+  await page.keyboard.press('Control+Shift+Backspace')
+  check('an address field keeps its editing shortcut', await page.evaluate(() => window.oyakataTestDialogs.length) === 0)
+  await activeWorkbench.focus()
+  await otherWorkbench.hover()
+  await page.keyboard.press('Control+Shift+Backspace')
+  const removalAsked = await page.evaluate(() => window.oyakataTestDialogs.at(-1) ?? '')
+  check('the shortcut asks about the hovered workbench and cancel leaves it', removalAsked.includes('Workbench 2') && await otherWorkbench.isVisible())
+  await page.evaluate(() => { window.oyakataTestSayNoTo = null })
+  await otherWorkbench.hover()
   await page.keyboard.press('Control+Shift+Backspace')
   await otherWorkbench.waitFor({ state: 'detached', timeout: 5000 })
-  check('confirming removes the hovered workbench while the current one stays active',
-    await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Main' }).isVisible())
+  check('confirming removes the hovered workbench while the current one stays active', await activeWorkbench.isVisible())
 
   const beta = page.locator('.pane .tab', { hasText: 'Shell beta' })
   await beta.click()
