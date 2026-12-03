@@ -130,6 +130,15 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+// Positive save checks can proceed as soon as the asynchronously written state matches.
+const waitForSaved = async (matches) => {
+  const end = Date.now() + 5000
+  do {
+    if (matches()) return true
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  } while (Date.now() < end)
+  return matches()
+}
 
 const app = await electron.launch({
   executablePath: electronPath,
@@ -144,7 +153,8 @@ const waitForText = (pattern, timeout = 20_000) =>
     .then(() => true, () => false)
 const run = async (command) => {
   await page.locator('.pane .xterm').click()
-  await page.keyboard.type(command)
+  // Send a line of input in one browser event, then submit it through the terminal as usual.
+  await page.keyboard.insertText(command)
   await page.keyboard.press('Enter')
 }
 
@@ -156,16 +166,15 @@ try {
   await run('oyakata session rename "Login fix"')
   const renamed = await waitForText(/Renamed the session to "Login fix"/)
   check('the command says it renamed the session', renamed, renamed ? '' : (await terminalText()).slice(-300))
-  await page.waitForTimeout(800)
+  const renameSaved = await waitForSaved(() => saved().sessions[0].title === 'Login fix')
   check('the tab shows the new name', (await page.locator('.pane .tab-title').first().textContent()) === 'Login fix', await page.locator('.pane header').first().textContent())
   check('the sidebar shows the new name', (await page.locator('.s-title', { hasText: 'Login fix' }).count()) === 1)
-  check('the new name is saved', saved().sessions[0].title === 'Login fix')
+  check('the new name is saved', renameSaved)
 
   await run('oyakata workbench rename --name Auth')
   const wbRenamed = await waitForText(/Renamed the workbench "Review" to "Auth"/)
   check('the command renames the workbench on screen', wbRenamed, wbRenamed ? '' : (await terminalText()).slice(-300))
-  await page.waitForTimeout(800)
-  check('the other workbench keeps its name', saved().workbenches.map((w) => w.name).join(',') === 'Main,Auth', saved().workbenches.map((w) => w.name).join(','))
+  check('the other workbench keeps its name', await waitForSaved(() => saved().workbenches.map((w) => w.name).join(',') === 'Main,Auth'), saved().workbenches.map((w) => w.name).join(','))
 
   // The launcher finds its script from where it is, whatever the folder's name. cmd is Windows only.
   if (process.platform === 'win32') {
@@ -178,8 +187,7 @@ try {
   // The second line typed as each shell writes one (PowerShell's `n, bash's $'…\n…').
   await run(process.platform === 'win32' ? 'oyakata session note "A&ver`nsecond %OS% a>b | c"' : "oyakata session note $'A&ver\\nsecond %OS% a>b | c'")
   await waitForText(/Noted on "/)
-  await page.waitForTimeout(800)
-  check('a note reaches the app as typed, line breaks and the marks of cmd included', saved().sessions[0].note === 'A&ver\nsecond %OS% a>b | c', JSON.stringify(saved().sessions[0].note))
+  check('a note reaches the app as typed, line breaks and the marks of cmd included', await waitForSaved(() => saved().sessions[0].note === 'A&ver\nsecond %OS% a>b | c'), JSON.stringify(saved().sessions[0].note))
   await run('oyakata session note --clear')
   await waitForText(/Took the note away/)
 
@@ -212,8 +220,7 @@ try {
     .waitFor({ timeout: 5_000 })
     .then(() => true, () => false)
   check('a name given with /rename shows in the sidebar', shown)
-  await page.waitForTimeout(800)
-  check('the /rename name is saved', claudeTitle() === 'Release notes', claudeTitle())
+  check('the /rename name is saved', await waitForSaved(() => claudeTitle() === 'Release notes'), claudeTitle())
 
   // In the app: double-click the tab's name, as a workbench's, or Rename… from its right-click menu.
   const shellSaved = () => saved().sessions.find((s) => s.id === 's_cli')
@@ -223,9 +230,9 @@ try {
   check('double-clicking the tab name opens it for editing, all selected', await edit.evaluate((el) => el.selectionStart === 0 && el.selectionEnd === el.value.length))
   await edit.fill('Typed in the tab')
   await edit.press('Enter')
-  await page.waitForTimeout(800)
+  const typedNameSaved = await waitForSaved(() => shellSaved().title === 'Typed in the tab' && shellSaved().titleSince > 0)
   check('Enter keeps the new name on the tab', (await tabTitle.textContent()) === 'Typed in the tab', await tabTitle.textContent())
-  check('the name is saved with when it was chosen', shellSaved().title === 'Typed in the tab' && shellSaved().titleSince > 0, JSON.stringify(shellSaved()))
+  check('the name is saved with when it was chosen', typedNameSaved, JSON.stringify(shellSaved()))
   const since = shellSaved().titleSince
   await tabTitle.dblclick()
   await edit.fill('Not this')
@@ -240,8 +247,8 @@ try {
   await page.locator('.tab-menu').getByRole('menuitemradio', { name: /^Rename…/ }).click()
   await edit.fill('From the menu')
   await edit.press('Enter')
-  await page.waitForTimeout(800)
-  check('Rename… in the tab menu edits the name in place', (await tabTitle.textContent()) === 'From the menu' && shellSaved().title === 'From the menu')
+  const menuNameSaved = await waitForSaved(() => shellSaved().title === 'From the menu')
+  check('Rename… in the tab menu edits the name in place', menuNameSaved && (await tabTitle.textContent()) === 'From the menu')
 
   // Japanese input: Enter and Esc while a conversion is open belong to the conversion.
   const imeKey = (locator, key) =>
@@ -255,8 +262,7 @@ try {
   await page.waitForTimeout(300)
   check('Enter and Esc during a Japanese conversion leave the box open', (await edit.isVisible()) && (await edit.inputValue()) === 'りりーす')
   await edit.press('Enter')
-  await page.waitForTimeout(800)
-  check('the Japanese name is kept', shellSaved().title === 'りりーす', shellSaved().title)
+  check('the Japanese name is kept', await waitForSaved(() => shellSaved().title === 'りりーす'), shellSaved().title)
   check('the keyboard goes back to the session', await page.evaluate(() => !!document.activeElement?.closest('.xterm')))
   // An empty name is not a name; a click elsewhere keeps what was typed, as on a workbench.
   await tabTitle.dblclick()
@@ -267,8 +273,7 @@ try {
   await tabTitle.dblclick()
   await edit.fill('Clicked away')
   await page.locator('.sidebar, .side').first().click({ position: { x: 20, y: 400 } })
-  await page.waitForTimeout(800)
-  check('a click elsewhere keeps the new name', shellSaved().title === 'Clicked away', shellSaved().title)
+  check('a click elsewhere keeps the new name', await waitForSaved(() => shellSaved().title === 'Clicked away'), shellSaved().title)
 
   // The workbench's name box takes the same care with Japanese input.
   await page.locator('.workbench', { hasText: 'Main' }).dblclick()
@@ -278,8 +283,7 @@ try {
   await page.waitForTimeout(300)
   check('a workbench name stays open on Enter during a Japanese conversion', await wbEdit.isVisible())
   await wbEdit.press('Enter')
-  await page.waitForTimeout(800)
-  check('and keeps the name on the next Enter', saved().workbenches.some((w) => w.name === '作業台'), saved().workbenches.map((w) => w.name).join(','))
+  check('and keeps the name on the next Enter', await waitForSaved(() => saved().workbenches.some((w) => w.name === '作業台')), saved().workbenches.map((w) => w.name).join(','))
 
   // A shell asks first, as anything may run in it: it gives no shell a command, and starts
   // nothing looser than asking.
@@ -296,7 +300,7 @@ try {
   const helperTab = page.locator('.pane .tab', { hasText: 'Helper' })
   check('it opens as a tab beside this one, which stays shown', (await helperTab.count()) === 1 && (await page.locator('.pane .tab.on .tab-title').innerText()) === 'Clicked away', await page.locator('.pane header').first().innerText())
   check('it stands out as unread', (await page.locator('.sidebar .session.unread', { hasText: 'Helper' }).count()) === 1)
-  await page.waitForTimeout(800)
+  await waitForSaved(() => saved().sessions.some((s) => s.title === 'Helper'))
   const helper = saved().sessions.find((s) => s.title === 'Helper')
   check('saying who started it, and asking first as chosen', helper?.startedBy === 'Clicked away' && helper.cwd === helperDir && helper.chosenPermission === 'manual', JSON.stringify(helper))
   check('without --view it starts in chat', helper?.view === 'chat' && helper?.chatOnly === true)

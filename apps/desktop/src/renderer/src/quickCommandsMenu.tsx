@@ -26,10 +26,10 @@ export function QuickCommandsMenu(props: {
   const { x, y, mode } = props.target
   const menu = useRef<HTMLDivElement>(null)
   const [opener] = useState(() => document.activeElement)
-  const [draft, setDraft] = useState<{ id?: string; name: string; command: string; previewUrl?: string }>()
+  const [draft, setDraft] = useState<{ id?: string; name: string; command: string; global?: true; previewUrl?: string }>()
   const [failed, setFailed] = useState(false)
   const [position, setPosition] = useState({ left: x, top: y })
-  const command = draft && cleanQuickCommand({ ...draft, folder: props.folder })
+  const command = draft && cleanQuickCommand({ ...draft, folder: draft.global ? undefined : props.folder })
   const invalidPreview = !!draft?.previewUrl?.trim() && !cleanCommandPreviewUrl(draft.previewUrl)
   const editing = !!draft
   const count = props.commands.length
@@ -83,6 +83,16 @@ export function QuickCommandsMenu(props: {
             <input value={draft.command} maxLength={QUICK_COMMAND_MAX} spellCheck={false} onChange={(event) => setDraft({ ...draft, command: event.currentTarget.value })} />
           </label>
           <label>
+            {t('Command scope')}
+            <select
+              value={draft.global ? 'global' : 'project'}
+              onChange={(event) => setDraft({ ...draft, global: event.currentTarget.value === 'global' ? true : undefined })}
+            >
+              <option value="project">{t('This project')}</option>
+              <option value="global">{t('All projects')}</option>
+            </select>
+          </label>
+          <label>
             {t('Local preview address')}
             <input value={draft.previewUrl ?? ''} maxLength={2048} spellCheck={false} autoCapitalize="off"
               placeholder="http://localhost:3000" aria-invalid={invalidPreview}
@@ -114,7 +124,10 @@ export function QuickCommandsMenu(props: {
                   else setFailed(true)
                 }}
               >
-                <span className="mi-text"><span className="mi-label">{saved.name}</span><span className="mi-detail">{saved.command}</span></span>
+                <span className="mi-text">
+                  <span className="mi-label">{saved.name}</span>
+                  <span className="mi-detail">{saved.global ? t('{command} · All projects', { command: saved.command }) : saved.command}</span>
+                </span>
               </button>
               <button className="mini" aria-label={t('Edit {name}', { name: saved.name })} onClick={() => setDraft({ id, ...saved })}>{t('Edit')}</button>
               <button className="mini" aria-label={t('Delete {name}', { name: saved.name })} onClick={() => {

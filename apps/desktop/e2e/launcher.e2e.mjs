@@ -11,15 +11,16 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { installWindowsLauncher } from '../src/shared/windowsLauncher.ts'
+import { takeTurn } from './turn.mjs'
 
 if (process.platform !== 'win32') {
   console.log('PASS nothing to check: the launcher is for Windows')
   process.exit(0)
 }
 
+takeTurn('launcher.e2e.mjs')
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-// Japanese and a space in the folder's name, as in a Windows user's. No app is started, so this
-// check waits for no turn when run alone.
+// Japanese and a space in the folder's name, as in a Windows user's.
 const folder = mkdtempSync(join(tmpdir(), 'oyakata-e2e-起こし役 '))
 copyFileSync(join(appDir, 'out', 'main', 'oyakata.exe'), join(folder, 'oyakata.exe'))
 writeFileSync(

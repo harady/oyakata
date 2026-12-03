@@ -18,6 +18,12 @@ const userData = tempFolder('unsent-enter-')
 const sender = join(userData, 'sender')
 // Longer than a hidden view is kept unused (30 seconds), so the view has to be kept for it.
 const READY_MS = 40_000
+// The least time between two sessions asked to go on (GO_ON_GAP_MS in packages/core/src/goOn.ts):
+// the two in front go first, one after the other, then the one behind. The computer's room is
+// given in a file, ample, so that the check does not wait on how busy the computer is.
+const GAP_MS = 30_000
+const roomFile = join(userData, 'room.json')
+writeFileSync(roomFile, JSON.stringify({ freeMB: 20_000, totalMB: 60_000, busy: 0.1 }))
 const receivers = [
   { id: 's-behind', title: 'Behind', cwd: join(userData, 'behind'), conversation: '0b4c5a2e-1f3d-4c6b-9a8e-7d2f1e0c3b4a' },
   { id: 's-typed', title: 'Typed in', cwd: join(userData, 'typed'), conversation: '6e1d2c3b-4a5f-4e6d-8c7b-9a0f1e2d3c4b' },
@@ -37,7 +43,8 @@ if (args.includes('--version')) {
 if (!process.env.OYAKATA_CLI_URL) process.exit(0)
 writeFileSync('cli-url', process.env.OYAKATA_CLI_URL)
 if (kind === 'claude') {
-  const started = Date.now()
+  // Getting ready from the first paste on: the sessions are asked to go on in turn, a while apart.
+  let started = 0
   const rule = '─'.repeat(process.stdout.columns || 80)
   // What the box shows: a paste's words, or Claude Code's stand-in for one of several lines.
   let box = ''
@@ -64,6 +71,7 @@ if (kind === 'claude') {
       const lines = pasted.split(/\r\n|\r|\n/).length
       box = lines > 1 ? '[Pasted text #1 +' + (lines - 1) + ' lines]' : pasted
       input = input.slice(0, start) + input.slice(end + 6)
+      started ||= Date.now()
       appendFileSync('enters', 'paste\n')
       draw()
     }
@@ -75,7 +83,7 @@ if (kind === 'claude') {
     for (const [i, part] of parts.entries()) {
       if (part) appendFileSync('enters', 'key\n')
       if (i === parts.length - 1) break
-      const ready = Date.now() - started >= ${READY_MS}
+      const ready = started > 0 && Date.now() - started >= ${READY_MS}
       appendFileSync('enters', (ready ? 'taken' : 'dropped') + '\n')
       if (!ready || !box) continue
       appendFileSync('submitted', pasted + '\n---\n')
@@ -113,6 +121,7 @@ writeFileSync(join(userData, 'working-sessions.json'), JSON.stringify(receivers.
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: {
   ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en',
   OYAKATA_CLI_URL: '', OYAKATA_SESSION_ID: '', CLAUDE_CONFIG_DIR: join(userData, 'fake-config'),
+  OYAKATA_TEST_SYSTEM_ROOM: roomFile,
 } })
 const until = async (fn, timeout = 15_000) => {
   const end = Date.now() + timeout
@@ -135,7 +144,7 @@ try {
   // often before the Enter that follows a paste. No Enter is pressed after it, then or later.
   await page.locator('.pane .xterm').first().click()
   const pastedSoon = async () => {
-    for (const end = Date.now() + 30_000; Date.now() < end; await new Promise((done) => setTimeout(done, 5))) {
+    for (const end = Date.now() + 2 * GAP_MS + 15_000; Date.now() < end; await new Promise((done) => setTimeout(done, 5))) {
       if (given(typed).includes('paste')) return true
     }
     return false
@@ -143,11 +152,11 @@ try {
   assert(await pastedSoon(), 'the request to go on should be pasted in front')
   await page.keyboard.press('ArrowLeft')
   // In front, right: its Enter dropped, someone starts putting words together with an IME there.
-  assert(await until(() => given(composer).includes('dropped'), 30_000), 'the request to go on should be pasted and entered on the right: ' + given(composer).join(', '))
+  assert(await until(() => given(composer).includes('dropped'), 2 * GAP_MS + 15_000), 'the request to go on should be pasted and entered on the right: ' + given(composer).join(', '))
   await page.evaluate(() => document.querySelectorAll('.pane .xterm-helper-textarea')[1].dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' })))
   const composingFrom = given(composer).length - 1
   // Behind: Enter is pressed again until the stand-in, ready at last, takes it.
-  assert(await until(() => read(behind.cwd, 'submitted').includes(goOn), READY_MS + 20_000),
+  assert(await until(() => read(behind.cwd, 'submitted').includes(goOn), GAP_MS + READY_MS + 20_000),
     `the request to go on should be sent once its agent is ready (Enters: ${read(behind.cwd, 'enters').split('\n').filter(Boolean).join(', ')})`)
   const enters = given(behind).filter((x) => x !== 'paste')
   assert(enters.filter((e) => e === 'dropped').length >= 3, `Enter should have been pressed again while it was getting ready: ${enters.join(', ')}`)

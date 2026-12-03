@@ -18,6 +18,7 @@ import {
   findPathsInLine,
   mergeAgentInfo,
   shellLaunch,
+  pathForTerminal,
   isTerminalYenKey,
   osc52Text,
   terminalClipboardWrites,
@@ -112,6 +113,25 @@ interface Entry {
 type StatusListener = (sessionId: string, status: SessionStatus) => void
 
 const entries = new Map<string, Entry>()
+/** The shell each Shell session's terminal was started with (changing the setting does not change a running one). One started before this was kept is not here: its shell is not known. */
+const STARTED_SHELL_KEY = 'oyakata:started-shell:'
+const startedShells = new Map<string, string | undefined>()
+/** Kept past a restart, one key a session (windows must not overwrite each other's): a terminal the session host kept running is taken over with the shell it has. */
+function rememberStartedShell(sessionId: string, file: string | undefined): void {
+  startedShells.set(sessionId, file)
+  try {
+    localStorage.setItem(STARTED_SHELL_KEY + sessionId, file ?? '')
+  } catch { /* Not kept: the shell is then not known after a restart. */ }
+}
+/** The shell a Shell session's terminal was started with: undefined for the default one, null when it is not known. */
+function startedShellOf(sessionId: string): string | undefined | null {
+  // What is kept comes first: the same session may be started again from another window.
+  try {
+    const kept = localStorage.getItem(STARTED_SHELL_KEY + sessionId)
+    if (kept !== null) return kept || undefined
+  } catch { /* Not readable: what this window started is used. */ }
+  return startedShells.has(sessionId) ? startedShells.get(sessionId) : null
+}
 const statusListeners = new Set<StatusListener>()
 const screenListeners = new Map<string, Set<() => void>>()
 
@@ -467,6 +487,49 @@ async function wasInterrupted(sessionId: string): Promise<boolean> {
   return (await interruptedAtStart).delete(sessionId)
 }
 
+/** What a session cut off mid-turn is asked as it resumes. */
+const goOnWords = () => t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.')
+/** Sessions whose turn to be asked to go on is asked about now, and those given it, and when, to be asked when next ready. */
+const goOnAsking = new Set<string>()
+const goOnGiven = new Map<string, number>()
+/**
+ * A turn given and not taken this soon (the session no longer ready by then) is asked for again:
+ * another may have been given its own since.
+ */
+const GO_ON_GIVEN_MS = 5000
+/** How often a chat-only one waiting looks whether its turn has come. */
+const GO_ON_LOOK_MS = 1000
+/** The sessions the window shows in the panes of its workbench (see App.tsx). */
+let shownSessions = new Set<string>()
+
+/** The sessions the window shows now: one of them waiting to be asked to go on is asked first. */
+export function noteShownSessions(ids: readonly string[]): void {
+  shownSessions = new Set(ids)
+}
+
+/**
+ * Whether a session waiting to be asked to go on may be asked now, ready for it: the main process
+ * says whose turn it is, for every window together (one at a time, a while apart, with room on the
+ * computer, one a window shows first: see goOnTurns.ts). Asked again and again while it waits; true
+ * once it has been given its turn, lately (GO_ON_GIVEN_MS).
+ */
+function goOnNow(sessionId: string): boolean {
+  const givenAt = goOnGiven.get(sessionId)
+  goOnGiven.delete(sessionId)
+  if (givenAt !== undefined && Date.now() - givenAt <= GO_ON_GIVEN_MS) return true
+  if (goOnAsking.has(sessionId)) return false
+  goOnAsking.add(sessionId)
+  // Counted from the asking, given no sooner: an answer long on its way is given long ago.
+  const askedAt = Date.now()
+  void window.oyakata
+    .goOnTurn(sessionId, shownSessions.has(sessionId))
+    .then((given) => {
+      if (given && entries.has(sessionId)) goOnGiven.set(sessionId, askedAt)
+    }, () => {})
+    .finally(() => goOnAsking.delete(sessionId))
+  return false
+}
+
 /**
  * The status of a session we have never taken up in this window, as the main process tells it.
  */
@@ -583,6 +646,8 @@ function makeDrawing(session: Session, e: Entry): Drawing {
   term.onData((data) => {
     if (!mutedReplies && d.replaying) return
     window.oyakata.write(session.id, data)
+    // Forward terminal-generated focus reports without treating them as input.
+    if (FOCUS_REPORT.test(data)) return
     const at = Date.now()
     lastInputAt.set(session.id, at)
     if (e.vendor === 'claude') {
@@ -692,14 +757,16 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   })
   if (plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   if (plan.resumed) d.term.write(`\x1b[90m[${t('resuming the previous conversation')}]\x1b[0m\r\n`)
-  // Its turn was cut short when the app went away: ask it to go on once it is ready. Set up
-  // before it starts, so its first output counts towards being ready.
+  // Its turn was cut short when the app went away: ask it to go on once it is ready, and its turn
+  // has come (see goOnNow). Set up before it starts, so its first output counts towards being ready.
   if (plan.resumed && (await wasInterrupted(session.id))) {
-    sendWhenReady(session.id, t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.'))
+    sendWhenReady(session.id, goOnWords(), undefined, undefined, () => goOnNow(session.id))
   }
   const commandShell = commandShells.get(session.id)
   commandShells.delete(session.id)
   const setupShell = setupShells.get(session.id)
+  const shell = session.vendor === 'shell' ? (commandShell ?? setupShell ?? shellLaunch(settingsSource())) : undefined
+  rememberStartedShell(session.id, shell?.file)
   const res = await window.oyakata.spawn({
     sessionId: session.id,
     vendor: session.vendor,
@@ -714,7 +781,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
-    shell: session.vendor === 'shell' ? (commandShell ?? setupShell ?? shellLaunch(settingsSource())) : undefined,
+    shell,
     worktreeSetup: setupShell?.worktree,
     env: vendorEnv(settingsSource(), session.vendor),
   })
@@ -770,9 +837,17 @@ async function startStream(session: Session, e: Entry): Promise<void> {
   if (res.ok) {
     e.statusSource = res.statusSource
     refusedForFolder.delete(session.id)
-    // Its turn was cut short when the app went away: asked to go on, as a terminal's is.
+    // Its turn was cut short when the app went away: asked to go on when its turn has come, as a
+    // terminal's is.
     if (plan.resumed && (await wasInterrupted(session.id))) {
-      sendMessage(session.id, t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.'), session.vendor)
+      const timer = setInterval(() => {
+        const now = entries.get(session.id)
+        if (now === e && now.status !== 'exited') {
+          if (!goOnNow(session.id)) return
+          sendMessage(session.id, goOnWords(), session.vendor)
+        }
+        clearInterval(timer)
+      }, GO_ON_LOOK_MS)
     }
     return
   }
@@ -1071,6 +1146,11 @@ const inputFreeAt = new Map<string, number>()
  * Puts text in a session's terminal as a paste, without pressing Enter: a person reads it over and
  * sends it. False when its terminal is not running here.
  */
+/** A file's path as it is typed into this session's terminal (quoted for the shell a Shell session runs), or null if it cannot be written safely. */
+export function typedPath(session: Session, path: string): string | null {
+  return pathForTerminal(path, window.oyakata.platform, session.vendor !== 'shell' ? undefined : startedShellOf(session.id))
+}
+
 export function pasteWithoutSending(sessionId: string, text: string): boolean {
   const e = entries.get(sessionId)
   const d = e?.drawing
@@ -1244,13 +1324,15 @@ function confirmSubmitted(sessionId: string, tries: number, freeAt: number): voi
 /**
  * Sends a session's first message (a handoff brief, or what was written on the New session
  * page, with its attached files) once its agent has started and drawn its prompt: the
- * terminal has printed something and then stayed still for a moment.
+ * terminal has printed something and then stayed still for a moment. With `turnCome`, only once
+ * that also says so (asked each time it is ready), however long that takes.
  */
 export function sendWhenReady(
   sessionId: string,
   text: string,
   onDone?: (sent: boolean) => void,
   files: { vendor: string; attachments: readonly ChatAttachment[] } = { vendor: '', attachments: [] },
+  turnCome?: () => boolean,
 ): void {
   const old = firstMessages.get(sessionId)
   if (old) clearInterval(old.timer)
@@ -1335,6 +1417,11 @@ export function sendWhenReady(
       }
       if (now - m.lastOutputAt < quiet) return
       if (m.toldWaiting && (!['waiting', 'running', 'quiet'].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS))) return
+      // Ready, but its turn has not come (see goOnNow): the clock stops meanwhile.
+      if (turnCome && !turnCome()) {
+        m.since = now
+        return
+      }
       finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
     }, 300),
   }
@@ -1729,6 +1816,8 @@ export function dispose(sessionId: string): void {
   startedIn.delete(sessionId)
   outputAt.delete(sessionId)
   inputFreeAt.delete(sessionId)
+  goOnAsking.delete(sessionId)
+  goOnGiven.delete(sessionId)
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (!e) return
@@ -1821,6 +1910,8 @@ export function mayBeWorking(sessionId: string): boolean {
 // When something was last typed or sent into each terminal, so the app does not type
 // over someone in the middle of writing there.
 const lastInputAt = new Map<string, number>()
+/** What a terminal sends as it gains or loses focus, once the program asks for it (focus reporting). */
+const FOCUS_REPORT = /^\x1b\[[IO]$/
 export function inputWithin(sessionId: string, ms: number): boolean {
   return Date.now() - (lastInputAt.get(sessionId) ?? 0) < ms
 }
