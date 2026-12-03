@@ -49,11 +49,16 @@ const record = (payload) => appendFileSync(transcript, JSON.stringify({ timestam
 createInterface({ input: process.stdin }).on('line', async (input) => {
   const m = JSON.parse(input)
   if (m.method === 'initialize') send({ id: m.id, result: {} })
-  if (m.method === 'thread/start') send({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd } } })
+  if (m.method === 'thread/start' || m.method === 'thread/resume') send({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd } } })
   if (m.method === 'turn/start' || m.method === 'turn/steer') {
     const text = m.params.input.find((item) => item.type === 'text')?.text
     appendFileSync(${JSON.stringify(chatRequests)}, JSON.stringify({ method: m.method, text }) + '\\n')
     if (m.method === 'turn/steer') return
+    if (text === 'Disconnect the test agent') {
+      const detail = 'x'.repeat(300)
+      process.stderr.write('\\x1b[2mThe connection closed.\\x1b[0m\\n\\x1b[31m' + detail + '\\x1b[0m\\n' + 'Details\\n'.repeat(24), () => process.exit(1))
+      return
+    }
     if (text === 'Hold a chat turn') await waitFor(${JSON.stringify(mayReplyChat)})
     const turn = { id: 'chat-' + m.id, status: 'inProgress' }
     send({ id: m.id, result: { turn } })
@@ -178,6 +183,38 @@ try {
   await sidebar.getByRole('alert').filter({ hasText: 'Use the selected permissions in a chat turn before starting a review.' }).waitFor()
   assert.equal(readFileSync(requests, 'utf8').trim().split('\n').length, 3)
   console.log('PASS Changes reviews serialize with chat input, preserve its order and show the chosen scope findings')
+
+  await box.fill('Disconnect the test agent')
+  await box.press('Enter')
+  const stopped = page.locator('.composer-stopped')
+  await stopped.waitFor()
+  const restart = page.getByRole('button', { name: 'Restart', exact: true })
+  await restart.waitFor()
+  await stopped.getByText('Codex is not running. Click Restart above the chat.').waitFor()
+  const detail = stopped.locator('.composer-error')
+  const output = await detail.textContent()
+  assert.ok(output.startsWith('The connection closed.\n' + 'x'.repeat(300) + '\n'))
+  assert.ok(!output.includes('\x1b'), 'terminal formatting must not reach the chat')
+  assert.ok(await stopped.evaluate((note) => {
+    const message = note.firstElementChild.getBoundingClientRect()
+    const log = note.querySelector('.composer-error')
+    const panel = log.getBoundingClientRect()
+    return message.bottom <= panel.top && Math.abs(message.width - panel.width) < 1 &&
+      log.scrollWidth <= log.clientWidth && log.scrollHeight > log.clientHeight
+  }), 'the message and wrapped diagnostic use the same width in a vertical stack')
+  const { x, y, width, height } = await stopped.boundingBox()
+  const area = { x: Math.ceil(x), y: Math.ceil(y), width: Math.floor(width), height: Math.floor(height) }
+  const stoppedPng = await app.evaluate(async ({ BrowserWindow }, area) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await contents.capturePage(area)).toPNG().toString('base64')
+  }, area)
+  writeFileSync(join(shotsDir, 'codex-stopped-message.png'), Buffer.from(stoppedPng, 'base64'))
+  await restart.click()
+  await page.waitForFunction(() => document.querySelector('.composer textarea')?.hasAttribute('disabled') === false)
+  assert.equal(await stopped.count(), 0)
+  console.log('PASS a stopped agent shows a readable plain-text diagnostic and can be restarted')
 } finally {
   await app.close().catch(() => {})
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })

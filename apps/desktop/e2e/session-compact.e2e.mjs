@@ -118,9 +118,11 @@ setInterval(() => {
   if (!existsSync(cue)) return
   const what = readFileSync(cue, 'utf8').trim()
   rmSync(cue)
+  // A long turn, its input box covered meanwhile (a screen of its own over it): what is sent for
+  // it waits for the turn's end (session-send checks one going into a turn as it works).
   if (what === 'work') {
     working = true
-    process.stdout.write('\\r\\nworking...\\r\\n')
+    process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[Hworking...\\r\\n')
     void hook('UserPromptSubmit')
   }
   if (what === 'stop') {

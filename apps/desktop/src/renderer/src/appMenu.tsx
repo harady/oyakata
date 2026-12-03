@@ -8,6 +8,7 @@ import { t } from './i18n'
 import { openInBrowser } from './browser'
 import { toggleSide } from './rightSidebar'
 import { requestChangesFind } from './changesFind'
+import { requestBrowserFind } from './browser'
 
 type Item = { label: string; keys?: string; run: () => void } | 'separator'
 
@@ -192,6 +193,7 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, () => void>>
   const ref = useRef(actions)
   ref.current = actions
   useEffect(() => {
+    const hasOverlay = () => document.querySelector('dialog:modal, .modal-backdrop, .palette-overlay') !== null
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement && e.target.hasAttribute('data-shortcut-capture')) return
       const id = matchShortcut(e)
@@ -201,8 +203,8 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, () => void>>
           e.target instanceof Element && e.target.closest('.xterm')) return
       const windowAction = WINDOW_ACTIONS[id]
       // While a dialog or palette is open, keys act on it, not on the sessions behind it.
-      if (!windowAction && document.querySelector('.modal-backdrop, .palette-overlay')) return
-      if (id === 'findInTerminal' && requestChangesFind(e.target)) {
+      if (!windowAction && hasOverlay()) return
+      if (id === 'findInTerminal' && (requestBrowserFind(e.target) || requestChangesFind(e.target))) {
         e.preventDefault()
         e.stopPropagation()
         return
@@ -217,7 +219,7 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, () => void>>
       run()
     }
     const moveConversation = (step: -1 | 1) => {
-      if (document.querySelector('.modal-backdrop, .palette-overlay')) return
+      if (hasOverlay()) return
       ref.current[step === -1 ? 'conversationBack' : 'conversationForward']?.()
     }
     const off = window.oyakata.onConversationHistoryMove(moveConversation)

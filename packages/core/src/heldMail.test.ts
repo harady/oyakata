@@ -192,6 +192,7 @@ test('one not said to be taken is kept so, and its sender told it may not have g
     '[Oyakata: your message to the session "Codex lane" (sent at 16:13) may not have gone in: the session stopped before it said it took it. Check with oyakata session read, and send it again if it is not there.]',
   )
   assert.match(sessionMailUnsureText({ title: 'Codex lane' }, '16:13', 'restarted'), /may not have gone in: Oyakata restarted before it said it took it\./)
+  assert.match(sessionMailUnsureText({ title: 'Lead' }, '16:13', 'left'), /may not have gone in: it may have been typed into its input box, but was not seen sent from there\. Check with/)
 })
 
 test('a clock put back never turns a session’s messages round', () => {

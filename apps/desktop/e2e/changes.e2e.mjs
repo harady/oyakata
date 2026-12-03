@@ -144,11 +144,36 @@ const shot = async (name, region) => {
 
 try {
   await page.waitForSelector('.pane .xterm')
+  const jump = page.getByRole('dialog', { name: 'Jump to a session' })
+  await page.keyboard.press('Control+j')
+  await jump.getByRole('textbox').fill('feature/changes')
+  check('the jump palette finds a session by its branch name', await jump.getByRole('option', { name: /In the worktree/ }).isVisible())
+  await jump.getByRole('textbox').fill('Try a fresh branch')
+  const createWorktree = jump.getByRole('option', { name: /Create worktree try-a-fresh-branch/ })
+  await createWorktree.waitFor()
+  await shot('changes-0-jump.png', jump)
+  await jump.getByRole('textbox').press('Enter')
+  await page.locator('.new-page .worktree-chip').click()
+  check('the jump palette prefills a worktree in the active repository', await page.getByRole('textbox', { name: 'Worktree name' }).inputValue() === 'try-a-fresh-branch')
+  check('opening the prefilled draft does not create a branch', !git(repo, 'worktree', 'list', '--porcelain').includes('try-a-fresh-branch'))
+  await page.keyboard.press('Escape')
+  await page.getByTitle('Close the New session page').click()
+  await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
+
+  const projectName = page.locator('.project-name').filter({ hasText: repo.split(/[\\/]/).pop() })
+  await page.evaluate(() => window.oyakata.setUnread('s_tree', true))
+  check('unread worktree sessions emphasize their project', await until(page, () => projectName.evaluate((el) => el.classList.contains('unread')).catch(() => false)))
+  await page.evaluate(() => window.oyakata.setUnread('s_tree', false))
+  check('reading the worktree restores its project heading', await until(page, () => projectName.evaluate((el) => !el.classList.contains('unread')).catch(() => false)))
+
   const chip = page.locator('.pane-head .changes-chip')
   check('a session on a branch of its own says what it changed, in its header', await chip.waitFor({ timeout: 15000 }).then(() => true, () => false))
   // feature.ts +3 (committed), README.md +1 −1 and notes.md +2 (not committed).
   check('in lines added and removed over both groups', (await chip.textContent()).replace(/\s+/g, ' ').trim() === '+6 −1', await chip.textContent())
   check('and how many files, for the pointer and a screen reader', (await chip.getAttribute('aria-label')) === `${linked ? 4 : 3} files changed: 6 lines added, 1 removed`, await chip.getAttribute('aria-label'))
+  check('the chip explains its line counts without adding another control',
+    (await chip.getAttribute('title')).includes('Source and other files: +6 −1') &&
+    (await chip.getAttribute('aria-description')) === 'Source and other files: +6 −1')
 
   await chip.click()
   const frame = page.locator('.right-side')
@@ -205,6 +230,11 @@ try {
   await uncommitted.locator('.changes-file-row', { hasText: 'notes.md' }).click()
   const newDiff = uncommitted.locator('.changes-file.open', { hasText: 'notes.md' }).locator('.diff-box')
   check('a new file shows all its lines as added', await newDiff.waitFor({ timeout: 5000 }).then(async () => (await newDiff.textContent()).includes('second note'), () => false))
+  await newDiff.getByRole('button', { name: 'Add a note on line 2' }).press('c')
+  const noteOnSecondLine = newDiff.locator('.diff-line', { hasText: 'second note line' }).getByRole('textbox', { name: 'Note' })
+  check('c opens the editor on the focused diff line', await noteOnSecondLine.isVisible())
+  await noteOnSecondLine.press('Escape')
+  check('Escape closes the line note editor', await noteOnSecondLine.count() === 0)
   await uncommitted.locator('.changes-file-row', { hasText: 'README.md' }).click()
   const readmeDiff = uncommitted.locator('.changes-file.open', { hasText: 'README.md' }).locator('.diff-box')
   check('a changed file shows what was taken out and put in', await readmeDiff.waitFor({ timeout: 5000 }).then(async () => /One line\.[\s\S]*One line, changed\./.test(await readmeDiff.textContent()), () => false))
@@ -446,8 +476,8 @@ try {
   git(tree, 'commit', '-qm', 'Tracked text for hunk staging', '--only', '--', `:(literal)${hunkFile}`)
   const toStage = contents('first edit', 'last edit')
   writeFileSync(hunkPath, toStage)
-  const rendered = (scope) => page.evaluate(([folder, file, scope]) =>
-    window.oyakata.changeDiff(folder, 'uncommitted', file, undefined, scope), [tree, hunkFile, scope])
+  const rendered = (scope, context) => page.evaluate(([folder, file, scope, context]) =>
+    window.oyakata.changeDiff(folder, 'uncommitted', file, undefined, scope, undefined, context), [tree, hunkFile, scope, context])
   const applyHunk = (scope, revision, hunk) => page.evaluate(([folder, scope, file, revision, hunk]) =>
     window.oyakata.stageDiffHunk(folder, scope, file, revision, hunk), [tree, scope, hunkFile, revision, hunk])
   const indexText = () => git(tree, 'show', `:${hunkFile}`)
@@ -455,6 +485,17 @@ try {
   writeFileSync(hunkPath, contents('first edit', 'last edit', 'another edit'))
   check('an old hunk revision is refused even when its own context has not changed',
     await applyHunk('unstaged', stale?.hunkRevision, 0) === 'stale' && indexText() === initial.trimEnd())
+  const hidden = stale?.unchanged?.gaps[0]
+  check('an old diff cannot reveal lines after the file has changed', !!hidden &&
+    await rendered('unstaged', { revision: stale.unchanged.revision, row: hidden.row, shown: 0 }) === null)
+  writeFileSync(hunkPath, contents(originalLines[0], originalLines[29], 'middle edit\nan added line'))
+  const middle = await rendered('unstaged')
+  const edges = middle?.unchanged?.gaps ?? []
+  const revealEdge = (gap) => rendered('unstaged', { revision: middle.unchanged.revision, row: gap.row, shown: 0 })
+  const top = edges.length === 2 ? (await revealEdge(edges[0]))?.revealed ?? [] : []
+  const tail = edges.length === 2 ? (await revealEdge(edges[1]))?.revealed ?? [] : []
+  check('a hunk in the middle has unchanged context at both ends', top[0]?.oldNo === 1 && top.at(-1)?.oldNo === 12 &&
+    tail[0]?.oldNo === 20 && tail[0]?.newNo === 21 && tail.at(-1)?.oldNo === 30 && tail.at(-1)?.newNo === 31)
   writeFileSync(hunkPath, toStage)
   await scope.selectOption('unstaged')
   const hunkRow = (section) => section.locator('.changes-file', { has: page.getByText(hunkFile, { exact: true }) })
@@ -462,9 +503,40 @@ try {
   const stageFirst = hunkRow(unstaged).getByRole('button', { name: 'Stage hunk from line 1' })
   await stageFirst.waitFor()
   await shot('changes-stage-hunk.png')
+  const hunkDiff = hunkRow(unstaged).locator('pre.diff')
+  const revealMiddle = hunkDiff.getByRole('button', { name: 'Show unchanged lines (22 hidden)' })
+  check('only the space between two hunks starts collapsed', await revealMiddle.count() === 1 &&
+    await hunkDiff.getByText('original line 16', { exact: true }).count() === 0)
+  await revealMiddle.click()
+  const contextLine = hunkDiff.locator('.diff-line.ctx').filter({ hasText: 'original line 16' })
+  await contextLine.waitFor()
+  check('revealed lines show the original text and both file line numbers',
+    JSON.stringify(await contextLine.locator('.diff-no').allTextContents()) === JSON.stringify(['16', '16']))
+  const secondHunk = hunkDiff.getByRole('button', { name: 'Stage hunk from line 27' })
+  check('the second hunk control still belongs to its original row', await secondHunk.evaluate((button) =>
+    button.closest('.diff-line').textContent.includes('original line 27')))
+  const otherFile = join(tree, 'unrelated-context-refresh.txt')
+  writeFileSync(otherFile, 'An unrelated edit.\n')
+  check('the changes list updates while unchanged lines are revealed', await until(page, async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    return unstaged.getByText('unrelated-context-refresh.txt', { exact: true }).isVisible()
+  }))
+  // Hunk actions appear only once this patch has finished reloading.
+  await stageFirst.waitFor()
+  check('rereading the same diff after an unrelated edit keeps the revealed lines',
+    (await contextLine.count()) === 1 && (await revealMiddle.count()) === 0)
+  await hunkDiff.press('Control+f')
+  await find.fill('original line 16')
+  check('search includes revealed lines', await until(page, async () => (await hunkDiff.locator('mark').textContent()) === 'original line 16'))
+  await find.press('Escape')
+  await shot('changes-context-revealed.png', hunkRow(unstaged))
   await stageFirst.click()
   check('staging the first hunk leaves the rest of the file out of the index', await until(page, async () =>
     indexText() === contents('first edit', originalLines[29]).trimEnd() && workOf(hunkFile) === toStage))
+  await stageFirst.waitFor({ state: 'detached' })
+  await secondHunk.waitFor()
+  check('when the diff itself changes the old revealed rows are cleared', await contextLine.count() === 0)
+  rmSync(otherFile)
   const lastOnly = await rendered('unstaged')
   check('the remaining hunk can be staged separately', await applyHunk('unstaged', lastOnly?.hunkRevision, 0) === 'ok')
   await scope.selectOption('staged')
@@ -570,6 +642,13 @@ try {
   await after.waitFor()
   check('the expanded image row shows both revisions', (await before.getAttribute('src')).endsWith(beforeImage) && (await after.getAttribute('src')).endsWith(afterImage))
   await shot('changes-image-comparison.png')
+  const mode = icon.getByRole('combobox', { name: 'Image comparison mode' })
+  await mode.selectOption('swipe')
+  await icon.getByRole('slider', { name: 'Reveal after image' }).press('Home')
+  check('swipe can reveal only the before revision', (await after.evaluate((img) => img.style.clipPath)).includes('100%'))
+  await mode.selectOption('overlay')
+  await icon.getByRole('slider', { name: 'After image opacity' }).press('End')
+  check('overlay can reveal the after revision at full opacity', (await after.evaluate((img) => img.style.opacity)) === '1')
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
   await frame.locator('.right-side-folder', { hasText: 'feature' }).waitFor()
   check('the same image path in another folder opens without the previous image', (await after.count()) === 0 && (await icon.locator('.changes-file-row').getAttribute('aria-expanded')) === 'false')
@@ -611,10 +690,25 @@ try {
   await rootImage.waitFor()
   check('a historical image comes from the chosen commit after its removal from HEAD',
     (await rootImage.getAttribute('src')).endsWith(beforeImage) && (await root.getByRole('img', { name: 'Before' }).count()) === 0)
+  check('an added image has no two-image controls', await root.getByRole('combobox', { name: 'Image comparison mode' }).count() === 0)
   const changePath = (path) => page.evaluate(([folder, file]) => window.oyakata.changeFilePath(folder, file), [tree, path])
   check('a deleted historical file has no working copy to open', await changePath('icon.png') === null)
   check('a change path outside the session folder is refused', await changePath('../outside.txt') === null)
   await comparison.selectOption('')
+  writeFileSync(join(tree, 'preview.html'), '<h1>Working HTML preview</h1>\n')
+  const previewRow = uncommitted.locator('.changes-file', { has: page.getByText('preview.html', { exact: true }) })
+  check('the list picks up changes to the HTML file', await until(page, async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    return previewRow.isVisible()
+  }))
+  await previewRow.locator('.changes-file-row').click()
+  await previewRow.getByRole('button', { name: 'Open preview to the side' }).click()
+  check('the HTML action opens a preview beside the session', await until(page, async () =>
+    (await page.locator('.pane').count()) === 2 &&
+    await page.getByRole('tab', { name: 'Preview of preview.html' }).isVisible() &&
+    await page.getByRole('tab', { name: 'In the worktree' }).isVisible()))
+  await page.getByRole('button', { name: 'Close tab Preview of preview.html' }).click()
+  await page.getByRole('tab', { name: 'In the worktree' }).click()
   const changedFile = uncommitted.locator('.changes-file', { has: page.getByText('feature.ts', { exact: true }) })
   await changedFile.locator('.changes-file-row').click()
   await changedFile.getByRole('button', { name: 'Open file', exact: true }).click()

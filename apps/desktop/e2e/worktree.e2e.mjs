@@ -65,6 +65,10 @@ writeFileSync(
   JSON.stringify({
     7: { number: 7, title: 'Review me', state: 'OPEN', isDraft: false, url: 'https://github.com/example/app/pull/7', headRefName: 'feature/review-me', isCrossRepository: false },
     8: { number: 8, title: 'From a fork', state: 'OPEN', isDraft: true, url: 'https://github.com/example/app/pull/8', headRefName: 'main', isCrossRepository: true },
+    12: {
+      comments: [{ author: { login: 'maintainer' }, body: '<b>Conversation comment</b>', createdAt: '2026-01-02T00:00:00Z' }],
+      reviews: [{ author: { login: 'reviewer' }, body: '', state: 'APPROVED', submittedAt: '2026-01-03T00:00:00Z' }],
+    },
   }),
 )
 // A folder that is no repository.
@@ -98,6 +102,14 @@ writeFileSync(
 
 // What gh would list for the repository: the hand-off's branch has an open pull request, and another branch had one.
 const pullRequests = join(userData, 'pull-requests.json')
+const pullRequestChecks = join(userData, 'pull-request-checks.json')
+const githubBudget = join(userData, 'github-budget.json')
+writeFileSync(pullRequestChecks, '{}')
+writeFileSync(githubBudget, JSON.stringify({ resources: {
+  core: { remaining: 190, limit: 200, reset: 1800000000 },
+  graphql: { remaining: 150, limit: 400, reset: 1800000000 },
+  search: { remaining: 14, limit: 30, reset: 1800000000 },
+} }))
 writeFileSync(
   pullRequests,
   JSON.stringify([
@@ -127,7 +139,9 @@ const branches = () => git(repo, 'branch', '--list', 'worktree-*', '--format=%(r
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_E2E_PULL_REQUESTS: pullRequests, OYAKATA_E2E_PULL_REQUEST_VIEW: pullRequestView },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'),
+    OYAKATA_E2E_PULL_REQUESTS: pullRequests, OYAKATA_E2E_PULL_REQUEST_VIEW: pullRequestView,
+    OYAKATA_E2E_PULL_REQUEST_CHECKS: pullRequestChecks, OYAKATA_E2E_GITHUB_BUDGET: githubBudget },
 })
 const page = await app.firstWindow()
 // Questions the app asks, answered in the page and kept to check their words: yes, unless told to say no.
@@ -184,9 +198,7 @@ try {
   check('a session with no branch of its own shows none', (await page.locator('.sidebar .session', { hasText: 'In the repository' }).locator('.s-pr').count()) === 0)
   await shot('worktree-0-pull-request.png')
   await app.evaluate(({ shell }) => {
-    shell.openExternal = async (url) => {
-      globalThis.oyakataTestExternal = url
-    }
+    shell.openExternal = () => { throw new Error('A hidden run tried to open a URL through the OS') }
   })
   await handedRow.click({ button: 'right' })
   const copyPr = page.locator('.session-menu .menu-item', { hasText: 'Copy pull request link' })
@@ -196,12 +208,34 @@ try {
   check('the copy action copies the exact URL of the pull request shown on the row', await until(page, async () =>
     (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 'https://github.com/example/app/pull/12',
   ))
-  check('it closes the menu without opening the browser', (await copyPr.count()) === 0 && !(await app.evaluate(() => globalThis.oyakataTestExternal)))
+  check('it closes the menu without opening the browser', (await copyPr.count()) === 0 && !(await app.evaluate(() => globalThis.oyakataTestOpened)))
+  await handedRow.click({ button: 'right' })
+  await page.locator('.session-menu .menu-item', { hasText: 'Show pull request activity' }).click()
+  const activity = page.getByRole('dialog', { name: 'Activity for pull request #12' })
+  await activity.getByText('Approved', { exact: true }).waitFor()
+  check('the pull request activity shows reviews and plain-text comments without GitHub checks',
+    await activity.getByRole('heading', { name: 'Reviews' }).isVisible() &&
+    await activity.getByText('reviewer', { exact: true }).isVisible() &&
+    await activity.getByText('<b>Conversation comment</b>', { exact: true }).isVisible())
+  const closeActivity = activity.getByRole('button', { name: 'Close' })
+  for (const key of ['Tab', 'Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key)
+    check(`${key} keeps focus in pull request activity`, await closeActivity.evaluate((button) => button === document.activeElement))
+  }
+  const tabs = page.locator('.pane .tab')
+  const beforeActivityShortcut = await tabs.allInnerTexts()
+  await page.keyboard.press('Control+w')
+  check('Ctrl+W leaves both the pull request activity and the tabs behind it open',
+    await activity.isVisible() && beforeActivityShortcut.length > 0 &&
+    JSON.stringify(await tabs.allInnerTexts()) === JSON.stringify(beforeActivityShortcut))
+  await page.keyboard.press('Escape')
+  await activity.waitFor({ state: 'detached' })
+  check('closing pull request activity restores its session row focus', await handedRow.evaluate((row) => row === document.activeElement))
   await handedRow.click({ button: 'right' })
   const openPr = page.locator('.session-menu .menu-item', { hasText: 'Open pull request #12' })
   check('its menu opens the pull request', await openPr.waitFor({ timeout: 3000 }).then(() => true, () => false))
   await openPr.click()
-  check('in the browser, at its page', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestExternal)) === 'https://github.com/example/app/pull/12'), String(await app.evaluate(() => globalThis.oyakataTestExternal)))
+  check('in the browser, at its page', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestOpened)) === 'https://github.com/example/app/pull/12'), String(await app.evaluate(() => globalThis.oyakataTestOpened)))
   await page.locator('.sidebar .session', { hasText: 'In the repository' }).click({ button: 'right' })
   check('a session with no pull request has neither action', (await page.locator('.session-menu .menu-item', { hasText: 'Open pull request' }).count()) === 0 &&
     (await copyPr.count()) === 0)
@@ -505,6 +539,13 @@ try {
   await page.getByRole('button', { name: 'Settings' }).click()
   const modal = page.locator('.modal.settings')
   await modal.locator('.settings-nav button', { hasText: 'New sessions' }).click()
+  check('the budget is fetched only on request', await modal.getByText('REST: 190 of 200 remaining').count() === 0)
+  await modal.getByRole('button', { name: 'Check budget' }).click()
+  const restBudget = modal.getByText('REST: 190 of 200 remaining')
+  await restBudget.waitFor()
+  check('the budget shows REST, GraphQL and Search separately',
+    await restBudget.isVisible() && await modal.getByText('GraphQL: 150 of 400 remaining').isVisible() &&
+    await modal.getByText('Search: 14 of 30 remaining').isVisible())
   await modal.getByRole('button', { name: 'Use a folder…' }).last().click()
   check('the worktree folder can be one of the user’s own', await until(page, async () => (await modal.locator('.worktree-location').innerText()).startsWith(elsewhere), 5000), await modal.locator('.worktree-location').innerText())
   const prefix = modal.locator('#branch-prefix')
@@ -706,6 +747,47 @@ try {
   await page.locator('.new-page .start').click()
   const onFork = () => saved().sessions.find((s) => s.worktreeOnBranch?.branch === 'pr-8')
   check('a fork’s is fetched from the pull request’s ref, onto that branch', await until(page, async () => !!onFork(), GIT_CHAIN_MS) && existsSync(join(onFork().worktreeOnBranch.path, 'FORK.md')), await draftDetail())
+
+  await page.getByRole('button', { name: 'Settings' }).first().click()
+  const settings = page.locator('.settings')
+  await settings.getByRole('searchbox', { name: 'Search settings' }).fill('Sidebar badge')
+  await settings.getByRole('button', { name: /Repository preferences/ }).click()
+  await settings.getByRole('combobox', { name: 'Project', exact: true }).selectOption({ label: 'app' })
+  const base = settings.getByRole('combobox', { name: 'Default worktree starting branch' })
+  await base.selectOption('topic/docs')
+  await settings.getByRole('combobox', { name: 'Sidebar badge' }).selectOption('diamond')
+  const color = settings.getByLabel('Sidebar badge color')
+  await color.fill('#cc3377')
+  check('the defaults are saved for this repository', await until(page, async () =>
+    saved().settings?.repositoryPreferences?.some((entry) => entry.folder === repo && entry.base === 'topic/docs' && entry.badge?.color === '#cc3377')))
+  await page.keyboard.press('Escape')
+  const projectBadge = page.locator('.sidebar .project', { has: page.locator('.session', { hasText: 'In the repository' }) }).locator('.project-badge.diamond')
+  check('the sidebar uses the chosen mark and color', await projectBadge.evaluate((node) => getComputedStyle(node).backgroundColor) === 'rgb(204, 51, 119)')
+  const laterCommit = execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit-tree', git(repo, 'rev-parse', 'HEAD^{tree}'), '-m', 'Newer branch tip'], {
+    cwd: repo,
+    encoding: 'utf8',
+    windowsHide: true,
+    env: { ...process.env, GIT_AUTHOR_DATE: '2037-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2037-01-01T00:00:00Z' },
+  }).trim()
+  execFileSync('git', ['update-ref', '--stdin'], {
+    cwd: repo,
+    windowsHide: true,
+    input: Array.from({ length: 501 }, (_, i) => `create refs/heads/newer-${i} ${laterCommit}\n`).join(''),
+  })
+  check('the chosen default has fallen out of the recent refs', !git(repo, 'for-each-ref', '--sort=-committerdate', '--count=500', 'refs/heads', 'refs/remotes').includes('refs/heads/topic/docs'))
+  const preferred = await page.evaluate((folder) => window.oyakata.worktreeStartingPoints(folder), repo)
+  check('the worktree picker keeps showing an older chosen branch as its default', preferred?.default === 'topic/docs' && preferred.branches.includes('topic/docs'))
+  const fromPreference = await page.evaluate((folder) => window.oyakata.createWorktree(folder, { name: 'preferred-source' }), repo)
+  const preferredCommit = git(repo, 'rev-parse', 'topic/docs')
+  const createdCommit = fromPreference.ok ? git(fromPreference.path, 'rev-parse', 'HEAD') : fromPreference.error
+  check('a new worktree uses the chosen branch even if another branch is named after its commit',
+    fromPreference.ok && createdCommit === preferredCommit, `expected ${preferredCommit}, got ${createdCommit}`)
+  const explicit = await page.evaluate((folder) => window.oyakata.createWorktree(folder, { name: 'explicit-source', from: 'origin/main' }), repo)
+  check('an explicitly chosen branch still takes precedence', explicit.ok && existsSync(join(explicit.path, 'REMOTE.md')))
+  git(repo, 'branch', '-d', 'topic/docs')
+  const restoreDefault = await page.evaluate((folder) => window.oyakata.worktreeStartingPoints(folder), repo)
+  const afterDelete = await page.evaluate((folder) => window.oyakata.createWorktree(folder, { name: 'default-source' }), repo)
+  check('a deleted preference falls back to the repository default', restoreDefault?.default === 'origin/main' && afterDelete.ok && existsSync(join(afterDelete.path, 'REMOTE.md')))
 } finally {
   await app.close()
   // git keeps the worktrees' bookkeeping in the repository, which goes with the folder. The session

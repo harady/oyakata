@@ -33,6 +33,11 @@ import {
   TERMINAL_LINE_HEIGHT,
   TERMINAL_PADDING,
   TERMINAL_CURSOR_CHOICES,
+  TERMINAL_COLOR_THEMES,
+  addTerminalPalette,
+  removeTerminalPalette,
+  readKeyValuePalette,
+  readYamlPalette,
   terminalLook,
   THEME_CHOICES,
   cleanAccentColor,
@@ -45,6 +50,9 @@ import {
   folderName,
   projectFolder,
   projectKey,
+  PROJECT_BADGES,
+  repositoryPreference,
+  setRepositoryPreference,
   setWorktreeSetup,
   worktreeSetup,
   vendorCommand,
@@ -53,6 +61,7 @@ import {
   type AppState,
   type LaunchOptions,
   type SessionView,
+  type TerminalColorTheme,
   type VendorId,
 } from '@oyakata/core'
 import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
@@ -94,6 +103,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'terminal-text-size': 'Terminal text size',
     'terminal-font': 'Terminal font',
     'terminal-line-spacing': 'Terminal line spacing',
+    'terminal-color-theme': 'Terminal color theme',
     'terminal-padding': 'Terminal padding',
     'terminal-cursor': 'Terminal cursor',
     'terminal-scrollback': 'Terminal scrollback',
@@ -115,6 +125,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     worktrees: 'Worktrees',
     'worktree-location': 'Location',
     'branch-prefix': 'Branch prefix',
+    'repository-preferences': ['Repository preferences', 'Default worktree starting branch', 'Sidebar badge'],
     'worktree-setup': 'Setup command for new worktrees',
   },
   agents: {
@@ -596,9 +607,38 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
         <DefaultsRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />
       ))}
       <WorktreeSettings settings={props.settings} update={props.update} />
+      <GitHubBudgetSetting />
       <WorktreeSetupSettings state={props.state} update={props.update} />
+      <RepositoryPreferencesSettings state={props.state} update={props.update} />
     </>
   )
+}
+
+function GitHubBudgetSetting() {
+  const [result, setResult] = useState<Awaited<ReturnType<typeof window.oyakata.githubBudget>>>()
+  const [loading, setLoading] = useState(false)
+  const load = async () => {
+    setLoading(true)
+    try {
+      setResult(await window.oyakata.githubBudget())
+    } catch {
+      setResult({ ok: false, error: 'The GitHub request failed.' })
+    } finally {
+      setLoading(false)
+    }
+  }
+  const names = { core: 'REST', graphql: 'GraphQL', search: t('Search') }
+  return <div className="setting">
+    <span className="setting-name">{t('GitHub API budget')}</span>
+    <div>
+      <button type="button" disabled={loading} onClick={() => void load()}>{t(loading ? 'Loading…' : 'Check budget')}</button>
+      {result?.ok ? <ul className="github-budget-rows">
+        {result.rows.map((row) => <li key={row.kind}>{t('{kind}: {remaining} of {limit} remaining', { kind: names[row.kind], remaining: row.remaining, limit: row.limit })}
+          {row.reset > 0 && <small>{t('Resets at {time}', { time: new Date(row.reset * 1000).toLocaleString() })}</small>}
+        </li>)}
+      </ul> : result && <p className="hint" role="status">{t(result.error)}</p>}
+    </div>
+  </div>
 }
 
 /** Where new sessions' worktrees go, and what their branches start with. */
@@ -649,6 +689,74 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
       <p className="hint setting-note">
         {t('A new worktree’s branch is named {example}. Worktrees already made stay where they are.', { example: `${branchPrefix}<${t('name')}>` })}
       </p>
+    </>
+  )
+}
+
+function RepositoryPreferencesSettings(props: { state: AppState; update: Update }) {
+  const platform = window.oyakata.platform
+  const folders = new Map<string, string>()
+  for (const folder of [...props.state.sessions.map(projectFolder), ...(props.state.settings?.repositoryPreferences ?? []).map((entry) => entry.folder)]) {
+    if (folder) folders.set(projectKey(folder, platform), folder)
+  }
+  const sorted = [...folders.values()].sort((a, b) => folderName(a).localeCompare(folderName(b)))
+  const [picked, setPicked] = useState('')
+  const folder = folders.get(picked) ?? sorted[0] ?? ''
+  type Points = NonNullable<Awaited<ReturnType<typeof window.oyakata.worktreeStartingPoints>>>
+  const [points, setPoints] = useState<{ folder: string; result: Points }>()
+  useEffect(() => {
+    if (!folder) return
+    let current = true
+    void window.oyakata.worktreeStartingPoints(folder).then((result) => {
+      if (current) setPoints(result ? { folder, result } : undefined)
+    }).catch(() => {
+      if (current) setPoints(undefined)
+    })
+    return () => { current = false }
+  }, [folder])
+  const branches = points?.folder === folder ? points.result : undefined
+  const base = branches && repositoryPreference(props.state.settings, branches.root, platform)?.base
+  const badge = folder ? repositoryPreference(props.state.settings, folder, platform)?.badge : undefined
+  if (!folder) return null
+  return (
+    <>
+      <h3 className="setting-group" {...settingTarget('repository-preferences')}>{t('Repository preferences')}</h3>
+      <div className="setting">
+        <label className="setting-name" htmlFor="repository-preference-project">{t('Project')}</label>
+        <select id="repository-preference-project" value={projectKey(folder, platform)} onChange={(event) => setPicked(event.currentTarget.value)}>
+          {sorted.map((path) => <option key={path} value={projectKey(path, platform)} title={path}>{folderName(path)}</option>)}
+        </select>
+      </div>
+      {branches && (
+        <div className="setting">
+          <label className="setting-name" htmlFor="repository-worktree-base">{t('Default worktree starting branch')}</label>
+          <select id="repository-worktree-base" value={base ?? ''} onChange={(event) => {
+            const ref = event.currentTarget.value || undefined
+            props.update((state) => setRepositoryPreference(state, branches.root, { base: ref }, platform))
+          }}>
+            <option value="">{t('Use the repository default')}</option>
+            {base && !branches.branches.includes(base) && <option value={base} disabled>{base}</option>}
+            {[...new Set(branches.branches)].map((branch) => <option key={branch} value={branch}>{branch}</option>)}
+          </select>
+        </div>
+      )}
+      <div className="setting">
+        <label className="setting-name" htmlFor="sidebar-project-badge">{t('Sidebar badge')}</label>
+        <div className="stepper">
+          <select id="sidebar-project-badge" value={badge?.shape ?? ''} onChange={(event) => {
+            const shape = PROJECT_BADGES.find(({ id }) => id === event.currentTarget.value)?.id
+            const next = shape ? { shape, color: badge?.color ?? '#347ac6' } : undefined
+            props.update((state) => setRepositoryPreference(state, folder, { badge: next }, platform))
+          }}>
+            <option value="">{t('None')}</option>
+            {PROJECT_BADGES.map(({ id, label }) => <option key={id} value={id}>{t(label)}</option>)}
+          </select>
+          {badge && <input type="color" aria-label={t('Sidebar badge color')} value={badge.color} onChange={(event) => {
+            const color = event.currentTarget.value
+            props.update((state) => setRepositoryPreference(state, folder, { badge: { ...badge, color } }, platform))
+          }} />}
+        </div>
+      </div>
     </>
   )
 }
@@ -969,11 +1077,59 @@ function FontFamilySetting(props: { id: string; label: string; value?: string; p
 /** The terminals' font, line spacing, padding and cursor, below their text size. */
 function TerminalLookSettings(props: { settings: AppSettings | undefined; update: Update }) {
   const look = terminalLook(props.settings)
+  const themeFile = useRef<HTMLInputElement>(null)
+  const [themeError, setThemeError] = useState(false)
+  const choice = props.settings?.terminalColorTheme ?? 'match'
+  const imported = Object.keys(props.settings?.terminalPalettes ?? {})
+  const importPalette = async (file: File) => {
+    setThemeError(false)
+    try {
+      if (file.size > 64 * 1024) {
+        setThemeError(true)
+        return
+      }
+      const content = await file.text()
+      const yaml = /\.ya?ml$/i.test(file.name)
+      const palette = yaml
+        ? await import('js-yaml').then(({ load, JSON_SCHEMA }) => readYamlPalette(load(content, { schema: JSON_SCHEMA })))
+        : readKeyValuePalette(content)
+      if (!palette) {
+        setThemeError(true)
+        return
+      }
+      props.update((state) => addTerminalPalette(state, file.name.replace(/\.ya?ml$/i, ''), palette))
+    } catch {
+      setThemeError(true)
+    }
+  }
   const setHeight = (terminalLineHeight: number) => props.update((s) => updateSettings(s, { terminalLineHeight }))
   const setPadding = (terminalPadding: number) => props.update((s) => updateSettings(s, { terminalPadding }))
   const step = TERMINAL_LINE_HEIGHT.step
   return (
     <>
+      <div className="setting" {...settingTarget('terminal-color-theme')}>
+        <label className="setting-name" htmlFor="terminal-color-theme">{t('Terminal color theme')}</label>
+        <div className="stepper">
+          <select id="terminal-color-theme" value={choice} onChange={(event) => {
+            const terminalColorTheme = event.currentTarget.value as TerminalColorTheme | 'match'
+            props.update((state) => updateSettings(state, { terminalColorTheme }))
+          }}>
+            <option value="match">{t('Match the app theme')}</option>
+            {TERMINAL_COLOR_THEMES.map(({ id, label }) => <option key={id} value={id}>{t(label)}</option>)}
+            {imported.map((id) => <option key={id} value={id}>{id.slice('import:'.length)}</option>)}
+          </select>
+          <button className="link" title={t('Choose a Ghostty theme file or a Warp YAML theme')} onClick={() => themeFile.current?.click()}>{t('Import theme…')}</button>
+          {choice.startsWith('import:') && (
+            <button className="link" onClick={() => props.update((state) => removeTerminalPalette(state, choice))}>{t('Remove theme')}</button>
+          )}
+          <input type="file" ref={themeFile} hidden onChange={(event) => {
+            const [file] = event.currentTarget.files ?? []
+            event.currentTarget.value = ''
+            if (file) void importPalette(file)
+          }} />
+          {themeError && <span role="status">{t('Could not read the theme colors.')}</span>}
+        </div>
+      </div>
       <FontFamilySetting id="terminal-font" label="Terminal font" value={props.settings?.terminalFontFamily}
         placeholder={TERMINAL_FONT_FAMILY_DEFAULT} save={(terminalFontFamily) => props.update((s) => updateSettings(s, { terminalFontFamily }))} />
       <div className="setting" {...settingTarget('terminal-line-spacing')}>

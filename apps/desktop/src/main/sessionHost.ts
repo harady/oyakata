@@ -803,11 +803,15 @@ async function host(): Promise<HostConnection | null> {
       // An earlier version's host (the app was updated while it ran on): replaced at once, before
       // any session is taken up, so nothing runs on old code. Its sessions start again on the new
       // one, continuing their conversations, and those cut off mid-turn are asked to go on (as
-      // after any restart: see working-sessions.json in index.ts).
+      // after any restart: see working-sessions.json in index.ts). Meanwhile the host is not
+      // marked unavailable: a session started then (a chat-only one, which waits for nothing else)
+      // waits for the new one, rather than being told there is none.
       connection = found
-      await stopSessionHostAndWait(5000)
+      await endHost(5000)
+      // Tests: an old host slow to end, as one with many agents' processes to end is.
+      const slow = Number(process.env.OYAKATA_TEST_HOST_STOP_MS)
+      if (slow > 0) await new Promise((done) => setTimeout(done, slow))
       hostOfOtherCode = false
-      hostUnavailable = process.env.OYAKATA_SESSION_HOST === '0'
       return startHost()
     }
     return found ?? (await startHost())
@@ -963,12 +967,17 @@ export function leaveSessionHost(forMs: number | null): Promise<void> {
  * or has not connected yet, is ended outright after `ms` (or at once). Its note goes too.
  */
 export function stopSessionHostAndWait(ms: number): Promise<void> {
+  // Whatever was still starting is not used after this.
+  hostUnavailable = true
+  return endHost(ms)
+}
+
+/** Stops the host and waits for it to end (see stopSessionHostAndWait), leaving the app free to start another. */
+function endHost(ms: number): Promise<void> {
   const proc = hostProcess ?? lastHost
   const asked = connection && !connection.closed ? connection : null
   connection = null
   hostProcess = null
-  // Whatever was still starting is not used after this.
-  hostUnavailable = true
   if (!proc || !proc.running()) {
     asked?.stop()
     return Promise.resolve()

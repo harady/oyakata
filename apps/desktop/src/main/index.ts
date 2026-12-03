@@ -2,12 +2,14 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 // First of the app's own: it counts the window's calls to every handler set up after it.
 import { startProfile } from './debugProfile'
 import { editorById, editorUrl, installedEditors } from './editors'
+import { openLocalPath, openUrl, revealPath } from './outsideApp'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir, release, type } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, relative } from 'node:path'
+import { stripVTControlCharacters } from 'node:util'
 import {
   activeWorkbench,
   activateTab,
@@ -50,6 +52,7 @@ import {
   isValidVendorSessionId,
   cleanCodexTurnOverrides,
   cleanStartingPoint,
+  repositoryPreference,
   claudeStreamArgs,
   claudeRewindFilesArgs,
   CLAUDE_FILE_CHECKPOINTS_ENV,
@@ -112,6 +115,7 @@ import type { AgentEvent, AppInfo, CodexSideQuestion, CodexWorktreeResult, Spawn
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
+import { WindowActs } from './windowActs'
 import { DraftAttachments } from './draftAttachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
 import { checkAgent, defaultPermission, findCommands } from './agentCheck'
@@ -124,7 +128,7 @@ import { branchChanges, changeDiff, changeImages, comparisonBranches, comparison
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
-import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText } from './pullRequests'
+import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText, pullRequestActivity, githubBudget } from './pullRequests'
 import { findPastClaudeConversation, listPastConversations, pastConversationDetails } from './history'
 import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from './claudeResume'
 import { copyFileToClipboard } from './fileClipboard'
@@ -141,6 +145,7 @@ import { claudeVersion } from './claudeVersion'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
 import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
 import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
+import { goOnTurn } from './goOnTurns'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from './files'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
@@ -184,6 +189,7 @@ import {
   codexServerSend,
   codexServerSetTurnOptions,
   codexServerStarted,
+  codexServerStartMail,
   codexServerSteer,
   codexServerTurnUnderWay,
   editCodexFollowUp,
@@ -753,16 +759,21 @@ function chatsShownChanged(): void {
 /** The sessions each phone shows as a chat now (see mobile.ts). */
 const phoneChats = new Map<string, string[]>()
 
+/** How long a phone's act may take before it counts as not done (or unsure, once its page took it). */
+const PHONE_ACT_MS = 20_000
 /**
  * What a phone asked to be done in a session's terminal (see MobileAct), and messages from other
  * sessions to type in (see sessionMail.ts), waiting for the page of the window that does it to
- * take it (phone:acts), each with what to call once it is done.
+ * take it (phone:acts), each answered once (phone:act-done). Not taken within PHONE_ACT_MS (the
+ * page still loading, say), one is taken back, never done later (see WindowActs).
  */
-const phoneQueue = new Map<number, { n: number; sessionId: string; act: MobileAct | SessionMailAct | SessionCommandAct }[]>()
-const phoneDone = new Map<number, (ok: boolean, why?: MailNotNow) => void>()
-let phoneActs = 0
-/** How long a phone's act may take before it counts as not done. */
-const PHONE_ACT_MS = 20_000
+const phoneActs = new WindowActs<MobileAct | SessionMailAct | SessionCommandAct, MailNotNow>(PHONE_ACT_MS)
+/**
+ * How long a message given into Claude Code's turn under way may take: its window waits to see it
+ * sent, a screen of Claude Code's own over its input box meanwhile, up to ten minutes (see
+ * typeIntoTurn in the window's terminalPool.ts).
+ */
+const INTO_TURN_ACT_MS = 11 * 60_000
 
 /**
  * The window whose page does a phone's act in a session's terminal: the one looking after it, else
@@ -784,26 +795,29 @@ function windowForPhone(sessionId: string): AppWindow | null {
  * A message from another session not typed in: `notTyped` hears why, as the page says.
  */
 function phoneAct(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, notTyped?: (why: MailNotNow) => void): Promise<boolean> {
+  return actInWindow(sessionId, act, PHONE_ACT_MS, notTyped).then((ok) => ok === true)
+}
+
+/**
+ * The same, done, not done, or 'unsure': maybe done, never said so (a message typed into Claude
+ * Code's input box as it works, never seen sent from there). Not taken by its page within the
+ * usual time: not done (it is taken back, never to be done later). Taken, not answered within
+ * `ms`: 'unsure'. Its page gone first: the same, at once.
+ */
+function actInWindow(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, ms: number, notTyped?: (why: MailNotNow) => void): Promise<boolean | 'unsure'> {
   const w = windowForPhone(sessionId)
   if (!w) return Promise.resolve(false)
   // A window not shown (closed to its icon, or made for this) is not folded while it does it, and
   // folds a while after.
   const unseen = !w.win.isVisible()
   if (unseen) stopFolding()
-  return new Promise((resolve) => {
-    const n = ++phoneActs
-    const done = (ok: boolean, why?: MailNotNow) => {
-      clearTimeout(timer)
-      phoneDone.delete(n)
-      if (!ok && why) notTyped?.(why)
-      if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && ![...phoneDone.keys()].length) foldLater()
-      resolve(ok)
-    }
-    const timer = setTimeout(() => done(false), PHONE_ACT_MS)
-    phoneDone.set(n, done)
-    phoneQueue.set(w.pageId, [...(phoneQueue.get(w.pageId) ?? []), { n, sessionId, act }])
-    if (!w.win.webContents.isLoading()) w.win.webContents.send('phone:acts-waiting')
+  const asked = phoneActs.ask(w.pageId, sessionId, act, ms).then(({ ok, why }) => {
+    if (ok === false && why) notTyped?.(why)
+    if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && !phoneActs.size) foldLater()
+    return ok
   })
+  if (!w.win.webContents.isLoading()) w.win.webContents.send('phone:acts-waiting')
+  return asked
 }
 
 // Scheduled tasks' runs, started by a window's page (see scheduledTasks.ts): queued for it to take
@@ -825,7 +839,7 @@ function startScheduledRun(task: ScheduledTask): Promise<ScheduledStart> {
     const done = (result: ScheduledStart) => {
       clearTimeout(timer)
       scheduledDone.delete(n)
-      if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && !scheduledDone.size && !phoneDone.size) foldLater()
+      if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && !scheduledDone.size && !phoneActs.size) foldLater()
       resolve(result)
     }
     const timer = setTimeout(() => done({ ok: false, error: 'The window did not start it in time' }), SCHEDULED_START_MS)
@@ -1012,13 +1026,9 @@ function registerIpc(): void {
   })
   ipcMain.handle('window:elsewhere', (e) => shownElsewhere(windowOf(e.sender)))
   // A phone's acts this page is to do (see phoneAct), taken once; and each done.
-  ipcMain.handle('phone:acts', (e) => {
-    const acts = phoneQueue.get(e.sender.id) ?? []
-    phoneQueue.delete(e.sender.id)
-    return acts
-  })
+  ipcMain.handle('phone:acts', (e) => phoneActs.take(e.sender.id))
   ipcMain.on('phone:act-done', (_e, n: unknown, ok: unknown, why: unknown) => {
-    if (typeof n === 'number') phoneDone.get(n)?.(ok === true, isMailNotNow(why) ? why : undefined)
+    if (typeof n === 'number') phoneActs.answer(n, ok === true || ok === 'unsure' ? ok : false, isMailNotNow(why) ? why : undefined)
   })
   // Scheduled tasks: their runs this page is to start, taken once; each started; and the tasks.
   ipcMain.handle('scheduled:starts', (e) => {
@@ -1051,11 +1061,11 @@ function registerIpc(): void {
   // Every running session's status, for a page loading: those other windows draw show in its sidebar too.
   ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status]))
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
-  ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown) => {
+  ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown) => {
     const w = openWindows().find((o) => o.workbenchId === workbenchId)
     if (!w || typeof sessionId !== 'string') return
     showWindow(w.win)
-    w.win.webContents.send('notify:clicked', sessionId)
+    w.win.webContents.send('notify:clicked', sessionId, highlight === true)
   })
   // The page's language, for the few words the main process shows itself.
   ipcMain.on('language:set', (_e, language: unknown) => {
@@ -1074,6 +1084,8 @@ function registerIpc(): void {
     }
   })()
   ipcMain.handle('working:atStart', () => workingAtStart)
+  // Whose turn it is to be asked to go on, for every window together (see goOnTurns.ts).
+  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown): boolean => typeof sessionId === 'string' && goOnTurn(sessionId, shown === true))
   // What the page shows (the sessions in its panes): those the person can see are read.
   ipcMain.on('attention:shown', (e, ids: unknown) => {
     const w = windowOf(e.sender)
@@ -1188,31 +1200,36 @@ function registerIpc(): void {
   ipcMain.handle('changes:stage', (_e, folder, stage, path, oldPath) => stageChangeFile(folder, stage, path, oldPath))
   ipcMain.handle('changes:stage-hunk', (_e, folder, scope, path, revision, hunk) => stageDiffHunk(folder, scope, path, revision, hunk))
   ipcMain.handle('changes:images', (_e, folder, group, path, oldPath, scope, comparison) => changeImages(folder, group, path, oldPath, scope, comparison))
-  ipcMain.handle('changes:diff', (_e, folder, group, path, oldPath, scope, comparison) => changeDiff(folder, group, path, oldPath ?? undefined, scope, comparison))
+  ipcMain.handle('changes:diff', (_e, folder, group, path, oldPath, scope, comparison, context) => changeDiff(folder, group, path, oldPath ?? undefined, scope, comparison, context))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
   ipcMain.handle('pr:list', (_e, roots: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : []))
   // The checks (CI) of sessions' pull requests, and the message asking an agent to fix the failing ones.
   ipcMain.handle('pr:checks', (_e, items: unknown) => pullRequestChecks(items))
+  ipcMain.handle('pr:activity', (_e, root: unknown, number: unknown) => pullRequestActivity(root, number))
+  ipcMain.handle('github:budget', () => githubBudget())
   ipcMain.handle('pr:fix-checks', (_e, root: unknown, number: unknown) => fixChecksText(root, number))
   ipcMain.handle('pr:open', (_e, root: unknown, branch: unknown) => {
     const page = pullRequestPage(root, branch)
     if (!page) return false
-    void shell.openExternal(page)
+    void openUrl(page)
     return true
   })
   // Worktrees for sessions (see worktrees.ts).
   ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
+  const preferredWorktreeBase = (root: string) => repositoryPreference(parseState(appState())?.settings, root, process.platform)?.base
   ipcMain.handle('worktree:create', async (_e, folder: unknown, options: unknown) => {
     if (typeof folder !== 'string' || !isAbsolute(folder)) return { ok: false, error: 'No folder' }
     const chosen = worktreeOptionsFrom(options)
-    if (chosen.pullRequest === undefined) return createWorktree(folder, chosen)
+    if (chosen.pullRequest === undefined) return createWorktree(folder, chosen, preferredWorktreeBase)
     // On a pull request's branch: looked up here again, as GitHub has it now (the page's copy is not trusted).
     const found = await viewPullRequest(folder, chosen.pullRequest)
     return found.ok ? createWorktreeForPullRequest(folder, found.pullRequest, chosen) : found
   })
   ipcMain.handle('worktree:list', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? listWorktrees(folder) : null))
-  ipcMain.handle('worktree:from', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? startingPoints(folder) : null))
+  ipcMain.handle('worktree:from', (_e, folder: unknown) =>
+    typeof folder === 'string' && isAbsolute(folder) ? startingPoints(folder, preferredWorktreeBase) : null,
+  )
   // A pull request named by a number, its page or `gh pr checkout`: as GitHub has it, to show before a worktree is made on it.
   ipcMain.handle('worktree:pull-request', (_e, folder: unknown, text: unknown) => viewPullRequest(folder, text))
   // Past conversations of the agents, from their own files (the History tab, the jump palette).
@@ -1248,7 +1265,7 @@ function registerIpc(): void {
   // An image a tool gave, in the program the system picks (to save it, edit it, zoom in).
   ipcMain.handle('chat-image:open', async (_e, address: unknown) => {
     const file = chatImageFile(address)
-    return file ? shell.openPath(file) : 'Not an image of the chat'
+    return file ? openLocalPath(file, { path: file, how: 'opened' }) : 'Not an image of the chat'
   })
   // The code editors installed here, to open a file or a session's folder in.
   ipcMain.handle('editors:list', () => installedEditors(hiddenWindow).map(({ id, label }) => ({ id, label })))
@@ -1266,30 +1283,21 @@ function registerIpc(): void {
     // An editor: `editor` is VS Code, `editor:<id>` one of the others (see editors.ts).
     const editor = how === 'editor' ? editorById('vscode') : typeof how === 'string' && how.startsWith('editor:') ? editorById(how.slice(7)) : undefined
     if (how === 'reveal' || editor) {
-      if (hiddenWindow) {
-        ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: editor ? `opened in ${editor.label}` : 'shown in its folder' }
-        return ''
-      }
       if (!editor) {
-        shell.showItemInFolder(full)
+        revealPath(full)
         return ''
       }
-      return shell.openExternal(editorUrl(editor, full)).then(
+      return openUrl(editorUrl(editor, full), { path: full, how: `opened in ${editor.label}` }).then(
         () => '',
         () => `${editor.label} could not be opened`,
       )
     }
     const onlyShow = found.isFile() && localFileRunsWhenOpened(full, found.mode)
-    // A test run opens nothing on the computer; it notes what it would have done.
-    if (hiddenWindow) {
-      ;(globalThis as { oyakataTestOpened?: unknown }).oyakataTestOpened = { path: full, how: onlyShow ? 'shown in its folder' : 'opened' }
-      return ''
-    }
     if (onlyShow) {
-      shell.showItemInFolder(full)
+      revealPath(full)
       return ''
     }
-    return shell.openPath(full)
+    return openLocalPath(full, { path: full, how: 'opened' })
   })
   ipcMain.handle('dialog:pickFiles', async (e) => {
     const w = BrowserWindow.fromWebContents(e.sender)
@@ -1740,6 +1748,13 @@ function registerIpc(): void {
   /** Why a Codex session's app-server was let go of, to say with its end. */
   const codexFailures = new Map<string, string>()
 
+  function retainedCodexThread(req: SpawnRequest): { id: string; cwd: string } | undefined {
+    if (!req.adopt) return undefined
+    const saved = parseState(appState())?.sessions.find((s) => s.id === req.sessionId)
+    if (!saved || !sameFolder(saved.cwd, req.cwd) || !isValidVendorSessionId(saved.vendorSessionId)) return undefined
+    return { id: saved.vendorSessionId, cwd: req.cwd }
+  }
+
   /**
    * A session's process, started or taken up: what it prints goes to the page, and its end too.
    * A chat-only session's output is read here instead (see claudeStreamSessions.ts and
@@ -1776,6 +1791,7 @@ function registerIpc(): void {
               },
               // The person's words, as what they send from the message box (see stream:send).
               () => delegated.personPrompted(req.sessionId),
+              retainedCodexThread(req),
             )
           : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)
       ptys.set(req.sessionId, p)
@@ -1820,7 +1836,7 @@ function registerIpc(): void {
         mailStatusChanged(req.sessionId, status.status)
       })
       p.onExit(({ exitCode, error: printed, tail }) => {
-        const error = printed ?? codexFailures.get(req.sessionId)
+        const error = stripVTControlCharacters(printed ?? codexFailures.get(req.sessionId) ?? '').trim() || undefined
         codexReady?.(error ?? 'Codex exited before reopening the conversation.')
         codexFailures.delete(req.sessionId)
         if (streamed && acpStart) acpEnded(req.sessionId, p)
@@ -2082,16 +2098,13 @@ function runMenuAction(action: unknown, w: BrowserWindow | null): void {
     case 'about':
       void showAbout(w)
       return
-    // In a test run, what would open is noted instead (no window of the system's may show).
     case 'logs':
-      if (hiddenWindow) (globalThis as { oyakataTestOpened?: string }).oyakataTestOpened = logsFolder()
-      else void shell.openPath(logsFolder())
+      void openLocalPath(logsFolder())
       return
     case 'reportProblem': {
       const url = problemReportUrl(aboutFacts())
       if (!url) return
-      if (hiddenWindow) (globalThis as { oyakataTestOpened?: string }).oyakataTestOpened = url
-      else void shell.openExternal(url)
+      void openUrl(url)
       return
     }
   }
@@ -2142,7 +2155,7 @@ async function showAbout(w: BrowserWindow): Promise<void> {
     noLink: true,
   })
   if (response === 1) clipboard.writeText(text)
-  if (response === 2) void shell.openExternal(REPOSITORY_URL)
+  if (response === 2) void openUrl(REPOSITORY_URL)
 }
 
 /**
@@ -2270,7 +2283,7 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
 
   // Open links from terminals in the user's browser, never inside the app.
   page.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+    if (/^https?:\/\//.test(url)) void openUrl(url)
     return { action: 'deny' }
   })
 
@@ -2337,8 +2350,9 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     chatsShownChanged()
     dropViewer(me.pageId)
     unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
-    // What a phone asked it to do and it did not take counts as not done (see phoneAct).
-    phoneQueue.delete(me.pageId)
+    // What a phone asked it to do and it did not take counts as not done; what it took and never
+    // answered, as unsure (see WindowActs).
+    phoneActs.pageGone(me.pageId)
   })
   return w
 }
@@ -2946,12 +2960,31 @@ app.whenReady().then(async () => {
       // it up to type in it.
       status: (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
       agentEnded: agentEndedHere,
-      type: (id, text) => phoneAct(id, { kind: 'mail', text }, (why) => mailNotTaken(id, why)),
+      type: (id, text) => actInWindow(id, { kind: 'mail', text }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
+      startCodex: async (id, text, beforeSend, later) => {
+        const ready = await actInWindow(id, { kind: 'mail', text: '', checkOnly: true }, PHONE_ACT_MS, (why) => mailNotTaken(id, why))
+        if (ready !== true || movingCodex.has(id) || unconfirmedCodex.has(id)) return 'refused'
+        mailNotTaken(id, 'codex-not-ready')
+        return codexServerStartMail(id, text, beforeSend, later)
+      },
       command: (id, text) => phoneAct(id, { kind: 'command', text }),
       delegated: (id, plain) => delegated.asked(id, plain),
-      // A Codex chat takes a message into the turn under way, as its chat's send does: no window needed.
-      midTurn: codexServerTurnUnderWay,
-      steer: codexServerSteer,
+      // A Codex chat takes a message into the turn under way, as its chat's send does: no window
+      // needed. So does Claude Code, as it does one a person sends while it works: written to its
+      // stream as a chat, typed into its input box (by the window) in a terminal.
+      midTurn: (id) => codexServerTurnUnderWay(id) || parseState(appState())?.sessions.find((s) => s.id === id)?.vendor === 'claude',
+      steer: (id, text, later) => {
+        if (isCodexServerSession(id)) return codexServerSteer(id, text, later)
+        if (isStreamSession(id)) return Promise.resolve(streamSend(id, text, []) ? 'taken' : 'refused')
+        // Taken once the window has seen it sent from the input box. Its input box not free just now
+        // (someone's words in it, a screen of its own over it): tried again a while later, as it
+        // works on. Its turn over, or its agent gone before Enter: as usual. Typed in, never seen
+        // sent: never given again.
+        let why: MailNotNow | undefined
+        return actInWindow(id, { kind: 'mail', text, midTurn: true }, INTO_TURN_ACT_MS, (w) => (why = w)).then((ok) =>
+          ok === true ? 'taken' : ok === 'unsure' ? 'left' : why && why !== 'not-at-rest' ? 'later' : 'refused',
+        )
+      },
       // Only windows that can be seen: one folded to the tray is open still, but shows nothing.
       shownWorkbenches: () => openWindows().flatMap((w) => (w.workbenchId && w.win.isVisible() && !w.win.isMinimized() ? [w.workbenchId] : [])),
     },

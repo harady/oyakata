@@ -35,8 +35,8 @@ writeFileSync(
 
 const item = (payload) => ({ timestamp: '2026-01-02T03:04:05Z', type: 'response_item', payload })
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC'
-/** A PNG of one color, `w` by `h`, as a data URL: an image made, large enough to tell from a thumbnail. */
-function solidPng(w, h, [r, g, b]) {
+/** A PNG with the same colors on each row, large enough to tell from a thumbnail. */
+function rowPng(w, h, colorAt) {
   const crc = (buf) => {
     let c = ~0
     for (const byte of buf) {
@@ -58,12 +58,14 @@ function solidPng(w, h, [r, g, b]) {
   head.writeUInt32BE(h, 4)
   head[8] = 8
   head[9] = 2
-  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, () => [r, g, b]).flat())])
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, (_, x) => colorAt(x)).flat())])
   const pixels = deflateSync(Buffer.concat(Array.from({ length: h }, () => row)))
   const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', pixels), chunk('IEND', Buffer.alloc(0))])
   return `data:image/png;base64,${png.toString('base64')}`
 }
-const MADE = solidPng(320, 200, [230, 120, 40])
+const MADE = rowPng(320, 200, () => [230, 120, 40])
+// A wide screenshot with information near its edges and nothing in the middle.
+const STRIP = rowPng(940, 44, (x) => x < 235 ? [240, 20, 20] : x >= 705 ? [20, 20, 240] : [255, 255, 255])
 const history = [
   { type: 'session_meta', payload: { id: ID, cwd: repo } },
   item({ type: 'message', role: 'developer', content: [{ type: 'input_text', text: '<permissions instructions>secret</permissions instructions>' }] }),
@@ -80,6 +82,8 @@ const history = [
   item({ type: 'message', id: 'u2', role: 'user', content: [{ type: 'input_text', text: 'Draw a girl jumping' }] }),
   item({ type: 'custom_tool_call', name: 'exec', input: 'generatedImage(await tools.image_gen__imagegen({prompt: "a girl jumping"}))', call_id: 'call_3' }),
   item({ type: 'custom_tool_call_output', call_id: 'call_3', output: [{ type: 'input_text', text: 'Script completed' }, { type: 'input_image', image_url: MADE, detail: 'original' }] }),
+  item({ type: 'custom_tool_call', name: 'exec', input: 'await tools.view_image({path: "screenshot.png"})', call_id: 'call_4' }),
+  item({ type: 'custom_tool_call_output', call_id: 'call_4', output: [{ type: 'input_image', image_url: STRIP, detail: 'original' }] }),
   item({ type: 'message', id: 'a2', role: 'assistant', content: [{ type: 'output_text', text: 'Here she is, mid-jump.' }] }),
 ]
 writeFileSync(file, history.map((h) => JSON.stringify(h)).join('\n') + '\n')
@@ -90,6 +94,18 @@ writeFileSync(file, history.map((h) => JSON.stringify(h)).join('\n') + '\n')
 // -c arguments) and waits for the hook's answer. Allowed or denied, it goes on;
 // with no decision, it draws its own prompt and waits for a key.
 const fake = join(userData, 'fake-codex.mjs')
+const menuKeys = join(userData, 'menu-keys.jsonl')
+const modelMenu = [
+  '  Approaching rate limits',
+  '  Switch to sample-mini for lower credit usage?',
+  '',
+  '› 1. Switch to sample-mini                  Uses fewer credits.',
+  '  2. Keep current model',
+  '  3. Keep current model (never show again)  Hide model reminders.',
+  '',
+  '  enter select · esc back',
+].join('\r\n')
+writeFileSync(menuKeys, '')
 writeFileSync(
   fake,
   `import { appendFileSync, readFileSync } from 'node:fs'
@@ -109,6 +125,7 @@ process.stdout.write('\\x1b[?2004h' + 'stand-in codex ready' + (permissionRelay 
 let n = 0
 let buf = ''
 let asking = false
+let menu = null
 const line = (payload) => JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload })
 const ask = () => {
   const body = JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 'x', tool_name: 'Bash', tool_input: { command: 'pnpm build', description: 'The build writes to dist.' } })
@@ -135,6 +152,14 @@ const ask = () => {
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (d) => {
+  if (menu) {
+    appendFileSync(${JSON.stringify(menuKeys)}, JSON.stringify(d) + '\\n')
+    if ((menu === 'model' && /^[123]$/.test(d)) || d === '\\x1b') {
+      menu = null
+      process.stdout.write('\\x1b[2J\\x1b[HCodex ready\\r\\n')
+    }
+    return
+  }
   if (asking) {
     asking = false
     const answer = d === 'y' ? 'proceed' : d === 'p' ? 'always' : d === '\\x1b' ? 'declined' : 'key ' + JSON.stringify(d)
@@ -169,7 +194,11 @@ process.stdin.on('data', (d) => {
         line({ type: 'message', id: 'ma' + n, role: 'assistant', content: [{ type: 'output_text', text: 'Codex echo: ' + text }] }),
       ].join('\\n') + '\\n',
     )
-    process.stdout.write('got: ' + text + '\\r\\n')
+    if (text === 'show model choices' || text === 'show another menu') {
+      menu = text === 'show model choices' ? 'model' : 'other'
+      const screen = menu === 'model' ? ${JSON.stringify(modelMenu)} : 'Choose a workspace\\r\\n› 1. Open it\\r\\n  2. Stay here\\r\\n  enter select · esc back'
+      process.stdout.write('\\x1b[2J\\x1b[H' + screen)
+    } else process.stdout.write('got: ' + text + '\\r\\n')
   }
 })
 `,
@@ -264,8 +293,10 @@ try {
 
   // The image a turn made: small at the end of its folded row, seen without opening it, from the app's own folder.
   const stepsRow = chat.locator('.turn-steps', { hasText: 'Generated 1 image' })
-  const made = stepsRow.locator('> summary .row-images canvas')
-  check('an image made is shown at the end of the folded row', (await made.count()) === 1 && !(await stepsRow.evaluate((el) => el.open)))
+  const thumbnails = stepsRow.locator('> summary .row-images canvas')
+  const made = thumbnails.first()
+  const strip = thumbnails.nth(1)
+  check('both images are shown at the end of the folded row', (await thumbnails.count()) === 2 && !(await stepsRow.evaluate((el) => el.open)))
   const madeDrawn = await page
     .waitForFunction(() => {
       const c = document.querySelector('.turn-steps > summary .row-images canvas')
@@ -285,6 +316,29 @@ try {
   check('and can be opened in another app', (await viewer.getByRole('button', { name: 'Open in another app' }).count()) === 1)
   await page.keyboard.press('Escape')
   check('Esc closes it', await viewer.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+
+  // Test what the thumbnail paints: its backing canvas can have the right pixels while CSS clips them.
+  await strip.scrollIntoViewIfNeeded()
+  await page.waitForFunction(() => {
+    const canvas = document.querySelectorAll('.turn-steps > summary .row-images canvas')[1]
+    return canvas?.getContext('2d')?.getImageData(0, 0, 1, 1).data[0] === 240
+  })
+  const boxOfStrip = await strip.boundingBox()
+  const edges = await app.evaluate(async ({ BrowserWindow }, box) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    const y = Math.floor(box.y + box.height / 2)
+    const colors = []
+    for (const fraction of [0.15, 0.85]) {
+      const x = Math.floor(box.x + box.width * fraction)
+      const pixel = await wc.capturePage({ x, y, width: 1, height: 1 })
+      const [b, g, r] = pixel.toBitmap()
+      colors.push([r, g, b])
+    }
+    return colors
+  }, boxOfStrip)
+  check('a wide screenshot restored from history shows both ends in its thumbnail',
+    edges[0][0] > 180 && edges[0][2] < 80 && edges[1][2] > 180 && edges[1][0] < 80, JSON.stringify(edges))
 
   const box = chat.getByRole('textbox')
   const pin = page.locator('.sidebar .s-pin')
@@ -465,6 +519,33 @@ try {
     !(await latestPlan.locator('.task-panel-body').isVisible()))
   await latestPlan.locator('summary').click()
   check('opening the plan shows the completed step', await latestPlan.locator('.task.completed').getByText('Read the docs', { exact: true }).isVisible())
+
+  await box.fill('show model choices')
+  await box.press('Enter')
+  const picker = chat.getByRole('group', { name: 'Approaching rate limits' })
+  await picker.waitFor({ timeout: 10_000 })
+  const choices = picker.locator('.question-option-label')
+  check('the terminal model question and all choices are visible in the chat',
+    await picker.getByText('Switch to sample-mini for lower credit usage?', { exact: true }).isVisible() &&
+    (await choices.allTextContents()).join('|') === 'Switch to sample-mini|Keep current model|Keep current model (never show again)')
+  await shot('codex-chat-model-choice.png')
+  await box.fill('This draft should wait')
+  const send = chat.getByRole('button', { name: 'Send', exact: true })
+  check('the open menu holds the composer draft', await send.isDisabled() && readFileSync(menuKeys, 'utf8') === '')
+  await picker.getByRole('button', { name: 'Keep current model', exact: true }).click()
+  await picker.waitFor({ state: 'detached', timeout: 5_000 })
+  check('the selection sends just its number and leaves the draft alone',
+    readFileSync(menuKeys, 'utf8') === '"2"\n' && await box.inputValue() === 'This draft should wait' && await send.isEnabled())
+  await box.press('Enter')
+  check('the draft can be sent normally once the picker closes',
+    await chat.getByText('Codex echo: This draft should wait', { exact: true }).waitFor({ timeout: 5_000 }).then(() => true, () => false))
+
+  await box.fill('show another menu')
+  await box.press('Enter')
+  const fallback = chat.locator('.composer-note', { hasText: 'Waiting for a choice in the terminal.' })
+  await fallback.waitFor({ timeout: 5_000 })
+  check('an unknown terminal menu still offers Show terminal',
+    await fallback.getByRole('button', { name: 'Show terminal' }).isVisible() && await chat.locator('.question-option').count() === 0)
 } finally {
   await app.close()
   rmSync(userData, { recursive: true, force: true })

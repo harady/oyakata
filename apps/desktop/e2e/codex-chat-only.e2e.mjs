@@ -41,6 +41,11 @@ const badResume = join(userData, 'bad-resume')
 const activeOnRead = join(userData, 'thread-active')
 const releaseFollowUps = join(userData, 'release-follow-ups')
 const finishFirstCompaction = join(userData, 'finish-first-compaction')
+const finishHello = join(userData, 'finish-hello')
+const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prompt')
+const finishRecordedChanges = join(userData, 'finish-recorded-changes')
+const ordinaryCompactPrompt = '/compact is a command I want to learn about'
+const usageReset = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
 const FORK = '0a0b0c0d-1111-7222-8333-944455566678'
 const REWOUND = '0a0b0c0d-1111-7222-8333-944455566679'
@@ -57,6 +62,7 @@ const requestedAccess = {
 }
 
 const fake = join(userData, 'fake-codex.mjs')
+const codexCommand = process.platform === 'win32' ? `node "${fake}"` : `node '${fake}'`
 writeFileSync(
   fake,
   `import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -64,6 +70,10 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
+if (args.join(' ') === 'login status') {
+  console.log('Logged in using ChatGPT')
+  process.exit(0)
+}
 // Started in a terminal (Continue in terminal): it only says how it was started.
 if (!args.includes('app-server')) {
   console.log('terminal codex ' + args.join(' '))
@@ -77,21 +87,27 @@ let file = rollout(threadId)
 const record = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload }) + '\\n')
 const recordEvent = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload }) + '\\n')
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
+const rateLimits = (usedPercent) => ({ limitId: 'codex', primary: { usedPercent, windowDurationMins: 10080, resetsAt: ${usageReset} }, secondary: null })
 let n = 0
 let turn = null
 let previousDiffTurn = null
 let held = null
 let compactions = 0
 const asked = new Map()
-const reply = async (text) => {
+const waitForSignal = async (file) => {
+  while (!existsSync(file)) await new Promise((r) => setTimeout(r, 50))
+}
+const reply = async (text, waitAfterOpening) => {
   const item = 'msg_' + process.pid + '_' + ++n
-  for (const w of text.split(/(?<= )/)) {
+  for (const [index, w] of text.split(/(?<= )/).entries()) {
     out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: item, delta: w } })
-    await new Promise((r) => setTimeout(r, 250))
+    // Keep the opening words on screen until the streaming check has seen them.
+    if (waitAfterOpening && index === 1) await waitForSignal(waitAfterOpening)
+    else await new Promise((r) => setImmediate(r))
   }
   record({ type: 'message', role: 'assistant', id: item, content: [{ type: 'output_text', text }] })
   recordEvent({ type: 'token_count', info: { last_token_usage: { total_tokens: 24000 }, model_context_window: 100000 } })
-  out({ method: 'account/rateLimits/updated', params: { rateLimits: { limitId: 'codex', primary: { usedPercent: 35, windowDurationMins: 10080, resetsAt: 1796313623 }, secondary: null } } })
+  out({ method: 'account/rateLimits/updated', params: { rateLimits: rateLimits(35) } })
   const done = turn
   turn = null
   recordEvent({ type: 'task_complete', turn_id: done })
@@ -106,6 +122,8 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
     rest = rest.slice(i + 1)
     appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify({ ...m, processCwd: process.cwd() }) + '\\n')
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in/0.172.0 (fixtures)' } })
+    else if (m.method === 'account/read') out({ id: m.id, result: { account: { type: 'chatgpt' } } })
+    else if (m.method === 'account/rateLimits/read') out({ id: m.id, result: { rateLimits: rateLimits(10) } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') {
       if (m.method === 'thread/resume') {
         threadId = m.params.threadId
@@ -226,6 +244,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         note(added('recorded notes.txt', 'A recorded change') + added('recorded second.txt', 'The second file') + mode + rename + empty + deleted + copy)
         note(added('other thread.txt', 'From another conversation'), 'different-thread')
         previousDiffTurn = turn
+        await waitForSignal(${JSON.stringify(finishRecordedChanges)})
         await reply('Here are the changes I recorded for this turn.')
       } else if (text === 'Report an oversized diff') {
         out({ method: 'turn/diff/updated', params: { threadId, turnId: turn, diff: 'Earlier readable snapshot.' } })
@@ -256,7 +275,11 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       } else if (text === 'slow') {
         out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: 'msg_slow', delta: 'Thinking for a long while' } })
         held = setTimeout(() => {}, 600_000)
-      } else await reply('Got it: ' + text + (images ? ' (with ' + images + ' image)' : '') + '. This reply came in pieces.')
+      } else {
+        if (text === ${JSON.stringify(ordinaryCompactPrompt)}) await waitForSignal(${JSON.stringify(finishOrdinaryCompactPrompt)})
+        await reply('Got it: ' + text + (images ? ' (with ' + images + ' image)' : '') + '. This reply came in pieces.',
+          text === 'hello' ? ${JSON.stringify(finishHello)} : undefined)
+      }
     } else if (m.id !== undefined && asked.has(m.id)) {
       const was = asked.get(m.id)
       asked.delete(m.id)
@@ -275,7 +298,7 @@ const initialState = {
   sessions: [{ id: 's_codex', vendor: 'codex', cwd: work, title: 'Codex chat only', createdAt: 1, view: 'chat', chatOnly: true }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_codex' } }],
   activeWorkbenchId: 'wb_main',
-  settings: { commands: { codex: `node '${fake}'` } },
+  settings: { commands: { codex: codexCommand } },
 }
 writeFileSync(join(userData, 'state.json'), JSON.stringify(initialState))
 
@@ -297,6 +320,8 @@ const until = async (fn, ms = 15000) => {
   return false
 }
 const sent = () => (existsSync(sentLog) ? readFileSync(sentLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
+// The short-lived usage reader also starts app-server, with the client version "0".
+const appServers = () => sent().filter((m) => m.method === 'initialize' && m.params.clientInfo.version !== '0').length
 const settled = (page) => until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
 async function checkAdoptedHandoff() {
@@ -306,7 +331,6 @@ async function checkAdoptedHandoff() {
   writeFileSync(stateFile, JSON.stringify(initialState))
   const session = () => JSON.parse(readFileSync(stateFile, 'utf8')).sessions[0]
   const host = () => JSON.parse(readFileSync(join(data, 'session-host.json'), 'utf8')).pid
-  const appServers = () => sent().filter((m) => m.method === 'initialize').length
   const env = { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome }
   const port = 9700 + Math.floor(Math.random() * 500)
   // Use the debugging port so closing this app does not make the driver kill its retained host.
@@ -327,9 +351,11 @@ async function checkAdoptedHandoff() {
     if (!(await until(() => session()?.vendorSessionId === THREAD && host()))) throw new Error('The original chat did not open')
     const hostPid = host()
     const starts = appServers()
-    await first.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
+    // Electron can exit before the renderer answers. Watch the app's process as it quits.
+    void first.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
     if (!(await until(() => retained.exitCode !== null || retained.signalCode !== null, 20000))) throw new Error('The first app did not quit')
-    await browser.close().catch(() => {})
+    // The process has exited. Do not wait for the remote debugger's close handshake.
+    void browser.close().catch(() => {})
     browser = null
     reopened = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_KEEP_SESSIONS: '0' } })
     const page = await reopened.firstWindow()
@@ -340,7 +366,14 @@ async function checkAdoptedHandoff() {
     const composer = page.locator('.composer textarea')
     await composer.press('ArrowUp')
     check('a reopened chat recalls its previous prompt from the conversation', await composer.inputValue() === 'first follow-up')
-    await composer.fill('')
+    await composer.fill('Continue the adopted chat')
+    await composer.press('Enter')
+    check('the adopted server can start another turn in the saved conversation',
+      await until(() => sent().some((m) => m.method === 'turn/start' &&
+        m.params.threadId === THREAD && m.params.input.some((item) => item.text === 'Continue the adopted chat'))) &&
+      host() === hostPid && appServers() === starts)
+    await page.locator('.chat-list').getByText('Got it: Continue the adopted chat. This reply came in pieces.', { exact: true }).waitFor()
+    check('the adopted conversation is at rest again', await settled(page))
     await page.locator('.pane .tab.on, .pane .pane-title').first().click({ button: 'right' })
     await page.locator('.tab-menu').getByText('Change working location…').click()
     check('the restarted app takes up the same host and Codex server', await until(() => move.isEnabled()) && host() === hostPid && appServers() === starts)
@@ -379,7 +412,7 @@ try {
   const page = await app.firstWindow()
   page.setDefaultTimeout(20000)
   await page.waitForSelector('.chat', { timeout: 40000 })
-  check('it starts codex app-server, with no shell', await until(() => existsSync(argsLog) && readFileSync(argsLog, 'utf8').includes('"app-server"')))
+  check('it starts codex app-server, with no shell', await until(() => appServers() === 1))
   check('and opens a conversation in the session’s folder', await until(() => sent().some((m) => m.method === 'thread/start' && m.params.cwd === work)), JSON.stringify(sent()).slice(0, 300))
   check('it shows as a chat, with no terminal', (await page.locator('.pane .xterm:visible').count()) === 0)
   check('the conversation’s ID is kept', await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].vendorSessionId === THREAD))
@@ -401,10 +434,17 @@ try {
   check('status distinguishes unknown context from zero usage', await until(() => contextMenu.getByText('Context usage has not been reported yet').isVisible()))
   check('status did not send a turn', !sent().some((m) => m.method === 'turn/start'))
   await page.keyboard.press('Escape')
+  // Finish the startup usage read before testing the session's distinct live update.
+  const codexUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="codex"]')
+  if (!(await until(async () => /Week\s*10%/.test(await codexUsage.innerText())))) throw new Error('The initial usage reading did not appear')
   await box.fill('hello')
   await box.press('Enter')
   check('a message starts a turn', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.threadId === THREAD)))
-  check('the reply shows while it is being written', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Got it')))
+  check('the opening words appear before the rest of the reply', await until(async () => {
+    const partial = await page.locator('.chat-streaming').innerText()
+    return partial.includes('Got it') && !partial.includes('This reply came in pieces.')
+  }))
+  writeFileSync(finishHello, '')
   check('then from the conversation file, once', await until(async () => (await page.locator('.chat-list').innerText()).includes('This reply came in pieces.') && (await page.locator('.chat-streaming').count()) === 0))
   await page.waitForTimeout(500)
   const text = await page.locator('.chat-list').innerText()
@@ -419,7 +459,6 @@ try {
   await box.fill('')
   await box.dispatchEvent('keydown', { key: 'ArrowUp', isComposing: true })
   check('Up does not recall a prompt while an input method is composing', await box.inputValue() === '')
-  const codexUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="codex"]')
   check('the usage bar shows its limits', await until(async () => /Week\s*35%/.test(await codexUsage.innerText())), await codexUsage.innerText().catch(() => 'none'))
   await settled(page)
   await box.fill('/status')
@@ -513,15 +552,15 @@ try {
   check('an accepted but failed compaction shows why', await until(async () => (await compactAlert.innerText()).includes('Compaction failed during the turn.')))
   check('a failed turn clears progress too', !(await compacting.isVisible()))
 
-  const ordinary = '/compact is a command I want to learn about'
-  await box.fill(ordinary)
+  await box.fill(ordinaryCompactPrompt)
   await box.press('Enter')
-  check('a prompt starting with /compact and more words is still a message', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.input.some((item) => item.text === ordinary))))
+  check('a prompt starting with /compact and more words is still a message', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.input.some((item) => item.text === ordinaryCompactPrompt))))
   const working = page.locator('.chat-list .chat-working')
-  const recordedPrompt = page.locator('.chat-list').getByText(ordinary, { exact: true })
+  const recordedPrompt = page.locator('.chat-list').getByText(ordinaryCompactPrompt, { exact: true })
   check('after reading that prompt from history, the chat shows normal progress', await until(async () => {
     return (await recordedPrompt.isVisible()) && (await working.innerText()).includes('Thinking')
   }))
+  writeFileSync(finishOrdinaryCompactPrompt, '')
   await settled(page)
 
   await box.fill('run')
@@ -583,7 +622,6 @@ try {
   check('rewind is unavailable while Codex is working', await until(() => rewindButton('slow').isDisabled({ timeout: 1500 })))
   // A permission mode chosen in the middle of the turn: the turn goes on (the session is not
   // started again, which would end it with nothing to say so); the next turn takes it.
-  const appServers = () => readFileSync(argsLog, 'utf8').trim().split('\n').filter((l) => l.includes('"app-server"')).length
   const serversBefore = appServers()
   await page.locator('.pane .permission-chip').click()
   await page.locator('.options-menu').getByRole('menuitemradio', { name: /Full access/ }).click()
@@ -788,13 +826,12 @@ try {
   check('the chat stays chat-only', JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_codex')?.chatOnly === true)
 
   // Continue in chat, from that terminal tab: its codex stops, and it goes on through app-server.
-  const servers = () => launches().filter((a) => a.includes('app-server')).length
-  const before = servers()
+  const before = appServers()
   await page.locator('.pane .tab.on').click({ button: 'right' })
   await menu.waitFor({ timeout: 5000 })
   check('a terminal tab offers Continue in chat', (await menu.getByText('Continue in chat').count()) === 1, await menu.innerText())
   await menu.getByText('Continue in chat').click()
-  check('Continue in chat starts it through app-server', await until(() => servers() === before + 1), JSON.stringify(launches()))
+  check('Continue in chat starts it through app-server', await until(() => appServers() === before + 1), JSON.stringify(launches()))
   const moved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id !== 's_codex')
   check('and it is chat-only now, shown as a chat', await until(() => moved()?.chatOnly === true && moved()?.view === 'chat'), JSON.stringify(moved()))
   check('with no terminal shown', await until(async () => (await page.locator('.pane .xterm:visible').count()) === 0))
@@ -880,6 +917,7 @@ try {
   await box.fill('Show recorded changes')
   await box.press('Enter')
   check('last turn waits while the current turn is still working', await until(() => right.getByText('Wait for the current turn to finish.').isVisible()))
+  writeFileSync(finishRecordedChanges, '')
   const recorded = right.getByRole('region', { name: 'Last turn', exact: true })
   await recorded.waitFor()
   check('last turn uses the latest diff for this conversation, replacing any earlier update', await until(async () =>

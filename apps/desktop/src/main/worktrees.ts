@@ -18,7 +18,7 @@ import { execFileHidden } from '../shared/hiddenChild'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { access, copyFile, mkdir, readFile, realpath } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
-import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
+import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isNetworkPath, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { CodexWorktreeLocation, CodexWorktreePlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 import { renameSyncInTime } from './fileInPlace'
 import { isInRealDirectory } from './realDirectory'
@@ -116,32 +116,62 @@ export function sameFolder(a: string, b: string): boolean {
  */
 export async function repositoryRoot(folder: string): Promise<string | null> {
   if (!folder || !existsSync(folder)) return null
-  const common = await git(folder, ['rev-parse', '--path-format=absolute', '--git-common-dir'], 10_000)
-  if (!common.ok) return null
-  const gitDir = normalize(common.out.trim())
+  const gitDir = await commonGitDir(folder)
   // A bare repository (or a submodule's) has no main folder to work in.
-  return basename(gitDir) === '.git' ? dirname(gitDir) : null
+  return gitDir && basename(gitDir) === '.git' ? dirname(gitDir) : null
 }
 
-/**
- * The worktrees of the repository a folder is in, but its main folder: each with its branch
- * ('' on none). Ones whose folder is gone, and bare ones, are left out. Null outside git.
- */
+async function commonGitDir(folder: string): Promise<string | null> {
+  const common = await git(folder, ['rev-parse', '--path-format=absolute', '--git-common-dir'], 10_000)
+  return common.ok ? normalize(common.out.replace(/\r?\n$/, '')) : null
+}
+
+interface RegisteredWorktree {
+  path: string
+  branch: string
+  bare: boolean
+  prunable: boolean
+}
+
+async function registeredWorktrees(folder: string): Promise<RegisteredWorktree[]> {
+  const args = ['worktree', 'list', '--porcelain']
+  const terminated = await git(folder, [...args, '-z'], 15_000)
+  // Git versions that predate -z can still list worktrees in the original porcelain format.
+  const listed = terminated.ok ? terminated : await git(folder, args, 15_000)
+  if (!listed.ok) return []
+  const entries: RegisteredWorktree[] = []
+  const blocks = listed.out.split(terminated.ok ? /\0\0/ : /\r?\n\r?\n/)
+  for (const block of blocks) {
+    const lines = block.split(terminated.ok ? /\0/ : /\r?\n/)
+    const path = lines.find((l) => l.startsWith('worktree '))?.slice('worktree '.length)
+    if (!path) continue
+    const branch = lines.find((l) => l.startsWith('branch '))?.slice('branch '.length).replace(/^refs\/heads\//, '') ?? ''
+    entries.push({ path: normalize(path), branch, bare: lines.includes('bare'), prunable: lines.some((l) => l.startsWith('prunable')) })
+  }
+  return entries
+}
+
+/** The existing worktree choices for a new session exclude the repository's main folder. */
 export async function listWorktrees(folder: string): Promise<WorktreeList | null> {
   const root = await repositoryRoot(folder)
   if (!root) return null
-  const listed = await git(root, ['worktree', 'list', '--porcelain'], 15_000)
-  if (!listed.ok) return { root, worktrees: [] }
-  const worktrees: WorktreeList['worktrees'] = []
-  for (const block of listed.out.split(/\r?\n\r?\n/)) {
-    const lines = block.split(/\r?\n/).filter(Boolean)
-    const path = lines.find((l) => l.startsWith('worktree '))?.slice('worktree '.length)
-    if (!path) continue
-    const full = normalize(path)
-    if (sameFolder(full, root) || lines.includes('bare') || lines.some((l) => l.startsWith('prunable')) || !existsSync(full)) continue
-    const branch = lines.find((l) => l.startsWith('branch '))?.slice('branch '.length).replace(/^refs\/heads\//, '') ?? ''
-    worktrees.push({ path: full, branch })
-  }
+  const worktrees = (await registeredWorktrees(root))
+    .filter((entry) => !entry.bare && !entry.prunable && !sameFolder(entry.path, root) && existsSync(entry.path))
+    .map(({ path, branch }) => ({ path, branch }))
+  return { root, worktrees }
+}
+
+/** For inspection, work from the caller's checkout, including those backed by a bare repository. */
+export async function listRepositoryCheckouts(folder: string): Promise<WorktreeList | null> {
+  if (isNetworkPath(folder)) return null
+  const common = await commonGitDir(folder)
+  if (!common || isNetworkPath(common)) return null
+  const entries = await registeredWorktrees(folder)
+  const root = entries[0]?.path
+  if (!root || isNetworkPath(root)) return null
+  const worktrees = entries
+    .filter((entry) => !entry.bare && !entry.prunable && !isNetworkPath(entry.path) && existsSync(entry.path))
+    .map(({ path, branch }) => ({ path, branch }))
   return { root, worktrees }
 }
 
@@ -288,21 +318,31 @@ async function startingPoint(root: string): Promise<string> {
   return (await git(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`], 10_000)).ok ? `origin/${branch}` : 'HEAD'
 }
 
-/**
- * A branch the user chose to start from: a remote's branch is fetched first (best effort, as for
- * the default one). Null when there is no such branch.
- */
-async function chosenStartingPoint(root: string, ref: string): Promise<string | null> {
-  // The page's word is checked again here: only a plain branch name, and only one of this repository's.
+/** Finds the exact branch ref independently of the picker's recent list. */
+async function resolveStartingBranch(root: string, ref: string): Promise<{ full: string; remote?: { name: string; branch: string } } | null> {
   const clean = cleanStartingPoint(ref)
   if (!clean || clean !== ref) return null
-  const listed = await startingPoints(root)
-  if (!listed?.branches.includes(ref)) return null
+  const local = `refs/heads/${ref}`
+  if ((await git(root, ['show-ref', '--verify', '--quiet', local], 10_000)).ok) return { full: local }
   const remote = /^([\w.-]+)\/(.+)$/.exec(ref)
-  if (remote && (await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/remotes/${ref}`], 10_000)).ok) {
-    await git(root, ['fetch', '--quiet', '--end-of-options', remote[1]!, remote[2]!], 30_000)
+  if (!remote || remote[2] === 'HEAD') return null
+  const full = `refs/remotes/${ref}`
+  return (await git(root, ['show-ref', '--verify', '--quiet', full], 10_000)).ok
+    ? { full, remote: { name: remote[1]!, branch: remote[2]! } }
+    : null
+}
+
+/** Resolves the chosen branch to a commit, fetching a remote branch first when reachable. */
+async function chosenStartingPoint(root: string, ref: string): Promise<string | null> {
+  const branch = await resolveStartingBranch(root, ref)
+  if (!branch) return null
+  if (branch.remote) {
+    await git(root, ['fetch', '--quiet', '--end-of-options', branch.remote.name, branch.remote.branch], 30_000)
   }
-  return (await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`], 10_000)).ok ? ref : null
+  // Pass the qualified revision through to worktree add: a bare commit ID could be a branch name.
+  const revision = `${branch.full}^{commit}`
+  const commit = await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', revision], 10_000)
+  return commit.ok ? revision : null
 }
 
 /** Resolve the object ID independently of any branch or tag with the same name. */
@@ -321,7 +361,10 @@ async function chosenCommit(root: string, value: string): Promise<string | null>
  * The branches a new worktree of the repository may start from, newest first (the local ones and
  * the remotes'), and the one it starts from unless another is picked. Nothing is fetched.
  */
-export async function startingPoints(folder: string): Promise<{ default: string | null; branches: string[]; inUse: string[] } | null> {
+export async function startingPoints(
+  folder: string,
+  preferredBase?: (root: string) => string | undefined,
+): Promise<{ root: string; default: string | null; branches: string[]; inUse: string[] } | null> {
   const root = await repositoryRoot(folder)
   if (!root) return null
   const listed = await git(root, ['for-each-ref', '--sort=-committerdate', '--count=500', '--format=%(refname)', 'refs/heads', 'refs/remotes'], 20_000)
@@ -339,7 +382,13 @@ export async function startingPoints(folder: string): Promise<{ default: string 
   const inUse = trees.out
     .split(/\r?\n/)
     .flatMap((line) => (line.startsWith('branch refs/heads/') ? [line.slice('branch refs/heads/'.length).trim()] : []))
-  return { default: noted.startsWith('origin/') ? noted : fallback, branches, inUse }
+  const preferred = preferredBase?.(root)
+  if (preferred && await resolveStartingBranch(root, preferred)) {
+    // Keep the picker bounded, but still show the saved base, even if it is much older.
+    if (!branches.includes(preferred)) branches.unshift(preferred)
+    return { root, default: preferred, branches, inUse }
+  }
+  return { root, default: noted.startsWith('origin/') ? noted : fallback, branches, inUse }
 }
 
 /** Keeps the worktrees out of the repository's own `git status`, in its local exclude file (never committed). */
@@ -519,7 +568,7 @@ async function branchToWorkOn(root: string, ref: string): Promise<{ branch: stri
   return { branch: remote[2]!, from: ref }
 }
 
-export async function createWorktree(folder: string, options: WorktreeOptions = {}): Promise<CreateWorktreeResult> {
+export async function createWorktree(folder: string, options: WorktreeOptions = {}, preferredBase?: (root: string) => string | undefined): Promise<CreateWorktreeResult> {
   const root = await repositoryRoot(folder)
   if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
   if (options.branch) return createWorktreeOnBranch(root, folder, options.branch, options)
@@ -539,9 +588,11 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
   if (existsSync(path) || (await git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], 10_000)).ok) {
     return { ok: false, error: `The name ${name} is taken. Please try again.` }
   }
+  const preferred = !options.from && options.commit === undefined ? preferredBase?.(root) : undefined
   const base = options.commit !== undefined
     ? await chosenCommit(root, options.commit)
-    : options.from ? await chosenStartingPoint(root, options.from) : await startingPoint(root)
+    : options.from ? await chosenStartingPoint(root, options.from)
+      : (preferred && await chosenStartingPoint(root, preferred)) || await startingPoint(root)
   if (!base) {
     const error = options.commit !== undefined
       ? 'Enter a commit ID that uniquely identifies a commit in this repository.'

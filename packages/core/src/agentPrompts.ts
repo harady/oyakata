@@ -110,6 +110,45 @@ export function screenChoices(lines: readonly string[]): { number: number; label
   return out
 }
 
+export interface CodexModelSwitchMenu {
+  title: string
+  question: string
+  options: { number: number; label: string; description: string }[]
+}
+
+/**
+ * Codex's rate-limit model switch picker. Its numbers accept the options immediately. Other
+ * selectors may use different keys or require confirmation, so leave those to the terminal.
+ */
+export function codexModelSwitchMenu(lines: readonly string[]): CodexModelSwitchMenu | null {
+  if (lines.findLast((line) => line.trim())?.trim() !== 'enter select · esc back') return null
+  const screen = lines.filter((line) => line.trim())
+  const title = 'Approaching rate limits'
+  const start = screen.findLastIndex((line) => line.trim() === title)
+  if (start < 0 || screen.length - start > 14) return null
+  const question = screen[start + 1]?.trim() ?? ''
+  const model = /^Switch to ([\w.-]+) for lower credit usage\?$/.exec(question)?.[1]
+  if (!model) return null
+  const labels = [`Switch to ${model}`, 'Keep current model', 'Keep current model (never show again)']
+  const options: CodexModelSwitchMenu['options'] = []
+  let selected = 0
+  for (const line of screen.slice(start + 2, -1)) {
+    const row = /^\s*([›❯]\s+)?([1-3])\.\s+(\S.*)$/.exec(line)
+    if (row) {
+      const number = Number(row[2])
+      const [label = '', description = ''] = row[3]!.trim().split(/\s{2,}/, 2)
+      if (number !== options.length + 1 || label !== labels[number - 1]) return null
+      if (row[1]) selected++
+      options.push({ number, label, description })
+    } else {
+      const option = options.at(-1)
+      if (!option?.description || !/^\s{4,}\S/.test(line)) return null
+      option.description += ` ${line.trim()}`
+    }
+  }
+  return options.length === labels.length && selected === 1 ? { title, question, options } : null
+}
+
 /** A line of Claude Code's input box: the rule drawn above and below the prompt. */
 const INPUT_RULE = /^\s*─{8,}\s*$/
 /**
@@ -175,13 +214,40 @@ export function selectorOpen(lines: readonly string[]): boolean {
   return bottom.slice(-4).some((l) => l.includes('·') && SELECTOR_KEY.test(l))
 }
 
+/** Codex reserves the first column for its prompt; text on later composer rows is indented. */
+const CODEX_PROMPT = /^›(?:\s|$)/
+
+/**
+ * Reads the live screen without faint text and as drawn. An empty composer shows a faint example.
+ * Without that evidence, any text below a bare prompt may be a continuation of the draft.
+ */
+export function codexInputEmpty(lines: readonly string[], drawn: readonly string[]): boolean | null {
+  const at = lines.findLastIndex((line) => CODEX_PROMPT.test(line))
+  const prompt = lines[at]
+  if (prompt === undefined || /^›\s*\d+\./.test(prompt)) return null
+  if (prompt.trimEnd() !== '›') return false
+  const drawnPrompt = drawn.findLast((line) => CODEX_PROMPT.test(line))
+  if (drawnPrompt !== undefined && drawnPrompt.trimEnd() !== '›') return true
+  return !lines.slice(at + 1).some((line) => line.trim())
+}
+
 /**
  * Whether Claude Code's input box at the bottom of the screen is empty: nothing typed
  * after its "❯" between the two rules. `lines` must leave out faint text, as the box
  * shows a faint example while empty. Null when no input box can be found there (a
  * selector, a dialog, output still coming), so nothing should be typed.
  */
-export function claudeInputEmpty(lines: readonly string[]): boolean | null {
+export function claudeInputEmpty(lines: readonly string[], plainExampleAtStart = false): boolean | null {
+  const typed = claudeInputTyped(lines, plainExampleAtStart)
+  return typed === null ? null : typed === ''
+}
+
+/**
+ * What is typed in Claude Code's input box at the bottom of the screen, its lines joined ('' when
+ * empty), read as claudeInputEmpty reads it; null when no input box can be found there. When the
+ * caller sees the cursor before an unedited box's content, its unstyled example is empty too.
+ */
+export function claudeInputTyped(lines: readonly string[], plainExampleAtStart = false): string | null {
   const bottom = apartFromRules(lines).filter((l) => l.trim()).slice(-12)
   const rules = bottom.flatMap((l, i) => (BOX_RULE.test(l) ? [i] : []))
   if (rules.length < 2) return null
@@ -190,7 +256,22 @@ export function claudeInputEmpty(lines: readonly string[]): boolean | null {
   const first = inside[0]
   if (!first || !/^\s*[❯>]/.test(first)) return null
   const typed = [first.replace(/^\s*[❯>]/, ''), ...inside.slice(1)].join('').trim()
-  return typed === ''
+  if (plainExampleAtStart && inside.length === 1 && /^Try "[^"]+"$/.test(typed)) return ''
+  return typed
+}
+
+/** What Claude Code shows in its input box for a long paste, in place of its words. */
+const PASTE_STAND_IN = /^\[Pasted text #\d+(?: \+\d+ lines?)?\]$/
+
+/**
+ * Whether Claude Code's input box, as claudeInputTyped reads it, holds just this pasted text: its
+ * words (spaces left out, as the box wraps them at its width), or what Claude Code shows in their
+ * place for a long paste ("[Pasted text #1 +3 lines]", checked against Claude Code 2.1.334).
+ */
+export function claudeInputHolds(typed: string, pasted: string): boolean {
+  const words = (text: string) => text.replace(/\s+/g, '')
+  const box = typed.trim()
+  return box !== '' && (words(box) === words(pasted) || PASTE_STAND_IN.test(box))
 }
 
 /** The plan approval's choice that sends Claude Code back to planning with the user's words. */

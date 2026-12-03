@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { askAnswered, askAnswerKeys, claudeInputEmpty, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, selectorOpen } from './index.ts'
+import { askAnswered, askAnswerKeys, claudeInputEmpty, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, selectorOpen } from './index.ts'
 
 const color = { question: 'Which color?', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }
 const toppings = { question: 'Which toppings?', options: [{ label: 'Egg' }, { label: 'Leek' }, { label: 'Pork' }], multiSelect: true }
@@ -53,10 +53,54 @@ test('the choices a selector shows are read off the screen, in order from 1', ()
   assert.equal(isFeedbackChoice('Yes, manually approve edits'), false)
 })
 
+const modelSwitch = [
+  '  Approaching rate limits',
+  '  Switch to sample-mini for lower credit usage?',
+  '',
+  '› 1. Switch to sample-mini                  Uses fewer credits',
+  '                                            for short tasks.',
+  '  2. Keep current model',
+  '  3. Keep current model (never show again)  Hide model reminders.',
+  '',
+  '  enter select · esc back',
+]
+
+test('reads the Codex model switch question and its numbered shortcuts', () => {
+  assert.deepEqual(codexModelSwitchMenu(['  1. Old output', ...modelSwitch]), {
+    title: 'Approaching rate limits',
+    question: 'Switch to sample-mini for lower credit usage?',
+    options: [
+      { number: 1, label: 'Switch to sample-mini', description: 'Uses fewer credits for short tasks.' },
+      { number: 2, label: 'Keep current model', description: '' },
+      { number: 3, label: 'Keep current model (never show again)', description: 'Hide model reminders.' },
+    ],
+  })
+})
+
+test('leaves other or partial menus to the terminal', () => {
+  assert.equal(codexModelSwitchMenu(modelSwitch.slice(1)), null)
+  assert.equal(codexModelSwitchMenu(modelSwitch.filter((line) => !line.startsWith('  2.'))), null)
+  assert.equal(codexModelSwitchMenu([...modelSwitch, '› Write a test']), null)
+  assert.equal(codexModelSwitchMenu(modelSwitch.map((line) => line.replace('enter select', 'enter continue'))), null)
+  assert.equal(codexModelSwitchMenu(modelSwitch.map((line) => line.replace('› 1.', '  1.'))), null)
+})
+
 // Screens as Claude Code 2.1 and Codex draw them, read off a terminal and trimmed (private
 // settings and rules replaced with neutral ones).
 const rule = '─'.repeat(60)
 const inputBox = (prompt = '❯ ') => [rule, prompt, rule, '  [Opus 5.5]', '  ⏵⏵ accept edits on (shift+tab to cycle)']
+
+test('Codex needs an empty input box before it can take held mail', () => {
+  const empty = (lines: string[]) => codexInputEmpty(lines, lines)
+  assert.equal(empty(['Loading the session…']), null)
+  assert.equal(empty(['Trust this folder?', '› 1. Trust and continue', '  enter continue · esc back']), null)
+  assert.equal(empty(['›']), true)
+  const footer = ['', '  gpt-5 default · ~/project', '  ← for agents · ? for shortcuts']
+  assert.equal(codexInputEmpty(['›', ...footer], ['› Ask Codex to do anything', ...footer]), true)
+  assert.equal(empty(['› still typing', ...footer]), false)
+  assert.equal(empty(['›', '  an unsent second line', ...footer]), false)
+  assert.equal(empty(['›', '', '  an unsent third line', '  ›', ...footer]), false)
+})
 
 test("Claude Code's input box is read without its faint example", () => {
   // As the screen reads with faint text left out (Claude Code 2.1.332 draws the empty box's example faint).
@@ -68,6 +112,39 @@ test("Claude Code's input box is read without its faint example", () => {
   assert.equal(claudeInputEmpty(['✻ Working… (12s · esc to interrupt)']), null)
   assert.equal(claudeInputEmpty(['  Select model', '  Enter to confirm · Esc to exit']), null)
   assert.equal(claudeInputEmpty([]), null)
+})
+
+test("what is typed in Claude Code's input box is read, its lines joined", () => {
+  assert.equal(claudeInputTyped(['', ...inputBox('❯ ')]), '')
+  assert.equal(claudeInputTyped(['', ...inputBox('❯ [Pasted text #1 +3 lines]')]), '[Pasted text #1 +3 lines]')
+  // Words typed after a paste show after it.
+  assert.equal(claudeInputTyped(['', ...inputBox('❯ [Pasted text #1 +3 lines]and mine')]), '[Pasted text #1 +3 lines]and mine')
+  assert.equal(claudeInputTyped(['', rule, '❯ first line', 'second line', rule]), 'first linesecond line')
+  assert.equal(claudeInputTyped(['  Select model', '  Enter to confirm · Esc to exit']), null)
+})
+
+test("Claude Code's unstyled example is empty only with evidence from its cursor and input", () => {
+  const example = inputBox('❯\u00a0Try "fix typecheck errors"')
+  assert.equal(claudeInputEmpty(example, true), true)
+  assert.equal(claudeInputEmpty(example), false)
+  assert.equal(claudeInputEmpty(inputBox('❯ Try "fix typecheck errors" now'), true), false)
+  assert.equal(claudeInputEmpty([rule, '❯ Try "fix typecheck errors"', 'next line', rule], true), false)
+})
+
+test("Claude Code's input box is told to hold a pasted text, wrapped or shown in its place", () => {
+  const message = 'Please continue from where you left off.'
+  const typed = (...rows: string[]) => claudeInputTyped(['', rule, ...rows, rule]) ?? ''
+  assert.equal(claudeInputHolds(typed(`❯ ${message}`), message), true)
+  // Wrapped at the box's width, the space at the row's end not drawn.
+  assert.equal(claudeInputHolds(typed('❯ Please continue from where', '  you left off.'), message), true)
+  // A long paste, or one of several lines, shows as a stand-in.
+  assert.equal(claudeInputHolds(typed('❯ [Pasted text #1 +3 lines]'), 'one\ntwo\nthree\nfour'), true)
+  assert.equal(claudeInputHolds(typed('❯ [Pasted text #2]'), 'word '.repeat(240)), true)
+  // Other words, words added to it, or nothing: not just the paste.
+  assert.equal(claudeInputHolds(typed('❯ fix the login'), message), false)
+  assert.equal(claudeInputHolds(typed(`❯ ${message} and more`), message), false)
+  assert.equal(claudeInputHolds(typed('❯ [Pasted text #1 +3 lines]and mine'), 'one\ntwo\nthree\nfour'), false)
+  assert.equal(claudeInputHolds(typed('❯ '), message), false)
 })
 
 test('an input box whose rules run the full width is read as well', () => {

@@ -3,8 +3,9 @@
 // draws its terminal (one made again, unseen, if the window was folded), only while that agent is
 // at rest. Until then it is held here, in order, one session's after another's: a message held is
 // typed once the agent's turn ends, and the next once the turn that one started has ended too.
-// Several held for one session go in together, as one message, and a sender told its message was
-// held is told once it goes in. A Codex chat (run through its app-server) takes a message in the
+// Several held for one session go in together, as one message, except to Codex running in a terminal,
+// where each waits for its own turn. A sender told its message was held is told once it goes in.
+// A Codex chat (run through its app-server) takes a message in the
 // middle of its turn, as its chat does: there it goes in at once, as Codex works, not once the
 // turn is over. One whose receiver stops first is not delivered, and its sender is told so the
 // same way.
@@ -46,6 +47,7 @@ import {
   sessionMailTooOldText,
   sessionMailUnsureText,
   sessionReadRefusal,
+  usesCodexAppServer,
   sessionReportOf,
   sessionReportText,
   sessionNameTakenRefusal,
@@ -79,17 +81,33 @@ export interface MailParts {
   status(sessionId: string): SessionStatus | undefined
   /** Whether the session's agent has ended, its shell left open (see AGENT_ENDED_MARK). */
   agentEnded(sessionId: string): boolean
-  /** Types a message into a session's agent and sends it, if it is at rest at its prompt now. */
-  type(sessionId: string, text: string): Promise<boolean>
+  /**
+   * Types a message into a session's agent and sends it, if it is at rest at its prompt now.
+   * 'unsure': its window took it and never said what became of it (it may have been typed in).
+   */
+  type(sessionId: string, text: string): Promise<boolean | 'unsure'>
+  /** Opens a new Codex chat turn and reports what its server said, like steer into a turn. */
+  startCodex?(
+    sessionId: string,
+    text: string,
+    beforeSend: () => boolean,
+    later: (what: 'taken' | 'refused' | 'stopped') => void,
+  ): Promise<'taken' | 'refused' | 'unknown' | 'left'>
   /** The session is at work for another agent from here (see core's DelegatedTurns). */
   delegated(sessionId: string, plain?: number): void
-  /** Whether the session's agent takes a message in the middle of its turn now (a Codex chat, through its app-server, with a turn under way). */
+  /**
+   * Whether the session's agent takes a message in the middle of its turn now, while it works: a
+   * Codex chat (through its app-server) with a turn under way, Claude Code as a chat or in a terminal.
+   */
   midTurn?(sessionId: string): boolean
   /**
    * Gives the agent a message in the middle of its turn: whether it took it, refused it, or has said
    * neither for a while ('unknown'); what it says after that, or its stopping first, goes to `later`.
+   * 'later': it could not be given just now (Claude Code's input box not free), but may be in a
+   * while, as the turn goes on. 'left': maybe typed into Claude Code's input box, but never seen
+   * sent from there (it may yet be, with someone's words), or its window never said.
    */
-  steer?(sessionId: string, text: string, later: (what: 'taken' | 'refused' | 'stopped') => void): Promise<'taken' | 'refused' | 'unknown'>
+  steer?(sessionId: string, text: string, later: (what: 'taken' | 'refused' | 'stopped') => void): Promise<'taken' | 'refused' | 'unknown' | 'later' | 'left'>
   /** The workbenches the open windows show now (none when every window is closed). */
   shownWorkbenches?(): string[]
   /** Types one of the agent's own commands (its /compact) and sends it, if it is at rest at its prompt now. */
@@ -136,6 +154,8 @@ const STILL_HELD_MS = 5 * 60_000
  */
 const LOOK_AGAIN_MS = 60_000
 const LONG_HELD_MS = 30 * 60_000
+/** How long to wait before trying again to give one at work a message its input could not take just now (see MailParts.steer's 'later'). */
+const MID_TURN_AGAIN_MS = 10_000
 
 let parts: MailParts | null = null
 const held = new Map<string, Held[]>()
@@ -181,6 +201,8 @@ const waitsForStart = new Set<string>()
 let expiry: ReturnType<typeof setTimeout> | undefined
 /** Sessions that refused a message in the middle of a turn: what waits for them goes once the turn is over. */
 const noSteer = new Set<string>()
+/** Sessions at work that could not take a message into their turn just now, and may in a while (see MID_TURN_AGAIN_MS). */
+const steerLater = new Set<string>()
 /**
  * Messages given into a turn under way and not said to be taken in time (see answeredLater), by the
  * session they went to: never given again, as they may have gone in; kept in the file marked so.
@@ -396,17 +418,18 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   keep()
   // To an agent at rest it is typed at once, or after a moment (its screen still drawing, say); to
   // one that takes it mid-turn, as soon as it says it took it: waited for a while, so the answer
-  // says what happened.
-  void deliver(target.id)
+  // says what happened. Not given into the turn at the first try, it is not tried again soon: the
+  // answer comes at once.
+  const tried = deliver(target.id).catch(() => false)
   const status = p.status(target.id)
-  if (ahead === 0 && ((atRest(status) && !waitsForTurn(target.id)) || (status === 'working' && p.midTurn?.(target.id)))) {
-    await Promise.race([typedSoon, new Promise((resolve) => setTimeout(resolve, ANSWER_WITHIN_MS))])
-  }
+  const wait = new Promise((resolve) => setTimeout(resolve, ANSWER_WITHIN_MS))
+  if (ahead === 0 && atRest(status) && !waitsForTurn(target.id)) await Promise.race([typedSoon, wait])
+  else if (ahead === 0 && status === 'working' && p.midTurn?.(target.id)) await Promise.race([typedSoon, tried, wait])
   if (typed === 'mid-turn') return { ok: true, message: `Sent to "${target.title}", into the turn it is working on` }
   if (typed) return { ok: true, message: `Sent to "${target.title}"` }
   // Told it is held: an agent is told again once it goes in (a shell is not: it would run as a command).
   mail.toldHeld = true
-  const why = ahead ? `after ${ahead} message${ahead === 1 ? '' : 's'} before it` : waitingFor(p.status(target.id), waitsForTurn(target.id), notNow.get(target.id)?.why)
+  const why = ahead ? `after ${ahead} message${ahead === 1 ? '' : 's'} before it` : waitingFor(p.status(target.id), waitsForTurn(target.id), notNow.get(target.id)?.why, steerLater.has(target.id) || typing.has(target.id))
   return { ok: true, message: `Held for "${target.title}": typed in ${why}${caller.vendor === 'shell' ? '' : '; this session is told when it is'}` }
 }
 
@@ -419,9 +442,12 @@ function waitsForTurn(sessionId: string): boolean {
   return !!last && !last.left
 }
 
-/** `notNow`: why the window could not type it just now, as it said. */
-function waitingFor(status: SessionStatus | undefined, justTyped: boolean, notNow?: MailNotNow): string {
-  if (status === 'working') return 'once its turn is over'
+/**
+ * `notNow`: why the window could not type it just now, as it said. `intoTurn`: one at work may yet
+ * take it into its turn, its input box not free just now.
+ */
+function waitingFor(status: SessionStatus | undefined, justTyped: boolean, notNow?: MailNotNow, intoTurn = false): string {
+  if (status === 'working') return intoTurn ? 'once its input box is free (into the turn it is working on) or its turn is over' : 'once its turn is over'
   if (status === 'needs-approval') return 'once its question is answered and its turn is over'
   if (justTyped) return 'once it has taken the message typed in before'
   // At rest, and still not taken: say what holds it.
@@ -432,8 +458,8 @@ function waitingFor(status: SessionStatus | undefined, justTyped: boolean, notNo
 /**
  * Types what is held for a session, if it may be now: the first message, with those after it that
  * fit, as one (see sessionMailBatch); whether it was typed. To an agent that takes a message in the
- * middle of its turn (a Codex chat), it goes in as it works; to any other, once it is at rest.
- * Looked at again when its status changes, and a moment later when it could not take it yet.
+ * middle of its turn (a Codex chat, Claude Code), it goes in as it works; to any other, once it is
+ * at rest. Looked at again when its status changes, and a moment later when it could not take it yet.
  */
 async function deliver(sessionId: string): Promise<boolean> {
   const p = parts
@@ -469,29 +495,47 @@ async function deliver(sessionId: string): Promise<boolean> {
     started.delete(sessionId)
   }
   typing.add(sessionId)
-  const batch = queue.slice(0, sessionMailBatch(queue.map((m) => m.text)))
+  const receiver = p.state()?.sessions.find((s) => s.id === sessionId)
+  const startCodex = !midTurn && receiver && usesCodexAppServer(receiver) ? p.startCodex : undefined
+  const terminalCodex = receiver?.vendor === 'codex' && !usesCodexAppServer(receiver)
+  const batch = queue.slice(0, terminalCodex ? 1 : sessionMailBatch(queue.map((m) => m.text)))
   const text = sessionMailBundleText(batch.map((m) => m.text))
-  // Given mid-turn, it may go in before its answer comes: kept in the file as not known meanwhile,
+  // It may go in before its answer comes: kept in the file as not known meanwhile,
   // so the app going before the answer never gives it again.
-  if (midTurn) {
+  const markInFlight = () => {
+    if (going) return false
     for (const m of batch) steering.add(m)
     keep()
+    return true
+  }
+  if (midTurn) markInFlight()
+  const noteDelegated = () => {
+    if (!going && receiver && promptsAreTold(receiver) && batch.every((m) => !isPersonsPrompt(m.text))) p.delegated(sessionId)
   }
   // One that throws counts as refused, as one that fails: the session is never left marked as being typed into.
-  const result = midTurn
+  const afterAnswer = (what: 'taken' | 'refused' | 'stopped') => {
+    if (startCodex && what === 'taken') noteDelegated()
+    answeredLater(sessionId, batch, what)
+  }
+  const result = midTurn || startCodex
     ? await Promise.resolve()
-        .then(() => p.steer!(sessionId, text, (what) => answeredLater(sessionId, batch, what)))
+        .then(() => startCodex ? startCodex(sessionId, text, markInFlight, afterAnswer) : p.steer!(sessionId, text, afterAnswer))
         .catch(() => 'refused' as const)
-    : (await Promise.resolve()
-          .then(() => p.type(sessionId, text))
-          .catch(() => false))
-      ? 'taken'
-      : 'refused'
+    : await Promise.resolve()
+        .then(() => p.type(sessionId, text))
+        .then(
+          (ok) => (ok === true ? ('taken' as const) : ok === 'unsure' ? ('left' as const) : ('refused' as const)),
+          () => 'refused' as const,
+        )
   typing.delete(sessionId)
-  if (midTurn) {
+  if (midTurn || startCodex) {
     for (const m of batch) steering.delete(m)
-    // Refused, it is held as before; otherwise it is taken out of what is held below.
-    if (result === 'refused') keep()
+    // Not taken, it is held as before; otherwise it is taken out of what is held below.
+    if (result === 'refused' || result === 'later') keep()
+  }
+  if (midTurn) {
+    if (result === 'later') steerLater.add(sessionId)
+    else steerLater.delete(sessionId)
   }
   if (result === 'taken') {
     if (!midTurn) {
@@ -499,8 +543,7 @@ async function deliver(sessionId: string): Promise<boolean> {
       // Another agent's words, or word of what an agent asked for: the turn they start is for it.
       // A shell's message among them is a person's. Words that join a turn under way (mid-turn,
       // below) leave that turn whose it was.
-      const receiver = p.state()?.sessions.find((s) => s.id === sessionId)
-      if (receiver && promptsAreTold(receiver) && batch.every((m) => !isPersonsPrompt(m.text))) p.delegated(sessionId)
+      noteDelegated()
     }
     settle(sessionId, batch, midTurn)
   } else if (result === 'unknown') {
@@ -508,14 +551,25 @@ async function deliver(sessionId: string): Promise<boolean> {
     // nothing till it is known.
     unanswered.set(sessionId, [...(unanswered.get(sessionId) ?? []), ...batch])
     takeOut(sessionId, batch)
+  } else if (result === 'later') {
+    // Its input box not free just now: given into the turn a while later, or once it is over.
+    heldLong(sessionId, held.get(sessionId) ?? [], status)
+  } else if (result === 'left') {
+    // Maybe typed in, never seen sent (left in its input box, or its window never said): never
+    // given again (it may yet go, with someone's words), its sender told it may not have gone in.
+    // At rest, what comes next waits for the turn it may have started.
+    if (!midTurn) started.set(sessionId, { at: Date.now(), left: false })
+    takeOut(sessionId, batch)
+    tellUnsure(sessionId, batch, 'left')
   } else if (midTurn) {
-    // Not taken mid-turn (the turn ended meanwhile, say): it goes once the turn is over.
+    // Not taken mid-turn (the turn ended meanwhile, or its agent before Enter): it goes once the
+    // turn is over (or, its agent gone, its sender is told it was not delivered).
     noSteer.add(sessionId)
   }
-  const typed = result !== 'refused'
+  const typed = result === 'taken' || result === 'unknown' || result === 'left'
   if (typed) letGo(sessionId)
   else if (!midTurn) stillHeld(sessionId)
-  if (held.has(sessionId) || compactions.has(sessionId)) later(sessionId, typed ? (midTurn ? 0 : TURN_START_MS) : AGAIN_MS)
+  if (held.has(sessionId) || compactions.has(sessionId)) later(sessionId, typed ? (midTurn ? 0 : TURN_START_MS) : result === 'later' ? MID_TURN_AGAIN_MS : AGAIN_MS)
   return typed
 }
 
@@ -581,7 +635,7 @@ function tellWentIn(sessionId: string, batch: readonly Held[]): void {
 }
 
 /** Each sender of these is told its message may not have gone in (see sessionMailUnsureText). */
-function tellUnsure(sessionId: string, mails: readonly Pick<Held, 'from' | 'at'>[], why: 'stopped' | 'restarted'): void {
+function tellUnsure(sessionId: string, mails: readonly Pick<Held, 'from' | 'at'>[], why: 'stopped' | 'restarted' | 'left'): void {
   const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
   for (const m of mails) {
     if (!m.from || m.from.id === sessionId) continue
@@ -591,7 +645,7 @@ function tellUnsure(sessionId: string, mails: readonly Pick<Held, 'from' | 'at'>
 }
 
 /**
- * Given mid-turn and not said to be taken in time ('unknown'), what became of it after all: taken,
+ * Given and not said to be taken in time ('unknown'), what became of it after all: taken,
  * its sender is told it went in; refused, it is held again, to go once the turn is over; its session
  * stopping first, its sender is told it may not have gone in. The app going meanwhile: left as it is
  * (kept in the file so), its sender told at the next start.
@@ -608,7 +662,7 @@ function answeredLater(sessionId: string, batch: readonly Held[], what: 'taken' 
 }
 
 /**
- * What was given mid-turn, not said to be taken in time, turned out refused: held again, in its own
+ * What was given, not said to be taken in time, turned out refused: held again, in its own
  * place among what is held (the order they were held in, whichever was refused first), to go as
  * usual (once the turn is over). Its command was answered already, so it is not again; its sender,
  * told it was held, is told when it goes in.
@@ -647,7 +701,10 @@ export function mailStatusChanged(sessionId: string, status: SessionStatus): voi
   // Running again (or ended at once): what waited for it goes as usual.
   if (status !== 'not-started' && waitsForStart.delete(sessionId)) expireLater()
   // A turn over: the next may take a message mid-turn again.
-  if (status !== 'working') noSteer.delete(sessionId)
+  if (status !== 'working') {
+    noSteer.delete(sessionId)
+    steerLater.delete(sessionId)
+  }
   const last = started.get(sessionId)
   if (last && !atRest(status)) last.left = true
   // What kept a message back while it was at rest is looked at afresh once it rests again.
@@ -692,6 +749,7 @@ export function mailSessionStopped(sessionId: string): void {
   lastStatus.delete(sessionId)
   waitsForStart.delete(sessionId)
   noSteer.delete(sessionId)
+  steerLater.delete(sessionId)
   letGo(sessionId)
   // It will not finish a turn now: its watchers are told so and let go, and what it watched is let go.
   const watchers = watches.get(sessionId)

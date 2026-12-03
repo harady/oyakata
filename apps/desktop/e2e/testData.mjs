@@ -8,7 +8,7 @@
 // - when that check ends, however it ends (passing, failing, Ctrl+C, an uncaught error), every
 //   process that runs from or for one of its folders is ended, with all it started, by its ID,
 //   and the check fails: the app and its host should have ended them already;
-// - before and after checks in `run-all.mjs` (or at startup for a standalone check), hosts in
+// - around checks in `run-all.mjs` (or at startup for a standalone check), hosts in
 //   folders whose check was killed outright and could not clean up are ended too. A check still running, as one
 //   in another working copy, is left alone: its folders' owner is alive;
 // - a check's folders are removed when it ends, and folders left by checks that have gone (with
@@ -18,7 +18,7 @@
 //   launch makes, those of the app it starts) go inside its first folder, and so go with it.
 
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { takeTurn } from './turn.mjs'
@@ -29,15 +29,70 @@ const PREFIX = 'oyakata-e2e-'
 const BASE = tmpdir()
 const mine = []
 export const SWEEP_PARENT = 'OYAKATA_E2E_SWEEP_PARENT'
+export const CLEANUP_REPORT = 'OYAKATA_E2E_CLEANUP_REPORT'
 /** How long something in a folder with no owner written down runs before it is taken as left over. */
 const UNOWNED_AGE_S = 20 * 60
 
 /** Removes a folder, as far as it can (a file still held is left, and taken up next time). */
-const removeFolder = (folder) => {
+/** Whether a path is a folder of its own, not a link (a junction, a symbolic link) to one elsewhere. */
+const realFolder = (path) => {
   try {
+    const s = lstatSync(path)
+    return s.isDirectory() && !s.isSymbolicLink()
+  } catch {
+    return false
+  }
+}
+
+const removeFolder = (folder) => {
+  // Only a folder of its own: what a link in the shared temporary folder points to is not a check's.
+  if (!realFolder(folder)) return
+  // Everything but its owner first, and the owner last: a folder that cannot be removed whole yet
+  // (something in it still held) keeps its owner, so the next check knows it as a check's and tries again.
+  try {
+    for (const name of readdirSync(folder)) {
+      if (name !== OWNER_FILE) rmSync(join(folder, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    }
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   } catch {
     // Something in it is still held.
+  }
+}
+
+/**
+ * Whether the process with a folder's owner's ID is another, started after the folder was made: the
+ * owner has gone and its ID was given again (to a browser, a shell), which would keep the folder for good.
+ */
+function reused(owner, folder, all) {
+  const p = all.find((q) => q.pid === owner)
+  if (!p) return false
+  try {
+    const written = statSync(join(folder, OWNER_FILE)).mtimeMs
+    // A minute's leeway: the start time is told in whole seconds, and the owner writes its ID just after it starts.
+    return Date.now() - p.age * 1000 > written + 60_000
+  } catch {
+    return false
+  }
+}
+
+/** How long a folder left half removed (see below) stays untouched before it is removed. */
+const HALF_REMOVED_AGE_MS = 60 * 60 * 1000
+
+/**
+ * Whether a folder with no owner is one a check left half removed, before owners were removed last:
+ * nothing in it but its own temporary folder, empty, untouched for an hour. Nothing else makes that shape.
+ */
+function halfRemoved(folder) {
+  try {
+    if (!realFolder(folder)) return false
+    const names = readdirSync(folder)
+    if (names.length !== 1 || names[0] !== 'tmp') return false
+    const own = join(folder, 'tmp')
+    if (!realFolder(own) || readdirSync(own).length) return false
+    const touched = Math.max(statSync(folder).mtimeMs, statSync(own).mtimeMs)
+    return Date.now() - touched > HALF_REMOVED_AGE_MS
+  } catch {
+    return false
   }
 }
 
@@ -67,7 +122,7 @@ function processes() {
   if (process.platform === 'win32') {
     const out = spawnSync(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine,@{n="Age";e={[int]((Get-Date) - $_.CreationDate).TotalSeconds}} | ConvertTo-Json -Compress'],
+      ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine,@{n="Age";e={[int]((Get-Date) - $_.CreationDate).TotalSeconds}} | ConvertTo-Json -Compress'],
       { encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 },
     )
     if (out.error || out.status !== 0) return null
@@ -139,7 +194,7 @@ function endIn(folders) {
   // What runs could not be told: say so, so the folders are not removed under it.
   if (!all) return { found: [], left: [], unknown: true }
   const found = runningIn(folders, all)
-  if (!found.length) return { found, left: [] }
+  if (!found.length) return { found, left: [], snapshot: all }
   endTrees(found.map((p) => p.pid))
   const deadline = Date.now() + 10_000
   let left = found.filter((p) => alive(p.pid))
@@ -158,8 +213,7 @@ const describe = (ps) => ps.map((p) => `${p.pid} ${p.cmd.slice(0, 160)}`).join('
  * owner is no longer running, or, for folders made before owners were written down, whose app (the
  * host's parent) is gone. Returns how many it ended, or null when the process list was unavailable.
  */
-export function endLeftovers() {
-  const all = processes()
+export function endLeftovers(all = processes()) {
   // Not knowing what runs, nothing is taken as left over: the next check tries again.
   if (!all) return null
   const byPid = new Map(all.map((p) => [p.pid, p]))
@@ -220,9 +274,16 @@ function removeLeftFolders(all) {
       // Made before owners were written down, just now by a check yet to write it, or not a
       // check's at all: the temporary folder is shared, so only one known to be a check's is removed.
     }
-    if (!owner) continue
+    if (!owner) {
+      // Not while anything runs in it (or with it as its own temporary folder), whatever its age.
+      if (halfRemoved(folder) && !runningIn([folder], all).length) {
+        removeFolder(folder)
+        removed++
+      }
+      continue
+    }
     try {
-      if (!statSync(folder).isDirectory() || alive(owner)) continue
+      if (!statSync(folder).isDirectory() || (alive(owner) && !reused(owner, folder, all))) continue
     } catch {
       continue
     }
@@ -237,7 +298,7 @@ let cleaned = false
 function cleanUp() {
   if (cleaned) return
   cleaned = true
-  const { found, left, unknown } = endIn(mine)
+  const { found, left, unknown, snapshot } = endIn(mine)
   // The app ends its host when it goes, and the host ends itself when the app is gone: one still
   // running when the check ends means that failed (or the check did not close its app).
   if (found.length) {
@@ -264,6 +325,16 @@ function cleanUp() {
   for (const folder of mine) {
     if (now.some((p) => p.pid !== process.pid && within(p.cmd, folder))) continue
     removeFolder(folder)
+  }
+  const report = process.env[CLEANUP_REPORT]
+  if (report && snapshot && mine.every((folder) => !existsSync(folder)) && endLeftovers(snapshot) === 0) {
+    // The child and the runner check the same processes. Reuse the child's snapshot when
+    // there was nothing to end and both the child's files and abandoned checks were swept.
+    try {
+      writeFileSync(report, String(process.pid))
+    } catch {
+      // The runner can still do its own sweep.
+    }
   }
 }
 

@@ -2,6 +2,7 @@
 // exposes an object of this shape as `window.oyakata`.
 
 import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastTurn, PullRequestCheck } from '@oyakata/core'
+import type { GitHubBudgetRow, PullRequestActivity } from '@oyakata/core'
 
 export interface BrowserDownload {
   id: string
@@ -235,6 +236,15 @@ export interface ChangePatch extends RecordedPatch {
   /** A revision for the exact uncommitted text diff, when individual hunks can be staged. */
   hunkRevision?: string
   hunkTooLarge?: true
+  /** Ranges between the displayed hunks, addressed by their original row indices. */
+  unchanged?: { revision: string; gaps: ReadonlyArray<{ row: number; count: number }> }
+  revealed?: RecordedPatch['lines']
+}
+
+export interface ChangeContextRequest {
+  revision: string
+  row: number
+  shown: number
 }
 
 /** Where the committed list and its file diffs are read from. A string is a local branch name. */
@@ -327,8 +337,11 @@ export interface OyakataApi {
    * asked, and messages from other sessions to type in (`oyakata session send`).
    */
   phoneActs(): Promise<{ n: number; sessionId: string; act: MobileAct | SessionMailAct | SessionCommandAct }[]>
-  /** Whether a phone's act was done; for a message from another session not typed in, why (see typeMail). */
-  phoneActDone(n: number, ok: boolean, why?: MailNotNow): void
+  /**
+   * Whether a phone's act was done; for a message from another session not typed in, why (see
+   * typeMail); 'unsure' for one typed into Claude Code's input box as it works, never seen sent.
+   */
+  phoneActDone(n: number, ok: boolean | 'unsure', why?: MailNotNow): void
   /** Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), taken once. */
   scheduledStarts(): Promise<{ n: number; task: ScheduledTask }[]>
   /** One of them started (or why not). */
@@ -357,7 +370,7 @@ export interface OyakataApi {
   onMobileDevices(listener: () => void): () => void
   onWorkbenchesElsewhere(listener: (workbenchIds: string[]) => void): () => void
   /** Shows a session in the window that shows the workbench, bringing that window to the front. */
-  showSessionInWindow(workbenchId: string, sessionId: string): void
+  showSessionInWindow(workbenchId: string, sessionId: string, highlight?: boolean): void
   onConversationHistoryMove(listener: (step: -1 | 1) => void): () => void
   /**
    * The sessions whose terminal this window looks after, of those it draws: what is done to a
@@ -425,11 +438,13 @@ export interface OyakataApi {
   /** The two image versions for one file in this changes view. */
   changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ImageChange | null>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
-  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ChangePatch | null>
+  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison, context?: ChangeContextRequest): Promise<ChangePatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
   pullRequestChecks(items: { root: string; number: number }[]): Promise<Record<string, PullRequestCheck[]>>
+  pullRequestActivity(root: string, number: number): Promise<{ ok: true; activity: PullRequestActivity } | { ok: false; error: string }>
+  githubBudget(): Promise<{ ok: true; rows: GitHubBudgetRow[] } | { ok: false; error: string }>
   /** The message asking an agent to fix a pull request's failing checks (with the ends of their logs), or why there is none. */
   fixChecksText(root: string, number: number): Promise<{ ok: true; text: string } | { ok: false; error: string }>
   /** Opens the page of a branch's pull request in the browser. False when none was found. */
@@ -441,11 +456,14 @@ export interface OyakataApi {
   /** The branches a new worktree may start from (and be on), and those checked out in a worktree already. */
   /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */
   onBrowserOpen(cb: (url: string) => void): () => void
+  onBrowserShortcut(cb: (guestId: number, action: 'find' | 'address' | 'new-tab') => void): () => void
+  /** Ctrl+Shift+T pressed inside a page: the app reopens the last closed page. */
+  onBrowserReopen(cb: () => void): () => void
   browserDownloads(guestId: number): Promise<BrowserDownload[]>
   onBrowserDownloads(cb: (guestId: number, rows: BrowserDownload[]) => void): () => void
   actOnBrowserDownload(guestId: number, id: string, action: BrowserDownloadAction): Promise<boolean>
   clearBrowserSiteData(guestId: number, origin: string, cookies: boolean): Promise<BrowserSiteDataResult>
-  worktreeStartingPoints(folder: string): Promise<{ default: string | null; branches: string[]; inUse: string[] } | null>
+  worktreeStartingPoints(folder: string): Promise<{ root: string; default: string | null; branches: string[]; inUse: string[] } | null>
   /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
   worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>
   /**
@@ -503,6 +521,12 @@ export interface OyakataApi {
   copyFile(path: string): Promise<string>
   /** The sessions that were in the middle of a turn when the app last went away. */
   workingAtStart(): Promise<string[]>
+  /**
+   * Asked again and again for a session cut off mid-turn, ready to be asked to go on (`shown`: the
+   * window shows it): true gives it its turn, decided for every window together (one at a time, a
+   * while apart, with room on the computer, one a window shows first).
+   */
+  goOnTurn(sessionId: string, shown: boolean): Promise<boolean>
   /** The sessions the window shows in its panes: those the person can see are read (see main/attention.ts). */
   setShownSessions(sessionIds: string[]): void
   /** Unsaved file edits and writes still in progress in this window. */
@@ -618,7 +642,7 @@ export interface OyakataApi {
   foldedView(): Promise<unknown>
   /** A notification clicked while the window was folded: its session, once. */
   pendingNotificationClick(): Promise<string | null>
-  onNotificationClick(listener: (sessionId: string) => void): () => void
+  onNotificationClick(listener: (sessionId: string, highlight?: boolean) => void): () => void
   /** What a Claude Code session says about itself (its status line): model, effort, fast mode, context. */
   onAgentInfo(listener: (sessionId: string, info: AgentInfo) => void): () => void
   /** The same, read from the end of a Codex conversation file. */
