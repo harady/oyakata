@@ -214,7 +214,7 @@ import { buildHandoff, HandOffButton } from './handoff'
 import { headDetail, headLabel, useGitHead } from './gitHead'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
-import { ChangesChip } from './changes'
+import { ChangesChip, RequestedChangeContext } from './changes'
 import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves } from './editorDocument'
 import { HtmlPreview } from './htmlPreview'
@@ -2083,24 +2083,26 @@ export function App() {
             <LayoutView node={wb.layout} {...paneProps} />
           </EditorJumpContext.Provider>
         </main>
-        {side.open && <RightSidebar
-          folder={sideFolder}
-          busy={sideBusy}
-          onOpenFile={openFileTab}
-          history={historyProps}
-          notes={sideNotes}
-          reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
-          requestedChange={requestedChange?.folder === sideFolder ? requestedChange : undefined}
-          onChangeShown={(request) => {
-            if (!shownSession) return
-            setCliChanges((pending) => {
-              if (pending.get(shownSession.id) !== request) return pending
+        {side.open && (
+          <RequestedChangeContext.Provider value={shownSession && requestedChange && requestedChange.folder === sideFolder ? {
+            request: requestedChange,
+            shown: () => setCliChanges((pending) => {
+              if (pending.get(shownSession.id) !== requestedChange) return pending
               const next = new Map(pending)
               next.delete(shownSession.id)
               return next
-            })
-          }}
-        />}
+            }),
+          } : null}>
+            <RightSidebar
+              folder={sideFolder}
+              busy={sideBusy}
+              onOpenFile={openFileTab}
+              history={historyProps}
+              notes={sideNotes}
+              reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
+            />
+          </RequestedChangeContext.Provider>
+        )}
         <BrowserLayer pages={shownPages} openPages={state.browserPages} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
       <UsageBar state={state} update={update} />

@@ -3,8 +3,8 @@
 // shown in the right sidebar (rightSidebar.tsx). A line of a diff takes a note for an agent
 // (diffNotes.tsx); the notes are sent together from the bar above the changes.
 
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type OpenChangeRequest, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chat'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
 import { t } from './i18n'
@@ -12,6 +12,9 @@ import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
 import { ChangesFindContext, ChangesFindScope } from './changesFind'
 import { withoutTrimChanges } from './diffWhitespace'
 import type { ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, ImageChange } from '../../shared/api'
+import type { OpenChangeRequest } from '@oyakata/core'
+
+export const RequestedChangeContext = createContext<{ request: OpenChangeRequest; shown: () => void } | null>(null)
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
 
@@ -117,12 +120,7 @@ export function ChangesChip(props: { folder: string; trigger: unknown; shown: bo
 }
 
 /** A folder's changes in two groups, each file opening its diff in place. */
-export function ChangesView(props: {
-  folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string
-  onOpenFile: (path: string, keep: boolean) => void
-  requestedChange?: OpenChangeRequest
-  onChangeShown: (request: OpenChangeRequest) => void
-}) {
+export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string; onOpenFile: (path: string, keep: boolean) => void }) {
   const sending = useRef(false)
   const [scope, setScope] = useState<UncommittedScope>('all')
   const [indexPending, setIndexPending] = useState(false)
@@ -134,7 +132,8 @@ export function ChangesView(props: {
   const [optionsRequest, setOptionsRequest] = useState(0)
   const requestOptions = useCallback(() => setOptionsRequest((request) => request + 1), [])
   const [compared, setCompared] = useState<{ folder: string; comparison: ChangesComparison; changes: BranchChanges }>()
-  const { folder, reviewSessionId, requestedChange, onChangeShown } = props
+  const { folder, reviewSessionId } = props
+  const requestedChange = useContext(RequestedChangeContext)?.request
   const lastTurn = !!reviewSessionId && turnScope === reviewSessionId
   const comparison = choice?.folder === folder ? choice.comparison : undefined
   const commit = typeof comparison === 'object' ? comparison.commit : undefined
@@ -271,7 +270,6 @@ export function ChangesView(props: {
         <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={changes.uncommitted} more={changes.more}
           notes={scope === 'all' ? props.notes : undefined}
           onOpenFile={props.onOpenFile}
-          requestedChange={requestedChange?.scope === scope ? requestedChange : undefined} onChangeShown={onChangeShown}
           indexAction={scope === 'all' ? undefined : { stage: scope === 'unstaged', pending: indexPending, run: updateIndex }} />
         {!reviewSessionId && comparePicker}
         {comparison && !committed && <p className="changes-note" role="status">{t('Loading…')}</p>}
@@ -452,7 +450,7 @@ function displayContext(base: readonly DiffLine[], gaps: NonNullable<ChangePatch
   return { lines, originalRows, gapRows }
 }
 
-function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; patches?: ReadonlyMap<string, RecordedPatch | null>; operations?: ReadonlyMap<string, TurnDiffOperation>; onOpenFile?: (path: string, keep: boolean) => void; requestedChange?: OpenChangeRequest; onChangeShown?: (request: OpenChangeRequest) => void }) {
+function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; patches?: ReadonlyMap<string, RecordedPatch | null>; operations?: ReadonlyMap<string, TurnDiffOperation>; onOpenFile?: (path: string, keep: boolean) => void }) {
   if (!props.files.length) return null
   return (
     <section className="changes-group" aria-label={props.title}>
@@ -462,8 +460,7 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: Un
       <ul>
         {props.files.map((f) => (
           <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={f} notes={props.notes} indexAction={props.indexAction}
-            recorded={props.patches ? props.patches.get(f.path) ?? null : undefined} operation={props.operations?.get(f.path)} onOpenFile={props.onOpenFile}
-            requestedChange={props.requestedChange?.path === f.path ? props.requestedChange : undefined} onChangeShown={props.onChangeShown} />
+            recorded={props.patches ? props.patches.get(f.path) ?? null : undefined} operation={props.operations?.get(f.path)} onOpenFile={props.onOpenFile} />
         ))}
       </ul>
     </section>
@@ -490,16 +487,19 @@ function ImageComparison({ folder, group, scope, comparison, file }: { folder: s
   })}</div>
 }
 
-function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; file: BranchFile; notes?: ChangesNotes; indexAction?: IndexAction; recorded?: RecordedPatch | null; operation?: TurnDiffOperation; onOpenFile?: (path: string, keep: boolean) => void; requestedChange?: OpenChangeRequest; onChangeShown?: (request: OpenChangeRequest) => void }) {
-  const { file, notes, indexAction, recorded, onOpenFile, requestedChange, onChangeShown } = props
+function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; file: BranchFile; notes?: ChangesNotes; indexAction?: IndexAction; recorded?: RecordedPatch | null; operation?: TurnDiffOperation; onOpenFile?: (path: string, keep: boolean) => void }) {
+  const { file, notes, indexAction, recorded, onOpenFile } = props
   const image = recorded === undefined && /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
   const canOpen = !!onOpenFile
   const [shown, setShown] = useState(false)
+  const pending = useContext(RequestedChangeContext)
+  const showRequested = props.group === 'uncommitted' && pending?.request.folder === props.folder &&
+    pending.request.scope === props.scope && pending.request.path === file.path ? pending.shown : undefined
   useEffect(() => {
-    if (!requestedChange) return
+    if (!showRequested) return
     setShown(true)
-    onChangeShown?.(requestedChange)
-  }, [requestedChange, onChangeShown])
+    showRequested()
+  }, [showRequested])
   const [ignoreTrim, setIgnoreTrim] = useState(false)
   const row = useRef<HTMLLIElement>(null)
   const [openPath, setOpenPath] = useState<string | null>(null)
