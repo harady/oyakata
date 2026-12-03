@@ -141,13 +141,15 @@ try {
   const inWorkbench = (name) => wbRow(first, name).locator('.workbench')
   await inWorkbench('Docs').click()
   await first.locator('.pane .tab-title', { hasText: 'Two' }).waitFor()
-  check('switching workbenches leaves the auxiliary terminal open', (await closedFromFrame.locator('.xterm-rows').innerText()).includes('said: back in the pane'))
+  check('switching workbenches leaves the auxiliary terminal open', await until(async () =>
+    saved().activeWorkbenchId === 'wb_docs' && (await closedFromFrame.locator('.xterm-rows').innerText()).includes('said: back in the pane')))
   const nativeTerminal = await app.browserWindow(closedFromFrame)
   await nativeTerminal.evaluate((win) => win.close())
   await nativeTerminal.dispose()
   await inWorkbench('Main').click()
   check('closing from the window frame also returns the same terminal', await until(async () =>
-    app.windows().length === 1 && await first.evaluate(() => document.querySelector('.pane .xterm') === globalThis.testOriginalTerminal)))
+    app.windows().length === 1 && saved().activeWorkbenchId === 'wb_main' &&
+    await first.evaluate(() => document.querySelector('.pane .xterm') === globalThis.testOriginalTerminal)))
 
   // A workbench in a window of its own.
   const opened = app.waitForEvent('window')
