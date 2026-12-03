@@ -13,7 +13,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { questionsOf } from './dialogs.mjs'
 import { advanceMainTime } from './testClock.mjs'
@@ -93,7 +93,8 @@ writeFileSync(
       { ...claude('s_kept', 'Earlier talk', 0), vendorSessionId: '0b7c1d2e-3f40-4a5b-8c6d-7e8f9a0b1c2d' },
       // One that worked with no conversation ID known, as Antigravity going on with its folder's.
       { id: 's_agy', vendor: 'antigravity', cwd: repo, title: 'Folder talk', createdAt: 5, lastActiveAt: 70 },
-      { id: 's_codex_saved', vendor: 'codex', cwd: repo, title: 'Unnamed Codex talk', createdAt: 6, vendorSessionId: '11223344-1234-4234-9234-123456789abc' },
+      { id: 's_codex_saved', vendor: 'codex', cwd: repo, title: 'Codex · ' + basename(repo), createdAt: 6, vendorSessionId: '11223344-1234-4234-9234-123456789abc' },
+      { id: 's_codex_legacy_task', vendor: 'codex', cwd: repo, title: 'Nightly packaging', createdAt: 6, vendorSessionId: '22334455-1234-4234-9234-123456789abc' },
       { id: 's_codex_named', vendor: 'codex', cwd: repo, title: 'My named Codex talk', titleSince: 7, createdAt: 7, vendorSessionId: '11223344-1234-4234-9234-123456789abc' },
     ],
     workbenches: [
@@ -159,11 +160,14 @@ const tab = (title) => page.locator('.pane .tab', { hasText: title })
 
 try {
   await page.waitForSelector('.pane .xterm')
-  writeFileSync(join(userData, 'codex-home', 'session_index.jsonl'), JSON.stringify({
-    id: '11223344-1234-4234-9234-123456789abc', thread_name: 'Codex conversation title', updated_at: '2026-11-01T00:00:00Z',
-  }) + '\n')
+  writeFileSync(join(userData, 'codex-home', 'session_index.jsonl'), [
+    { id: '11223344-1234-4234-9234-123456789abc', thread_name: 'Codex conversation title', updated_at: '2026-11-01T00:00:00Z' },
+    { id: '22334455-1234-4234-9234-123456789abc', thread_name: 'Packaging conversation', updated_at: '2026-11-01T00:00:00Z' },
+  ].map((name) => JSON.stringify(name)).join('\n') + '\n')
   check('a new conversation name reaches the sidebar without starting Codex',
     await until(page, async () => (await row('Codex conversation title').count()) === 1 && (await row('My named Codex talk').count()) === 1))
+  check('a saved task name with no recorded source is kept',
+    (await row('Nightly packaging').count()) === 1 && (await row('Packaging conversation').count()) === 0)
   // Show the other session once so it starts, then go back to the first.
   await tab('Other work').click()
   await page.waitForTimeout(1500)

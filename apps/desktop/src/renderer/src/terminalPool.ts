@@ -254,6 +254,7 @@ function wireIpc(): void {
     const e = entries.get(id)
     if (e?.drawing) drawOutput(id, e, e.drawing, data, again, size)
   })
+  window.oyakata.onWorktreeSlept((ids) => ids.forEach(forgetTerminal))
   window.oyakata.onExit((id, code, error, tail) => {
     noteCompacting(id, false)
     setupEnded(id, code)
@@ -1924,8 +1925,14 @@ function emitVendorSession(sessionId: string, vendorSessionId: string): void {
 
 /** Stops the process and forgets the terminal. */
 export function dispose(sessionId: string): void {
-  const e = entries.get(sessionId)
   window.oyakata.kill(sessionId)
+  forgetTerminal(sessionId)
+}
+
+/** Lets go of cached terminal state after a process has been told to stop. */
+function forgetTerminal(sessionId: string): void {
+  const e = entries.get(sessionId)
+  const drewElsewhere = drawnElsewhere.delete(sessionId)
   forgetWorking(sessionId)
   // Gone (removed, archived): it does not start by itself when its folder comes back.
   refusedForFolder.delete(sessionId)
@@ -1936,13 +1943,14 @@ export function dispose(sessionId: string): void {
   goOnGiven.delete(sessionId)
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
-  if (!e) return
-  if (infos.has(sessionId)) setInfo(sessionId, undefined)
-  disposeDrawing(sessionId, e)
-  scheduleRelease()
-  entries.delete(sessionId)
+  if (e) {
+    if (infos.has(sessionId)) setInfo(sessionId, undefined)
+    disposeDrawing(sessionId, e)
+    scheduleRelease()
+    entries.delete(sessionId)
+  }
   // It no longer runs: a session brought back (from the archive) starts from not started.
-  for (const l of statusListeners) l(sessionId, 'not-started')
+  if (e || drewElsewhere) for (const l of statusListeners) l(sessionId, 'not-started')
 }
 
 function disposeDrawing(id: string, e: Entry): void {

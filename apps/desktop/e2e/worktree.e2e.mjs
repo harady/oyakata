@@ -446,8 +446,35 @@ try {
     check('let go of, removing it again takes the rest away, and its branch', await until(page, async () => !existsSync(held.worktree.path) && !branches().includes(held.worktree.branch) && !saved().sessions.some((s) => s.id === held.id), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
   }
 
-  // Handed off from a session in a worktree: the new one works there too, and keeps it while it is there.
+  // A turn can start after the confirmation, while the sleep request is still being delivered.
   await page.locator('.pane .tab', { hasText: 'Handed work' }).click()
+  const handedRunning = () => page.evaluate(() => window.oyakata.adoptable('s_claude'))
+  check('the agent is running before trying to sleep its worktree', await until(page, handedRunning))
+  await page.getByRole('button', { name: 'Close tab Handed work' }).click()
+  await app.evaluate(({ ipcMain }) => {
+    const channel = 'pty:sleep-worktree'
+    const handle = ipcMain._invokeHandlers.get(channel)
+    if (!handle) throw new Error('Missing sleep handler')
+    ipcMain._invokeHandlers.set(channel, async (...args) => {
+      ipcMain._invokeHandlers.set(channel, handle)
+      await new Promise((release) => { globalThis.releaseWorktreeSleep = release })
+      try { return await handle(...args) } finally { globalThis.worktreeSleepHandled = true }
+    })
+  })
+  await handedRow.click({ button: 'right' })
+  await page.getByText('Sleep worktree', { exact: true }).click()
+  check('the confirmed sleep request is held before it is handled',
+    await until(page, () => app.evaluate(() => typeof globalThis.releaseWorktreeSleep === 'function')))
+  await page.evaluate(() => window.oyakata.statusHook('s_claude', { name: 'UserPromptSubmit' }))
+  check('the hidden agent starts working before sleep is handled',
+    await until(page, async () => await handedRow.locator('.st-working').count() > 0) && await handedRunning())
+  await app.evaluate(() => globalThis.releaseWorktreeSleep())
+  check('sleeping the worktree leaves the newly working agent running',
+    await until(page, () => app.evaluate(() => globalThis.worktreeSleepHandled === true)) && await handedRunning())
+  await page.evaluate(() => window.oyakata.statusHook('s_claude', { name: 'Stop' }))
+
+  // Handed off from a session in a worktree: the new one works there too, and keeps it while it is there.
+  await handedRow.click()
   await page.getByRole('button', { name: 'Hand off' }).click()
   await page.getByRole('menu', { name: 'Hand off to' }).getByRole('menuitem', { name: 'Codex' }).click()
   check('the session handed off to works in the same worktree', await until(page, async () => saved().sessions.some((s) => s.vendor === 'codex' && s.cwd === handed && s.worktree?.path === handed)), JSON.stringify(saved().sessions.map((s) => [s.vendor, s.cwd === handed, s.worktree?.path === handed])))

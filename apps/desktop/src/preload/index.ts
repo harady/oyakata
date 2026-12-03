@@ -99,6 +99,12 @@ const api: OyakataApi = {
     ipcRenderer.on('pty:detached-terminals', handler)
     return () => ipcRenderer.removeListener('pty:detached-terminals', handler)
   },
+  sleepWorktree: (sessionId, path) => ipcRenderer.invoke('pty:sleep-worktree', sessionId, path),
+  onWorktreeSlept: (listener) => {
+    const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)
+    ipcRenderer.on('pty:worktree-slept', handler)
+    return () => ipcRenderer.removeListener('pty:worktree-slept', handler)
+  },
   onWorkbenchesElsewhere: (listener) => {
     const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)
     ipcRenderer.on('window:elsewhere', handler)

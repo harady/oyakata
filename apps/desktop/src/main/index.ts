@@ -17,6 +17,8 @@ import {
   type StatePatch,
   type WindowPlace,
   parseState,
+  projectKey,
+  sessionsInLayout,
   withoutDrafts,
   MOBILE_PORT,
   mobileSnapshot,
@@ -2020,6 +2022,8 @@ function registerIpc(): void {
     }
   })
   ipcMain.handle('pty:detached-terminals', () => [...terminalWindows.keys()])
+  ipcMain.handle('pty:sleep-worktree', (e, sessionId: unknown, path: unknown) =>
+    windowOf(e.sender) && typeof sessionId === 'string' && typeof path === 'string' ? sleepHiddenWorktree(sessionId, path) : [])
   ipcMain.on('pty:kill', (_e, sessionId: string) => killSession(sessionId))
   // Stopped, and the process waited for: its folder is let go of (Windows will not delete a folder in use).
   ipcMain.handle('pty:stop', (_e, sessionId: string) => {
@@ -2082,6 +2086,29 @@ function runsHere(sessionId: string): boolean {
 /** Whether a session's agent has ended, its shell left open: as its output said, or as the host said when the app found it. */
 function agentEndedHere(sessionId: string): boolean {
   return endedAgents.has(sessionId) || foundTerminal(sessionId)?.agentEnded === true
+}
+
+/** Check the entire worktree in the process that dispatches the stops, with no wait between them. */
+function sleepHiddenWorktree(sessionId: string, path: string): string[] {
+  const state = parseState(appState())
+  const selected = state?.sessions.find((s) => s.id === sessionId && !s.archived)
+  const key = projectKey(path, process.platform)
+  if (!state || !selected?.worktree || projectKey(selected.worktree.path, process.platform) !== key) return []
+
+  const members = state.sessions.filter((s) => !s.archived && s.worktree && projectKey(s.worktree.path, process.platform) === key)
+  const openWorkbenches = new Set(openWindows().map((w) => w.workbenchId))
+  const openTabs = new Set(state.workbenches.filter((w) => openWorkbenches.has(w.id)).flatMap((w) => sessionsInLayout(w.layout)))
+  const approvals = new Set(pendingApprovals().map((p) => p.sessionId))
+  if (members.some(({ id }) => openTabs.has(id) || terminalWindows.has(id) || starting.has(id) ||
+    (runsHere(id) && (workingNow.has(id) || approvals.has(id))))) return []
+
+  const stopped = members.map((s) => s.id).filter(runsHere)
+  for (const id of stopped) {
+    killSession(id)
+    statuses.delete(id)
+  }
+  if (stopped.length) send('pty:worktree-slept', stopped)
+  return stopped
 }
 
 /** Stops a session's process and forgets what was kept for it. */

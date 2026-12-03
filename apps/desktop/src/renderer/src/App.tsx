@@ -3538,13 +3538,10 @@ function Sidebar(props: {
           onRename={() => setRenaming(menuSession.id)}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
           onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}
-          onSleepWorktree={worktreeCanSleep ? () => {
-            const ids = sleepTargets.map((s) => s.id)
+          onSleepWorktree={worktreeCanSleep && menuWorktreePath ? () => {
             if (!confirm(t('Put this worktree to sleep? Its running sessions stop. Select a session to start it again.'))) return
-            void window.oyakata.detachedTerminalIds().then((open) => {
-              if (sleepGroup.some((session) => open.includes(session.id))) return
-              setSleepingSessions((previous) => new Set([...previous, ...ids]))
-              terminals.sleepSessions(ids)
+            void window.oyakata.sleepWorktree(menuSession.id, menuWorktreePath).then((ids) => {
+              if (ids.length) setSleepingSessions((previous) => new Set([...previous, ...ids]))
             }, () => {})
           } : undefined}
           onArchive={() => (menuSession.archived ? props.onUnarchive(menuSession.id) : props.onArchive([menuSession.id]))}
