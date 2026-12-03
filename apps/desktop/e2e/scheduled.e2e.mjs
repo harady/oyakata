@@ -60,6 +60,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 })
 `)
 const created = new Date(2026, 11, 7, 9, 30).getTime()
+const historyBase = Date.now() - 60_000
 writeFileSync(
   join(userData, 'scheduled-tasks.json'),
   JSON.stringify({
@@ -70,7 +71,14 @@ writeFileSync(
       { id: 'sched-git', name: 'Git check', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'shell', cwd: gitWork, prompt: command, createdAt: created },
       { id: 'sched-wt', name: 'Tree check', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'shell', cwd: work, prompt: command, worktree: true, createdAt: created },
     ],
-    runs: {},
+    runs: {
+      'sched-chat': Array.from({ length: 12 }, (_, i) => ({
+        taskId: 'sched-chat',
+        dueAt: historyBase - (12 - i) * 86_400_000,
+        at: historyBase - (12 - i) * 86_400_000,
+        status: 'skipped-missed',
+      })),
+    },
     checkedAt: { 'sched-1': created, 'sched-gate': created },
   }),
 )
@@ -124,6 +132,25 @@ try {
   check('the sidebar opens the scheduled tasks page as a tab', await until(async () => (await page.locator('.pane .scheduled-tab.on').count()) === 1 && (await page.locator('.scheduled-page').count()) === 1))
   const item = page.locator('.scheduled-item', { hasText: 'Hourly check' })
   check('it lists the task, with when it runs', await until(async () => (await item.count()) === 1 && (await item.innerText()).includes('Every hour at :00')))
+  check('the list shows the latest result and time', (await item.locator('.si-last').innerText()).startsWith('Last run: Started · '))
+  const searchTasks = page.getByRole('searchbox', { name: 'Search tasks' })
+  const taskStatus = page.getByRole('combobox', { name: 'Filter tasks by status' })
+  await searchTasks.fill('SUMMARY')
+  check('search is case-insensitive and includes the instructions', (await page.locator('.scheduled-item .si-name').allTextContents()).join() === 'Chat check')
+  await taskStatus.selectOption('enabled')
+  check('the status filter also applies to search results', await page.getByText('No matching tasks').isVisible())
+  await taskStatus.selectOption('paused')
+  check('paused tasks can be shown on their own', (await page.locator('.scheduled-item .si-name').allTextContents()).join() === 'Chat check')
+  await searchTasks.clear()
+  await taskStatus.selectOption('all')
+  const taskOrder = page.getByRole('combobox', { name: 'Sort tasks' })
+  const taskNames = () => page.locator('.scheduled-item .si-name').allTextContents()
+  await taskOrder.selectOption('name')
+  check('the list can be sorted by name', (await taskNames()).join(',') === 'Chat check,Gated check,Git check,Hourly check,Tree check')
+  await taskOrder.selectOption('last-run')
+  const byLastRun = await taskNames()
+  check('newer runs sort before older runs, with tasks that never ran at the end', byLastRun.slice(0, 2).sort().join(',') === 'Gated check,Hourly check' && byLastRun.slice(2).join(',') === 'Chat check,Git check,Tree check')
+  await taskOrder.selectOption('added')
   await item.click()
   check('chosen, its form shows it', await until(async () => (await page.locator('.scheduled-edit input').first().inputValue()) === 'Hourly check'))
   check('with its run', await until(async () => (await page.locator('.scheduled-runs li.started').count()) === 1))
@@ -139,6 +166,14 @@ try {
   check('with the task still chosen', await until(async () => (await page.locator('.scheduled-item.on', { hasText: 'Hourly check' }).count()) === 1))
 
   await page.locator('.scheduled-item', { hasText: 'Chat check' }).click()
+  const chatHistory = page.getByRole('region', { name: 'Chat check', exact: true }).getByRole('region', { name: 'Runs', exact: true })
+  const historyRows = chatHistory.getByRole('listitem')
+  const showMore = chatHistory.getByRole('button', { name: 'Show more', exact: true })
+  await showMore.waitFor({ state: 'visible' })
+  check('the first page shows ten recent runs', await historyRows.count() === 10)
+  await showMore.click()
+  await showMore.waitFor({ state: 'hidden' })
+  check('show more displays the remaining stored runs', await historyRows.count() === 12)
   const field = (name) => page.locator('.scheduled-edit .launch-options label', { hasText: new RegExp(`^${name}`) })
   check('a task shows the model and effort it starts with', await until(async () => (await field('Model').locator('input').inputValue()) === 'opus' && (await field('Effort').locator('select').inputValue()) === 'high'))
   await page.getByRole('button', { name: 'Run now' }).click()
