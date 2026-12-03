@@ -99,6 +99,7 @@ import {
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
 import type { AgentEvent, AppInfo, CodexSideQuestion, CodexWorktreeResult, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
+import { TERMINAL_WINDOW_PREFIX } from '../shared/api'
 
 type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
@@ -225,6 +226,8 @@ interface AppWindow {
   owns: string[]
 }
 const appWindows = new Map<number, AppWindow>()
+/** A detached terminal stays in its original renderer. Its auxiliary window owns no workbench. */
+const terminalWindows = new Map<string, { win: BrowserWindow; opener: number }>()
 
 /** The windows still open, the first made first. */
 function openWindows(): AppWindow[] {
@@ -1925,7 +1928,9 @@ function registerIpc(): void {
   })
   // Windows drawing a terminal at different sizes: the last to say (the one in front) sets it,
   // and the size it has already is not set again (a terminal set to its size redraws).
-  ipcMain.on('pty:resize', (_e, sessionId: string, cols: number, rows: number) => {
+  ipcMain.on('pty:resize', (e, sessionId: string, cols: number, rows: number) => {
+    const detached = terminalWindows.get(sessionId)
+    if (detached && detached.opener !== e.sender.id) return
     const size = { cols: Math.max(cols, 2), rows: Math.max(rows, 2) }
     const before = terminalSizes.get(sessionId)
     if ((before?.cols === size.cols && before.rows === size.rows) || !ptys.has(sessionId)) return
@@ -2233,6 +2238,9 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   // A crashed page, or one loading again, shows nothing (no chat, no session, no terminal)
   // until it says so again.
   const pageGone = () => {
+    for (const detached of terminalWindows.values()) {
+      if (detached.opener === me.pageId && !detached.win.isDestroyed()) detached.win.destroy()
+    }
     me.shown = new Set()
     me.chats = []
     me.owns = []
@@ -2252,10 +2260,43 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   // A page of the app's browser that opens a window opens a tab of it instead.
   guardWebviews(page, (url) => page.send('browser:open', url), copyToClipboard)
 
-  // Open links from terminals in the user's browser, never inside the app.
-  page.setWindowOpenHandler(({ url }) => {
+  // The terminal's blank auxiliary window belongs to this renderer, so input, output and the
+  // session's ownership stay together. Anything opened from a link goes to the system browser.
+  page.setWindowOpenHandler(({ url, frameName }) => {
+    if (url === 'about:blank' && frameName.startsWith(TERMINAL_WINDOW_PREFIX)) {
+      const id = frameName.slice(TERMINAL_WINDOW_PREFIX.length)
+      const existing = terminalWindows.get(id)
+      if (existing) showWindow(existing.win)
+      if (existing || !ptys.has(id) || !viewers.get(id)?.has(page.id)) return { action: 'deny' }
+      return {
+        action: 'allow',
+        outlivesOpener: false,
+        overrideBrowserWindowOptions: {
+          width: 820,
+          height: 500,
+          minWidth: 360,
+          minHeight: 220,
+          backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#f7f7f7',
+          // Match the opener's process. This window holds only its blank, same-origin document.
+          webPreferences: { sandbox: false, contextIsolation: true, nodeIntegration: false },
+          ...(hiddenWindow ? { x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : {}),
+        },
+      }
+    }
     if (/^https?:\/\//.test(url)) void openUrl(url)
     return { action: 'deny' }
+  })
+  page.on('did-create-window', (child, { frameName }) => {
+    const id = frameName.slice(TERMINAL_WINDOW_PREFIX.length)
+    terminalWindows.set(id, { win: child, opener: page.id })
+    child.webContents.on('will-navigate', (e) => e.preventDefault())
+    child.webContents.on('will-attach-webview', (e) => e.preventDefault())
+    child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    child.on('closed', () => {
+      if (terminalWindows.get(id)?.win === child) terminalWindows.delete(id)
+      if (!w.isDestroyed() && !w.isVisible() && !terminalWindows.size) foldLater()
+    })
+    if (hiddenWindow) child.showInactive()
   })
 
   loadPage(w)
@@ -2686,7 +2727,7 @@ async function fold(): Promise<void> {
   // Only the last window is closed to the icon (others close); it is folded when it is the only one.
   const open = openWindows()
   const w = open.length === 1 ? open[0]!.win : null
-  if (!w || w.isVisible() || quitAsked) return
+  if (!w || w.isVisible() || quitAsked || terminalWindows.size) return
   const view = await new Promise<unknown>((resolve) => {
     const done = (v: unknown) => {
       clearTimeout(timer)
@@ -2700,7 +2741,7 @@ async function fold(): Promise<void> {
     else w.webContents.send('app:fold')
   })
   // Opened again meanwhile (or another window), or quitting: not folded.
-  if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitAsked) return
+  if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitAsked || terminalWindows.size) return
   if (open[0]?.hasFileEdits || open[0]?.fileSaves) return
   try {
     foldedView = view !== null && JSON.stringify(view).length <= FOLDED_VIEW_MAX ? view : null

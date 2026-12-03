@@ -60,6 +60,7 @@ import {
   type MailNotNow,
 } from '@oyakata/core'
 import type { StatusSource, TerminalSize } from '../../shared/api'
+import { TERMINAL_WINDOW_PREFIX } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
 import { noteCompacting } from './compacting'
@@ -80,6 +81,7 @@ interface Drawing {
   replaying: boolean
   replayCompleted?: true
   linesBack: number
+  detached?: { window: Window; button: HTMLButtonElement }
 }
 
 interface Entry {
@@ -880,12 +882,84 @@ export function attach(session: Session, container: HTMLElement): void {
   const e = ensure(session)
   e.mailScreenReplayed = undefined
   const d = makeDrawing(session, e)
+  if (d.detached) {
+    container.appendChild(d.detached.button)
+    return
+  }
   container.appendChild(d.host)
   openTerminal(d)
   if (parked.delete(session.id)) scheduleRelease()
   restoreDrawing(session.id, e, d)
   safeFit(d)
   if (e.status === 'not-started' && !e.starting && !held.has(session.id)) void start(session, e, d)
+}
+
+export function canOpenTerminalWindow(id: string): boolean {
+  const e = entries.get(id)
+  const d = e?.drawing
+  if (!e || !d?.opened || e.stream || e.status === 'exited' || e.status === 'not-started') return false
+  return !!d.detached || (!!d.host.parentElement && d.host.parentElement !== pool)
+}
+
+/** Moves the existing drawing. Its process and all keyboard and output handling stay with this page. */
+export function openTerminalWindow(session: Session): void {
+  const { id, title } = session
+  const d = entries.get(id)?.drawing
+  if (!d || !canOpenTerminalWindow(id)) return
+  if (d.detached) {
+    d.detached.window.focus()
+    return
+  }
+  const source = d.host.parentElement
+  if (!source) return
+  const popup = window.open('about:blank', TERMINAL_WINDOW_PREFIX + id, 'popup')
+  if (!popup) return
+
+  const doc = popup.document
+  doc.title = title
+  doc.documentElement.lang = document.documentElement.lang
+  const updateTheme = () => { doc.documentElement.dataset.theme = document.documentElement.dataset.theme }
+  updateTheme()
+  const theme = new MutationObserver(updateTheme)
+  theme.observe(document.documentElement, { attributeFilter: ['data-theme'] })
+  for (const sheet of document.querySelectorAll('link[rel="stylesheet"], style')) doc.head.appendChild(doc.importNode(sheet, true))
+  doc.body.classList.add('terminal-window')
+  const header = doc.createElement('header')
+  const dock = doc.createElement('button')
+  dock.type = 'button'
+  dock.textContent = t('Return terminal to pane')
+  dock.addEventListener('click', () => popup.close())
+  header.appendChild(dock)
+  const body = doc.createElement('main')
+  body.className = 'pane-body'
+  doc.body.append(header, body)
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'terminal-window-focus'
+  button.textContent = t('Show terminal window')
+  button.addEventListener('click', () => popup.focus())
+  source.appendChild(button)
+  d.detached = { window: popup, button }
+  body.appendChild(d.host)
+  // Opening an already-open xterm rebinds its rendering to the element's current window.
+  d.term.open(d.host)
+  const size = new ResizeObserver(() => safeFit(d))
+  size.observe(body)
+  popup.addEventListener('pagehide', () => {
+    theme.disconnect()
+    size.disconnect()
+    const original = button.parentElement
+    button.remove()
+    d.detached = undefined
+    if (entries.get(id)?.drawing !== d) return
+    const pane = original?.isConnected ? original : poolElement()
+    pane.appendChild(d.host)
+    d.term.open(d.host)
+    if (pane === pool) parkDrawing(id, true)
+    else showSession(id)
+  }, { once: true })
+  showSession(id)
+  d.term.focus()
 }
 
 /**
@@ -1066,6 +1140,7 @@ function scheduleRelease(): void {
 /** Parks a session's view once its pane stops showing it. The process keeps running. */
 export function detach(sessionId: string, container: HTMLElement): void {
   const d = entries.get(sessionId)?.drawing
+  if (d?.detached?.button.parentElement === container) d.detached.button.remove()
   if (!d || d.host.parentElement !== container) return
   poolElement().appendChild(d.host)
   parkDrawing(sessionId, true)
@@ -1789,6 +1864,8 @@ function disposeDrawing(id: string, e: Entry): void {
   const d = e.drawing
   if (!d) return
   e.drawing = undefined
+  d.detached?.button.remove()
+  d.detached?.window.close()
   if (d.screenTimer) clearTimeout(d.screenTimer)
   d.term.dispose()
   d.host.remove()
