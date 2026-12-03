@@ -479,10 +479,10 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
 function BrowserSettings({ settings, update }: { settings?: AppSettings; update: Update }) {
   const [confirmCookies, setConfirmCookies] = useState(false)
   return (
-    <>
-      <h2>{t('Built-in browser')}</h2>
-      <label className="setting-row" {...settingTarget('browser-links')}>
-        <span>{t('Open web links in')}</span>
+    <section aria-label={t('Built-in browser')}>
+      <h3 className="setting-group">{t('Built-in browser')}</h3>
+      <label className="setting" {...settingTarget('browser-links')}>
+        <span className="setting-name">{t('Open web links in')}</span>
         <select value={settings?.browserLinksInApp ? 'built-in' : 'system'}
           onChange={(e) => update((s) => updateSettings(s, { browserLinksInApp: e.target.value === 'built-in' }))}>
           <option value="system">{t('System browser')}</option>
@@ -490,20 +490,20 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
         </select>
       </label>
       <p className="hint setting-note">{t('Hold Shift to use the other browser when opening a link from chat or a terminal.')}</p>
-      <label className="setting-row" {...settingTarget('browser-user-agent')}>
-        <span>{t('Browser user agent')}</span>
+      <label className="setting" {...settingTarget('browser-user-agent')}>
+        <span className="setting-name">{t('Browser user agent')}</span>
         <select value={settings?.cleanBrowserUserAgent ? 'chromium' : 'native'}
           onChange={(e) => update((s) => updateSettings(s, { cleanBrowserUserAgent: e.target.value === 'chromium' }))}>
           <option value="native">{t('Native')}</option>
           <option value="chromium">Chromium</option>
         </select>
       </label>
-      <div className="setting-row" {...settingTarget('browser-cookies')}>
-        <span>{t('Cookies')}</span>
-        <button type="button" onClick={() => setConfirmCookies(true)}>{t('Clear browser cookies…')}</button>
+      <div className="setting" {...settingTarget('browser-cookies')}>
+        <span className="setting-name">{t('Cookies')}</span>
+        <div><button type="button" className="mini" onClick={() => setConfirmCookies(true)}>{t('Clear browser cookies…')}</button></div>
       </div>
       {confirmCookies && <BrowserSiteDataDialog onClose={() => setConfirmCookies(false)} />}
-    </>
+    </section>
   )
 }
 

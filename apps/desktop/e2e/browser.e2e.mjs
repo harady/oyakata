@@ -613,13 +613,13 @@ try {
     (await userAgent.inputValue()) === 'native' && /Electron\//.test(await inPage(otherSite, 'navigator.userAgent')))
   await linkBrowser.selectOption('built-in')
   await userAgent.selectOption('chromium')
-  await settings.getByRole('heading', { name: 'Built-in browser', exact: true }).scrollIntoViewIfNeeded()
-  const firstRow = await settings.locator('[data-setting="browser-links"]').boundingBox()
-  const lastRow = await settings.locator('[data-setting="browser-cookies"]').boundingBox()
-  if (firstRow && lastRow) {
+  const browserSection = settings.getByRole('region', { name: 'Built-in browser', exact: true })
+  await browserSection.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+  const settingsBounds = await browserSection.boundingBox()
+  if (settingsBounds) {
     await shot('browser-settings.png', {
-      x: Math.floor(firstRow.x), y: Math.floor(firstRow.y),
-      width: Math.ceil(firstRow.width), height: Math.ceil(lastRow.y + lastRow.height - firstRow.y),
+      x: Math.floor(settingsBounds.x), y: Math.floor(settingsBounds.y),
+      width: Math.ceil(settingsBounds.width), height: Math.ceil(settingsBounds.height),
     })
   }
 
