@@ -15,7 +15,16 @@ type Item = { label: string; keys?: string; run: () => void } | 'separator'
 /** The window's own commands, sent to the main process. */
 const win = (action: MenuAction) => () => window.oyakata.menuAction(action)
 
-export function AppMenu(props: { onNewSession: () => void; onJump: () => void; onQuickOpen?: () => void; onSwitchBrowser: () => void; onShortcuts: () => void; onSettings: () => void; onCheckForUpdates: () => void }) {
+export function AppMenu(props: {
+  onNewSession: () => void
+  onJump: () => void
+  onQuickOpen?: () => void
+  onSwitchBrowser: () => void
+  onShortcuts: () => void
+  onSessionResources: () => void
+  onSettings: () => void
+  onCheckForUpdates: () => void
+}) {
   const [open, setOpen] = useState(false)
   const [group, setGroup] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
@@ -53,6 +62,7 @@ export function AppMenu(props: { onNewSession: () => void; onJump: () => void; o
         // A tab of the app's browser, in the pane in use, to type an address in.
         { label: t('New browser tab'), run: () => openInBrowser('') },
         { label: t('Switch to the browser or back'), run: props.onSwitchBrowser },
+        { label: t('Resource manager…'), run: props.onSessionResources },
         'separator',
         { label: t('Zoom in'), keys: 'Ctrl+=', run: win('zoomIn') },
         { label: t('Zoom out'), keys: 'Ctrl+-', run: win('zoomOut') },

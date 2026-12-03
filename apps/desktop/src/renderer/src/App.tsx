@@ -202,6 +202,7 @@ import { MenuItem, MenuList, menuKeys, OPEN_CHIP_EVENT, SessionOptionsChips, set
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
+import { SessionResources } from './sessionResources'
 import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, usePageTabTitle } from './browser'
@@ -468,7 +469,7 @@ export function App() {
   }, [completeEditorJump, editorJump, state])
   const [showSettings, setShowSettings] = useState(false)
   const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
-  const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | null>(null)
+  const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | 'resources' | null>(null)
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string, highlight?: boolean) => void>(() => {})
   useEffect(() => window.oyakata.onNotificationClick((id, highlight) => showSessionRef.current(id, highlight)), [])
@@ -2165,6 +2166,7 @@ export function App() {
         onQuickOpen={sideFolder ? () => setOverlay('files') : undefined}
         onSwitchBrowser={switchBrowser}
         onShortcuts={() => setOverlay('shortcuts')}
+        onSessionResources={() => setOverlay('resources')}
       />
       <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${sideWidth(side)}px` : `${sidebarWidth}px 1fr` }}>
         <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
@@ -2242,6 +2244,17 @@ export function App() {
       <ImageViewer />
       {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
       {overlay === 'shortcuts' && <ShortcutSheet onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}
+      {overlay === 'resources' && (
+        <SessionResources
+          sessions={state.sessions}
+          statuses={statuses}
+          onClose={() => setOverlay(null)}
+          onShowSession={(id) => {
+            setOverlay(null)
+            showSessionRef.current(id)
+          }}
+        />
+      )}
       {linkMenu && <TerminalLinkMenu
         {...linkMenu}
         onPreviewHtml={(path) => previewHtmlBeside(path, linkTerminalId)}
@@ -2667,6 +2680,7 @@ function TopBar(props: {
   onQuickOpen?: () => void
   onSwitchBrowser: () => void
   onShortcuts: () => void
+  onSessionResources: () => void
 }) {
   const { state, update, showSettings, setShowSettings } = props
 
@@ -2678,6 +2692,7 @@ function TopBar(props: {
         onQuickOpen={props.onQuickOpen}
         onSwitchBrowser={props.onSwitchBrowser}
         onShortcuts={props.onShortcuts}
+        onSessionResources={props.onSessionResources}
         onSettings={() => setShowSettings(true)}
         onCheckForUpdates={() => {
           window.oyakata.checkForUpdates()

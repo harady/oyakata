@@ -57,6 +57,7 @@ const api: OyakataApi = {
   openWindow: (workbenchId) => ipcRenderer.send('window:open', workbenchId),
   workbenchesElsewhere: () => ipcRenderer.invoke('window:elsewhere'),
   agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
+  sessionResources: () => ipcRenderer.invoke('session:resources'),
   mobileOpen: (open) => ipcRenderer.invoke('mobile:open', open),
   phoneActs: () => ipcRenderer.invoke('phone:acts'),
   phoneActDone: (n, ok, why) => ipcRenderer.send('phone:act-done', n, ok, why),
