@@ -86,6 +86,13 @@ export interface MailParts {
    * 'unsure': its window took it and never said what became of it (it may have been typed in).
    */
   type(sessionId: string, text: string): Promise<boolean | 'unsure'>
+  /** Opens a new Codex chat turn and reports what its server said, like steer into a turn. */
+  startCodex?(
+    sessionId: string,
+    text: string,
+    beforeSend: () => boolean,
+    later: (what: 'taken' | 'refused' | 'stopped') => void,
+  ): Promise<'taken' | 'refused' | 'unknown' | 'left'>
   /** The session is at work for another agent from here (see core's DelegatedTurns). */
   delegated(sessionId: string, plain?: number): void
   /**
@@ -489,19 +496,30 @@ async function deliver(sessionId: string): Promise<boolean> {
   }
   typing.add(sessionId)
   const receiver = p.state()?.sessions.find((s) => s.id === sessionId)
+  const startCodex = !midTurn && receiver && usesCodexAppServer(receiver) ? p.startCodex : undefined
   const terminalCodex = receiver?.vendor === 'codex' && !usesCodexAppServer(receiver)
   const batch = queue.slice(0, terminalCodex ? 1 : sessionMailBatch(queue.map((m) => m.text)))
   const text = sessionMailBundleText(batch.map((m) => m.text))
-  // Given mid-turn, it may go in before its answer comes: kept in the file as not known meanwhile,
+  // It may go in before its answer comes: kept in the file as not known meanwhile,
   // so the app going before the answer never gives it again.
-  if (midTurn) {
+  const markInFlight = () => {
+    if (going) return false
     for (const m of batch) steering.add(m)
     keep()
+    return true
+  }
+  if (midTurn) markInFlight()
+  const noteDelegated = () => {
+    if (!going && receiver && promptsAreTold(receiver) && batch.every((m) => !isPersonsPrompt(m.text))) p.delegated(sessionId)
   }
   // One that throws counts as refused, as one that fails: the session is never left marked as being typed into.
-  const result = midTurn
+  const afterAnswer = (what: 'taken' | 'refused' | 'stopped') => {
+    if (startCodex && what === 'taken') noteDelegated()
+    answeredLater(sessionId, batch, what)
+  }
+  const result = midTurn || startCodex
     ? await Promise.resolve()
-        .then(() => p.steer!(sessionId, text, (what) => answeredLater(sessionId, batch, what)))
+        .then(() => startCodex ? startCodex(sessionId, text, markInFlight, afterAnswer) : p.steer!(sessionId, text, afterAnswer))
         .catch(() => 'refused' as const)
     : await Promise.resolve()
         .then(() => p.type(sessionId, text))
@@ -510,10 +528,12 @@ async function deliver(sessionId: string): Promise<boolean> {
           () => 'refused' as const,
         )
   typing.delete(sessionId)
-  if (midTurn) {
+  if (midTurn || startCodex) {
     for (const m of batch) steering.delete(m)
     // Not taken, it is held as before; otherwise it is taken out of what is held below.
     if (result === 'refused' || result === 'later') keep()
+  }
+  if (midTurn) {
     if (result === 'later') steerLater.add(sessionId)
     else steerLater.delete(sessionId)
   }
@@ -523,7 +543,7 @@ async function deliver(sessionId: string): Promise<boolean> {
       // Another agent's words, or word of what an agent asked for: the turn they start is for it.
       // A shell's message among them is a person's. Words that join a turn under way (mid-turn,
       // below) leave that turn whose it was.
-      if (receiver && promptsAreTold(receiver) && batch.every((m) => !isPersonsPrompt(m.text))) p.delegated(sessionId)
+      noteDelegated()
     }
     settle(sessionId, batch, midTurn)
   } else if (result === 'unknown') {
@@ -625,7 +645,7 @@ function tellUnsure(sessionId: string, mails: readonly Pick<Held, 'from' | 'at'>
 }
 
 /**
- * Given mid-turn and not said to be taken in time ('unknown'), what became of it after all: taken,
+ * Given and not said to be taken in time ('unknown'), what became of it after all: taken,
  * its sender is told it went in; refused, it is held again, to go once the turn is over; its session
  * stopping first, its sender is told it may not have gone in. The app going meanwhile: left as it is
  * (kept in the file so), its sender told at the next start.
@@ -642,7 +662,7 @@ function answeredLater(sessionId: string, batch: readonly Held[], what: 'taken' 
 }
 
 /**
- * What was given mid-turn, not said to be taken in time, turned out refused: held again, in its own
+ * What was given, not said to be taken in time, turned out refused: held again, in its own
  * place among what is held (the order they were held in, whichever was refused first), to go as
  * usual (once the turn is over). Its command was answered already, so it is not again; its sender,
  * told it was held, is told when it goes in.

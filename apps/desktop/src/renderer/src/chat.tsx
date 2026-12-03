@@ -33,6 +33,8 @@ import {
   isFeedbackChoice,
   screenChoices,
   selectorOpen,
+  codexModelSwitchMenu,
+  type CodexModelSwitchMenu,
   type AskQuestion,
   type AskSelection,
   type KeyStep,
@@ -1134,7 +1136,11 @@ export function DiffView(props: {
         onKeyDown={(e) => {
           // Ctrl+Shift+A: a note on the change shown now (the first one before any is stepped to),
           // on the diff itself; the box being written in keeps its own keys.
-          if (props.notes && e.target === e.currentTarget && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'a' && !e.nativeEvent.isComposing) {
+          const noteKey = !e.altKey && !e.metaKey && (
+            e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'a' ||
+            !e.ctrlKey && !e.shiftKey && e.key === 'c'
+          )
+          if (props.notes && e.target === e.currentTarget && noteKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
             const run = current ?? runs[0]
             const line = run ? props.lines.slice(run.start, run.end).find((l) => l.newNo !== undefined) : props.lines.find((l) => l.newNo !== undefined)
             if (line) {
@@ -1162,7 +1168,13 @@ export function DiffView(props: {
                   className="diff-note-add"
                   aria-label={t('Add a note on line {n}', { n: l.newNo })}
                   title={t('Add a note on line {n}', { n: l.newNo })}
+                  aria-keyshortcuts="C"
                   onClick={() => props.notes?.onAdd(l)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'c' || e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing || e.keyCode === 229) return
+                    e.preventDefault()
+                    if (!e.repeat) props.notes?.onAdd(l)
+                  }}
                 />
               )}
               {numbers && (
@@ -2347,6 +2359,7 @@ function Composer(props: {
   const keepPasteInline = useRef(false)
   const running = RUNNING.includes(status)
   const label = vendorById(session.vendor).label
+  const stoppedError = running ? undefined : chatTerminal().exitError(session.id)
   const approval = approvals.useApproval(session.id)
   const plan = approval?.plan === undefined ? props.plan : undefined
   const checklist = props.todos ?? []
@@ -2354,6 +2367,16 @@ function Composer(props: {
   approvals.useChatShown(session.id)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
   const picker = usePicker(session, text, setText, ref, codex)
+  const putInComposer = (value: string) => {
+    setText(value)
+    // The picker learns where the caret will be now, including in a window whose frames are held.
+    picker.caretAt(value.length)
+    requestAnimationFrame(() => {
+      if (ref.current?.value !== value) return
+      ref.current.focus()
+      ref.current.setSelectionRange(value.length, value.length)
+    })
+  }
   const askCodexSideQuestion = chatTerminal().askCodexSideQuestion
   const localSide = session.vendor === 'codex' && !!askCodexSideQuestion
   const codexSideDraft = localSide && /^\/(?:side|btw)(?:\s+([\s\S]*))?$/.exec(text.trim())
@@ -2482,10 +2505,24 @@ function Composer(props: {
 
   // A selector the agent opened in its terminal (a command's menu, a dialog) would take in
   // whatever is sent, so nothing is sent until it is answered there.
-  const [choosing, lookForSelector] = useTerminalSelector(session.id, running && !runsChatOnly(session) && !approval && status !== 'needs-approval')
+  const [selector, lookForSelector] = useTerminalSelector(session.id, session.vendor === 'codex', running && !runsChatOnly(session) && !approval && status !== 'needs-approval')
+  const choosing = selector !== false
 
   const attachments = props.attachments
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
+  const chooseWorkingFolder = running && session.vendor === 'claude' && !runsChatOnly(session) && !hasMessage
+    ? async () => {
+      const before = draftText(session.id)
+      const folder = await window.oyakata.pickFolder().catch(() => null)
+      if (!folder || !ref.current || ref.current.disabled || draftText(session.id) !== before) return
+      if (isNetworkPath(folder) || folder !== folder.trimEnd() || /[\x00-\x1f\x7f]/.test(folder)) {
+        window.alert(t('Choose a local folder with a path the command can read.'))
+        return
+      }
+      // The command takes the entire remainder of the line as the path, including spaces.
+      putInComposer(`/add-dir ${folder}`)
+    }
+    : undefined
   const canSend = hasMessage && (!choosing || !!codexSideDraft)
   const showStatus = codex && attachments.length === 0 && text.trim() === '/status'
   const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
@@ -2724,7 +2761,18 @@ function Composer(props: {
           </div>
         )
       )}
-      {choosing && (
+      {typeof selector === 'object' ? (
+        <TerminalModelChoice
+          key={`${session.id}:${JSON.stringify(selector)}`}
+          menu={selector}
+          onPick={(number) => {
+            const sent = chatTerminal().chooseCodexModel?.(session.id, selector, number) ?? false
+            if (!sent) lookForSelector()
+            return sent
+          }}
+          onShowTerminal={props.onShowTerminal}
+        />
+      ) : choosing && (
         <div className="composer-note ask" role="status">
           <span>! {t('Waiting for a choice in the terminal. Messages are not sent until you answer there.')}</span>
           {props.onShowTerminal && (
@@ -2738,9 +2786,14 @@ function Composer(props: {
         </div>
       )}
       {!running && status !== 'not-started' && (
-        <div className="composer-note" role="status">
-          ■ {t('{agent} is not running. Restart it from the pane header.', { agent: label })}
-          {chatTerminal().exitError(session.id) && <pre className="composer-error">{t(chatTerminal().exitError(session.id) ?? '')}</pre>}
+        <div className="composer-note composer-stopped" role="status">
+          <span>
+            <span aria-hidden="true">■ </span>
+            {t(status === 'exited' && !chatTerminal().remote
+              ? '{agent} is not running. Click Restart above the chat.'
+              : '{agent} is not running', { agent: label })}
+          </span>
+          {stoppedError && <pre className="composer-error">{t(stoppedError)}</pre>}
         </div>
       )}
       {failed && running && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
@@ -2824,18 +2877,10 @@ function Composer(props: {
           includeFolders={picker.includeFolders}
           disabled={!running}
           onAttach={() => void window.oyakata.pickFiles().then(props.onAddPaths)}
+          onAddFolder={chooseWorkingFolder}
           onInsert={(sigil) => {
             const value = text && !/\s$/.test(text) ? `${text} ${sigil}` : `${text}${sigil}`
-            setText(value)
-            // The picker learns where the caret will be now, not on the next frame: a frame
-            // can be held back for long (a window the system sees as hidden gets none).
-            picker.caretAt(value.length)
-            requestAnimationFrame(() => {
-              // Changed since (the frame can come late): what was done in the box is left as it is.
-              if (ref.current?.value !== value) return
-              ref.current.focus()
-              ref.current.setSelectionRange(value.length, value.length)
-            })
+            putInComposer(value)
           }}
         />
         )}
@@ -2885,16 +2930,30 @@ function Composer(props: {
 const SELECTOR_LOOK_MS = 600
 
 /**
- * Whether the agent is waiting on a selector of its own in the terminal, read off the
- * screen while `watching` (the agent runs, and no approval card is answering it), and a
- * function that looks right now.
+ * A terminal selector read off the screen while the agent runs without an approval card.
+ * Returns its choices when known, a waiting flag otherwise, and a function that looks now.
  */
-function useTerminalSelector(sessionId: string, watching: boolean): [boolean, () => boolean] {
-  const [open, setOpen] = useState(false)
+function useTerminalSelector(sessionId: string, codex: boolean, watching: boolean): [boolean | CodexModelSwitchMenu, () => boolean] {
+  const [selector, setSelector] = useState<boolean | CodexModelSwitchMenu>(false)
   const terminal = chatTerminal()
+  const lookNow = useCallback(() => {
+    if (!watching || !terminal.onScreenChange) return false
+    const lines = terminal.screenLines(sessionId)
+    const menu = codex && terminal.chooseCodexModel && codexModelSwitchMenu(lines)
+      ? codexModelSwitchMenu(terminal.screenLines(sessionId, 40, { currentScreen: true }))
+      : null
+    if (menu) {
+      const key = JSON.stringify(menu)
+      setSelector((previous) => typeof previous === 'object' && JSON.stringify(previous) === key ? previous : menu)
+      return true
+    }
+    const open = selectorOpen(lines)
+    setSelector(open)
+    return open
+  }, [codex, sessionId, terminal, watching])
   useEffect(() => {
     if (!watching || !terminal.onScreenChange) {
-      setOpen(false)
+      setSelector(false)
       return
     }
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -2902,7 +2961,7 @@ function useTerminalSelector(sessionId: string, watching: boolean): [boolean, ()
     const look = () => {
       timer = undefined
       lastRead = performance.now()
-      setOpen(selectorOpen(terminal.screenLines(sessionId)))
+      lookNow()
     }
     const off = terminal.onScreenChange(sessionId, () => {
       timer ??= setTimeout(look, Math.max(0, SELECTOR_LOOK_MS - (performance.now() - lastRead)))
@@ -2912,14 +2971,51 @@ function useTerminalSelector(sessionId: string, watching: boolean): [boolean, ()
       off()
       clearTimeout(timer)
     }
-  }, [sessionId, terminal, watching])
-  const lookNow = () => {
-    if (!watching || !terminal.onScreenChange) return false
-    const now = selectorOpen(terminal.screenLines(sessionId))
-    setOpen(now)
-    return now
+  }, [lookNow, sessionId, terminal, watching])
+  return [watching ? selector : false, lookNow]
+}
+
+function TerminalModelChoice(props: { menu: CodexModelSwitchMenu; onPick: (number: number) => boolean; onShowTerminal?: () => void }) {
+  const [picked, setPicked] = useState<number | null>(null)
+  const [failed, setFailed] = useState(false)
+  const pick = (number: number) => {
+    if (picked !== null) return
+    if (props.onPick(number)) {
+      setFailed(false)
+      setPicked(number)
+    } else setFailed(true)
   }
-  return [open, lookNow]
+  return (
+    <div className="question-card" role="group" aria-label={props.menu.title}>
+      <span className="question-hint" dir="auto">{props.menu.title}</span>
+      <div className="question-head">
+        <span className="question-text" dir="auto">{props.menu.question}</span>
+      </div>
+      <div className="question-options">
+        {props.menu.options.map((option) => (
+          <button
+            key={option.number}
+            type="button"
+            className={`question-option${picked === option.number ? ' on' : ''}`}
+            disabled={picked !== null}
+            onClick={() => pick(option.number)}
+          >
+            <span className="question-badge" aria-hidden>{picked === option.number ? '✓' : option.number}</span>
+            <span className="question-option-words">
+              <span className="question-option-label" dir="auto">{option.label}</span>
+              {option.description && <span className="question-option-detail" dir="auto">{option.description}</span>}
+            </span>
+          </button>
+        ))}
+      </div>
+      {failed && <div className="composer-note ask" role="status">{t('The answer could not be sent. Answer it in the terminal.')}</div>}
+      {props.onShowTerminal && (
+        <div className="approval-actions">
+          <button className="link approval-terminal" onClick={props.onShowTerminal}>{t('Show terminal')}</button>
+        </div>
+      )}
+    </div>
+  )
 }
 
 const TODO_MARK: Record<ChatTodo['status'], string> = { completed: '✓', in_progress: '◐', pending: '○' }

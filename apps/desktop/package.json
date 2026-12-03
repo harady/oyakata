@@ -31,6 +31,7 @@
   "devDependencies": {
     "@oyakata/core": "workspace:*",
     "@types/d3-dsv": "3.0.7",
+    "@types/js-yaml": "4.0.9",
     "@types/node": "26.6.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
@@ -42,6 +43,7 @@
     "electron": "45.2.3",
     "electron-builder": "26.18.1",
     "electron-vite": "6.0.0",
+    "js-yaml": "4.3.2",
     "mermaid": "12.3.0",
     "monaco-editor": "0.57.0",
     "playwright-core": "1.65.0",

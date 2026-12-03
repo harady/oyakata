@@ -162,8 +162,9 @@ try {
   const left = await next.count()
   check('chosen again, its next step reads the new answer', left === 0, left ? await next.innerText() : '')
 } finally {
+  // Its folders go when it ends (see testData.mjs), as far as they can: removed here, a file
+  // still held would fail the check after all it checked.
   await app.close().catch(() => {})
-  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

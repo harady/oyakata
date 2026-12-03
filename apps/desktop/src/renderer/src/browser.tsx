@@ -502,6 +502,7 @@ export function BrowserBar(props: {
   initialUrl: string
   recentLocalPages?: readonly string[]
   onVisitAddress: (address: string) => void
+  onNewTab: () => void
   tools?: ReactNode
 }) {
   const nav = useNav(props.pageId)
@@ -526,12 +527,15 @@ export function BrowserBar(props: {
     }
     setFindView(view)
   }, [props.pageId])
+  const newTab = useRef(props.onNewTab)
+  newTab.current = props.onNewTab
   useEffect(() => {
     const el = controls.current
     el?.addEventListener(FIND_EVENT, openFind)
     const off = window.oyakata.onBrowserShortcut((guestId, action) => {
       if (guestId !== nav.guestId || document.querySelector('.modal-backdrop, .palette-overlay')) return
       if (action === 'find') openFind()
+      else if (action === 'new-tab') newTab.current()
       else {
         input.current?.focus()
         input.current?.select()
