@@ -8,11 +8,11 @@ import { changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, ty
 import { DiffView } from './chat'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
 import { t } from './i18n'
+import { RequestedChangeContext } from './requestedChange'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
 import { ChangesFindContext, ChangesFindScope } from './changesFind'
 import { withoutTrimChanges } from './diffWhitespace'
 import type { ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, ImageChange } from '../../shared/api'
-import { RequestedChangeContext } from './requestedChange'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
 
