@@ -600,8 +600,8 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
         <DefaultsRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />
       ))}
       <WorktreeSettings settings={props.settings} update={props.update} />
-      <RepositoryPreferencesSettings state={props.state} update={props.update} />
       <WorktreeSetupSettings state={props.state} update={props.update} />
+      <RepositoryPreferencesSettings state={props.state} update={props.update} />
     </>
   )
 }
