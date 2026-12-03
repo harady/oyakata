@@ -558,9 +558,7 @@ try {
   const initialStagedShown = await stagedRow.getByText('initial contents').waitFor({ timeout: 8000 }).then(() => true, () => false)
   check('a staged file opens against the empty tree before the first commit', initialStaged.ok && initialStagedShown, initialStaged.message)
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true })
-  rmSync(claudeDir, { recursive: true, force: true })
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

@@ -10,7 +10,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime } from './testClock.mjs'
@@ -272,12 +272,7 @@ try {
   const fourth = await as('s_helper', 'session', 'compact', 'Lead')
   check('a compaction counts as a message toward the limit a minute', !fourth.ok && /this session has sent 3 messages in the last minute/.test(fourth.message), JSON.stringify(fourth))
 } finally {
-  await app.close()
-  try {
-    rmSync(userData, { recursive: true, force: true, maxRetries: 3 })
-  } catch {
-    // Windows may still hold a file a moment.
-  }
+  await app.close().catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

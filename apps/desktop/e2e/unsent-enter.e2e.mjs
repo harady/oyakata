@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime } from './testClock.mjs'
@@ -188,6 +188,5 @@ try {
   assert.equal(read(composer.cwd, 'submitted'), '', 'nothing should be sent while someone puts words together')
   console.log(`A message from another session went in after it; the boxes someone used were let be (the key came ${typedIn.slice(0, key).some((x) => x === 'dropped') ? 'after' : 'before'} the first Enter).`)
 } finally {
-  await app.close()
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
+  await app.close().catch(() => {})
 }
