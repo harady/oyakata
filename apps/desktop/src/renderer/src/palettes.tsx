@@ -4,7 +4,7 @@
 // the file palette (Ctrl+P), which finds a file of the session in use and opens
 // it. All close with Esc or a click outside.
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import {
   folderName,
   isFolderIn,
@@ -37,8 +37,9 @@ import { t } from './i18n'
  * A window over the app. It takes the keyboard while open, so keys never reach the
  * terminal behind it (Esc there would stop the agent), and gives it back when closed.
  */
-function Overlay(props: { label: string; className: string; onClose: () => void; onEscape?: (event: globalThis.KeyboardEvent) => void; children: ReactNode }) {
+function Overlay(props: { label: string; className: string; onClose: () => void; onEscape?: (event: globalThis.KeyboardEvent) => void; restoreFocus?: RefObject<boolean>; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
+  const { restoreFocus } = props
   const onEscape = useRef(props.onEscape ?? props.onClose)
   onEscape.current = props.onEscape ?? props.onClose
   // Read while rendering, before a box inside takes the focus.
@@ -54,9 +55,9 @@ function Overlay(props: { label: string; className: string; onClose: () => void;
     window.addEventListener('keydown', onKey, true)
     return () => {
       window.removeEventListener('keydown', onKey, true)
-      if (back?.isConnected) back.focus()
+      if (restoreFocus?.current !== false && back?.isConnected) back.focus()
     }
-  }, [back])
+  }, [back, restoreFocus])
   return (
     <div className="palette-overlay" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
       <div className={`palette ${props.className}`} role="dialog" aria-label={props.label} tabIndex={-1} ref={box}>
@@ -167,6 +168,7 @@ export function FileContentPalette(props: {
   const [stale, setStale] = useState(false)
   const [index, setIndex] = useState(0)
   const list = useRef<HTMLUListElement>(null)
+  const restoreFocus = useRef(true)
   const value = query.trim()
   const settled = found?.query === value ? found : undefined
   const matches = settled?.result?.matches ?? []
@@ -180,6 +182,7 @@ export function FileContentPalette(props: {
       setStale(true)
       return
     }
+    restoreFocus.current = false
     props.onClose()
     props.onOpen(path, match)
   }
@@ -196,7 +199,7 @@ export function FileContentPalette(props: {
     }
   }
   return (
-    <Overlay label={t('Find text in project files')} className="jump-palette quick-open" onClose={props.onClose}>
+    <Overlay label={t('Find text in project files')} className="jump-palette quick-open" onClose={props.onClose} restoreFocus={restoreFocus}>
       <input className="palette-input" autoFocus value={query} maxLength={200}
         aria-label={t('Find text in project files')} placeholder={t('Enter text to find in {folder}', { folder: folderName(props.folder) })}
         onChange={(e) => { setQuery(e.currentTarget.value); setIndex(0); setStale(false) }}

@@ -119,6 +119,7 @@ export function FileEditor(props: {
     const model = editor?.getModel()
     const cannotJump = () => {
       setStaleResult(!!match)
+      if (match) root.current?.focus()
       complete(jump)
     }
     if (!doc || !editor || !model) return cannotJump()
