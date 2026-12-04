@@ -221,20 +221,20 @@ try {
   await page.evaluate(() => window.oyakata.setUnread('s_tree', false))
   check('reading the worktree restores its project heading', await until(page, () => projectName.evaluate((el) => !el.classList.contains('unread')).catch(() => false)))
 
-  const chip = page.locator('.pane-head .changes-chip')
-  check('a session on a branch of its own says what it changed, in its header', await chip.waitFor({ timeout: 15000 }).then(() => true, () => false))
-  // feature.ts +3 (committed), README.md +1 −1 and notes.md +2 (not committed).
-  check('in lines added and removed over both groups', (await chip.textContent()).replace(/\s+/g, ' ').trim() === '+6 −1', await chip.textContent())
-  check('and how many files, for the pointer and a screen reader', (await chip.getAttribute('aria-label')) === `${linked ? 4 : 3} files changed: 6 lines added, 1 removed`, await chip.getAttribute('aria-label'))
-  check('the chip explains its line counts without adding another control',
-    (await chip.getAttribute('title')).includes('Source and other files: +6 −1') &&
-    (await chip.getAttribute('aria-description')) === 'Source and other files: +6 −1')
-
-  await chip.click()
+  // The Changes panel at the side says what the folder changed, in one line at its top.
+  await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
+  await page.keyboard.press('Control+Shift+D')
   const frame = page.locator('.right-side')
-  check('the chip opens the changes in the right sidebar', await frame.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  const chip = frame.locator('.changes-total')
+  check('a session on a branch of its own says what it changed, at the top of its Changes panel', await chip.waitFor({ timeout: 15000 }).then(() => true, () => false))
+  check('the pane header has no changes button', (await page.locator('.pane-head .changes-chip').count()) === 0)
+  // feature.ts +3 (committed), README.md +1 −1 and notes.md +2 (not committed).
+  check('in lines added and removed over both groups, with how many files', (await chip.textContent()).replace(/\s+/g, ' ').trim() === `${linked ? 4 : 3} files +6 −1`, await chip.textContent())
+  check('and how many files, for the pointer and a screen reader', (await chip.getAttribute('aria-label')) === `${linked ? 4 : 3} files changed: 6 lines added, 1 removed`, await chip.getAttribute('aria-label'))
+  check('the line explains its counts without adding another control', (await chip.getAttribute('title')).includes('Source and other files: +6 −1'))
+
+  check('Ctrl+Shift+D opened the changes in the right sidebar', await frame.waitFor({ timeout: 5000 }).then(() => true, () => false))
   check('on its Changes tab, under the folder’s name', (await frame.locator('[role="tab"][aria-selected="true"]').textContent()) === 'Changes' && (await frame.locator('.right-side-folder').textContent()) === 'feature')
-  check('the chip says they are shown', (await chip.getAttribute('aria-pressed')) === 'true')
   const group = (name) => frame.locator('.changes-group', { has: page.locator('h3', { hasText: name }) })
   const uncommitted = group('Not committed')
   const committed = group('Committed on this branch')

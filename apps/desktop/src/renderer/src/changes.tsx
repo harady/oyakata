@@ -89,39 +89,22 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
 
 // ---- The pieces --------------------------------------------------------------------------------
 
-/**
- * The lines the folder has changed, in the pane's header; none when nothing changed. Shows the
- * changes in the right sidebar, or hides them when they were shown (`shown`, as it was before
- * the press: pressing it also makes its pane the one in use, which the sidebar follows).
- */
-export function ChangesChip(props: { folder: string; trigger: unknown; shown: boolean; onClick: (wasShown: boolean) => void }) {
+/** All the folder's uncommitted and committed changes in one line: how many files, and the lines added and removed. */
+function ChangesTotal(props: { folder: string }) {
   const changes = useChanges(props.folder)
-  useLookAgain(props.folder, props.trigger)
-  const wasShown = useRef<boolean | null>(null)
   const totals = changeTotals(changes)
   const breakdown = useMemo(() => changeLineBreakdown(changes), [changes])
   if (!totals.files) return null
-  const label = t('{files} files changed: {added} lines added, {removed} removed', { files: totals.files, added: totals.added, removed: totals.removed })
-  const breakdownLabels = { source: t('Source and other files'), tests: t('Tests'), generated: t('Generated files') }
+  const labels = { source: t('Source and other files'), tests: t('Tests'), generated: t('Generated files') }
   const details = (Object.keys(breakdown) as (keyof typeof breakdown)[])
     .filter((kind) => breakdown[kind].added || breakdown[kind].removed)
-    .map((kind) => t('{category}: +{added} −{removed}', { category: breakdownLabels[kind], ...breakdown[kind] }))
+    .map((kind) => t('{category}: +{added} −{removed}', { category: labels[kind], ...breakdown[kind] }))
     .join('\n')
   return (
-    <button
-      className="mini changes-chip"
-      aria-pressed={props.shown}
-      aria-label={label}
-      aria-description={details || undefined}
-      title={[`${label} (Ctrl+Shift+D)`, details].filter(Boolean).join('\n')}
-      onMouseDown={() => (wasShown.current = props.shown)}
-      onClick={() => {
-        props.onClick(wasShown.current ?? props.shown)
-        wasShown.current = null
-      }}
-    >
+    <p className="changes-total" aria-label={t('{files} files changed: {added} lines added, {removed} removed', totals)} title={details || undefined}>
+      <span>{t(totals.files === 1 ? '{files} file' : '{files} files', { files: totals.files })}</span>{' '}
       <span className="add">+{totals.added}</span> <span className="del">−{totals.removed}</span>
-    </button>
+    </p>
   )
 }
 
@@ -272,6 +255,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       )}
       {reviewSessionId ? comparePicker : null}
       {lastTurn ? <LastTurnChanges key={reviewSessionId + ':' + folder} sessionId={reviewSessionId} folder={folder} busy={props.busy} /> : <>
+        <ChangesTotal folder={folder} />
         {props.notes && <NotesBar notes={props.notes} />}
         <label className="changes-review">
           {t('Show uncommitted changes')}

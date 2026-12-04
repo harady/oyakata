@@ -677,7 +677,7 @@ try {
   check('and the bar goes', await until(async () => (await signInBar.count()) === 0))
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
   // The shell closed again, its pane with it.
-  await page.locator('.pane:not(:has(.chat))').getByRole('button', { name: 'Close pane' }).click()
+  await page.locator('.pane:not(:has(.chat)) .tab.on .tab-x').click()
   await until(async () => (await page.locator('.pane').count()) === 1)
 
   // Continue in terminal: a copy of the conversation, in a new tab; the chat stays.
