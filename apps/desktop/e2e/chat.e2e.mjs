@@ -1557,12 +1557,14 @@ try {
     return el.textContent === text && top.size > 2 && el.scrollHeight <= el.clientHeight
   }, questionText)
   check('a long question wraps without clipping in the card', await fullQuestion(question.locator('.question-text')))
+  // The live card can arrive before the conversation records the same question.
+  const pastQuestion = chat.locator('.chat-ask .ask-question', { hasText: 'Please pick one below.' })
+  await pastQuestion.waitFor({ timeout: 10_000 })
   await shot('chat-14-question.png')
   await question.locator('.question-option', { hasText: 'Blue' }).click()
   check('the answer reaches the agent as the option it picked', await chat.getByText('Answered: Blue').waitFor({ timeout: 10_000 }).then(() => true, () => false))
   check('and the card goes', await question.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
 
-  const pastQuestion = chat.locator('.chat-ask .ask-question', { hasText: 'Please pick one below.' })
   await pastQuestion.waitFor({ timeout: 10_000 })
   check('the question also wraps without clipping in the transcript', await fullQuestion(pastQuestion))
 
