@@ -110,6 +110,17 @@ try {
   check('the Workbenches section lists both', wbNames.join(',') === 'Main,Review', wbNames.join(','))
   check('the active one is marked', (await workbenchSection.locator('[aria-current="true"] .wb-name').innerText()) === 'Main')
 
+  // A colour for each workbench; a session on screen is grey, and shows which workbenches it is open in.
+  const wbColors = await workbenchSection.locator('.workbench .wb-dot').evaluateAll((dots) => dots.map((d) => d.getAttribute('data-color')))
+  check('each workbench has its own colour, in the order they were made', wbColors.join(',') === 'orange,violet', wbColors.join(','))
+  const listedRow = (title) => page.locator('.sidebar .sessions .session', { hasText: title })
+  check('the session on screen in the pane in use is grey, one on screen only in another workbench is not', (await listedRow('Alpha').first().getAttribute('class')).includes('open focused') && !(await listedRow('Beta').first().getAttribute('class')).includes('open'))
+  check('a session shows the workbench it is open in as a dot of its colour', (await listedRow('Alpha').first().locator('.wb-dot').getAttribute('data-color')) === 'orange' && (await listedRow('Beta').first().locator('.wb-dot').getAttribute('data-color')) === 'violet')
+  await workbenchSection.getByRole('button', { name: /Review/ }).click({ button: 'right' })
+  await page.getByRole('radio', { name: '青緑' }).or(page.getByRole('radio', { name: 'teal' })).first().click()
+  check('the workbench menu changes its colour', await waitForSave((state) => state.workbenches[1].color === 'teal'))
+  check('and the dots follow', (await listedRow('Beta').first().locator('.wb-dot').getAttribute('data-color')) === 'teal')
+
   // Sessions grouped by project, the most recently active first.
   const defaultView = await groupView()
   check('sessions are grouped by project, last updated first', defaultView === 'desktop:Zulu | oyakata:Beta,Alpha', defaultView)
