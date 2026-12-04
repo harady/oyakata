@@ -553,6 +553,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Searching files…': 'ファイルを検索しています…',
   'No matching lines': '一致する行がありません',
   'This result could not be located in the unsaved edits.': '未保存の編集内容では、この検索結果の位置を特定できません。',
+  'The result no longer matches this file. Search again.': '検索結果の位置が現在のファイルと一致しません。もう一度検索してください。',
   'Could not search the folder.': 'フォルダーを検索できませんでした。',
   'The search was limited to part of the folder.': 'フォルダーの一部を検索しました。',
   'Search files in {folder} by name': '{folder} のファイルを名前で探す',

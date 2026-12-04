@@ -2384,9 +2384,9 @@ export function App() {
       {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} initialQuery={paletteQuery}
         onOpen={(path) => openFileTab(path, true)} onClose={closePalette} />}
       {overlay === 'contents' && sideFolder && <FileContentPalette key={sideFolder} folder={sideFolder} onClose={closePalette}
-        onOpen={(path, line, column) => {
+        onOpen={(path, match) => {
           const paneId = openEditorTab(path, true)
-          if (paneId) setEditorJump({ path, position: { line, column }, workbenchId: wb.id, paneId })
+          if (paneId) setEditorJump({ path, match, workbenchId: wb.id, paneId })
         }} />}
       {canUndoArchive && (
         <div className="archive-undo">

@@ -5,6 +5,7 @@ import { isProtectedFile } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
 import { autoSave, EditorDocument, setAutoSave } from './editorDocument'
 import type * as Monaco from 'monaco-editor/editor/editor.api'
+import type { FileContentMatch } from '../../shared/api'
 import { watchFolder } from './files'
 import { t } from './i18n'
 
@@ -52,12 +53,11 @@ export function setEditorLook(next: EditorLook, onToggleWrap: () => void): void 
   for (const e of open) e.updateOptions(optionsOf(look))
 }
 
-export interface EditorJump {
+export type EditorJump = {
   path: string
-  position: FileLinkPosition
   workbenchId: string
   paneId: string
-}
+} & ({ position: FileLinkPosition } | { match: FileContentMatch })
 
 export const EditorJumpContext = createContext<{ request: EditorJump | null; complete: (request: EditorJump) => void }>({
   request: null,
@@ -97,6 +97,7 @@ export function FileEditor(props: {
   const box = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'large' | 'unreadable'>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
+  const [staleResult, setStaleResult] = useState(false)
   useLayoutEffect(() => {
     const element = root.current
     if (!element || !markdown || !doc) return
@@ -112,21 +113,41 @@ export function FileEditor(props: {
   }, [preview])
   useLayoutEffect(() => {
     if (!jump || state === 'loading') return
+    const match = 'match' in jump ? jump.match : null
+    setStaleResult(false)
     const editor = activeEditor.current
     const model = editor?.getModel()
-    if (!editor || !model) return complete(jump)
-    setPreview(false)
-    // A document preview must be replaced before the editor can measure and focus its text.
-    const frame = requestAnimationFrame(() => {
-      const at = model.validatePosition({ lineNumber: jump.position.line, column: jump.position.column })
-      editor.layout()
-      editor.focus()
-      editor.setPosition(at)
-      editor.revealPositionInCenterIfOutsideViewport(at)
+    const cannotJump = () => {
+      setStaleResult(!!match)
       complete(jump)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [jump, complete, state])
+    }
+    if (!doc || !editor || !model) return cannotJump()
+    setPreview(false)
+    let live = true
+    let frame = 0
+    void (async () => {
+      // The file may have changed since the search, including while an open editor refreshes.
+      if (match && !await doc.matchesSavedFile()) {
+        if (live) cannotJump()
+        return
+      }
+      if (!live) return
+      // A document preview must be replaced before the editor can measure and focus its text.
+      frame = requestAnimationFrame(() => {
+        const position = 'position' in jump
+          ? { lineNumber: jump.position.line, column: jump.position.column }
+          : doc.searchPosition(jump.match)
+        if (!position) return cannotJump()
+        const at = model.validatePosition(position)
+        editor.layout()
+        editor.focus()
+        editor.setPosition(at)
+        editor.revealPositionInCenterIfOutsideViewport(at)
+        complete(jump)
+      })
+    })()
+    return () => { live = false; cancelAnimationFrame(frame) }
+  }, [jump, complete, state, doc])
   const [dirty, setDirty] = useState(false)
   // How the file's lines end (as it was read: the editor keeps them as they are, and saves them so).
   const [crlf, setCrlf] = useState(false)
@@ -265,6 +286,9 @@ export function FileEditor(props: {
         </>,
         props.tools,
       )}
+      {staleResult && <div className="file-editor-bar" role="alert">
+        <span>{t('The result no longer matches this file. Search again.')}</span>
+      </div>}
       {doc && protectedFile && (
         <div className="file-editor-bar" role="status">
           <span>{t('This file changes how the agent runs, so it is shown to read only.')}</span>

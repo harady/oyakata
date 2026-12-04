@@ -341,7 +341,9 @@ try {
   await page.keyboard.press('Enter')
   check('the match opens the original path', await until(page, async () => (await editorText()).includes('Original path.')))
 
-  writeFileSync(join(work, 'src', 'content-match.txt'), 'heading\n  Literal [one].\nlast line\n')
+  const contentPath = join(work, 'src', 'content-match.txt')
+  const originalContents = 'heading\n  Literal [one].\nlast line\n'
+  writeFileSync(contentPath, originalContents)
   await page.keyboard.press('Control+Shift+F')
   const contents = page.getByRole('dialog', { name: 'Find text in project files' })
   const contentQuery = contents.getByRole('textbox')
@@ -350,6 +352,18 @@ try {
   const hit = contents.getByRole('option', { name: /Literal \[one\]/ })
   check('project search finds literal text in the selected folder with its line', await hit.waitFor({ timeout: 10000 }).then(() => true, () => false) &&
     (await hit.innerText()).includes('src/content-match.txt:2'))
+  const changedContents = 'a new first line\n' + originalContents
+  writeFileSync(contentPath, changedContents)
+  await contentQuery.press('Enter')
+  const staleResult = page.getByRole('alert').filter({ hasText: 'The result no longer matches this file. Search again.' })
+  check('an unopened file changed after searching displays a prompt to search again',
+    await staleResult.waitFor({ timeout: 5000 }).then(() => true, () => false) && disk(contentPath) === changedContents)
+  await shot('editor-search-changed-on-disk.png')
+  await page.keyboard.press('Control+Shift+F')
+  await contentQuery.fill('literal [one].')
+  await contentQuery.press('Enter')
+  check('searching again finds the line in the updated file',
+    await until(page, async () => (await hit.innerText()).includes('src/content-match.txt:3')))
   await contentQuery.press('Enter')
   check('opening a result takes the caret to the match', await until(page, async () =>
     (await editorText()).includes('Literal [one].') && await page.locator('.file-editor .monaco-editor').evaluate((element) => element.contains(document.activeElement))))
@@ -377,7 +391,7 @@ try {
   check('a removed match leaves the search open and explains why it cannot jump',
     await contents.getByRole('alert').waitFor({ timeout: 3000 }).then(() => true, () => false))
   check('following or losing a match leaves the saved file alone',
-    disk(join(work, 'src', 'content-match.txt')) === 'heading\n  Literal [one].\nlast line\n')
+    disk(contentPath) === changedContents)
   await shot('editor-stale-search-result.png')
   await page.keyboard.press('Escape')
   await page.locator('.pane .tab.file-tab.on .tab-x').click({ force: true })

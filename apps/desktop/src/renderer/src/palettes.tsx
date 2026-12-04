@@ -158,7 +158,7 @@ export function QuickOpen(props: { folder: string; initialQuery?: string; onOpen
 /** Search on Enter, then use the same keys as Quick Open to open a match at its line. */
 export function FileContentPalette(props: {
   folder: string
-  onOpen: (path: string, line: number, column: number) => void
+  onOpen: (path: string, match: FileContentMatch) => void
   onClose: () => void
 }) {
   const [query, setQuery] = useState('')
@@ -176,13 +176,12 @@ export function FileContentPalette(props: {
   const choose = (match: FileContentMatch) => {
     const path = fileIn(props.folder, match.path)
     const doc = EditorDocument.find(path)
-    const position = doc?.dirty ? doc.searchPosition(match) : { lineNumber: match.line, column: match.column }
-    if (!position) {
+    if (doc?.dirty && !doc.searchPosition(match)) {
       setStale(true)
       return
     }
     props.onClose()
-    props.onOpen(path, position.lineNumber, position.column)
+    props.onOpen(path, match)
   }
   const search = async () => {
     if (!value || pending) return

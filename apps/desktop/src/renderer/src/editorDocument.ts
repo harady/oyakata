@@ -76,6 +76,10 @@ export class EditorDocument {
 
   /** Map a saved search result through edits before or after it without guessing between copies. */
   searchPosition({ line, column, text }: FileContentMatch) {
+    if (!this.dirty) {
+      return line <= this.model.getLineCount() && this.model.getLineContent(line).startsWith(text, column - 1)
+        ? { lineNumber: line, column } : null
+    }
     const eol = this.model.getEOL()
     const savedLines = this.known.split(/\r\n|\r|\n/)
     if (this.problem || !savedLines[line - 1]?.startsWith(text, column - 1)) return null
