@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { folderName, HISTORY_VENDORS, pastConversationIn, pastConversationMatches, planLaunch, vendorById, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript, type VendorId } from '@oyakata/core'
+import { folderName, HISTORY_VENDORS, nestPastConversations, pastConversationIn, pastConversationMatches, planLaunch, vendorById, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript, type VendorId } from '@oyakata/core'
 import { AgentMark } from './agentMark'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
@@ -86,7 +86,7 @@ export function HistoryView(props: {
   const now = Date.now()
   // Runs of scheduled tasks are one group of rows (a row a task), unless a search is looking for them.
   const grouped = query.trim() === ''
-  const people = grouped ? shown.filter((c) => !c.scheduledTask) : shown
+  const people = nestPastConversations(grouped ? shown.filter((c) => !c.scheduledTask) : shown)
   const tasks = useMemo(() => {
     const byName = new Map<string, PastConversation[]>()
     if (grouped) for (const c of shown) if (c.scheduledTask) byName.set(c.scheduledTask, [...(byName.get(c.scheduledTask) ?? []), c])
@@ -94,10 +94,11 @@ export function HistoryView(props: {
   }, [shown, grouped])
   const [tasksOpen, setTasksOpen] = useState(false)
   const [taskOpen, setTaskOpen] = useState<string | null>(null)
-  const row = (c: PastConversation) => (
+  const row = (c: PastConversation, child = false) => (
     <HistoryRow
       key={c.file}
       c={c}
+      child={child}
       now={now}
       time={c[sort]}
       open={open === c.file}
@@ -172,14 +173,14 @@ export function HistoryView(props: {
                       <span className="history-when">{agoText(task.last, now)}</span>
                       <span className="history-meta">{t('{n} runs', { n: task.runs.length })}</span>
                     </button>
-                    {taskOpen === task.name && <ul className="history-list">{task.runs.map(row)}</ul>}
+                    {taskOpen === task.name && <ul className="history-list">{task.runs.map((run) => row(run))}</ul>}
                   </li>
                 ))}
               </ul>
             )}
           </li>
         )}
-        {people.map(row)}
+        {people.map(({ c, child }) => row(c, child))}
       </ul>
       {list === null ? (
         <p className="changes-none">{t('Reading past conversations…')}</p>
@@ -206,7 +207,7 @@ export function HistoryView(props: {
 }
 
 function HistoryRow(props: {
-  c: PastConversation; now: number; time: number; open: boolean; inApp: boolean
+  c: PastConversation; child: boolean; now: number; time: number; open: boolean; inApp: boolean
   onToggle: () => void; onResume: (view?: 'terminal') => void; commandFor: (vendor: VendorId) => string
 }) {
   const { c } = props
@@ -219,7 +220,7 @@ function HistoryRow(props: {
   }, [])
   const meta = [folderName(c.cwd), c.branch].filter(Boolean).join(' · ')
   return (
-    <li className={`history-row${props.open ? ' open' : ''}`}>
+    <li className={`history-row${props.open ? ' open' : ''}${props.child ? ' started-here' : ''}`}>
       <button
         ref={row}
         type="button"

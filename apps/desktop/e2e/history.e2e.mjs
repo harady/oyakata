@@ -100,6 +100,8 @@ for (let i = 1; i <= 35; i++) {
 }
 claudeFile(ids.slow, other, [user(ids.slow, other, 'Find the slow query in the report', 's1', 'perf'), agent(ids.slow, other, 'It is the join on orders.', 's2')])
 claudeFile(ids.held, app, [user(ids.held, app, 'Held by a session already', 'h1'), agent(ids.held, app, 'Yes.', 'h2')])
+// Started by another conversation (the record at its head names it): listed right under it.
+claudeFile('cccccccc-cccc-4ccc-8ccc-000000000001', app, [{ type: 'derived-from', sessions: [{ type: 'claude_code_session', id: ids.readme, via: 'launch' }] }, user('cccccccc-cccc-4ccc-8ccc-000000000001', app, 'Child task', 'c1', 'main', at(70)), agent('cccccccc-cccc-4ccc-8ccc-000000000001', app, 'On it.', 'c2')])
 claudeFile(ids.gone, gone, [user(ids.gone, gone, 'In a folder taken away since', 'g1')])
 // A long one: its first prompt at the head, then a lot, then its title at the end (only both ends are read).
 const filler = Array.from({ length: 400 }, (_, i) => ({ type: 'user', uuid: `f${i}`, sessionId: ids.big, cwd: app, timestamp: at(30), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${i}`, content: 'x'.repeat(1000) }] } }))
@@ -233,6 +235,8 @@ try {
   await group.locator('.history-task .history-head').click()
   check('a task opens to its runs', (await group.locator('.history-row').count()) === 2)
   await group.locator('.history-group-head').click()
+  const order = await titles()
+  check('one another conversation started is listed right under it, a step in', order.indexOf('Child task') === order.indexOf('Readme tidy') + 1 && order.indexOf('Child task') > 0 && (await rows.filter({ hasText: 'Child task' }).getAttribute('class')).includes('started-here'), order.join(' | '))
   check('one a session of the app holds says so', (await rows.filter({ hasText: 'Held by a session already' }).locator('.history-in-app').count()) === 1)
 
   // All of them, and searching.

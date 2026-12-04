@@ -9,6 +9,7 @@ import {
   createInitialState,
   firstPromptOf,
   latestTurnsOf,
+  nestPastConversations,
   pastClaudeConversation,
   pastCodexConversation,
   pastAntigravityConversation,
@@ -322,4 +323,19 @@ test('a run of a scheduled task is told by the tag at the head of its first mess
   // A person's conversation, even one that mentions the tag later on, is not one.
   const person = lines(user('Tidy the README'), user('what is <scheduled-task name="x"> for?'))
   assert.equal(pastClaudeConversation('/f', person, person, true, 1)?.scheduledTask, undefined)
+})
+
+test('a conversation another one started is told by the record at its head, and listed under it', () => {
+  const PARENT = '33333333-3333-4333-8333-333333333333'
+  const record = { type: 'derived-from', sessions: [{ type: 'claude_code_session', id: PARENT, via: 'launch' }] }
+  const child = lines(record, user('Do the part'))
+  const c = pastClaudeConversation('/f', child, child, true, 1)!
+  assert.equal(c.parent, PARENT)
+  assert.equal(pastClaudeConversation('/f', lines(user('Plain')), lines(user('Plain')), true, 1)?.parent, undefined)
+  const p = { vendor: 'claude' as const, id: PARENT }
+  const other = { vendor: 'claude' as const, id: 'x' }
+  const kid = { vendor: 'claude' as const, id: 'k', parent: PARENT }
+  assert.deepEqual(nestPastConversations([other, kid, p]).map((x) => `${x.child ? '>' : ''}${x.c.id}`), ['x', PARENT, '>k'])
+  // Its parent is not in the list: it stays where it is.
+  assert.deepEqual(nestPastConversations([other, kid]).map((x) => x.child), [false, false])
 })

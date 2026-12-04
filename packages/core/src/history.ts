@@ -61,6 +61,8 @@ export interface PastConversation {
   updatedAt: number
   /** The name of the scheduled task that began it (a run of a schedule, not a person asking). */
   scheduledTask?: string
+  /** The ID of the conversation that started it, when its file says so. */
+  parent?: string
 }
 
 /** What the head of a conversation's file says. `done`: all of it was found (else more of the head may tell). */
@@ -74,6 +76,8 @@ export interface PastHead {
   /** No one had this conversation: a tool ran the agent (`codex exec`), or the agent one of its own. */
   noOnes?: true
   scheduledTask?: string
+  /** The conversation that started this one (Claude Code's own record, when another session launched it). */
+  parent?: string
 }
 
 // Codex runs no person talks with: `codex exec` (run by tools and scripts, most of them told what to
@@ -149,6 +153,15 @@ const scheduledTaskIn = (line: string): string => {
   if (!looksLike(line, ...CLAUDE_PROMPT) || !line.includes('<scheduled-task name=')) return ''
   return /<scheduled-task name=\\?"([^"\\]{1,200})/.exec(line)?.[1]?.trim() ?? ''
 }
+/** A conversation another one started has a record of that at its head: `{"type":"derived-from","sessions":[{"id":…,"via":"launch"}]}`. */
+const derivedFromIn = (line: string): string => {
+  if (!looksLike(line, '"type":"derived-from"')) return ''
+  const sessions = parse(line)?.sessions
+  if (!Array.isArray(sessions)) return ''
+  const ids = sessions.flatMap((x) => (x && typeof x === 'object' ? [{ id: (x as Obj).id, via: (x as Obj).via }] : []))
+  const found = ids.find((x) => x.via === 'launch' && isValidVendorSessionId(x.id)) ?? ids.find((x) => isValidVendorSessionId(x.id))
+  return found ? (found.id as string) : ''
+}
 const CODEX_PROMPT = ['"role":"user"']
 const promptOf = (vendor: HistoryVendor, line: string): string =>
   looksLike(line, ...(vendor === 'claude' ? CLAUDE_PROMPT : CODEX_PROMPT)) ? promptIn(vendor === 'claude' ? parseClaudeTranscriptLine(line) : parseCodexRolloutLine(line)) : ''
@@ -178,6 +191,7 @@ export function pastHead(vendor: HistoryVendor, head: string, whole: boolean): P
       }
     }
     if (vendor === 'claude' && !out.scheduledTask && !out.first) out.scheduledTask = scheduledTaskIn(line)
+    if (vendor === 'claude' && !out.parent && !out.first) out.parent = derivedFromIn(line)
     if (!out.first) out.first = promptOf(vendor, line)
     if (out.id && out.cwd && out.first) break
   }
@@ -240,6 +254,7 @@ export function pastConversation(
     firstPrompt,
     ...(lastPrompt ? { lastPrompt } : {}),
     ...(head.scheduledTask ? { scheduledTask: head.scheduledTask } : {}),
+    ...(head.parent ? { parent: head.parent } : {}),
     createdAt: head.createdAt || updatedAt,
     updatedAt,
   }
@@ -536,4 +551,27 @@ export function resumePastConversation(
     ...(c.worktree ? { worktree: c.worktree } : {}),
   }
   return { state: { ...state, sessions: [...state.sessions, session] }, session, existing: false }
+}
+
+/** The conversations in the order given, each one another started right under that one (when it is in the list). */
+export function nestPastConversations<C extends Pick<PastConversation, 'vendor' | 'id' | 'parent'>>(list: readonly C[]): { c: C; child: boolean }[] {
+  const key = (vendor: string, id: string) => `${vendor}:${id}`
+  const byKey = new Map(list.map((c) => [key(c.vendor, c.id), c]))
+  const parentOf = (c: C) => (c.parent && c.parent !== c.id ? byKey.get(key(c.vendor, c.parent)) : undefined)
+  const under = new Map<C, C[]>()
+  for (const c of list) {
+    const parent = parentOf(c)
+    if (parent) under.set(parent, [...(under.get(parent) ?? []), c])
+  }
+  const out: { c: C; child: boolean }[] = []
+  const placed = new Set<C>()
+  const place = (c: C, child: boolean) => {
+    if (placed.has(c)) return
+    placed.add(c)
+    out.push({ c, child })
+    for (const k of under.get(c) ?? []) place(k, true)
+  }
+  for (const c of list) if (!parentOf(c)) place(c, false)
+  for (const c of list) place(c, false)
+  return out
 }
