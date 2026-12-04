@@ -147,7 +147,8 @@ const CLAUDE_PROMPT = ['"type":"user"', '"type":"attachment"']
 /** A scheduled task's run starts with its name in a tag: `<scheduled-task name="…">` (the quotes escaped in the file). */
 const scheduledTaskIn = (line: string): string => {
   if (!looksLike(line, ...CLAUDE_PROMPT) || !line.includes('<scheduled-task name=')) return ''
-  return /<scheduled-task name=\\?"([^"\\]{1,200})/.exec(line)?.[1]?.trim() ?? ''
+  // Only as the very start of the message's text: the same tag quoted in a sentence is a person's words.
+  return /"(?:content|text)":"(?:\\n|\\r|\s)*<scheduled-task name=\\"([^"\\]{1,200})/.exec(line)?.[1]?.trim() ?? ''
 }
 const CODEX_PROMPT = ['"role":"user"']
 const promptOf = (vendor: HistoryVendor, line: string): string =>
