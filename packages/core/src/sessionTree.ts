@@ -1,0 +1,33 @@
+// A session started by another (`oyakata session new`) is listed under it, a step in, while that one
+// is in the same list. Otherwise it is listed where it would be: nothing hides a session.
+
+import type { Session } from './index.ts'
+
+export interface NestedSession<S> {
+  session: S
+  /** Listed under the session that started it. */
+  child: boolean
+}
+
+/** The sessions in the order given, each one that was started by another in the list right under that one. */
+export function nestStartedSessions<S extends Pick<Session, 'id' | 'startedById'>>(sessions: readonly S[]): NestedSession<S>[] {
+  const ids = new Set(sessions.map((s) => s.id))
+  const parentOf = (s: S) => (s.startedById && s.startedById !== s.id && ids.has(s.startedById) ? s.startedById : undefined)
+  const under = new Map<string, S[]>()
+  for (const s of sessions) {
+    const parent = parentOf(s)
+    if (parent) under.set(parent, [...(under.get(parent) ?? []), s])
+  }
+  const out: NestedSession<S>[] = []
+  const placed = new Set<string>()
+  const place = (s: S, child: boolean) => {
+    if (placed.has(s.id)) return
+    placed.add(s.id)
+    out.push({ session: s, child })
+    for (const c of under.get(s.id) ?? []) place(c, true)
+  }
+  for (const s of sessions) if (!parentOf(s)) place(s, false)
+  // Started by one another in a ring: none is a root, and none is lost.
+  for (const s of sessions) place(s, false)
+  return out
+}

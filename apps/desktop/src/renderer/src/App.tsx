@@ -32,6 +32,7 @@ import {
   type PastConversation,
   type OpenChangeRequest,
   closedBrowserPages,
+  nestStartedSessions,
   forgetClosedPages,
   rememberClosedPages,
   isWebTab,
@@ -3174,8 +3175,8 @@ function Sidebar(props: {
               {open && inIt.length > 0 && (
                 <li className="wb-sessions">
                   <ul className="sessions" aria-label={t('Sessions in {name}', { name: w.name })}>
-                    {inIt.map((s) => (
-                      <li key={s.id}>
+                    {nestStartedSessions(inIt).map(({ session: s, child: startedHere }) => (
+                      <li key={s.id} className={startedHere ? "started-here" : undefined}>
                         <button
                           className={`session ${s.unread ? 'unread' : ''}`}
                           data-session-id={s.id}
@@ -3320,7 +3321,7 @@ function Sidebar(props: {
                   )}
                   {!folded && (
                     <ul className="sessions">
-                      {g.sessions.map((s) => {
+                      {nestStartedSessions(g.sessions).map(({ session: s, child: startedHere }) => {
                         const status = statusOf(s.id)
                         const shownIn = workbenchesShowing(props.state, s.id)
                         const children = terminals.childrenOf(s.id)
@@ -3328,7 +3329,7 @@ function Sidebar(props: {
                         const workItem = githubWorkItem(s.worktree?.githubLink)
                         if (renaming === s.id) {
                           return (
-                            <li key={s.id}>
+                            <li key={s.id} className={startedHere ? "started-here" : undefined}>
                               <input
                                 className="wb-edit session-edit"
                                 autoFocus
@@ -3358,7 +3359,7 @@ function Sidebar(props: {
                         }
                         return (
                           <Fragment key={s.id}>
-                          <li>
+                          <li className={startedHere ? "started-here" : undefined}>
                             {children.length > 0 && (
                               <button type="button" className="row-action subagent-toggle" aria-expanded={childrenOpen}
                                 aria-label={t('Subagents for {title}', { title: s.title })}
