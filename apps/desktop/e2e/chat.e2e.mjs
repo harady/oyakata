@@ -10,7 +10,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advancePageTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
@@ -59,6 +59,7 @@ const args = process.argv.slice(2)
 const at = Math.max(args.indexOf('--session-id'), args.indexOf('--resume'))
 const id = at >= 0 ? args[at + 1] : 'none'
 const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'e2e-project')
+const firstInput = process.env.OYAKATA_SESSION_ID && join(process.env.CLAUDE_CONFIG_DIR, 'first-input-' + process.env.OYAKATA_SESSION_ID)
 mkdirSync(dir, { recursive: true })
 const file = join(dir, id + '.jsonl')
 const fresh = !existsSync(file)
@@ -427,6 +428,7 @@ process.stdin.on('data', (d) => {
       { type: 'assistant', uuid: 'a' + n, message: { content: [{ type: 'text', text: 'Echo: ' + text }] } },
     ]
     appendFileSync(file, lines.map((l) => JSON.stringify(l)).join('\\n') + '\\n')
+    if (firstInput && !existsSync(firstInput)) writeFileSync(firstInput, text)
     process.stdout.write('got: ' + text + '\\r\\n')
     if (text.startsWith('Oyakata restarted while you were working')) {
       void post('UserPromptSubmit', { prompt: text }).then(() => post('Stop', {}))
@@ -1833,16 +1835,24 @@ try {
       paste.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], '', { type: 'image/png' }))
       document.querySelector('.new-page textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: paste, bubbles: true, cancelable: true }))
     }, PNG)
-  // What the stand-in agent printed it got, in the terminal shown: each "got:" up to its line's end.
-  const gotLines = () =>
-    page.evaluate(() =>
-      [...document.querySelectorAll('.pane-body:not(.hidden) .xterm-rows > div')]
-        .map((r) => r.textContent)
-        .join('\n')
-        .split('got: ')
-        .slice(1)
-        .map((s) => s.split('\n')[0]),
-    )
+  // Read the first submission from the stand-in for this session. Terminal rows wrap and
+  // can lose spaces at the right edge, so the visible echo cannot establish what it got.
+  const firstTerminalInput = async (previousSessions) => {
+    let input = ''
+    await soon(() => {
+      const session = saved().sessions.find((s) => !s.draft && !s.chatOnly && s.view !== 'chat' && !previousSessions.has(s.id))
+      if (!session) return false
+      const receipt = join(claudeConfig, 'first-input-' + session.id)
+      if (existsSync(receipt)) input = readFileSync(receipt, 'utf8')
+      return !!input
+    }, 30_000)
+    return input
+  }
+  const currentSessionIds = () => new Set(saved().sessions.map((s) => s.id))
+  const isPastedImage = (path) =>
+    dirname(path) === join(userData, 'attachments') &&
+    basename(path).startsWith('pasted-') && path.endsWith('.png') &&
+    existsSync(path) && readFileSync(path).toString('base64') === PNG
 
   // A shell takes no files, and says so.
   await openDraft()
@@ -1882,37 +1892,26 @@ try {
   // Claude started as a chat runs with no terminal (chat-only.e2e.mjs), where an image goes as
   // data. That it goes to an agent in a terminal by its path is checked with one started there.
   await page.locator('.pane .tab.on', { hasText: 'Look at this' }).waitFor({ timeout: 10_000 })
+  const beforeTextAndImage = currentSessionIds()
   await openDraft()
   await pasteOnDraft()
   await draft.locator('.composer-attachments .attachment img').first().waitFor({ timeout: 5_000 })
-  await draft.getByRole('textbox').fill('Look at this')
+  const firstText = 'Look at this'
+  await draft.getByRole('textbox').fill(firstText)
   await draft.getByRole('button', { name: /Start in the terminal/ }).click()
-  // The stand-in agent prints what it got, so its terminal is read.
-  await page.locator('.pane .tab.on', { hasText: 'Look at this' }).waitFor({ timeout: 10_000 })
-  const firstWithImage = await page
-    .waitForFunction(() => /got: .*attachments[\\/]pasted-.*\.png\s*Look at this/.test([...document.querySelectorAll('.pane-body:not(.hidden) .xterm-rows')].map((e) => e.textContent).join(' ')), null, { timeout: 30_000 })
-    .then(() => true, () => false)
-  check('the image goes to the agent with the first message, by its path', firstWithImage)
-  const firstGot = (await gotLines()).find((l) => l.includes('Look at this')) ?? ''
-  check('and only the one left on the page', (firstGot.match(/pasted-/g) ?? []).length === 1, firstGot)
+  const firstGot = await firstTerminalInput(beforeTextAndImage)
+  const imagePath = firstGot.endsWith(firstText) ? firstGot.slice(0, -firstText.length).trimEnd() : ''
+  check('the image goes to the agent with the first message, by its path', imagePath.endsWith('.png'), firstGot)
+  check('and only the one left on the page', isPastedImage(imagePath))
 
   // Started in the terminal with a file and no words, and right after pasting it, while it
   // is still being saved: it starts once the file is in, and the agent gets the file alone.
+  const beforeImageOnly = currentSessionIds()
   await openDraft()
   await pasteOnDraft()
   await draft.getByRole('textbox').press('Control+Enter')
-  await page.locator('.pane .tab.on', { hasText: 'New session' }).waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {})
-  const alone = await page
-    .waitForFunction(
-      () =>
-        [...document.querySelectorAll('.pane-body:not(.hidden) .xterm-rows > div')]
-          .map((r) => r.textContent)
-          .some((t) => /got: .*attachments[\\/]pasted-[^ ]*\.png\s*$/.test(t)),
-      null,
-      { timeout: 30_000 },
-    )
-    .then(() => true, () => false)
-  check('a file alone, pasted and started in the terminal at once, still reaches the agent', alone, JSON.stringify(await gotLines()))
+  const alone = await firstTerminalInput(beforeImageOnly)
+  check('a file alone, pasted and started in the terminal at once, still reaches the agent', isPastedImage(alone), alone)
 
   // Run the no-hooks case last so the attachments above can use the already running app.
   // Without hooks the app only guesses from the terminal: an agent at its box may be working, so
