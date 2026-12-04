@@ -332,6 +332,13 @@ test('a conversation another one started is told by the record at its head, and 
   const c = pastClaudeConversation('/f', child, child, true, 1)!
   assert.equal(c.parent, PARENT)
   assert.equal(pastClaudeConversation('/f', lines(user('Plain')), lines(user('Plain')), true, 1)?.parent, undefined)
+  // A fork, a clear, a compaction, or another kind of source is not one that started it.
+  for (const via of ['fork', 'clear', 'compact']) {
+    const other = lines({ type: 'derived-from', sessions: [{ type: 'claude_code_session', id: PARENT, via }] }, user('Carry on'))
+    assert.equal(pastClaudeConversation('/f', other, other, true, 1)?.parent, undefined, via)
+  }
+  const notClaude = lines({ type: 'derived-from', sessions: [{ type: 'other', id: PARENT, via: 'launch' }] }, user('Carry on'))
+  assert.equal(pastClaudeConversation('/f', notClaude, notClaude, true, 1)?.parent, undefined)
   const p = { vendor: 'claude' as const, id: PARENT }
   const other = { vendor: 'claude' as const, id: 'x' }
   const kid = { vendor: 'claude' as const, id: 'k', parent: PARENT }

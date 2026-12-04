@@ -158,8 +158,8 @@ const derivedFromIn = (line: string): string => {
   if (!looksLike(line, '"type":"derived-from"')) return ''
   const sessions = parse(line)?.sessions
   if (!Array.isArray(sessions)) return ''
-  const ids = sessions.flatMap((x) => (x && typeof x === 'object' ? [{ id: (x as Obj).id, via: (x as Obj).via }] : []))
-  const found = ids.find((x) => x.via === 'launch' && isValidVendorSessionId(x.id)) ?? ids.find((x) => isValidVendorSessionId(x.id))
+  // A fork, a clear and a compaction name their source the same way: only a launch is "started by".
+  const found = sessions.find((x): x is Obj => !!x && typeof x === 'object' && (x as Obj).type === 'claude_code_session' && (x as Obj).via === 'launch' && isValidVendorSessionId((x as Obj).id))
   return found ? (found.id as string) : ''
 }
 const CODEX_PROMPT = ['"role":"user"']
