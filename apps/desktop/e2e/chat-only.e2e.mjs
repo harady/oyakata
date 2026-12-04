@@ -150,7 +150,9 @@ if (!args.includes('-p')) {
     record({ type: 'assistant', uuid: 'a' + n, message: { id: mid, role: 'assistant', content: [thought, { type: 'text', text }] } })
     // What it sent in (as Claude Code says it in each reply), the limits, and the model's window.
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
-    out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: 1796436000, unifiedWindows: { five_hour: { utilization: 0.12, resetsAt: 1796400000 }, seven_day: { utilization: 0.38, resetsAt: 1796436000 } } } })
+    const now = Math.floor(Date.now() / 1000)
+    const weekReset = now + 7 * 24 * 3600
+    out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: weekReset, unifiedWindows: { five_hour: { utilization: 0.12, resetsAt: now + 5 * 3600 }, seven_day: { utilization: 0.38, resetsAt: weekReset } } } })
     out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', modelUsage: { 'claude-stand-in': { contextWindow: 200000 } } })
     await hook('Stop')
   }
@@ -842,6 +844,7 @@ try {
 
   const appFolder = join(work, 'sample app')
   mkdirSync(appFolder)
+  writeFileSync(join(appFolder, 'package.json'), JSON.stringify({ scripts: { dev: 'node serve.mjs' } }))
   mkdirSync(dirname(launchFile), { recursive: true })
   writeFileSync(join(appFolder, 'serve.mjs'), `
     import { writeFileSync } from 'node:fs'
@@ -855,7 +858,7 @@ try {
   const launchContents = '// Project preview\n' + JSON.stringify({
     version: '0.0.1',
     configurations: [{
-      name: 'Sample app', runtimeExecutable: 'node', runtimeArgs: ['serve.mjs', 'two words'],
+      name: 'Sample app', runtimeExecutable: 'npm', runtimeArgs: ['run', 'dev', '--', 'two words'],
       cwd: 'sample app', port: previewServer.address().port, autoPort: true, env: { PREVIEW_LABEL: 'example' },
     }],
   })

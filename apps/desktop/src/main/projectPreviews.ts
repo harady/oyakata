@@ -93,9 +93,7 @@ export async function projectPreviewLaunch(root: string, id: string) {
 
 const reservedPorts = new Set<number>()
 
-// Check the actual loopback addresses as well as wildcards. Some systems allow a wildcard
-// listener to share a port with a socket already bound to a specific address.
-function canBind(port: number, host: string): Promise<boolean> {
+function canBind(port: number, host: '127.0.0.1' | '::1'): Promise<boolean> {
   return new Promise((done, fail) => {
     const ipv6 = host.includes(':')
     const probe = createServer()
@@ -121,8 +119,7 @@ export async function reservePreviewPort(preferred: number, autoPort: boolean): 
     }
     reservedPorts.add(candidate)
     try {
-      if (await canBind(candidate, '127.0.0.1') && await canBind(candidate, '::1') &&
-          await canBind(candidate, '0.0.0.0') && await canBind(candidate, '::')) return { port: candidate, release }
+      if (await canBind(candidate, '127.0.0.1') && await canBind(candidate, '::1')) return { port: candidate, release }
     } catch (error) {
       release()
       throw error
