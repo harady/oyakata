@@ -421,6 +421,18 @@ test('a sent message with an image matches the conversation, which marks the ima
   assert.deepEqual(unshownMessages([{ id: 1, text: 'What is wrong here?', before: [] }], items), [])
 })
 
+test('the marker Claude Code writes for an attached image is not shown with the picture', () => {
+  const picture = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }
+  const textOf = (uuid: string, content: unknown[]): unknown => {
+    const user = read({ type: 'user', uuid, message: { content } }).find((i) => i.kind === 'user')
+    return user?.kind === 'user' ? user.text : undefined
+  }
+  assert.equal(textOf('u9b', [picture, { type: 'text', text: '[Image #23]Can this be done?' }]), 'Can this be done?')
+  assert.equal(textOf('u9c', [picture, { type: 'text', text: '[Image #1]' }]), '')
+  // Text typed with no picture attached is left as written.
+  assert.equal(textOf('u9d', [{ type: 'text', text: 'see [Image #1] above' }]), 'see [Image #1] above')
+})
+
 test('a sent message with files matches the conversation, which puts the paths first', () => {
   const items = read({ type: 'user', uuid: 'u10', message: { content: 'C:\\tmp\\shot.png\nWhat is wrong here?' } })
   assert.deepEqual(unshownMessages([{ id: 1, text: 'What is wrong here?', files: 1, before: [] }], items), [])
