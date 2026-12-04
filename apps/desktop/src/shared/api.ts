@@ -143,6 +143,7 @@ export interface FileContentMatch {
   path: string
   line: number
   column: number
+  text: string
   excerpt: string
 }
 

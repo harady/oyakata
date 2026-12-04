@@ -30,6 +30,7 @@ import type { FileContentMatch, FileContentSearch, WorktreeList } from '../../sh
 import { AgentMark, STATUS_ICON } from './agentMark'
 import { menuKeys, MenuItem, MenuList } from './agents'
 import { conversationKey, HISTORY_STEP } from './history'
+import { EditorDocument } from './editorDocument'
 import { t } from './i18n'
 
 /**
@@ -163,6 +164,7 @@ export function FileContentPalette(props: {
   const [query, setQuery] = useState('')
   const [pending, setPending] = useState(false)
   const [found, setFound] = useState<{ query: string; result?: FileContentSearch }>()
+  const [stale, setStale] = useState(false)
   const [index, setIndex] = useState(0)
   const list = useRef<HTMLUListElement>(null)
   const value = query.trim()
@@ -172,8 +174,15 @@ export function FileContentPalette(props: {
     list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [index, settled])
   const choose = (match: FileContentMatch) => {
+    const path = fileIn(props.folder, match.path)
+    const doc = EditorDocument.find(path)
+    const position = doc?.dirty ? doc.searchPosition(match) : { lineNumber: match.line, column: match.column }
+    if (!position) {
+      setStale(true)
+      return
+    }
     props.onClose()
-    props.onOpen(fileIn(props.folder, match.path), match.line, match.column)
+    props.onOpen(path, position.lineNumber, position.column)
   }
   const search = async () => {
     if (!value || pending) return
@@ -191,7 +200,7 @@ export function FileContentPalette(props: {
     <Overlay label={t('Find text in project files')} className="jump-palette quick-open" onClose={props.onClose}>
       <input className="palette-input" autoFocus value={query} maxLength={200}
         aria-label={t('Find text in project files')} placeholder={t('Enter text to find in {folder}', { folder: folderName(props.folder) })}
-        onChange={(e) => { setQuery(e.currentTarget.value); setIndex(0) }}
+        onChange={(e) => { setQuery(e.currentTarget.value); setIndex(0); setStale(false) }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing || e.keyCode === 229) return
           if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && matches.length) {
@@ -204,6 +213,7 @@ export function FileContentPalette(props: {
             else void search()
           }
         }} />
+      {stale && <p className="palette-empty" role="alert">{t('This result could not be located in the unsaved edits.')}</p>}
       <ul className="palette-list" role="listbox" ref={list}>
         {matches.map((match, i) => (
           <li key={match.path + ':' + match.line} role="option" aria-selected={i === index} className={i === index ? 'on' : ''}

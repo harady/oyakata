@@ -357,6 +357,29 @@ try {
   await page.keyboard.type('Found: ')
   check('the result opens at the matching column on the matching line', await until(page, async () =>
     (await editorText()).includes('Found: Literal [one].')))
+  await page.keyboard.press('Control+Home')
+  await page.keyboard.press('Enter')
+  const reopenSavedResult = async () => {
+    await page.keyboard.press('Control+Shift+F')
+    await contentQuery.fill('literal [one].')
+    await contentQuery.press('Enter')
+    await hit.waitFor()
+    await hit.click()
+  }
+  await reopenSavedResult()
+  await until(page, () => page.locator('.file-editor .monaco-editor').evaluate((element) => element.contains(document.activeElement)))
+  await page.keyboard.type('Again ')
+  check('a saved match follows an inserted line and column in the unsaved buffer', await until(page, async () =>
+    (await editorText()).includes('Found: Again Literal [one].')))
+  await page.keyboard.press('Shift+End')
+  await page.keyboard.press('Backspace')
+  await reopenSavedResult()
+  check('a removed match leaves the search open and explains why it cannot jump',
+    await contents.getByRole('alert').waitFor({ timeout: 3000 }).then(() => true, () => false))
+  check('following or losing a match leaves the saved file alone',
+    disk(join(work, 'src', 'content-match.txt')) === 'heading\n  Literal [one].\nlast line\n')
+  await shot('editor-stale-search-result.png')
+  await page.keyboard.press('Escape')
   await page.locator('.pane .tab.file-tab.on .tab-x').click({ force: true })
   await page.keyboard.press('Control+Shift+J')
   const jump = page.getByRole('dialog', { name: 'Jump to a session' })

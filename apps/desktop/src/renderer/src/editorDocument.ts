@@ -2,6 +2,7 @@
 // Only an unsaved buffer is kept when the last editor goes away.
 import type * as Monaco from 'monaco-editor/editor/editor.api'
 import type { TextFile } from '@oyakata/core'
+import type { FileContentMatch } from '../../shared/api'
 
 type Contents = Extract<TextFile, { text: string }>
 type Problem = 'changed' | 'failed' | 'unreadable' | null
@@ -71,6 +72,21 @@ export class EditorDocument {
 
   static find(path: string) {
     return documents.get(path)
+  }
+
+  /** Map a saved search result through edits before or after it without guessing between copies. */
+  searchPosition({ line, column, text }: FileContentMatch) {
+    const eol = this.model.getEOL()
+    const savedLines = this.known.split(/\r\n|\r|\n/)
+    if (this.problem || !savedLines[line - 1]?.startsWith(text, column - 1)) return null
+    const saved = savedLines.join(eol)
+    const offset = savedLines.slice(0, line - 1).reduce((start, value) => start + value.length + eol.length, column - 1)
+    const draft = this.model.getValue()
+    const sameBefore = draft.startsWith(saved.slice(0, offset + text.length))
+    const sameAfter = draft.endsWith(saved.slice(offset))
+    const shifted = draft.length - saved.length + offset
+    if ((!sameBefore && !sameAfter) || (sameBefore && sameAfter && shifted !== offset)) return null
+    return this.model.getPositionAt(sameBefore ? offset : shifted)
   }
 
   private lineEnds: typeof Monaco.editor.EndOfLineSequence

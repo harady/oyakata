@@ -552,6 +552,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Enter text to find in {folder}': '{folder} 内で探す文字を入力',
   'Searching files…': 'ファイルを検索しています…',
   'No matching lines': '一致する行がありません',
+  'This result could not be located in the unsaved edits.': '未保存の編集内容では、この検索結果の位置を特定できません。',
   'Could not search the folder.': 'フォルダーを検索できませんでした。',
   'The search was limited to part of the folder.': 'フォルダーの一部を検索しました。',
   'Search files in {folder} by name': '{folder} のファイルを名前で探す',

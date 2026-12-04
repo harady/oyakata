@@ -145,7 +145,7 @@ export async function findFileContents(folder: unknown, query: unknown): Promise
       if (!hit) continue
       const start = Math.max(0, hit.index - 45)
       const end = hit.index + 120
-      matches.push({ path, line: line + 1, column: hit.index + 1, excerpt: (start ? '…' : '') + text.slice(start, end) + (text.length > end ? '…' : '') })
+      matches.push({ path, line: line + 1, column: hit.index + 1, text: hit[0], excerpt: (start ? '…' : '') + text.slice(start, end) + (text.length > end ? '…' : '') })
       if (matches.length === 100) return { matches, partial: true }
     }
   }
