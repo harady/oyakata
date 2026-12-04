@@ -248,6 +248,36 @@ try {
   await settle(page)
   check('Ctrl+Shift+B makes them the same size', JSON.stringify(sizesOf(saved())) === '[[0.5,0.5],[0.5,0.5]]', JSON.stringify(sizesOf(saved())))
 
+  // A tab dragged to the outer edge of the whole layout makes a pane across all of it; elsewhere nothing changes.
+  const dragToEdge = async (title, edge) => {
+    const row = page.locator('.session', { hasText: title })
+    const from = await row.boundingBox()
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(from.x + from.width / 2 + 40, from.y + from.height / 2 + 10, { steps: 4 })
+    const band = page.locator(`.edge-drop-${edge}`)
+    await band.waitFor({ timeout: 5000 })
+    const box = await band.boundingBox()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 })
+    await page.mouse.move(box.x + box.width / 2 + 1, box.y + box.height / 2 + 1)
+    const shadowShown = await page.locator(`.edge-shadow-${edge}`).waitFor({ timeout: 3000 }).then(() => true, () => false)
+    await page.mouse.up()
+    await settle(page)
+    return shadowShown
+  }
+  check('no edge bands without a drag', (await page.locator('.edge-drop').count()) === 0)
+  const shadowed = await dragToEdge('Shell delta', 'right')
+  check('over the right edge a shadow shows where the pane will be', shadowed)
+  check('dropped there, it is a pane the whole height on the right', (await savedShape('row(col(row(alpha beta) gamma) delta)')) === 'row(col(row(alpha beta) gamma) delta)', shape(saved()))
+  check('and the bands go when the drag ends', (await page.locator('.edge-drop').count()) === 0)
+  await page.getByRole('button', { name: 'Close tab Shell delta' }).click()
+  await settle(page)
+  await dragToEdge('Shell delta', 'bottom')
+  check('the bottom edge makes a pane the whole width', (await savedShape('col(row(alpha beta) gamma delta)')) === 'col(row(alpha beta) gamma delta)', shape(saved()))
+  await page.getByRole('button', { name: 'Close tab Shell delta' }).click()
+  await settle(page)
+  check('closing it leaves the panes as they were', (await savedShape('col(row(alpha beta) gamma)')) === 'col(row(alpha beta) gamma)', shape(saved()))
+
   const plus = alpha2.getByRole('button', { name: 'New session in this pane', exact: true })
   await plus.click({ button: 'right' })
   const newTabMenu = page.getByRole('menu', { name: 'New tab options' })
