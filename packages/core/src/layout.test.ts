@@ -155,6 +155,9 @@ test('a tab dropped on an outer edge makes a pane across the whole layout', () =
   assert.equal(shape(moved.layout), 'row(col(b row(c d)) a)')
   const single = gridLayout(1, 1, ['a'])
   assert.equal(dropSessionAtEdge(single, 'a', 'right', ids(single)[0]!).layout, single)
+  // From the sidebar no source pane is given: a session already shown still leaves its own.
+  assert.equal(shape(dropSessionAtEdge(g, 'a', 'right').layout), 'row(col(b row(c d)) a)')
+  assert.equal(dropSessionAtEdge(single, 'a', 'right').layout, single)
 })
 
 test('a tab dragged to an edge of its own pane splits off into a new pane', () => {

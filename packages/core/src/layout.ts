@@ -401,7 +401,8 @@ export function dropSessionAtEdge(
   side: Exclude<DropSide, 'center'>,
   fromPaneId: string | null = null,
 ): { layout: LayoutNode; paneId: string } {
-  const from = fromPaneId ? findPane(node, fromPaneId) : null
+  // From the sidebar the source pane is not given: it is the one holding the session now, if any.
+  const from = (fromPaneId ? findPane(node, fromPaneId) : null) ?? paneHolding(node, sessionId) ?? null
   // The only pane, with nothing else in it: nothing to split off from.
   if (node.kind === 'pane' && from && tabsOf(from).length < 2) return { layout: node, paneId: node.id }
   let next = clearSession(node, sessionId)
