@@ -893,6 +893,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Add to chat': 'チャットに追加',
   Pasted: '貼り付け',
   '{n} lines': '{n} 行',
+  '{n} runs': '{n} 回',
   Queued: '順番待ち',
   'Sending…': '送信中…',
   // A new worktree's setup command.

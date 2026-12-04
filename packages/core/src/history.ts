@@ -59,6 +59,8 @@ export interface PastConversation {
   createdAt: number
   /** When its file last changed. */
   updatedAt: number
+  /** The name of the scheduled task that began it (a run of a schedule, not a person asking). */
+  scheduledTask?: string
 }
 
 /** What the head of a conversation's file says. `done`: all of it was found (else more of the head may tell). */
@@ -71,6 +73,7 @@ export interface PastHead {
   done: boolean
   /** No one had this conversation: a tool ran the agent (`codex exec`), or the agent one of its own. */
   noOnes?: true
+  scheduledTask?: string
 }
 
 // Codex runs no person talks with: `codex exec` (run by tools and scripts, most of them told what to
@@ -141,6 +144,11 @@ const looksLike = (line: string, ...marks: string[]) => {
   return marks.some((m) => start.includes(m))
 }
 const CLAUDE_PROMPT = ['"type":"user"', '"type":"attachment"']
+/** A scheduled task's run starts with its name in a tag: `<scheduled-task name="…">` (the quotes escaped in the file). */
+const scheduledTaskIn = (line: string): string => {
+  if (!looksLike(line, ...CLAUDE_PROMPT) || !line.includes('<scheduled-task name=')) return ''
+  return /<scheduled-task name=\\?"([^"\\]{1,200})/.exec(line)?.[1]?.trim() ?? ''
+}
 const CODEX_PROMPT = ['"role":"user"']
 const promptOf = (vendor: HistoryVendor, line: string): string =>
   looksLike(line, ...(vendor === 'claude' ? CLAUDE_PROMPT : CODEX_PROMPT)) ? promptIn(vendor === 'claude' ? parseClaudeTranscriptLine(line) : parseCodexRolloutLine(line)) : ''
@@ -169,6 +177,7 @@ export function pastHead(vendor: HistoryVendor, head: string, whole: boolean): P
         if (!out.branch && str(o.gitBranch) !== 'HEAD') out.branch = str(o.gitBranch)
       }
     }
+    if (vendor === 'claude' && !out.scheduledTask && !out.first) out.scheduledTask = scheduledTaskIn(line)
     if (!out.first) out.first = promptOf(vendor, line)
     if (out.id && out.cwd && out.first) break
   }
@@ -230,6 +239,7 @@ export function pastConversation(
     title: oneLine(title, TITLE_CHARS) || oneLine(head.first, TITLE_CHARS),
     firstPrompt,
     ...(lastPrompt ? { lastPrompt } : {}),
+    ...(head.scheduledTask ? { scheduledTask: head.scheduledTask } : {}),
     createdAt: head.createdAt || updatedAt,
     updatedAt,
   }

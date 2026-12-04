@@ -315,3 +315,11 @@ test('an Antigravity conversation: its CLI lists it with its folder, what was sa
   assert.deepEqual(antigravityListed('{"conversations":"changed"}'), [])
   assert.deepEqual(antigravityListed('garbage'), [])
 })
+
+test('a run of a scheduled task is told by the tag at the head of its first message', () => {
+  const run = lines(user('<scheduled-task name="nightly-patrol">\nThis is an automated run.\n</scheduled-task>'), reply('Done.'))
+  assert.equal(pastClaudeConversation('/f', run, run, true, 1)?.scheduledTask, 'nightly-patrol')
+  // A person's conversation, even one that mentions the tag later on, is not one.
+  const person = lines(user('Tidy the README'), user('what is <scheduled-task name="x"> for?'))
+  assert.equal(pastClaudeConversation('/f', person, person, true, 1)?.scheduledTask, undefined)
+})
