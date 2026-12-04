@@ -6,10 +6,10 @@ import { openLocalPath, openUrl, revealPath } from './outsideApp'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises'
 import { createConnection } from 'node:net'
 import { homedir, release, type } from 'node:os'
-import { basename, delimiter, dirname, isAbsolute, join, relative } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import {
   applyStatePatch,
@@ -105,10 +105,8 @@ import {
   type ChatEntry,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
-import type { AgentEvent, AppInfo, CodexSideQuestion, CodexWorktreeResult, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
+import type { AgentEvent, AppInfo, CodexSideQuestion, CodexWorktreeResult, SpawnReply, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
 import { TERMINAL_WINDOW_PREFIX } from '../shared/api'
-
-type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
 import { WindowActs } from './windowActs'
 import { DraftAttachments } from './draftAttachments'
@@ -119,9 +117,10 @@ import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState, worktreeHasChanges } from './worktrees'
-import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, setSessionFolders, stageChangeFile, stageDiffHunk } from './changes'
+import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, repoOf, setSessionFolders, stageChangeFile, stageDiffHunk } from './changes'
 import { cleanArchivedWorktree, cleanArchivedWorktreeHead } from './worktrees'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
+import { projectPreviewLaunch, projectPreviews, reservePreviewPort } from './projectPreviews'
 import { clearBrowserCookies, clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
 import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText, pullRequestActivity, githubBudget } from './pullRequests'
@@ -435,6 +434,13 @@ async function withoutShell(command: string, env: Record<string, string>): Promi
   }
   if (!(await startsShellAfter())) return null
   return { ...started, then: { file: 'powershell.exe', args: ['-NoLogo'] } }
+}
+
+async function previewProjectRoot(folder: string): Promise<string> {
+  if (!isAbsolute(folder) || isNetworkPath(folder)) throw new Error('The preview folder must be a local folder.')
+  const local = await realpath(folder)
+  if (isNetworkPath(local)) throw new Error('The preview folder must be a local folder.')
+  return (await repoOf(local))?.top ?? local
 }
 
 /** Per-session settings files for agent hooks. Recreated on every launch. */
@@ -1232,6 +1238,14 @@ function registerIpc(): void {
   })
   // Worktrees for sessions (see worktrees.ts).
   ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
+  ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
+    if (typeof folder !== 'string') return { entries: [] }
+    try {
+      return { entries: await projectPreviews(await previewProjectRoot(folder)) }
+    } catch {
+      return { entries: [], invalid: true }
+    }
+  })
   const preferredWorktreeBase = (root: string) => repositoryPreference(parseState(appState())?.settings, root, process.platform)?.base
   ipcMain.handle('worktree:create', async (_e, folder: unknown, options: unknown) => {
     if (typeof folder !== 'string' || !isAbsolute(folder)) return { ok: false, error: 'No folder' }
@@ -1636,19 +1650,36 @@ function registerIpc(): void {
         env.OYAKATA_WORKTREE_NAME = basename(made.path)
       }
     }
-    const direct = req.vendor === 'shell' ? null : await withoutShell(command, env)
-    const { file, args } = direct ?? shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
+    let reservation: Awaited<ReturnType<typeof reservePreviewPort>> | undefined
     try {
+      let launchCwd = cwd
+      let launch: { file: string; args: string[] } | undefined
+      if (req.vendor === 'shell' && typeof req.projectPreview === 'string') {
+        const preview = await projectPreviewLaunch(await previewProjectRoot(cwd), req.projectPreview)
+        launchCwd = preview.cwd
+        Object.assign(env, preview.env)
+        const executable = /[\\/]/.test(preview.executable) ? resolve(launchCwd, preview.executable) : preview.executable
+        launch = wordsCommand([executable, ...preview.args], { ...process.env, ...env })
+        reservation = await reservePreviewPort(preview.port, preview.autoPort)
+        env.PORT = String(reservation.port)
+        if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+          reservation.release()
+          return { ok: false, error: 'Stopped before it started' }
+        }
+      }
+      const direct = req.vendor === 'shell' ? null : await withoutShell(command, env)
+      const { file, args } = launch ?? direct ?? shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
       const p = await spawnTerminal(req.sessionId, {
         file,
         args,
         cols: Math.max(req.cols, 2),
         rows: Math.max(req.rows, 2),
-        cwd,
+        cwd: launchCwd,
         env,
         statusSource,
         ...(direct ? { then: direct.then } : {}),
       })
+      if (reservation) p.onExit(reservation.release)
       // Stopped while it started: it does not run.
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
         p.kill()
@@ -1662,8 +1693,9 @@ function registerIpc(): void {
           (vendorSessionId) => send('agent:vendor-session', req.sessionId, vendorSessionId),
         )
       }
-      return { ok: true, statusSource }
+      return { ok: true, statusSource, ...(reservation ? { previewUrl: `http://localhost:${reservation.port}` } : {}) }
     } catch (err) {
+      reservation?.release()
       removeHookSettings(req.sessionId)
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }

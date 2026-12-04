@@ -2313,6 +2313,22 @@ export function App() {
           target={quickCommandsTarget}
           folder={quickCommandsFolder}
           commands={quickCommandsFor(state.settings, quickCommandsFolder, window.oyakata.platform)}
+          previewFolder={quickCommandsTarget.mode === 'run' && showsChat(quickCommandsSession) ? quickCommandsSession.cwd : undefined}
+          onPreview={(preview) => {
+            const sessionId = quickCommandsSession.id
+            const pane = paneHolding(wb.layout, sessionId)
+            if (!pane) return false
+            const id = newId('s')
+            terminals.prepareCommandShell(id, {
+              preview: preview.id,
+              onStarted: (url) => setCommandPreviews((was) => [
+                ...was, { sessionId, shellId: id, workbenchId: wb.id, name: preview.name, url },
+              ]),
+            })
+            update((s) => shellBeside(s, sessionId, { title: preview.name, id, asTab: true })?.state ?? s)
+            setFocusedPaneId(pane.id)
+            return true
+          }}
           onUse={(command) => {
             const sessionId = quickCommandsSession.id
             if (quickCommandsTarget.mode === 'insert') return terminals.pasteWithoutSending(sessionId, command.command)

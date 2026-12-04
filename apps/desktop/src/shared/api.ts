@@ -144,6 +144,14 @@ export interface TerminalSize {
   rows: number
 }
 
+export interface ProjectPreview {
+  id: string
+  name: string
+  executable: string
+}
+
+export type SpawnReply = { ok: true; statusSource: StatusSource; previewUrl?: string } | { ok: false; error: string }
+
 export interface SpawnRequest {
   sessionId: string
   vendor: VendorId
@@ -167,6 +175,8 @@ export interface SpawnRequest {
   env?: Record<string, string>
   /** A plain shell session: the shell to start, and its arguments, instead of the default one. */
   shell?: { file: string; args: string[] }
+  /** A preview explicitly selected from the shell's project configuration. */
+  projectPreview?: string
   /** The worktree a setup shell is preparing. */
   worktreeSetup?: SessionWorktree
   /**
@@ -418,6 +428,7 @@ export interface OyakataApi {
   imageFile(path: string, cwd?: string): Promise<string | null>
   /** The main folder of the git repository a folder is in, or null when it is in none. */
   repositoryRoot(folder: string): Promise<string | null>
+  projectPreviews(folder: string): Promise<{ entries: ProjectPreview[]; invalid?: true }>
   /** The worktrees of the repository a folder is in (but its main folder), or null outside git. */
   listWorktrees(folder: string): Promise<WorktreeList | null>
   /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
@@ -602,7 +613,7 @@ export interface OyakataApi {
   setChatsShown(sessionIds: string[]): void
   onApprovalRequest(listener: (request: ApprovalRequest) => void): () => void
   onApprovalCleared(listener: (id: string, sessionId: string) => void): () => void
-  spawn(req: SpawnRequest): Promise<{ ok: true; statusSource: StatusSource } | { ok: false; error: string }>
+  spawn(req: SpawnRequest): Promise<SpawnReply>
   /** Whether a session host left running when the app last went runs this session's terminal still. */
   adoptable(sessionId: string): Promise<boolean>
   /** The sessions the app has: a terminal a session host left running for any other ends. */
