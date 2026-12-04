@@ -2,6 +2,7 @@
 // skills found on disk (the built-in commands come from core), and the files
 // of a session's folder. Only read; nothing here is ever written.
 
+import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { realpath, stat } from 'node:fs/promises'
 import { readBoundedFile } from './readBoundedFile'
@@ -138,14 +139,18 @@ export async function findFileContents(folder: unknown, query: unknown): Promise
     if (!data) continue
     bytesLeft -= data.length
     if (data.includes(0)) continue
-    const lines = data.toString('utf8').replace(/^\uFEFF/, '').split(/\r\n|\n|\r/)
+    const source = data.toString('utf8').replace(/^\uFEFF/, '')
+    const lines = source.split(/\r\n|\n|\r/)
+    let revision: string | undefined
     for (let line = 0; line < lines.length; line++) {
       const text = lines[line]!
       const hit = pattern.exec(text)
       if (!hit) continue
       const start = Math.max(0, hit.index - 45)
       const end = hit.index + 120
-      matches.push({ path, line: line + 1, column: hit.index + 1, text: hit[0], excerpt: (start ? '…' : '') + text.slice(start, end) + (text.length > end ? '…' : '') })
+      revision ??= createHash('sha256').update(source).digest('hex')
+      matches.push({ path, line: line + 1, column: hit.index + 1, text: hit[0], revision,
+        excerpt: (start ? '…' : '') + text.slice(start, end) + (text.length > end ? '…' : '') })
       if (matches.length === 100) return { matches, partial: true }
     }
   }

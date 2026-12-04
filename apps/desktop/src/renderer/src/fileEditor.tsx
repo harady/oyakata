@@ -127,14 +127,16 @@ export function FileEditor(props: {
     let live = true
     let frame = 0
     void (async () => {
+      const version = model.getVersionId()
       // The file may have changed since the search, including while an open editor refreshes.
-      if (match && !await doc.matchesSavedFile()) {
+      if (match && !await doc.matchesSavedFile(match.revision)) {
         if (live) cannotJump()
         return
       }
       if (!live) return
       // A document preview must be replaced before the editor can measure and focus its text.
       frame = requestAnimationFrame(() => {
+        if (match && version !== model.getVersionId()) return cannotJump()
         const position = 'position' in jump
           ? { lineNumber: jump.position.line, column: jump.position.column }
           : doc.searchPosition(jump.match)

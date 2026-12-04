@@ -144,6 +144,8 @@ export interface FileContentMatch {
   line: number
   column: number
   text: string
+  /** SHA-256 of the decoded text, without a leading BOM. */
+  revision: string
   excerpt: string
 }
 

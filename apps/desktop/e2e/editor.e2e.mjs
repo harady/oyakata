@@ -342,21 +342,21 @@ try {
   check('the match opens the original path', await until(page, async () => (await editorText()).includes('Original path.')))
 
   const contentPath = join(work, 'src', 'content-match.txt')
-  const originalContents = 'heading\n  Literal [one].\nlast line\n'
+  const originalContents = 'heading\n  Literal [one]. original record\nlast line\n'
   writeFileSync(contentPath, originalContents)
   await page.keyboard.press('Control+Shift+F')
   const contents = page.getByRole('dialog', { name: 'Find text in project files' })
   const contentQuery = contents.getByRole('textbox')
   await contentQuery.fill('literal [one].')
   await contentQuery.press('Enter')
-  const hit = contents.getByRole('option', { name: /Literal \[one\]/ })
+  const hit = contents.getByRole('option', { name: /Literal \[one\]\. original record/ })
   check('project search finds literal text in the selected folder with its line', await hit.waitFor({ timeout: 10000 }).then(() => true, () => false) &&
     (await hit.innerText()).includes('src/content-match.txt:2'))
-  const changedContents = 'a new first line\n' + originalContents
+  const changedContents = originalContents.replace('heading\n', 'heading\n  Literal [one]. inserted record\n')
   writeFileSync(contentPath, changedContents)
   await contentQuery.press('Enter')
   const staleResult = page.getByRole('alert').filter({ hasText: 'The result no longer matches this file. Search again.' })
-  check('an unopened file changed after searching displays a prompt to search again',
+  check('a duplicate at the old search coordinates displays a prompt to search again',
     await staleResult.waitFor({ timeout: 5000 }).then(() => true, () => false) && disk(contentPath) === changedContents)
   await shot('editor-search-changed-on-disk.png')
   await page.keyboard.press('Control+Shift+F')
@@ -364,13 +364,13 @@ try {
   await contentQuery.press('Enter')
   check('searching again finds the line in the updated file',
     await until(page, async () => (await hit.innerText()).includes('src/content-match.txt:3')))
-  await contentQuery.press('Enter')
+  await hit.click()
   check('opening a result takes the caret to the match', await until(page, async () =>
     (await editorText()).includes('Literal [one].') && await page.locator('.file-editor .monaco-editor').evaluate((element) => element.contains(document.activeElement))))
   // Typing at the selected result must insert before its first letter, not at the first line.
   await page.keyboard.type('Found: ')
   check('the result opens at the matching column on the matching line', await until(page, async () =>
-    (await editorText()).includes('Found: Literal [one].')))
+    (await editorText()).includes('Found: Literal [one]. original record')))
   await page.keyboard.press('Control+Home')
   await page.keyboard.press('Enter')
   const reopenSavedResult = async () => {
@@ -384,7 +384,7 @@ try {
   await until(page, () => page.locator('.file-editor .monaco-editor').evaluate((element) => element.contains(document.activeElement)))
   await page.keyboard.type('Again ')
   check('a saved match follows an inserted line and column in the unsaved buffer', await until(page, async () =>
-    (await editorText()).includes('Found: Again Literal [one].')))
+    (await editorText()).includes('Found: Again Literal [one]. original record')))
   await page.keyboard.press('Shift+End')
   await page.keyboard.press('Backspace')
   await reopenSavedResult()
