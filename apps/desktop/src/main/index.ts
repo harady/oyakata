@@ -3320,10 +3320,25 @@ let hostLeft = false
 // A hidden check can be killed before it closes Electron. Losing its private
 // connection also catches an owner that exited before this app finished starting.
 const ownerPort = Number(process.env.OYAKATA_E2E_OWNER_PORT)
-if (isFirstInstance && hiddenWindow && process.env.OYAKATA_USER_DATA && Number.isInteger(ownerPort) && ownerPort > 0 && ownerPort <= 65535) {
+const ownerId = process.env.OYAKATA_E2E_OWNER_ID
+if (isFirstInstance && hiddenWindow && process.env.OYAKATA_USER_DATA && ownerId && Number.isInteger(ownerPort) && ownerPort > 0 && ownerPort <= 65535) {
   const owner = createConnection({ host: '127.0.0.1', port: ownerPort })
+  // The OS may already have given the port to another listener, including one
+  // that never answers. Only the original check can identify this connection.
+  const deadline = setTimeout(() => owner.destroy(), 10_000).unref()
+  let received = ''
+  owner.setEncoding('utf8')
+  const identify = (part: string): void => {
+    received += part
+    if (received === ownerId) {
+      clearTimeout(deadline)
+      owner.off('data', identify)
+    } else if (!ownerId.startsWith(received)) owner.destroy()
+  }
+  owner.on('data', identify)
   owner.on('error', () => {}) // A failed connection also emits close.
   owner.once('close', () => {
+    clearTimeout(deadline)
     keepSessionsOnQuit = false
     quitAgreed = true
     setTimeout(() => app.exit(1), HOST_END_WAIT_MS + 5_000).unref()

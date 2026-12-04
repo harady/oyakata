@@ -18,6 +18,7 @@
 //   launch makes, those of the app it starts) go inside its first folder, and so go with it.
 
 import { spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -33,8 +34,10 @@ const mine = []
 // The OS closes these connections when the check dies, even on a forced exit.
 // Loopback works across platforms and survives a test removing its data folder.
 // The listener and its connections must not keep the check itself running.
+const ownerId = randomUUID()
 const owner = createServer((socket) => {
   socket.on('error', () => {})
+  socket.write(ownerId)
   socket.unref()
 })
 owner.listen(0, '127.0.0.1')
@@ -394,6 +397,7 @@ export function tempFolder(label = '') {
   writeFileSync(join(folder, OWNER_FILE), String(process.pid))
   mine.push(folder)
   process.env.OYAKATA_E2E_OWNER_PORT = String(owner.address().port)
+  process.env.OYAKATA_E2E_OWNER_ID = ownerId
   if (mine.length === 1 && process.platform === 'win32') {
     // This check's temporary files, and those of the app it starts with its environment, go with
     // its folder. Playwright leaves an empty folder in the temporary folder at each launch.
