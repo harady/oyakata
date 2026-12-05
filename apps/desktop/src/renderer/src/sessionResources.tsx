@@ -12,6 +12,7 @@ export function SessionResources(props: {
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
   const [read, setRead] = useState(0)
+  const [stopping, setStopping] = useState(false)
   const [result, setResult] = useState<{ read: number; snapshot: SessionResourcesSnapshot | null }>()
   useEffect(() => { dialog.current?.showModal() }, [])
   useEffect(() => {
@@ -29,6 +30,14 @@ export function SessionResources(props: {
   const busy = result?.read !== read
   const language = document.documentElement.lang || undefined
   const memoryNumber = new Intl.NumberFormat(language, { maximumFractionDigits: 1 })
+  const stopAll = async () => {
+    if (!running.length || stopping) return
+    if (!confirm(t('Stop {count} running sessions? Their conversations can be resumed later.', { count: running.length }))) return
+    setStopping(true)
+    await Promise.allSettled(running.map((session) => window.oyakata.stopProcess(session.id)))
+    setStopping(false)
+    setRead((n) => n + 1)
+  }
   const close = () => {
     dialog.current?.close()
     props.onClose()
@@ -43,6 +52,7 @@ export function SessionResources(props: {
       <header className="modal-head">
         <h1 id={title}>{t('Resource manager')}</h1>
         <div className="session-resource-actions">
+          <button type="button" className="mini" onClick={() => void stopAll()} disabled={busy || stopping || !running.length}>{t('Stop all')}</button>
           <button type="button" className="mini" onClick={() => setRead(read + 1)} disabled={busy}>{t('Refresh')}</button>
           <button type="button" className="mini" onClick={close} autoFocus aria-label={t('Close')}>×</button>
         </div>
