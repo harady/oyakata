@@ -294,8 +294,15 @@ const PASTE_STAND_IN = /^\[Pasted text #\d+(?: \+\d+ lines?)?\]$/
 export function claudeInputHolds(typed: string, pasted: string): boolean {
   const words = (text: string) => text.replace(/\s+/g, '')
   const box = typed.trim()
-  return box !== '' && (words(box) === words(pasted) || PASTE_STAND_IN.test(box))
+  if (box === '') return false
+  if (words(box) === words(pasted) || PASTE_STAND_IN.test(box)) return true
+  // A message too long for the screen has its first lines scrolled out of view (see claudeInputTyped):
+  // what is left is the end of it.
+  return words(box).length >= SCROLLED_TAIL_MIN && words(pasted).endsWith(words(box))
 }
+
+/** The fewest characters of a message's end that count as the message when its start is scrolled away. */
+const SCROLLED_TAIL_MIN = 20
 
 /** The plan approval's choice that sends Claude Code back to planning with the user's words. */
 export function isFeedbackChoice(label: string): boolean {
