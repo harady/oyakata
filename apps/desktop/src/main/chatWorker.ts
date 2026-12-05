@@ -6,7 +6,8 @@
 import { parentPort } from 'node:worker_threads'
 import type { ChatEntry } from '@oyakata/core'
 import { imagesWritten, setChatImageFolder } from './chatImages'
-import { newReading, readConversation, readingAt, readNew, readOlder, readToolDetail, type ChatVendor, type Reading } from './chatRead'
+import { newReading, readConversation, readingAt, readNew, readNewer, readOlder, readPart, readToolDetail, type ChatVendor, type Reading } from './chatRead'
+import type { ChatRange } from './chatSearch'
 
 export type ChatWorkerRequest =
   | { kind: 'images'; folder: string }
@@ -18,6 +19,10 @@ export type ChatWorkerRequest =
   | { kind: 'detail'; id: number; vendor: ChatVendor; vendorSessionId: string; toolIds: string[] }
   | { kind: 'read'; id: number; vendor: ChatVendor; vendorSessionId: string }
   | { kind: 'older'; id: number; vendor: ChatVendor; vendorSessionId: string; before: number }
+  | { kind: 'part'; id: number; vendor: ChatVendor; vendorSessionId: string; at: number }
+  | { kind: 'newer'; id: number; vendor: ChatVendor; vendorSessionId: string; after: number }
+  /** `key`: whose search it is; a newer one with the same key replaces it. */
+  | { kind: 'find'; id: number; key: string; vendor: ChatVendor; vendorSessionId: string; query: string; ranges: ChatRange[] }
 
 export type ChatWorkerMessage =
   /** `before`: the reading started there, from the end of the file (see readNew). */
@@ -45,6 +50,8 @@ interface Follow {
 }
 
 const follows = new Map<string, Follow>()
+/** Each searcher's latest search (see the 'find' request): an older one stops. */
+const finding = new Map<string, number>()
 
 function post(message: ChatWorkerMessage): void {
   parentPort!.postMessage(message)
@@ -153,5 +160,26 @@ parentPort?.on('message', (m: ChatWorkerRequest) => {
     case 'older':
       void answer(m.id, () => readOlder(m.vendor, m.vendorSessionId, m.before))
       return
+    case 'part':
+      void answer(m.id, () => readPart(m.vendor, m.vendorSessionId, m.at))
+      return
+    case 'newer':
+      void answer(m.id, () => readNewer(m.vendor, m.vendorSessionId, m.after))
+      return
+    case 'find': {
+      finding.set(m.key, m.id)
+      const wanted = () => finding.get(m.key) === m.id
+      void answer(m.id, async () => {
+        try {
+          // Loaded when first looked for: it brings the Markdown parser (to find what a chat shows of a
+          // reply), half a megabyte a worker that only reads conversations does not need.
+          const { findInConversation } = await import('./chatSearch')
+          return await findInConversation(m.vendor, m.vendorSessionId, m.query, m.ranges, wanted)
+        } finally {
+          if (wanted()) finding.delete(m.key)
+        }
+      })
+      return
+    }
   }
 })

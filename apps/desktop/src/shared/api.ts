@@ -3,6 +3,23 @@
 
 import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PullRequestCheck } from '@oyakata/core'
 import type { GitHubBudgetRow, PullRequestActivity, SystemRoom } from '@oyakata/core'
+import type { ChatFindHit } from './chatFindText'
+
+/** Part of a conversation, from where a line starts to the end of its last whole line. */
+export interface ChatPart {
+  entries: ChatEntry[]
+  from: number
+  to: number
+  /** It runs to the end of the file (all but a line still being written). */
+  end: boolean
+  /** The file's size when it was read. */
+  size: number
+}
+
+/** What the chat's find found in parts of a conversation the chat has not read, in the file's order. */
+export interface ChatFound {
+  hits: ChatFindHit[]
+}
 
 export interface SessionResourcesSnapshot {
   room: SystemRoom | null
@@ -714,6 +731,16 @@ export interface OyakataApi {
   unwatchChat(sessionId: string): void
   /** The part of a conversation before `before`, a few megabytes of it; `from` is where it starts (0: the beginning). */
   readOlderChat(vendor: VendorId, vendorSessionId: string, before: number): Promise<{ entries: ChatEntry[]; from: number }>
+  /**
+   * A few megabytes of a conversation around `at` (where a line starts), for a chat that goes there;
+   * `newer`: from `at` on instead, for one that reads on towards the end. Null when it cannot be read.
+   */
+  readChatPart(vendor: VendorId, vendorSessionId: string, at: number, newer?: boolean): Promise<ChatPart | null>
+  /**
+   * Where `query` is in the parts of a conversation the chat has not read (`ranges`: from where a line
+   * starts to where one starts, null for the end). A newer search of the same chat replaces it: null.
+   */
+  findInChat(sessionId: string, vendor: VendorId, vendorSessionId: string, query: string, ranges: [number, number | null][]): Promise<ChatFound | null>
   /** A whole conversation, read once, and where its file is (for a handoff). */
   readConversation(vendor: VendorId, vendorSessionId: string): Promise<{ entries: ChatEntry[]; path: string | null }>
   /** Some tool calls of a conversation read again in full, with their results (the page keeps old ones short). */

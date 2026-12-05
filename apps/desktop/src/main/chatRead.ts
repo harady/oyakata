@@ -14,6 +14,7 @@ import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync } fro
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { codexRolloutInfo, isValidVendorSessionId, parseClaudeTranscriptLine, parseCodexRolloutLine, type AgentInfo, type ChatEntry } from '@oyakata/core'
+import type { ChatPart } from '../shared/api'
 import { withImageAddresses } from './chatImages.ts'
 
 export type ChatVendor = 'claude' | 'codex'
@@ -117,12 +118,16 @@ export function conversationFile(vendor: ChatVendor, vendorSessionId: string): s
   return isValidVendorSessionId(vendorSessionId) ? findConversation(vendor, vendorSessionId) : null
 }
 
-function parseLine(vendor: ChatVendor, line: string, at: number): ChatEntry[] {
+/** A line of a conversation's file parsed, its images left as they are in it (see parseLine). */
+export function entriesOfLine(vendor: ChatVendor, line: string, at: number): ChatEntry[] {
   if (!line.trim()) return []
   // A Codex item without an ID of its own is named by where its line starts in the file.
-  const entries = vendor === 'codex' ? parseCodexRolloutLine(line, `@${at}`) : parseClaudeTranscriptLine(line)
+  return vendor === 'codex' ? parseCodexRolloutLine(line, `@${at}`) : parseClaudeTranscriptLine(line)
+}
+
+function parseLine(vendor: ChatVendor, line: string, at: number): ChatEntry[] {
   // The images a tool gave go to the page as addresses, not as their data.
-  return withImageAddresses(entries)
+  return withImageAddresses(entriesOfLine(vendor, line, at))
 }
 
 /** The most tool calls read back at once. */
@@ -253,34 +258,83 @@ function parseLines(vendor: ChatVendor, data: Buffer, at: number): ChatEntry[] {
  */
 export function readOlder(vendor: ChatVendor, vendorSessionId: string, before: number): { entries: ChatEntry[]; from: number } {
   const none = { entries: [], from: 0 }
-  if (!isValidVendorSessionId(vendorSessionId) || !Number.isSafeInteger(before) || before <= 0) return none
+  if (!Number.isSafeInteger(before) || before <= 0) return none
+  return (
+    withFile(vendor, vendorSessionId, (fd, size) => {
+      // Shortened since (replaced): the reader is told so by its following, which starts again.
+      if (before > size) return none
+      const from = before <= END_BYTES ? 0 : lineStartNear(fd, before - END_BYTES, before)
+      const entries = parseLines(vendor, readAt(fd, from, before - from), from)
+      // A call near its end has its result in the part already read, where it was let go of.
+      addResultsAhead(fd, vendor, entries, before, size)
+      return { entries, from }
+    }) ?? none
+  )
+}
+
+/** A conversation's file opened for `read` (with its size), and closed after; null when it is not there. */
+function withFile<T>(vendor: ChatVendor, vendorSessionId: string, read: (fd: number, size: number) => T): T | null {
+  if (!isValidVendorSessionId(vendorSessionId)) return null
   const path = findConversation(vendor, vendorSessionId)
-  if (!path) return none
+  if (!path) return null
   let fd: number
   try {
     fd = openSync(path, 'r')
   } catch {
-    return none
+    return null
   }
   try {
-    const size = fstatSync(fd).size
-    // Shortened since (replaced): the reader is told so by its following, which starts again.
-    if (before > size) return none
-    const from = before <= END_BYTES ? 0 : lineStartNear(fd, before - END_BYTES, before)
-    const entries = parseLines(vendor, readAt(fd, from, before - from), from)
-    // A call near its end has its result in the part already read, where it was let go of.
-    const results = new Set<string>()
-    for (const e of entries) if (e.kind === 'tool-result') results.add(e.toolId)
-    const waiting = new Set(entries.flatMap((e) => (e.kind === 'tool' && !results.has(e.id) ? [e.id] : [])))
-    if (waiting.size) {
-      const lines = new Map<number, ChatEntry[]>()
-      linesNaming(fd, vendor, before, Math.min(size, before + RESULTS_AHEAD), waiting, lines)
-      entries.push(...callsOf(lines, waiting).filter((e) => e.kind === 'tool-result'))
-    }
-    return { entries, from }
+    return read(fd, fstatSync(fd).size)
   } finally {
     closeSync(fd)
   }
+}
+
+/** Adds to a part's entries the results, after its end (`to`), of its calls that have none in it. */
+function addResultsAhead(fd: number, vendor: ChatVendor, entries: ChatEntry[], to: number, size: number): void {
+  const results = new Set<string>()
+  for (const e of entries) if (e.kind === 'tool-result') results.add(e.toolId)
+  const waiting = new Set(entries.flatMap((e) => (e.kind === 'tool' && !results.has(e.id) ? [e.id] : [])))
+  if (!waiting.size || to >= size) return
+  const lines = new Map<number, ChatEntry[]>()
+  linesNaming(fd, vendor, to, Math.min(size, to + RESULTS_AHEAD), waiting, lines)
+  entries.push(...callsOf(lines, waiting).filter((e) => e.kind === 'tool-result'))
+}
+
+/** The whole lines of the file in [from, to the line start at or after `want`), parsed, as a part. */
+function partFrom(fd: number, vendor: ChatVendor, from: number, want: number, size: number): ChatPart {
+  const next = want >= size ? -1 : lineStartFrom(fd, want, size)
+  const data = readAt(fd, from, (next === -1 ? size : next) - from)
+  // A last line still being written is left for whoever follows the file from here.
+  const whole = data.lastIndexOf(0x0a) + 1
+  const entries = parseLines(vendor, data.subarray(0, whole), from)
+  addResultsAhead(fd, vendor, entries, from + whole, size)
+  return { entries, from, to: from + whole, end: next === -1, size }
+}
+
+/**
+ * About END_BYTES of a conversation around `at` (where a line starts: a match find found there),
+ * for a reader that goes there, leaving what it read: from where a line starts, with the results of
+ * its last calls that came after it. Null when the file is not there or is shorter than that now.
+ */
+export function readPart(vendor: ChatVendor, vendorSessionId: string, at: number): ChatPart | null {
+  if (!Number.isSafeInteger(at) || at < 0) return null
+  return withFile(vendor, vendorSessionId, (fd, size) => {
+    if (at >= size) return null
+    const half = END_BYTES / 2
+    const from = at <= half ? 0 : lineStartNear(fd, at - half, at)
+    // Past the line at `at`, however long the lines before it.
+    return partFrom(fd, vendor, from, Math.max(from + END_BYTES, at + 1), size)
+  })
+}
+
+/**
+ * About END_BYTES of a conversation from `after` (where the part a reader has ends), for one that
+ * left the end of it (readPart) and reads on towards it. Null when the file is shorter than that now.
+ */
+export function readNewer(vendor: ChatVendor, vendorSessionId: string, after: number): ChatPart | null {
+  if (!Number.isSafeInteger(after) || after < 0) return null
+  return withFile(vendor, vendorSessionId, (fd, size) => (after > size ? null : partFrom(fd, vendor, after, after + END_BYTES, size)))
 }
 
 /**

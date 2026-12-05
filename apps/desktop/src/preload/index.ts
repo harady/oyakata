@@ -278,6 +278,8 @@ const api: OyakataApi = {
   watchChat: (sessionId, vendor, vendorSessionId, from, fromEnd) => ipcRenderer.invoke('chat:watch', sessionId, vendor, vendorSessionId, from ?? 0, fromEnd === true),
   unwatchChat: (sessionId) => ipcRenderer.send('chat:unwatch', sessionId),
   readOlderChat: (vendor, vendorSessionId, before) => ipcRenderer.invoke('chat:older', vendor, vendorSessionId, before),
+  readChatPart: (vendor, vendorSessionId, at, newer) => ipcRenderer.invoke('chat:part', vendor, vendorSessionId, at, newer === true),
+  findInChat: (sessionId, vendor, vendorSessionId, query, ranges) => ipcRenderer.invoke('chat:find', sessionId, vendor, vendorSessionId, query, ranges),
   readConversation: (vendor, vendorSessionId) => ipcRenderer.invoke('chat:read', vendor, vendorSessionId),
   readToolDetail: (vendor, vendorSessionId, toolIds) => ipcRenderer.invoke('chat:toolDetail', vendor, vendorSessionId, toolIds),
   onChatEntries: (listener) => {
