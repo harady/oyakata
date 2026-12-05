@@ -33,7 +33,11 @@ const KEEP_MS = 30 * 24 * 60 * 60 * 1000
 const KEEP_BYTES = 512 * 1024 * 1024
 
 let folder: string | null = null
-/** Files being written: an address asked for before its file is there waits for it. */
+/**
+ * Files being written: an address asked for before its file is there waits for it. The chat worker
+ * writes them and the main process serves them, so there the worker waits for them instead (see
+ * imagesWritten).
+ */
 const writing = new Map<string, Promise<void>>()
 /** Files known to be there, so a conversation read again does not write them again. */
 const written = new Set<string>()
