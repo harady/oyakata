@@ -197,6 +197,7 @@ import {
   type VendorId,
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
+import type { FileLinkPosition } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
@@ -226,8 +227,8 @@ import { useDetachedWorktreePaths } from './gitHead'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { RequestedChangeContext } from './requestedChange'
-import { RightSidebar, SideToggle, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
-import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves } from './editorDocument'
+import { RightSidebar, SideToggle, sideWidth, toggleSide, toggleSideTab, useSide, showSideTab } from './rightSidebar'
+import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves, setEditorFinalNewline } from './editorDocument'
 import { HtmlPreview } from './htmlPreview'
 import { EditorJumpContext, FileEditor, setEditorLook, type EditorJump } from './fileEditor'
 import { ScheduledPage, ScheduledTaskLinks } from './scheduled'
@@ -497,7 +498,7 @@ export function App() {
   })), [focusedPaneId, visits])
   // The session being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
-  const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string; fromChat?: boolean } | null>(null)
+  const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string; fromChat?: boolean; fileActions?: readonly { label: string; run: () => void }[] } | null>(null)
   const [quickCommandsTarget, setQuickCommandsTarget] = useState<QuickCommandsTarget | null>(null)
   // A preview belongs to the conversation that launched the shell, in this window only.
   const [commandPreviews, setCommandPreviews] = useState<CommandPreview[]>([])
@@ -774,9 +775,12 @@ export function App() {
   useAppearance(state?.settings, state !== null)
   const editorFont = cleanFontFamily(state?.settings?.editorFontFamily) ?? terminalLook(state?.settings).fontFamily
   const editorWrap = editorWordWrap(state?.settings)
+  const editorMinimap = state?.settings?.editorMinimap === true
+  const editorFinalNewline = state?.settings?.editorFinalNewline === true
   useEffect(() => {
-    setEditorLook({ fontFamily: editorFont, wordWrap: editorWrap }, () => update((s) => updateSettings(s, { editorWordWrap: !editorWordWrap(s.settings) })))
-  }, [editorFont, editorWrap, update])
+    setEditorLook({ fontFamily: editorFont, wordWrap: editorWrap, minimap: editorMinimap }, () => update((s) => updateSettings(s, { editorWordWrap: !editorWordWrap(s.settings) })))
+  }, [editorFont, editorWrap, editorMinimap, update])
+  useEffect(() => { setEditorFinalNewline(editorFinalNewline) }, [editorFinalNewline])
   useEffect(() => {
     document.documentElement.style.setProperty('--editor-font', editorFont)
   }, [editorFont])
@@ -1453,10 +1457,13 @@ export function App() {
     })
     return target.id
   }
-  const openFileTab = (path: string, keep: boolean) => {
+  const openFileTab = (path: string, keep: boolean, position?: FileLinkPosition) => {
     if (isPdfFile(path)) {
       void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
-    } else openEditorTab(path, keep)
+    } else {
+      const paneId = openEditorTab(path, keep)
+      if (position && paneId) setEditorJump({ path, position, workbenchId: wb.id, paneId })
+    }
   }
   openChatEditorRef.current = ({ editorPath: path, origin, position }) => {
     // File checks can finish after the person has switched to another conversation or workbench.

@@ -280,6 +280,19 @@ export interface ComparisonCommit {
   subject: string
 }
 
+export type CreateFolderEntryReply = { path: string } | { error: 'name' | 'exists' | 'unavailable' | 'protected' }
+export interface FolderTextMatch {
+  path: string
+  relative: string
+  line: number
+  column: number
+  preview: string
+}
+export interface FolderTextSearch {
+  matches: FolderTextMatch[]
+  limited: boolean
+}
+
 export type PullRequestStateReply = { ok: true; pullRequest: PullRequest } | { ok: false; error: string }
 export interface GitHubIssue {
   number: number
@@ -482,6 +495,9 @@ export interface OyakataApi {
   readTextFile(path: string): Promise<TextFile>
   /** Resolve a diff path to a file that still exists in this session's working folder. */
   changeFilePath(folder: string, path: string): Promise<string | null>
+  fileEditorDiff(path: string): Promise<ChangePatch | null>
+  createFolderEntry(folder: string, sub: string, name: string, directory: boolean): Promise<CreateFolderEntryReply>
+  searchFolderText(folder: string, sub: string, query: string): Promise<FolderTextSearch | null>
   /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
   /** The two image versions for one file in this changes view. */

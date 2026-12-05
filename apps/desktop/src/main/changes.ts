@@ -5,7 +5,7 @@
 
 import { lstat, readFile, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { addedFile, insidePath, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup } from '@oyakata/core'
 import { HUNK_TEXT_MAX, indexedDiff, indexedHunkPatch } from './indexedHunk'
 import { readBoundedFile } from './readBoundedFile'
@@ -70,12 +70,17 @@ export function setSessionFolders(folders: readonly string[]): void {
   sessionFolders = folders.filter((f) => isAbsolute(f) && !isNetworkPath(f))
 }
 
+/** Whether the result of path.relative stays at or below its starting folder. */
+export function staysInsideFolder(path: string): boolean {
+  return path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path)
+}
+
 /** The session's folder a path is in (the innermost), or null for a path in none of them. */
 export function sessionFolderHolding(path: string): string | null {
   if (!isAbsolute(path) || isNetworkPath(path)) return null
   const inside = sessionFolders.filter((f) => {
     const rel = relative(f, path)
-    return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
+    return rel !== '' && staysInsideFolder(rel)
   })
   return inside.sort((a, b) => b.length - a.length)[0] ?? null
 }
@@ -272,7 +277,7 @@ async function newFileText(root: string, path: string): Promise<string | 'binary
     if (!found.isFile() || found.size > NEW_FILE_MAX) return null
     const real = await realpath(file)
     const inside = relative(await realpath(root), real)
-    if (!inside || inside.startsWith('..') || isAbsolute(inside)) return null
+    if (!inside || !staysInsideFolder(inside)) return null
     const data = await readFile(real)
     return data.includes(0) ? 'binary' : data.toString('utf8')
   } catch {
