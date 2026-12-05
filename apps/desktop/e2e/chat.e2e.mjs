@@ -514,7 +514,7 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,Copy session ID,Open terminal in new window,Quick commands…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Split terminal right,Split terminal down,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
+  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,Copy session ID,Open terminal in new window,Quick commands…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Split terminal right,Split terminal down,New conversation,Hand off to Codex,Hand off to Grok Build,Hand off to Antigravity,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
   check('the menu shows the name other sessions send messages to', (await nameItem.innerText()).includes('oyakata-e2e-f4'))
@@ -644,7 +644,7 @@ try {
   // A message sent while the agent works waits above the box, then joins the conversation.
   await box.fill('busy')
   await box.press('Enter')
-  await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   await chat.locator('.chat-user-text', { hasText: /^busy$/ }).waitFor({ timeout: 10_000 })
   await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 })
   await box.fill('Also check the tests')
@@ -665,14 +665,14 @@ try {
   const shown = await chat.locator('.chat-user-text').allInnerTexts()
   check('once taken in, it is shown in the conversation', shown.includes('Also check the tests'), shown.join(' | '))
   check('and the queued card goes', await sentCard.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
-  const idle = (await page.locator('.pane .status').first().innerText()).trim()
+  const idle = (await page.locator('.pane .tab.on .tab-status').first().getAttribute('title')) ?? ''
   check('a finished turn reads Done', idle.endsWith('Done'), idle)
 
   // Send now: Esc stops the current step, and the agent takes the queued message at once.
   await box.fill('busy')
   await box.press('Enter')
   await page.waitForFunction(() => [...document.querySelectorAll('.chat-user-text')].filter((el) => el.textContent === 'busy').length === 2)
-  await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 })
   await box.fill('Change of plan')
   await box.press('Enter')
@@ -693,7 +693,7 @@ try {
 
   // A compaction asked for: the /compact shows as sent while it goes on (the conversation gets
   // it only once done), and nothing offers to stop it.
-  await page.locator('.pane .status.st-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
+  await page.locator('.pane .tab-status.ts-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
   await box.fill('/compact ')
   await box.press('Enter')
   const compactAsked = chat.locator('.chat-user-text', { hasText: /^\/compact$/ })
@@ -713,7 +713,7 @@ try {
   await chat.getByText('Took in: And then this').waitFor({ timeout: 15_000 }).catch(() => {})
   check('once done and recorded, the /compact shows once and nothing waits', await soon(async () => (await compactAsked.count()) === 1 && (await chat.locator('.chat-compaction').count()) === 1 && (await cards.count()) === 0), await compactShown())
   // While one begun some other way goes on, a /compact sent here has not begun: it waits.
-  await page.locator('.pane .status.st-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
+  await page.locator('.pane .tab-status.ts-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
   await box.fill('compact elsewhere')
   await box.press('Enter')
   const compactingRow = chat.locator('.chat-working', { hasText: 'Compacting the session' })
@@ -733,7 +733,7 @@ try {
   await box.fill('busy')
   await box.press('Enter')
   await page.waitForFunction(() => [...document.querySelectorAll('.chat-user-text')].filter((el) => el.textContent === 'busy').length === 3)
-  await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   await box.press('Escape')
   const stopped = await page
     .waitForFunction(() => [...document.querySelectorAll('.chat .md')].some((el) => el.textContent.trim() === 'Steered in:'), null, { timeout: 2_500 })
@@ -743,10 +743,10 @@ try {
 
   // While it works: at the end of the conversation, how long and what it is doing; in the box,
   // ■ stops it (nothing typed), and nothing sits above the box.
-  await page.locator('.pane .status.st-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
+  await page.locator('.pane .tab-status.ts-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
   await box.fill('busy')
   await box.press('Enter')
-  await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   const workingRow = chat.locator('.chat-list .chat-working')
   const workingText = async () => (await workingRow.innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
   const shownShape = () => workingRow.locator('.chat-working-mark').innerText()
@@ -1209,7 +1209,7 @@ try {
   check('the built-in browser opens the exact address from the chat', await soon(async () => await address.inputValue() === previewUrl))
   check('the chat stays open beside the browser', await chat.isVisible())
   await shot('chat-25d-web-link-beside.png')
-  await browserPane.getByRole('button', { name: 'Close pane', exact: true }).click({ timeout: 5000 })
+  await browserPane.locator('.tab.on .tab-x').click({ timeout: 5000 })
   await guide.waitFor({ timeout: 5000 })
 
   // An image path opens in the app itself: fitted, its size shown, actual size on a click, Esc closes.
@@ -1753,7 +1753,7 @@ try {
     if (!(await soon(() => existsSync(marker) && readFileSync(marker, 'utf8') === state, 15_000))) {
       throw new Error(`The rename fixture did not reach ${state}`)
     }
-    await page.locator(`.pane .status.st-${renameStatus[state]}`).waitFor({ timeout: 10_000 })
+    await page.locator(`.pane .tab-status.ts-${renameStatus[state]}`).waitFor({ timeout: 10_000 })
     // The reload for diff settings installed the clock before the renderer started its timers.
     // Advance past the typing guard, then let the rename poll and its delayed Enter both run.
     await page.clock.fastForward(15_000)
@@ -1788,7 +1788,7 @@ try {
   // to go on. A turn that had finished is left alone.
   await box.fill('busy')
   await box.press('Enter')
-  await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   const renamesBeforeRestart = renames().length
   await app.close()
   app = await launch()
@@ -1800,7 +1800,7 @@ try {
     .then(() => true, () => false)
   check('an agent cut off by a restart is asked to continue once it is resumed', asked)
   await resumed.getByText(/^Echo: Oyakata restarted while you were working/).waitFor({ timeout: 10_000 })
-  await page.locator('.pane .status.st-waiting').waitFor({ timeout: 10_000 })
+  await page.locator('.pane .tab-status.ts-waiting').waitFor({ timeout: 10_000 })
   const renamesBeforeSecondRestart = renames().length
   await app.close()
   app = await launch()

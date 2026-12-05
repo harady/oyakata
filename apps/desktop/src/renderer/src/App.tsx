@@ -219,13 +219,12 @@ import { addToChatDraft, insertChatReference, ChatView, cycleTranscriptView, kep
 import { attachDroppedFiles } from './draftAttachments'
 import { ChecksMark, PullRequestActivityDialog } from './checks'
 import { UsageBar } from './usage'
-import { buildHandoff, HandOffButton } from './handoff'
-import { headDetail, headLabel, useDetachedWorktreePaths, useGitHead } from './gitHead'
+import { buildHandoff, handOffTargets } from './handoff'
+import { useDetachedWorktreePaths } from './gitHead'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
-import { ChangesChip } from './changes'
 import { RequestedChangeContext } from './requestedChange'
-import { RightSidebar, SideToggle, showSideTab, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
+import { RightSidebar, SideToggle, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves } from './editorDocument'
 import { HtmlPreview } from './htmlPreview'
 import { EditorJumpContext, FileEditor, setEditorLook, type EditorJump } from './fileEditor'
@@ -4012,6 +4011,11 @@ function TabMenu(props: {
   onClosePane?: () => void
   /** Shown with more than one pane. */
   onEvenPanes?: () => void
+  /** Stops this conversation and starts a new one in the same folder; unset when there is none to leave. */
+  onNewConversation?: () => void
+  /** The agents the conversation can be handed to; unset when it cannot be. */
+  handOffTargets?: readonly { id: VendorId; label: string }[]
+  onHandOff?: (vendor: VendorId) => void
   onQuickCommands?: () => void
   onClose: () => void
 }) {
@@ -4131,6 +4135,8 @@ function TabMenu(props: {
             <MenuItem label={t('Split terminal down')} onPick={pick(() => props.onOpenShell?.('bottom'))} />
           </>
         )}
+        {props.onNewConversation && <MenuItem label={t('New conversation')} onPick={pick(props.onNewConversation)} />}
+        {props.handOffTargets?.map((v) => <MenuItem key={v.id} label={t('Hand off to {agent}', { agent: v.label })} onPick={pick(() => props.onHandOff?.(v.id))} />)}
         <MenuItem label={t('Close tab')} detail={`Ctrl+W · ${t('The session keeps running')}`} onPick={pick(props.onCloseTab)} />
         {props.onCloseOthers && <MenuItem label={t('Close other tabs')} onPick={pick(props.onCloseOthers)} />}
         {props.onCloseLeft && <MenuItem label={t('Close tabs to the left')} onPick={pick(props.onCloseLeft)} />}
@@ -4389,6 +4395,9 @@ function Pane(props: {
   const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
   const [paneMenu, setPaneMenu] = useState<PaneMenuTarget | null>(null)
   const closePaneMenu = useCallback(() => setPaneMenu(null), [])
+  // The ⋯ at the end of the header: what a pane does beyond its tabs.
+  const [moreMenu, setMoreMenu] = useState<PaneMenuTarget | null>(null)
+  const closeMoreMenu = useCallback(() => setMoreMenu(null), [])
   // The tab whose name is being edited in place, as a workbench's is.
   const [renaming, setRenaming] = useState<string | null>(null)
   const renameFocus = useRef<HTMLElement | null>(null)
@@ -4411,13 +4420,6 @@ function Pane(props: {
   // Its worktree was taken away outside the app: it is not started (anywhere else either) and says
   // so. One still running goes on as it is.
   const gone = Boolean(session && !isDraft && props.folderGone && (props.status === 'not-started' || props.status === 'exited'))
-  // What its folder has changed (see changes.tsx), shown in the right sidebar.
-  const branchFolder = session && !isDraft && !gone ? session.cwd : null
-  const side = useSide()
-  // Looked at again as a turn starts and ends (not as the session exits: its folder may be going away).
-  const branchBusy = props.status === 'working' || props.status === 'needs-approval' || props.status === 'background'
-  // The branch its folder is on now (an agent may switch it), for the header.
-  const { head, readHead } = useGitHead(session && !isDraft && !gone ? session.cwd : undefined, branchBusy)
 
   // Move the session's terminal into this pane while it is shown. Only another session moves it:
   // moving it takes the keyboard from it, and the session changes often while it runs (its last
@@ -4503,23 +4505,34 @@ function Pane(props: {
     </button>
   )
   const canOpenShell = session && !isDraft && session.cwd && !props.folderGone
+  const sessionShown = session && !isDraft && !shownFile && !shownPage && !props.shownScheduled
+  const canStartFresh = sessionShown && !!session.vendorSessionId && canResume(session.vendor) && ['running', 'waiting', 'exited'].includes(props.status)
+  const handOffTo = sessionShown && !!session.vendorSessionId && canHandOffFrom(session.vendor) ? handOffTargets(session.vendor) : []
+  const startFresh = () => {
+    if (!session) return
+    if (confirm(t('Start a new conversation in "{title}"? The current one will no longer be resumed here.', { title: session.title }))) props.onStartFresh(session)
+  }
+  const moreActions = [
+    ...(canStartFresh ? [{ label: t('New conversation'), run: startFresh }] : []),
+    ...handOffTo.map((v) => ({ label: t('Hand off to {agent}', { agent: v.label }), run: () => session && props.onHandOff(session, v.id) })),
+    { label: t('Split right'), run: () => props.onSplit('right') },
+    { label: t('Split down'), run: () => props.onSplit('bottom') },
+    ...(props.canClosePane ? [{ label: t('Make the panes the same size'), run: props.onEvenPanes }] : []),
+  ]
   const paneButtons = (
-    <>
-      <button className="mini icon" title={t('Split right')} aria-label={t('Split right')} onClick={() => props.onSplit('right')}>
-        ◫
-      </button>
-      <button className="mini icon" title={t('Split down')} aria-label={t('Split down')} onClick={() => props.onSplit('bottom')}>
-        ⊟
-      </button>
-      <button
-        className="mini icon"
-        title={session ? t('Close this pane (its sessions keep running)') : t('Close this pane')}
-        aria-label={t('Close pane')}
-        onClick={props.onClose}
-      >
-        ×
-      </button>
-    </>
+    <button
+      className="mini icon pane-more"
+      title={t('Pane options')}
+      aria-label={t('Pane options')}
+      aria-haspopup="menu"
+      aria-expanded={moreMenu !== null}
+      onClick={(e) => {
+        const { left, bottom } = e.currentTarget.getBoundingClientRect()
+        setMoreMenu({ tab: null, x: left, y: bottom, from: e.currentTarget })
+      }}
+    >
+      ⋯
+    </button>
   )
 
   /** A file's tab: its name, slanted while it is only looked at (the next file opened takes its place). */
@@ -4751,6 +4764,7 @@ function Pane(props: {
             : props.onNewShellDraft },
           { label: t('New browser tab'), run: () => props.onNewBrowserTab(props.paneId) },
         ]} />}
+      {moreMenu && <PaneActionsMenu target={moreMenu} label={t('Pane options')} onClose={closeMoreMenu} actions={moreActions} />}
       {paneMenu && auxiliaryTab && auxiliaryIndex >= 0 && <PaneActionsMenu target={paneMenu} label={t('Tab actions')} onClose={closePaneMenu}
         actions={[
           { label: t('Close tab'), run: () => props.onCloseTab(auxiliaryTab) },
@@ -4776,6 +4790,11 @@ function Pane(props: {
           onCloseRight={menuIndex >= 0 && menuIndex < props.tabIds.length - 1 ? () => props.onCloseTabsBeside(menuSession.id, 'right') : undefined}
           onClosePane={props.canClosePane ? props.onClose : undefined}
           onEvenPanes={props.canClosePane ? props.onEvenPanes : undefined}
+          onNewConversation={!menuSession.draft && menuSession.vendorSessionId && canResume(menuSession.vendor) && ['running', 'waiting', 'exited'].includes(props.statusOf(menuSession.id)) ? () => {
+            if (confirm(t('Start a new conversation in "{title}"? The current one will no longer be resumed here.', { title: menuSession.title }))) props.onStartFresh(menuSession)
+          } : undefined}
+          handOffTargets={!menuSession.draft && menuSession.vendorSessionId && canHandOffFrom(menuSession.vendor) ? handOffTargets(menuSession.vendor) : undefined}
+          onHandOff={(vendor) => props.onHandOff(menuSession, vendor)}
           onClose={closeTabMenu}
         />
       )}
@@ -4830,44 +4849,6 @@ function Pane(props: {
                 {props.tabIds.map(renderTab)}
                 <div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}`}>
                   {newButton}
-                  {session.cwd && (
-                    <span
-                      className="p-folder"
-                      title={[
-                        session.cwd,
-                        session.worktree ? t('A worktree of {repo}', { repo: session.worktree.root }) : '',
-                        head ? headDetail(head) : session.worktree?.branch ? t('On the branch {branch}', { branch: session.worktree.branch }) : '',
-                      ]
-                        .filter(Boolean)
-                        .join('\n')}
-                    >
-                      {folderName(session.worktree ? session.worktree.root : session.cwd)}
-                      {head && 'branch' in head ? (
-                        <button
-                          type="button"
-                          className="p-branch"
-                          title={t('Copy branch name')}
-                          aria-label={`${t('Copy branch name')}: ${head.branch}`}
-                          onClick={async () => {
-                            const checkedOut = await readHead()
-                            if (checkedOut && 'branch' in checkedOut) window.oyakata.copyText(checkedOut.branch)
-                          }}
-                        >
-                          <BranchIcon /> {head.branch}
-                        </button>
-                      ) : head ? (
-                        <span className="p-branch detached">
-                          <BranchIcon /> {headLabel(head)}
-                        </span>
-                      ) : (
-                        session.worktree && (
-                          <span className="p-branch">
-                            <BranchIcon /> {session.worktree.branch || t('detached HEAD')}
-                          </span>
-                        )
-                      )}
-                    </span>
-                  )}
                 </div>
             </div>
             {isDraft && (
@@ -4875,8 +4856,6 @@ function Pane(props: {
                 {t('Cancel')}
               </button>
             )}
-            {branchFolder && <ChangesChip folder={branchFolder} trigger={branchBusy} shown={props.focused && side.open && side.tab === 'changes'} onClick={(wasShown) => (wasShown ? toggleSideTab('changes') : showSideTab('changes'))} />}
-            {!isDraft && <StatusBadge status={props.status} short />}
             {/* Not while its worktree is gone: it would not start (its pane says why). */}
             {props.status === 'exited' && !gone && (
               <button
@@ -4886,24 +4865,6 @@ function Pane(props: {
               >
                 {t('Restart')}
               </button>
-            )}
-            {session.vendorSessionId && canResume(session.vendor) && ['running', 'waiting', 'exited'].includes(props.status) && (
-              <button
-                className="mini"
-                title={t('Stop this conversation and start a new one in the same folder')}
-                aria-label={t('New conversation')}
-                onClick={() => {
-                  if (confirm(t('Start a new conversation in "{title}"? The current one will no longer be resumed here.', { title: session.title }))) {
-                    props.onStartFresh(session)
-                  }
-                }}
-              >
-                <span className="label-long">{t('New conversation')}</span>
-                <span className="label-short">{t('New')}</span>
-              </button>
-            )}
-            {canHandOffFrom(session.vendor) && session.vendorSessionId && (
-              <HandOffButton session={session} onPick={(vendor) => props.onHandOff(session, vendor)} />
             )}
             {paneButtons}
           </header>
@@ -5023,11 +4984,13 @@ function Pane(props: {
         </>
       ) : (
         <>
-          <header ref={headRef} className="pane-head empty">
-            <span className="p-folder">{t('Empty pane')}</span>
-            {newButton}
-            {paneButtons}
-          </header>
+          {props.canClosePane && (
+            <header ref={headRef} className="pane-head empty">
+              <button className="mini icon" title={t('Close this pane')} aria-label={t('Close pane')} onClick={props.onClose}>
+                ×
+              </button>
+            </header>
+          )}
           <div className="pane-empty">
             <span>
               {props.focused
