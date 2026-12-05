@@ -365,6 +365,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Shell preset': 'シェルの選択',
   'System default': 'システムの既定',
   'Windows PowerShell': 'Windows PowerShell',
+  'Git Bash': 'Git Bash',
   'Command Prompt': 'コマンド プロンプト',
   'Custom command': 'カスタム コマンド',
   'The shell Shell sessions start, with its arguments; a path with spaces goes in quotes. New Shell sessions use it; agents start in the default shell.':

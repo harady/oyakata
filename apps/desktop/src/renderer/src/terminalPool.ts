@@ -19,6 +19,7 @@ import {
   mergeAgentInfo,
   shellLaunch,
   windowsShellPreset,
+  windowsShellCommand,
   pathForTerminal,
   isTerminalYenKey,
   osc52Text,
@@ -797,8 +798,9 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   const commandShell = task && 'file' in task ? task : undefined
   const setupShell = setupShells.get(session.id)
   const preset = window.oyakata.platform === 'win32' ? windowsShellPreset(session.windowsShell) : undefined
+  const gitBash = preset?.id === 'git-bash' ? await window.oyakata.findGitBash() : null
   const shell = session.vendor === 'shell'
-    ? (commandShell ?? setupShell ?? shellLaunch(preset ? { shell: preset.command } : settingsSource()))
+    ? (commandShell ?? setupShell ?? shellLaunch(preset ? { shell: windowsShellCommand(preset, gitBash) } : settingsSource()))
     : undefined
   rememberStartedShell(session.id, shell?.file)
   const res = await window.oyakata.spawn({
