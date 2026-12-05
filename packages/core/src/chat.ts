@@ -421,7 +421,14 @@ function userBlocks(uuid: string, content: readonly Block[]): ChatEntry[] {
   }
   if (texts.length || images.length) {
     // Claude Code writes an attached image into the start of the text as "[Image #1]"; the picture is shown, so that marker is not. A number the user typed in the text stays.
-    const shown = images.length ? texts.map((t) => t.replace(/^\s*(?:\[Image #\d+\]\s*)+/, '')).filter((t) => t.trim()) : texts
+    // The markers come before the words (each in a block of its own, or all in the first): once a block has words left, the rest are the user's own.
+    let leading = images.length > 0
+    const shown = texts.flatMap((text) => {
+      if (!leading) return [text]
+      const rest = text.replace(/^\s*(?:\[Image #\d+\]\s*)+/, '')
+      if (rest.trim()) leading = false
+      return rest.trim() ? [rest] : []
+    })
     const first = userText(uuid, shown.join('\n\n'))
     if (first?.kind === 'notice') out.unshift(first)
     else out.unshift(first?.kind === 'user' ? { ...first, images } : { kind: 'user', id: uuid, text: '', images })

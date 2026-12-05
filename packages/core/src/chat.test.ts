@@ -431,6 +431,8 @@ test('the marker Claude Code writes for an attached image is not shown with the 
   assert.equal(textOf('u9c', [picture, { type: 'text', text: '[Image #1]' }]), '')
   // Only the marker at the start goes: a picture number the user wrote in the text stays.
   assert.equal(textOf('u9e', [picture, { type: 'text', text: '[Image #23] Compare this with [Image #7] in the manual.' }]), 'Compare this with [Image #7] in the manual.')
+  // Markers in blocks of their own come off; a number the user typed at the start of a later block stays.
+  assert.equal(textOf('u9f', [picture, picture, { type: 'text', text: '[Image #1]' }, { type: 'text', text: '[Image #2]' }, { type: 'text', text: 'See these' }, { type: 'text', text: '[Image #7] is the one I mean' }]), 'See these\n\n[Image #7] is the one I mean')
   // Text typed with no picture attached is left as written.
   assert.equal(textOf('u9d', [{ type: 'text', text: 'see [Image #1] above' }]), 'see [Image #1] above')
 })
