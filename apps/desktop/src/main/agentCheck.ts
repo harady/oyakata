@@ -82,6 +82,17 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
   return check
 }
 
+/**
+ * The first line of what an agent says to `--version`, for the diagnostic bundle: '' when it is not here,
+ * gave none in time, or is one that is run only when chosen (see RUN_WHEN_CHOSEN). Not kept: it asks each time.
+ */
+export async function agentVersion(vendor: VendorId, command: string): Promise<string> {
+  if (!command || RUN_WHEN_CHOSEN.has(vendor) || (isTestRun() && command === vendorById(vendor).command) || !canStart(command)) return ''
+  const { output, code, timedOut } = await runAgentCommand(`${command} --version`)
+  if (timedOut || code !== 0 || looksNotFound(output, code)) return ''
+  return output.split(/\r?\n/).find((line) => line.trim())?.trim().slice(0, 120) ?? ''
+}
+
 /** What the vendor's sign-in check printed (`claude auth status`, say), shared with the checks: '' when it did not run. */
 export async function signInAnswer(vendor: VendorId, command: string): Promise<string> {
   const key = `${vendor}\n${command}`
