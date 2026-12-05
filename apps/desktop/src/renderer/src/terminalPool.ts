@@ -61,9 +61,11 @@ import {
   describeChild,
   type AgentChild,
   type MailNotNow,
+  screenShape,
 } from '@oyakata/core'
 import type { StatusSource, TerminalSize } from '../../shared/api'
 import { TERMINAL_WINDOW_PREFIX } from '../../shared/api'
+import { FOR_THE_LOG } from '../../shared/pageLog'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
 import { noteCompacting } from './compacting'
@@ -112,6 +114,12 @@ interface Entry {
   exitError?: string
   /** A hidden screen was already replayed for held mail in this idle period. */
   mailScreenReplayed?: true
+  /**
+   * Since when held mail has found no input box on its screen in this idle period, and whether the
+   * log has been told what the screen showed instead (see mailNotTypedWhy).
+   */
+  noInputBoxSince?: number
+  noInputBoxTold?: true
   /** A plain example may look exactly like someone's draft. Keep evidence of input until it is sent. */
   claudeDraftEdited?: true
   claudeEnterPending?: true
@@ -558,7 +566,7 @@ function setStatusElsewhere(id: string, status: SessionStatus): void {
 function setStatus(id: string, status: SessionStatus): void {
   const e = entries.get(id)
   if (!e) return
-  if (status !== e.status) e.mailScreenReplayed = undefined
+  if (status !== e.status) e.mailScreenReplayed = e.noInputBoxSince = e.noInputBoxTold = undefined
   if (e.vendor === 'codex' && e.status === 'working' && (status === 'waiting' || status === 'quiet')) readCodexInfo(id)
   e.status = status
   if (status !== 'not-started') e.starting = false
@@ -1557,6 +1565,8 @@ export function typeMail(sessionId: string, text: string, vendor: string, midTur
     return false
   }
   mailNotTyped.delete(sessionId)
+  const e = entries.get(sessionId)
+  if (e) e.noInputBoxSince = e.noInputBoxTold = undefined
   if (checkOnly) return true
   return midTurn ? typeIntoTurn(sessionId, text, vendor) : sendMessage(sessionId, text, vendor)
 }
@@ -1657,7 +1667,39 @@ export function mailNotTypedWhy(sessionId: string, since: number): MailNotNow | 
   if (last.why === 'no-input-box' || (last.why === 'drawing' && entries.get(sessionId)?.drawing?.replayCompleted)) {
     replayHiddenMailScreen(sessionId)
   }
+  if (last.why === 'no-input-box') tellNoInputBox(sessionId)
   return last.why
+}
+
+/** How long held mail may find no input box before the log is told what the screen shows instead. */
+const NO_INPUT_BOX_TELL_MS = 60_000
+
+/**
+ * Held mail has found no input box on a session's screen for a while (its screen drawn anew too,
+ * if it could be): the log is told, once in each idle period, what the screen shows instead (its
+ * words hidden; see screenShape), its size, and where and how it is drawn, so that what keeps a
+ * message out can be found.
+ */
+function tellNoInputBox(id: string): void {
+  const e = entries.get(id)
+  const d = e?.drawing
+  if (!e || !d || e.noInputBoxTold) return
+  e.noInputBoxSince ??= Date.now()
+  if (Date.now() - e.noInputBoxSince < NO_INPUT_BOX_TELL_MS) return
+  e.noInputBoxTold = true
+  const b = d.term.buffer.active
+  const output = outputAt.get(id)
+  const facts = [
+    `${e.vendor}, ${e.status}`,
+    `${d.term.cols}x${d.term.rows}, ${b.type} screen, cursor at ${b.cursorX},${b.cursorY}`,
+    !d.host.isConnected ? 'not in the page' : pool && d.host.parentElement === pool ? 'parked' : d.host.offsetParent === null ? 'not shown' : 'shown',
+    looksAfter(id) ? 'looked after here' : 'looked after by another window',
+    e.mailScreenReplayed ? 'drawn anew' : 'not drawn anew',
+    replaying(d) ? 'still drawing' : 'drawn',
+    output === undefined ? 'no output drawn' : `last output ${Math.round((Date.now() - output) / 1000)} s ago`,
+  ]
+  const shape = screenShape(screenLines(id, 40, { currentScreen: true, withoutDim: true }))
+  console.warn(`${FOR_THE_LOG}Held mail found no input box on the screen of ${id} for ${Math.round((Date.now() - e.noInputBoxSince) / 1000)} s (${facts.join('; ')}). Its last lines, words hidden: ${JSON.stringify(shape)}`)
 }
 
 /**
