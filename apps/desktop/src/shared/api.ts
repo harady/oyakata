@@ -347,6 +347,18 @@ export type ReviewCommentWrite = { id: number; login: string; url: string } & (
   { kind: 'reply'; body: string } | { kind: 'reaction'; reaction: typeof GITHUB_REACTIONS[number] }
 )
 
+export interface ChangesPublishState {
+  branch: string
+  revision: string
+  staged: string[]
+  commitRevision?: string
+  origin?: string
+  github?: string
+}
+export interface PullRequestDraft { login: string; base: string; title: string; body: string }
+export type PullRequestDraftResult = { ok: true; draft: PullRequestDraft } | { ok: false; error: string }
+export type PublishResult = { ok: true; url?: string } | { ok: false; error: string }
+
 export type OperationResult = 'ok' | 'failed' | 'filtered' | 'stale'
 export interface GitOperation { kind: 'merge' | 'rebase'; token: string; conflicts: string[] }
 export interface ProjectTools {
@@ -504,7 +516,17 @@ export interface OyakataApi {
   comparisonBranches(folder: string): Promise<string[]>
   /** The recent commits reachable from the checked-out commit. */
   comparisonCommits(folder: string): Promise<ComparisonCommit[]>
-  /** Stage or unstage a file listed under uncommitted changes. */
+  /** The branch, staged files and origin of a checkout, with the revisions its actions must match. */
+  changesPublishState(folder: string): Promise<ChangesPublishState | null>
+  /** Commit only what is staged, if the checkout still matches the reviewed revision. */
+  commitStagedChanges(folder: string, revision: string, message: string): Promise<PublishResult>
+  /** Push the checked-out branch to origin, if the checkout still matches the confirmed revision. */
+  pushChangesBranch(folder: string, revision: string): Promise<PublishResult>
+  /** The account, base and default title a new pull request would use. */
+  previewChangesPullRequest(folder: string, revision: string): Promise<PullRequestDraftResult>
+  /** Create the pull request shown in the draft, for the pushed branch. */
+  publishChangesPullRequest(folder: string, revision: string, draft: PullRequestDraft): Promise<PublishResult>
+  /** Discard a file's uncommitted changes. */
   discardChangeFile(folder: string, path: string, untracked: boolean): Promise<OperationResult>
   gitOperation(folder: string): Promise<GitOperation | null>
   abortGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>

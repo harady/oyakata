@@ -11,6 +11,7 @@ import { t } from './i18n'
 import { RequestedChangeContext } from './requestedChange'
 import type { OpenChangeRequest } from '@oyakata/core'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
+import { ChangesPublish } from './changesPublish'
 import { ChangesFindContext, ChangesFindScope } from './changesFind'
 import { withoutTrimChanges } from './diffWhitespace'
 import type { ChangeConflict, ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, GitOperation, ImageChange } from '../../shared/api'
@@ -322,6 +323,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       {reviewSessionId ? comparePicker : null}
       {lastTurn ? <LastTurnChanges key={reviewSessionId + ':' + folder} sessionId={reviewSessionId} folder={folder} busy={props.busy} /> : <>
         <ChangesTotal folder={folder} />
+        {(branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
+          folder={folder} disabled={indexPending} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
         {props.notes && <NotesBar notes={props.notes} />}
         {operation && <div className="changes-git-operation">
           <span>{t(operation.kind === 'merge' ? 'Merge in progress' : 'Rebase in progress')}</span>

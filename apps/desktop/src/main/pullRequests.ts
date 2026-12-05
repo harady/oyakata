@@ -33,7 +33,7 @@ import {
   type PullRequestToWorkOn,
 } from '@oyakata/core'
 import { repositoryRoot, SAFE_GIT_ENV } from './worktrees'
-import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type ReviewCommentWrite } from '../shared/api'
+import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -147,7 +147,7 @@ function gh(root: string | undefined, args: string[], maxBuffer = 4 * 1024 * 102
   return new Promise((resolve) => {
     // gh runs git in the repository to find it on GitHub: no command its configuration names runs.
     const child = execFileHidden('gh', args, { cwd: root, timeout: GH_TIMEOUT_MS, maxBuffer,
-      env: { ...process.env, ...SAFE_GIT_ENV, ...(credential?.token ? { GH_TOKEN: credential.token } : {}) },
+      env: { ...process.env, ...SAFE_GIT_ENV, GH_PROMPT_DISABLED: '1', ...(credential?.token ? { GH_TOKEN: credential.token } : {}) },
     }, (err, stdout, stderr) => {
       const out = String(stdout ?? '')
       if (!err) return resolve({ out, failed: false })
@@ -281,12 +281,8 @@ export async function writePullRequestReviewComment(root: unknown, number: unkno
     let token: string | undefined
     if (!stand) {
       // Pin the exact credential for both the account check and the write.
-      token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN
-      if (!token) {
-        const auth = await gh(target.root, ['auth', 'token', '--hostname', 'github.com'], 32 * 1024)
-        if (auth.failed || !auth.out.trim()) return { ok: false, error: GITHUB_READ_MESSAGES.authentication }
-        token = auth.out.trim()
-      }
+      token = await githubCredential(target.root) ?? undefined
+      if (!token) return { ok: false, error: GITHUB_READ_MESSAGES.authentication }
     }
     const actor = await pullRequestReviewActor(root, number, token)
     if (!actor.ok) return actor
@@ -314,6 +310,87 @@ export async function writePullRequestReviewComment(root: unknown, number: unkno
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   } finally {
     writingReviewComments.delete(key)
+  }
+}
+
+type CreateFixture = { login: string; repo: string; base: string; published?: string; url: string }
+const createFixturePath = () => process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_CREATE_PR : undefined
+const createFixture = (): CreateFixture | undefined => {
+  const fixture = createFixturePath()
+  if (fixture) return JSON.parse(readFileSync(fixture, 'utf8'))
+}
+
+async function githubCredential(root: string): Promise<string | null> {
+  const inherited = process.env.GH_TOKEN || process.env.GITHUB_TOKEN
+  if (inherited) return inherited
+  const auth = await gh(root, ['auth', 'token', '--hostname', 'github.com'], 32 * 1024)
+  return auth.failed ? null : auth.out.trim() || null
+}
+
+type PullRequestTargetResult = { ok: true; login: string; base: string } | { ok: false; error: string }
+const publishProblem = (error: string) => ({ ok: false as const, error })
+
+async function pullRequestTarget(root: string, repo: string, branch: string, head: string, fixture: CreateFixture | undefined, token?: string): Promise<PullRequestTargetResult> {
+  let login: string
+  let base: string
+  let published: string | undefined
+  if (fixture) {
+    if (repo !== fixture.repo) return publishProblem('There is no such GitHub repository.')
+    login = fixture.login
+    base = fixture.base
+    published = fixture.published
+  } else {
+    const account = await gh(root, ['api', '--hostname', 'github.com', 'user', '--jq', '.login'], 64 * 1024, false, { token })
+    if (account.failed) return publishProblem(GITHUB_READ_MESSAGES[account.kind])
+    login = account.out.trim()
+    const found = await gh(root, ['api', '--hostname', 'github.com', `repos/${repo}`, '--jq', '.default_branch'], 128 * 1024, false, { token })
+    if (found.failed) return publishProblem(GITHUB_READ_MESSAGES[found.kind])
+    base = found.out.trim()
+    const ref = branch.split('/').map(encodeURIComponent).join('/')
+    const remote = await gh(root, ['api', '--hostname', 'github.com', `repos/${repo}/git/ref/heads/${ref}`, '--jq', '.object.sha'], 128 * 1024, false, { token })
+    if (remote.failed && remote.kind !== 'not-found') return publishProblem(GITHUB_READ_MESSAGES[remote.kind])
+    published = remote.failed ? undefined : remote.out.trim()
+  }
+  if (!/^[\w-]{1,100}$/.test(login) || !base || /[\s\0]/.test(base)) return publishProblem(GITHUB_READ_MESSAGES.failed)
+  if (base === branch) return publishProblem('Choose a branch other than the default branch for a pull request.')
+  if (published !== head) return publishProblem('Push this branch to origin before creating its pull request.')
+  return { ok: true, login, base }
+}
+
+export async function prepareGitHubPullRequest(root: string, repo: string, branch: string, head: string): Promise<PullRequestDraftResult> {
+  try {
+    const context = await pullRequestTarget(root, repo, branch, head, createFixture())
+    return context.ok ? { ok: true, draft: { login: context.login, base: context.base, title: branch.slice(0, 256), body: '' } } : context
+  } catch {
+    return publishProblem(GITHUB_READ_MESSAGES.failed)
+  }
+}
+
+export async function createGitHubPullRequest(root: string, repo: string, branch: string, head: string, draft: PullRequestDraft): Promise<PublishResult> {
+  try {
+    const fixture = createFixture()
+    const token = fixture ? undefined : await githubCredential(root) ?? undefined
+    if (!fixture && !token) return publishProblem(GITHUB_READ_MESSAGES.authentication)
+    const context = await pullRequestTarget(root, repo, branch, head, fixture, token)
+    if (!context.ok) return context
+    if (context.login.toLowerCase() !== draft.login.toLowerCase()) return publishProblem('The GitHub account changed. Reopen this action and try again.')
+    if (context.base !== draft.base) return publishProblem('The default branch changed. Reopen this action and try again.')
+    const input = { base: context.base, head: branch, title: draft.title.trim(), body: draft.body }
+    let url: unknown
+    if (fixture) {
+      appendFileSync(createFixturePath() + '.writes', JSON.stringify({ repo, login: context.login, ...input }) + '\n')
+      url = fixture.url
+    } else {
+      // The REST endpoint creates from the published ref; gh does not push or fork along the way.
+      const sent = await gh(root, ['api', '--hostname', 'github.com', '--method', 'POST', `repos/${repo}/pulls`, '--input', '-'],
+        1024 * 1024, false, { token, input: JSON.stringify(input) })
+      if (sent.failed) return publishProblem(GITHUB_READ_MESSAGES[sent.kind])
+      url = (JSON.parse(sent.out) as { html_url?: unknown }).html_url
+    }
+    const created = pullRequestAsked(url)
+    return typeof url === 'string' && created?.repo === repo.toLowerCase() ? { ok: true, url } : publishProblem(GITHUB_READ_MESSAGES.failed)
+  } catch {
+    return publishProblem(GITHUB_READ_MESSAGES.failed)
   }
 }
 
