@@ -2221,6 +2221,8 @@ function killSession(sessionId: string): void {
   endedAgents.delete(sessionId)
   markTails.delete(sessionId)
   claudeSessions.delete(sessionId)
+  // Its exit, once ptys no longer holds it, cleans up nothing (see runTerminal): forgotten here.
+  lastContext.delete(sessionId)
   codexSessions.delete(sessionId)
   releaseSession(sessionId)
   removeHookSettings(sessionId)
