@@ -144,6 +144,14 @@ export interface TerminalSize {
   rows: number
 }
 
+export interface ProjectPreview {
+  id: string
+  name: string
+  executable: string
+}
+
+export type SpawnReply = { ok: true; statusSource: StatusSource; previewUrl?: string } | { ok: false; error: string }
+
 export interface SpawnRequest {
   sessionId: string
   vendor: VendorId
@@ -167,6 +175,8 @@ export interface SpawnRequest {
   env?: Record<string, string>
   /** A plain shell session: the shell to start, and its arguments, instead of the default one. */
   shell?: { file: string; args: string[] }
+  /** A preview explicitly selected from the shell's project configuration. */
+  projectPreview?: string
   /** The worktree a setup shell is preparing. */
   worktreeSetup?: SessionWorktree
   /**
@@ -264,16 +274,45 @@ export interface ChangeContextRequest {
 }
 
 /** Where the committed list and its file diffs are read from. A string is a local branch name. */
-export type ChangesComparison = string | { commit: string }
+export type ChangesComparison = string | { commit: string; since?: true }
 export interface ComparisonCommit {
   id: string
   subject: string
+}
+
+export type CreateFolderEntryReply = { path: string } | { error: 'name' | 'exists' | 'unavailable' | 'protected' }
+export interface FolderTextMatch {
+  path: string
+  relative: string
+  line: number
+  column: number
+  preview: string
+}
+export interface FolderTextSearch {
+  matches: FolderTextMatch[]
+  limited: boolean
+}
+
+export type PullRequestStateReply = { ok: true; pullRequest: PullRequest } | { ok: false; error: string }
+export interface GitHubIssue {
+  number: number
+  title: string
+  state: 'open' | 'closed'
+  url: string
+  updatedAt: string
 }
 
 export interface ImageChange {
   /** null for an absent side; 'unavailable' for a side too large or unreadable. */
   before: string | null
   after: string | null
+}
+
+export type ConflictVersion = { text: string } | 'absent' | 'unavailable'
+export interface ChangeConflict {
+  base: ConflictVersion
+  current: ConflictVersion
+  incoming: ConflictVersion
 }
 
 export interface CodexSideQuestion {
@@ -294,7 +333,37 @@ export type CodexTurnDiff =
   | { turnId: string; status: 'working' | 'unavailable' | 'too-large' }
   | { turnId: string; status: 'ready'; diff: string }
 
+export const GITHUB_REACTIONS = ['+1', '-1', 'laugh', 'confused', 'heart', 'hooray', 'rocket', 'eyes'] as const
+export interface PullRequestReviewComment {
+  id: number
+  replyTo?: number
+  path: string
+  line?: number
+  body: string
+  author: string
+  reactions: number
+}
+export type ReviewCommentWrite = { id: number; login: string; url: string } & (
+  { kind: 'reply'; body: string } | { kind: 'reaction'; reaction: typeof GITHUB_REACTIONS[number] }
+)
+
+export type OperationResult = 'ok' | 'failed' | 'filtered' | 'stale'
+export interface GitOperation { kind: 'merge' | 'rebase'; token: string; conflicts: string[] }
+export interface ProjectTools {
+  servers: string[]
+  skills: { name: string; source: string }[]
+  plugins: { name: string; enabled: boolean }[]
+}
+
+export interface MemorySnapshot {
+  freeBytes: number
+  totalBytes: number
+  appWorkingSetBytes: number | null
+}
+
 export interface OyakataApi {
+  projectTools(folder: string): Promise<ProjectTools | null>
+  memorySnapshot(): Promise<MemorySnapshot>
   platform: string
   /** An automated test drives this window (it is hidden, and counts as the one in front). */
   testRun: boolean
@@ -418,6 +487,7 @@ export interface OyakataApi {
   imageFile(path: string, cwd?: string): Promise<string | null>
   /** The main folder of the git repository a folder is in, or null when it is in none. */
   repositoryRoot(folder: string): Promise<string | null>
+  projectPreviews(folder: string): Promise<{ entries: ProjectPreview[]; invalid?: true }>
   /** The worktrees of the repository a folder is in (but its main folder), or null outside git. */
   listWorktrees(folder: string): Promise<WorktreeList | null>
   /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
@@ -435,6 +505,9 @@ export interface OyakataApi {
   /** The recent commits reachable from the checked-out commit. */
   comparisonCommits(folder: string): Promise<ComparisonCommit[]>
   /** Stage or unstage a file listed under uncommitted changes. */
+  discardChangeFile(folder: string, path: string, untracked: boolean): Promise<OperationResult>
+  gitOperation(folder: string): Promise<GitOperation | null>
+  abortGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>
   stageChangeFile(folder: string, stage: boolean, path: string, oldPath?: string): Promise<StageChangeResult>
   /** Stage one unstaged hunk, or unstage one staged hunk from the displayed revision. */
   stageDiffHunk(folder: string, scope: 'staged' | 'unstaged', path: string, revision: string, hunk: number): Promise<StageHunkResult>
@@ -455,19 +528,29 @@ export interface OyakataApi {
   readTextFile(path: string): Promise<TextFile>
   /** Resolve a diff path to a file that still exists in this session's working folder. */
   changeFilePath(folder: string, path: string): Promise<string | null>
+  fileEditorDiff(path: string): Promise<ChangePatch | null>
+  createFolderEntry(folder: string, sub: string, name: string, directory: boolean): Promise<CreateFolderEntryReply>
+  searchFolderText(folder: string, sub: string, query: string): Promise<FolderTextSearch | null>
   /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
   /** The two image versions for one file in this changes view. */
   changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ImageChange | null>
+  changeConflict(folder: string, path: string): Promise<ChangeConflict | null>
   /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
   changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison, context?: ChangeContextRequest): Promise<ChangePatch | null>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
   pullRequestChecks(items: { root: string; number: number }[]): Promise<Record<string, PullRequestCheck[]>>
+  listPullRequestReviewComments(root: string, number: number): Promise<{ ok: true; comments: PullRequestReviewComment[] } | { ok: false; error: string }>
+  pullRequestReviewActor(root: string, number: number): Promise<{ ok: true; login: string } | { ok: false; error: string }>
+  writePullRequestReviewComment(root: string, number: number, request: ReviewCommentWrite): Promise<{ ok: true } | { ok: false; error: string }>
   pullRequestActivity(root: string, number: number): Promise<{ ok: true; activity: PullRequestActivity } | { ok: false; error: string }>
+  changePullRequestState(root: string, branch: string, confirmedUrl: string, state: 'open' | 'closed'): Promise<PullRequestStateReply>
+  githubIssues(folder: string): Promise<{ ok: true; issues: GitHubIssue[] } | { ok: false; error: string }>
   githubBudget(): Promise<{ ok: true; rows: GitHubBudgetRow[] } | { ok: false; error: string }>
   /** The message asking an agent to fix a pull request's failing checks (with the ends of their logs), or why there is none. */
+  pullRequestCheckLog(root: string, number: number, link: string): Promise<{ ok: true; text: string } | { ok: false; error: string }>
   fixChecksText(root: string, number: number): Promise<{ ok: true; text: string } | { ok: false; error: string }>
   /** Opens the page of a branch's pull request in the browser. False when none was found. */
   openPullRequest(root: string, branch: string): Promise<boolean>
@@ -530,7 +613,7 @@ export interface OyakataApi {
    * Subscription usage for the usage bar. Vendors are asked with the given
    * commands; `force` asks again now instead of using a recent reading.
    */
-  readUsage(commands: Partial<Record<VendorId, string>>, force?: boolean): Promise<VendorUsage[]>
+  readUsage(commands: Partial<Record<VendorId, string>>, force?: boolean, refreshAgy?: boolean): Promise<VendorUsage[]>
   /** New usage readings (a Claude Code session replied, or Codex was read). */
   onUsage(listener: (list: VendorUsage[]) => void): () => void
   /** Lets the window frame and native controls follow the Theme setting. */
@@ -602,7 +685,7 @@ export interface OyakataApi {
   setChatsShown(sessionIds: string[]): void
   onApprovalRequest(listener: (request: ApprovalRequest) => void): () => void
   onApprovalCleared(listener: (id: string, sessionId: string) => void): () => void
-  spawn(req: SpawnRequest): Promise<{ ok: true; statusSource: StatusSource } | { ok: false; error: string }>
+  spawn(req: SpawnRequest): Promise<SpawnReply>
   /** Whether a session host left running when the app last went runs this session's terminal still. */
   adoptable(sessionId: string): Promise<boolean>
   /** The sessions the app has: a terminal a session host left running for any other ends. */
@@ -687,4 +770,4 @@ export interface OyakataApi {
 export type MenuAction =
   | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll'
   | 'zoomIn' | 'zoomOut' | 'resetZoom' | 'fullScreen' | 'reload' | 'devTools'
-  | 'minimize' | 'maximize' | 'close' | 'quit' | 'about' | 'logs' | 'reportProblem'
+  | 'minimize' | 'maximize' | 'close' | 'quit' | 'about' | 'logs' | 'reportProblem' | 'copyProblemReport'

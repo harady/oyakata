@@ -237,5 +237,14 @@ test('recent folders: most recently used first, each once, drafts left out', () 
     s('d', '/w/new', 20, { draft: true as const }),
   ])
   assert.deepEqual(folders, ['/w/api/', '/w/web'])
+  // A worktree counts as its repository: made for a session, or a folder of one chosen by hand.
+  const trees = recentFolders([
+    s('e', '/w/api-wt/feature', 5, { worktree: { root: '/w/api', path: '/w/api-wt/feature', branch: 'feature' } }),
+    s('f', '/w/app/.claude/worktrees/sub1/oyakata', 6),
+    s('g', '/w/app/.claude/worktrees/sub2', 7),
+    s('h', '/w/web', 1),
+  ])
+  assert.deepEqual(trees, ['/w/app', '/w/api', '/w/web'])
+  assert.deepEqual(recentFolders([s('i', 'C:\\w\\app\\.claude\\worktrees\\sub2', 1)]), ['C:\\w\\app'])
   assert.equal(titleFromMessage('x'.repeat(80)).length, 60)
 })

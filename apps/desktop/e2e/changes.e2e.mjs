@@ -13,6 +13,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdir
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advancePageTime } from './testClock.mjs'
+import { captureWindow } from './captureWindow.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -147,13 +148,7 @@ const page = await app.firstWindow()
 const shot = async (name, region) => {
   const box = await region?.boundingBox()
   const area = box && { x: Math.floor(box.x), y: Math.floor(box.y), width: Math.ceil(box.width), height: Math.ceil(box.height) }
-  const b64 = await app.evaluate(async ({ BrowserWindow }, area) => {
-    const wc = BrowserWindow.getAllWindows()[0].webContents
-    wc.invalidate()
-    await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage(area)).toPNG().toString('base64')
-  }, area)
-  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+  await captureWindow(app, join(shotsDir, name), area)
 }
 
 try {
@@ -221,20 +216,20 @@ try {
   await page.evaluate(() => window.oyakata.setUnread('s_tree', false))
   check('reading the worktree restores its project heading', await until(page, () => projectName.evaluate((el) => !el.classList.contains('unread')).catch(() => false)))
 
-  const chip = page.locator('.pane-head .changes-chip')
-  check('a session on a branch of its own says what it changed, in its header', await chip.waitFor({ timeout: 15000 }).then(() => true, () => false))
-  // feature.ts +3 (committed), README.md +1 −1 and notes.md +2 (not committed).
-  check('in lines added and removed over both groups', (await chip.textContent()).replace(/\s+/g, ' ').trim() === '+6 −1', await chip.textContent())
-  check('and how many files, for the pointer and a screen reader', (await chip.getAttribute('aria-label')) === `${linked ? 4 : 3} files changed: 6 lines added, 1 removed`, await chip.getAttribute('aria-label'))
-  check('the chip explains its line counts without adding another control',
-    (await chip.getAttribute('title')).includes('Source and other files: +6 −1') &&
-    (await chip.getAttribute('aria-description')) === 'Source and other files: +6 −1')
-
-  await chip.click()
+  // The Changes panel at the side says what the folder changed, in one line at its top.
+  await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
+  await page.keyboard.press('Control+Shift+D')
   const frame = page.locator('.right-side')
-  check('the chip opens the changes in the right sidebar', await frame.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  const chip = frame.locator('.changes-total')
+  check('a session on a branch of its own says what it changed, at the top of its Changes panel', await chip.waitFor({ timeout: 15000 }).then(() => true, () => false))
+  check('the pane header has no changes button', (await page.locator('.pane-head .changes-chip').count()) === 0)
+  // feature.ts +3 (committed), README.md +1 −1 and notes.md +2 (not committed).
+  check('in lines added and removed over both groups, with how many files', (await chip.textContent()).replace(/\s+/g, ' ').trim() === `${linked ? 4 : 3} files +6 −1`, await chip.textContent())
+  check('and how many files, for the pointer and a screen reader', (await chip.getAttribute('aria-label')) === `${linked ? 4 : 3} files changed: 6 lines added, 1 removed`, await chip.getAttribute('aria-label'))
+  check('the line explains its counts without adding another control', (await chip.getAttribute('title')).includes('Source and other files: +6 −1'))
+
+  check('Ctrl+Shift+D opened the changes in the right sidebar', await frame.waitFor({ timeout: 5000 }).then(() => true, () => false))
   check('on its Changes tab, under the folder’s name', (await frame.locator('[role="tab"][aria-selected="true"]').textContent()) === 'Changes' && (await frame.locator('.right-side-folder').textContent()) === 'feature')
-  check('the chip says they are shown', (await chip.getAttribute('aria-pressed')) === 'true')
   const group = (name) => frame.locator('.changes-group', { has: page.locator('h3', { hasText: name }) })
   const uncommitted = group('Not committed')
   const committed = group('Committed on this branch')
@@ -279,6 +274,17 @@ try {
     finishAdds.some((line) => line.includes('export const c = 3')) && !finishAdds.some((line) => line.includes('export const a = 1')))
   check('selecting a commit keeps the current uncommitted list', await uncommitted.locator('.changes-file-row', { hasText: 'README.md' }).count() === 1)
   await shot('changes-single-commit.png')
+  await comparison.selectOption(`since:${featureCommit}`)
+  const sinceFeature = group(`Changes since ${featureCommit.slice(0, 8)}`)
+  await sinceFeature.locator('.changes-file-row').click()
+  await sinceFeature.locator('.diff-box').waitFor()
+  const sinceAdds = await sinceFeature.locator('.diff-line.add').allTextContents()
+  check('comparing since a commit shows later committed lines, not the selected commit’s own changes',
+    sinceAdds.length === 2 && sinceAdds.some((line) => line.includes('export const c = 3')) &&
+    !sinceAdds.some((line) => line.includes('export const a = 1')), sinceAdds.join('|'))
+  await comparison.selectOption(`since:${finishCommit}`)
+  check('comparing since HEAD has no committed changes and keeps working changes visible',
+    await frame.getByText('No committed changes for this comparison.').waitFor().then(() => uncommitted.isVisible()))
   await comparison.selectOption('')
   await group('since origin/main').getByRole('button', { name: /feature\.ts/ }).click()
   await committedDiff.waitFor()
@@ -294,6 +300,19 @@ try {
   const readmeDiff = uncommitted.locator('.changes-file.open', { hasText: 'README.md' }).locator('.diff-box')
   check('a changed file shows what was taken out and put in', await readmeDiff.waitFor({ timeout: 5000 }).then(async () => /One line\.[\s\S]*One line, changed\./.test(await readmeDiff.textContent()), () => false))
   await shot('changes-1-frame.png')
+  await newDiff.getByRole('button', { name: 'Add a note on line 2' }).press('c')
+  await noteOnSecondLine.fill('Keep this finding for later.')
+  await noteOnSecondLine.press('Control+Enter')
+  const noteCard = newDiff.locator('.diff-note').filter({ hasText: 'Keep this finding for later.' })
+  await noteCard.getByRole('button', { name: 'Resolve note' }).click()
+  check('resolving a note folds its body and removes it from the send queue',
+    !await noteCard.getByText('Keep this finding for later.', { exact: true }).isVisible() &&
+    await frame.getByText('All notes resolved', { exact: true }).isVisible())
+  await noteCard.getByText('Resolved note', { exact: true }).click()
+  check('a resolved note can still be read', await noteCard.getByText('Keep this finding for later.', { exact: true }).isVisible())
+  await noteCard.getByRole('button', { name: 'Reopen note' }).click()
+  check('reopening an unsent note restores it to the queue', await frame.getByText('1 note to send', { exact: true }).isVisible())
+  await noteCard.getByRole('button', { name: 'Delete note' }).click()
 
   await uncommitted.locator('.changes-file-row', { hasText: 'notes.md' }).click()
   const readmePatch = readmeDiff.locator('pre')
@@ -460,6 +479,33 @@ try {
     return text.includes('Staged line.') && text.includes('Working copy line.') && text.includes('untracked-after-stage[1].txt')
   }))
   await shot('changes-stage-file.png')
+  const discard = (name) => unstaged.getByRole('button', { name: `Discard changes in ${name}`, exact: true })
+  const latestQuestion = () => page.evaluate(() => globalThis.oyakataTestDialogs.at(-1) ?? '')
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Discard the unstaged changes in this file?' })
+  await discard('README.md').click()
+  check('discard confirmation names the file and cancelling keeps the working edit',
+    (await latestQuestion()).includes('"README.md"') && readFileSync(join(tree, 'README.md'), 'utf8').includes('Working copy line.'))
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
+  await discard('README.md').click()
+  check('discard restores the index version without touching the staged text',
+    await until(page, () => readFileSync(join(tree, 'README.md'), 'utf8').includes('Staged line.')) &&
+    git(tree, 'show', ':README.md').includes('Staged line.'))
+  writeFileSync(join(tree, 'discard[1].txt'), 'Confirmed deletion.\n')
+  writeFileSync(join(tree, 'discard1.txt'), 'Keep this neighbor.\n')
+  await advancePageTime(page, 5_500)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await discard('discard[1].txt').click()
+  check('discard identifies an untracked deletion and removes just that literal file',
+    (await latestQuestion()).includes('Permanently delete this untracked file?') &&
+    (await latestQuestion()).includes('"discard[1].txt"') &&
+    await until(page, () => !existsSync(join(tree, 'discard[1].txt'))) && existsSync(join(tree, 'discard1.txt')))
+  rmSync(join(tree, 'discard1.txt'))
+  check('an outside path and the wrong file kind cannot be discarded',
+    await page.evaluate((folder) => window.oyakata.discardChangeFile(folder, '../untouched.txt', true), tree) === 'failed' &&
+    await page.evaluate((folder) => window.oyakata.discardChangeFile(folder, 'README.md', true), tree) === 'stale')
+  writeFileSync(join(tree, 'README.md'), '# app\n\nWorking copy line.\n')
+  await advancePageTime(page, 5_500)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
 
   const stageFile = (name) => unstaged.getByRole('button', { name: `Stage ${name}`, exact: true })
   const unstageFile = (name) => staged.getByRole('button', { name: `Unstage ${name}`, exact: true })
@@ -681,6 +727,71 @@ try {
     await until(page, async () => (await localCommitted.count()) === 1 && (await localCommitted.locator('h3').textContent()).includes('since main') && (await localCommitted.locator('.changes-name').allTextContents()).join(',') === 'b.txt'),
     (await frame.count()) ? await frame.textContent() : 'no frame',
   )
+
+  const nested = 'src/nested/review.txt'
+  mkdirSync(join(localTree, 'src', 'nested'), { recursive: true })
+  writeFileSync(join(localTree, nested), 'nested review text\n')
+  writeFileSync(join(localTree, 'a.txt'), 'current text\n')
+  git(localTree, 'add', 'a.txt')
+  git(localTree, 'commit', '-q', '-m', 'Current version')
+  writeFileSync(join(local, 'a.txt'), 'incoming text\n')
+  git(local, 'add', 'a.txt')
+  git(local, 'commit', '-q', '-m', 'Incoming version')
+  try { git(localTree, 'merge', '--no-edit', 'main') } catch (error) {
+    if (error.status !== 1) throw error
+  }
+  const conflictIndex = git(localTree, 'ls-files', '--unmerged')
+  check('the fixture has all three conflict stages', conflictIndex.split('\n').length === 3)
+  await page.getByRole('tab', { name: 'Files', exact: true }).click()
+  await page.getByRole('tab', { name: 'Changes', exact: true }).click()
+  const nestedFolder = uncommitted.locator('.changes-folder').filter({ has: page.locator('summary', { hasText: /^nested$/ }) }).last()
+  const nestedRow = nestedFolder.getByRole('button', { name: /review\.txt/ })
+  await nestedRow.click()
+  const nestedDiff = nestedFolder.locator('.diff-box pre')
+  await nestedDiff.waitFor()
+  await nestedFolder.locator('summary').click()
+  check('a changed folder can collapse without discarding its loaded diff', !await nestedRow.isVisible())
+  await uncommitted.getByRole('button', { name: /a\.txt/ }).press('Control+f')
+  await find.fill('nested review text')
+  check('find reopens the folders for a result in a loaded diff',
+    await until(page, async () => await nestedDiff.locator('mark').isVisible()))
+  await find.press('Escape')
+  const conflictRow = uncommitted.locator('.changes-file').filter({ has: page.locator('.changes-name', { hasText: /^a\.txt$/ }) })
+  await conflictRow.locator('.changes-file-row').click()
+  const versions = conflictRow.getByRole('region', { name: 'Merge conflict' })
+  await versions.waitFor()
+  check('conflict shows the ancestor, current and incoming index versions',
+    (await versions.locator('pre').allTextContents()).join('|') === 'a\n|current text\n|incoming text\n')
+  check('viewing a conflict leaves the index and the working file intact',
+    git(localTree, 'ls-files', '--unmerged') === conflictIndex && readFileSync(join(localTree, 'a.txt'), 'utf8').includes('<<<<<<<'))
+  await shot('changes-conflict.png', frame)
+  const abortMerge = frame.getByRole('button', { name: 'Abort merge…' })
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Abort the merge?' })
+  await abortMerge.click()
+  check('cancelling abort leaves the conflict in place', (await latestQuestion()).includes('Abort the merge?') &&
+    git(localTree, 'ls-files', '--unmerged') === conflictIndex)
+  const merge = await page.evaluate((folder) => window.oyakata.gitOperation(folder), localTree)
+  check('an obsolete operation token cannot abort the current merge', await page.evaluate((folder) =>
+    window.oyakata.abortGitOperation(folder, 'merge', 'obsolete'), localTree) === 'stale')
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
+  await abortMerge.click()
+  check('abort merge restores the current checkout and keeps an unrelated untracked file',
+    await until(page, async () => !await abortMerge.count()) &&
+    git(localTree, 'ls-files', '--unmerged') === '' &&
+    readFileSync(join(localTree, 'a.txt'), 'utf8').replace(/\r\n/g, '\n') === 'current text\n' && existsSync(join(localTree, nested)))
+  try { git(localTree, 'rebase', 'main') } catch (error) {
+    if (error.status !== 1) throw error
+  }
+  await advancePageTime(page, 5_500)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  const abortRebase = frame.getByRole('button', { name: 'Abort rebase…' })
+  await abortRebase.waitFor()
+  check('a merge token cannot abort a rebase', await page.evaluate(([folder, token]) =>
+    window.oyakata.abortGitOperation(folder, 'merge', token), [localTree, merge.token]) === 'stale')
+  await abortRebase.click()
+  check('abort rebase asks and returns to the original branch', (await latestQuestion()).includes('Abort the rebase?') &&
+    await until(page, async () => !await abortRebase.count()) &&
+    git(localTree, 'branch', '--show-current') === 'side' && git(localTree, 'ls-files', '--unmerged') === '')
 
   // The sidebar follows the tab shown, a session not on a branch of its own too: its own folder's.
   await page.locator('.pane .tab', { hasText: 'In the repository' }).click()

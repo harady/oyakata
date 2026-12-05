@@ -5,6 +5,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { wrapHeavy } from './turn.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const project = resolve(here, '../../..')
@@ -180,6 +181,7 @@ async function main() {
     },
   })
   if (values.help) return console.log(usage)
+  wrapHeavy('perf-compare')
   const runs = Number(values.runs)
   if (!/^[0-9]+$/.test(values.runs) || !Number.isSafeInteger(runs) || runs < 1) {
     throw new Error('--runs must be a positive integer.')

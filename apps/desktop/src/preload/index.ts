@@ -8,6 +8,8 @@ const api: OyakataApi = {
   // Tests set OYAKATA_LANGUAGE=en so they read the same words on any system.
   languageOverride: process.env.OYAKATA_LANGUAGE ?? '',
   appInfo: () => ipcRenderer.invoke('app:info'),
+  projectTools: (folder) => ipcRenderer.invoke('project:tools', folder),
+  memorySnapshot: () => ipcRenderer.invoke('app:memory'),
   updateStatus: () => ipcRenderer.invoke('update:status'),
   onUpdateStatus: (listener) => {
     const handler = (_e: IpcRendererEvent, status: UpdateStatus) => listener(status)
@@ -126,7 +128,7 @@ const api: OyakataApi = {
   defaultPermission: (vendor, cwd) => ipcRenderer.invoke('agent:default-permission', vendor, cwd),
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
   hasWindowsWslShell: () => ipcRenderer.invoke('shell:wsl-available'),
-  readUsage: (commands, force) => ipcRenderer.invoke('usage:read', commands, force === true),
+  readUsage: (commands, force, refreshAgy) => ipcRenderer.invoke('usage:read', commands, force === true, refreshAgy === true),
   onUsage: (listener) => {
     const handler = (_e: IpcRendererEvent, list: VendorUsage[]) => listener(list)
     ipcRenderer.on('usage:changed', handler)
@@ -175,6 +177,7 @@ const api: OyakataApi = {
   imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),
   chatEditorPath: (path, cwd) => ipcRenderer.invoke('file:chat-editor-path', path, cwd),
   repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
+  projectPreviews: (folder) => ipcRenderer.invoke('preview:configurations', folder),
   createWorktree: (folder, options) => ipcRenderer.invoke('worktree:create', folder, options),
   worktreeStartingPoints: (folder) => ipcRenderer.invoke('worktree:from', folder),
   onBrowserOpen: (cb) => {
@@ -218,6 +221,9 @@ const api: OyakataApi = {
   branchChanges: (folder, scope, comparison) => ipcRenderer.invoke('changes:list', folder, scope, comparison),
   comparisonBranches: (folder) => ipcRenderer.invoke('changes:branches', folder),
   comparisonCommits: (folder) => ipcRenderer.invoke('changes:commits', folder),
+  discardChangeFile: (folder, path, untracked) => ipcRenderer.invoke('changes:discard', folder, path, untracked),
+  gitOperation: (folder) => ipcRenderer.invoke('changes:operation', folder),
+  abortGitOperation: (folder, kind, token) => ipcRenderer.invoke('changes:abort', folder, kind, token),
   stageChangeFile: (folder, stage, path, oldPath) => ipcRenderer.invoke('changes:stage', folder, stage, path, oldPath),
   stageDiffHunk: (folder, scope, path, revision, hunk) => ipcRenderer.invoke('changes:stage-hunk', folder, scope, path, revision, hunk),
   folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
@@ -227,6 +233,9 @@ const api: OyakataApi = {
   openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
   closeHtmlPreview: (token) => ipcRenderer.send('html-preview:close', token),
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
+  fileEditorDiff: (path) => ipcRenderer.invoke('files:editor-diff', path),
+  createFolderEntry: (folder, sub, name, directory) => ipcRenderer.invoke('files:create-entry', folder, sub, name, directory),
+  searchFolderText: (folder, sub, query) => ipcRenderer.invoke('files:find-text', folder, sub, query),
   changeFilePath: (folder, path) => ipcRenderer.invoke('files:change-path', folder, path),
   writeTextFile: (path, text, expected, bom) => ipcRenderer.invoke('files:write', path, text, expected, bom),
   watchFolder: (folder) => ipcRenderer.invoke('files:watch', folder),
@@ -237,11 +246,18 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('files:changed', handler)
   },
   changeImages: (folder, group, path, oldPath, scope, comparison) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope, comparison),
+  changeConflict: (folder, path) => ipcRenderer.invoke('changes:conflict', folder, path),
   changeDiff: (folder, group, path, oldPath, scope, comparison, context) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope, comparison, context),
   pullRequests: (roots) => ipcRenderer.invoke('pr:list', roots),
   pullRequestChecks: (items) => ipcRenderer.invoke('pr:checks', items),
+  listPullRequestReviewComments: (root, number) => ipcRenderer.invoke('pr:review-comments', root, number),
+  pullRequestReviewActor: (root, number) => ipcRenderer.invoke('pr:review-actor', root, number),
+  writePullRequestReviewComment: (root, number, request) => ipcRenderer.invoke('pr:review-write', root, number, request),
   pullRequestActivity: (root, number) => ipcRenderer.invoke('pr:activity', root, number),
+  changePullRequestState: (root, branch, confirmedUrl, state) => ipcRenderer.invoke('pr:state', root, branch, confirmedUrl, state),
+  githubIssues: (folder) => ipcRenderer.invoke('github:issues', folder),
   githubBudget: () => ipcRenderer.invoke('github:budget'),
+  pullRequestCheckLog: (root, number, link) => ipcRenderer.invoke('pr:check-log', root, number, link),
   fixChecksText: (root, number) => ipcRenderer.invoke('pr:fix-checks', root, number),
   openPullRequest: (root, branch) => ipcRenderer.invoke('pr:open', root, branch),
   removeWorktree: (root, path, branch, options) => ipcRenderer.invoke('worktree:remove', root, path, branch, options),

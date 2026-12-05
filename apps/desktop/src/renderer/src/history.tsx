@@ -3,9 +3,9 @@
 // the tab is shown and when refreshed; nothing of it runs while the tab is not shown (see
 // main/history.ts for how little of each file is read).
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { folderName, HISTORY_VENDORS, pastConversationIn, pastConversationMatches, planLaunch, vendorById, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript, type VendorId } from '@oyakata/core'
+import { folderName, HISTORY_VENDORS, nestPastConversations, pastConversationIn, pastConversationMatches, planLaunch, vendorById, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript, type VendorId } from '@oyakata/core'
 import { AgentMark } from './agentMark'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
@@ -84,6 +84,30 @@ export function HistoryView(props: {
     [list, foldersKey, query, sort, vendors],
   )
   const now = Date.now()
+  // Runs of scheduled tasks are one group of rows (a row a task), unless a search is looking for them.
+  const grouped = query.trim() === ''
+  const people = nestPastConversations(grouped ? shown.filter((c) => !c.scheduledTask) : shown)
+  const tasks = useMemo(() => {
+    const byName = new Map<string, PastConversation[]>()
+    if (grouped) for (const c of shown) if (c.scheduledTask) byName.set(c.scheduledTask, [...(byName.get(c.scheduledTask) ?? []), c])
+    return [...byName].map(([name, runs]) => ({ name, runs, last: Math.max(...runs.map((r) => r.updatedAt)) })).sort((a, b) => b.last - a.last)
+  }, [shown, grouped])
+  const [tasksOpen, setTasksOpen] = useState(false)
+  const [taskOpen, setTaskOpen] = useState<string | null>(null)
+  const row = (c: PastConversation, depth = 0) => (
+    <HistoryRow
+      key={c.file}
+      c={c}
+      depth={depth}
+      now={now}
+      time={c[sort]}
+      open={open === c.file}
+      inApp={props.inApp.has(conversationKey(c.vendor, c.id))}
+      onToggle={() => setOpen(open === c.file ? null : c.file)}
+      onResume={(view) => props.onResume(c, view)}
+      commandFor={props.commandFor}
+    />
+  )
   return (
     <div className="history">
       <div className="history-bar">
@@ -132,22 +156,31 @@ export function HistoryView(props: {
       </div>
       {sort === 'createdAt' && list?.more && <p className="history-sort-note">{t('Sorted by creation date within the conversations loaded so far.')}</p>}
       <ul className="history-list" aria-label={t('Past conversations')} aria-busy={loading}>
-        {shown.map((c) => {
-          const key = conversationKey(c.vendor, c.id)
-          return (
-            <HistoryRow
-              key={c.file}
-              c={c}
-              now={now}
-              time={c[sort]}
-              open={open === c.file}
-              inApp={props.inApp.has(key)}
-              onToggle={() => setOpen(open === c.file ? null : c.file)}
-              onResume={(view) => props.onResume(c, view)}
-              commandFor={props.commandFor}
-            />
-          )
-        })}
+        {tasks.length > 0 && (
+          <li className="history-group">
+            <button type="button" className="history-head history-group-head" aria-expanded={tasksOpen} onClick={() => setTasksOpen((v) => !v)}>
+              <span aria-hidden>{tasksOpen ? '▾' : '▸'}</span>
+              <span className="history-title">{t('Scheduled tasks')}</span>
+              <span className="history-when">{tasks.length}</span>
+            </button>
+            {tasksOpen && (
+              <ul className="history-list history-tasks">
+                {tasks.map((task) => (
+                  <li key={task.name} className="history-task">
+                    <button type="button" className="history-head" aria-expanded={taskOpen === task.name} onClick={() => setTaskOpen(taskOpen === task.name ? null : task.name)}>
+                      <span aria-hidden>{taskOpen === task.name ? '▾' : '▸'}</span>
+                      <span className="history-title">{task.name}</span>
+                      <span className="history-when">{agoText(task.last, now)}</span>
+                      <span className="history-meta">{t('{n} runs', { n: task.runs.length })}</span>
+                    </button>
+                    {taskOpen === task.name && <ul className="history-list">{task.runs.map((run) => row(run))}</ul>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        )}
+        {people.map(({ c, depth }) => row(c, depth))}
       </ul>
       {list === null ? (
         <p className="changes-none">{t('Reading past conversations…')}</p>
@@ -174,7 +207,7 @@ export function HistoryView(props: {
 }
 
 function HistoryRow(props: {
-  c: PastConversation; now: number; time: number; open: boolean; inApp: boolean
+  c: PastConversation; depth: number; now: number; time: number; open: boolean; inApp: boolean
   onToggle: () => void; onResume: (view?: 'terminal') => void; commandFor: (vendor: VendorId) => string
 }) {
   const { c } = props
@@ -187,7 +220,7 @@ function HistoryRow(props: {
   }, [])
   const meta = [folderName(c.cwd), c.branch].filter(Boolean).join(' · ')
   return (
-    <li className={`history-row${props.open ? ' open' : ''}`}>
+    <li className={`history-row${props.open ? ' open' : ''}${props.depth ? ' started-here' : ''}`} style={props.depth ? ({ '--depth': props.depth } as CSSProperties) : undefined}>
       <button
         ref={row}
         type="button"

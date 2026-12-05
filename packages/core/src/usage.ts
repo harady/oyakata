@@ -141,6 +141,42 @@ export function claudePlanName(subscriptionType: unknown, rateLimitTier: unknown
   return known[type] ?? subscriptionType
 }
 
+/** Quota from the CLI's print-mode /usage envelope. Ignore unrelated output and unmetered buckets. */
+export function parseAgyUsage(output: string, readAt: number): VendorUsage {
+  const base = { vendor: 'antigravity' as const, windows: [], readAt }
+  const json = output.trim()
+  const candidates = [json, ...json.split(/\r?\n/).filter((line) => line.trimStart().startsWith('{'))]
+  for (const candidate of candidates) {
+    let payload: { status?: unknown; command?: { name?: unknown; data?: { groups?: unknown } } } | null
+    try {
+      payload = JSON.parse(candidate)
+    } catch {
+      continue
+    }
+    const command = payload?.command
+    const groups = command?.data?.groups
+    if (payload?.status !== 'SUCCESS' || command?.name !== 'usage' || !Array.isArray(groups)) continue
+    const windows: UsageWindow[] = []
+    for (const group of groups) {
+      if (typeof group?.name !== 'string' || !Array.isArray(group.buckets)) continue
+      const name = group.name.replace(/\s+models?$/i, '').replace(/\s+and\s+/gi, '/').trim()
+      if (!name || name.length > 60) continue
+      for (const bucket of group.buckets) {
+        const left = finite(bucket?.remaining_fraction)
+        if (bucket?.disabled === true || left === null || left < 0 || left > 1) continue
+        const span = bucket.window === 'weekly' ? 'Week' : bucket.window === '5h' ? '5h' : null
+        const label = `${name} · ${span}`
+        if (!span || windows.some((window) => window.label === label)) continue
+        const reset = toMillis(bucket.reset_time)
+        windows.push({ label, usedPercent: (1 - left) * 100, resetsAt: reset !== null && reset > 0 ? reset : null })
+      }
+    }
+    return { ...base, state: windows.length ? 'ok' : 'no-limits', windows }
+  }
+  const signedOut = /not (logged|signed) in|unauthenticated|(?:log|sign)[ -]?in (?:first|required)|please (?:log|sign) in/i.test(output)
+  return { ...base, state: signedOut ? 'signed-out' : 'unavailable' }
+}
+
 /** A sum of money as Grok's billing gives it, `{ val: "12.5" }` or a number. */
 const money = (v: unknown): number | null => finite(v) ?? (v && typeof v === 'object' ? finite(Number((v as { val?: unknown }).val)) : null)
 

@@ -7,11 +7,12 @@ export interface PastConversationList {
   more: boolean
 }
 
-export type HistoryResponse = PastConversationList | PastConversationDetails | PastTranscript | null
+export type HistoryResponse = PastConversationList | PastConversationDetails | PastTranscript | PastConversation | null
 export type HistoryRequest =
   | { kind: 'list'; limit: unknown; fresh: unknown; vendors?: unknown }
   | { kind: 'details'; file: unknown; vendor: unknown }
   | { kind: 'transcript'; file: unknown; vendor: unknown }
+  | { kind: 'find-claude'; vendorSessionId: string }
 
 let worker: Worker | null = null
 let nextId = 0
@@ -63,6 +64,11 @@ export async function listPastConversations(limit: unknown, fresh: unknown, vend
 export async function pastConversationDetails(file: unknown, vendor: unknown): Promise<PastConversationDetails | null> {
   const result = await ask({ kind: 'details', file, vendor })
   return result && 'turns' in result ? result : null
+}
+
+export async function findPastClaudeConversation(vendorSessionId: string): Promise<PastConversation | null> {
+  const result = await ask({ kind: 'find-claude', vendorSessionId })
+  return result && 'vendor' in result ? result : null
 }
 
 export async function pastTranscript(file: unknown, vendor: unknown): Promise<PastTranscript | null> {

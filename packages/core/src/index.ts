@@ -519,11 +519,26 @@ export function continueInChat(state: AppState, sessionId: string): AppState {
 
 export const NEW_SESSION_TITLE = 'New session'
 
-/** Folders of earlier sessions, most recently used first, for the New session page. */
+/**
+ * The main folder of the repository a worktree folder belongs to, or the folder itself.
+ * A session made in a worktree names its repository; a worktree folder chosen by hand is told
+ * by the `.claude/worktrees/<name>` place that agents' tools make them in.
+ */
+function mainFolderOf(s: Pick<Session, 'cwd' | 'worktree'>): string {
+  if (s.worktree?.root) return s.worktree.root
+  const made = /^(.*?)[\\/]\.claude[\\/]worktrees[\\/][^\\/]+(?:[\\/].*)?$/.exec(s.cwd)
+  return made?.[1] || s.cwd
+}
+
+/**
+ * Folders of earlier sessions, most recently used first, for the New session page.
+ * A worktree's folder is not listed on its own: it counts as the repository's main folder
+ * (a worktree is chosen from that folder's own worktree menu).
+ */
 export function recentFolders(sessions: Session[], limit = 6): string[] {
   const used = sessions
     .filter((s) => !s.draft && s.cwd)
-    .map((s) => ({ cwd: s.cwd, at: s.lastActiveAt ?? s.createdAt }))
+    .map((s) => ({ cwd: mainFolderOf(s), at: s.lastActiveAt ?? s.createdAt }))
     .sort((a, b) => b.at - a.at)
   const seen = new Set<string>()
   const out: string[] = []

@@ -238,7 +238,8 @@ async function measureNewSession(page, pane) {
 async function measureTabSwitch(page, pane) {
   const long = pane.getByRole('tab', { name: /Long conversation/ })
   await pane.getByRole('tab', { name: /^Session 1(?:\s|$)/ }).click()
-  await pane.locator('.tab.on .tab-title').filter({ hasText: /^Session 1$/ }).waitFor()
+  // With many tabs a title can be squeezed to no width, so wait for it to be there, not visible.
+  await pane.locator('.tab.on .tab-title').filter({ hasText: /^Session 1$/ }).waitFor({ state: 'attached' })
   const started = performance.now()
   await long.click({ force: true })
   await page.waitForFunction(() => {

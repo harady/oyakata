@@ -35,8 +35,11 @@ test('a pull request’s checks are read from gh, failing and running ones first
 })
 
 test('a check’s GitHub Actions run and job, from its page', () => {
-  assert.deepEqual(actionsJobOf('https://github.com/o/r/actions/runs/123/job/456'), { run: '123', job: '456' })
-  assert.deepEqual(actionsJobOf('https://github.com/o/r/actions/runs/123/job/456?pr=7'), { run: '123', job: '456' })
+  assert.deepEqual(actionsJobOf('https://github.com/o/r/actions/runs/123/job/456'), { repo: 'o/r', run: '123', job: '456' })
+  assert.deepEqual(actionsJobOf('https://github.com/Other-Team/build_checks.2/actions/runs/123/job/456?pr=7'),
+    { repo: 'Other-Team/build_checks.2', run: '123', job: '456' })
+  assert.equal(actionsJobOf('https://github.com/o/../actions/runs/123/job/456'), null)
+  assert.equal(actionsJobOf('https://github.com.evil.example/o/r/actions/runs/123/job/456'), null)
   assert.equal(actionsJobOf('https://github.com/o/r/runs/789'), null)
   assert.equal(actionsJobOf('https://ci.example.com/build/1'), null)
   assert.equal(actionsJobOf(undefined), null)

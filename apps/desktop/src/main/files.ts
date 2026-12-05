@@ -6,13 +6,14 @@
 // folder is never read through a link, and git runs from outside the folder.
 
 import { constants, watch, type FSWatcher } from 'node:fs'
-import { copyFile, cp, lstat, open, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
+import { copyFile, cp, lstat, mkdir, open, opendir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { IpcMain, WebContents } from 'electron'
-import { copyName, insidePath, isNetworkPath, isPdfFile, runsWhenOpened, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
-import { folderOk, gitIn, repoOf, sessionFolderHolding } from './changes'
+import { copyName, insidePath, isNetworkPath, isPdfFile, isProtectedFile, runsWhenOpened, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
+import { changeDiff, folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { readBoundedFile } from './readBoundedFile'
+import type { CreateFolderEntryReply, FolderTextSearch } from '../shared/api'
 
 /** A local file that could execute when opened is only shown in its folder. */
 export function localFileRunsWhenOpened(path: string, mode: number): boolean {
@@ -39,7 +40,7 @@ export async function folderEntries(folder: unknown, sub: unknown): Promise<Fold
     // The real folder must be inside the session's: a link on the way could point anywhere.
     const [root, real] = await Promise.all([realpath(folder), realpath(join(folder, sub))])
     const inside = relative(root, real)
-    if (inside.startsWith('..') || isAbsolute(inside)) return null
+    if (!staysInsideFolder(inside)) return null
     const found = await readdir(real, { withFileTypes: true })
     const entries: FolderEntry[] = []
     for (const d of found) {
@@ -164,7 +165,7 @@ async function fileInSession(path: unknown, fromFolder?: string): Promise<string
   try {
     const [root, real] = await Promise.all([realpath(folder), realpath(path)])
     const inside = relative(root, real)
-    if (!inside || inside.startsWith('..') || isAbsolute(inside)) return null
+    if (!inside || !staysInsideFolder(inside)) return null
     return (await stat(real)).isFile() ? real : null
   } catch {
     return null
@@ -178,6 +179,101 @@ export async function changeFilePath(folder: unknown, path: unknown): Promise<st
   if (!repo) return null
   const file = join(repo.top, path)
   return await fileInSession(file, folder) ? file : null
+}
+
+async function fileEditorDiff(path: unknown) {
+  if (typeof path !== 'string') return null
+  const folder = sessionFolderHolding(path)
+  if (!folder || !await fileInSession(path, folder)) return null
+  const repo = await repoOf(folder)
+  return repo ? changeDiff(folder, 'uncommitted', relative(repo.top, path).split(sep).join('/')) : null
+}
+
+/** The real location must stay inside the session, including all directory links on the way. */
+async function sessionSubfolder(folder: unknown, sub: unknown): Promise<string | null> {
+  if (!folderOk(folder) || typeof sub !== 'string' || (sub !== '' && !insidePath(sub)) ||
+    sub.split(/[\\/]/).some((part) => part.toLowerCase() === '.git')) return null
+  const [root, real] = await Promise.all([realpath(folder), realpath(join(folder, sub))])
+  const under = relative(root, real)
+  return !staysInsideFolder(under) ||
+    under.split(sep).some((part) => part.toLowerCase() === '.git') ? null : real
+}
+
+/** Create only one entry, with exclusive creation even if the name is claimed in the meantime. */
+async function createFolderEntry(folder: unknown, sub: unknown, name: unknown, directory: unknown): Promise<CreateFolderEntryReply> {
+  if (typeof name !== 'string' || !name || name.length > 255 ||
+    /[\u0000-\u001f<>:"/\\|?*]|[. ]$/.test(name) || /^\s|^\.git$/i.test(name) ||
+    /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name) || typeof directory !== 'boolean') return { error: 'name' }
+  try {
+    const parent = await sessionSubfolder(folder, sub)
+    if (!parent) return { error: 'unavailable' }
+    const path = join(parent, name)
+    if (!directory && isProtectedFile(path)) return { error: 'protected' }
+    if (directory) await mkdir(path)
+    else await writeFile(path, '', { flag: 'wx' })
+    return { path }
+  } catch (error) {
+    return { error: (error as NodeJS.ErrnoException).code === 'EEXIST' ? 'exists' : 'unavailable' }
+  }
+}
+
+const SEARCH_ENTRY_MAX = 5000
+const SEARCH_MATCH_MAX = 100
+const SEARCH_FILE_MAX = 256 * 1024
+const SEARCH_BYTES_MAX = 16 * 1024 * 1024
+const SEARCH_TIME_MS = 5000
+
+/** A literal search over local text files in the chosen folder. Partial results are marked. */
+async function searchFolderText(folder: unknown, sub: unknown, query: unknown): Promise<FolderTextSearch | null> {
+  if (typeof query !== 'string' || !query.trim() || query.length > 200 || /[\r\n\0]/.test(query)) return null
+  try {
+    const root = await sessionSubfolder(folder, sub)
+    if (!root) return null
+    const term = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu')
+    const deadline = performance.now() + SEARCH_TIME_MS
+    const matches: FolderTextSearch['matches'] = []
+    let entries = 0
+    let bytes = 0
+    let limited = false
+    const pending = [root]
+    while (pending.length) {
+      if (performance.now() >= deadline) return { matches, limited: true }
+      const dir = pending.pop()!
+      if (await realpath(dir).catch(() => null) !== dir) continue
+      const scan = await opendir(dir).catch(() => null)
+      if (!scan && dir === root) return null
+      if (!scan) continue
+      for await (const entry of scan) {
+        if (++entries > SEARCH_ENTRY_MAX || bytes >= SEARCH_BYTES_MAX || performance.now() >= deadline) return { matches, limited: true }
+        if (entry.isSymbolicLink() || ['.git', 'node_modules'].includes(entry.name.toLowerCase())) continue
+        const path = join(dir, entry.name)
+        if (entry.isDirectory()) {
+          pending.push(path)
+          continue
+        }
+        if (!entry.isFile() || await realpath(path).catch(() => null) !== path) continue
+        const data = await readBoundedFile(path, Math.min(SEARCH_FILE_MAX, SEARCH_BYTES_MAX - bytes)).catch(() => null)
+        if (!data) { limited = true; continue }
+        bytes += data.length
+        if (data.includes(0)) continue
+        const text = data.toString('utf8')
+        if (text.includes('\uFFFD')) continue
+        const lines = text.split(/\r?\n/)
+        const name = relative(root, path).split(sep).join('/')
+        for (const [index, line] of lines.entries()) {
+          const hit = term.exec(line)
+          if (!hit) continue
+          const start = Math.max(0, hit.index - 48)
+          matches.push({ path, relative: name, line: index + 1, column: hit.index + 1,
+            preview: (start ? '…' : '') + line.slice(start, start + 160) + (start + 160 < line.length ? '…' : '') })
+          if (matches.length >= SEARCH_MATCH_MAX) return { matches, limited: true }
+        }
+      }
+    }
+    return { matches, limited }
+  } catch {
+    return null
+  }
 }
 
 /** A Markdown image relative to its document, read only inside the same session folder. */
@@ -290,7 +386,7 @@ export async function copyIntoFolder(folder: unknown, sub: unknown, sources: unk
     // The real folder must be inside the session's: a link on the way could point anywhere.
     const [root, real] = await Promise.all([realpath(folder), realpath(join(folder, sub))])
     const inside = relative(root, real)
-    if (inside.startsWith('..') || isAbsolute(inside) || !(await stat(real)).isDirectory()) return null
+    if (!staysInsideFolder(inside) || !(await stat(real)).isDirectory()) return null
     dest = real
   } catch {
     return null
@@ -311,7 +407,7 @@ export async function copyIntoFolder(folder: unknown, sub: unknown, sources: unk
       }
       if (found.isDirectory()) {
         const from = relative(await realpath(source), dest)
-        if (!from.startsWith('..') && !isAbsolute(from)) {
+        if (staysInsideFolder(from)) {
           result.skipped.push({ name, why: 'inside' })
           continue
         }
@@ -342,6 +438,9 @@ export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:document-image', (_e, document: unknown, ref: unknown) => documentImage(document, ref).catch(() => null))
   ipcMain.handle('files:read', (_e, path: unknown) => readTextFile(path))
   ipcMain.handle('files:change-path', (_e, folder: unknown, path: unknown) => changeFilePath(folder, path))
+  ipcMain.handle('files:editor-diff', (_e, path) => fileEditorDiff(path))
+  ipcMain.handle('files:create-entry', (_e, folder, sub, name, directory) => createFolderEntry(folder, sub, name, directory))
+  ipcMain.handle('files:find-text', (_e, folder, sub, query) => searchFolderText(folder, sub, query))
   ipcMain.handle('files:write', (_e, path: unknown, text: unknown, expected: unknown, bom: unknown) => writeTextFile(path, text, expected, bom))
   ipcMain.handle('files:list', (_e, folder: unknown, sub: unknown) => folderEntries(folder, sub))
   ipcMain.handle('files:status', (_e, folder: unknown) => folderStatus(folder))
