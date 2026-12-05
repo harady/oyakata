@@ -204,7 +204,7 @@ import {
   type VendorId,
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
-import type { FileLinkPosition } from '@oyakata/core'
+import { insidePath, type FileLinkPosition } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
@@ -962,6 +962,7 @@ export function App() {
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
   const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
   const openChatEditorRef = useRef<(file: OpenChatEditor) => void>(() => {})
+  const previewTerminalHtmlRef = useRef<(link: terminals.TerminalLink) => void>(() => {})
   useEffect(() => {
     const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
     const pdf = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
@@ -971,12 +972,15 @@ export function App() {
       openChatEditorRef.current((e as CustomEvent<OpenChatEditor>).detail)
     }
     window.addEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
+    const htmlLink = (e: Event) => previewTerminalHtmlRef.current((e as CustomEvent<terminals.TerminalLink>).detail)
+    window.addEventListener(terminals.PREVIEW_HTML_LINK_EVENT, htmlLink)
     const off = window.oyakata.onBrowserOpen((url) => openPageRef.current(url))
     const offReopen = window.oyakata.onBrowserReopen(() => shortcutActions.reopenClosedPage?.())
     return () => {
       window.removeEventListener(OPEN_IN_BROWSER_EVENT, asked)
       window.removeEventListener(OPEN_PDF_EVENT, pdf)
       window.removeEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
+      window.removeEventListener(terminals.PREVIEW_HTML_LINK_EVENT, htmlLink)
       off()
       offReopen()
     }
@@ -1484,6 +1488,14 @@ export function App() {
       setEditorJump(position && paneId ? { path, position, workbenchId: wb.id, paneId } : null)
     }
   }
+  // A terminal's HTML link, modifier-clicked: shown beside the session when it is in its folder,
+  // else opened as any file is.
+  previewTerminalHtmlRef.current = (link) => {
+    const absolute = /^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`
+    const { relative } = pathsOf(absolute, link.cwd)
+    if (relative && insidePath(relative)) previewHtmlBeside(absolute, link.sessionId)
+    else terminals.openTerminalLink(link)
+  }
   /** A file only looked at becomes one kept open (edited, or pressed twice). */
   const keepFile = (id: string) =>
     setPreviewFiles((was) => {
@@ -1927,10 +1939,16 @@ export function App() {
    * has stopped, all is looked at again as it is then (a session handed off from it meanwhile, a
    * commit made while the question was open), and when in doubt the worktree or branch is kept.
    */
+  /** Removes the selected sessions one after another; each still asks about its own worktree and changes. */
+  const removeSelectedWithWorktrees = async (ids: readonly string[]) => {
+    if (!confirm(t('Remove {count} selected sessions? Each one that has a worktree asks before its files go.', { count: ids.length }))) return
+    for (const id of ids) await removeWithWorktree(id)
+  }
+
   const removeWithWorktree = async (id: string) => {
-    const session = state.sessions.find((s) => s.id === id)
+    const session = (stateRef.current ?? state).sessions.find((s) => s.id === id)
     if (!session) return
-    const first = worktreeToDelete(state.sessions, session)
+    const first = worktreeToDelete((stateRef.current ?? state).sessions, session)
     if (!first) {
       terminals.dispose(id)
       update((s) => removeSession(s, id))
@@ -2314,6 +2332,7 @@ export function App() {
             if (split) focusView(id)
           }}
           onRemove={(id) => void removeWithWorktree(id)}
+          onRemoveMany={(ids) => void removeSelectedWithWorktrees(ids)}
           onRemoveWorkbench={removeWorkbenchWithConfirmation}
           onArchive={(ids) => void archiveWithWorktree(ids)}
           onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
@@ -3000,6 +3019,8 @@ function Sidebar(props: {
   focusedSessionId: string | null
   onShow: (id: string, split?: boolean) => void
   onRemove: (id: string) => void
+  /** Removes several sessions (a selection), each asking about its own worktree. */
+  onRemoveMany: (ids: readonly string[]) => void
   onRemoveWorkbench: (id: string) => void
   /** Puts a session away (it stops), or brings it back to the list. */
   onArchive: (ids: readonly string[]) => void
@@ -3670,6 +3691,10 @@ function Sidebar(props: {
           label={t('Selected worktrees')}
           actions={[{ label: t('Archive {count} selected sessions', { count: selectedHere.length }), run: () => {
             props.onArchive(selectedHere)
+            setSelectedWorktreeRows([])
+            worktreeSelectionAnchor.current = null
+          } }, { label: t('Remove {count} selected sessions…', { count: selectedHere.length }), run: () => {
+            props.onRemoveMany(selectedHere)
             setSelectedWorktreeRows([])
             worktreeSelectionAnchor.current = null
           } }]}
@@ -4633,6 +4658,10 @@ function Pane(props: {
   const shownFile = props.shownFile
   const shownPage = props.shownPage
   const shownTab = shownFile ?? shownPage ?? (props.shownScheduled ? SCHEDULED_TAB : null) ?? session?.id ?? null
+  // With more tabs than the row holds it scrolls sideways; the one shown stays in view.
+  useEffect(() => {
+    headRef.current?.querySelector('.tab[aria-selected="true"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  }, [shownTab, props.tabIds.length])
   // Two or more tabs: one of them can be dragged to an edge of this same pane to split it off.
   const tabbed = props.tabIds.length > 1
   // The New session page: nothing runs until it is started.

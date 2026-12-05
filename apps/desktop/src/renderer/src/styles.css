@@ -948,7 +948,7 @@ button.p-branch:hover { text-decoration: underline; }
 .pane-head.tabbed > :not(.tab-row) { align-self: center; }
 .tab-row { flex: 1; min-width: 0; display: flex; align-items: stretch; overflow-x: auto; scrollbar-width: none; margin-right: auto; }
 .tab-row::-webkit-scrollbar { display: none; }
-.tab { position: relative; display: flex; align-items: center; gap: 5px; padding: 4px 6px 4px 9px; border-right: 1px solid var(--line); color: var(--muted); white-space: nowrap; max-width: 200px; min-width: 48px; cursor: pointer; user-select: none; }
+.tab { position: relative; display: flex; align-items: center; gap: 5px; padding: 4px 6px 4px 9px; border-right: 1px solid var(--line); color: var(--muted); white-space: nowrap; max-width: 200px; min-width: 144px; cursor: pointer; user-select: none; }
 .tab:hover { background: var(--panel); color: var(--ink); }
 /* A session's tab is one width whatever its name (a long name is cut with an ellipsis), and shrinks only when the tabs do not fit; a file or page tab is as wide as its name, up to the same cap. */
 .tab[data-vendor] { flex: 0 1 200px; }

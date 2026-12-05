@@ -61,9 +61,11 @@ import {
   describeChild,
   type AgentChild,
   type MailNotNow,
+  screenShape,
 } from '@oyakata/core'
 import type { StatusSource, TerminalSize } from '../../shared/api'
 import { TERMINAL_WINDOW_PREFIX } from '../../shared/api'
+import { FOR_THE_LOG } from '../../shared/pageLog'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
 import { noteCompacting } from './compacting'
@@ -112,6 +114,12 @@ interface Entry {
   exitError?: string
   /** A hidden screen was already replayed for held mail in this idle period. */
   mailScreenReplayed?: true
+  /**
+   * Since when held mail has found no input box on its screen in this idle period, and whether the
+   * log has been told what the screen showed instead (see mailNotTypedWhy).
+   */
+  noInputBoxSince?: number
+  noInputBoxTold?: true
   /** A plain example may look exactly like someone's draft. Keep evidence of input until it is sent. */
   claudeDraftEdited?: true
   claudeEnterPending?: true
@@ -558,7 +566,7 @@ function setStatusElsewhere(id: string, status: SessionStatus): void {
 function setStatus(id: string, status: SessionStatus): void {
   const e = entries.get(id)
   if (!e) return
-  if (status !== e.status) e.mailScreenReplayed = undefined
+  if (status !== e.status) e.mailScreenReplayed = e.noInputBoxSince = e.noInputBoxTold = undefined
   if (e.vendor === 'codex' && e.status === 'working' && (status === 'waiting' || status === 'quiet')) readCodexInfo(id)
   e.status = status
   if (status !== 'not-started') e.starting = false
@@ -665,6 +673,7 @@ function makeDrawing(session: Session, e: Entry): Drawing {
     const at = Date.now()
     const previousInputAt = lastInputAt.get(session.id) ?? 0
     lastInputAt.set(session.id, at)
+    typedAfterMail.set(session.id, ((typedAfterMail.get(session.id) ?? '') + data).slice(-4000))
     if (e.vendor === 'claude') {
       d.claudeDraftCancelAt = undefined
       const deleteChar = data === '\x7f' || data === '\x08' || data === '\x1b[3~'
@@ -1272,7 +1281,7 @@ export function pasteWithoutSending(sessionId: string, text: string): boolean {
  * if it were pasted into the terminal and Enter pressed. Returns false when
  * the session's terminal is not running.
  */
-export function sendMessage(sessionId: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = []): boolean | Promise<boolean> {
+export function sendMessage(sessionId: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], after?: (outcome: 'sent' | 'held' | 'gone') => void): boolean | Promise<boolean> {
   const e = entries.get(sessionId)
   if (e?.stream) {
     if (e.status === 'not-started' || e.status === 'exited' || (!text.trim() && !attachments.length)) return false
@@ -1299,6 +1308,7 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
       if (i > 0 && typedSince(sessionId, pastedAt)) typedBetween = true
       if (e.drawing === d) d.term.paste(paste)
       pastedAt = Date.now()
+      typedAfterMail.set(sessionId, '')
     }, at)
     at += i === pastes.length - 1 ? 0 : IMAGE_PASTE_MS
   }
@@ -1309,11 +1319,12 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   const freeAt = now + wait + SUBMIT_AFTER_MS
   inputFreeAt.set(sessionId, freeAt)
   setTimeout(() => {
-    if (e.drawing !== d) return
+    if (e.drawing !== d) return after?.('gone')
     // Someone has typed there since the first paste, or is putting words together with an IME:
     // Enter would send their words with it. The message is left in the box, where they see it.
-    if (typedBetween || typedSince(sessionId, pastedAt)) return
+    if (typedBetween || typedSince(sessionId, pastedAt)) return after?.('held')
     d.term.input('\r', true)
+    after?.('sent')
     entered.set(sessionId, { text: last, since: Date.now(), at: Date.now() })
     // A command is never entered again: it may start no turn, and Enter would then answer the
     // screen it opened (as the choice of how to sign in).
@@ -1557,8 +1568,72 @@ export function typeMail(sessionId: string, text: string, vendor: string, midTur
     return false
   }
   mailNotTyped.delete(sessionId)
+  const e = entries.get(sessionId)
+  if (e) e.noInputBoxSince = e.noInputBoxTold = undefined
   if (checkOnly) return true
-  return midTurn ? typeIntoTurn(sessionId, text, vendor) : sendMessage(sessionId, text, vendor)
+  if (midTurn) return typeIntoTurn(sessionId, text, vendor)
+  if (vendor !== 'claude' || entries.get(sessionId)?.stream) return sendMessage(sessionId, text, vendor)
+  return typeMailAtRest(sessionId, text, vendor)
+}
+
+/** What was typed in each terminal since the app last pasted a message there (see takeMailBack). */
+const typedAfterMail = new Map<string, string>()
+
+/** Keys that take a message out of Claude Code's input box again (see typeMailAtRest). */
+const RIGHT_KEY = String.fromCharCode(27) + '[C'
+const BACKSPACE_KEY = String.fromCharCode(127)
+const LEFT_KEY = String.fromCharCode(27) + '[D'
+
+/**
+ * Types a message from another session into Claude Code's box at rest, and sends it. Should
+ * someone start typing in the box before Enter (a voice-input app pastes whole sentences), Enter is
+ * held back as always; and the message is taken out of the box again, leaving just their words, so
+ * that their own Enter sends only what they wrote. It then counts as not typed (why 'typing'):
+ * the app gives it again once they have stopped. 'unsure' if it may be left in the box.
+ */
+function typeMailAtRest(sessionId: string, text: string, vendor: string): Promise<boolean | 'unsure'> | boolean {
+  const paste = chatPastes(vendor, text, [])[0]
+  return new Promise<boolean | 'unsure'>((resolve) => {
+    const started = sendMessage(sessionId, text, vendor, [], (outcome) => {
+      if (outcome === 'sent') return resolve(true)
+      if (outcome === 'gone') return resolve('unsure')
+      resolve(takeMailBack(sessionId, paste ?? text))
+    })
+    if (started === false) resolve(false)
+  })
+}
+
+/**
+ * Takes the message just pasted out of Claude Code's box, where someone has typed since: it is at
+ * the start of the box (the box was empty), their words after it, all of them seen in the box (the
+ * message as it was pasted, or what Claude Code shows in place of a long one). The cursor goes back
+ * over their words, deletes the message (Backspace past the start of the box does nothing, so a long
+ * message shown as one label goes as well), and goes forward again to the end. Anything else (keys
+ * other than text typed, a screen of its own, words not all seen) is left in the box: 'unsure'.
+ */
+function takeMailBack(sessionId: string, pasted: string): boolean | 'unsure' {
+  const e = entries.get(sessionId)
+  const d = e?.drawing
+  if (!e || !d?.opened || replaying(d) || composing.has(sessionId)) return 'unsure'
+  const theirs = (typedAfterMail.get(sessionId) ?? '').replace(/\x1b\[20[01]~/g, '').replace(/\r\n?/g, '\n')
+  // eslint-disable-next-line no-control-regex
+  if (!theirs || /[\x00-\x09\x0b-\x1f\x7f]/.test(theirs)) return 'unsure'
+  const lines = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
+  if (selectorOpen(lines) || e.status === 'needs-approval') return 'unsure'
+  const typed = claudeInputTyped(lines)
+  if (typed === null) return 'unsure'
+  const words = (text: string) => text.replace(/\s+/g, '')
+  const box = words(typed)
+  const label = /^\[Pastedtext#\d+(?:\+\d+lines?)?\]/.exec(box)?.[0]
+  if (box !== words(pasted) + words(theirs) && !(label && box === label + words(theirs))) return 'unsure'
+  // Claude Code may move and delete by a whole picture (a family, a skin tone) or by one code point.
+  // That is not checked against the real one, so a message or words with such pictures stay in the box.
+  const joined = (text: string) => [...new Intl.Segmenter().segment(text)].length !== [...text].length
+  if (joined(theirs) || joined(pasted)) return 'unsure'
+  const theirLength = [...theirs].length
+  d.term.input(LEFT_KEY.repeat(theirLength) + BACKSPACE_KEY.repeat([...pasted].length) + RIGHT_KEY.repeat(theirLength), true)
+  mailNotTyped.set(sessionId, { why: 'typing', at: Date.now() })
+  return false
 }
 
 /** How long a message typed into a turn may wait in the box for Enter, a screen of Claude Code's own over it (see typeIntoTurn). */
@@ -1657,7 +1732,39 @@ export function mailNotTypedWhy(sessionId: string, since: number): MailNotNow | 
   if (last.why === 'no-input-box' || (last.why === 'drawing' && entries.get(sessionId)?.drawing?.replayCompleted)) {
     replayHiddenMailScreen(sessionId)
   }
+  if (last.why === 'no-input-box') tellNoInputBox(sessionId)
   return last.why
+}
+
+/** How long held mail may find no input box before the log is told what the screen shows instead. */
+const NO_INPUT_BOX_TELL_MS = 60_000
+
+/**
+ * Held mail has found no input box on a session's screen for a while (its screen drawn anew too,
+ * if it could be): the log is told, once in each idle period, what the screen shows instead (its
+ * words hidden; see screenShape), its size, and where and how it is drawn, so that what keeps a
+ * message out can be found.
+ */
+function tellNoInputBox(id: string): void {
+  const e = entries.get(id)
+  const d = e?.drawing
+  if (!e || !d || e.noInputBoxTold) return
+  e.noInputBoxSince ??= Date.now()
+  if (Date.now() - e.noInputBoxSince < NO_INPUT_BOX_TELL_MS) return
+  e.noInputBoxTold = true
+  const b = d.term.buffer.active
+  const output = outputAt.get(id)
+  const facts = [
+    `${e.vendor}, ${e.status}`,
+    `${d.term.cols}x${d.term.rows}, ${b.type} screen, cursor at ${b.cursorX},${b.cursorY}`,
+    !d.host.isConnected ? 'not in the page' : pool && d.host.parentElement === pool ? 'parked' : d.host.offsetParent === null ? 'not shown' : 'shown',
+    looksAfter(id) ? 'looked after here' : 'looked after by another window',
+    e.mailScreenReplayed ? 'drawn anew' : 'not drawn anew',
+    replaying(d) ? 'still drawing' : 'drawn',
+    output === undefined ? 'no output drawn' : `last output ${Math.round((Date.now() - output) / 1000)} s ago`,
+  ]
+  const shape = screenShape(screenLines(id, 40, { currentScreen: true, withoutDim: true }))
+  console.warn(`${FOR_THE_LOG}Held mail found no input box on the screen of ${id} for ${Math.round((Date.now() - e.noInputBoxSince) / 1000)} s (${facts.join('; ')}). Its last lines, words hidden: ${JSON.stringify(shape)}`)
 }
 
 /**
@@ -2163,7 +2270,8 @@ export function onSearchResults(sessionId: string, listener: (index: number, cou
 // --- Links ----------------------------------------------------------------------
 
 // A link, and the event asking for its menu, are the chat view's too (see chatTerminal.ts).
-export { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
+export { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink } from './chatTerminal'
+import { PREVIEW_HTML_LINK_EVENT } from './chatTerminal'
 
 /** The link under the pointer, for a right-click. */
 let hovered: TerminalLink | null = null
@@ -2179,6 +2287,8 @@ function openLink(e: MouseEvent, link: TerminalLink, term?: Terminal): void {
   if (e.button !== 0) return
   if (e.ctrlKey || e.metaKey) {
     if (link.kind === 'url') openWebLink(link.target, e.shiftKey)
+    // An HTML file is shown beside the session when it is in its folder, as from the chat.
+    else if (/\.html?$/i.test(link.target)) window.dispatchEvent(new CustomEvent(PREVIEW_HTML_LINK_EVENT, { detail: link }))
     else openTerminalLink(link)
   } else if (link.kind === 'url' && /^https?:\/\//i.test(link.target) &&
     term?.modes.mouseTrackingMode === 'none' && !term.hasSelection() && !e.altKey && !e.shiftKey) {

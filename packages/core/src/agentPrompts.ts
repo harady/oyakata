@@ -159,6 +159,8 @@ const INPUT_RULE = /^\s*─{8,}\s*$/
 const BOX_RULE = /^\s*─{8,}(?:\s+[^─❯>\s][^❯>]*?)?\s*─*\s*$/
 /** The box's prompt; not a menu's chosen row, as in "❯ 1. Default". */
 const PROMPT = /^\s*[❯>](?!\s*\d+\.)/
+/** The top rule of a box too tall for the screen: a short run of "─" and an up arrow, then a hint. */
+const SCROLLED_RULE = /^\s*─{3,}\s+↑/
 const RULE_THEN_PROMPT = /^(\s*─{8,}[^❯>]*?)(\s*[❯>].*)$/
 
 /**
@@ -249,15 +251,36 @@ export function claudeInputEmpty(lines: readonly string[], plainExampleAtStart =
  */
 export function claudeInputTyped(lines: readonly string[], plainExampleAtStart = false): string | null {
   const bottom = apartFromRules(lines).filter((l) => l.trim()).slice(-12)
-  const rules = bottom.flatMap((l, i) => (BOX_RULE.test(l) ? [i] : []))
+  const rules = bottom.flatMap((l, i) => (BOX_RULE.test(l) || SCROLLED_RULE.test(l) ? [i] : []))
   if (rules.length < 2) return null
   const [top, under] = rules.slice(-2) as [number, number]
   const inside = bottom.slice(top + 1, under)
   const first = inside[0]
+  // A box with more lines than the screen has rows draws "↑ …" in its top rule and scrolls its
+  // first lines, the "❯" among them, out of view. What is left of it is words that were not sent.
+  if (SCROLLED_RULE.test(bottom[top]!)) return inside.join('').trim() || null
   if (!first || !/^\s*[❯>]/.test(first)) return null
   const typed = [first.replace(/^\s*[❯>]/, ''), ...inside.slice(1)].join('').trim()
   if (plainExampleAtStart && inside.length === 1 && /^Try "[^"]+"$/.test(typed)) return ''
   return typed
+}
+
+/**
+ * The bottom of a screen with its words hidden, for the log: where an input box was looked for and
+ * not found, what was there instead. Its last `count` lines that are not empty, each letter and
+ * digit an "x", and long runs (of a rule's "─", of x, of spaces) as the character and how many;
+ * the marks the box is read by ("─", "❯", ">") and other signs left as they are.
+ */
+export function screenShape(lines: readonly string[], count = 14): string[] {
+  return lines
+    .filter((l) => l.trim())
+    .slice(-count)
+    .map((l) =>
+      l
+        .trimEnd()
+        .replace(/[\p{L}\p{N}]/gu, 'x')
+        .replace(/(─|x| )\1{3,}/g, (run, c: string) => `${c === ' ' ? '_' : c}×${[...run].length}`),
+    )
 }
 
 /** What Claude Code shows in its input box for a long paste, in place of its words. */

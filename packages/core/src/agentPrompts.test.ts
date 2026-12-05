@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { askAnswered, askAnswerKeys, claudeInputEmpty, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, selectorOpen } from './index.ts'
+import { askAnswered, askAnswerKeys, claudeInputEmpty, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, screenShape, selectorOpen } from './index.ts'
 
 const color = { question: 'Which color?', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }
 const toppings = { question: 'Which toppings?', options: [{ label: 'Egg' }, { label: 'Leek' }, { label: 'Pork' }], multiSelect: true }
@@ -121,6 +121,36 @@ test("what is typed in Claude Code's input box is read, its lines joined", () =>
   assert.equal(claudeInputTyped(['', ...inputBox('❯ [Pasted text #1 +3 lines]and mine')]), '[Pasted text #1 +3 lines]and mine')
   assert.equal(claudeInputTyped(['', rule, '❯ first line', 'second line', rule]), 'first linesecond line')
   assert.equal(claudeInputTyped(['  Select model', '  Enter to confirm · Esc to exit']), null)
+  // A long message in a hidden 80x24 terminal: the box's "❯" has scrolled off above its "↑" rule.
+  const status = `${'─'.repeat(80)}  [Opus 5.5] ctx: 12%`
+  const scrolled = ['✻ Idle · 3m', '─── ↑ more above ' + '─'.repeat(40), '  second line of the message', '  third line', status, '  ⏵⏵ bypass permissions on']
+  assert.equal(claudeInputTyped(scrolled), 'second line of the message  third line')
+  assert.equal(claudeInputEmpty(scrolled), false)
+})
+
+test('the bottom of a screen is told to the log with its words hidden, its marks kept', () => {
+  // As Claude Code 2.1.337 draws a named conversation's box (a Japanese name drawn into its rule).
+  const screen = [
+    '● Done. The tests pass.',
+    '',
+    '─'.repeat(64) + ' 親方・開発サブ1 ─',
+    '❯ ',
+    '─'.repeat(87),
+    '  [Opus 5.5] ctx: 19%',
+    '  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 1 agent',
+  ]
+  assert.deepEqual(screenShape(screen), [
+    '● x×4. xxx x×5 x×4.',
+    '─×64 xx・x×5 ─',
+    '❯',
+    '─×87',
+    '  [x×4 x.x] xxx: xx%',
+    '  ⏵⏵ x×6 x×11 xx (x×5+xxx xx x×5) · ← x x×5',
+  ])
+  // Only its last lines; a long run of spaces counted too.
+  assert.deepEqual(screenShape(screen, 2), ['  [x×4 x.x] xxx: xx%', '  ⏵⏵ x×6 x×11 xx (x×5+xxx xx x×5) · ← x x×5'])
+  assert.deepEqual(screenShape(['      ◐ medium · /effort']), ['_×6◐ x×6 · /x×6'])
+  assert.deepEqual(screenShape(['', '   ']), [])
 })
 
 test("Claude Code's unstyled example is empty only with evidence from its cursor and input", () => {
