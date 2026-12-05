@@ -1483,6 +1483,7 @@ export const ja: Readonly<Record<string, string>> = {
   'There is no Git checkout for this session.': 'このセッションには Git の作業フォルダーがありません。',
   'A Git operation is already running here.': 'この作業フォルダーで Git の操作を実行中です。',
   'The Git operation failed.': 'Git の操作に失敗しました。',
+  'Working…': '実行中…',
   'Discard…': '破棄…',
   'Discard changes in {file}': '{file} の変更を破棄',
   'Permanently delete this untracked file?': 'この未追跡ファイルを完全に削除しますか？',
