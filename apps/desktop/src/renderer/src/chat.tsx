@@ -9,7 +9,6 @@ import {
   usesCodexAppServer,
   shownConversation,
   type ShownCache,
-  type TranscriptView,
   formatChatQuote,
   filesChangedSince,
   latestTodos,
@@ -17,7 +16,6 @@ import {
   undelivered,
   unshownMessages,
   vendorById,
-  type ChatItem,
   type SentMessage,
   type Session,
   type SessionStatus,
@@ -37,7 +35,6 @@ import { ChatFind, rangeOfChatMatch, type ChatFindMatch, type ChatFindOutside } 
 import { turnAtHeight, turnFrom, turnTops } from '../../shared/chatOutline'
 import { RowHeights, rowAtHeight, widthStep } from './chatHeights'
 import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, Rewind, SentNow, type RewindRequest } from './chatContexts'
-import { openRows } from './chatOpenRows'
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { WorkingRow } from './chatWorking'
@@ -45,6 +42,7 @@ import { Composer, RUNNING } from './chatComposer'
 import { conversationFor, dropPart, readEarlier, readLater, readLatest, readPart, readWhole, useConversation } from './chatConversation'
 import { NO_SENDER, SenderOpener } from './chatMessage'
 import { ShownBlock } from './chatBlocks'
+import { chatViews, useTranscriptView } from './chatViewState'
 
 // App imports the type from here.
 export type { RewindRequest }
@@ -73,85 +71,15 @@ const UNREAD_WAIT_MS = 150
 /** The most room the parts not read take: a browser lays out no taller page than about 16 million pixels. */
 const UNREAD_MAX_PX = 8_000_000
 
-/**
- * Where each session's chat was, for when it is shown again (another workbench, another tab,
- * and back): following its end, or the block at the top of the view (which block, `key`, and
- * its place on the page, the page starting at `from`) and how far down it started.
- */
-const chatViews = new Map<string, { atEnd: boolean; from: number | null; index: number; top: number; key?: string }>()
-
-/**
- * Where each chat was being read, and which rows were opened or closed, for a page that is folded
- * (the window closed to its icon a while): the main process keeps it, and gives it to the page that
- * loads after (restoreChatViews). What each message box holds is kept by the page's own storage.
- */
 /** A block's key on the page, which stays as other blocks come and go. */
 function blockKey(block: { kind: string; id: string }): string {
   return `${block.kind}:${block.id}`
-}
-
-export function keptChatViews(): unknown {
-  return { views: [...chatViews], open: [...openRows], transcriptViews: [...transcriptViews] }
-}
-
-export function restoreChatViews(kept: unknown): void {
-  const k = kept as { views?: unknown; open?: unknown; transcriptViews?: unknown } | null
-  if (!k || typeof k !== 'object') return
-  if (Array.isArray(k.open)) for (const e of k.open) if (Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'boolean' && !openRows.has(e[0])) openRows.set(e[0], e[1])
-  if (Array.isArray(k.transcriptViews)) {
-    for (const entry of k.transcriptViews) {
-      if (Array.isArray(entry) && typeof entry[0] === 'string' && (entry[1] === 'thinking' || entry[1] === 'verbose')) transcriptViews.set(entry[0], entry[1])
-    }
-  }
-  if (!Array.isArray(k.views)) return
-  for (const entry of k.views) {
-    if (!Array.isArray(entry) || typeof entry[0] !== 'string') continue
-    const v = entry[1] as Record<string, unknown> | null
-    if (!v || typeof v.atEnd !== 'boolean' || typeof v.index !== 'number' || typeof v.top !== 'number') continue
-    if (v.from !== null && typeof v.from !== 'number') continue
-    const key = typeof v.key === 'string' ? v.key : undefined
-    if (!chatViews.has(entry[0])) chatViews.set(entry[0], { atEnd: v.atEnd, from: v.from as number | null, index: v.index, top: v.top, ...(key ? { key } : {}) })
-  }
 }
 
 /** How long a sent message may stay unshown, the agent no longer busy, before it counts as not delivered. */
 const SENT_SETTLE_MS = 8000
 /** Each session's messages not shown yet, kept while its chat is not on the page. */
 const sentCards = new Map<string, SentMessage[]>()
-
-const transcriptViews = new Map<string, TranscriptView>()
-const TRANSCRIPT_VIEW_CHANGED = 'oyakata-transcript-view-changed'
-
-function onTranscriptViewChanged(onChange: () => void): () => void {
-  window.addEventListener(TRANSCRIPT_VIEW_CHANGED, onChange)
-  return () => window.removeEventListener(TRANSCRIPT_VIEW_CHANGED, onChange)
-}
-
-function useTranscriptView(sessionId: string): TranscriptView {
-  return useSyncExternalStore(onTranscriptViewChanged, () => transcriptViews.get(sessionId) ?? 'normal')
-}
-
-function setTranscriptView(sessionId: string, view: TranscriptView): void {
-  if (view === 'normal') transcriptViews.delete(sessionId)
-  else transcriptViews.set(sessionId, view)
-  window.dispatchEvent(new Event(TRANSCRIPT_VIEW_CHANGED))
-}
-
-function availableTranscriptViews(items: readonly ChatItem[]): readonly TranscriptView[] {
-  return items.some((item) => item.kind === 'thinking') ? ['normal', 'thinking', 'verbose'] : ['normal', 'verbose']
-}
-
-export function cycleTranscriptView(session: Session): void {
-  const choices = availableTranscriptViews(conversationFor(session).view.items)
-  const current = transcriptViews.get(session.id) ?? 'normal'
-  setTranscriptView(session.id, choices[(choices.indexOf(current) + 1) % choices.length]!)
-}
-
-export function useTranscriptViewOptions(session: Session) {
-  const { items } = useConversation(session)
-  const view = useTranscriptView(session.id)
-  return { view, choices: availableTranscriptViews(items), select: (choice: TranscriptView) => setTranscriptView(session.id, choice) }
-}
 
 export function ChatView(props: {
   session: Session
