@@ -501,7 +501,11 @@ export function App() {
   const closePalette = () => { setPaletteQuery(''); setOverlay(null) }
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string, highlight?: boolean) => void>(() => {})
-  useEffect(() => window.oyakata.onNotificationClick((id, highlight) => showSessionRef.current(id, highlight)), [])
+  // A session to show (a notification clicked, a conversation opened from the command line), until
+  // the state has it: the main process may add it just before it asks, and the page shows the state
+  // it has drawn.
+  const [toShow, setToShow] = useState<{ id: string; highlight: boolean } | null>(null)
+  useEffect(() => window.oyakata.onNotificationClick((id, highlight) => setToShow({ id, highlight: highlight === true })), [])
   // The main process keeps these views in memory while the window is folded to its icon.
   const [visits] = useState(() => new ConversationVisits())
   useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded({
@@ -647,10 +651,16 @@ export function App() {
   useEffect(() => {
     if (loaded) panesShown = true
   }, [loaded])
-  // A notification clicked while the window was folded: its session is shown once the page is up.
+  // A notification clicked while the window was folded, or a conversation opened from the command
+  // line as the page loaded: its session is shown once the page is up.
   useEffect(() => {
-    if (loaded) void window.oyakata.pendingNotificationClick().then((id) => id && showSessionRef.current(id))
+    if (loaded) void window.oyakata.pendingNotificationClick().then((id) => id && setToShow({ id, highlight: false }))
   }, [loaded])
+  useEffect(() => {
+    if (!toShow || !state?.sessions.some((s) => s.id === toShow.id)) return
+    setToShow(null)
+    showSessionRef.current(toShow.id, toShow.highlight)
+  }, [toShow, state])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
   // A new worktree's setup command, when its project has one: run in a shell beside the session
