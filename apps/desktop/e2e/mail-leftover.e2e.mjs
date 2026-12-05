@@ -1,7 +1,7 @@
 // A message from another session, typed into Claude Code's box by an earlier run of the app whose Enter
 // was dropped, stays in the box when the app is started again (the agent outlived it). This run knows
 // nothing of having typed it: words that start as the app's messages do ("[Oyakata: ...") are the app's,
-// and Enter is pressed on them; a message sent meanwhile then goes in after them, as its own.
+// and Enter is pressed on them, again if it is not heard; a message sent meanwhile then goes in after them, as its own.
 import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -45,6 +45,8 @@ if (kind === 'claude') {
   await hook('SessionStart')
   await hook('Stop')
   process.stdin.setRawMode?.(true)
+  // The first Enter is not heard (as when the agent is still getting ready): the app presses it again.
+  let heard = 0
   let input = ''
   process.stdin.on('data', async (chunk) => {
     input += chunk.toString()
@@ -62,7 +64,7 @@ if (kind === 'claude') {
     for (const [i, part] of parts.entries()) {
       if (i === parts.length - 1) break
       appendFileSync('enters', 'enter\n')
-      if (!box) continue
+      if (!box || heard++ < 1) continue
       appendFileSync('submitted', box + '\n---\n')
       box = ''
       draw()
@@ -111,7 +113,8 @@ try {
     body: JSON.stringify({ session: 's-sender', args: ['session', 'send', '--to', 'Receiver', '--message', message] }),
   }).then((r) => r.json())
   assert.equal(sent.ok, true, JSON.stringify(sent))
-  assert(await until(() => read(receiverCwd, 'submitted').includes(message), 60_000), 'the message should go in: ' + read(receiverCwd, 'submitted'))
+  assert(await until(() => read(receiverCwd, 'submitted').includes(message), 90_000), 'the message should go in: ' + read(receiverCwd, 'submitted'))
+  assert((read(receiverCwd, 'enters').match(/enter/g) ?? []).length >= 3, 'its first Enter should have been pressed again: ' + read(receiverCwd, 'enters'))
   const messages = read(receiverCwd, 'submitted').split('---').map((m) => m.trim()).filter(Boolean)
   assert.equal(messages.length, 2, 'two messages in all: ' + JSON.stringify(messages))
   assert.equal(messages[0], left, 'the message left in the box goes first, on its own')

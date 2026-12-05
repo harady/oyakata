@@ -257,7 +257,8 @@ function leftoverAppWords(sessionId: string, e: NonNullable<ReturnType<typeof en
   const d = e.drawing
   if (!d || typed === null || !typed.trimStart().startsWith('[Oyakata:') || mailHolds.has(sessionId)) return
   const now = Date.now()
-  if ((lastInputAt.get(sessionId) ?? 0) > 0) {
+  // Its own Enter is input in the terminal too: only keys after it are someone's.
+  if ((lastInputAt.get(sessionId) ?? 0) > (leftoverEnterAt.get(sessionId) ?? 0)) {
     if (!leftoverTold.has(sessionId)) {
       leftoverTold.add(sessionId)
       d.term.write(`\r\n\x1b[33m[${t('Oyakata is holding a message from another session: words are left in the box')}]\x1b[0m\r\n`)
@@ -265,9 +266,9 @@ function leftoverAppWords(sessionId: string, e: NonNullable<ReturnType<typeof en
     return
   }
   if (now - (outputAt.get(sessionId) ?? 0) < PROMPT_SETTLE_MS || now - (leftoverEnterAt.get(sessionId) ?? 0) < LEFTOVER_ENTER_MS) return
-  leftoverEnterAt.set(sessionId, now)
   console.warn(`${FOR_THE_LOG}Mail: ${sessionId}: pressing Enter on the app's own message left in the box`)
   d.term.input('\r', true)
+  leftoverEnterAt.set(sessionId, Date.now())
 }
 
 /**
