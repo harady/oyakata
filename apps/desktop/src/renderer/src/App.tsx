@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   activeWorkbench,
   defaultSessionView,
@@ -32,6 +32,7 @@ import {
   type PastConversation,
   type OpenChangeRequest,
   closedBrowserPages,
+  nestStartedSessions,
   forgetClosedPages,
   rememberClosedPages,
   isWebTab,
@@ -180,6 +181,9 @@ import {
   vendorById,
   workbenchAttention,
   sessionsInLayout,
+  setWorkbenchColor,
+  WORKBENCH_COLORS,
+  type WorkbenchColor,
   workbenchesShowing,
   type AppState,
   type DropSide,
@@ -2227,6 +2231,8 @@ export function App() {
           }}
           onNew={(cwd) => openNew({ cwd })}
           onScheduled={openScheduled}
+          shownSessionIds={new Set(panesOf(wb.layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))}
+          focusedSessionId={findPane(wb.layout, focusedId)?.sessionId ?? null}
           selectedScheduledTask={panesOf(wb.layout).some((p) => p.sessionId === SCHEDULED_TAB) ? scheduledChosen : null}
           onShow={(id, split) => {
             // Already held by a pane here: show that tab. Otherwise open it as a tab in the focused pane.
@@ -2861,6 +2867,9 @@ function Sidebar(props: {
   /** Opens the scheduled tasks' page, choosing a task when given. */
   onScheduled: (taskId?: string) => void
   selectedScheduledTask: string | null
+  /** The sessions on screen in this window's workbench, and the one in the pane in use. */
+  shownSessionIds: ReadonlySet<string>
+  focusedSessionId: string | null
   onShow: (id: string, split?: boolean) => void
   onRemove: (id: string) => void
   onRemoveWorkbench: (id: string) => void
@@ -3149,6 +3158,7 @@ function Sidebar(props: {
                       setWbMenu({ workbenchId: w.id, x: e.clientX, y: e.clientY })
                     }}
                   >
+                    <span className="wb-dot" data-color={w.color} aria-hidden="true" />
                     <span className="wb-name">{w.name}</span>
                     {w.asleep && <span className="wb-asleep">{t('Sleeping')}</span>}
                     {props.elsewhere.has(w.id) && <WindowIcon className="wb-elsewhere" label={t('In another window')} />}
@@ -3174,8 +3184,8 @@ function Sidebar(props: {
               {open && inIt.length > 0 && (
                 <li className="wb-sessions">
                   <ul className="sessions" aria-label={t('Sessions in {name}', { name: w.name })}>
-                    {inIt.map((s) => (
-                      <li key={s.id}>
+                    {nestStartedSessions(inIt).map(({ session: s, depth: startedDepth }) => (
+                      <li key={s.id} className={startedDepth ? "started-here" : undefined} style={startedDepth ? ({ "--depth": startedDepth } as CSSProperties) : undefined}>
                         <button
                           className={`session ${s.unread ? 'unread' : ''}`}
                           data-session-id={s.id}
@@ -3190,7 +3200,7 @@ function Sidebar(props: {
                             setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
                           }}
                         >
-                          <span className="s-mark" aria-hidden="true" />
+                          <AgentMark vendor={s.vendor} size={14} />
                           <span className="s-title">{s.title}</span>
                           <StatusBadge status={statusOf(s.id)} short />
                         </button>
@@ -3320,15 +3330,16 @@ function Sidebar(props: {
                   )}
                   {!folded && (
                     <ul className="sessions">
-                      {g.sessions.map((s) => {
+                      {nestStartedSessions(g.sessions).map(({ session: s, depth: startedDepth }) => {
                         const status = statusOf(s.id)
                         const shownIn = workbenchesShowing(props.state, s.id)
+                        const shownInWorkbenches = props.state.workbenches.filter((w) => sessionsInLayout(w.layout).includes(s.id))
                         const children = terminals.childrenOf(s.id)
                         const childrenOpen = !foldedChildren.has(s.id)
                         const workItem = githubWorkItem(s.worktree?.githubLink)
                         if (renaming === s.id) {
                           return (
-                            <li key={s.id}>
+                            <li key={s.id} className={startedDepth ? "started-here" : undefined} style={startedDepth ? ({ "--depth": startedDepth } as CSSProperties) : undefined}>
                               <input
                                 className="wb-edit session-edit"
                                 autoFocus
@@ -3358,7 +3369,7 @@ function Sidebar(props: {
                         }
                         return (
                           <Fragment key={s.id}>
-                          <li>
+                          <li className={startedDepth ? "started-here" : undefined} style={startedDepth ? ({ "--depth": startedDepth } as CSSProperties) : undefined}>
                             {children.length > 0 && (
                               <button type="button" className="row-action subagent-toggle" aria-expanded={childrenOpen}
                                 aria-label={t('Subagents for {title}', { title: s.title })}
@@ -3372,7 +3383,7 @@ function Sidebar(props: {
                               </button>
                             )}
                             <button
-                              className={`session ${s.unread ? 'unread' : ''}`}
+                              className={`session ${s.unread ? 'unread' : ''}${props.shownSessionIds.has(s.id) ? ' open' : ''}${props.focusedSessionId === s.id ? ' focused' : ''}`}
                               data-session-id={s.id}
                               data-vendor={s.vendor}
                               aria-pressed={s.worktree ? selectedHere.includes(s.id) : undefined}
@@ -3394,7 +3405,7 @@ function Sidebar(props: {
                               }}
                               onDragEnd={props.onDragEnd}
                             >
-                              <span className="s-mark" aria-hidden="true" />
+                              <AgentMark vendor={s.vendor} size={14} />
                               <span className="s-title">{s.title}</span>
                               <PullRequestBadge pr={props.pullRequestOf(s)} />
                               {props.pullRequestOf(s) && <ChecksMark pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
@@ -3410,6 +3421,13 @@ function Sidebar(props: {
                                   <title>{t('Pinned')}</title>
                                   <path d="M10.5 1.5 14.5 5.5 12.6 6.2 9.8 9 10.3 12.6 9.3 13.6 6.4 10.7 2.5 14.6 1.4 14.6 1.4 13.5 5.3 9.6 2.4 6.7 3.4 5.7 7 6.2 9.8 3.4Z" fill="currentColor" />
                                 </svg>
+                              )}
+                              {shownInWorkbenches.length > 0 && (
+                                <span className="wb-dots">
+                                  {shownInWorkbenches.map((w) => (
+                                    <span key={w.id} className="wb-dot" data-color={w.color} title={t('Open in {name}', { name: w.name })} />
+                                  ))}
+                                </span>
                               )}
                               {/* Only while it is not running: working, or asking for an approval, shows as such. */}
                               {props.folderGone(s) && (status === 'not-started' || status === 'exited') ? (
@@ -3485,7 +3503,7 @@ function Sidebar(props: {
                             setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
                           }}
                         >
-                          <span className="s-mark" aria-hidden="true" />
+                          <AgentMark vendor={s.vendor} size={14} />
                           <span className="s-title">{s.title}</span>
                         </button>
                       </li>
@@ -3511,6 +3529,8 @@ function Sidebar(props: {
           }}
           onOpen={() => window.oyakata.openWindow(menuWorkbench.id)}
           onRename={() => setEditingWb(menuWorkbench.id)}
+          color={menuWorkbench.color}
+          onColor={(color) => props.update((st) => setWorkbenchColor(st, menuWorkbench.id, color))}
           onRemove={() => props.onRemoveWorkbench(menuWorkbench.id)}
           onClose={closeWbMenu}
         />
@@ -3664,6 +3684,8 @@ function WorkbenchRowMenu(props: {
   onSleep: () => void
   onOpen: () => void
   onRename: () => void
+  color: WorkbenchColor | undefined
+  onColor: (color: WorkbenchColor) => void
   onRemove: () => void
   onClose: () => void
 }) {
@@ -3689,6 +3711,23 @@ function WorkbenchRowMenu(props: {
           !props.here && <MenuItem label={t('Open in new window')} onPick={pick(props.onOpen)} />
         )}
         <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />
+        <div className="wb-colors" role="radiogroup" aria-label={t('Color')}>
+          {WORKBENCH_COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              role="radio"
+              aria-checked={props.color === c}
+              aria-label={t(c)}
+              className="wb-dot wb-swatch"
+              data-color={c}
+              onClick={() => {
+                props.onColor(c)
+                props.onClose()
+              }}
+            />
+          ))}
+        </div>
         {/* Not one a window shows: shown, it wakes. Opening it wakes it. */}
         {!props.here && !props.elsewhere && !props.asleep && (
           <MenuItem label={t('Sleep')} detail={t('Stops its sessions to free memory and CPU. Opening it wakes it.')} onPick={pick(props.onSleep)} />

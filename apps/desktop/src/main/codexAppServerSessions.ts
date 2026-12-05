@@ -215,7 +215,9 @@ export function codexServerStarted(
     }
     const openThread = () => {
       write(ready!)
-      if (start.resume) request('thread/resume', { ...thread, threadId: start.resume }, then)
+      // Without its history: the chat reads that from Codex's own file, and the whole of a long
+      // conversation comes back as one line too long to read, its answer lost.
+      if (start.resume) request('thread/resume', { ...thread, threadId: start.resume, excludeTurns: true }, then)
       else if (start.fork) {
         request('thread/fork', {
           ...thread,
