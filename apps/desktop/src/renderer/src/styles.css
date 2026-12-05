@@ -667,8 +667,10 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-task-detail { padding: 4px 6px 8px; }
 .chat-task-detail pre { margin: 0; max-height: 116px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 /* The pane gives the list its size. Changes in its scrolling rows stay inside it. */
-.chat-list { --chat-row-gap: 10px; position: relative; flex: 1; min-height: 0; contain: strict; overflow-y: auto; overflow-anchor: none; padding: 12px 16px 6px; display: flex; flex-direction: column; gap: var(--chat-row-gap); }
+.chat-list { --chat-row-gap: 10px; position: relative; flex: 1; min-height: 0; contain: strict; overflow-y: auto; overflow-anchor: none; padding: 12px 16px 38px; display: flex; flex-direction: column; gap: var(--chat-row-gap); }
 .chat-history-space { flex: none; }
+/* The words above the message box fade away into the pane over their last 32px, rather than being cut off in the middle of a line. A sticky strip over the bottom of what is shown that takes no room (the margin above it gives its height back), lets clicks through, and the padding below the list keeps the last line clear of it when the chat is at its end. */
+.chat-list::after { content: ''; flex: none; position: sticky; bottom: 0; height: 32px; margin: calc(-32px - var(--chat-row-gap)) -16px 0; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--panel)); z-index: 1; }
 /* Back to the latest, shown while reading above: a round button over the bottom of the conversation. */
 .chat-latest-dock { position: relative; height: 0; }
 .chat-latest { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 30px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--ink); box-shadow: 0 2px 6px var(--shadow); font-size: 15px; line-height: 1; cursor: pointer; z-index: 2; }
