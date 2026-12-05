@@ -117,6 +117,7 @@ import {
   type ChatEntry,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
+import { watchMainThread } from './mainThreadWatch'
 import type { AgentEvent, AppInfo, CodexSideQuestion, CodexWorktreeResult, SpawnReply, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
 import { TERMINAL_WINDOW_PREFIX } from '../shared/api'
 import { cleanAttachments, saveAttachment } from './attachments'
@@ -316,7 +317,10 @@ const LOGIN_SHELL_WAIT_MS = 3000
 if (!isFirstInstance) {
   if (uninstalling) app.exit(1)
   else app.quit()
-} else if (!uninstalling) startLog(app.getVersion())
+} else if (!uninstalling) {
+  startLog(app.getVersion())
+  watchMainThread()
+}
 
 const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
 // A test run never shows the system's error box for an error nothing caught (it would be on the
@@ -1024,7 +1028,8 @@ function registerIpc(): void {
     const send = (entries: ChatEntry[], reset: boolean, at: number, caughtUp = true) => !page.isDestroyed() && page.send('chat:entries', sessionId, entries, reset, at, caughtUp)
     if (isAcpSession(sessionId) || (typeof vendor === 'string' && acpAgentArgs(vendor as VendorId) !== null)) return acpWatch(sessionId, String(page.id), send)
     if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return false
-    return watchChat(chatKey(page.id, sessionId), vendor, vendorSessionId, send, typeof from === 'number' ? from : 0, () => sessionFolders.get(sessionId))
+    const name = () => `"${parseState(appState())?.sessions.find((s) => s.id === sessionId)?.title ?? sessionId}"`
+    return watchChat(chatKey(page.id, sessionId), vendor, vendorSessionId, send, typeof from === 'number' ? from : 0, () => sessionFolders.get(sessionId), name)
   })
   ipcMain.on('chat:unwatch', (e, sessionId: string) => {
     unwatchChat(chatKey(e.sender.id, sessionId))
