@@ -12,6 +12,7 @@ import {
   shellLaunch,
   WINDOWS_SHELL_PRESETS,
   windowsShellPreset,
+  trustFolder,
   type WindowsShellPreset,
   quickCommandsFor,
   setQuickCommand,
@@ -170,6 +171,10 @@ import {
   wakeWorkbench,
   setPaneSession,
   setVendorSessionId,
+  setLaunchParent,
+  setSessionsParent,
+  sameFolder,
+  parentsInList,
   rewindConversation,
   splitPane,
   updateLayout,
@@ -180,7 +185,6 @@ import {
   updateDraft,
   STATUS_LABEL,
   STATUS_FILTERS,
-  STATUS_SHORT_LABEL,
   pullRequestAsked,
   vendorById,
   workbenchAttention,
@@ -204,14 +208,14 @@ import {
   type VendorId,
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
-import type { FileLinkPosition } from '@oyakata/core'
+import { insidePath, type FileLinkPosition } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { setChatTerminal, SIDE_CHAT_EVENT } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
 import { isCompacting } from './compacting'
 import { MenuItem, MenuList, menuKeys, OPEN_CHIP_EVENT, SessionOptionsChips, setSkippingAllowed } from './agents'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
-import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
+import { AgentMark, BranchIcon } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { SessionResources } from './sessionResources'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
@@ -241,7 +245,7 @@ import { EditorJumpContext, FileEditor, setEditorLook, type EditorJump } from '.
 import { ScheduledPage, ScheduledTaskLinks } from './scheduled'
 import { SignInBar } from './signIn'
 import { WorktreeSetupBar } from './worktreeSetupBar'
-import { useWorkingMark } from './spin'
+import { AttentionBadge, AttentionDot, ClockIcon, PULL_REQUEST_STATE_LABEL, PullRequestBadge, StatusBadge, TabStatus, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 
 // The chat view talks to the terminals drawn in this window.
@@ -840,9 +844,35 @@ export function App() {
       ),
     )
     terminals.setSettingsSource(() => stateRef.current?.settings)
+    terminals.setFolderTrustSaver((folder) => update((s) => trustFolder(s, folder)))
     terminals.setSessionsSource(() => stateRef.current?.sessions ?? [])
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
+  // A Claude Code conversation opened here before it was told where it was launched from (it may sit
+  // under another one in the app that launched it): its record is searched once, one at a time, and the
+  // answer kept with the session, so the record is never read again.
+  const launchAsked = useRef(new Set<string>())
+  const launchSearching = useRef(false)
+  const [, setLaunchTick] = useState(0)
+  const toSearch = state?.sessions.find(
+    (s) => s.vendor === 'claude' && s.vendorSessionId && !s.draft && !s.startedById && !s.launchedFrom && !s.launchChecked && !launchAsked.current.has(s.id),
+  )
+  useEffect(() => {
+    if (!toSearch || launchSearching.current) return
+    launchSearching.current = true
+    launchAsked.current.add(toSearch.id)
+    void window.oyakata.launchParent(toSearch.vendorSessionId!).then(
+      (parent) => {
+        launchSearching.current = false
+        if (parent !== null) update((s) => setLaunchParent(s, toSearch.id, parent))
+        else setLaunchTick((n) => n + 1)
+      },
+      () => {
+        launchSearching.current = false
+        setLaunchTick((n) => n + 1)
+      },
+    )
+  }, [toSearch, update])
   // The workbench this window shows wakes, however it came to be shown (a click, another window,
   // a jump to one of its sessions): its sessions start again in turn, their conversations continued
   // (those in front start as they are shown).
@@ -962,6 +992,7 @@ export function App() {
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
   const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
   const openChatEditorRef = useRef<(file: OpenChatEditor) => void>(() => {})
+  const previewTerminalHtmlRef = useRef<(link: terminals.TerminalLink) => void>(() => {})
   useEffect(() => {
     const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
     const pdf = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
@@ -971,12 +1002,15 @@ export function App() {
       openChatEditorRef.current((e as CustomEvent<OpenChatEditor>).detail)
     }
     window.addEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
+    const htmlLink = (e: Event) => previewTerminalHtmlRef.current((e as CustomEvent<terminals.TerminalLink>).detail)
+    window.addEventListener(terminals.PREVIEW_HTML_LINK_EVENT, htmlLink)
     const off = window.oyakata.onBrowserOpen((url) => openPageRef.current(url))
     const offReopen = window.oyakata.onBrowserReopen(() => shortcutActions.reopenClosedPage?.())
     return () => {
       window.removeEventListener(OPEN_IN_BROWSER_EVENT, asked)
       window.removeEventListener(OPEN_PDF_EVENT, pdf)
       window.removeEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
+      window.removeEventListener(terminals.PREVIEW_HTML_LINK_EVENT, htmlLink)
       off()
       offReopen()
     }
@@ -1484,6 +1518,14 @@ export function App() {
       setEditorJump(position && paneId ? { path, position, workbenchId: wb.id, paneId } : null)
     }
   }
+  // A terminal's HTML link, modifier-clicked: shown beside the session when it is in its folder,
+  // else opened as any file is.
+  previewTerminalHtmlRef.current = (link) => {
+    const absolute = /^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`
+    const { relative } = pathsOf(absolute, link.cwd)
+    if (relative && insidePath(relative)) previewHtmlBeside(absolute, link.sessionId)
+    else terminals.openTerminalLink(link)
+  }
   /** A file only looked at becomes one kept open (edited, or pressed twice). */
   const keepFile = (id: string) =>
     setPreviewFiles((was) => {
@@ -1755,6 +1797,12 @@ export function App() {
     // Back to before one of its messages. Its files first, where asked (by Claude Code itself, the
     // session stopped meanwhile); then its conversation: it goes on in a copy up to there, with
     // that message back in its box to send again or change. Says why, when the files could not be.
+    // The name on a message from another session opens that session, while it is still there.
+    openSessionNamed: (name: string): (() => void) | null => {
+      const found = state.sessions.find((s) => !s.archived && !s.draft && s.title === name)
+      if (!found) return null
+      return () => goTo(found.id, state.workbenches.find((w) => paneHolding(w.layout, found.id))?.id ?? null)
+    },
     onRewind: async (session: Session, req: RewindRequest): Promise<string | null> => {
       // As things are now, not as when the menu opened: a turn begun since is never stopped by a
       // rewind. And one rewind at a time for a session.
@@ -2552,6 +2600,7 @@ type PaneProps = {
   onStartFresh: (session: Session) => void
   /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
   onRewind: (session: Session, req: RewindRequest) => Promise<string | null>
+  openSessionNamed?: (name: string) => (() => void) | null
   /** Starts the sign-in of the agent of a session, when it no longer works. */
   onSignIn: (session: Session) => void
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
@@ -2656,6 +2705,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onStartFresh={props.onStartFresh}
         onSignIn={props.onSignIn}
         onRewind={props.onRewind}
+        openSessionNamed={props.openSessionNamed}
         onSetupRetry={props.onSetupRetry}
         onSetupSkip={props.onSetupSkip}
         onQuickCommands={props.onQuickCommands}
@@ -2975,15 +3025,6 @@ function saveListView(view: ListView): void {
   }
 }
 
-/** On a folded group: a mark when one of its sessions needs the user, so folding never hides that. */
-function AttentionDot(props: { sessions: Session[]; statuses: Record<string, SessionStatus> }) {
-  const statusOf = (s: Session) => props.statuses[s.id] ?? terminals.statusOf(s.id)
-  const approval = props.sessions.filter((s) => statusOf(s) === 'needs-approval').length
-  const waiting = props.sessions.filter((s) => ['waiting', 'quiet'].includes(statusOf(s))).length
-  const summary = { needsApproval: approval, waiting }
-  return <AttentionBadge summary={summary} />
-}
-
 function Sidebar(props: {
   state: AppState
   worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>
@@ -3070,6 +3111,10 @@ function Sidebar(props: {
   const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id))
   const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; from?: HTMLButtonElement; keyboardFrom?: HTMLButtonElement } | null>(null)
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
+  // Dragging sessions onto a session's row puts them under it; onto a folder's heading takes them out.
+  const draggedSessions = useRef<string[] | null>(null)
+  const [nestDropRow, setNestDropRow] = useState<string | null>(null)
+  const [takeOutDropHead, setTakeOutDropHead] = useState<string | null>(null)
   const [prActivity, setPrActivity] = useState<{ root: string; pr: PullRequest; from?: HTMLElement } | null>(null)
   const [issues, setIssues] = useState<{ folder: string; from?: HTMLElement } | null>(null)
   const closePrActivity = useCallback(() => {
@@ -3189,6 +3234,55 @@ function Sidebar(props: {
         return next
       })
       props.onShow(session.id, event.altKey)
+    }
+  }
+  // Who is under whom now (among the sessions listed), for "Take out from under" and for not choosing a session's own child.
+  const nestedParents = parentsInList(listed)
+  const underOf = (id: string, ancestor: string) => {
+    for (let at: string | undefined = id, hops = 0; at && hops < 1000; at = nestedParents.get(at), hops++) if (at === ancestor) return true
+    return false
+  }
+  /** Whether what is being dragged from the list may go under this session: its own folder, never itself or its own. */
+  const canNestUnder = (target: Session) => {
+    const ids = draggedSessions.current
+    if (!ids || target.draft || target.archived) return false
+    return ids.every((id) => {
+      const one = props.state.sessions.find((s) => s.id === id)
+      return !!one && id !== target.id && sameFolder(one.cwd, target.cwd, window.oyakata.platform) && !underOf(target.id, id)
+    })
+  }
+  const endNestDrag = () => {
+    draggedSessions.current = null
+    setNestDropRow(null)
+    setTakeOutDropHead(null)
+  }
+  /** A session row as a place to drop sessions on (and still one to drop files on). */
+  const nestDrop = (s: Session) => {
+    const files = fileDrop(s) as Record<string, any>
+    return {
+      ...files,
+      'data-nest-drop': nestDropRow === s.id ? t('Put under {name}', { name: s.title }) : undefined,
+      onDragOver: (e: ReactDragEvent<HTMLButtonElement>) => {
+        if (e.dataTransfer.types.includes(DRAG_TYPE) && canNestUnder(s)) {
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'move'
+          setNestDropRow(s.id)
+        } else files.onDragOver?.(e)
+      },
+      onDragLeave: (e: ReactDragEvent<HTMLButtonElement>) => {
+        files.onDragLeave?.(e)
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return
+        setNestDropRow((current) => current === s.id ? null : current)
+      },
+      onDrop: (e: ReactDragEvent<HTMLButtonElement>) => {
+        if (e.dataTransfer.types.includes(DRAG_TYPE) && canNestUnder(s)) {
+          e.preventDefault()
+          e.stopPropagation()
+          const ids = draggedSessions.current ?? []
+          endNestDrag()
+          props.update((st) => setSessionsParent(st, ids, s.id))
+        } else files.onDrop?.(e)
+      },
     }
   }
   const menuFrom = rowMenu?.keyboardFrom ?? rowMenu?.from
@@ -3405,7 +3499,7 @@ function Sidebar(props: {
                 <section key={g.key} className="project" aria-label={g.label ? heading : t('All sessions')}>
                   {g.label !== '' && (
                     <div
-                      className={`project-head${projectDrop === 'before:' + g.key ? ' project-drop-before' : projectDrop === 'after:' + g.key ? ' project-drop-after' : ''}`}
+                      className={`project-head${takeOutDropHead === g.key ? ' project-drop-out' : ''}${projectDrop === 'before:' + g.key ? ' project-drop-before' : projectDrop === 'after:' + g.key ? ' project-drop-after' : ''}`}
                       draggable={canReorderProjects}
                       onDragStart={(event) => {
                         if (!canReorderProjects) return
@@ -3414,15 +3508,31 @@ function Sidebar(props: {
                         event.dataTransfer.setData('application/x-oyakata-project', g.key)
                       }}
                       onDragOver={(event) => {
+                        if (draggedSessions.current && event.dataTransfer.types.includes(DRAG_TYPE)) {
+                          event.preventDefault()
+                          event.dataTransfer.dropEffect = 'move'
+                          setTakeOutDropHead(g.key)
+                          return
+                        }
                         if (!canReorderProjects || !draggedProject.current || g.key === draggedProject.current) return
                         event.preventDefault()
                         event.dataTransfer.dropEffect = 'move'
                         setProjectDrop((afterMiddle(event) ? 'after:' : 'before:') + g.key)
                       }}
                       onDragLeave={(event) => {
-                        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setProjectDrop(null)
+                        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+                          setProjectDrop(null)
+                          setTakeOutDropHead(null)
+                        }
                       }}
                       onDrop={(event) => {
+                        if (draggedSessions.current && event.dataTransfer.types.includes(DRAG_TYPE)) {
+                          event.preventDefault()
+                          const ids = draggedSessions.current
+                          endNestDrag()
+                          props.update((st) => setSessionsParent(st, ids, ''))
+                          return
+                        }
                         if (!canReorderProjects || !draggedProject.current) return
                         event.preventDefault()
                         moveProject(draggedProject.current, g.key, afterMiddle(event))
@@ -3527,7 +3637,7 @@ function Sidebar(props: {
                               data-vendor={s.vendor}
                               aria-pressed={s.worktree ? selectedHere.includes(s.id) : undefined}
                               aria-keyshortcuts="F2 Shift+F10 ContextMenu"
-                              {...fileDrop(s)}
+                              {...nestDrop(s)}
                               onClick={(e) => clickSession(e, s)}
                               onDoubleClick={(e) => { if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) setRenaming(s.id) }}
                               onKeyDown={(e) => sessionKeys(e, s.id, true)}
@@ -3540,9 +3650,14 @@ function Sidebar(props: {
                               onDragStart={(e) => {
                                 e.dataTransfer.setData(DRAG_TYPE, s.id)
                                 e.dataTransfer.effectAllowed = 'move'
+                                // A selected row drags the whole selection; another row, only itself.
+                                draggedSessions.current = selectedHere.length > 1 && selectedHere.includes(s.id) ? selectedHere : [s.id]
                                 props.onDragStart(s.id)
                               }}
-                              onDragEnd={props.onDragEnd}
+                              onDragEnd={() => {
+                                endNestDrag()
+                                props.onDragEnd()
+                              }}
                             >
                               <AgentMark vendor={s.vendor} size={14} />
                               <span className="s-title">{s.title}</span>
@@ -3678,7 +3793,11 @@ function Sidebar(props: {
         <PaneActionsMenu
           target={{ tab: null, x: rowMenu.x, y: rowMenu.y, from: menuFrom }}
           label={t('Selected worktrees')}
-          actions={[{ label: t('Archive {count} selected sessions', { count: selectedHere.length }), run: () => {
+          actions={[
+            ...(selectedHere.some((id) => nestedParents.has(id)) ? [{ label: t('Take {count} selected sessions out from under', { count: selectedHere.length }), run: () => {
+              props.update((st) => setSessionsParent(st, selectedHere, ''))
+            } }] : []), {
+            label: t('Archive {count} selected sessions', { count: selectedHere.length }), run: () => {
             props.onArchive(selectedHere)
             setSelectedWorktreeRows([])
             worktreeSelectionAnchor.current = null
@@ -3701,6 +3820,7 @@ function Sidebar(props: {
           onPullRequestState={props.onPullRequestState}
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onRename={() => setRenaming(menuSession.id)}
+          onTakeOut={nestedParents.has(menuSession.id) ? () => props.update((st) => setSessionsParent(st, [menuSession.id], '')) : undefined}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
           onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}
           onSleepWorktree={worktreeCanSleep && menuWorktreePath ? () => {
@@ -3745,17 +3865,6 @@ function OpenInItems(props: { folder: string; pick: (fn: () => void) => () => vo
   )
 }
 
-/** A window, for a workbench shown in another one. */
-function WindowIcon(props: { className?: string; label: string }) {
-  return (
-    <svg className={props.className} viewBox="0 0 16 16" width="12" height="12" role="img" aria-label={props.label}>
-      <title>{props.label}</title>
-      <rect x="1.5" y="4.5" width="9" height="9" rx="1.5" fill="none" stroke="currentColor" />
-      <path d="M5.5 2.5h7a1.5 1.5 0 0 1 1.5 1.5v7" fill="none" stroke="currentColor" />
-    </svg>
-  )
-}
-
 /** Closes a menu on Esc (taken first: it must not reach a terminal, where it would stop the agent) or a click outside it. */
 function useMenuDismiss(ref: React.RefObject<HTMLDivElement | null>, onClose: () => void, keyboardFrom?: HTMLElement): void {
   useEffect(() => {
@@ -3791,6 +3900,7 @@ function PaneActionsMenu(props: {
   const ref = useRef<HTMLDivElement>(null)
   const [choosingShell, setChoosingShell] = useState(false)
   const [wsl, setWsl] = useState(false)
+  const [gitBash, setGitBash] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   useMenuDismiss(ref, props.onClose, props.target.from)
   useLayoutEffect(() => {
@@ -3800,10 +3910,11 @@ function PaneActionsMenu(props: {
     if (!choosingShell) return
     let live = true
     void window.oyakata.hasWindowsWslShell().then((available) => { if (live) setWsl(available) }, () => {})
+    void window.oyakata.findGitBash().then((found) => { if (live) setGitBash(found) }, () => {})
     return () => { live = false }
   }, [choosingShell])
   const term = query.trim()
-  const actions = choosingShell ? WINDOWS_SHELL_PRESETS.filter((preset) => wsl || preset.id !== 'wsl')
+  const actions = choosingShell ? WINDOWS_SHELL_PRESETS.filter((preset) => (wsl || preset.id !== 'wsl') && (gitBash || preset.id !== 'git-bash'))
     .map((preset) => ({ label: t(preset.label), run: () => props.onOpenWindowsShell?.(preset.id) })) : [
     ...props.actions.filter(({ label }) => !term || label.toLocaleLowerCase().includes(term.toLocaleLowerCase())),
     ...(props.search && term ? [
@@ -3927,6 +4038,7 @@ function SessionRowMenu(props: {
   onSplit: () => void
   onRename: () => void
   onToggleRead: () => void
+  onTakeOut?: () => void
   onTogglePin: () => void
   onSleepWorktree?: () => void
   onArchive: () => void
@@ -3960,6 +4072,7 @@ function SessionRowMenu(props: {
         {!session.archived && <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />}
         {!session.archived && <MenuItem label={session.unread ? t('Mark as read') : t('Mark as unread')} onPick={pick(props.onToggleRead)} />}
         {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
+        {props.onTakeOut && <MenuItem label={t('Take out from under')} onPick={pick(props.onTakeOut)} />}
         {!session.archived && <MenuItem label={t('Open in split view')} hint={t(window.oyakata.platform === 'darwin' ? 'Option+click' : 'Alt+click')} onPick={pick(props.onSplit)} />}
         {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}
         {props.onSleepWorktree && <MenuItem label={t('Sleep worktree')} onPick={pick(props.onSleepWorktree)} />}
@@ -4381,67 +4494,6 @@ function TabMenu(props: {
   )
 }
 
-/** Status in words, color and a shape, so it never relies on color alone. */
-function StatusBadge(props: { status: SessionStatus; short?: boolean }) {
-  const label = (props.short ? STATUS_SHORT_LABEL : STATUS_LABEL)[props.status]
-  const mark = useWorkingMark('turn', props.status === 'working' || props.status === 'background')
-  return (
-    <span className={`status st-${props.status}`} title={t(STATUS_LABEL[props.status])}>
-      <span className="st-icon" aria-hidden="true" ref={mark}>
-        {STATUS_ICON[props.status]}
-      </span>
-      {t(label)}
-    </span>
-  )
-}
-
-const PULL_REQUEST_STATE_LABEL: Record<PullRequest['state'], string> = { open: 'Open for review', draft: 'Draft', merged: 'Merged', closed: 'Closed' }
-
-/** The pull request of a session's branch, by its number, in the color of its state. */
-function PullRequestBadge(props: { pr: PullRequest | undefined }) {
-  const { pr } = props
-  if (!pr) return null
-  const label = t('Pull request #{number}: {state}', { number: String(pr.number), state: t(PULL_REQUEST_STATE_LABEL[pr.state]) })
-  return (
-    <span className={`s-pr pr-${pr.state}`} title={label} aria-label={label}>
-      {/* Two branches: one coming back to the other (a pull request), or joined into it (merged). */}
-      <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="4" cy="3.5" r="1.75" />
-        <circle cx="4" cy="12.5" r="1.75" />
-        {pr.state === 'merged' ? (
-          <>
-            <circle cx="12" cy="9" r="1.75" />
-            <path d="M4 5.25v5.5M4 5.25c0 2.5 2.5 3.75 6.25 3.75" />
-          </>
-        ) : (
-          <>
-            <circle cx="12" cy="12.5" r="1.75" />
-            <path d="M4 5.25v5.5M12 10.75V6.5a2 2 0 0 0-2-2H7.5M9 3 7.5 4.5 9 6" />
-          </>
-        )}
-      </svg>
-      #{pr.number}
-    </span>
-  )
-}
-
-/** Count of sessions in a workbench that need the user. */
-function AttentionBadge(props: { summary: { needsApproval: number; waiting: number } }) {
-  const { needsApproval, waiting } = props.summary
-  const parts: string[] = []
-  if (needsApproval) parts.push(needsApproval === 1 ? t('{count} needs approval', { count: needsApproval }) : t('{count} need approval', { count: needsApproval }))
-  if (waiting) parts.push(t('{count} waiting', { count: waiting }))
-  if (parts.length === 0) return null
-  const label = parts.join(', ')
-  return (
-    <span className={`wb-badge ${needsApproval ? 'approval' : 'waiting'}`} title={label} aria-label={label}>
-      {needsApproval ? `! ${needsApproval}` : ''}
-      {needsApproval && waiting ? ' · ' : ''}
-      {waiting ? `✓ ${waiting}` : ''}
-    </span>
-  )
-}
-
 /** Which part of a pane the pointer is over: an edge (within a quarter of it) or the middle. */
 function dropSideAt(e: ReactDragEvent<HTMLElement>, allowEdges: boolean): DropSide {
   if (!allowEdges) return 'center'
@@ -4576,6 +4628,8 @@ function Pane(props: {
   onStartFresh: (session: Session) => void
   /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
   onRewind: (session: Session, req: RewindRequest) => Promise<string | null>
+  /** Opens the session a message came from, by its name, or null when there is none. */
+  openSessionNamed?: (name: string) => (() => void) | null
   /** Starts the sign-in of the agent of a session, when it no longer works. */
   onSignIn: (session: Session) => void
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
@@ -5214,6 +5268,7 @@ function Pane(props: {
                 onCloseSearch={props.onCloseSearch}
                 onShowTerminal={() => props.onSetView(session, 'terminal')}
                 onRewind={(req) => props.onRewind(session, req)}
+                openSessionNamed={props.openSessionNamed}
               />}
             </div>
           )}
@@ -5293,34 +5348,12 @@ function tabIndexAt(e: ReactDragEvent<HTMLElement>, count: number): number {
   return tabs.length
 }
 
-/** The status of a tab as a symbol only; the words are in its tooltip and the pane's badge. */
-function TabStatus(props: { status: SessionStatus }) {
-  const { status } = props
-  const mark = useWorkingMark('turn', status === 'working' || status === 'background')
-  if (status === 'not-started' || status === 'running') return null
-  return (
-    <span className={`tab-status ts-${status}`} title={t(STATUS_LABEL[status])} aria-label={t(STATUS_LABEL[status])} ref={mark}>
-      {STATUS_ICON[status]}
-    </span>
-  )
-}
-
 /** Whether a workbench's sessions start when the app opens (see startInTurn): not one put to sleep. */
 function wakesOnOpen(workbench: Workbench): boolean {
   return !workbench.asleep
 }
 
 /** A page's tab: a globe, and its title as the page says. */
-/** A clock: the scheduled tasks' mark, in the sidebar and on their page's tab. */
-function ClockIcon(props: { className?: string }) {
-  return (
-    <svg className={props.className} width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-      <circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" />
-      <path d="M6 3.2V6l1.8 1.2" fill="none" stroke="currentColor" strokeLinecap="round" />
-    </svg>
-  )
-}
-
 function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; dropBefore: boolean; onActivate: () => void; onClose: () => void; menuEvents: Pick<React.HTMLAttributes<HTMLDivElement>, 'onContextMenu' | 'onKeyDown'> }) {
   const title = usePageTabTitle(props.page)
   return (

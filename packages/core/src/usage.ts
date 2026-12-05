@@ -248,10 +248,18 @@ export function formatAgo(at: number, now: number): string {
   return `${Math.floor(h / 24)} d ago`
 }
 
-/** Vendors in the order the usage list shows them: the fullest first, unread ones last. */
-export function sortUsage(list: VendorUsage[], now: number): VendorUsage[] {
-  const score = (u: VendorUsage) => fullestWindow(u, now)?.usedPercent ?? -1
-  return [...list].sort((a, b) => score(b) - score(a))
+/**
+ * Vendors in the order the usage bar and list show them: the one with the
+ * most sessions active in the last 7 days first, so a person's main agent leads. Equal
+ * counts keep the order of `base`. (Ordering by how full a plan is would put
+ * the cheapest plan first; a fixed order leaves an unused vendor on the left.)
+ * Reads only what the state already holds: each session's vendor and last activity.
+ */
+export function orderVendorsByUse(sessions: { vendor: VendorId; createdAt: number; lastActiveAt?: number }[], now: number, base: readonly VendorId[]): VendorId[] {
+  const since = now - 7 * 24 * 60 * 60 * 1000
+  const count = (v: VendorId) => sessions.filter((s) => s.vendor === v && (s.lastActiveAt ?? s.createdAt) >= since).length
+  const counts = new Map(base.map((v) => [v, count(v)]))
+  return [...base].sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0))
 }
 
 /** Checks a reading loaded from disk; anything malformed is dropped. */
@@ -349,7 +357,11 @@ export function claudeStatusLineRelay(
   }
   // After the user's line is printed. The app answers at once, and the timeouts keep a stuck app from holding the line up.
   lines.push(
-    `printf '%s' "$payload" | curl -s --connect-timeout 1 -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' --data-binary @- '${endpoint}' >/dev/null 2>&1`,
+    // The body is read from a file, not a pipe: a pipe whose writer is gone can leave curl waiting on its input for ever, past -m.
+    `body=$(mktemp 2>/dev/null) || exit 0`,
+    `printf '%s' "$payload" > "$body"`,
+    `curl -s --connect-timeout 1 -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' --data-binary @- '${endpoint}' < "$body" >/dev/null 2>&1`,
+    `rm -f "$body"`,
     'exit 0',
     '',
   )

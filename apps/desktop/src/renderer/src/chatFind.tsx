@@ -1,69 +1,73 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { unified } from 'unified'
-import remarkParse from 'remark-parse'
-import remarkGfm from 'remark-gfm'
-import remarkRehype from 'remark-rehype'
 import type { ChatShown, ChatText } from '@oyakata/core'
+import type { ChatFound } from '../../shared/api'
+import { countMatches, findPattern, replyText, type ChatFindHit } from '../../shared/chatFindText'
 import { t } from './i18n'
 
 export interface ChatFindMatch {
+  /** The block it is in; -1 for one in a part of the conversation the chat has not read. */
   blockIndex: number
   itemId: string
   occurrence: number
   query: string
+  /** In a part not read: where its line starts in the conversation's file (see ChatFindOutside). */
+  at?: number
 }
 
-const patternOf = (query: string) => new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
-
-const markdown = unified().use(remarkParse).use(remarkGfm).use(remarkRehype, { allowDangerousHtml: true })
-const parsedReplies = new WeakMap<ChatText, string>()
-
-interface MarkdownNode {
-  type: string
-  value?: string
-  tagName?: string
-  properties?: Record<string, unknown>
-  children?: MarkdownNode[]
+/**
+ * The parts of a long conversation the chat has not read (it has its file from `before` to `after`;
+ * null: to its end), and how to look in them (the chat worker does, see chatSearch.ts).
+ */
+export interface ChatFindOutside {
+  before: number
+  after: number | null
+  find: (query: string, ranges: [number, number | null][]) => Promise<ChatFound | null>
 }
 
-function appendMarkdownText(node: MarkdownNode, parts: string[]): void {
-  // Like the message renderer, keep literal HTML as text and hide URLs behind link labels.
-  if (node.type === 'text' || node.type === 'raw') {
-    parts.push(node.value ?? '')
-    return
-  }
-  // Mermaid source is replaced with a diagram. The code block's header is UI, not message text.
-  const classNames = node.properties?.className
-  if (node.tagName === 'code' && Array.isArray(classNames) && classNames.includes('language-mermaid')) return
-  for (const child of node.children ?? []) appendMarkdownText(child, parts)
-}
+/** How long the query stays as typed before the parts not read are looked in. */
+const FIND_WAIT_MS = 250
 
-function replyText(item: ChatText): string {
-  const parsed = parsedReplies.get(item)
-  if (parsed !== undefined) return parsed
-  const parts: string[] = []
-  appendMarkdownText(markdown.runSync(markdown.parse(item.text)), parts)
-  const text = parts.join('')
-  parsedReplies.set(item, text)
+const shownReplies = new WeakMap<ChatText, string>()
+
+function replyTextOf(item: ChatText): string {
+  const shown = shownReplies.get(item)
+  if (shown !== undefined) return shown
+  const text = replyText(item.text)
+  shownReplies.set(item, text)
   return text
 }
 
 /** Search the conversation model, including messages in folded turns and outside the visible window. */
 function matchesOf(blocks: readonly ChatShown[], query: string): ChatFindMatch[] {
   if (!query.trim()) return []
-  const pattern = patternOf(query)
+  const pattern = findPattern(query)
   const results: ChatFindMatch[] = []
   blocks.forEach((block, blockIndex) => {
     const messages = block.kind === 'turn-steps' ? block.blocks : [block]
     for (const item of messages) {
       if (item.kind !== 'user' && item.kind !== 'text') continue
-      let occurrence = 0
-      const text = item.kind === 'text' ? replyText(item) : item.text
-      for (const _ of text.matchAll(pattern)) results.push({ blockIndex, itemId: item.id, occurrence: occurrence++, query })
+      const count = countMatches(item.kind === 'text' ? replyTextOf(item) : item.text, pattern)
+      for (let occurrence = 0; occurrence < count; occurrence++) results.push({ blockIndex, itemId: item.id, occurrence, query })
     }
   })
   return results
 }
+
+type FileRange = [number, number | null]
+
+/** The parts of `need` that `known` does not cover (null: the end of the file). */
+function notCovered(need: readonly FileRange[], known: readonly FileRange[]): FileRange[] {
+  const end = (e: number | null) => e ?? Infinity
+  let left = need.map(([s, e]): [number, number] => [s, end(e)])
+  for (const [ks, ke] of known) {
+    left = left.flatMap(([s, e]): [number, number][] =>
+      end(ke) <= s || ks >= e ? [[s, e]] : [...(ks > s ? [[s, ks] as [number, number]] : []), ...(end(ke) < e ? [[end(ke), e] as [number, number]] : [])],
+    )
+  }
+  return left.filter(([s, e]) => e > s).map(([s, e]) => [s, e === Infinity ? null : e])
+}
+
+const keyOf = (m: ChatFindMatch) => `${m.itemId}\n${m.occurrence}`
 
 /** The selected occurrence in the rendered message, which can span Markdown elements. */
 export function rangeOfChatMatch(root: HTMLElement, match: ChatFindMatch): Range | null {
@@ -78,7 +82,7 @@ export function rangeOfChatMatch(root: HTMLElement, match: ChatFindMatch): Range
     parts.push({ node, offset: text.length })
     text += node.data
   }
-  const hit = Array.from(text.matchAll(patternOf(match.query)))[match.occurrence]
+  const hit = Array.from(text.matchAll(findPattern(match.query)))[match.occurrence]
   if (!hit) return null
   const start = hit.index
   const end = start + hit[0].length
@@ -96,14 +100,83 @@ export function ChatFind(props: {
   focusRequest: number
   onMatch: (match: ChatFindMatch | null) => void
   onClose: () => void
+  /** The parts of a long conversation not read, looked in too. */
+  outside?: ChatFindOutside
 }) {
-  const { onMatch, onClose } = props
+  const { onMatch, onClose, outside } = props
   const [query, setQuery] = useState('')
-  const [index, setIndex] = useState(0)
+  // The match chosen, kept as matches come and go (those of the parts not read come later).
+  const [chosen, setChosen] = useState<{ key: string | null; index: number }>({ key: null, index: 0 })
+  // What was found in the parts not read, for the query, and which parts were looked in.
+  const [found, setFound] = useState<{ query: string; looked: FileRange[]; hits: ChatFindHit[] }>({ query: '', looked: [], hits: [] })
+  const [looking, setLooking] = useState(false)
   const box = useRef<HTMLInputElement>(null)
-  const matches = useMemo(() => matchesOf(props.blocks, query), [props.blocks, query])
-  const selected = Math.min(index, matches.length - 1)
-  const active = matches[selected] ?? null
+
+  const before = outside?.before ?? 0
+  const after = outside?.after ?? null
+  const find = outside?.find
+  useEffect(() => {
+    const need: FileRange[] = [...(before > 0 ? [[0, before] as FileRange] : []), ...(after !== null ? [[after, null] as FileRange] : [])]
+    const parts = find && query.trim() ? notCovered(need, found.query === query ? found.looked : []) : []
+    if (!find || !parts.length) {
+      setLooking(false)
+      return
+    }
+    setLooking(true)
+    let live = true
+    // Typed: looked for once the typing stops. The same words where the chat went (the part read
+    // moved): at once, as what was read before is now among the parts not read.
+    const wait = found.query === query ? 0 : FIND_WAIT_MS
+    const timer = setTimeout(() => {
+      void find(query, parts)
+        .catch(() => null)
+        .then((result) => {
+          if (!live) return
+          setLooking(false)
+          // Not looked in (gone, or a newer search took its place): not asked for again until something changes.
+          setFound((was) => {
+            const base = was.query === query ? was : { query, looked: [], hits: [] }
+            // By message, as the worker gives them: one revised in a later part keeps where it was, with its new count.
+            const byId = new Map(base.hits.map((h) => [h.id, h]))
+            for (const h of result?.hits ?? []) byId.set(h.id, byId.has(h.id) ? { ...byId.get(h.id)!, count: h.count } : h)
+            const hits = [...byId.values()].sort((a, b) => a.at - b.at)
+            return { query, looked: [...base.looked, ...parts], hits }
+          })
+        })
+    }, wait)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [find, query, before, after, found])
+
+  const matches = useMemo(() => {
+    const read = matchesOf(props.blocks, query)
+    if (!outside || found.query !== query || !found.hits.length) return read
+    // Those in the parts not read, before and after the part read; those read are among the blocks.
+    const earlier: ChatFindMatch[] = []
+    const later: ChatFindMatch[] = []
+    for (const hit of found.hits) {
+      const list = hit.at < before ? earlier : after !== null && hit.at >= after ? later : null
+      for (let occurrence = 0; list && occurrence < hit.count; occurrence++) list.push({ blockIndex: -1, itemId: hit.id, occurrence, query, at: hit.at })
+    }
+    return [...earlier, ...read, ...later]
+  }, [props.blocks, query, outside, found, before, after])
+
+  // The match chosen; at first the first one read (else the nearest not read before it, else the
+  // first): the chat does not go elsewhere as the parts not read are looked in.
+  let selected = chosen.key === null ? -1 : matches.findIndex((m) => keyOf(m) === chosen.key)
+  if (selected < 0 && chosen.key === null) {
+    const firstRead = matches.findIndex((m) => m.blockIndex >= 0)
+    selected = firstRead >= 0 ? firstRead : Math.max(0, matches.findLastIndex((m) => m.at !== undefined && m.at < before))
+  }
+  if (selected < 0) selected = Math.min(chosen.index, matches.length - 1)
+  const picked = matches[selected] ?? null
+  useLayoutEffect(() => {
+    if (picked && chosen.key === null) setChosen({ key: keyOf(picked), index: selected })
+  }, [picked, chosen.key, selected])
+  // The same match, while it stays where it is: the chat is not taken back to it as others come.
+  const active = useMemo(() => picked, [picked?.itemId, picked?.occurrence, picked?.blockIndex, picked?.at, picked?.query])
   useLayoutEffect(() => onMatch(active), [active, onMatch])
   useLayoutEffect(() => {
     box.current?.focus()
@@ -111,8 +184,12 @@ export function ChatFind(props: {
   }, [props.focusRequest])
 
   const step = (direction: number) => {
-    if (matches.length) setIndex((selected + direction + matches.length) % matches.length)
+    if (!matches.length) return
+    const index = (selected + direction + matches.length) % matches.length
+    setChosen({ key: keyOf(matches[index]!), index })
   }
+  const stepNow = useRef(step)
+  stepNow.current = step
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const chat = box.current?.closest('.chat')
@@ -120,18 +197,20 @@ export function ChatFind(props: {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'g') {
         event.preventDefault()
         event.stopPropagation()
-        step(event.shiftKey ? -1 : 1)
+        stepNow.current(event.shiftKey ? -1 : 1)
       } else if (!event.ctrlKey && !event.metaKey && event.shiftKey && event.key === 'F3') {
         event.preventDefault()
         event.stopPropagation()
-        step(-1)
+        stepNow.current(-1)
       }
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [matches.length, selected])
+  }, [])
 
-  const count = !query.trim() ? '' : active ? `${selected + 1} / ${matches.length}` : t('No results')
+  // "…" while the parts not read are still being looked in.
+  const more = looking ? '…' : ''
+  const count = !query.trim() ? '' : active ? `${selected + 1} / ${matches.length}${more}` : more || t('No results')
   return (
     <div className="terminal-search" role="search" onMouseDown={(event) => event.stopPropagation()} onKeyDown={(event) => {
       if (event.nativeEvent.isComposing || event.keyCode === 229) return
@@ -149,7 +228,7 @@ export function ChatFind(props: {
         spellCheck={false}
         onChange={(event) => {
           setQuery(event.currentTarget.value)
-          setIndex(0)
+          setChosen({ key: null, index: 0 })
         }}
         onKeyDown={(event) => {
           if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return

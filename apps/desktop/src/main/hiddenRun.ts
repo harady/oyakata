@@ -47,13 +47,18 @@ export function isTestRun(): boolean {
  * written (a path), or in each folder of PATH; on Windows with each of PATHEXT's endings, elsewhere
  * as a file that may be run. (Elsewhere the PATH is the person's shell's: see loginShellEnv.ts. A
  * name only the shell's startup files define, an alias or a function, is not found.)
+ *
+ * On Windows a file counts only with one of PATHEXT's endings, as written or added. cmd.exe hands any
+ * other file (a script such as `agent.ps1`, or a shim with no ending) to the shell's "open with",
+ * which shows the empty "How do you want to open this file?" window instead of running it.
  */
-export function canStart(commandLine: string, platform: NodeJS.Platform = process.platform, path = process.env.PATH): boolean {
+export function canStart(commandLine: string, platform: NodeJS.Platform = process.platform, path = process.env.PATH, pathExt = process.env.PATHEXT): boolean {
   if (platform !== 'win32') return canStartElsewhere(commandLine, path)
   const quoted = /^"([^"]+)"/.exec(commandLine.trim())
   const name = quoted ? quoted[1]! : (commandLine.trim().split(/\s+/)[0] ?? '')
   if (!name) return false
-  const endings = ['', ...(process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)]
+  const endings = (pathExt || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
+  const withEnding = (file: string) => (endings.some((e) => file.toLowerCase().endsWith(e.toLowerCase())) ? [file] : endings.map((e) => file + e))
   const isFile = (path: string) => {
     try {
       return statSync(path).isFile()
@@ -61,9 +66,9 @@ export function canStart(commandLine: string, platform: NodeJS.Platform = proces
       return false
     }
   }
-  if (/[\\/]/.test(name)) return endings.some((e) => isFile(name + e))
+  if (/[\\/]/.test(name)) return withEnding(name).some(isFile)
   const folders = (path || '').split(';').filter(Boolean)
-  return folders.some((folder) => endings.some((e) => isFile(join(folder.replace(/^"|"$/g, ''), name + e))))
+  return folders.some((folder) => withEnding(name).some((file) => isFile(join(folder.replace(/^"|"$/g, ''), file))))
 }
 
 function canStartElsewhere(commandLine: string, path: string | undefined): boolean {

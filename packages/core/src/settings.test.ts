@@ -17,6 +17,7 @@ import {
   editorWordWrap,
   TERMINAL_FONT_FAMILY_DEFAULT,
   installsUpdatesOnQuit,
+  compactsIdleClaude,
   themeSetting,
   updateSettings,
   languageSetting,
@@ -191,6 +192,15 @@ test('a downloaded update is installed on quit unless turned off', () => {
   assert.equal('installUpdatesOnQuit' in on.settings!, false, 'the default is not stored')
 })
 
+test('idle Claude Code conversations are compacted unless turned off', () => {
+  const fresh = createInitialState()
+  assert.equal(compactsIdleClaude(fresh.settings), true)
+  const off = updateSettings(fresh, { compactIdleClaude: false })
+  assert.equal(compactsIdleClaude(parseState(JSON.parse(JSON.stringify(off)))!.settings), false)
+  const on = updateSettings(off, { compactIdleClaude: true })
+  assert.equal('compactIdleClaude' in on.settings!, false, 'the default is not stored')
+})
+
 test('the language follows the system until one is chosen, and only a choice is stored', () => {
   assert.equal(resolvedLanguage(undefined, 'ja-JP'), 'ja')
   assert.equal(resolvedLanguage(undefined, 'en-US'), 'en')
@@ -275,4 +285,29 @@ test('the file editor wraps long lines unless turned off, and only off is kept',
   const off = updateSettings(state, { editorWordWrap: false })
   assert.equal(editorWordWrap(parseSettings(JSON.parse(JSON.stringify(off.settings)))), false)
   assert.equal('editorWordWrap' in (updateSettings(off, { editorWordWrap: true }).settings ?? {}), false)
+})
+
+test('a folder is trusted by Claude Code\'s record or by the user, for it and the folders inside it', async () => {
+  const { claudeTrustsFolder, folderTrustedHere, trustFolder, parseSettings } = await import('./settings.ts')
+  const record = JSON.stringify({ projects: { 'C:/Work/app': { hasTrustDialogAccepted: true }, 'C:/Work/other': { hasTrustDialogAccepted: false } } })
+  assert.equal(claudeTrustsFolder(record, 'C:\\Work\\app'), true)
+  assert.equal(claudeTrustsFolder(record, 'c:\\work\\app\\packages\\ui'), true)
+  assert.equal(claudeTrustsFolder(record, 'C:\\Work\\appendix'), false)
+  assert.equal(claudeTrustsFolder(record, 'C:\\Work\\other'), false)
+  assert.equal(claudeTrustsFolder(undefined, 'C:\\Work\\app'), false)
+  assert.equal(claudeTrustsFolder('not json', 'C:\Work\app'), false)
+  const state = trustFolder({ ...createInitialState(), }, '/home/me/repo')
+  assert.equal(folderTrustedHere(state.settings, '/home/me/repo/sub'), true)
+  assert.equal(folderTrustedHere(state.settings, '/home/me/repo2'), false)
+  assert.deepEqual(parseSettings(JSON.parse(JSON.stringify(state.settings))).trustedFolders, ['/home/me/repo'])
+  assert.equal(parseSettings({}).trustedFolders, undefined)
+})
+
+test('the Git Bash shell preset starts the path found, quoted, and falls back to the plain name', async () => {
+  const { WINDOWS_SHELL_PRESETS, windowsShellCommand } = await import('./settings.ts')
+  const gitBash = WINDOWS_SHELL_PRESETS.find((preset) => preset.id === 'git-bash')!
+  assert.equal(windowsShellCommand(gitBash, 'C:\\Program Files\\Git\\bin\\bash.exe'), '"C:\\Program Files\\Git\\bin\\bash.exe" --login -i')
+  assert.equal(windowsShellCommand(gitBash, null), 'bash.exe --login -i')
+  const cmd = WINDOWS_SHELL_PRESETS.find((preset) => preset.id === 'cmd')!
+  assert.equal(windowsShellCommand(cmd, 'C:\Git\bin\bash.exe'), 'cmd.exe')
 })

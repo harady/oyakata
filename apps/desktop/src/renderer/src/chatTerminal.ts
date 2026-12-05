@@ -33,6 +33,10 @@ export interface ChatTerminal {
   approvalAnswered(sessionId: string): void
   /** Why a session with no terminal (a stream) ended, when it said. */
   exitError(sessionId: string): string | undefined
+  /** Whether a chat waits for the user to say its folder may be trusted. */
+  needsFolderTrust?(sessionId: string): boolean
+  /** The user trusts the chat's folder: it is kept, and the chat starts. */
+  trustFolderAndStart?(session: Session): void
 }
 
 let current: ChatTerminal | null = null
@@ -57,6 +61,9 @@ export interface TerminalLink {
 
 /** Asks for a link's menu at a point: { link, x, y } in the event's detail. */
 export const LINK_MENU_EVENT = 'oyakata:terminal-link-menu'
+
+/** A terminal's HTML file link was opened with a modifier-click: the link is in the event's detail. */
+export const PREVIEW_HTML_LINK_EVENT = 'oyakata:preview-html-link'
 
 /** A command or shortcut asks the given session to open one of its options chips. */
 export const OPEN_CHIP_EVENT = 'oyakata:open-chip'

@@ -1,0 +1,461 @@
+// Finding and reading a vendor's conversation file. Done in the chat worker (chatWorker.ts) for the
+// chat view and what it asks for, so that reading and parsing a long conversation never holds up
+// the main process; the main process itself only finds a file (`conversationFile`) and reads the
+// end of a Codex one (`readCodexInfo`).
+//
+// Claude Code writes `<config dir>/projects/<folder>/<session id>.jsonl`;
+// Codex writes `<CODEX_HOME>/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`.
+// Both are one JSON object per line, appended as the conversation goes on.
+// The file is only read: opened, read from where the last read stopped,
+// closed. It is found by its session ID, so the folder-naming rules do not
+// matter. It may not exist yet when a session has just started.
+
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { codexRolloutInfo, isValidVendorSessionId, parseClaudeTranscriptLine, parseCodexRolloutLine, type AgentInfo, type ChatEntry } from '@oyakata/core'
+import type { ChatPart } from '../shared/api'
+import { withImageAddresses } from './chatImages.ts'
+
+export type ChatVendor = 'claude' | 'codex'
+
+/** Read at most this much at once, so a huge file is shown in steps. */
+const CHUNK = 4 * 1024 * 1024
+/** How often a file that does not exist yet is looked for. */
+const LOOK_MS = 2000
+/**
+ * A reader that asks for it (`fromEnd`) is given only this much of the end of a longer
+ * conversation at first, and what comes before it a piece of this size at a time when it asks
+ * (readOlder). Conversations of more than a gigabyte took the chat seconds to show and hundreds of
+ * megabytes to keep, mostly turns nobody scrolls back to.
+ */
+export const END_BYTES = 8 * 1024 * 1024
+/** How far past an older piece the results of the calls in it are looked for. */
+const RESULTS_AHEAD = 8 * 1024 * 1024
+/** How much of a file is searched at once, from its end back, for calls read again. */
+const SEARCH_BYTES = 16 * 1024 * 1024
+/** How much is read at a time when looking for where a line starts. */
+const LOOK_BYTES = 64 * 1024
+
+/** How far a conversation's file has been read, for one reader. */
+export interface Reading {
+  vendor: ChatVendor
+  vendorSessionId: string
+  path: string | null
+  /** When the file was last looked for, so a missing file is not searched for on every poll. */
+  lookedAt: number
+  offset: number
+  /** The end of the last read when it stopped in the middle of a line, as bytes (a character may be cut). */
+  partial: Buffer
+  /** The session's folder, when known: where Claude Code will write its conversation. */
+  folder?: string
+  /** Read from the start, a long file is read from its last END_BYTES only (see readNew's `before`). */
+  fromEnd?: boolean
+}
+
+export function newReading(vendor: ChatVendor, vendorSessionId: string, from: number, folder?: string, fromEnd = false): Reading {
+  return { vendor, vendorSessionId, path: null, lookedAt: 0, offset: Number.isSafeInteger(from) && from > 0 ? from : 0, partial: Buffer.alloc(0), folder, fromEnd }
+}
+
+/** Where the reading has got to: the end of the last whole line. */
+export const readingAt = (r: Reading): number => r.offset - r.partial.length
+
+function claudeConfigDir(): string {
+  return process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+}
+
+/**
+ * Where Claude Code keeps the conversations of a folder: under its projects, the folder's path
+ * with every character other than a letter or a digit made a dash.
+ */
+function claudeProjectFile(cwd: string, vendorSessionId: string): string {
+  return join(claudeConfigDir(), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${vendorSessionId}.jsonl`)
+}
+
+function findClaudeTranscript(vendorSessionId: string): string | null {
+  const projects = join(claudeConfigDir(), 'projects')
+  let folders: string[]
+  try {
+    folders = readdirSync(projects)
+  } catch {
+    return null
+  }
+  for (const folder of folders) {
+    const path = join(projects, folder, `${vendorSessionId}.jsonl`)
+    if (existsSync(path)) return path
+  }
+  return null
+}
+
+function list(dir: string): string[] {
+  try {
+    return readdirSync(dir).sort().reverse()
+  } catch {
+    return []
+  }
+}
+
+function findCodexRollout(vendorSessionId: string): string | null {
+  const root = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions')
+  const suffix = `-${vendorSessionId}.jsonl`
+  // Newest day first: a session being watched is usually recent.
+  for (const year of list(root))
+    for (const month of list(join(root, year)))
+      for (const day of list(join(root, year, month))) {
+        const dir = join(root, year, month, day)
+        const name = list(dir).find((n) => n.startsWith('rollout-') && n.endsWith(suffix))
+        if (name) return join(dir, name)
+      }
+  return null
+}
+
+function findConversation(vendor: ChatVendor, vendorSessionId: string): string | null {
+  return vendor === 'codex' ? findCodexRollout(vendorSessionId) : findClaudeTranscript(vendorSessionId)
+}
+
+/** Where a conversation's file is (`oyakata session read`); null when the ID is not one or no file has it. */
+export function conversationFile(vendor: ChatVendor, vendorSessionId: string): string | null {
+  return isValidVendorSessionId(vendorSessionId) ? findConversation(vendor, vendorSessionId) : null
+}
+
+/** A line of a conversation's file parsed, its images left as they are in it (see parseLine). */
+export function entriesOfLine(vendor: ChatVendor, line: string, at: number): ChatEntry[] {
+  if (!line.trim()) return []
+  // A Codex item without an ID of its own is named by where its line starts in the file.
+  return vendor === 'codex' ? parseCodexRolloutLine(line, `@${at}`) : parseClaudeTranscriptLine(line)
+}
+
+function parseLine(vendor: ChatVendor, line: string, at: number): ChatEntry[] {
+  // The images a tool gave go to the page as addresses, not as their data.
+  return withImageAddresses(entriesOfLine(vendor, line, at))
+}
+
+/** The most tool calls read back at once. */
+const DETAIL_MAX_TOOLS = 500
+
+/** Reads `length` bytes of the file at `at` (fewer at its end). */
+function readAt(fd: number, at: number, length: number): Buffer {
+  const buf = Buffer.alloc(length)
+  return buf.subarray(0, readSync(fd, buf, 0, length, at))
+}
+
+/** Where the first line starting at `pos` or after it (and before `end`) starts; -1 when none does. */
+function lineStartFrom(fd: number, pos: number, end: number): number {
+  if (pos <= 0) return 0
+  // From the byte before: a line starting at `pos` itself follows a line break there.
+  for (let at = pos - 1; at < end; at += LOOK_BYTES) {
+    const data = readAt(fd, at, Math.min(LOOK_BYTES, end - at))
+    if (!data.length) return -1
+    const nl = data.indexOf(0x0a)
+    if (nl !== -1) return at + nl + 1 < end ? at + nl + 1 : -1
+  }
+  return -1
+}
+
+/** Where the line that the byte before `pos` is in starts. */
+function lineStartBefore(fd: number, pos: number): number {
+  for (let end = pos; end > 0; end -= LOOK_BYTES) {
+    const start = Math.max(0, end - LOOK_BYTES)
+    const nl = readAt(fd, start, end - start).lastIndexOf(0x0a)
+    if (nl !== -1) return start + nl + 1
+  }
+  return 0
+}
+
+/** The first line starting at `pos` or after it, before `end`; else the line `pos` is in. */
+function lineStartNear(fd: number, pos: number, end: number): number {
+  const after = lineStartFrom(fd, pos, end)
+  return after >= 0 ? after : lineStartBefore(fd, pos)
+}
+
+/** The rest of a line from `pos` to its end (without its line break). */
+function restOfLine(fd: number, pos: number): Buffer {
+  const parts: Buffer[] = []
+  for (let at = pos; ; at += LOOK_BYTES) {
+    const data = readAt(fd, at, LOOK_BYTES)
+    const nl = data.indexOf(0x0a)
+    parts.push(nl === -1 ? data : data.subarray(0, nl))
+    if (nl !== -1 || data.length < LOOK_BYTES) return Buffer.concat(parts)
+  }
+}
+
+/**
+ * The lines of the file in [start, end) that name one of `ids` (found by the ID's text), parsed,
+ * by where each starts. `start` is where a line starts; a line running past `end` is read whole.
+ */
+function linesNaming(fd: number, vendor: ChatVendor, start: number, end: number, ids: Iterable<string>, into: Map<number, ChatEntry[]>): void {
+  const data = readAt(fd, start, end - start)
+  for (const id of ids) {
+    const needle = Buffer.from(JSON.stringify(id))
+    for (let hit = data.indexOf(needle); hit !== -1; hit = data.indexOf(needle, hit + needle.length)) {
+      const from = data.lastIndexOf(0x0a, hit) + 1
+      if (into.has(start + from)) continue
+      const to = data.indexOf(0x0a, hit)
+      const line = to !== -1 ? data.subarray(from, to) : Buffer.concat([data.subarray(from), restOfLine(fd, start + data.length)])
+      into.set(start + from, parseLine(vendor, line.toString('utf8'), start + from))
+    }
+  }
+}
+
+/** The calls and results among parsed lines, in the file's order, that are of `ids`. */
+function callsOf(lines: Map<number, ChatEntry[]>, ids: ReadonlySet<string>): ChatEntry[] {
+  return [...lines.keys()]
+    .sort((a, b) => a - b)
+    .flatMap((at) => lines.get(at)!.filter((e) => (e.kind === 'tool' && ids.has(e.id)) || (e.kind === 'tool-result' && ids.has(e.toolId))))
+}
+
+/**
+ * Some tool calls of a conversation read again from its file, with their results: the page keeps
+ * only the start of an old call's result (and none of an edit's lines), and asks for the rest when
+ * the call is opened. Only the lines naming the calls are parsed. The file is searched from its
+ * end back, a part at a time, until every call is found: a call opened is most often a recent one,
+ * and a conversation can be gigabytes long.
+ */
+export function readToolDetail(vendor: ChatVendor, vendorSessionId: string, toolIds: readonly string[]): ChatEntry[] {
+  const ids = [...new Set(toolIds.filter((id) => typeof id === 'string' && id.length > 0 && id.length <= 200))].slice(0, DETAIL_MAX_TOOLS)
+  if (!ids.length || !isValidVendorSessionId(vendorSessionId)) return []
+  const path = findConversation(vendor, vendorSessionId)
+  if (!path) return []
+  let fd: number
+  try {
+    fd = openSync(path, 'r')
+  } catch {
+    return []
+  }
+  try {
+    const wanted = new Set(ids)
+    // The calls not found yet: their results come after them, so are found by then.
+    const calls = new Set(ids)
+    const lines = new Map<number, ChatEntry[]>()
+    for (let end = fstatSync(fd).size; end > 0 && calls.size; ) {
+      const start = end <= SEARCH_BYTES ? 0 : lineStartNear(fd, end - SEARCH_BYTES, end)
+      const found = lines.size
+      linesNaming(fd, vendor, start, end, calls, lines)
+      if (lines.size > found) for (const e of callsOf(lines, calls)) if (e.kind === 'tool') calls.delete(e.id)
+      end = start
+    }
+    return callsOf(lines, wanted)
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/** The lines of `data` (whole lines, read from `at` in the file) parsed. */
+function parseLines(vendor: ChatVendor, data: Buffer, at: number): ChatEntry[] {
+  const entries: ChatEntry[] = []
+  let from = 0
+  for (let nl = data.indexOf(0x0a); nl !== -1; nl = data.indexOf(0x0a, from)) {
+    entries.push(...parseLine(vendor, data.subarray(from, nl).toString('utf8'), at + from))
+    from = nl + 1
+  }
+  return entries
+}
+
+/**
+ * The part of a conversation before `before` (where a reading from its end started, or where the
+ * last older part read started): about END_BYTES of it, from where a line starts, and the results
+ * of its last calls that came after it. `from` is where it starts: 0 when it is the beginning.
+ */
+export function readOlder(vendor: ChatVendor, vendorSessionId: string, before: number): { entries: ChatEntry[]; from: number } {
+  const none = { entries: [], from: 0 }
+  if (!Number.isSafeInteger(before) || before <= 0) return none
+  return (
+    withFile(vendor, vendorSessionId, (fd, size) => {
+      // Shortened since (replaced): the reader is told so by its following, which starts again.
+      if (before > size) return none
+      const from = before <= END_BYTES ? 0 : lineStartNear(fd, before - END_BYTES, before)
+      const entries = parseLines(vendor, readAt(fd, from, before - from), from)
+      // A call near its end has its result in the part already read, where it was let go of.
+      addResultsAhead(fd, vendor, entries, before, size)
+      return { entries, from }
+    }) ?? none
+  )
+}
+
+/** A conversation's file opened for `read` (with its size), and closed after; null when it is not there. */
+function withFile<T>(vendor: ChatVendor, vendorSessionId: string, read: (fd: number, size: number) => T): T | null {
+  if (!isValidVendorSessionId(vendorSessionId)) return null
+  const path = findConversation(vendor, vendorSessionId)
+  if (!path) return null
+  let fd: number
+  try {
+    fd = openSync(path, 'r')
+  } catch {
+    return null
+  }
+  try {
+    return read(fd, fstatSync(fd).size)
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/** Adds to a part's entries the results, after its end (`to`), of its calls that have none in it. */
+function addResultsAhead(fd: number, vendor: ChatVendor, entries: ChatEntry[], to: number, size: number): void {
+  const results = new Set<string>()
+  for (const e of entries) if (e.kind === 'tool-result') results.add(e.toolId)
+  const waiting = new Set(entries.flatMap((e) => (e.kind === 'tool' && !results.has(e.id) ? [e.id] : [])))
+  if (!waiting.size || to >= size) return
+  const lines = new Map<number, ChatEntry[]>()
+  linesNaming(fd, vendor, to, Math.min(size, to + RESULTS_AHEAD), waiting, lines)
+  entries.push(...callsOf(lines, waiting).filter((e) => e.kind === 'tool-result'))
+}
+
+/** The whole lines of the file in [from, to the line start at or after `want`), parsed, as a part. */
+function partFrom(fd: number, vendor: ChatVendor, from: number, want: number, size: number): ChatPart {
+  const next = want >= size ? -1 : lineStartFrom(fd, want, size)
+  const data = readAt(fd, from, (next === -1 ? size : next) - from)
+  // A last line still being written is left for whoever follows the file from here.
+  const whole = data.lastIndexOf(0x0a) + 1
+  const entries = parseLines(vendor, data.subarray(0, whole), from)
+  addResultsAhead(fd, vendor, entries, from + whole, size)
+  return { entries, from, to: from + whole, end: next === -1, size }
+}
+
+/**
+ * About END_BYTES of a conversation around `at` (where a line starts: a match find found there),
+ * for a reader that goes there, leaving what it read: from where a line starts, with the results of
+ * its last calls that came after it. Null when the file is not there or is shorter than that now.
+ */
+export function readPart(vendor: ChatVendor, vendorSessionId: string, at: number): ChatPart | null {
+  if (!Number.isSafeInteger(at) || at < 0) return null
+  return withFile(vendor, vendorSessionId, (fd, size) => {
+    if (at >= size) return null
+    const half = END_BYTES / 2
+    const from = at <= half ? 0 : lineStartNear(fd, at - half, at)
+    // Past the line at `at`, however long the lines before it.
+    const part = partFrom(fd, vendor, from, Math.max(from + END_BYTES, at + 1), size)
+    const landing = landingAt(fd, vendor, at, part.to)
+    return landing ? { ...part, landing } : part
+  })
+}
+
+/** What the line at `at` (where one starts) shows first: its message, reply or call, as `kind:id`. */
+function landingAt(fd: number, vendor: ChatVendor, at: number, to: number): string | undefined {
+  if (at >= to) return
+  const data = readAt(fd, at, Math.min(to - at, LANDING_MAX))
+  const end = data.indexOf(0x0a)
+  if (end === -1) return
+  const shown = entriesOfLine(vendor, data.subarray(0, end).toString('utf8'), at).find((e) => e.kind === 'user' || e.kind === 'text' || e.kind === 'tool')
+  return shown && 'id' in shown ? `${shown.kind}:${shown.id}` : undefined
+}
+
+/** The longest line whose first message is told (see landingAt): a question with pictures can be megabytes. */
+const LANDING_MAX = 16 * 1024 * 1024
+
+/**
+ * About END_BYTES of a conversation from `after` (where the part a reader has ends), for one that
+ * left the end of it (readPart) and reads on towards it. Null when the file is shorter than that now.
+ */
+export function readNewer(vendor: ChatVendor, vendorSessionId: string, after: number): ChatPart | null {
+  if (!Number.isSafeInteger(after) || after < 0) return null
+  return withFile(vendor, vendorSessionId, (fd, size) => (after > size ? null : partFrom(fd, vendor, after, after + END_BYTES, size)))
+}
+
+/**
+ * Reads what was added since the last read, at most CHUNK of it: `more` when there is more to read.
+ * `reset` is true when the file was replaced or shortened. A reading from the start of a long file
+ * that asks to start from its end does so (fromEnd), and `before` says where it started.
+ */
+export function readNew(r: Reading): { entries: ChatEntry[]; reset: boolean; more?: boolean; before?: number } {
+  // A new conversation's file appears once its first message is taken. Where it will be is
+  // known from the session's folder: looked at on every poll (one file), so the message shows
+  // at once; the search of every folder stays as slow as before.
+  if (!r.path && r.vendor === 'claude' && r.folder) {
+    const expected = claudeProjectFile(r.folder, r.vendorSessionId)
+    if (existsSync(expected)) r.path = expected
+  }
+  if (!r.path && Date.now() - r.lookedAt >= LOOK_MS) {
+    r.lookedAt = Date.now()
+    r.path = findConversation(r.vendor, r.vendorSessionId)
+  }
+  if (!r.path) return { entries: [], reset: false }
+  let fd: number
+  try {
+    fd = openSync(r.path, 'r')
+  } catch {
+    r.path = null
+    r.lookedAt = 0
+    return { entries: [], reset: false }
+  }
+  try {
+    const size = fstatSync(fd).size
+    let reset = false
+    if (size < r.offset) {
+      r.offset = 0
+      r.partial = Buffer.alloc(0)
+      reset = true
+    }
+    let before: number | undefined
+    if (r.offset === 0 && r.fromEnd && size > END_BYTES) {
+      r.offset = lineStartNear(fd, size - END_BYTES, size)
+      if (r.offset > 0) before = r.offset
+    }
+    if (size === r.offset) return { entries: [], reset }
+    const buf = readAt(fd, r.offset, Math.min(size - r.offset, CHUNK))
+    let lineStart = r.offset - r.partial.length
+    r.offset += buf.length
+    const data = Buffer.concat([r.partial, buf])
+    const entries: ChatEntry[] = []
+    let from = 0
+    for (let nl = data.indexOf(0x0a); nl !== -1; nl = data.indexOf(0x0a, from)) {
+      entries.push(...parseLine(r.vendor, data.subarray(from, nl).toString('utf8'), lineStart))
+      lineStart += nl + 1 - from
+      from = nl + 1
+    }
+    r.partial = Buffer.from(data.subarray(from))
+    return { entries, reset, more: r.offset < size, ...(before !== undefined ? { before } : {}) }
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/** How much of the end of a Codex conversation file is read for its latest turn's settings and token count. */
+const INFO_READ = 512 * 1024
+
+/** The model, effort, permissions and context usage of a Codex session, from the end of its conversation file. */
+export function readCodexInfo(vendorSessionId: string): AgentInfo | null {
+  if (!isValidVendorSessionId(vendorSessionId)) return null
+  const path = findCodexRollout(vendorSessionId)
+  if (!path) return null
+  const fd = openSync(path, 'r')
+  try {
+    const size = fstatSync(fd).size
+    const start = Math.max(0, size - INFO_READ)
+    const buf = Buffer.alloc(size - start)
+    const read = readSync(fd, buf, 0, buf.length, start)
+    const lines = buf.subarray(0, read).toString('utf8').split('\n')
+    // Starting in the middle of the file, the first line is cut.
+    return codexRolloutInfo(start > 0 ? lines.slice(1) : lines)
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/** Read at most this much of a conversation for a handoff: its latest part, which is what the brief keeps. */
+const HANDOFF_READ = 16 * 1024 * 1024
+
+/** A whole conversation, read once (for a handoff), and where its file is. */
+export function readConversation(vendor: ChatVendor, vendorSessionId: string): { entries: ChatEntry[]; path: string | null } {
+  if (!isValidVendorSessionId(vendorSessionId)) return { entries: [], path: null }
+  const path = findConversation(vendor, vendorSessionId)
+  if (!path) return { entries: [], path: null }
+  const fd = openSync(path, 'r')
+  try {
+    const size = fstatSync(fd).size
+    const start = Math.max(0, size - HANDOFF_READ)
+    const buf = Buffer.alloc(size - start)
+    const read = readSync(fd, buf, 0, buf.length, start)
+    const data = buf.subarray(0, read)
+    // Starting in the middle of the file, the first line is cut: skip it.
+    let from = start > 0 ? data.indexOf(0x0a) + 1 : 0
+    const entries: ChatEntry[] = []
+    for (let nl = data.indexOf(0x0a, from); nl !== -1; nl = data.indexOf(0x0a, from)) {
+      entries.push(...parseLine(vendor, data.subarray(from, nl).toString('utf8'), start + from))
+      from = nl + 1
+    }
+    return { entries, path }
+  } finally {
+    closeSync(fd)
+  }
+}

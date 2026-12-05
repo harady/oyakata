@@ -19,6 +19,9 @@ import {
   mergeAgentInfo,
   shellLaunch,
   windowsShellPreset,
+  folderTrustedHere,
+  FOLDER_NOT_TRUSTED,
+  windowsShellCommand,
   pathForTerminal,
   isTerminalYenKey,
   osc52Text,
@@ -797,8 +800,9 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   const commandShell = task && 'file' in task ? task : undefined
   const setupShell = setupShells.get(session.id)
   const preset = window.oyakata.platform === 'win32' ? windowsShellPreset(session.windowsShell) : undefined
+  const gitBash = preset?.id === 'git-bash' ? await window.oyakata.findGitBash() : null
   const shell = session.vendor === 'shell'
-    ? (commandShell ?? setupShell ?? shellLaunch(preset ? { shell: preset.command } : settingsSource()))
+    ? (commandShell ?? setupShell ?? shellLaunch(preset ? { shell: windowsShellCommand(preset, gitBash) } : settingsSource()))
     : undefined
   rememberStartedShell(session.id, shell?.file)
   const res = await window.oyakata.spawn({
@@ -869,6 +873,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     fastMode: session.launch?.fast,
     env: vendorEnv(settingsSource(), session.vendor),
     stream: plan.start,
+    folderTrusted: folderTrustedHere(settingsSource(), session.cwd) || trustedNow.has(session.cwd),
   })
   if (res.ok) {
     e.statusSource = res.statusSource
@@ -888,6 +893,8 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     return
   }
   if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
+  if (res.error === FOLDER_NOT_TRUSTED) untrusted.add(session.id)
+  else untrusted.delete(session.id)
   e.exitError = res.error
   notStarted(session.id)
 }
@@ -1281,7 +1288,7 @@ export function pasteWithoutSending(sessionId: string, text: string): boolean {
  * if it were pasted into the terminal and Enter pressed. Returns false when
  * the session's terminal is not running.
  */
-export function sendMessage(sessionId: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], after?: (outcome: 'sent' | 'held' | 'gone') => void): boolean | Promise<boolean> {
+export function sendMessage(sessionId: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], after?: (outcome: 'sent' | 'held' | 'gone') => void, hold?: MailHold): boolean | Promise<boolean> {
   const e = entries.get(sessionId)
   if (e?.stream) {
     if (e.status === 'not-started' || e.status === 'exited' || (!text.trim() && !attachments.length)) return false
@@ -1296,6 +1303,9 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   // Each paste is its own bracketed paste, a moment apart, so an image path pasted alone is
   // taken in as an image before the next paste begins. A message sent while the one before
   // still waits for its Enter starts after it, so the two do not run into one.
+  // A message from another session still waiting for its Enter in this box would be sent with this
+  // one as a single message: it is taken out again, and given after this one.
+  if (!hold) pullMailBack(sessionId, d)
   const now = Date.now()
   let at = Math.max(0, (inputFreeAt.get(sessionId) ?? 0) - now)
   // When the app's own last paste went in: keys pressed after it are someone's. A paste is input in
@@ -1306,7 +1316,12 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   for (const [i, paste] of pastes.entries()) {
     setTimeout(() => {
       if (i > 0 && typedSince(sessionId, pastedAt)) typedBetween = true
+      if (hold?.cancelled) return
       if (e.drawing === d) d.term.paste(paste)
+      if (hold) {
+        hold.pasted = true
+        hold.pastedAt = Date.now()
+      }
       pastedAt = Date.now()
       typedAfterMail.set(sessionId, '')
     }, at)
@@ -1322,7 +1337,9 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
     if (e.drawing !== d) return after?.('gone')
     // Someone has typed there since the first paste, or is putting words together with an IME:
     // Enter would send their words with it. The message is left in the box, where they see it.
+    if (hold?.cancelled) return after?.('held')
     if (typedBetween || typedSince(sessionId, pastedAt)) return after?.('held')
+    if (hold) hold.entered = true
     d.term.input('\r', true)
     after?.('sent')
     entered.set(sessionId, { text: last, since: Date.now(), at: Date.now() })
@@ -1331,6 +1348,28 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
     if (!COMMAND.test(text.trimStart())) confirmSubmitted(sessionId, 2, freeAt)
   }, wait)
   return true
+}
+
+/** A message from another session being typed into Claude Code's box at rest, until its Enter has been pressed (see pullMailBack). */
+type MailHold = { paste: string; pasted: boolean; pastedAt: number; entered: boolean; cancelled: boolean }
+const mailHolds = new Map<string, MailHold>()
+
+/**
+ * Takes a message from another session out of Claude Code's box again when a message from the chat
+ * is about to go in before its Enter: the box holds only that message (it was typed into an empty
+ * box, and nobody has typed since), so Backspace takes it out (more of them than it has characters
+ * is harmless, and a long one shown as a label goes with the first). Its Enter is cancelled, and it
+ * counts as not typed (why 'typing'): the app gives it again once this message has gone in.
+ */
+function pullMailBack(sessionId: string, d: Drawing): void {
+  const hold = mailHolds.get(sessionId)
+  if (!hold || hold.entered || hold.cancelled) return
+  // Someone typing in the terminal too is left to takeMailBack: their words are in the box with it.
+  if (hold.pasted && typedSince(sessionId, hold.pastedAt)) return
+  hold.cancelled = true
+  if (hold.pasted) d.term.input(BACKSPACE_KEY.repeat([...hold.paste].length), true)
+  inputFreeAt.set(sessionId, Date.now())
+  mailNotTyped.set(sessionId, { why: 'typing', at: Date.now() })
 }
 
 /**
@@ -1594,12 +1633,16 @@ const LEFT_KEY = String.fromCharCode(27) + '[D'
 function typeMailAtRest(sessionId: string, text: string, vendor: string): Promise<boolean | 'unsure'> | boolean {
   const paste = chatPastes(vendor, text, [])[0]
   return new Promise<boolean | 'unsure'>((resolve) => {
+    const hold: MailHold = { paste: paste ?? text, pasted: false, pastedAt: 0, entered: false, cancelled: false }
     const started = sendMessage(sessionId, text, vendor, [], (outcome) => {
+      if (mailHolds.get(sessionId) === hold) mailHolds.delete(sessionId)
+      if (hold.cancelled) return resolve(false)
       if (outcome === 'sent') return resolve(true)
       if (outcome === 'gone') return resolve('unsure')
       resolve(takeMailBack(sessionId, paste ?? text))
-    })
-    if (started === false) resolve(false)
+    }, hold)
+    if (started === false) return resolve(false)
+    mailHolds.set(sessionId, hold)
   })
 }
 
@@ -2270,7 +2313,8 @@ export function onSearchResults(sessionId: string, listener: (index: number, cou
 // --- Links ----------------------------------------------------------------------
 
 // A link, and the event asking for its menu, are the chat view's too (see chatTerminal.ts).
-export { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
+export { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink } from './chatTerminal'
+import { PREVIEW_HTML_LINK_EVENT } from './chatTerminal'
 
 /** The link under the pointer, for a right-click. */
 let hovered: TerminalLink | null = null
@@ -2286,6 +2330,8 @@ function openLink(e: MouseEvent, link: TerminalLink, term?: Terminal): void {
   if (e.button !== 0) return
   if (e.ctrlKey || e.metaKey) {
     if (link.kind === 'url') openWebLink(link.target, e.shiftKey)
+    // An HTML file is shown beside the session when it is in its folder, as from the chat.
+    else if (/\.html?$/i.test(link.target)) window.dispatchEvent(new CustomEvent(PREVIEW_HTML_LINK_EVENT, { detail: link }))
     else openTerminalLink(link)
   } else if (link.kind === 'url' && /^https?:\/\//i.test(link.target) &&
     term?.modes.mouseTrackingMode === 'none' && !term.hasSelection() && !e.altKey && !e.shiftKey) {
@@ -2378,4 +2424,28 @@ function providePathLinks(term: Terminal, session: Session, host: HTMLElement, y
     })
     done(links.length ? links : undefined)
   })
+}
+
+/** Chats that did not start because their folder is not trusted yet. */
+const untrusted = new Set<string>()
+/** Folders trusted just now, before the saved settings show it. */
+const trustedNow = new Set<string>()
+let saveFolderTrust: (folder: string) => void = () => {}
+
+/** Tells the pool how to keep a folder the user trusted. */
+export function setFolderTrustSaver(save: (folder: string) => void): void {
+  saveFolderTrust = save
+}
+
+/** Whether a chat waits for the user to say its folder may be trusted. */
+export function needsFolderTrust(sessionId: string): boolean {
+  return untrusted.has(sessionId)
+}
+
+/** The user trusts the chat's folder: it is kept, and the chat starts. */
+export function trustFolderAndStart(session: Session): void {
+  trustedNow.add(session.cwd)
+  saveFolderTrust(session.cwd)
+  untrusted.delete(session.id)
+  restart(session)
 }

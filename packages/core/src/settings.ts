@@ -223,6 +223,8 @@ export interface AppSettings {
   shell?: string
   /** Where new sessions' worktrees go: a folder of their own, by repository. Unset: `.claude/worktrees` in the repository. */
   worktreeFolder?: string
+  /** Folders the user trusted for chats here, beyond those Claude Code already trusts. */
+  trustedFolders?: string[]
   /** What new worktrees' branches start with. Unset: `worktree-`. */
   branchPrefix?: string
   /** Each project's command to run in its new worktrees, by project (see worktreeSetup.ts). */
@@ -239,6 +241,8 @@ export interface AppSettings {
   updateFolder?: string
   /** Install a downloaded update when Oyakata quits. Missing means yes; only `false` is stored. */
   installUpdatesOnQuit?: false
+  /** Compact a large Claude Code conversation resting near an hour (see compactsAtRest). Missing means yes; only `false` is stored. */
+  compactIdleClaude?: false
   /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
   keepAwake?: KeepAwakeMode
   /** When an agent finishes: absent means the OS notification, false means the unread mark only. */
@@ -258,6 +262,11 @@ export function notificationDelivery(settings: AppSettings | undefined, reason: 
 /** Whether a downloaded update is installed when Oyakata quits (on unless turned off). */
 export function installsUpdatesOnQuit(settings: AppSettings | undefined): boolean {
   return settings?.installUpdatesOnQuit !== false
+}
+
+/** Whether a large Claude Code conversation resting near an hour is compacted (on unless turned off). */
+export function compactsIdleClaude(settings: AppSettings | undefined): boolean {
+  return settings?.compactIdleClaude !== false
 }
 
 /** A usable folder path, or undefined. */
@@ -474,6 +483,7 @@ export function updateSettings(
     allowSkippingPermissions?: boolean
     agentStatusHooks?: boolean
     installUpdatesOnQuit?: boolean
+    compactIdleClaude?: boolean
     notifyFinished?: boolean | 'sound'
     terminalClipboardWrites?: boolean
     terminalYenBackslash?: boolean
@@ -585,6 +595,10 @@ export function updateSettings(
   if ('installUpdatesOnQuit' in patch) {
     if (patch.installUpdatesOnQuit === false) next.installUpdatesOnQuit = false
     else delete next.installUpdatesOnQuit
+  }
+  if ('compactIdleClaude' in patch) {
+    if (patch.compactIdleClaude === false) next.compactIdleClaude = false
+    else delete next.compactIdleClaude
   }
   if ('keepAwake' in patch) {
     if (isKeepAwakeMode(patch.keepAwake) && patch.keepAwake !== DEFAULT_KEEP_AWAKE) next.keepAwake = patch.keepAwake
@@ -701,6 +715,8 @@ export const WINDOWS_SHELL_PRESETS = [
   { id: 'powershell', command: 'powershell.exe -NoLogo', label: 'Windows PowerShell' },
   { id: 'cmd', command: 'cmd.exe', label: 'Command Prompt' },
   { id: 'wsl', command: 'wsl.exe', label: 'WSL' },
+  // Its program is replaced by the full path of the Git Bash found on this computer (see windowsShellCommand): a bare bash.exe on PATH is often WSL's launcher.
+  { id: 'git-bash', command: 'bash.exe --login -i', label: 'Git Bash' },
 ] as const
 
 export type WindowsShellPreset = (typeof WINDOWS_SHELL_PRESETS)[number]['id']
@@ -851,10 +867,15 @@ export function parseSettings(raw: unknown): AppSettings {
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
+  if (r.compactIdleClaude === false) settings.compactIdleClaude = false
   const shell = cleanCommand(r.shell)
   if (shell) settings.shell = shell
   const worktreeFolder = cleanFolder(r.worktreeFolder)
   if (worktreeFolder) settings.worktreeFolder = worktreeFolder
+  if (Array.isArray(r.trustedFolders)) {
+    const trusted = [...new Set(r.trustedFolders.map(cleanFolder).filter((f): f is string => !!f))].slice(0, 500)
+    if (trusted.length > 0) settings.trustedFolders = trusted
+  }
   const branchPrefix = cleanBranchPrefix(r.branchPrefix)
   if (branchPrefix !== undefined && branchPrefix !== DEFAULT_BRANCH_PREFIX) settings.branchPrefix = branchPrefix
   const worktreeSetups = parseWorktreeSetups(r.worktreeSetups)
@@ -907,4 +928,55 @@ export function parseSettings(raw: unknown): AppSettings {
     }
   }
   return settings
+}
+
+/** A folder path in one form, to compare paths written with either slash and any drive-letter case. */
+function trustKey(folder: string): string {
+  const path = folder.split('\\').join('/').replace(/\/+$/, '')
+  return /^[a-z]:/i.test(path) ? path.toLowerCase() : path
+}
+
+function insideTrusted(folder: string, trusted: string): boolean {
+  const f = trustKey(folder)
+  const t = trustKey(trusted)
+  return !!t && (f === t || f.startsWith(`${t}/`))
+}
+
+/** Whether the user trusted this folder, or a folder it is in, here. */
+export function folderTrustedHere(settings: AppSettings | undefined, folder: string): boolean {
+  return (settings?.trustedFolders ?? []).some((trusted) => insideTrusted(folder, trusted))
+}
+
+/**
+ * Whether Claude Code's own record (its `.claude.json`, read as text) says the user trusted this
+ * folder or a folder it is in. Only read, never written.
+ */
+export function claudeTrustsFolder(claudeJson: string | undefined, folder: string): boolean {
+  if (!claudeJson) return false
+  try {
+    const projects = (JSON.parse(claudeJson) as { projects?: Record<string, { hasTrustDialogAccepted?: unknown }> }).projects
+    if (!projects || typeof projects !== 'object') return false
+    return Object.entries(projects).some(([path, entry]) => entry?.hasTrustDialogAccepted === true && insideTrusted(folder, path))
+  } catch {
+    return false
+  }
+}
+
+/** What a chat's start answers when the folder is not trusted yet (the page asks the user). */
+export const FOLDER_NOT_TRUSTED = 'The folder is not trusted yet'
+
+/** Marks a folder as trusted for chats here. */
+export function trustFolder(state: AppState, folder: string): AppState {
+  const clean = cleanFolder(folder)
+  if (!clean || folderTrustedHere(state.settings, clean)) return state
+  return { ...state, settings: { commands: {}, ...state.settings, trustedFolders: [...(state.settings?.trustedFolders ?? []), clean] } }
+}
+
+/**
+ * The command a shell preset starts. Git Bash's program is the path found on this computer (null
+ * when there is none), quoted for the command line; the other presets are as written.
+ */
+export function windowsShellCommand(preset: (typeof WINDOWS_SHELL_PRESETS)[number], gitBash: string | null): string {
+  if (preset.id !== 'git-bash') return preset.command
+  return gitBash ? preset.command.replace('bash.exe', `"${gitBash}"`) : preset.command
 }

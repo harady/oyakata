@@ -59,6 +59,8 @@ import {
   archivedWorktreesToRemove,
   worktreeToDelete,
   claudeStreamArgs,
+  claudeTrustsFolder,
+  FOLDER_NOT_TRUSTED,
   claudeRewindFilesArgs,
   CLAUDE_FILE_CHECKPOINTS_ENV,
   claudeShowsThinking,
@@ -84,12 +86,14 @@ import {
   cleanFolder,
   devDataFolderName,
   installsUpdatesOnQuit,
+  compactsIdleClaude,
   parseSettings,
   themeSetting,
   parseClaudeStatusLineInfo,
   isNetworkPath,
   keepAwakeMode,
   type AppSettings,
+  type ContextUsage,
   hasLaunchOptions,
   parseClaudePeer,
   peerNameFor,
@@ -130,18 +134,19 @@ import { projectTools } from './projectTools'
 import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { stopHiddenRuns } from './hiddenRun'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
-import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
+import { findInChat, outlineChat, readChatPart, readCodexInfo, readConversation, readNewerChat, readOlderChat, readToolDetail, refreshChatFolders, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState, worktreeHasChanges } from './worktrees'
-import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, repoOf, setSessionFolders, stageChangeFile, stageDiffHunk, changeConflict, abortGitOperation, discardChangeFile, gitOperation } from './changes'
+import { repoOf, setSessionFolders } from './changes'
 import { cleanArchivedWorktree, cleanArchivedWorktreeHead } from './worktrees'
-import { changesPublishState, commitStagedChanges, previewChangesPullRequest, publishChangesPullRequest, pushChangesBranch } from './changePublish'
+import { registerChangesIpc } from './ipc/changesIpc'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { projectPreviewLaunch, projectPreviews, reservePreviewPort } from './projectPreviews'
 import { clearBrowserCookies, clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
-import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText, pullRequestActivity, githubBudget, changePullRequestState, githubIssues, pullRequestCheckLog, listPullRequestReviewComments, pullRequestReviewActor, writePullRequestReviewComment } from './pullRequests'
-import { findPastClaudeConversation, listPastConversations, pastConversationDetails, pastTranscript } from './history'
+import { viewPullRequest } from './pullRequests'
+import { registerPullRequestsIpc } from './ipc/pullRequestsIpc'
+import { findPastClaudeConversation, launchParentOf, listPastConversations, pastConversationDetails, pastTranscript } from './history'
 import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from './claudeResume'
 import { copyFileToClipboard } from './fileClipboard'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
@@ -327,6 +332,9 @@ if (!isFirstInstance) {
 }
 
 const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
+// A test run asked to (OYAKATA_NO_GPU=1, set by the gate while a person is at the computer) draws in
+// software, so the graphics card stays the person's. Otherwise it draws as the app does for real.
+if (hiddenWindow && process.env.OYAKATA_NO_GPU === '1') app.disableHardwareAcceleration()
 // A test run never shows the system's error box for an error nothing caught (it would be on the
 // screen of the person at the computer, and wait for them): it is written to the log, and to the
 // file a run of the checks names (OYAKATA_E2E_UNCAUGHT), which fails the check that caused it.
@@ -496,6 +504,16 @@ const sha256Hex = (text: string): string => createHash('sha256').update(text).di
 const claudeSessions = new Set<string>()
 /** What each Claude Code session last said about itself, so only a change is sent. */
 const lastAgentInfo = new Map<string, string>()
+/** How full each Claude Code session last said its context window was: when to compact it (see sessionMail.ts). */
+const lastContext = new Map<string, ContextUsage>()
+
+/** How full a session's context window is now, as its agent last said; undefined when it has not said. */
+function contextOf(sessionId: string): ContextUsage | undefined {
+  const said = lastContext.get(sessionId)
+  if (said) return said
+  const session = parseState(appState())?.sessions.find((s) => s.id === sessionId)
+  return session?.vendor === 'codex' && session.vendorSessionId ? readCodexInfo(session.vendorSessionId)?.context : undefined
+}
 
 /**
  * A Claude Code status line payload: the plan's usage, and what the session says about
@@ -506,6 +524,7 @@ function onStatusLine(payload: unknown, sessionId: string): void {
   if (!sessionId || !ptys.has(sessionId)) return
   const info = parseClaudeStatusLineInfo(payload)
   if (!info) return
+  if (info.context) lastContext.set(sessionId, info.context)
   const key = JSON.stringify(info)
   if (lastAgentInfo.get(sessionId) === key) return
   lastAgentInfo.set(sessionId, key)
@@ -542,17 +561,26 @@ function claudeMessageName(vendorSessionId: string): string | null {
 }
 
 /**
- * Whether Claude Code can run a POSIX status line script here. On Windows it
- * runs status lines in Git Bash, found the way Claude Code finds it.
+ * The Git Bash on this computer, found the way Claude Code finds it: the path it is told, then the
+ * bin folder of a git.exe on PATH, then the default install folder. Null when there is none.
  */
-function hasPosixShellForClaude(): boolean {
-  if (process.platform !== 'win32') return true
+function findGitBash(): string | null {
+  if (process.platform !== 'win32') return null
   const candidates = [process.env.CLAUDE_CODE_GIT_BASH_PATH ?? '']
   for (const dir of (process.env.PATH ?? '').split(';')) {
     if (existsSync(join(dir, 'git.exe'))) candidates.push(join(dir, '..', 'bin', 'bash.exe'), join(dir, '..', '..', 'bin', 'bash.exe'))
   }
   candidates.push(join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe'))
-  return candidates.some((c) => c && existsSync(c))
+  const found = candidates.find((c) => c && existsSync(c))
+  return found ? resolve(found) : null
+}
+
+/**
+ * Whether Claude Code can run a POSIX status line script here. On Windows it
+ * runs status lines in Git Bash.
+ */
+function hasPosixShellForClaude(): boolean {
+  return process.platform !== 'win32' || findGitBash() !== null
 }
 
 /**
@@ -1026,14 +1054,56 @@ function registerIpc(): void {
   // The chat view follows the vendor's own conversation file, read only (an agent run over ACP: the
   // chat its messages make). Each window's page follows on its own, from where it got to: two
   // windows showing one chat each get all of it.
-  ipcMain.handle('chat:watch', (e, sessionId: string, vendor: unknown, vendorSessionId: unknown, from: unknown) => {
+  ipcMain.handle('chat:watch', (e, sessionId: string, vendor: unknown, vendorSessionId: unknown, from: unknown, fromEnd: unknown) => {
     if (typeof sessionId !== 'string') return false
     const page = e.sender
-    const send = (entries: ChatEntry[], reset: boolean, at: number, caughtUp = true) => !page.isDestroyed() && page.send('chat:entries', sessionId, entries, reset, at, caughtUp)
+    const send = (entries: ChatEntry[], reset: boolean, at: number, caughtUp = true, before?: number) => !page.isDestroyed() && page.send('chat:entries', sessionId, entries, reset, at, caughtUp, before)
     if (isAcpSession(sessionId) || (typeof vendor === 'string' && acpAgentArgs(vendor as VendorId) !== null)) return acpWatch(sessionId, String(page.id), send)
     if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return false
     const name = () => `"${parseState(appState())?.sessions.find((s) => s.id === sessionId)?.title ?? sessionId}"`
-    return watchChat(chatKey(page.id, sessionId), vendor, vendorSessionId, send, typeof from === 'number' ? from : 0, () => sessionFolders.get(sessionId), name)
+    return watchChat(chatKey(page.id, sessionId), vendor, vendorSessionId, send, typeof from === 'number' ? from : 0, () => sessionFolders.get(sessionId), name, fromEnd === true)
+  })
+  // What comes before the end of a long conversation a page was given (see watchChat's fromEnd).
+  ipcMain.handle('chat:older', async (_e, vendor: unknown, vendorSessionId: unknown, before: unknown) => {
+    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' || typeof before !== 'number') return { entries: [], from: 0 }
+    try {
+      return await readOlderChat(vendor, vendorSessionId, before)
+    } catch {
+      return { entries: [], from: 0 }
+    }
+  })
+  // A part of a conversation elsewhere than the chat has read (a match its find found there), and
+  // what comes after the part read, towards its end.
+  ipcMain.handle('chat:part', async (_e, vendor: unknown, vendorSessionId: unknown, at: unknown, newer: unknown) => {
+    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' || !Number.isSafeInteger(at) || (at as number) < 0) return null
+    try {
+      return await (newer === true ? readNewerChat(vendor, vendorSessionId, at as number) : readChatPart(vendor, vendorSessionId, at as number))
+    } catch {
+      return null
+    }
+  })
+  // How long a long conversation's chat would be, turn by turn, for the parts it has not read.
+  ipcMain.handle('chat:outline', async (_e, vendor: unknown, vendorSessionId: unknown) => {
+    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return null
+    try {
+      return await outlineChat(vendor, vendorSessionId)
+    } catch {
+      return null
+    }
+  })
+  // The chat's find, in the parts of a long conversation the chat has not read.
+  ipcMain.handle('chat:find', async (e, sessionId: unknown, vendor: unknown, vendorSessionId: unknown, query: unknown, ranges: unknown) => {
+    const range = (r: unknown): r is [number, number | null] =>
+      Array.isArray(r) && r.length === 2 && Number.isSafeInteger(r[0]) && r[0] >= 0 && (r[1] === null || (Number.isSafeInteger(r[1]) && r[1] >= r[0]))
+    if (
+      typeof sessionId !== 'string' || (vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' ||
+      typeof query !== 'string' || query.length > 1000 || !Array.isArray(ranges) || ranges.length > 64 || !ranges.every(range)
+    ) return null
+    try {
+      return await findInChat(chatKey(e.sender.id, sessionId), vendor, vendorSessionId, query, ranges)
+    } catch {
+      return null
+    }
   })
   ipcMain.on('chat:unwatch', (e, sessionId: string) => {
     unwatchChat(chatKey(e.sender.id, sessionId))
@@ -1050,10 +1120,10 @@ function registerIpc(): void {
       return []
     }
   })
-  ipcMain.handle('chat:read', (_e, vendor: unknown, vendorSessionId: unknown) => {
+  ipcMain.handle('chat:read', async (_e, vendor: unknown, vendorSessionId: unknown) => {
     if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return { entries: [], path: null }
     try {
-      return readConversation(vendor, vendorSessionId)
+      return await readConversation(vendor, vendorSessionId)
     } catch {
       return { entries: [], path: null }
     }
@@ -1244,43 +1314,8 @@ function registerIpc(): void {
     const full = sessionPath(path, cwd)
     return full ? imagePreview(full) : null
   })
-  // What a session's folder has changed (see changes.ts). Only read.
-  ipcMain.handle('changes:list', (_e, folder, scope, comparison) => branchChanges(folder, scope, comparison))
-  ipcMain.handle('changes:branches', (_e, folder) => comparisonBranches(folder))
-  ipcMain.handle('changes:commits', (_e, folder) => comparisonCommits(folder))
-  ipcMain.handle('changes:publish-state', (_e, folder) => changesPublishState(folder))
-  ipcMain.handle('changes:commit', (_e, folder, revision, message) => commitStagedChanges(folder, revision, message))
-  ipcMain.handle('changes:push', (_e, folder, revision) => pushChangesBranch(folder, revision))
-  ipcMain.handle('changes:preview-pr', (_e, folder, revision) => previewChangesPullRequest(folder, revision))
-  ipcMain.handle('changes:create-pr', (_e, folder, revision, draft) => publishChangesPullRequest(folder, revision, draft))
-  ipcMain.handle('changes:discard', (_e, folder, path, untracked) => discardChangeFile(folder, path, untracked))
-  ipcMain.handle('changes:operation', (_e, folder) => gitOperation(folder))
-  ipcMain.handle('changes:abort', (_e, folder, kind, token) => abortGitOperation(folder, kind, token))
-  ipcMain.handle('changes:stage', (_e, folder, stage, path, oldPath) => stageChangeFile(folder, stage, path, oldPath))
-  ipcMain.handle('changes:stage-hunk', (_e, folder, scope, path, revision, hunk) => stageDiffHunk(folder, scope, path, revision, hunk))
-  ipcMain.handle('changes:images', (_e, folder, group, path, oldPath, scope, comparison) => changeImages(folder, group, path, oldPath, scope, comparison))
-  ipcMain.handle('changes:conflict', (_e, folder, path) => changeConflict(folder, path))
-  ipcMain.handle('changes:diff', (_e, folder, group, path, oldPath, scope, comparison, context) => changeDiff(folder, group, path, oldPath ?? undefined, scope, comparison, context))
-  // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
-  // one the app looked up itself, never an address from the page.
-  ipcMain.handle('pr:list', (_e, roots: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : []))
-  // The checks (CI) of sessions' pull requests, and the message asking an agent to fix the failing ones.
-  ipcMain.handle('pr:checks', (_e, items: unknown) => pullRequestChecks(items))
-  ipcMain.handle('pr:review-comments', (_e, root, number) => listPullRequestReviewComments(root, number))
-  ipcMain.handle('pr:review-actor', (_e, root, number) => pullRequestReviewActor(root, number))
-  ipcMain.handle('pr:review-write', (_e, root, number, request) => writePullRequestReviewComment(root, number, request))
-  ipcMain.handle('pr:activity', (_e, root: unknown, number: unknown) => pullRequestActivity(root, number))
-  ipcMain.handle('pr:state', (_e, root, branch, confirmedUrl, state) => changePullRequestState(root, branch, confirmedUrl, state))
-  ipcMain.handle('github:issues', (_e, folder) => githubIssues(folder))
-  ipcMain.handle('github:budget', () => githubBudget())
-  ipcMain.handle('pr:check-log', (_e, root, number, link) => pullRequestCheckLog(root, number, link))
-  ipcMain.handle('pr:fix-checks', (_e, root: unknown, number: unknown) => fixChecksText(root, number))
-  ipcMain.handle('pr:open', (_e, root: unknown, branch: unknown) => {
-    const page = pullRequestPage(root, branch)
-    if (!page) return false
-    void openUrl(page)
-    return true
-  })
+  registerChangesIpc(ipcMain)
+  registerPullRequestsIpc(ipcMain)
   // Worktrees for sessions (see worktrees.ts).
   ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
   ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
@@ -1309,6 +1344,7 @@ function registerIpc(): void {
   // Past conversations of the agents, from their own files (the History tab, the jump palette).
   ipcMain.handle('history:list', (_e, limit: unknown, fresh: unknown, vendors: unknown) => listPastConversations(limit, fresh, vendors))
   ipcMain.handle('history:details', (_e, file: unknown, vendor: unknown) => pastConversationDetails(file, vendor))
+  ipcMain.handle('history:launchParent', (_e, vendorSessionId: unknown) => launchParentOf(vendorSessionId))
   ipcMain.handle('history:transcript', (_e, file: unknown, vendor: unknown) => pastTranscript(file, vendor))
   ipcMain.handle('worktree:of', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? worktreeOf(folder) : null))
   ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) ? gitHead(folder) : null))
@@ -1436,6 +1472,7 @@ function registerIpc(): void {
   // Which of the other agents' programs are here, all looked for at once.
   ipcMain.handle('agent:find', (_e, commands: unknown, force: unknown) => findCommands(Array.isArray(commands) ? commands.slice(0, 64) : [], force === true))
   ipcMain.handle('shell:wsl-available', () => hasWindowsWslShell())
+  ipcMain.handle('shell:git-bash-path', () => findGitBash())
   ipcMain.handle('agent:check', (_e, vendor: VendorId, command: unknown, force: boolean, cwd: unknown, light: unknown) => {
     if (!hasLaunchOptions(vendor)) return { vendor, command: '', installed: null, signIn: 'unknown', models: [], defaults: {} }
     const folder = typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined
@@ -1758,6 +1795,13 @@ function registerIpc(): void {
     if (req.vendor === 'codex') return startCodexServer(req)
     if (acpAgentArgs(req.vendor)) return startAcp(req)
     if (req.vendor !== 'claude') return { ok: false, error: 'This agent does not run as a chat' }
+    // Run as `claude -p`, Claude Code asks nothing before the folder's hooks and MCP servers run.
+    // So the folder is asked about first: it starts once Claude Code's own record (only read) or
+    // the user here says it is trusted.
+    // Checks start chats in folders they just made: they set OYAKATA_TRUST_ALL_FOLDERS (testData.mjs).
+    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !claudeTrustsFolder(readText(join(process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json')) ?? undefined, req.cwd)) {
+      return { ok: false, error: FOLDER_NOT_TRUSTED }
+    }
     await oldSettingsCleared
     const base = req.command.trim() || 'claude'
     const { statusSource, settingsFile } = withStatusHooks({ ...req, command: base })
@@ -1927,6 +1971,7 @@ function registerIpc(): void {
       else terminalSizes.set(req.sessionId, { cols: Math.max(req.cols, 2), rows: Math.max(req.rows, 2) })
       statusSources.set(req.sessionId, statusSource)
       sessionFolders.set(req.sessionId, req.cwd)
+      refreshChatFolders()
       endedAgents.delete(req.sessionId)
       markTails.delete(req.sessionId)
       let replayClaudeTasks = req.adopt && req.vendor === 'claude'
@@ -1981,6 +2026,7 @@ function registerIpc(): void {
         markTails.delete(req.sessionId)
         claudeSessions.delete(req.sessionId)
         lastAgentInfo.delete(req.sessionId)
+        lastContext.delete(req.sessionId)
         codexSessions.delete(req.sessionId)
         releaseSession(req.sessionId)
         removeHookSettings(req.sessionId)
@@ -2207,6 +2253,14 @@ function killSession(sessionId: string): void {
   endedAgents.delete(sessionId)
   markTails.delete(sessionId)
   claudeSessions.delete(sessionId)
+  // Its exit, once ptys no longer holds it, cleans up nothing (see runTerminal): forgotten here,
+  // as that cleanup would have done.
+  terminalSizes.delete(sessionId)
+  lastAgentInfo.delete(sessionId)
+  lastContext.delete(sessionId)
+  if (statuses.delete(sessionId)) agentsWorkingChanged()
+  // What was held for it is not delivered, and the senders are told so.
+  mailSessionStopped(sessionId)
   codexSessions.delete(sessionId)
   releaseSession(sessionId)
   removeHookSettings(sessionId)
@@ -2392,7 +2446,17 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   appWindows.set(page.id, me)
   if (workbenchId) tellWorkbenchesShown()
 
-  if (hiddenWindow) w.once('ready-to-show', () => w.showInactive())
+  if (hiddenWindow) {
+    // Windows makes a new window no larger than the screen. A computer that runs the tests with
+    // no one signed in has a 1024×768 screen, so the size asked for is set again once shown.
+    const width = beside?.width ?? WINDOW_DEFAULT_SIZE.width
+    const height = beside?.height ?? WINDOW_DEFAULT_SIZE.height
+    w.once('ready-to-show', () => {
+      w.showInactive()
+      const [shownWidth, shownHeight] = w.getSize()
+      if (shownWidth !== width || shownHeight !== height) w.setSize(width, height)
+    })
+  }
   if (place?.maximized) w.maximize()
   // Saved in test runs too (to their own data folder), so the saving can be checked.
   keepWindowPlace(w, () => me.workbenchId, again?.entry)
@@ -2655,6 +2719,7 @@ let workbenchesTold = new Map<number, string>()
  * workbench it shows at the lower right. Made again only when the colour changes; a window that
  * shows no coloured workbench keeps the app's icon. (macOS and Linux show the app's icon for all.)
  */
+const MARK_ICON_PX = 256
 const markedWith = new WeakMap<BrowserWindow, string>()
 let baseIcon: Promise<Electron.NativeImage | null> | null = null
 function markWindowIcon(win: BrowserWindow, color: unknown): void {
@@ -2666,8 +2731,10 @@ function markWindowIcon(win: BrowserWindow, color: unknown): void {
   void baseIcon.then((icon) => {
     if (!icon || win.isDestroyed()) return
     if (!hex) return void win.setIcon(icon)
-    const { width } = icon.getSize()
-    win.setIcon(nativeImage.createFromBitmap(withDot(icon.toBitmap(), width, hex), { width, height: width }))
+    // Alt+Tab asks for the large icon, bigger than 32 px on a high-density screen; a 32 px picture is
+    // stretched there. So the dot is drawn on a 256 px copy and the system scales that down to each size.
+    const big = icon.resize({ width: MARK_ICON_PX, height: MARK_ICON_PX, quality: 'best' })
+    win.setIcon(nativeImage.createFromBitmap(withDot(big.toBitmap(), MARK_ICON_PX, hex), { width: MARK_ICON_PX, height: MARK_ICON_PX }))
   })
 }
 
@@ -3211,6 +3278,8 @@ app.whenReady().then(async () => {
         return codexServerStartMail(id, text, beforeSend, later)
       },
       command: (id, text) => phoneAct(id, { kind: 'command', text }),
+      context: contextOf,
+      compactsIdle: () => compactsIdleClaude(savedSettings()),
       delegated: (id, plain) => delegated.asked(id, plain),
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window
       // needed. So does Claude Code, as it does one a person sends while it works: written to its

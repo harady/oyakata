@@ -3,6 +3,26 @@
 
 import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PullRequestCheck } from '@oyakata/core'
 import type { GitHubBudgetRow, PullRequestActivity, SystemRoom } from '@oyakata/core'
+import type { ChatFindHit } from './chatFindText'
+import type { ChatOutline } from './chatOutline'
+
+/** Part of a conversation, from where a line starts to the end of its last whole line. */
+export interface ChatPart {
+  entries: ChatEntry[]
+  from: number
+  to: number
+  /** What the line the part was read around is (its first message, reply or call), for a chat to show it. */
+  landing?: string
+  /** It runs to the end of the file (all but a line still being written). */
+  end: boolean
+  /** The file's size when it was read. */
+  size: number
+}
+
+/** What the chat's find found in parts of a conversation the chat has not read, in the file's order. */
+export interface ChatFound {
+  hits: ChatFindHit[]
+}
 
 export interface SessionResourcesSnapshot {
   room: SystemRoom | null
@@ -171,6 +191,8 @@ export interface SpawnRequest {
   sessionId: string
   vendor: VendorId
   cwd: string
+  /** A Claude chat: the user already trusted this folder here (Claude Code's own record is read in the main process). */
+  folderTrusted?: boolean
   /** Command to start inside the user's shell. Empty starts a plain shell. */
   command: string
   cols: number
@@ -616,6 +638,8 @@ export interface OyakataApi {
   pastConversations(limit: number, fresh?: boolean, vendors?: readonly HistoryVendor[]): Promise<{ conversations: PastConversation[]; more: boolean }>
   /** A listed conversation's first prompt in full and its latest turns, and whether its folder is there (null: not listed, or unreadable). */
   pastConversationDetails(file: string, vendor: HistoryVendor): Promise<PastConversationDetails | null>
+  /** Where a Claude Code conversation was launched from (a vendor session ID; '' when not), or null when its record is not found. */
+  launchParent(vendorSessionId: string): Promise<string | null>
   pastTranscript(file: string, vendor: HistoryVendor): Promise<PastTranscript | null>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
@@ -647,6 +671,8 @@ export interface OyakataApi {
   findAgents(commands: string[], force?: boolean): Promise<string[]>
   /** Whether Windows has a Linux distribution available to start as a shell. */
   hasWindowsWslShell(): Promise<boolean>
+  /** The Git Bash on this computer (Windows), or null. */
+  findGitBash(): Promise<string | null>
   /**
    * Subscription usage for the usage bar. Vendors are asked with the given
    * commands; `force` asks again now instead of using a recent reading.
@@ -700,15 +726,35 @@ export interface OyakataApi {
   messageName(vendorSessionId: string): Promise<string | null>
   /** Starts showing a Claude Code conversation as a chat. Entries arrive through onChatEntries. */
   /** Follows a Claude Code or Codex conversation file. */
-  /** `from`: where an earlier reading of it stopped (onChatEntries' `at`), to read only what came after. */
-  watchChat(sessionId: string, vendor: VendorId, vendorSessionId: string, from?: number): Promise<boolean>
+  /**
+   * `from`: where an earlier reading of it stopped (onChatEntries' `at`), to read only what came after.
+   * `fromEnd`: read from the start, a long conversation is read from its end only (onChatEntries' `before`).
+   */
+  watchChat(sessionId: string, vendor: VendorId, vendorSessionId: string, from?: number, fromEnd?: boolean): Promise<boolean>
   unwatchChat(sessionId: string): void
+  /** The part of a conversation before `before`, a few megabytes of it; `from` is where it starts (0: the beginning). */
+  readOlderChat(vendor: VendorId, vendorSessionId: string, before: number): Promise<{ entries: ChatEntry[]; from: number }>
+  /**
+   * A few megabytes of a conversation around `at` (where a line starts), for a chat that goes there;
+   * `newer`: from `at` on instead, for one that reads on towards the end. Null when it cannot be read.
+   */
+  readChatPart(vendor: VendorId, vendorSessionId: string, at: number, newer?: boolean): Promise<ChatPart | null>
+  /**
+   * Where `query` is in the parts of a conversation the chat has not read (`ranges`: from where a line
+   * starts to where one starts, null for the end). A newer search of the same chat replaces it: null.
+   */
+  findInChat(sessionId: string, vendor: VendorId, vendorSessionId: string, query: string, ranges: [number, number | null][]): Promise<ChatFound | null>
+  /** An outline of a conversation, turn by turn, to tell how long the parts a chat has not read would be. */
+  outlineChat(vendor: VendorId, vendorSessionId: string): Promise<ChatOutline | null>
   /** A whole conversation, read once, and where its file is (for a handoff). */
   readConversation(vendor: VendorId, vendorSessionId: string): Promise<{ entries: ChatEntry[]; path: string | null }>
   /** Some tool calls of a conversation read again in full, with their results (the page keeps old ones short). */
   readToolDetail(vendor: VendorId, vendorSessionId: string, toolIds: string[]): Promise<ChatEntry[]>
-  /** New chat entries; `reset` means start over with these (the first read, or the file was replaced); `at` is where the reading has got to in the file; `caughtUp` once it has read to the file's end (a long one comes in pieces). */
-  onChatEntries(listener: (sessionId: string, entries: ChatEntry[], reset: boolean, at: number, caughtUp: boolean) => void): () => void
+  /**
+   * New chat entries; `reset` means start over with these (the first read, or the file was replaced); `at` is where the reading has got to in the file; `caughtUp` once it has read to the file's end (a long one comes in pieces).
+   * `before`: these start there, at the end of a long conversation, and what comes before is read with readOlderChat.
+   */
+  onChatEntries(listener: (sessionId: string, entries: ChatEntry[], reset: boolean, at: number, caughtUp: boolean, before?: number) => void): () => void
   /** Permission prompts open right now (Claude Code), for a window that loads after they arrived. */
   pendingApprovals(): Promise<ApprovalRequest[]>
   /** Answers a permission prompt from the chat. False when it was already answered elsewhere. */

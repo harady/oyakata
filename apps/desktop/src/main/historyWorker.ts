@@ -16,6 +16,7 @@ import {
   antigravityListed,
   codexThreadNames,
   HISTORY_VENDORS,
+  isValidVendorSessionId,
   isNetworkPath,
   pastAntigravityConversation,
   pastGrokConversation,
@@ -330,6 +331,64 @@ async function findPastClaudeConversation(id: string): Promise<PastConversation 
   return found.filter((c): c is PastConversation => c !== null).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null
 }
 
+const DERIVED = Buffer.from('"derived-from"')
+const SCAN_BLOCK = 4 * 1024 * 1024
+const LINE_MAX = 1024 * 1024
+/** The first launch source a derived-from line names, or ''. */
+function launchSourceIn(line: string): string {
+  try {
+    const o = JSON.parse(line) as { type?: unknown; sessions?: unknown }
+    if (o.type !== 'derived-from' || !Array.isArray(o.sessions)) return ''
+    const found = (o.sessions as { via?: unknown; id?: unknown }[]).find((x) => x && typeof x === 'object' && x.via === 'launch' && isValidVendorSessionId(x.id))
+    return found ? (found.id as string) : ''
+  } catch {
+    return ''
+  }
+}
+/**
+ * Where a conversation was launched from. A record can be 100 MB, and says so anywhere in it (after a
+ * resume), so it is searched as bytes for the marker, and only a line with the marker is parsed. Stops
+ * at the first one; the caller keeps the answer and never asks again.
+ */
+async function launchParentOf(vendorSessionId: unknown): Promise<string | null> {
+  if (typeof vendorSessionId !== 'string' || !UUID_FILE.test(vendorSessionId + '.jsonl')) return null
+  const projects = await dirs(join(claudeHome(), 'projects'))
+  const files = await inTurns(projects, 16, async (project) => {
+    const file = join(project, vendorSessionId + '.jsonl')
+    return (await lstat(file).catch(() => null))?.isFile() ? file : null
+  })
+  const file = files.find((f): f is string => f !== null)
+  if (!file) return null
+  const handle = await open(file, 'r')
+  try {
+    const size = (await handle.stat()).size
+    let carry: Buffer = Buffer.alloc(0)
+    for (let at = 0; at < size; at += SCAN_BLOCK) {
+      const block = Buffer.alloc(Math.min(SCAN_BLOCK, size - at))
+      const { bytesRead } = await handle.read(block, 0, block.length, at)
+      const data = Buffer.concat([carry, block.subarray(0, bytesRead)])
+      const last = data.lastIndexOf(10)
+      const whole = at + bytesRead >= size ? data.length : last + 1
+      for (let from = 0; ; ) {
+        const hit = data.indexOf(DERIVED, from)
+        if (hit < 0 || hit >= whole) break
+        const start = data.lastIndexOf(10, hit) + 1
+        const end = data.indexOf(10, hit)
+        const stop = end < 0 || end > whole ? whole : end
+        if (stop - start <= LINE_MAX) {
+          const found = launchSourceIn(data.toString('utf8', start, stop))
+          if (found) return found
+        }
+        from = stop + 1
+      }
+      carry = whole < data.length && data.length - whole <= LINE_MAX ? Buffer.from(data.subarray(whole)) : Buffer.alloc(0)
+    }
+    return ''
+  } finally {
+    await handle.close()
+  }
+}
+
 /** Reads the recent part of a transcript already listed by this worker. */
 async function pastTranscript(file: unknown, vendor: unknown): Promise<PastTranscript | null> {
   if (typeof file !== 'string') return null
@@ -359,6 +418,10 @@ port.on('message', ({ id, request }: { id: number; request: HistoryRequest }) =>
   const fail = () => port.postMessage({ id })
   if (request.kind === 'details') {
     void pastConversationDetails(request.file, request.vendor).then(respond, fail)
+    return
+  }
+  if (request.kind === 'launch-parent') {
+    void launchParentOf(request.vendorSessionId).then((launchParent) => respond({ launchParent }), fail)
     return
   }
   if (request.kind === 'transcript') {

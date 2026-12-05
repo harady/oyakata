@@ -56,8 +56,13 @@ import {
   sessionSendRefusal,
   sessionWatchRefusal,
   sessionWatchStoppedText,
+  compactsAtRest,
+  compactsBeforeMail,
+  IDLE_COMPACT_AFTER_MS,
+  IDLE_COMPACT_COMMAND,
   type AppState,
   type CliReply,
+  type ContextUsage,
   type KeptMail,
   type MailNotNow,
   type Session,
@@ -112,6 +117,10 @@ export interface MailParts {
   shownWorkbenches?(): string[]
   /** Types one of the agent's own commands (its /compact) and sends it, if it is at rest at its prompt now. */
   command?(sessionId: string, text: string): Promise<boolean>
+  /** How full the session's context window is, as its agent last said; undefined when it has not said. */
+  context?(sessionId: string): ContextUsage | undefined
+  /** Whether a large Claude Code conversation resting long is compacted (the setting). */
+  compactsIdle?(): boolean
 }
 
 interface Held {
@@ -156,6 +165,8 @@ const LOOK_AGAIN_MS = 60_000
 const LONG_HELD_MS = 30 * 60_000
 /** How long to wait before trying again to give one at work a message its input could not take just now (see MailParts.steer's 'later'). */
 const MID_TURN_AGAIN_MS = 10_000
+/** How long a Claude Code session rests before the app looks at compacting it (IDLE_COMPACT_AFTER_MS; shorter in the end-to-end check). */
+const RESTED_LONG_MS = Number(process.env.OYAKATA_IDLE_COMPACT_MS) > 0 ? Number(process.env.OYAKATA_IDLE_COMPACT_MS) : IDLE_COMPACT_AFTER_MS
 
 let parts: MailParts | null = null
 const held = new Map<string, Held[]>()
@@ -221,9 +232,18 @@ export function mailNotTaken(sessionId: string, why: MailNotNow): void {
   notNow.set(sessionId, { why, since: before?.why === why ? before.since : Date.now() })
 }
 
-/** A compaction asked for a session (`oyakata session compact`), till it begins: one for each session, while the app runs. */
+/**
+ * A compaction asked for a session (`oyakata session compact`, `session send --compact`), or one the
+ * app gives a large one resting long (see restedLong), till it begins: one for each session, while
+ * the app runs.
+ */
 interface Compaction {
-  from: { id: string; title: string }
+  /** The session that asked; unset for the app's own. */
+  from?: { id: string; title: string }
+  /** It goes before what is held for the session (`session send --compact`), not after it. */
+  first?: true
+  /** The app's own, for a session at rest: let go once it works again (someone came back to it). */
+  idle?: true
   /** What is typed into its agent: its /compact. */
   text: string
   /** Its sender was told it is held: it is told again once it begins. */
@@ -235,6 +255,15 @@ interface Compaction {
   lostNow?: () => void
 }
 const compactions = new Map<string, Compaction>()
+/**
+ * Sessions compacting now, as asked here, till they are at rest again (`left`: their status has
+ * left rest since it was typed in): nothing goes into the turn meanwhile, as it would be lost.
+ */
+const compactingNow = new Map<string, { at: number; left: boolean }>()
+/** Each Claude Code session at rest: since when, and the look in a while at whether to compact it (see restedLong). */
+const resting = new Map<string, { since: number; timer: ReturnType<typeof setTimeout> }>()
+/** How full each session was when the app last compacted it at rest: not again till its agent says otherwise. */
+const compactedAt = new Map<string, number>()
 
 /**
  * A session `oyakata session new` started: one started with --report reports to the one that started
@@ -290,7 +319,8 @@ async function compactCommand(callerId: string, request: SessionCompactRequest, 
     sessionSendPermission(caller, target, p.agentEnded(callerId) || p.status(callerId) === 'exited', { caller: callerDefault, target: targetDefault }) ??
     sessionSendRateRefusal(recent, callerId, Date.now())
   if (refusal) return { ok: false, message: refusal }
-  if (compactions.has(target.id)) return { ok: false, message: `oyakata: "${target.title}" is to be compacted already, once it is at rest` }
+  // The app's own for one at rest gives way to one asked for: the same, said who asked it.
+  if (compactions.has(target.id) && !compactions.get(target.id)!.idle) return { ok: false, message: `oyakata: "${target.title}" is to be compacted already, once it is at rest` }
   const at = Date.now()
   recent.splice(0, recent.length, ...recent.filter((r) => at - r.at < 60_000), { at, by: callerId })
   let begun = false
@@ -337,9 +367,10 @@ async function compactNow(sessionId: string): Promise<boolean> {
   if (done && compactions.get(sessionId) === c) {
     compactions.delete(sessionId)
     started.set(sessionId, { at: Date.now(), left: false })
+    compactingNow.set(sessionId, { at: Date.now(), left: false })
     c.begun?.()
     const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
-    if (c.toldHeld) tell(c.from.id, sessionCompactStartedText(target))
+    if (c.toldHeld && c.from) tell(c.from.id, sessionCompactStartedText(target))
   } else if (compactions.has(sessionId)) later(sessionId, AGAIN_MS)
   return done
 }
@@ -352,7 +383,7 @@ function compactionLost(sessionId: string): void {
   c.lost = true
   c.lostNow?.()
   const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
-  if (c.toldHeld && c.from.id !== sessionId) tell(c.from.id, sessionCompactLostText(target))
+  if (c.toldHeld && c.from && c.from.id !== sessionId) tell(c.from.id, sessionCompactLostText(target))
 }
 
 export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionRenameOtherRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })): Promise<CliReply> {
@@ -409,6 +440,12 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   recent.splice(0, recent.length, ...recent.filter((r) => at - r.at < 60_000), { at, by: callerId })
   const queue = held.get(target.id) ?? []
   const ahead = queue.length
+  // `--compact`: one at rest with a large conversation is compacted first; the message goes in
+  // once that is over. One at work, or with little in it, is sent to as usual.
+  const asked = compactions.get(target.id)
+  const compactFirst =
+    !!request.compact && ahead === 0 && atRest(p.status(target.id)) && (!asked || !!asked.idle) && compactsBeforeMail(target.vendor, p.context?.(target.id))
+  if (compactFirst) compactions.set(target.id, { from: { id: caller.id, title: caller.title }, text: sessionCompactCommand(target, caller, ''), first: true })
   let typed: 'at rest' | 'mid-turn' | null = null
   let answer: () => void = () => {}
   const typedSoon = new Promise<void>((resolve) => (answer = resolve))
@@ -422,6 +459,10 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   // answer comes at once.
   const tried = deliver(target.id).catch(() => false)
   const status = p.status(target.id)
+  if (compactFirst) {
+    mail.toldHeld = true
+    return { ok: true, message: `Held for "${target.title}": compacting its conversation first; typed in once that is over${caller.vendor === 'shell' ? '' : '; this session is told when it is'}` }
+  }
   const wait = new Promise((resolve) => setTimeout(resolve, ANSWER_WITHIN_MS))
   if (ahead === 0 && atRest(status) && !waitsForTurn(target.id)) await Promise.race([typedSoon, wait])
   else if (ahead === 0 && status === 'working' && p.midTurn?.(target.id)) await Promise.race([typedSoon, tried, wait])
@@ -464,8 +505,9 @@ function waitingFor(status: SessionStatus | undefined, justTyped: boolean, notNo
 async function deliver(sessionId: string): Promise<boolean> {
   const p = parts
   const queue = held.get(sessionId)
-  // Nothing held: a compaction asked for it may go now.
-  if (!queue?.length) return compactNow(sessionId)
+  // Nothing held, or a compaction asked to go first (`session send --compact`): it may go now; what
+  // is held waits for the turn it starts to end.
+  if (!queue?.length || compactions.get(sessionId)?.first) return compactNow(sessionId)
   // Not before what was held when the app last went has been read back: that goes first.
   if (!p || !queue?.length || typing.has(sessionId) || going || !ready) return false
   const status = p.status(sessionId)
@@ -476,7 +518,8 @@ async function deliver(sessionId: string): Promise<boolean> {
     return false
   }
   // Mid-turn only while it works: never on a question it asks (needs-approval), as at rest.
-  const midTurn = status === 'working' && !noSteer.has(sessionId) && !!p.steer && !!p.midTurn?.(sessionId)
+  // Never into a compaction asked here: what goes in while it runs is lost.
+  const midTurn = status === 'working' && !noSteer.has(sessionId) && !compactingStill(sessionId) && !!p.steer && !!p.midTurn?.(sessionId)
   if (!atRest(status) && !midTurn) {
     // Its status changing brings it here again; and in a while, should a change be missed.
     heldLong(sessionId, queue, status)
@@ -707,6 +750,14 @@ export function mailStatusChanged(sessionId: string, status: SessionStatus): voi
   }
   const last = started.get(sessionId)
   if (last && !atRest(status)) last.left = true
+  // A compaction asked here is over once it rests again; one that never began (it had nothing to
+  // compact, say) holds nothing back past the while a turn has to start.
+  const compacting = compactingNow.get(sessionId)
+  if (compacting && !atRest(status)) compacting.left = true
+  else if (compacting && (compacting.left || Date.now() - compacting.at > TURN_START_MS)) compactingNow.delete(sessionId)
+  // The app's own compaction for one at rest is let go once it works again: someone came back to it.
+  if (!atRest(status) && compactions.get(sessionId)?.idle) compactions.delete(sessionId)
+  restingChanged(sessionId, status)
   // What kept a message back while it was at rest is looked at afresh once it rests again.
   if (!atRest(status)) notNow.delete(sessionId)
   if (status === 'exited') started.delete(sessionId)
@@ -719,6 +770,48 @@ export function mailStatusChanged(sessionId: string, status: SessionStatus): voi
   // Each watcher once, then let go; one told already as its starter is not told twice.
   watches.delete(sessionId)
   for (const w of watchers ?? []) if (w !== to) void report(sessionId, w, what, 'watched')
+}
+
+/** Whether a compaction asked here may still be running: begun since, or typed in a moment ago. */
+function compactingStill(sessionId: string): boolean {
+  const c = compactingNow.get(sessionId)
+  if (c && !c.left && Date.now() - c.at > TURN_START_MS) compactingNow.delete(sessionId)
+  return compactingNow.has(sessionId)
+}
+
+/**
+ * Follows how long each Claude Code session has rested: one that rests long is looked at then (see
+ * restedLong). Working in the background (a task of its own under way) is not resting.
+ */
+function restingChanged(sessionId: string, status: SessionStatus): void {
+  const rests = status === 'waiting' || status === 'quiet' || status === 'running'
+  const was = resting.get(sessionId)
+  if (rests && was) return
+  if (was) clearTimeout(was.timer)
+  resting.delete(sessionId)
+  if (!rests || parts?.state()?.sessions.find((s) => s.id === sessionId)?.vendor !== 'claude') return
+  const timer = setTimeout(() => restedLong(sessionId), RESTED_LONG_MS)
+  timer.unref?.()
+  resting.set(sessionId, { since: Date.now(), timer })
+}
+
+/**
+ * A Claude Code session has rested long: its conversation, if large, is compacted now (the setting
+ * on), before what is cached of it runs out, so the next turn does not read it all again. Not while
+ * something is held for it or asked of it; nor again while its agent has said nothing new of its size.
+ */
+function restedLong(sessionId: string): void {
+  const rest = resting.get(sessionId)
+  const p = parts
+  if (!rest || !p?.compactsIdle?.() || going) return
+  const session = p.state()?.sessions.find((s) => s.id === sessionId)
+  const context = p.context?.(sessionId)
+  if (!session || !compactsAtRest(session.vendor, context, Date.now() - rest.since + IDLE_COMPACT_AFTER_MS - RESTED_LONG_MS)) return
+  if (compactions.has(sessionId) || held.get(sessionId)?.length || compactedAt.get(sessionId) === context!.used) return
+  compactedAt.set(sessionId, context!.used)
+  compactions.set(sessionId, { text: IDLE_COMPACT_COMMAND, idle: true })
+  console.log(`Compacting "${session.title}" at rest: ${context!.used} tokens`)
+  void deliver(sessionId)
 }
 
 /** Tells a session that started another (with --report), or watches it, that it finished a turn, with its answer, or waits for a person. */
@@ -747,6 +840,10 @@ export function mailSessionStopped(sessionId: string): void {
   if (going) return
   started.delete(sessionId)
   lastStatus.delete(sessionId)
+  compactingNow.delete(sessionId)
+  compactedAt.delete(sessionId)
+  clearTimeout(resting.get(sessionId)?.timer)
+  resting.delete(sessionId)
   waitsForStart.delete(sessionId)
   noSteer.delete(sessionId)
   steerLater.delete(sessionId)

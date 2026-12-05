@@ -128,6 +128,7 @@ const api: OyakataApi = {
   defaultPermission: (vendor, cwd) => ipcRenderer.invoke('agent:default-permission', vendor, cwd),
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
   hasWindowsWslShell: () => ipcRenderer.invoke('shell:wsl-available'),
+  findGitBash: () => ipcRenderer.invoke('shell:git-bash-path'),
   readUsage: (commands, force, refreshAgy) => ipcRenderer.invoke('usage:read', commands, force === true, refreshAgy === true),
   onUsage: (listener) => {
     const handler = (_e: IpcRendererEvent, list: VendorUsage[]) => listener(list)
@@ -207,6 +208,7 @@ const api: OyakataApi = {
   worktreePullRequest: (folder, text) => ipcRenderer.invoke('worktree:pull-request', folder, text),
   pastConversations: (limit, fresh, vendors) => ipcRenderer.invoke('history:list', limit, fresh, vendors),
   pastConversationDetails: (file, vendor) => ipcRenderer.invoke('history:details', file, vendor),
+  launchParent: (vendorSessionId) => ipcRenderer.invoke('history:launchParent', vendorSessionId),
   pastTranscript: (file, vendor) => ipcRenderer.invoke('history:transcript', file, vendor),
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
   archivedWorktreeCandidates: () => ipcRenderer.invoke('worktree:cleanup-preview'),
@@ -273,12 +275,17 @@ const api: OyakataApi = {
   composerFiles: (cwd) => ipcRenderer.invoke('composer:files', cwd),
   findFileContents: (folder, query) => ipcRenderer.invoke('files:find-contents', folder, query),
   messageName: (vendorSessionId) => ipcRenderer.invoke('agent:messageName', vendorSessionId),
-  watchChat: (sessionId, vendor, vendorSessionId, from) => ipcRenderer.invoke('chat:watch', sessionId, vendor, vendorSessionId, from ?? 0),
+  watchChat: (sessionId, vendor, vendorSessionId, from, fromEnd) => ipcRenderer.invoke('chat:watch', sessionId, vendor, vendorSessionId, from ?? 0, fromEnd === true),
   unwatchChat: (sessionId) => ipcRenderer.send('chat:unwatch', sessionId),
+  readOlderChat: (vendor, vendorSessionId, before) => ipcRenderer.invoke('chat:older', vendor, vendorSessionId, before),
+  readChatPart: (vendor, vendorSessionId, at, newer) => ipcRenderer.invoke('chat:part', vendor, vendorSessionId, at, newer === true),
+  findInChat: (sessionId, vendor, vendorSessionId, query, ranges) => ipcRenderer.invoke('chat:find', sessionId, vendor, vendorSessionId, query, ranges),
+  outlineChat: (vendor, vendorSessionId) => ipcRenderer.invoke('chat:outline', vendor, vendorSessionId),
   readConversation: (vendor, vendorSessionId) => ipcRenderer.invoke('chat:read', vendor, vendorSessionId),
   readToolDetail: (vendor, vendorSessionId, toolIds) => ipcRenderer.invoke('chat:toolDetail', vendor, vendorSessionId, toolIds),
   onChatEntries: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, entries: ChatEntry[], reset: boolean, at: number, caughtUp?: boolean) => listener(id, entries, reset, at, caughtUp !== false)
+    const handler = (_e: IpcRendererEvent, id: string, entries: ChatEntry[], reset: boolean, at: number, caughtUp?: boolean, before?: number) =>
+      listener(id, entries, reset, at, caughtUp !== false, typeof before === 'number' ? before : undefined)
     ipcRenderer.on('chat:entries', handler)
     return () => ipcRenderer.removeListener('chat:entries', handler)
   },

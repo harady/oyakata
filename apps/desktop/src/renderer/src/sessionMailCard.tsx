@@ -1,0 +1,45 @@
+import { useState } from 'react'
+import type { SessionMailParts } from '@oyakata/core'
+import { AgentMark } from './agentMark'
+import { t } from './i18n'
+
+/** A long message is cut here (characters, or lines) with the rest a click away. */
+export const MAIL_SHOWN_CHARS = 1200
+export const MAIL_SHOWN_LINES = 14
+
+/** The start of a message that is shown while it is closed: the whole of a short one. */
+export function mailPreview(body: string): { shown: string; cut: boolean } {
+  const lines = body.split('\n')
+  let shown = lines.slice(0, MAIL_SHOWN_LINES).join('\n')
+  if (shown.length > MAIL_SHOWN_CHARS) shown = shown.slice(0, MAIL_SHOWN_CHARS)
+  return { shown: shown.trimEnd(), cut: shown.length < body.length }
+}
+
+/**
+ * A message that came from another session: its own card, headed by who sent it, so it is never
+ * taken for the words of the person at the keyboard. The name opens the sender's session when it is
+ * still there. A long message is cut, with a button to open the rest.
+ */
+export function SessionMailCard(props: { mail: SessionMailParts; onOpenSender?: () => void }) {
+  const { mail } = props
+  const [open, setOpen] = useState(false)
+  const { shown, cut } = mailPreview(mail.body)
+  const name = props.onOpenSender
+    ? <button type="button" className="chat-mail-from link" onClick={props.onOpenSender}>{mail.from}</button>
+    : <span className="chat-mail-from">{mail.from}</span>
+  return (
+    <section className="chat-mail" aria-label={t('Message from {name}', { name: mail.from })}>
+      <header className="chat-mail-head">
+        {mail.vendor && <AgentMark vendor={mail.vendor} size={14} />}
+        {name}
+        <span className="chat-mail-label">{t('sent a message')}</span>
+      </header>
+      <div className="chat-mail-text" dir="auto">{open || !cut ? mail.body : `${shown}…`}</div>
+      {cut && (
+        <button type="button" className="mini chat-mail-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? t('Show less') : t('Show more')}
+        </button>
+      )}
+    </section>
+  )
+}

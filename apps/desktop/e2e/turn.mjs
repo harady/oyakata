@@ -34,10 +34,11 @@
 // Whatever a run with a turn starts runs within that turn.
 // On Windows these processes run at BelowNormal or lower, which their children inherit.
 
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { constants, cpus, freemem, getPriority, setPriority, tmpdir, totalmem } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 /**
  * At the entry to a heavy job, a machine may run it through a trusted Node script.
@@ -66,7 +67,50 @@ const OLDEST_MS = 6 * 60 * 60 * 1000
 const ALL_YIELDS_MS = 20 * 60 * 1000
 /** Over how many looks the processors' load is taken. */
 const LOAD_LOOKS = 5
-const { PRIORITY_BELOW_NORMAL } = constants.priority
+const { PRIORITY_BELOW_NORMAL, PRIORITY_LOW } = constants.priority
+/** A person who touched the keyboard or mouse within this long is at the computer. */
+const AT_COMPUTER_S = 60
+
+/**
+ * How many seconds since the person last used the keyboard or mouse (Windows); null when it
+ * cannot be told. OYAKATA_IDLE_SECONDS fixes the answer (for the gate's own test).
+ */
+export function secondsSinceInput() {
+  const fixed = process.env.OYAKATA_IDLE_SECONDS
+  if (fixed !== undefined && fixed !== '') return Number(fixed)
+  if (process.platform !== 'win32') return null
+  const script =
+    "Add-Type -Namespace O -Name I -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct L { public uint s; public uint t; } [DllImport(\"user32.dll\")] public static extern bool GetLastInputInfo(ref L p);';" +
+    '$l = New-Object O.I+L; $l.s = [System.Runtime.InteropServices.Marshal]::SizeOf($l); [void][O.I]::GetLastInputInfo([ref]$l);' +
+    '[int](([Environment]::TickCount - $l.t) / 1000)'
+  const run = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: 15_000 })
+  const seconds = Number.parseInt(run.stdout ?? '', 10)
+  return Number.isFinite(seconds) ? seconds : null
+}
+
+/** Whether a person is using this computer now (so heavy work must stay out of their way). */
+const atComputer = () => {
+  const s = secondsSinceInput()
+  return s !== null && s < AT_COMPUTER_S
+}
+
+/** The limits the brake is told, when OYAKATA_BRAKE_HIGH / _HIGH_SECONDS / _CALM / _MAX_PAUSE name others (for trying it). */
+function brakeLimits() {
+  const named = { OYAKATA_BRAKE_HIGH: '-HighPercent', OYAKATA_BRAKE_HIGH_SECONDS: '-HighSeconds', OYAKATA_BRAKE_CALM: '-CalmPercent', OYAKATA_BRAKE_MAX_PAUSE: '-MaxPauseSeconds' }
+  return Object.entries(named).flatMap(([env, flag]) => (process.env[env] ? [flag, String(Math.floor(number(env, 0)))] : []))
+}
+
+/** Starts the brake (e2e/brake.ps1) on this run's processes; it ends with the run. OYAKATA_BRAKE=0 turns it off. */
+function startBrake() {
+  if (process.platform !== 'win32' || process.env.OYAKATA_BRAKE === '0') return
+  const script = join(dirname(fileURLToPath(import.meta.url)), 'brake.ps1')
+  const brake = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-RootPid', String(process.pid), ...brakeLimits()], {
+    stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true,
+  })
+  brake.on('error', () => {})
+  brake.unref()
+  process.on('exit', () => brake.kill())
+}
 
 const number = (name, fallback) => {
   const n = Number(process.env[name])
@@ -191,7 +235,10 @@ export function takeTurn(label, kind = 'checks') {
   if (process.platform === 'win32' && getPriority() < PRIORITY_BELOW_NORMAL) setPriority(PRIORITY_BELOW_NORMAL)
   if (mine || process.env[HELD] || process.env.OYAKATA_E2E_TURN === '0') return
   const maxHeavy = Math.min(3, Math.max(1, Math.floor(number('OYAKATA_HEAVY_MAX', 3))))
-  const maxChecks = Math.min(2, Math.max(1, Math.floor(number('OYAKATA_E2E_MAX_RUNS', 2))))
+  // With a person at the computer, one run of checks at a time (looked at again as it waits).
+  let personHere = atComputer()
+  let personLooked = Date.now()
+  const maxChecksNow = () => (personHere ? 1 : Math.min(2, Math.max(1, Math.floor(number('OYAKATA_E2E_MAX_RUNS', 2)))))
   // 8 GB, or a quarter of the memory on a computer with less than 32 GB.
   const minFree = number('OYAKATA_E2E_MIN_FREE_GB', Math.min(8, totalmem() / 4 / 1024 ** 3)) * 1024 ** 3
   const maxCpu = Math.min(70, number('OYAKATA_CPU_MAX', 70))
@@ -213,6 +260,10 @@ export function takeTurn(label, kind = 'checks') {
   let quietFor = 0
   for (;;) {
     pause(lookMs)
+    if (Date.now() - personLooked > 10_000) {
+      personHere = atComputer()
+      personLooked = Date.now()
+    }
     const now = cpuTimes()
     const sampleLoad = cpuLoad(samples.at(-1), now)
     samples.push(now)
@@ -226,7 +277,7 @@ export function takeTurn(label, kind = 'checks') {
     /** Whether there is room for a run beside those that have places. */
     const fits = (t, taken) =>
       occupied(taken) + places(t) <= maxHeavy &&
-      (t.kind === 'command' || taken.filter((o) => o.kind !== 'command').length < maxChecks) &&
+      (t.kind === 'command' || taken.filter((o) => o.kind !== 'command').length < maxChecksNow()) &&
       (t.kind !== 'all' || !taken.some((o) => o.kind === 'all'))
     // Those running, then those waiting ahead that there is room for, take their places.
     const taken = others.filter((t) => t.running)
@@ -253,7 +304,7 @@ export function takeTurn(label, kind = 'checks') {
     }
     if (waited >= said) {
       const why = []
-      if (!room) why.push(`${occupied(taken)} of ${maxHeavy} heavy places in use or ahead (builds use ${Math.min(2, maxHeavy)}, at most ${maxChecks} runs of checks, 1 of all of them): ${taken.map((t) => `${t.pid} ${t.label}`).join(', ')}`)
+      if (!room) why.push(`${occupied(taken)} of ${maxHeavy} heavy places in use or ahead (builds use ${Math.min(2, maxHeavy)}, at most ${maxChecksNow()} runs of checks, 1 of all of them): ${taken.map((t) => `${t.pid} ${t.label}`).join(', ')}`)
       if (free < minFree) why.push(`${(free / 1024 ** 3).toFixed(1)} GB of memory free, ${(minFree / 1024 ** 3).toFixed(0)} GB wanted (OYAKATA_E2E_MIN_FREE_GB)`)
       if (load >= maxCpu) why.push(`the processors are ${Math.round(load)}% busy (OYAKATA_CPU_MAX=${maxCpu})`)
       if (quietFor < quietMs) why.push(`waiting for ${quietMs / 1_000}s of low CPU load and enough free memory`)
@@ -261,6 +312,13 @@ export function takeTurn(label, kind = 'checks') {
       said += 60_000
     }
   }
+  // With a person at the computer, the run goes at the lowest priority (its children inherit it),
+  // and its app draws in software, so the graphics card stays the person's.
+  if (process.platform === 'win32' && atComputer()) {
+    setPriority(PRIORITY_LOW)
+    process.env.OYAKATA_NO_GPU ??= '1'
+  }
+  startBrake()
   // What this run starts runs within its turn.
   process.env[HELD] = String(process.pid)
 }

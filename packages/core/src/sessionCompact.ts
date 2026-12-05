@@ -4,7 +4,8 @@
 // from), and this types no command but compacting. The app does it only while the agent is at rest
 // (see sessionMail.ts in the app); this file decides what is asked and what is typed.
 
-import { vendorById, type Session } from './index.ts'
+import { vendorById, type Session, type VendorId } from './index.ts'
+import type { ContextUsage } from './agentInfo.ts'
 import type { SessionStatus } from './status.ts'
 
 export interface SessionCompactRequest {
@@ -105,4 +106,33 @@ export function sessionCompactStartedText(target: Pick<Session, 'title'>): strin
 /** What is typed into a session whose compaction was not done: the other stopped first. */
 export function sessionCompactLostText(target: Pick<Session, 'title'>): string {
   return `[Oyakata: the session ${JSON.stringify(target.title)} was not compacted: it stopped first.]`
+}
+
+// Compacting at a break, before what is cached of a conversation runs out: a Claude Code
+// conversation at rest a long while is read again in full when it next works, unless it was
+// compacted first. An established form: one setting, on by default, and fixed thresholds.
+
+/** How large a resting Claude Code conversation must be, in tokens, to be compacted at rest. */
+export const IDLE_COMPACT_TOKENS = 200_000
+
+/**
+ * How long a Claude Code conversation rests before it is compacted: a little under the hour its
+ * cache is kept, so the compaction itself still reads from the cache.
+ */
+export const IDLE_COMPACT_AFTER_MS = 55 * 60_000
+
+/** How full the context window must be for `session send --compact` to compact first, in percent. */
+export const SEND_COMPACT_PERCENT = 20
+
+/** What is typed into a Claude Code session compacted at rest by the app. */
+export const IDLE_COMPACT_COMMAND = '/compact'
+
+/** Whether a session at rest this long is to be compacted now: Claude Code's, large enough. */
+export function compactsAtRest(vendor: VendorId, context: ContextUsage | undefined, restingMs: number): boolean {
+  return vendor === 'claude' && restingMs >= IDLE_COMPACT_AFTER_MS && (context?.used ?? 0) > IDLE_COMPACT_TOKENS
+}
+
+/** Whether `session send --compact` compacts the other session's conversation before the message. */
+export function compactsBeforeMail(vendor: VendorId, context: ContextUsage | undefined): boolean {
+  return (SESSION_COMPACT_VENDORS as readonly string[]).includes(vendor) && (context?.percent ?? 0) > SEND_COMPACT_PERCENT
 }

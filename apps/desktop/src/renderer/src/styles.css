@@ -220,6 +220,11 @@ button { cursor: pointer; }
 .sessions li.started-here { margin-left: calc(var(--depth, 1) * 14px); }
 .session { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; border-radius: 8px; padding: 5px 6px; display: flex; align-items: center; gap: 6px; }
 .session[data-file-drop] { background: var(--accent-soft); outline: 1px dashed var(--focus); outline-offset: -1px; }
+/* Sessions dragged onto this row go under it. */
+.session[data-nest-drop] { background: var(--accent-soft); outline: 1px dashed var(--focus); outline-offset: -1px; position: relative; }
+.session[data-nest-drop]::after { content: attr(data-nest-drop); position: absolute; right: 6px; top: 50%; transform: translateY(-50%); max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--bg); color: var(--ink); pointer-events: none; }
+/* Sessions dragged onto a folder's heading come out from under their parents. */
+.project-head.project-drop-out { background: var(--accent-soft); outline: 1px dashed var(--focus); outline-offset: -1px; }
 .session[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--focus); }
 /* A subagent its session's agent runs: a quieter row under the session. */
 .sessions li.subagent { align-items: center; gap: 6px; padding: 2px 6px 2px 22px; color: var(--muted); font-size: 12px; }
@@ -668,12 +673,25 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-latest-dock { position: relative; height: 0; }
 .chat-latest { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 30px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--ink); box-shadow: 0 2px 6px var(--shadow); font-size: 15px; line-height: 1; cursor: pointer; z-index: 2; }
 .chat-latest:hover { background: var(--accent-soft); }
+/* Over the top of the chat while the part of a long conversation before what is shown is read. */
+.chat-earlier-dock { position: relative; height: 0; }
+.chat-earlier { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); margin: 0; padding: 3px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--muted); box-shadow: 0 2px 6px var(--shadow); font-size: 12px; white-space: nowrap; z-index: 2; }
+/* Above the button to the latest while what comes after a part away from the end is read. */
+.chat-later { top: auto; bottom: 46px; }
 .chat-list > * { max-width: 760px; width: 100%; margin-left: auto; margin-right: auto; }
 .chat-empty { color: var(--muted); text-align: center; margin-top: 24px; }
 .chat-user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 /* A message Send now brought into the agent's turn. */
 .chat-sent-now-label { font-size: 11px; color: var(--muted); }
 .chat-user-text { background: var(--side); border: 1px solid var(--line); border-radius: 12px; padding: 7px 11px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 85%; }
+/* A message from another session: its own card, left-aligned and headed by the sender, apart from the person's bubble on the right. */
+.chat-mail { align-self: flex-start; max-width: 85%; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; padding: 6px 11px 8px; background: var(--panel); display: flex; flex-direction: column; gap: 4px; }
+.chat-mail-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.chat-mail-from { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.chat-mail-from.link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line);  color: var(--ink); }
+.chat-mail-from.link:hover { text-decoration-color: currentColor; }
+.chat-mail-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-mail-more { align-self: flex-start; }
 /* Rewind to here: under a message the user typed, shown while the pointer is on it (or its menu is open). */
 .chat-rewind { position: relative; display: flex; justify-content: flex-end; height: 18px; margin-top: -4px; }
 .chat-user-actions { display: flex; margin-top: -4px; }
@@ -803,6 +821,9 @@ button.p-branch:hover { text-decoration: underline; }
 .composer-note.ask { background: var(--ask-soft); color: var(--ask); font-weight: 700; }
 .composer-note.work { background: var(--work-soft); color: var(--work); }
 .composer-stopped { flex-direction: column; align-items: stretch; gap: 4px; }
+.folder-trust { flex-direction: column; align-items: stretch; gap: 6px; }
+.folder-trust-path { overflow-wrap: anywhere; opacity: 0.85; }
+.folder-trust button { align-self: flex-start; }
 .composer-error { margin: 0; max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A permission prompt answered from the chat. */
 .approval { border: 1px solid var(--ask); border-left-width: 4px; border-radius: 8px; background: var(--panel); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }

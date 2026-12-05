@@ -28,7 +28,10 @@ import { takeTurn, wrapHeavy } from './turn.mjs'
 
 // Enter the wrapper before a standalone check creates fixtures or starts the app.
 const entry = basename(process.argv[1] ?? '')
-if (entry.endsWith('.e2e.mjs') || entry === 'perf.mjs' || entry === 'perf-load.mjs') wrapHeavy(entry)
+if (entry.endsWith('.e2e.mjs') || entry === 'perf.mjs' || entry === 'perf-load.mjs' || entry === 'perf-big.mjs') wrapHeavy(entry)
+
+// The folders a check makes are its own: chats started in them need no trust answer (a check of that answer deletes this from the app's environment).
+process.env.OYAKATA_TRUST_ALL_FOLDERS = '1'
 
 const OWNER_FILE = '.e2e-owner'
 const PREFIX = 'oyakata-e2e-'

@@ -25,6 +25,8 @@ function runGate(folder: string, args: string[], extra: Record<string, string> =
     // Run in a private ticket directory, with load sampled independently of the real computer.
     OYAKATA_E2E_MIN_FREE_GB: '0.001',
     OYAKATA_TURN_LOOK_MS: '50',
+    OYAKATA_IDLE_SECONDS: '9999',
+    OYAKATA_BRAKE: '0',
     ...extra,
   }
   // This test itself may run within a turn.
@@ -55,9 +57,10 @@ test('the heavy, check and CPU limits hold even when the environment asks for mo
     { name: 'an older build ticket and a command use all three places', running: ['build', 'test'], kind: 'command', label: 'test', reason: /3 of 3 heavy places/ },
     { name: 'a new build needs two free places', running: ['test', 'typecheck'], kind: 'command', label: 'build', reason: /2 of 3 heavy places/ },
     { name: 'two checks block another even with a heavy place free', running: ['check-one', 'check-two'], kind: 'checks', label: 'check-three', reason: /at most 2 runs of checks/ },
+    { name: 'with a person at the computer, one run of checks blocks another', running: ['check-one'], kind: 'checks', label: 'check-two', idle: '5', reason: /at most 1 runs of checks/ },
     { name: 'at 70 percent CPU a run waits', running: [], kind: 'command', label: 'test', cpuLoad: 70, reason: /70% busy \(OYAKATA_CPU_MAX=70\)/ },
   ]
-  for (const { name, running, kind, label, cpuLoad, reason } of limits) {
+  for (const { name, running, kind, label, cpuLoad, idle, reason } of limits) {
     await t.test(name, async () => {
       const folder = mkdtempSync(join(tmpdir(), 'oyakata-turn-'))
       try {
@@ -76,6 +79,7 @@ test('the heavy, check and CPU limits hold even when the environment asks for mo
             OYAKATA_E2E_MAX_RUNS: '8',
             OYAKATA_CPU_MAX: '100',
             OYAKATA_E2E_WAIT_MIN: '0.02',
+            ...(idle ? { OYAKATA_IDLE_SECONDS: idle } : {}),
           }, cpuLoad),
           (error: Error) => error.message.startsWith('exit 3:') && reason.test(error.message),
         )

@@ -424,6 +424,20 @@ try {
   await page.locator('.pane .tab', { hasText: 'Capped' }).click()
   check('a session saved looser than chosen starts as chosen', await until(page, async () => launchOf('s_capped').permission === 'manual'), JSON.stringify(launchOf('s_capped')))
   check('and its chip shows that mode, nothing noted', await until(page, async () => (await page.locator('.pane-foot .permission-chip').innerText()) === 'Ask permissions' && (await noted()) === ''), `${await page.locator('.pane-foot .permission-chip').innerText()} ${await noted()}`)
+
+  // Last, because the preview takes a pane of its own and that changes the terminals' size.
+  // An HTML file in the session's folder is previewed beside it by Ctrl+click.
+  await page.locator('.pane .tab', { hasText: 'A shell' }).click()
+  const inside = 'apps/desktop/src/renderer/mobile.html'
+  await page.locator('.pane .pane-body:not(.hidden) .xterm').first().click()
+  // Earlier keys left letters on the shell's input line.
+  await page.keyboard.press('Escape')
+  await page.keyboard.type(`echo ${inside}\r`)
+  await until(page, async () => (await pointAt('mobile', inside)) !== null)
+  await app.evaluate(() => { globalThis.oyakataTestOpened = undefined })
+  const how = await ctrlClick(await pointAt('mobile', inside))
+  check('Ctrl+click on an HTML file in the folder previews it beside the session, not in another app',
+    (await until(page, async () => (await page.locator('.html-preview').count()) === 1, 4000)) && how === undefined, JSON.stringify(how))
 } finally {
   await app.close().catch(() => {})
 }
