@@ -244,6 +244,8 @@ function blocksMail(sessionId: string): boolean {
 const LEFTOVER_ENTER_MS = 20_000
 const leftoverEnterAt = new Map<string, number>()
 const leftoverTold = new Set<string>()
+/** Words without their spaces and line breaks: the box wraps and indents what it holds. */
+const squeezed = (text: string) => text.replace(/\s+/g, '')
 
 /**
  * Claude Code's box holds words that start as the app's own messages do ("[Oyakata: ...", or the request to go on): a message
@@ -255,7 +257,7 @@ const leftoverTold = new Set<string>()
  */
 function leftoverAppWords(sessionId: string, e: NonNullable<ReturnType<typeof entries.get>>, typed: string | null): void {
   const d = e.drawing
-  if (!d || typed === null || !(typed.trimStart().startsWith('[Oyakata:') || typed.trim() === goOnWords()) || mailHolds.has(sessionId)) return
+  if (!d || typed === null || !(typed.trimStart().startsWith('[Oyakata:') || squeezed(typed) === squeezed(goOnWords())) || mailHolds.has(sessionId)) return
   const now = Date.now()
   // Its own Enter is input in the terminal too: only keys after it are someone's.
   if ((lastInputAt.get(sessionId) ?? 0) > (leftoverEnterAt.get(sessionId) ?? 0)) {

@@ -34,7 +34,7 @@ if (kind === 'claude') {
   const rule = '─'.repeat(process.stdout.columns || 80)
   let box = ${JSON.stringify(left)}
   const draw = () => process.stdout.write('\x1b[2J\x1b[H\x1b[?2004hReceiver ready\r\n' + rule + '\r\n❯ ' +
-    (box || '\x1b[2mTry "fix lint errors"\x1b[22m') + '\r\n' + rule + '\r\n  [model]\r\n')
+    (box ? box.match(/.{1,40}/g).join('\r\n  ') :'\x1b[2mTry "fix lint errors"\x1b[22m') + '\r\n' + rule + '\r\n  [model]\r\n')
   draw()
   const settings = args[args.indexOf('--settings') + 1]
   const hooks = JSON.parse(readFileSync(settings, 'utf8')).hooks
