@@ -287,6 +287,8 @@ async function wasInterrupted(sessionId: string): Promise<boolean> {
 /** Sessions whose turn to be asked to go on is asked about now, and those given it, and when, to be asked when next ready. */
 const goOnAsking = new Set<string>()
 const goOnGiven = new Map<string, number>()
+/** When each session's go-on began to wait (the app's start of it), for the longest wait for room. */
+const goOnSince = new Map<string, number>()
 /**
  * A turn given and not taken this soon (the session no longer ready by then) is asked for again:
  * another may have been given its own since.
@@ -317,7 +319,7 @@ function goOnNow(sessionId: string): boolean {
   // Counted from the asking, given no sooner: an answer long on its way is given long ago.
   const askedAt = Date.now()
   void window.oyakata
-    .goOnTurn(sessionId, shownSessions.has(sessionId))
+    .goOnTurn(sessionId, shownSessions.has(sessionId), goOnSince.get(sessionId))
     .then((given) => {
       if (given && entries.has(sessionId)) goOnGiven.set(sessionId, askedAt)
     }, () => {})
@@ -564,6 +566,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   // Its turn was cut short when the app went away: ask it to go on once it is ready, and its turn
   // has come (see goOnNow). Set up before it starts, so its first output counts towards being ready.
   if (plan.resumed && (await wasInterrupted(session.id))) {
+    goOnSince.set(session.id, Date.now())
     sendWhenReady(session.id, goOnWords(), undefined, undefined, () => goOnNow(session.id))
   }
   const task = commandShells.get(session.id)
@@ -653,6 +656,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     // Its turn was cut short when the app went away: asked to go on when its turn has come, as a
     // terminal's is.
     if (plan.resumed && (await wasInterrupted(session.id))) {
+      goOnSince.set(session.id, Date.now())
       const timer = setInterval(() => {
         const now = entries.get(session.id)
         if (now === e && now.status !== 'exited') {
@@ -1069,6 +1073,7 @@ export function sendWhenReady(
     text,
     vendor: files.vendor,
     attachments: files.attachments,
+    waitsForTurn: !!turnCome,
     lastOutputAt: 0,
     since: Date.now(),
     timer: setInterval(() => {
@@ -1083,7 +1088,9 @@ export function sendWhenReady(
         void Promise.resolve(sent).then((went) => onDone?.(went))
       }
       // Waiting for its worktree's setup: the time to get ready has not begun.
-      if (held.has(sessionId)) m.since = now
+      // A go-on for a tab not shown yet likewise: nothing is drawn there to be ready, so it is not
+      // given up, and counts from when the tab is shown.
+      if (held.has(sessionId) || (turnCome && !d?.opened)) m.since = now
       if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || e?.status === 'exited') {
         d?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the first message: the agent did not get ready')}]\x1b[0m\r\n`)
         finish(false)
@@ -1129,6 +1136,12 @@ export function sendWhenReady(
       }
       if (now - m.lastOutputAt < quiet) return
       if (m.toldWaiting && (!['waiting', 'running', 'quiet'].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS))) return
+      // A go-on never goes in over words in the box (another message being typed, or someone's own):
+      // it waits, the clock stopped, until the box is empty.
+      if (turnCome && (mailHolds.has(sessionId) || (e.vendor === 'claude' && claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) === false))) {
+        m.since = now
+        return
+      }
       // Ready, but its turn has not come (see goOnNow): the clock stops meanwhile.
       if (turnCome && !turnCome()) {
         m.since = now
@@ -1388,7 +1401,7 @@ function mailNotNow(sessionId: string, vendor: string, midTurn = false): MailNot
   if (!e || !(midTurn ? e.status === 'working' && vendor === 'claude' && !e.stream : ['waiting', 'running', 'quiet', 'background'].includes(e.status))) return 'not-at-rest'
   if (inputWithin(sessionId, MAIL_AFTER_INPUT_MS)) return 'typing'
   if (composing.has(sessionId)) return 'composing'
-  if (firstMessages.has(sessionId)) return 'first-message'
+  if (blocksMail(sessionId)) return 'first-message'
   if (e.stream) return null
   if (!e.drawing?.opened || replaying(e.drawing)) return 'drawing'
   const hasInputBox = vendor === 'claude' || vendor === 'codex'
@@ -1691,6 +1704,16 @@ export function inputWithin(sessionId: string, ms: number): boolean {
 
 export function composingIn(sessionId: string): boolean {
   return composing.has(sessionId)
+}
+
+/**
+ * Whether a first message not sent yet holds back messages from other sessions. A go-on waiting for
+ * its turn does not: it may wait long (the computer is busy, its tab is not shown), and the mail
+ * waits for nothing of its own (it goes at rest, into an empty box, as the go-on does).
+ */
+function blocksMail(sessionId: string): boolean {
+  const m = firstMessages.get(sessionId)
+  return !!m && !m.waitsForTurn
 }
 
 /** Whether a message waits to be sent once the agent is ready (see sendWhenReady). */
