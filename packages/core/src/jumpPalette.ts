@@ -10,6 +10,7 @@ import { projectFolder } from './worktrees.ts'
 export interface JumpItem {
   session: Session
   status: SessionStatus
+  pullRequestNumber?: number
   /** The workbench showing it, or null when no workbench does. */
   workbenchId: string | null
   workbenchName: string | null
@@ -42,6 +43,7 @@ export function jumpItems(
   statusOf: (sessionId: string) => SessionStatus,
   query: string,
   currentSessionId: string | null,
+  pullRequestNumberOf?: (session: Session) => number | undefined,
 ): JumpItem[] {
   const where = new Map<string, { id: string; name: string }>()
   // The active workbench first, so a session shown in several is reached where the user is.
@@ -51,16 +53,18 @@ export function jumpItems(
     .filter((s) => !s.draft && !s.archived)
     .map((session) => {
       const wb = where.get(session.id)
-      return { session, status: statusOf(session.id), workbenchId: wb?.id ?? null, workbenchName: wb?.name ?? null }
+      return { session, status: statusOf(session.id), workbenchId: wb?.id ?? null, workbenchName: wb?.name ?? null, pullRequestNumber: pullRequestNumberOf?.(session) }
     })
   const recent = (a: JumpItem, b: JumpItem) => (b.session.lastActiveAt ?? b.session.createdAt) - (a.session.lastActiveAt ?? a.session.createdAt)
   const q = query.trim().toLowerCase()
+  const pullNumber = /^#([1-9]\d*)$/.exec(q)?.[1]
   if (!q) {
     return items
       .filter((i) => i.session.id !== currentSessionId || urgency(i.status) <= 1)
       .sort((a, b) => urgency(a.status) - urgency(b.status) || recent(a, b))
   }
   const score = (i: JumpItem) => {
+    if (pullNumber) return String(i.pullRequestNumber) === pullNumber ? 0 : -1
     if (i.session.title.toLowerCase().includes(q)) return 0
     // The program's name finds it too: 'code' still finds a Claude session.
     if (vendorById(i.session.vendor).label.toLowerCase().includes(q) || vendorProgram(i.session.vendor).toLowerCase().includes(q)) return 1

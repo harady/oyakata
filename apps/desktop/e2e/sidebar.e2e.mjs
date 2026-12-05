@@ -115,6 +115,7 @@ try {
   check('each workbench has its own colour, in the order they were made', wbColors.join(',') === 'orange,violet', wbColors.join(','))
   const listedRow = (title) => page.locator('.sidebar .sessions .session', { hasText: title })
   check('the session on screen in the pane in use is grey, one on screen only in another workbench is not', (await listedRow('Alpha').first().getAttribute('class')).includes('open focused') && !(await listedRow('Beta').first().getAttribute('class')).includes('open'))
+  check('the top bar names the workbench this window shows, with its colour', (await page.locator('.topbar .window-workbench-name').innerText()) === 'Main' && (await page.locator('.topbar .window-workbench .wb-dot').getAttribute('data-color')) === 'orange')
   check('a tab behind another in the pane is not grey, but still shows its workbench dot', !(await listedRow('Zulu').first().getAttribute('class')).includes('open') && (await listedRow('Zulu').first().locator('.wb-dot').getAttribute('data-color')) === 'orange')
   check('a session shows the workbench it is open in as a dot of its colour', (await listedRow('Alpha').first().locator('.wb-dot').getAttribute('data-color')) === 'orange' && (await listedRow('Beta').first().locator('.wb-dot').getAttribute('data-color')) === 'violet')
   await workbenchSection.getByRole('button', { name: /Review/ }).click({ button: 'right' })

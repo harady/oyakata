@@ -124,6 +124,8 @@ button { cursor: pointer; }
 .brand { font-weight: 800; letter-spacing: .02em; margin-right: 4px; }
 .dev-mark { font-size: 11px; font-weight: 800; color: #fff; background: #b4532a; border-radius: 4px; padding: 1px 6px; margin-left: -8px; }
 .app-version { font-size: 11px; color: var(--muted); margin-left: -8px; font-variant-numeric: tabular-nums; }
+.window-workbench { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 220px; font-size: 12px; color: var(--muted); -webkit-app-region: no-drag; }
+.window-workbench-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .update-ready { font-size: 12px; font-weight: 700; color: #fff; background: #2f7d4f; border: 0; border-radius: 6px; padding: 3px 10px; cursor: pointer; }
 
 .body { position: relative; flex: 1; display: grid; grid-template-columns: 240px 1fr; min-height: 0; }
@@ -425,6 +427,14 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-file-heading { display: flex; align-items: center; }
 .changes-file-row { display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; padding: 3px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .changes-file-row:hover, .changes-file.open > .changes-file-heading { background: var(--accent-soft); }
+.changes-publish-actions, .changes-publish-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.changes-publish-dialog form { display: grid; gap: 8px; }
+.changes-publish-dialog label { display: grid; gap: 4px; }
+.changes-publish-dialog input, .changes-publish-dialog textarea { width: 100%; box-sizing: border-box; }
+.changes-publish-dialog footer { justify-content: flex-end; }
+.changes-publish-dialog p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.changes-publish-files { margin: 0; padding-inline-start: 24px; max-height: 9em; overflow: auto; overflow-wrap: anywhere; }
+.changes-publish-error { color: var(--danger, #c33); }
 .changes-git-operation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .changes-index-action, .changes-open-file { margin-right: 10px; }
 .changes-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -868,6 +878,7 @@ button.p-branch:hover { text-decoration: underline; }
 .mi-check { color: var(--accent); font-weight: 800; }
 .mi-arrow { color: var(--muted); }
 .menu-note { margin: 4px 8px 4px; font-size: 11px; color: var(--muted); }
+.palette-input.pane-actions-query { display: block; box-sizing: border-box; width: calc(100% - 12px); margin: 6px; padding: 5px 8px; }
 .menu-form { display: flex; flex-direction: column; gap: 8px; padding: 6px; }
 .menu-form label { display: flex; flex-direction: column; gap: 3px; font-weight: 600; }
 .menu-form input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); font-family: Consolas, monospace; }
@@ -937,7 +948,7 @@ button.p-branch:hover { text-decoration: underline; }
 .pane-head.tabbed > :not(.tab-row) { align-self: center; }
 .tab-row { flex: 1; min-width: 0; display: flex; align-items: stretch; overflow-x: auto; scrollbar-width: none; margin-right: auto; }
 .tab-row::-webkit-scrollbar { display: none; }
-.tab { position: relative; display: flex; align-items: center; gap: 5px; padding: 4px 6px 4px 9px; border-right: 1px solid var(--line); color: var(--muted); white-space: nowrap; max-width: 200px; min-width: 48px; cursor: pointer; user-select: none; }
+.tab { position: relative; display: flex; align-items: center; gap: 5px; padding: 4px 6px 4px 9px; border-right: 1px solid var(--line); color: var(--muted); white-space: nowrap; max-width: 200px; min-width: 144px; cursor: pointer; user-select: none; }
 .tab:hover { background: var(--panel); color: var(--ink); }
 /* A session's tab is one width whatever its name (a long name is cut with an ellipsis), and shrinks only when the tabs do not fit; a file or page tab is as wide as its name, up to the same cap. */
 .tab[data-vendor] { flex: 0 1 200px; }

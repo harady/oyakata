@@ -39,6 +39,7 @@ import {
   isScheduledTab,
   SCHEDULED_TAB,
   openBrowserPage,
+  browserAddressOrSearch,
   matchingWebAddress,
   setBrowserPage,
   rememberLocalBrowserPage,
@@ -213,7 +214,7 @@ import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon, STATUS_ICON } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
 import { SessionResources } from './sessionResources'
-import { JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
+import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, usePageTabTitle } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
@@ -491,7 +492,9 @@ export function App() {
   }, [completeEditorJump, editorJump, state])
   const [showSettings, setShowSettings] = useState(false)
   const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
-  const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | 'resources' | null>(null)
+  const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | 'contents' | 'activity' | 'resources' | null>(null)
+  const [paletteQuery, setPaletteQuery] = useState('')
+  const closePalette = () => { setPaletteQuery(''); setOverlay(null) }
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string, highlight?: boolean) => void>(() => {})
   useEffect(() => window.oyakata.onNotificationClick((id, highlight) => showSessionRef.current(id, highlight)), [])
@@ -1578,6 +1581,16 @@ export function App() {
     sessionsById,
     folders,
     onNewHere: (paneId: string) => openNew({ paneId }),
+    onNewTabSearch: (paneId: string, mode: NewTabSearch, query: string) => {
+      if (mode === 'browser') {
+        const url = browserAddressOrSearch(query)
+        if (url) openPage(url, false, paneId)
+        return
+      }
+      setFocusedPaneId(paneId)
+      setPaletteQuery(query)
+      setOverlay(mode)
+    },
     onNewShellDraft: (paneId: string) => openNew({ paneId, vendor: 'shell' }),
     defaultSessionView: defaultSessionView(state.settings),
     worktreeAttempts,
@@ -1914,10 +1927,16 @@ export function App() {
    * has stopped, all is looked at again as it is then (a session handed off from it meanwhile, a
    * commit made while the question was open), and when in doubt the worktree or branch is kept.
    */
+  /** Removes the selected sessions one after another; each still asks about its own worktree and changes. */
+  const removeSelectedWithWorktrees = async (ids: readonly string[]) => {
+    if (!confirm(t('Remove {count} selected sessions? Each one that has a worktree asks before its files go.', { count: ids.length }))) return
+    for (const id of ids) await removeWithWorktree(id)
+  }
+
   const removeWithWorktree = async (id: string) => {
-    const session = state.sessions.find((s) => s.id === id)
+    const session = (stateRef.current ?? state).sessions.find((s) => s.id === id)
     if (!session) return
-    const first = worktreeToDelete(state.sessions, session)
+    const first = worktreeToDelete((stateRef.current ?? state).sessions, session)
     if (!first) {
       terminals.dispose(id)
       update((s) => removeSession(s, id))
@@ -2166,6 +2185,7 @@ export function App() {
     quickOpen: () => {
       if (sideFolder) setOverlay('files')
     },
+    findFileContents: sideFolder ? () => setOverlay('contents') : undefined,
     terminalPane: returnFromTerminal ? () => {
       beforeTerminalPane.current = null
       paneProps.onActivate(returnFromTerminal.paneId, returnFromTerminal.tab)
@@ -2248,9 +2268,12 @@ export function App() {
         update={update}
         showSettings={showSettings}
         setShowSettings={setShowSettings}
+        workbench={{ name: wb.name, color: wb.color }}
         onNewSession={() => openNew()}
         onJump={() => setOverlay('jump')}
+        onAgentActivity={() => setOverlay('activity')}
         onQuickOpen={sideFolder ? () => setOverlay('files') : undefined}
+        onFindFileContents={sideFolder ? () => setOverlay('contents') : undefined}
         onSwitchBrowser={switchBrowser}
         onShortcuts={() => setOverlay('shortcuts')}
         onSessionResources={() => setOverlay('resources')}
@@ -2297,6 +2320,7 @@ export function App() {
             if (split) focusView(id)
           }}
           onRemove={(id) => void removeWithWorktree(id)}
+          onRemoveMany={(ids) => void removeSelectedWithWorktrees(ids)}
           onRemoveWorkbench={removeWorkbenchWithConfirmation}
           onArchive={(ids) => void archiveWithWorktree(ids)}
           onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
@@ -2429,21 +2453,37 @@ export function App() {
           onClose={closeQuickCommands}
         />
       )}
-      {overlay === 'jump' && (
+      {(overlay === 'jump' || overlay === 'activity') && (
         <JumpPalette
           state={state}
           statusOf={paneProps.statusOf}
           currentSessionId={shownHere}
           currentFolder={shownSession && !shownSession.draft ? shownSession.cwd : undefined}
+          initialQuery={paletteQuery}
+          activityOnly={overlay === 'activity'}
+          pullRequestNumberOf={(session) => pullRequestOf(session)?.number}
+          openTabs={panesOf(wb.layout).flatMap((pane) => tabsOf(pane).flatMap((id) => {
+            const file = isFileTab(id) ? fileTabPath(id) : isHtmlPreviewTab(id) ? htmlPreviewPath(id) : null
+            if (file) return [{ id, paneId: pane.id, title: file.split(/[\\/]/).pop() || file, detail: file }]
+            const page = isWebTab(id) ? pagesById.get(webTabPage(id)) : undefined
+            return page?.url ? [{ id, paneId: pane.id, title: page.title || page.url, detail: page.url }] : []
+          }))}
+          onOpenTab={paneProps.onActivate}
           onJump={jumpTo}
           onCreateWorktree={(cwd, worktreeName) => openNew({ cwd, worktreeName })}
           onOpenWorktree={(cwd) => openNew({ cwd, existingWorktree: true })}
           inApp={historyProps.inApp}
           onResume={historyProps.onResume}
-          onClose={() => setOverlay(null)}
+          onClose={closePalette}
         />
       )}
-      {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} onOpen={(path) => openFileTab(path, true)} onClose={() => setOverlay(null)} />}
+      {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} initialQuery={paletteQuery}
+        onOpen={(path) => openFileTab(path, true)} onClose={closePalette} />}
+      {overlay === 'contents' && sideFolder && <FileContentPalette key={sideFolder} folder={sideFolder} onClose={closePalette}
+        onOpen={(path, match) => {
+          const paneId = openEditorTab(path, true)
+          if (paneId) setEditorJump({ path, match, workbenchId: wb.id, paneId })
+        }} />}
       {canUndoArchive && (
         <div className="archive-undo">
           <span role="status">{archiveUndo.sessions.length === 1
@@ -2476,6 +2516,7 @@ type PaneProps = {
   onOpenSession: (id: string) => void
   folders: string[]
   onNewHere: (paneId: string) => void
+  onNewTabSearch: (paneId: string, mode: NewTabSearch, query: string) => void
   onNewShellDraft: (paneId: string) => void
   defaultSessionView: SessionView
   defaultSessionAgent: VendorId
@@ -2608,6 +2649,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onSplit={(side) => props.onSplit(node.id, side)}
         onClose={() => props.onClose(node.id)}
         onNewHere={() => props.onNewHere(node.id)}
+        onNewTabSearch={(mode, query) => props.onNewTabSearch(node.id, mode, query)}
         onNewShellDraft={() => props.onNewShellDraft(node.id)}
         draft={props}
         onStartFresh={props.onStartFresh}
@@ -2809,11 +2851,15 @@ function TopBar(props: {
   setShowSettings: (show: boolean) => void
   onNewSession: () => void
   onJump: () => void
+  onAgentActivity: () => void
   /** Unset while the pane in use shows no session's folder. */
   onQuickOpen?: () => void
+  onFindFileContents?: () => void
   onSwitchBrowser: () => void
   onShortcuts: () => void
   onSessionResources: () => void
+  /** The workbench this window shows, named by the bar so windows can be told apart. */
+  workbench: { name: string; color?: string }
 }) {
   const { state, update, showSettings, setShowSettings } = props
 
@@ -2822,7 +2868,9 @@ function TopBar(props: {
       <AppMenu
         onNewSession={props.onNewSession}
         onJump={props.onJump}
+        onAgentActivity={props.onAgentActivity}
         onQuickOpen={props.onQuickOpen}
+        onFindFileContents={props.onFindFileContents}
         onSwitchBrowser={props.onSwitchBrowser}
         onShortcuts={props.onShortcuts}
         onSessionResources={props.onSessionResources}
@@ -2833,6 +2881,10 @@ function TopBar(props: {
         }}
       />
       <Brand />
+      <span className="window-workbench" title={props.workbench.name}>
+        <span className="wb-dot" data-color={props.workbench.color} aria-hidden="true" />
+        <span className="window-workbench-name">{props.workbench.name}</span>
+      </span>
       <span className="topbar-spacer" />
       <SideToggle />
       <button className="settings-btn" aria-label={t('Settings')} title={t('Settings')} onClick={() => setShowSettings(true)}>
@@ -2955,6 +3007,8 @@ function Sidebar(props: {
   focusedSessionId: string | null
   onShow: (id: string, split?: boolean) => void
   onRemove: (id: string) => void
+  /** Removes several sessions (a selection), each asking about its own worktree. */
+  onRemoveMany: (ids: readonly string[]) => void
   onRemoveWorkbench: (id: string) => void
   /** Puts a session away (it stops), or brings it back to the list. */
   onArchive: (ids: readonly string[]) => void
@@ -3627,6 +3681,10 @@ function Sidebar(props: {
             props.onArchive(selectedHere)
             setSelectedWorktreeRows([])
             worktreeSelectionAnchor.current = null
+          } }, { label: t('Remove {count} selected sessions…', { count: selectedHere.length }), run: () => {
+            props.onRemoveMany(selectedHere)
+            setSelectedWorktreeRows([])
+            worktreeSelectionAnchor.current = null
           } }]}
           onClose={closeRowMenu}
         />
@@ -3718,32 +3776,55 @@ function useMenuDismiss(ref: React.RefObject<HTMLDivElement | null>, onClose: ()
 }
 
 type PaneMenuTarget = { tab: string | null; x: number; y: number; from: HTMLElement }
+type NewTabSearch = 'jump' | 'files' | 'browser'
 
 function PaneActionsMenu(props: {
   target: PaneMenuTarget
   label: string
   actions: readonly { label: string; run: () => void }[]
+  search?: (mode: NewTabSearch, query: string) => void
+  canFindFiles?: boolean
   onOpenWindowsShell?: (preset: WindowsShellPreset) => void
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [choosingShell, setChoosingShell] = useState(false)
   const [wsl, setWsl] = useState(false)
+  const [query, setQuery] = useState('')
   useMenuDismiss(ref, props.onClose, props.target.from)
-  useLayoutEffect(() => { ref.current?.querySelector<HTMLElement>('.menu-item')?.focus() }, [props.target, choosingShell])
+  useLayoutEffect(() => {
+    ref.current?.querySelector<HTMLElement>('input, .menu-item')?.focus()
+  }, [props.target, choosingShell])
   useEffect(() => {
     if (!choosingShell) return
     let live = true
     void window.oyakata.hasWindowsWslShell().then((available) => { if (live) setWsl(available) }, () => {})
     return () => { live = false }
   }, [choosingShell])
+  const term = query.trim()
   const actions = choosingShell ? WINDOWS_SHELL_PRESETS.filter((preset) => wsl || preset.id !== 'wsl')
-    .map((preset) => ({ label: t(preset.label), run: () => props.onOpenWindowsShell?.(preset.id) })) : props.actions
+    .map((preset) => ({ label: t(preset.label), run: () => props.onOpenWindowsShell?.(preset.id) })) : [
+    ...props.actions.filter(({ label }) => !term || label.toLocaleLowerCase().includes(term.toLocaleLowerCase())),
+    ...(props.search && term ? [
+      { label: t('Find sessions and tabs'), run: () => props.search?.('jump', term) },
+      ...(props.canFindFiles ? [{ label: t('Find files by name'), run: () => props.search?.('files', term) }] : []),
+      { label: t('Open address or search the web'), run: () => props.search?.('browser', term) },
+    ] : []),
+  ]
   return (
     <div ref={ref} className="options-menu tab-menu" role="menu" aria-label={choosingShell ? t('Open terminal with…') : props.label}
       style={{ left: Math.max(4, Math.min(props.target.x, window.innerWidth - 268)), top: Math.max(4, Math.min(props.target.y, window.innerHeight - 170)) }}
       onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => menuKeys(e.nativeEvent)}>
+      {!choosingShell && props.search && <input type="search" className="palette-input pane-actions-query" value={query} data-shortcut-capture
+        aria-label={t('Search new tab options')} placeholder={t('Search new tab options')}
+        onChange={(event) => setQuery(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229 || event.ctrlKey || event.altKey || event.metaKey) return
+          const first = ref.current?.querySelector<HTMLElement>('.menu-item')
+          if (event.key === 'ArrowDown') { event.preventDefault(); first?.focus() }
+          if (event.key === 'Enter') { event.preventDefault(); first?.click() }
+        }} />}
       <MenuList>
         {choosingShell && (
           <button type="button" className="menu-item" role="menuitem" onClick={() => setChoosingShell(false)}>
@@ -3755,7 +3836,7 @@ function PaneActionsMenu(props: {
             <span className="mi-text"><span className="mi-label">{label}</span></span>
           </button>
         ))}
-        {!choosingShell && props.onOpenWindowsShell && <MenuItem label={t('Open terminal with…')} arrow onPick={() => setChoosingShell(true)} />}
+        {!choosingShell && !term && props.onOpenWindowsShell && <MenuItem label={t('Open terminal with…')} arrow onPick={() => setChoosingShell(true)} />}
       </MenuList>
     </div>
   )
@@ -4488,6 +4569,7 @@ function Pane(props: {
   onClose: () => void
   /** The ＋: the New session page in this pane (a new tab when it holds sessions). */
   onNewHere: () => void
+  onNewTabSearch: (mode: NewTabSearch, query: string) => void
   onNewShellDraft: () => void
   draft: DraftActions
   onStartFresh: (session: Session) => void
@@ -4564,6 +4646,10 @@ function Pane(props: {
   const shownFile = props.shownFile
   const shownPage = props.shownPage
   const shownTab = shownFile ?? shownPage ?? (props.shownScheduled ? SCHEDULED_TAB : null) ?? session?.id ?? null
+  // With more tabs than the row holds it scrolls sideways; the one shown stays in view.
+  useEffect(() => {
+    headRef.current?.querySelector('.tab[aria-selected="true"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  }, [shownTab, props.tabIds.length])
   // Two or more tabs: one of them can be dragged to an edge of this same pane to split it off.
   const tabbed = props.tabIds.length > 1
   // The New session page: nothing runs until it is started.
@@ -4571,6 +4657,7 @@ function Pane(props: {
   // Its worktree was taken away outside the app: it is not started (anywhere else either) and says
   // so. One still running goes on as it is.
   const gone = Boolean(session && !isDraft && props.folderGone && (props.status === 'not-started' || props.status === 'exited'))
+  const branchFolder = session && !isDraft && !gone ? session.cwd : null
 
   // Move the session's terminal into this pane while it is shown. Only another session moves it:
   // moving it takes the keyboard from it, and the session changes often while it runs (its last
@@ -4905,6 +4992,7 @@ function Pane(props: {
         <span className="pane-arrival" aria-hidden="true" key={props.jumpArrival.count} />
       )}
       {paneMenu?.tab === null && <PaneActionsMenu target={paneMenu} label={t('New tab options')} onClose={closePaneMenu}
+        search={props.onNewTabSearch} canFindFiles={!!branchFolder}
         onOpenWindowsShell={canOpenShell && window.oyakata.platform === 'win32'
           ? (preset) => props.onOpenShell(session.id, undefined, preset)
           : undefined}

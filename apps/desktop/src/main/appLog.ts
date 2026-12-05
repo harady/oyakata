@@ -1,7 +1,7 @@
 // The app's log: what went wrong, kept in a file to look at or attach to a report (Help › Open
 // logs folder). The main process's errors and warnings go there as they go to the console, and so
-// do a page or a helper process that stopped unexpectedly. Written as it comes, without the main
-// process waiting on the disk.
+// do a page or a helper process that stopped unexpectedly, and what a window's page marks for it.
+// Written as it comes, without the main process waiting on the disk.
 //
 // - Bounded: a log past LOG_MAX is put aside (main.old.log, the one before it dropped) and a new
 //   one begun, as the app starts and while it runs (it may run for days), so the two together
@@ -14,8 +14,9 @@ import { createWriteStream, mkdirSync, renameSync, statSync, type WriteStream } 
 import { rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { format } from 'node:util'
-import { app } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import { logLine } from '@oyakata/core'
+import { FOR_THE_LOG } from '../shared/pageLog'
 
 /** A log past this size is put aside and a new one begun. */
 const LOG_MAX = 1024 * 1024
@@ -117,6 +118,16 @@ export function startLog(version: string): void {
       write(level, args)
     }
   }
+  // What a window's page marks for the log (see FOR_THE_LOG). Only the app's own windows: the
+  // pages of its browser (webviews) are anyone's.
+  app.on('web-contents-created', (_e, contents) => {
+    if (contents.getType() !== 'window') return
+    contents.on('console-message', ({ level, message }) => {
+      if (level === 'warning' && message.startsWith(FOR_THE_LOG)) {
+        write('warn', [`${message.slice(FOR_THE_LOG.length)} (page ${contents.id}, ${BrowserWindow.getAllWindows().length} windows open)`])
+      }
+    })
+  })
   app.on('render-process-gone', (_e, _contents, details) => write('error', [`A page stopped: ${details.reason} (exit code ${details.exitCode})`]))
   app.on('child-process-gone', (_e, details) => {
     if (details.reason !== 'clean-exit') write('error', [`A ${details.type} process stopped: ${details.reason} (exit code ${details.exitCode})${details.name ? `, ${details.name}` : ''}`])

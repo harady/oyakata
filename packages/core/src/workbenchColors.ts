@@ -12,6 +12,18 @@ export type WorkbenchColor = (typeof WORKBENCH_COLORS)[number]
 export const isWorkbenchColor = (value: unknown): value is WorkbenchColor =>
   typeof value === 'string' && (WORKBENCH_COLORS as readonly string[]).includes(value)
 
+/** The colours as drawn (the window's icon; the page's dots use the same ones). */
+export const WORKBENCH_COLOR_HEX: Record<WorkbenchColor, string> = {
+  orange: '#f59e0b',
+  violet: '#8b5cf6',
+  green: '#10b981',
+  blue: '#3b82f6',
+  pink: '#ec4899',
+  teal: '#14b8a6',
+  red: '#ef4444',
+  yellow: '#eab308',
+}
+
 /** The first colour none of `others` has; all taken, round again from the first. */
 export function nextWorkbenchColor(others: readonly Pick<Workbench, 'color'>[]): WorkbenchColor {
   const taken = new Set(others.flatMap((w) => (w.color ? [w.color] : [])))

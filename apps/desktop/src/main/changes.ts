@@ -129,7 +129,7 @@ export async function stageChangeFile(folder: unknown, stage: unknown, path: unk
   const paths = oldPath ? [oldPath, path] : [path]
   const filters = stage ? await indexFilterOptions(repo, paths) : []
   if (typeof filters === 'string') return filters
-  const outcome = await gitIn(repo, [...NO_INDEX_HOOKS, ...filters, ...(stage ? ['add'] : ['reset', '--no-refresh', 'HEAD']),
+  const outcome = await gitIn(repo, [...NO_INDEX_HOOKS, ...filters, ...(stage ? ['add'] : ['reset', '--no-refresh']),
     '--', ...paths.map((path) => exactIndexPathspec(path))])
   return outcome.ok ? 'ok' : 'failed'
 }
@@ -415,10 +415,11 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
   const repo = await repoOf(folder)
   if (!repo) return NONE
   if (comparison !== undefined) return { uncommitted: [], ...await committedChanges(repo, comparison) }
-  // A repository with no commit yet has nothing to count against.
-  if (!(await gitIn(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], 10_000)).ok) return NONE
+  const head = await gitIn(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], 10_000)
+  const compare = !head.ok && scope !== 'staged' && scope !== 'unstaged'
+    ? await emptyComparison(repo) : uncommittedArgs(scope)
   const [tracked, untracked, committed] = await Promise.all([
-    gitIn(repo, ['diff', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...uncommittedArgs(scope), '--']),
+    gitIn(repo, ['diff', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...compare, '--']),
     scope === 'staged' ? null : newFiles(repo),
     committedChanges(repo),
   ])
@@ -477,6 +478,12 @@ async function withUnchangedLines(repo: Repo, patch: ChangePatch | null, diff: R
   })) }
 }
 
+/** The empty tree is known to Git in both SHA-1 and SHA-256 repositories. */
+async function emptyComparison(repo: Repo): Promise<string[]> {
+  const tree = await gitIn(repo, ['hash-object', '-t', 'tree', '--stdin'], 10_000, '')
+  return tree.ok && OBJECT_ID.test(tree.out.trim()) ? [tree.out.trim()] : ['--cached']
+}
+
 /** One file's change in one of the groups, as lines; null when it cannot be shown line by line. */
 export async function changeDiff(folder: unknown, group: unknown, path: unknown, oldPath?: unknown, scope?: unknown, comparison?: unknown, context?: unknown): Promise<ChangePatch | null> {
   if (!folderOk(folder) || (group !== 'uncommitted' && group !== 'committed') || typeof path !== 'string' || !insidePath(path)) return null
@@ -500,8 +507,12 @@ export async function changeDiff(folder: unknown, group: unknown, path: unknown,
     }
   }
   const indexScope = oldPath === undefined && indexPath(path) && (scope === 'staged' || scope === 'unstaged') ? scope : null
-  const out = await gitIn(repo, indexScope ? indexDiffArgs(indexScope, path)
-    : ['diff', '-M', '--full-index', '--no-color', '--no-ext-diff', '--no-textconv', '-U3', ...uncommittedArgs(scope), '--', ...paths])
+  const diffArgs = ['diff', '-M', '--full-index', '--no-color', '--no-ext-diff', '--no-textconv', '-U3']
+  let out = await gitIn(repo, indexScope ? indexDiffArgs(indexScope, path)
+    : [...diffArgs, ...uncommittedArgs(scope), '--', ...paths])
+  if (!out.ok && !indexScope && !(await gitIn(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], 10_000)).ok) {
+    out = await gitIn(repo, [...diffArgs, ...await emptyComparison(repo), '--', ...paths])
+  }
   if (!out.ok) return null
   const diff = indexedDiff(out.out)
   const patch = await withUnchangedLines(repo, parseUnifiedDiff(out.out), diff, context)

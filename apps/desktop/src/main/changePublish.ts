@@ -1,0 +1,169 @@
+import { createHash } from 'node:crypto'
+import { lstat } from 'node:fs/promises'
+import { isAbsolute, join } from 'node:path'
+import { folderOk, gitIn, repoOf, type Repo } from './changes'
+import { git } from './worktrees'
+import { createGitHubPullRequest, prepareGitHubPullRequest } from './pullRequests'
+import type { ChangesPublishState, PublishResult, PullRequestDraft, PullRequestDraftResult } from '../shared/api'
+
+const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+const active = new Set<string>()
+const failed = (error: string): { ok: false; error: string } => ({ ok: false, error })
+const stale = () => failed('The branch or its changes changed. Review the current state and try again.')
+const hash = (...fields: (string | null)[]) => createHash('sha256').update(JSON.stringify(fields)).digest('hex')
+
+function writeGit(repo: Repo, args: string[], input?: string) {
+  return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], 120_000, input, { optional: true })
+}
+
+async function headOf(repo: Repo): Promise<{ branch: string; oid: string } | null> {
+  const [ref, commit] = await Promise.all([
+    gitIn(repo, ['symbolic-ref', '--quiet', 'HEAD']),
+    gitIn(repo, ['rev-parse', '--verify', '--quiet', 'HEAD']),
+  ])
+  const head = ref.out.trimEnd()
+  const oid = commit.out.trim()
+  return ref.ok && head.startsWith('refs/heads/') ? { branch: head.slice(11), oid: OID.test(oid) ? oid : '' } : null
+}
+
+async function stagedOf(repo: Repo) {
+  const out = await gitIn(repo, ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '--no-textconv', '-z', '--'])
+  if (!out.ok) return null
+  const fields = out.out.split('\0')
+  return { fingerprint: out.out, files: fields.filter((_, i) => i % 2 === 1) }
+}
+
+async function writeInProgress(repo: Repo): Promise<boolean> {
+  const markers = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer']
+  const existing = await Promise.all(markers.map((name) => lstat(join(repo.gitDir, name)).then(() => true, () => false)))
+  return existing.some(Boolean)
+}
+
+function githubName(path: string): string | undefined {
+  const name = /^\/?([\w.-]+\/[\w.-]+)\/?$/.exec(path.replace(/\.git\/?$/, ''))?.[1]
+  return name && name.split('/').every((part) => part !== '.' && part !== '..') ? name : undefined
+}
+
+function safeEndpoint(raw: string): { display: string; github?: string } | null {
+  if (!raw || /[\x00-\x1f\x7f]/.test(raw) || raw.startsWith('-') || raw.includes('::')) return null
+  const web = /^(https?|ssh|git|file):\/\//i.test(raw)
+  const scp = /^([a-z0-9._-]+@)?([a-z0-9.-]+):([^\\].*)$/i.exec(raw)
+  if (web) {
+    try {
+      const url = new URL(raw)
+      const github = url.hostname.toLowerCase() === 'github.com' && !url.port && !url.search && !url.hash
+        ? githubName(url.pathname) : undefined
+      url.username = ''
+      url.password = ''
+      url.search = ''
+      url.hash = ''
+      return { display: url.toString(), github }
+    } catch {
+      return null
+    }
+  }
+  if (!isAbsolute(raw) && scp) {
+    const [, , host, path] = scp
+    const github = host?.toLowerCase() === 'github.com' ? githubName(path ?? '') : undefined
+    return { display: `${host}:${path}`, github }
+  }
+  // Explicit local paths only; Git transports installed as arbitrary helpers are not used.
+  if (raw.includes('://') || (!isAbsolute(raw) && /^[^/\\]+:/.test(raw))) return null
+  return { display: raw }
+}
+
+async function originOf(repo: Repo) {
+  const result = await gitIn(repo, ['remote', 'get-url', '--push', '--all', 'origin'])
+  const urls = result.out.replace(/\r?\n$/, '').split(/\r?\n/)
+  const raw = urls[0] ?? ''
+  const endpoint = urls.length === 1 && result.ok ? safeEndpoint(raw) : null
+  return endpoint ? { raw, ...endpoint } : null
+}
+
+async function snapshot(repo: Repo) {
+  const [head, index, origin, occupied] = await Promise.all([headOf(repo), stagedOf(repo), originOf(repo), writeInProgress(repo)])
+  if (!head) return null
+  const revision = hash(repo.top, head.branch, head.oid, origin?.raw ?? null)
+  return { head, index, origin, occupied, revision }
+}
+
+export async function changesPublishState(folder: unknown): Promise<ChangesPublishState | null> {
+  const repo = folderOk(folder) ? await repoOf(folder) : null
+  const state = repo && await snapshot(repo)
+  if (!state) return null
+  const { head, index, origin, occupied, revision } = state
+  return {
+    branch: head.branch,
+    revision,
+    staged: index?.files ?? [],
+    commitRevision: !occupied && index?.files.length ? hash(revision, index.fingerprint) : undefined,
+    origin: head.oid ? origin?.display : undefined,
+    github: head.oid ? origin?.github : undefined,
+  }
+}
+
+async function inCheckout<T>(folder: unknown, work: (repo: Repo) => Promise<T>): Promise<T | { ok: false; error: string }> {
+  const repo = folderOk(folder) ? await repoOf(folder) : null
+  if (!repo) return failed('There is no Git checkout for this session.')
+  const key = process.platform === 'win32' ? repo.gitDir.toLowerCase() : repo.gitDir
+  if (active.has(key)) return failed('A Git operation is already running here.')
+  active.add(key)
+  try {
+    return await work(repo)
+  } finally {
+    active.delete(key)
+  }
+}
+
+export function commitStagedChanges(folder: unknown, revision: unknown, message: unknown): Promise<PublishResult> {
+  if (typeof message !== 'string' || !message.trim() || message.includes('\0') || message.length > 16000) {
+    return Promise.resolve(failed('Write a commit message.'))
+  }
+  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+    const state = await snapshot(repo)
+    if (!state || state.occupied || !state.index?.files.length || hash(state.revision, state.index.fingerprint) !== revision) return stale()
+    // Git holds the index lock during the commit and runs the configured hooks. No paths are
+    // passed, so working-tree edits are not added to the reviewed staged changes.
+    const result = await writeGit(repo, ['commit', '--file=-', '--cleanup=verbatim'], message.trim() + '\n')
+    return result.ok ? { ok: true } : failed(result.err.trim().slice(0, 4000) || 'Git could not create the commit.')
+  })
+}
+
+export function pushChangesBranch(folder: unknown, revision: unknown): Promise<PublishResult> {
+  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+    const state = await snapshot(repo)
+    if (!state?.origin || !state.head.oid || state.revision !== revision) return stale()
+    // Push the confirmed commit to one explicit ref. Let Git apply the origin URL mapping once
+    // and retain its normal remote-tracking behavior, without mirror pushes or extra tags.
+    const result = await writeGit(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
+      'push', '--no-force', '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${state.head.oid}:refs/heads/${state.head.branch}`])
+    if (result.ok) return { ok: true }
+    return failed(/non-fast-forward|fetch first|stale info/i.test(result.err)
+      ? 'Origin has different commits. Integrate them before pushing.'
+      : 'Git could not push the branch to origin. Check the connection, permissions, and Git hooks.')
+  })
+}
+
+export function previewChangesPullRequest(folder: unknown, revision: unknown): Promise<PullRequestDraftResult> {
+  return inCheckout(folder, async (repo): Promise<PullRequestDraftResult> => {
+    const state = await snapshot(repo)
+    if (!state?.origin?.github || !state.head.oid || state.revision !== revision) return stale()
+    return prepareGitHubPullRequest(repo.top, state.origin.github, state.head.branch, state.head.oid)
+  })
+}
+
+export function publishChangesPullRequest(folder: unknown, revision: unknown, draft: unknown): Promise<PublishResult> {
+  if (!draft || typeof draft !== 'object') return Promise.resolve(failed('The pull request could not be created.'))
+  const input = draft as Partial<PullRequestDraft>
+  if (typeof input.login !== 'string' || !/^[\w-]{1,100}$/.test(input.login) ||
+      typeof input.base !== 'string' || !input.base || input.base.length > 1000 ||
+      typeof input.title !== 'string' || !input.title.trim() || input.title.length > 256 || /[\r\n\0]/.test(input.title) ||
+      typeof input.body !== 'string' || input.body.length > 65000 || input.body.includes('\0')) {
+    return Promise.resolve(failed('Check the pull request title and description.'))
+  }
+  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+    const state = await snapshot(repo)
+    if (!state?.origin?.github || !state.head.oid || state.revision !== revision) return stale()
+    return createGitHubPullRequest(repo.top, state.origin.github, state.head.branch, state.head.oid, input as PullRequestDraft)
+  })
+}

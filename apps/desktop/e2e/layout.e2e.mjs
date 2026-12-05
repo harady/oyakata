@@ -168,6 +168,15 @@ try {
   // A session's tab is one width whatever its name, capped at 200px.
   const tabWidths = await page.locator('.pane .tab[data-vendor]').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)))
   check('session tabs are 200px wide, short names too', tabWidths.length > 0 && tabWidths.every((w) => w >= 198 && w <= 200), tabWidths.join(','))
+  // Too many tabs for the row: each keeps at least 144px and the row scrolls sideways (names never shrink to nothing).
+  const narrow = await tabbed.locator('.tab-row').evaluate((row) => {
+    row.style.maxWidth = '260px'
+    const widths = [...row.querySelectorAll('.tab')].map((el) => Math.round(el.getBoundingClientRect().width))
+    const result = { widths, scrolls: row.scrollWidth > row.clientWidth }
+    row.style.maxWidth = ''
+    return result
+  })
+  check('tabs keep 144px or more and the row scrolls when they do not fit', narrow.widths.every((w) => w >= 144) && narrow.scrolls, JSON.stringify(narrow))
   await tabbed.locator('.tab', { hasText: 'Shell alpha' }).click()
   await settle(page)
   check('clicking a tab shows it', (await savedShape('col(alpha _ row(gamma delta _))')) === 'col(alpha _ row(gamma delta _))', shape(saved()))
@@ -291,6 +300,14 @@ try {
   check('the pane plus offers a session, terminal and browser tab', expectedNewTabActions.every((label) =>
     newTabActions.some((action) => action.includes(label))) && newTabActions.length === expectedNewTabActions.length)
   await shot('layout-new-tab-menu.png', newTabMenu)
+  await newTabMenu.getByRole('searchbox', { name: 'Search new tab options' }).fill('Shell beta')
+  await newTabMenu.getByRole('menuitem', { name: 'Find sessions and tabs' }).click()
+  const tabSearch = page.getByRole('dialog', { name: 'Jump to a session' })
+  const tabQuery = tabSearch.getByRole('textbox')
+  check('the new-tab search passes its term to the existing jump palette', await tabQuery.inputValue() === 'Shell beta')
+  await tabQuery.press('Enter')
+  await page.locator('.pane.focused .tab-title', { hasText: 'Shell beta' }).waitFor()
+  await plus.click({ button: 'right' })
   await newTabMenu.getByRole('menuitem', { name: 'New browser tab' }).click()
   const blank = alpha2.locator('.web-tab.on')
   await blank.waitFor()
