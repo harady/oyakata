@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cpuBusy, GO_ON_GAP_MS, GO_ON_ROOM_FRESH_MS, hasRoom, mayGoOn } from './index.ts'
+import { cpuBusy, GO_ON_GAP_MS, GO_ON_ROOM_FRESH_MS, GO_ON_ROOM_WAIT_MAX_MS, hasRoom, mayGoOn } from './index.ts'
 
 const times = (busy: number, idle: number) => ({ times: { user: busy, nice: 0, sys: 0, idle, irq: 0 } })
 
@@ -38,4 +38,15 @@ test('sessions are asked to go on one at a time, with room, one the person sees 
   // One a window shows, ready too, goes before one no window shows.
   assert.equal(mayGoOn({ ...base, shownWaiting: true }), false)
   assert.equal(mayGoOn({ ...base, shown: true, shownWaiting: true }), true)
+})
+
+test('a session that has waited long for room goes on without it, still a while after the one before', () => {
+  const now = 1_000_000
+  const busy = { freeMB: 1_000, totalMB: 60_000, busy: 0.99 }
+  const base = { now, lastAt: 0, room: busy, roomAt: now - 1000, shown: false, shownWaiting: false }
+  assert.equal(mayGoOn({ ...base, waitedMs: GO_ON_ROOM_WAIT_MAX_MS - 1 }), false)
+  assert.equal(mayGoOn({ ...base, waitedMs: GO_ON_ROOM_WAIT_MAX_MS }), true)
+  assert.equal(mayGoOn({ ...base, room: null, waitedMs: GO_ON_ROOM_WAIT_MAX_MS }), true)
+  assert.equal(mayGoOn({ ...base, lastAt: now - 1000, waitedMs: GO_ON_ROOM_WAIT_MAX_MS }), false)
+  assert.equal(mayGoOn({ ...base, shownWaiting: true, waitedMs: GO_ON_ROOM_WAIT_MAX_MS }), false)
 })

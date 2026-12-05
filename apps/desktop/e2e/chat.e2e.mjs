@@ -523,6 +523,18 @@ try {
 
   await showAs('Chat')
   const chat = page.locator('.chat')
+  // Only the rows near the view are drawn: the chat scrolled up a step at a time until one that
+  // matches the selector (and has the text) is.
+  const scrollUpUntilDrawn = (selector, text = '') =>
+    chat.locator('.chat-list').evaluate(async (el, [selector, text]) => {
+      const there = () => [...el.querySelectorAll(selector)].some((n) => n.textContent.includes(text))
+      for (let i = 0; i < 200 && !there(); i++) {
+        el.scrollTop -= Math.round(el.clientHeight * 0.8)
+        el.dispatchEvent(new Event('scroll'))
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+      }
+      return there()
+    }, [selector, text])
   await chat.locator('.md table').waitFor({ timeout: 15_000 })
   check('the terminal is hidden, not stopped', await page.locator('.pane-body.hidden').count() === 1)
   check('the question is shown as the user’s message', (await chat.locator('.chat-user-text').first().innerText()) === 'Which files are in the docs folder?')
@@ -850,6 +862,7 @@ try {
   check('and quotes that paragraph only', tripled === `> ${await lastReply.innerText()}\n\n`, JSON.stringify(tripled))
   await chat.getByRole('textbox').fill('')
   // A selection across a code block leaves out its language label.
+  await scrollUpUntilDrawn('.md[data-quotable] .code-lang')
   const codeReply = chat.locator('.chat-list .md[data-quotable]', { has: page.locator('.code-lang') }).first()
   await codeReply.scrollIntoViewIfNeeded()
   await page.evaluate(() => {
@@ -900,7 +913,9 @@ try {
   await page.evaluate(() => window.getSelection().removeAllRanges())
 
   // A command the agent runs itself shows as sent. What a reporting command prints is shown;
-  // what others print only says they took effect, and is left out.
+  // what others print only says they took effect, and is left out. By the keyboard alone: the
+  // pointer left on a reply could be where the list of commands opens above the box, and choose from it.
+  await page.mouse.move(0, 0)
   await box.fill('/rename docs review')
   await box.press('Enter')
   await chat.locator('.chat-user-text', { hasText: /^\/rename docs review$/ }).waitFor({ timeout: 10_000 })
@@ -1172,6 +1187,7 @@ try {
     await box.inputValue() === sideDraft && (await chat.locator('.attachment-name', { hasText: attachedName }).count()) === 1)
   await box.fill('')
   await chat.getByRole('button', { name: `Remove ${attachedName}` }).click()
+  await scrollUpUntilDrawn('.code-block', 'docs/requirements.md')
   check('a path inside a code block is left as code', (await chat.locator('.chat-list .code-block .file-link').count()) === 0 && (await chat.locator('.chat-list .code-block', { hasText: 'docs/requirements.md' }).count()) === 1)
   // Links the agent writes: to a file by its drive path (opened), a program (only shown in its
   // folder), a web page (a web link still), and another computer's share (never looked at).
@@ -1716,8 +1732,14 @@ try {
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('radio', { name: 'Dark' }).click()
   await page.keyboard.press('Escape')
+  await scrollUpUntilDrawn('.md table')
   await chat.locator('.md table').first().waitFor()
   await shot('chat-3-dark.png')
+  // Back to the latest, where the diagram is.
+  await chat.locator('.chat-list').evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+    el.dispatchEvent(new Event('scroll'))
+  })
   let darkBox = null
   for (let i = 0; i < 40 && (darkBox === null || darkBox === lightBox); i++) {
     await page.waitForTimeout(250)
@@ -1819,7 +1841,8 @@ try {
   await app.close()
   app = await launch()
   page = await app.firstWindow()
-  await page.locator('.chat .md table').first().waitFor({ timeout: 30_000 })
+  // The chat shown again, at its end (the replies there are the ones drawn).
+  await page.locator('.chat .chat-list .md').last().waitFor({ timeout: 30_000 })
   const restartShownAt = Date.now()
   // Each restart resumes the conversation under the name Claude Code makes up from the folder,
   // though the tab's name was sent before: it is sent again, with nothing typed in this run.
@@ -1933,7 +1956,7 @@ try {
   // poll after the first receipt, as well as the startup window for a duplicate go-on prompt.
   const remaining = observeRestartUntil - Date.now()
   if (remaining > 0) await page.waitForTimeout(remaining)
-  await page.locator('.chat .md table').first().waitFor({ timeout: 10_000 })
+  await page.locator('.chat .chat-list .md').last().waitFor({ timeout: 10_000 })
   const asks = await page.locator('.chat .chat-user-text', { hasText: 'Oyakata restarted while you were working' }).count()
   check('an agent that had finished is not asked again', asks === 1, String(asks))
   check('the name is sent again to a conversation resumed after a restart', renames().slice(renamesBeforeSecondRestart).join('|') === 'Asked', renames().join('|'))

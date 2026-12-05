@@ -700,7 +700,7 @@ export interface OyakataApi {
    * window shows it): true gives it its turn, decided for every window together (one at a time, a
    * while apart, with room on the computer, one a window shows first).
    */
-  goOnTurn(sessionId: string, shown: boolean): Promise<boolean>
+  goOnTurn(sessionId: string, shown: boolean, since?: number): Promise<boolean>
   /** The sessions the window shows in its panes: those the person can see are read (see main/attention.ts). */
   setShownSessions(sessionIds: string[]): void
   /** Unsaved file edits and writes still in progress in this window. */
