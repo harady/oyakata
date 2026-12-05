@@ -1290,6 +1290,8 @@ interface FirstMessage {
   toldWaiting?: boolean
   /** When the selector was seen gone, after it was answered. */
   selectorClosedAt?: number
+  /** Sent only when its turn has come (a go-on): it holds nothing else back while it waits (see blocksMail). */
+  waitsForTurn?: boolean
   timer: ReturnType<typeof setInterval>
 }
 const firstMessages = new Map<string, FirstMessage>()
@@ -1367,6 +1369,7 @@ export function sendWhenReady(
     text,
     vendor: files.vendor,
     attachments: files.attachments,
+    waitsForTurn: !!turnCome,
     lastOutputAt: 0,
     since: Date.now(),
     timer: setInterval(() => {
@@ -1381,7 +1384,9 @@ export function sendWhenReady(
         void Promise.resolve(sent).then((went) => onDone?.(went))
       }
       // Waiting for its worktree's setup: the time to get ready has not begun.
-      if (held.has(sessionId)) m.since = now
+      // A go-on for a tab not shown yet likewise: nothing is drawn there to be ready, so it is not
+      // given up, and counts from when the tab is shown.
+      if (held.has(sessionId) || (turnCome && !d?.opened)) m.since = now
       if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || e?.status === 'exited') {
         d?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the first message: the agent did not get ready')}]\x1b[0m\r\n`)
         finish(false)
@@ -1427,6 +1432,12 @@ export function sendWhenReady(
       }
       if (now - m.lastOutputAt < quiet) return
       if (m.toldWaiting && (!['waiting', 'running', 'quiet'].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS))) return
+      // A go-on never goes in over words in the box (another message being typed, or someone's own):
+      // it waits, the clock stopped, until the box is empty.
+      if (turnCome && (mailHolds.has(sessionId) || (e.vendor === 'claude' && claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) === false))) {
+        m.since = now
+        return
+      }
       // Ready, but its turn has not come (see goOnNow): the clock stops meanwhile.
       if (turnCome && !turnCome()) {
         m.since = now
@@ -1692,7 +1703,7 @@ function mailNotNow(sessionId: string, vendor: string, midTurn = false): MailNot
   if (!e || !(midTurn ? e.status === 'working' && vendor === 'claude' && !e.stream : ['waiting', 'running', 'quiet', 'background'].includes(e.status))) return 'not-at-rest'
   if (inputWithin(sessionId, MAIL_AFTER_INPUT_MS)) return 'typing'
   if (composing.has(sessionId)) return 'composing'
-  if (firstMessages.has(sessionId)) return 'first-message'
+  if (blocksMail(sessionId)) return 'first-message'
   if (e.stream) return null
   if (!e.drawing?.opened || replaying(e.drawing)) return 'drawing'
   const hasInputBox = vendor === 'claude' || vendor === 'codex'
@@ -2000,6 +2011,16 @@ export function inputWithin(sessionId: string, ms: number): boolean {
 const composing = new Set<string>()
 export function composingIn(sessionId: string): boolean {
   return composing.has(sessionId)
+}
+
+/**
+ * Whether a first message not sent yet holds back messages from other sessions. A go-on waiting for
+ * its turn does not: it may wait long (the computer is busy, its tab is not shown), and the mail
+ * waits for nothing of its own (it goes at rest, into an empty box, as the go-on does).
+ */
+function blocksMail(sessionId: string): boolean {
+  const m = firstMessages.get(sessionId)
+  return !!m && !m.waitsForTurn
 }
 
 /** Whether a message waits to be sent once the agent is ready (see sendWhenReady). */
