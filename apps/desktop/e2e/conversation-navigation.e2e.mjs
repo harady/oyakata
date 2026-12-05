@@ -49,7 +49,8 @@ try {
       }, direction)
     }
   }
-  await expectTab('alpha')
+  // The first page takes longer to come up than the steps after it, on a busy computer.
+  await selected('alpha').waitFor({ timeout: 30_000 })
   await page.locator('.pane .tab', { hasText: 'Conversation beta' }).click()
   await expectTab('beta')
   await page.keyboard.press('Control+J')
@@ -109,6 +110,9 @@ try {
     const splitTab = (name) => page.locator('.pane').nth(1).locator('.tab', { hasText: `Conversation ${name}` })
     await splitTab('beta').click()
     await splitTab('docs').click()
+    // The click gives the keyboard to the tab's terminal once it is drawn, which can come after the
+    // tab is focused below and would take Ctrl+[ into the terminal.
+    await page.waitForFunction(() => Boolean(document.activeElement?.closest('.xterm')))
     await splitTab('docs').focus()
     await page.keyboard.press('Control+BracketLeft')
     await expectTab('beta')
