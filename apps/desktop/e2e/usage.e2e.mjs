@@ -56,12 +56,14 @@ const agyHelper = join(userData, 'agy-helper')
 const agyHome = join(userData, 'agy-home')
 mkdirSync(agyHome)
 writeFileSync(fakeAgy, `
-import { appendFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { getPriority } from 'node:os'
 const args = process.argv.slice(2)
 appendFileSync(${JSON.stringify(agyRan)}, JSON.stringify({ args, priority: getPriority(), autoUpdate: process.env.AGY_CLI_DISABLE_AUTO_UPDATE }) + '\\n')
-if (args[0] === '--version') console.log('agy ' + process.env.OYAKATA_TEST_AGY_VERSION)
+// The installed version: the file, once written (the CLI updated in place), else as launched.
+const installed = ${JSON.stringify(join(userData, 'agy-version'))}
+if (args[0] === '--version') console.log('agy ' + (existsSync(installed) ? readFileSync(installed, 'utf8') : process.env.OYAKATA_TEST_AGY_VERSION))
 else {
   if (process.platform === 'win32') {
     const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true, detached: true })
@@ -344,6 +346,18 @@ try {
   await old.waitForTimeout(1000)
   check('a CLI older than 1.1.11 is never asked for quota', callCount() === 4 &&
     JSON.parse(readFileSync(agyRan, 'utf8').trim().split('\n').at(-1)).args[0] === '--version')
+
+  // Updated in place at the same path while the app stays open: the next attempt checks the
+  // version again and reads quota, with no restart.
+  writeFileSync(join(userData, 'agy-version'), '1.1.11')
+  await app.evaluate(() => {
+    const now = Date.now.bind(Date)
+    Date.now = () => now() + 16 * 60_000
+  })
+  await old.evaluate((command) => window.oyakata.readUsage({ antigravity: command }, false, true), fakeAgyCommand)
+  for (let i = 0; i < 100 && callCount() < 6; i++) await old.waitForTimeout(100)
+  const afterUpdate = readFileSync(agyRan, 'utf8').trim().split('\n').slice(4).map((line) => JSON.parse(line).args[0])
+  check('a CLI updated in place without a restart is checked again and asked for quota', afterUpdate.join(',') === '--version,-p', afterUpdate.join(','))
 } finally {
   await app.close().catch(() => {})
 }

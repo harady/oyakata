@@ -177,7 +177,10 @@ async function ask(command: string, inFront: () => boolean): Promise<VendorUsage
       const patch = Number(match?.[3])
       const supported = result.code === 0 && (major > 1 || (major === 1 && (minor > 1 ||
         (minor === 1 && (patch > 11 || (patch === 11 && !match?.[4]))))))
-      if (result.code === 0 && match) checked = { fingerprint, supported }
+      // Only a supported version is remembered. The file checked may be Node itself (a script, or an
+      // npm shim), which does not change when the CLI is updated, so an older one is asked again on
+      // the next attempt (spaced by the gaps above) and an update is seen without a restart.
+      checked = supported ? { fingerprint, supported } : undefined
       if (!supported) return null
     }
     if (!checked?.supported || !inFront()) return null
