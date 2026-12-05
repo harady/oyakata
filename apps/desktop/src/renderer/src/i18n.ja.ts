@@ -1387,6 +1387,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Could not start: {error}': '起動できませんでした：{error}',
   'Oyakata could not send the first message: the agent did not get ready': 'Oyakata は最初のメッセージを送れませんでした：エージェントの準備ができませんでした',
   'Oyakata sends the first message once this is answered': 'これに答えると、Oyakata が最初のメッセージを送ります',
+  'Oyakata is holding a message from another session: words are left in the box': '親方は他のセッションからの便りを預かっています：欄に文が残っています',
   'Oyakata did not send the first message: the session was typed in after the question was answered':
     'Oyakata は最初のメッセージを送りませんでした：答えたあとに、このセッションに入力があったためです',
 
