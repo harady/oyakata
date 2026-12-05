@@ -5,18 +5,15 @@
 // in the session host, so a later view can replay the output.
 
 import { FitAddon } from '@xterm/addon-fit'
-import { SearchAddon, type ISearchOptions } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
-import { Terminal, type IBufferLine, type ILink, type ITheme } from '@xterm/xterm'
+import { Terminal } from '@xterm/xterm'
 import { quietSelectionRedraws } from './xtermQuietSelection'
 import { muteReplayReplies } from './xtermReplayInput'
-import { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
+import type { TerminalLink } from './chatTerminal'
 import { streamingReplyOf } from './streamingReplies'
 import {
   chatPastes,
   claudePermissionOnScreen,
-  findPathsInLine,
-  mergeAgentInfo,
   shellLaunch,
   windowsShellPreset,
   folderTrustedHere,
@@ -27,7 +24,6 @@ import {
   osc52Text,
   terminalClipboardWrites,
   terminalDropPastes,
-  type AgentInfo,
   type VendorId,
   type ChatAttachment,
   type KeyStep,
@@ -58,11 +54,9 @@ import {
   type AppSettings,
   type Session,
   type SessionStatus,
-  type TerminalPalette,
   type SessionWorktree,
   childrenAfter,
   describeChild,
-  type AgentChild,
   type MailNotNow,
   screenShape,
 } from '@oyakata/core'
@@ -73,12 +67,27 @@ import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
 import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
-import { droppedFiles, openFile } from './files'
-import { openInBrowser } from './browserOpen'
+import { droppedFiles } from './files'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
 
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions } from './terminalState'
 import type { Drawing, Entry, StatusListener, KnownVendorSession } from './terminalTypes'
+import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo } from './terminalStores'
+import { hoveredLink, clearHoveredFor, showLinkMenu, openLink, pointAt, providePathLinks } from './terminalLinks'
+import { appearance, terminalTheme, applyAppearance, type Appearance } from './terminalAppearance'
+import { replaying, bottomLines, claudeCursorAtPromptStart, screenLines } from './terminalScreen'
+
+// What other files use of these lives with their owners now; the pool stays the one place they import from.
+export { childrenOf, childrenVersion, onChildren, infoOf, onInfo } from './terminalStores'
+export { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink, openWebLink, openTerminalLink } from './terminalLinks'
+export { clearSearch, onSearchResults, type FindOptions } from './terminalFind'
+export { screenLines } from './terminalScreen'
+export type { Appearance } from './terminalAppearance'
+
+/** Applies the theme, text, lines kept and cursor to every terminal, shown or parked. */
+export function setAppearance(next: Appearance): void {
+  applyAppearance(next, safeFit)
+}
 
 /** The shell each Shell session's terminal was started with (changing the setting does not change a running one). One started before this was kept is not here: its shell is not known. */
 const STARTED_SHELL_KEY = 'oyakata:started-shell:'
@@ -119,76 +128,6 @@ function screenChanged(id: string): void {
 
 type VendorSessionListener = (sessionId: string, vendorSessionId: string) => void
 const vendorSessionListeners = new Set<VendorSessionListener>()
-
-/** Terminal colors matching the app's light and dark palettes. */
-const TERMINAL_THEMES = {
-  light: { background: '#ffffff', foreground: '#171717', cursor: '#171717', selectionBackground: '#d9d9d9' },
-  dark: { background: '#1b1b1b', foreground: '#ededed', cursor: '#ededed', selectionBackground: '#3d3d3d' },
-  midnight: { background: '#121b2e', foreground: '#e5eefc', cursor: '#8dd9ff', selectionBackground: '#344b70' },
-} as const
-
-function forcedTerminalTheme(): ITheme {
-  const sample = document.createElement('span')
-  sample.style.cssText = 'position:fixed;visibility:hidden;forced-color-adjust:none;background:Canvas;color:CanvasText;border-color:Highlight;outline-color:HighlightText'
-  document.body.appendChild(sample)
-  const colors = getComputedStyle(sample)
-  const background = colors.backgroundColor
-  const foreground = colors.color
-  const selectionBackground = colors.borderTopColor
-  const selectionForeground = colors.outlineColor
-  sample.remove()
-  return { background, foreground, cursor: foreground, cursorAccent: background, selectionBackground, selectionForeground }
-}
-
-export interface Appearance {
-  theme: keyof typeof TERMINAL_THEMES
-  palette?: TerminalPalette
-  forcedColors: boolean
-  fontSize: number
-  /** Lines kept to scroll back to. */
-  scrollback: number
-  /** A CSS font list. */
-  fontFamily: string
-  /** The space a line takes, as a multiple of its text's height. */
-  lineHeight: number
-  padding: number
-  cursor: 'block' | 'bar' | 'underline'
-  cursorBlink: boolean
-}
-
-let appearance: Appearance = { theme: 'light', forcedColors: false, fontSize: 13, scrollback: 5000, fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace', lineHeight: 1, padding: 0, cursor: 'block', cursorBlink: true }
-
-let terminalTheme: ITheme = TERMINAL_THEMES.light
-
-/** Applies the theme, text, lines kept and cursor to every terminal, shown or parked. */
-export function setAppearance(next: Appearance): void {
-  const same = (Object.keys(next) as (keyof Appearance)[]).every((k) => next[k] === appearance[k])
-  if (same) return
-  // Fit again when the cells or the space for them change.
-  const resized = next.fontSize !== appearance.fontSize || next.fontFamily !== appearance.fontFamily || next.lineHeight !== appearance.lineHeight || next.padding !== appearance.padding
-  if (next.padding !== appearance.padding) document.documentElement.style.setProperty('--terminal-padding', `${next.padding}px`)
-  appearance = next
-  const palette = next.palette
-  if (next.forcedColors) terminalTheme = forcedTerminalTheme()
-  else if (palette) terminalTheme = { ...palette, cursor: palette.cursor ?? palette.foreground, cursorAccent: palette.background }
-  else terminalTheme = TERMINAL_THEMES[next.theme]
-  document.documentElement.style.setProperty('--terminal-background', terminalTheme.background ?? '')
-  for (const e of entries.values()) {
-    const d = e.drawing
-    if (!d) continue
-    d.term.options.theme = terminalTheme
-    d.term.options.minimumContrastRatio = next.forcedColors ? 7 : 1
-    d.term.options.fontSize = next.fontSize
-    d.term.options.fontFamily = next.fontFamily
-    d.term.options.lineHeight = next.lineHeight
-    d.term.options.cursorStyle = next.cursor
-    d.term.options.cursorBlink = next.cursorBlink
-    // Fewer lines drops the oldest beyond them; more keeps more from now on.
-    if (d.term.options.scrollback !== next.scrollback) d.term.options.scrollback = next.scrollback
-    // A parked terminal is fitted when it is shown again.
-    if (resized) safeFit(d)
-  }
-}
 
 let wired = false
 
@@ -279,10 +218,6 @@ function wireIpc(): void {
   })
 }
 
-function replaying(d: Drawing): boolean {
-  return d.awaitingReplay || d.replaying
-}
-
 function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boolean, size?: TerminalSize): void {
   if (again) {
     d.awaitingReplay = false
@@ -326,68 +261,6 @@ export function looksAfter(sessionId: string): boolean {
   return owned.has(sessionId)
 }
 
-// --- Subagents ----------------------------------------------------------------------
-// The subagents each session's agent runs now (see core's subagents), for the sidebar.
-
-const NO_CHILDREN: readonly AgentChild[] = []
-const children = new Map<string, readonly AgentChild[]>()
-const childListeners = new Set<() => void>()
-let childrenChanges = 0
-
-function setChildren(id: string, list: readonly AgentChild[]): void {
-  if (list === (children.get(id) ?? NO_CHILDREN)) return
-  if (list.length) children.set(id, list)
-  else children.delete(id)
-  childrenChanges += 1
-  for (const l of childListeners) l()
-}
-
-export function childrenOf(sessionId: string): readonly AgentChild[] {
-  return children.get(sessionId) ?? NO_CHILDREN
-}
-
-/** Counts the changes, for useSyncExternalStore. */
-export function childrenVersion(): number {
-  return childrenChanges
-}
-
-/** Called whenever any session's subagents change. */
-export function onChildren(listener: () => void): () => void {
-  childListeners.add(listener)
-  return () => childListeners.delete(listener)
-}
-
-// --- What an agent says about itself -------------------------------------------
-// Its model, effort, permission mode, fast mode and context usage, as it reports them
-// (see core's agentInfo). Reset at each start, so the first reading is what it began with.
-
-type InfoListener = (sessionId: string, info: AgentInfo | undefined, before: AgentInfo | undefined) => void
-const infos = new Map<string, AgentInfo>()
-const infoListeners = new Set<InfoListener>()
-
-function setInfo(id: string, info: AgentInfo | undefined): void {
-  const before = infos.get(id)
-  if (info) infos.set(id, info)
-  else infos.delete(id)
-  for (const l of infoListeners) l(id, info, before)
-}
-
-function mergeInfo(id: string, next: AgentInfo): void {
-  const before = infos.get(id)
-  const merged = mergeAgentInfo(before, next)
-  if (JSON.stringify(merged) !== JSON.stringify(before)) setInfo(id, merged)
-}
-
-export function infoOf(sessionId: string): AgentInfo | undefined {
-  return infos.get(sessionId)
-}
-
-/** Called with what a session says about itself each time it changes, and what it said before. */
-export function onInfo(listener: InfoListener): () => void {
-  infoListeners.add(listener)
-  return () => infoListeners.delete(listener)
-}
-
 /** How long Claude Code's screen is left to settle before its bottom lines are read. */
 const SCREEN_SETTLE_MS = 300
 
@@ -402,19 +275,6 @@ function readScreenSoon(id: string, e: Drawing): void {
     const mode = claudePermissionOnScreen(bottomLines(e, 12))
     if (mode) mergeInfo(id, { permission: mode })
   }, SCREEN_SETTLE_MS)
-}
-
-/**
- * The last lines of a terminal's screen that hold text (it need not be shown). An agent that
- * draws inline leaves the rest of a new screen blank below its own last line.
- */
-function bottomLines(e: Drawing, count: number): string[] {
-  const buffer = e.term.buffer.active
-  let end = buffer.baseY + e.term.rows
-  while (end > 0 && !buffer.getLine(end - 1)?.translateToString(true).trim()) end--
-  const lines: string[] = []
-  for (let y = Math.max(0, end - count); y < end; y++) lines.push(buffer.getLine(y)?.translateToString(true) ?? '')
-  return lines
 }
 
 /** A Codex turn ended: its conversation file has the turn's model, effort, permissions and tokens. */
@@ -533,16 +393,17 @@ function makeDrawing(session: Session, e: Entry): Drawing {
   host.className = 'term-host'
   poolElement().appendChild(host)
   const url = (target: string): TerminalLink => ({ kind: 'url', target, sessionId: session.id })
+  const look = appearance()
   const term = new Terminal({
     ...(e.released ? { cols: e.released.cols, rows: e.released.rows } : {}),
-    fontFamily: appearance.fontFamily,
-    fontSize: appearance.fontSize,
-    lineHeight: appearance.lineHeight,
-    cursorStyle: appearance.cursor,
-    cursorBlink: appearance.cursorBlink,
-    scrollback: appearance.scrollback,
-    theme: terminalTheme,
-    minimumContrastRatio: appearance.forcedColors ? 7 : 1,
+    fontFamily: look.fontFamily,
+    fontSize: look.fontSize,
+    lineHeight: look.lineHeight,
+    cursorStyle: look.cursor,
+    cursorBlink: look.cursorBlink,
+    scrollback: look.scrollback,
+    theme: terminalTheme(),
+    minimumContrastRatio: look.forcedColors ? 7 : 1,
     // Search marks its matches with decorations.
     allowProposedApi: true,
     // Links a program marks as such (OSC 8), as the web addresses below.
@@ -572,7 +433,7 @@ function makeDrawing(session: Session, e: Entry): Drawing {
       leave: () => pointAt(host, null, null),
     }),
   )
-  term.registerLinkProvider({ provideLinks: (y, done) => providePathLinks(term, session, host, y, done) })
+  term.registerLinkProvider({ provideLinks: (y, done) => providePathLinks(term, session, host, y, done, () => startedIn.get(session.id) ?? session.cwd) })
   // A program in it (an editor, tmux, an agent's copy command) puts text on the clipboard with OSC
   // 52, unless that is turned off in the settings. It is never let read the clipboard back.
   term.parser.registerOscHandler(52, (data) => {
@@ -584,8 +445,9 @@ function makeDrawing(session: Session, e: Entry): Drawing {
   host.addEventListener('contextmenu', (ev) => {
     ev.preventDefault()
     const at = { x: ev.clientX, y: ev.clientY }
-    if (hovered?.sessionId === session.id) {
-      showLinkMenu(ev, hovered)
+    const hover = hoveredLink()
+    if (hover?.sessionId === session.id) {
+      showLinkMenu(ev, hover)
     } else {
       window.dispatchEvent(new CustomEvent(TERMINAL_MENU_EVENT, { detail: { sessionId: session.id, ...at } }))
     }
@@ -683,7 +545,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   startedIn.set(session.id, session.cwd)
   setChildren(session.id, NO_CHILDREN)
   // A new process: what it says about itself starts over.
-  if (infos.has(session.id)) setInfo(session.id, undefined)
+  clearInfo(session.id)
   // Running still in the session host the app left running when it last went: taken up as it
   // runs, drawn again from what it printed lately, not started again.
   e.exitError = undefined
@@ -1240,6 +1102,11 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   // A message from another session still waiting for its Enter in this box would be sent with this
   // one as a single message: it is taken out again, and given after this one.
   if (!hold) pullMailBack(sessionId, d)
+  // The app's own words (asking it to go on) left in the box, unsent, would go with this message as one.
+  if (!hold) {
+    takeOwnWordsBack(sessionId, d)
+    dropGoOnWaiting(sessionId)
+  }
   const now = Date.now()
   let at = Math.max(0, (inputFreeAt.get(sessionId) ?? 0) - now)
   // When the app's own last paste went in: keys pressed after it are someone's. A paste is input in
@@ -1276,10 +1143,11 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
     if (hold) hold.entered = true
     d.term.input('\r', true)
     after?.('sent')
-    entered.set(sessionId, { text: last, since: Date.now(), at: Date.now() })
+    entered.set(sessionId, { text: last, since: Date.now(), at: Date.now(), own: text === goOnWords() })
     // A command is never entered again: it may start no turn, and Enter would then answer the
     // screen it opened (as the choice of how to sign in).
     if (!COMMAND.test(text.trimStart())) confirmSubmitted(sessionId, 2, freeAt)
+    if (text === goOnWords()) watchOwnWords(sessionId, entered.get(sessionId))
   }, wait)
   return true
 }
@@ -1310,7 +1178,58 @@ function pullMailBack(sessionId: string, d: Drawing): void {
  * What was last pasted into each terminal for a message sent (see sendMessage), when Enter was
  * first pressed for it, and when last.
  */
-const entered = new Map<string, { text: string; since: number; at: number }>()
+const entered = new Map<string, { text: string; since: number; at: number; /** Words the app wrote itself (asking to go on), not a person's. */ own: boolean }>()
+
+/** How often, and for how long, the app's own words left in the box are looked at (see watchOwnWords). */
+const OWN_WORDS_LOOK_MS = 20_000
+const OWN_WORDS_WATCH_MS = 60 * 60_000
+
+/**
+ * The request to go on is the app's, and nobody is watching for it: while Claude Code's box still
+ * holds it, unsent (its Enter was dropped, and the five minutes of confirmSubmitted are over),
+ * Enter is pressed again, until it goes or someone types there or sends a message of their own
+ * (which takes it out: see takeOwnWordsBack).
+ */
+function watchOwnWords(sessionId: string, sent: { since: number; at: number } | undefined): void {
+  if (!sent) return
+  const timer = setInterval(() => {
+    const e = entries.get(sessionId)
+    const last = entered.get(sessionId)
+    if (last !== sent || !e?.drawing || e.status === 'exited' || Date.now() - sent.since > OWN_WORDS_WATCH_MS) return clearInterval(timer)
+    // Someone has typed there since, or is putting words together: Enter would send theirs with it.
+    if (typedSince(sessionId, last.at) || selectorOpen(screenLines(sessionId)) || e.status === 'needs-approval') return clearInterval(timer)
+    if (!unsentInBox(sessionId, true)) return
+    e.drawing.term.input('\r', true)
+    last.at = Date.now()
+  }, OWN_WORDS_LOOK_MS)
+}
+
+/**
+ * A request to go on still waiting for its turn is dropped when a person sends the session a message
+ * of their own: they have spoken, and the request would come after it, or be held in front of what
+ * others send meanwhile.
+ */
+function dropGoOnWaiting(sessionId: string): void {
+  const m = firstMessages.get(sessionId)
+  if (!m || m.text !== goOnWords()) return
+  clearInterval(m.timer)
+  firstMessages.delete(sessionId)
+  firstMessageDone(sessionId)
+}
+
+/**
+ * Takes the app's own words (asking a session to go on) out of Claude Code's box when its Enter was
+ * dropped and a message of someone's is about to be pasted: the box holds just those words, and
+ * nothing has been typed there since. Left in, the two would be sent as one message. The words are
+ * not given again: what the person says now goes in their place.
+ */
+function takeOwnWordsBack(sessionId: string, d: Drawing): void {
+  const last = entered.get(sessionId)
+  if (!last?.own || !unsentInBox(sessionId, true)) return
+  entered.delete(sessionId)
+  d.term.input(BACKSPACE_KEY.repeat([...last.text].length), true)
+  inputFreeAt.set(sessionId, Date.now())
+}
 
 /** How long Enter is pressed again while Claude Code's box still holds the message sent (see confirmSubmitted). */
 const UNSENT_ENTER_MS = 5 * 60_000
@@ -1322,9 +1241,9 @@ const UNSENT_ENTER_MS = 5 * 60_000
  * then: the message is left in its box, as if someone had written it there. Only for a while after
  * it was sent: Enter is pressed again meanwhile, and the terminal's view kept for it.
  */
-function unsentInBox(sessionId: string): boolean {
+function unsentInBox(sessionId: string, anyAge = false): boolean {
   const last = entered.get(sessionId)
-  if (!last || Date.now() - last.since > UNSENT_ENTER_MS || (lastInputAt.get(sessionId) ?? 0) > last.at) return false
+  if (!last || (!anyAge && Date.now() - last.since > UNSENT_ENTER_MS) || (lastInputAt.get(sessionId) ?? 0) > last.at) return false
   const typed = claudeInputTyped(screenLines(sessionId, 40, { currentScreen: true, withoutDim: true }))
   return typed !== null && claudeInputHolds(typed, last.text)
 }
@@ -1804,13 +1723,6 @@ function mailNotNow(sessionId: string, vendor: string, midTurn = false): MailNot
   return null
 }
 
-/** The cursor is just after Claude Code's prompt, rather than after its example's words. */
-function claudeCursorAtPromptStart(drawing: Drawing): boolean {
-  const buffer = drawing.term.buffer.active
-  const row = buffer.getLine(buffer.baseY + buffer.cursorY)
-  return !!row && /^\s*❯\s+$/.test(row.translateToString(false, 0, buffer.cursorX))
-}
-
 /** How long a sign-in is waited for, its screen looked at, before it is let be. */
 const SIGN_IN_WATCH_MS = 10 * 60_000
 
@@ -1914,38 +1826,6 @@ export function chooseCodexModel(sessionId: string, menu: CodexModelSwitchMenu, 
   return true
 }
 
-/** The last lines shown in a session's terminal, as text, to read the choices of a selector. */
-export function screenLines(sessionId: string, count = 40, options: { withoutDim?: boolean; currentScreen?: boolean } = {}): string[] {
-  const e = entries.get(sessionId)?.drawing
-  if (!e?.opened || replaying(e)) return []
-  const buffer = e.term.buffer.active
-  const end = buffer.baseY + e.term.rows
-  const lines: string[] = []
-  // Faint text (a hint such as an empty input box's example) is left out when asked: it is not typed text.
-  const read = (line: ReturnType<typeof buffer.getLine>): string => {
-    if (!line) return ''
-    if (!options.withoutDim) return line.translateToString(true)
-    let text = ''
-    for (let x = 0; x < line.length; x++) {
-      const cell = line.getCell(x)
-      if (!cell || cell.getWidth() === 0) continue
-      text += cell.isDim() ? ' '.repeat(cell.getWidth()) : cell.getChars() || ' '
-    }
-    return text.trimEnd()
-  }
-  // A screen the output has not filled yet ends in blank lines; those are left out.
-  // Sending to a terminal must never recognize a prompt that has scrolled off its live screen.
-  for (let y = Math.max(options.currentScreen ? buffer.baseY : 0, end - count - e.term.rows); y < end; y++) {
-    const line = buffer.getLine(y)
-    const text = read(line)
-    // A line the terminal wrapped is joined back to the one it continues.
-    if (line?.isWrapped && lines.length) lines[lines.length - 1] += text
-    else lines.push(text)
-  }
-  while (lines.length && !lines[lines.length - 1]?.trim()) lines.pop()
-  return lines.slice(-count)
-}
-
 /**
  * Stops and starts a session again. It resumes its conversation when one is
  * known; with `fresh`, it starts a new conversation instead (the caller
@@ -2018,7 +1898,7 @@ function forgetTerminal(sessionId: string): void {
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (e) {
-    if (infos.has(sessionId)) setInfo(sessionId, undefined)
+    clearInfo(sessionId)
     disposeDrawing(sessionId, e)
     scheduleRelease()
     entries.delete(sessionId)
@@ -2038,7 +1918,7 @@ function disposeDrawing(id: string, e: Entry): void {
   d.term.dispose()
   d.host.remove()
   screenChanged(id)
-  if (hovered?.sessionId === id) hovered = null
+  clearHoveredFor(id)
 }
 
 /**
@@ -2152,6 +2032,9 @@ export function holdTerminalSizes(hold: boolean): void {
   if (!hold) for (const { drawing } of entries.values()) if (drawing) safeFit(drawing)
 }
 
+/** Finds the next (1) or previous (-1) match in a session's terminal, marking them all. False when there is none. */
+export { findMatch as find } from './terminalFind'
+
 function safeFit(e: Drawing): void {
   if (holdingSizes || !e.opened || replaying(e) || e.host.parentElement === currentPool()) return
   // A terminal behind the chat view is hidden: it keeps its last size, rather than being
@@ -2162,187 +2045,6 @@ function safeFit(e: Drawing): void {
   } catch {
     // Fitting fails while the element has no size; the next resize fixes it.
   }
-}
-
-// --- Search ---------------------------------------------------------------------
-
-/** How matches are marked, in each theme: all of them, and the current one more strongly. */
-const SEARCH_MARKS = {
-  light: { matchBackground: '#ffe9a8', activeMatchBackground: '#ffb84d', matchOverviewRuler: '#e0b000', activeMatchColorOverviewRuler: '#e07000' },
-  dark: { matchBackground: '#5c4a12', activeMatchBackground: '#9a5a00', matchOverviewRuler: '#b08800', activeMatchColorOverviewRuler: '#e07000' },
-} as const
-
-function searchMarks() {
-  const foreground = appearance.palette?.foreground
-  if (!foreground || appearance.forcedColors) return SEARCH_MARKS[appearance.theme === 'light' ? 'light' : 'dark']
-  const rgb = Number.parseInt(foreground.slice(1), 16)
-  const brightness = 0.299 * (rgb >> 16) + 0.587 * ((rgb >> 8) & 255) + 0.114 * (rgb & 255)
-  return SEARCH_MARKS[brightness < 128 ? 'light' : 'dark']
-}
-
-export interface FindOptions {
-  caseSensitive: boolean
-  regex: boolean
-  /** While typing: stay on the current match when it still matches. */
-  incremental?: boolean
-}
-
-function searchOf(e: Drawing): SearchAddon {
-  if (!e.search) {
-    e.search = new SearchAddon()
-    e.term.loadAddon(e.search)
-  }
-  return e.search
-}
-
-/** Finds the next (1) or previous (-1) match in a session's terminal, marking them all. False when there is none. */
-export function find(sessionId: string, query: string, options: FindOptions, direction: 1 | -1): boolean {
-  const e = entries.get(sessionId)?.drawing
-  if (!e || !query) return false
-  const search = searchOf(e)
-  const opts: ISearchOptions = {
-    caseSensitive: options.caseSensitive,
-    regex: options.regex,
-    incremental: options.incremental,
-    decorations: searchMarks(),
-  }
-  try {
-    return direction > 0 ? search.findNext(query, opts) : search.findPrevious(query, opts)
-  } catch {
-    // A regular expression still being typed may not be valid yet.
-    return false
-  }
-}
-
-/** Takes the marks of a search away. */
-export function clearSearch(sessionId: string): void {
-  const e = entries.get(sessionId)?.drawing
-  e?.search?.clearDecorations()
-  e?.term.clearSelection()
-}
-
-/** Called with the current match (from 0) and how many there are, each time a search changes them. */
-export function onSearchResults(sessionId: string, listener: (index: number, count: number) => void): () => void {
-  const e = entries.get(sessionId)?.drawing
-  if (!e) return () => {}
-  const sub = searchOf(e).onDidChangeResults(({ resultIndex, resultCount }) => listener(resultIndex, resultCount))
-  return () => sub.dispose()
-}
-
-// --- Links ----------------------------------------------------------------------
-
-// A link, and the event asking for its menu, are the chat view's too (see chatTerminal.ts).
-export { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink } from './chatTerminal'
-import { PREVIEW_HTML_LINK_EVENT } from './chatTerminal'
-
-/** The link under the pointer, for a right-click. */
-let hovered: TerminalLink | null = null
-
-/** The same actions are available from a web link's plain click and from a right-click. */
-function showLinkMenu(e: MouseEvent, link: TerminalLink): void {
-  const detail = { link, x: e.clientX, y: e.clientY, terminalSessionId: link.sessionId }
-  window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail }))
-}
-
-/** Modifier-click opens directly. The web-link setting only affects an unmodified click. */
-function openLink(e: MouseEvent, link: TerminalLink, term?: Terminal): void {
-  if (e.button !== 0) return
-  if (e.ctrlKey || e.metaKey) {
-    if (link.kind === 'url') openWebLink(link.target, e.shiftKey)
-    // An HTML file is shown beside the session when it is in its folder, as from the chat.
-    else if (/\.html?$/i.test(link.target)) window.dispatchEvent(new CustomEvent(PREVIEW_HTML_LINK_EVENT, { detail: link }))
-    else openTerminalLink(link)
-  } else if (link.kind === 'url' && /^https?:\/\//i.test(link.target) &&
-    term?.modes.mouseTrackingMode === 'none' && !term.hasSelection() && !e.altKey && !e.shiftKey) {
-    const action = settingsSource()?.terminalUrlClick
-    if (action === 'open') openWebLink(link.target, false)
-    else if (action !== 'modifier') showLinkMenu(e, link)
-  }
-}
-
-export function openWebLink(url: string, alternate: boolean): void {
-  if (!/^https?:\/\//i.test(url)) return
-  const inApp = settingsSource()?.browserLinksInApp === true
-  if (inApp !== alternate) openInBrowser(url)
-  else window.open(url)
-}
-
-/** Opens a web address in the browser, or a file the way the app opens files. */
-export function openTerminalLink(link: TerminalLink): void {
-  if (link.kind === 'url') {
-    // The main process sends http and https addresses to the browser and nothing else.
-    if (/^https?:\/\//i.test(link.target)) window.open(link.target)
-  } else {
-    void openFile(link.target, link.cwd)
-  }
-}
-
-/** The pointer is on a link (or left it): remember it for a right-click, and say how it opens. */
-function pointAt(host: HTMLElement, e: MouseEvent | null, link: TerminalLink | null): void {
-  hovered = e ? link : null
-  if (!e) host.title = ''
-  else if (link?.kind !== 'url' || !/^https?:\/\//i.test(link.target)) host.title = t('Ctrl+click to open')
-  else {
-    const action = settingsSource()?.terminalUrlClick
-    host.title = t(action === 'open' ? 'Click to open' : action === 'modifier' ? 'Ctrl+click to open' : 'Click for link actions')
-  }
-}
-
-/** Files on disk this session's output names, checked once each. */
-const fileChecks = new Map<string, Promise<boolean>>()
-
-function fileExists(path: string, cwd: string): Promise<boolean> {
-  const key = `${cwd}\0${path}`
-  let check = fileChecks.get(key)
-  if (!check) {
-    check = window.oyakata.fileExists(path, cwd)
-    fileChecks.set(key, check)
-    // A file made later gets its link once this answer is forgotten.
-    setTimeout(() => fileChecks.delete(key), 30_000)
-  }
-  return check
-}
-
-/** A line's text, and the cell each character starts in (wide characters take two cells). */
-function lineCells(line: IBufferLine, cols: number): { text: string; cells: number[] } {
-  let text = ''
-  const cells: number[] = []
-  for (let x = 0; x < cols; x++) {
-    const cell = line.getCell(x)
-    if (!cell || cell.getWidth() === 0) continue
-    const chars = cell.getChars() || ' '
-    for (let i = 0; i < chars.length; i++) cells.push(x)
-    text += chars
-  }
-  cells.push(cols)
-  return { text, cells }
-}
-
-/** Links for the file paths on a line of the terminal (1-based `y`) that are there on disk. */
-function providePathLinks(term: Terminal, session: Session, host: HTMLElement, y: number, done: (links: ILink[] | undefined) => void): void {
-  const line = term.buffer.active.getLine(y - 1)
-  if (!line) return done(undefined)
-  const { text, cells } = lineCells(line, term.cols)
-  const found = findPathsInLine(text)
-  if (!found.length) return done(undefined)
-  // The folder it runs in now: a session moved to another folder keeps its terminal.
-  const cwd = startedIn.get(session.id) ?? session.cwd
-  void Promise.all(found.map((f) => fileExists(f.path, cwd))).then((there) => {
-    const links = found.flatMap((f, i): ILink[] => {
-      if (!there[i]) return []
-      const link: TerminalLink = { kind: 'file', target: f.path, sessionId: session.id, cwd }
-      return [
-        {
-          range: { start: { x: (cells[f.start] ?? 0) + 1, y }, end: { x: cells[f.end - 1] !== undefined ? cells[f.end - 1]! + 1 : term.cols, y } },
-          text: text.slice(f.start, f.end),
-          activate: (e) => openLink(e, link),
-          hover: (e) => pointAt(host, e, link),
-          leave: () => pointAt(host, null, null),
-        },
-      ]
-    })
-    done(links.length ? links : undefined)
-  })
 }
 
 /** Chats that did not start because their folder is not trusted yet. */

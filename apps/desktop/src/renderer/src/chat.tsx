@@ -63,6 +63,7 @@ import { ChatTasks } from './chatTasks'
 import type { CodexSideReply } from '../../shared/api'
 import { ChatFind, rangeOfChatMatch, type ChatFindMatch, type ChatFindOutside } from './chatFind'
 import { turnAtHeight, turnFrom, turnTops, type ChatOutline } from '../../shared/chatOutline'
+import { RowHeights, rowAtHeight, widthStep } from './chatHeights'
 import type { DiffHit } from './changesFind'
 import { compactNumber, runSentence, SAFE_CHAT_IMAGE, shortPath } from './chatFormat'
 import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, Rewind, SentNow, useWholeWhenOpen, type RewindRequest } from './chatContexts'
@@ -677,7 +678,6 @@ const CHAT_WINDOW = 80
 const CHAT_OVERSCAN = 20
 /** Scrolled up this close to the top of what is read of a long conversation, what came before is read. */
 const EARLIER_AT_PX = 300
-const CHAT_ESTIMATED_ROW = 64
 /** Scrolled into a part of a long conversation not read, it is read once the scrolling rests this long. */
 const UNREAD_WAIT_MS = 150
 /** The most room the parts not read take: a browser lays out no taller page than about 16 million pixels. */
@@ -1170,7 +1170,9 @@ export function ChatView(props: {
   const [atEnd, setAtEnd] = useState(remembered?.atEnd ?? true)
   // While reading above, the first block on the page. Null follows the window at the end.
   const [from, setFrom] = useState<number | null>(remembered?.atEnd === false ? remembered.from : null)
-  const [estimatedRow, setEstimatedRow] = useState<number | null>(null)
+  // Each row's height, measured once drawn (see chatHeights.ts), and the list's width they are for.
+  const [heights] = useState(() => new RowHeights())
+  const [listWidth, setListWidth] = useState(0)
   const jump = useRef<{ index: number; inset: number | null } | null>(null)
   // While reading above: the blocks in view and how far down each starts, so the view keeps to
   // them when blocks above change (older ones come in, a turn's steps fold up into one row).
@@ -1311,22 +1313,34 @@ export function ChatView(props: {
   const start = from === null ? lastStart : Math.min(from, lastStart)
   const end = Math.min(start + CHAT_WINDOW, blocks.length)
   const onPage = lastStart ? blocks.slice(start, end) : blocks
-  const rowHeight = estimatedRow ?? CHAT_ESTIMATED_ROW
   const showEmpty = (items.length === 0 || !loaded) && !streamingText.length && !begun.length
   const showWorking = busy || compacting || streaming.compactingSince !== undefined
   const compactionError = streaming.compactionError
   const windowStart = (index: number) => Math.max(0, Math.min(lastStart, index - CHAT_OVERSCAN))
   const blockElement = (index: number) => listRef.current?.children[index + Number(beforeRef.current !== null)] as HTMLElement | undefined
-  const spaceHeight = (count: number, unreadPx = 0) => `calc(${count * rowHeight + unreadPx}px - var(--chat-row-gap))`
+  // The rows not drawn take the room they would: as measured when they were drawn, else estimated
+  // (see chatHeights.ts). Worked out again as the window moves, with the rows measured meanwhile.
+  const tops = useMemo(() => heights.tops(blocks, blockKey), [heights, blocks, listWidth, start, end])
+  const spaceAbove = tops[start]!
+  const spaceBelow = tops[blocks.length]! - tops[end]!
+  const spaceHeight = (px: number, unreadPx = 0) => `calc(${px + unreadPx}px - var(--chat-row-gap))`
+  // The rows on the page, measured for when they leave it (the gap after each included), and the
+  // list's width, should it have changed. Not while the chat is hidden, which lays nothing out.
+  const measureRows = (el: HTMLElement) => {
+    const width = el.clientWidth
+    if (!width) return
+    if (heights.setWidth(width)) setListWidth(widthStep(width))
+    if (showEmpty) return
+    for (let i = 0; i < onPage.length; i++) {
+      const row = blockElement(i)
+      if (!row) break
+      const next = row.nextElementSibling as HTMLElement | null
+      heights.note(blockKey(onPage[i]!), next ? next.offsetTop - row.offsetTop : row.offsetHeight + (parseFloat(getComputedStyle(el).rowGap) || 0))
+    }
+  }
 
   // The parts of a long conversation not read take about the room they would, turn by turn (see
   // shared/chatOutline.ts): the scrollbar is the whole conversation's. Estimated for the list's width.
-  const [listWidth, setListWidth] = useState(0)
-  useLayoutEffect(() => {
-    if (!outline) return
-    const width = listRef.current?.clientWidth ?? 0
-    if (Math.abs(width - listWidth) > 40) setListWidth(width)
-  })
   const unread = useMemo(() => {
     if (!outline || !listWidth || !loaded) return null
     const tops = turnTops(outline, listWidth)
@@ -1403,22 +1417,12 @@ export function ChatView(props: {
     rememberView(noteReading(el))
   }, [landed, blocks, start, end, loaded])
 
-  // Sample the first window once. Re-estimating the whole history as each page comes into view
-  // would move the scrollbar repeatedly, especially when a row is opened or an image loads.
-  useLayoutEffect(() => {
-    if (!loaded || !lastStart || estimatedRow !== null) return
-    const first = blockElement(0)
-    const last = blockElement(onPage.length - 1)
-    if (!first || !last || last.offsetTop <= first.offsetTop) return
-    const average = (last.offsetTop - first.offsetTop) / (onPage.length - 1)
-    setEstimatedRow(Math.round(Math.max(24, Math.min(average, 256))))
-  }, [loaded, lastStart, estimatedRow, start, onPage.length])
-
   // When the conversation changes: the newest in view while following the end; else the block
   // being read where it was.
   const keepView = () => {
     const el = listRef.current
     if (!el) return
+    measureRows(el)
     if (stick.current) {
       const top = el.scrollTop
       const bottom = Math.max(0, el.scrollHeight - el.clientHeight)
@@ -1451,7 +1455,7 @@ export function ChatView(props: {
       }
     }
   }
-  useLayoutEffect(keepView, [session.id, blocks, start, end, rowHeight, showEmpty, streamingText, begun, showWorking, compactionError, unreadAbove, unreadBelow])
+  useLayoutEffect(keepView, [session.id, blocks, start, end, spaceAbove, spaceBelow, showEmpty, streamingText, begun, showWorking, compactionError, unreadAbove, unreadBelow])
   // What is read of a long conversation does not fill the view: what came before is read too (and
   // what comes after, in a part away from its end).
   useEffect(() => {
@@ -1568,11 +1572,11 @@ export function ChatView(props: {
     const bottom = afterRef.current?.offsetTop ?? last.offsetTop + last.offsetHeight
     const inBefore = start > 0 && top < first.offsetTop
     if (inBefore || (end < blocks.length && top >= bottom)) {
-      const relative = (top - (inBefore ? first.offsetTop : bottom)) / rowHeight
-      const shift = Math.floor(relative)
-      const index = top === 0 ? 0 : Math.max(0, Math.min(blocks.length - 1, (inBefore ? start : end) + shift))
+      // Where the view's top is among the rows, by their heights (`tops` counts from the first row).
+      const y = inBefore ? tops[start]! - (first.offsetTop - top) : tops[end]! + (top - bottom)
+      const index = top === 0 ? 0 : Math.max(0, Math.min(blocks.length - 1, rowAtHeight(tops, y)))
       reading.current = []
-      jump.current = { index, inset: top === 0 ? null : (relative - shift) * rowHeight }
+      jump.current = { index, inset: top === 0 ? null : Math.max(0, y - tops[index]!) }
       setFrom(windowStart(index))
       return
     }
@@ -1696,9 +1700,9 @@ export function ChatView(props: {
           </p>
         ) : (
           <>
-            {(start > 0 || unreadAbove > 0) && <div ref={beforeRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(start, unreadAbove) }} />}
+            {(start > 0 || unreadAbove > 0) && <div ref={beforeRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(spaceAbove, unreadAbove) }} />}
             {onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} language={currentLanguage()} />)}
-            {(end < blocks.length || unreadBelow > 0) && <div ref={afterRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(blocks.length - end, unreadBelow) }} />}
+            {(end < blocks.length || unreadBelow > 0) && <div ref={afterRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(spaceBelow, unreadBelow) }} />}
           </>
         )}
         {begun.map((m) => (

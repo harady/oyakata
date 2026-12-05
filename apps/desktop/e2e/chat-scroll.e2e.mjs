@@ -191,6 +191,17 @@ try {
   check('scrolling up through several windows keeps reaching earlier questions', questions.every((q, i) => Number.isFinite(q) && (i === 0 || q < questions[i - 1])), questions.join(' → '))
   check('the scroll range stays close to its initial size', heights.every(rangeIsStable), [fullHeight, ...heights].join(' → '))
   check('reading further never accumulates more history rows on the page', counts.every((count) => count <= kept + 1), counts.join(' → '))
+  // Back down over rows drawn on the way up (half the way: not past them, to rows not drawn yet):
+  // they keep the room they took when they were drawn, so the scroll range does not change.
+  const upHeight = await scrollHeight()
+  for (let i = 0; i < 2; i++) {
+    await scroll(2400)
+    // As the scrolling up above, each step is drawn before the next.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  }
+  const downAt = await firstQuestionInView()
+  check('back down over rows drawn before, the scroll range stays as it was', downAt > questions.at(-1) && await until(page, async () => Math.abs((await scrollHeight()) - upHeight) <= 2),
+    `${upHeight} → ${await scrollHeight()}, question ${questions.at(-1)} → ${downAt}`)
   await scroll({ fraction: 0.7 })
   questionAt = await firstQuestionInView()
   check('a jump into the space below also draws the right part', questionAt > TURNS * 0.6 && questionAt < TURNS * 0.8, String(questionAt))
