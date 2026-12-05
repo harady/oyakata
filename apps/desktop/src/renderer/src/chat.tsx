@@ -252,6 +252,11 @@ function useConversation(session: Session): { items: ChatItem[]; loaded: boolean
   const c = conversationFor(session)
   useEffect(() => {
     c.shown++
+    // Kept while it is shown. Made (or kept) as this chat was drawn, it was not shown yet when
+    // another chat hidden meanwhile let go of the conversations hidden longest (trimConversations),
+    // and may have been let go of with them: the next draw would make it again, read from its
+    // start, and let go of it again, over and over.
+    if (!conversations.has(c.sessionId)) conversations.set(c.sessionId, c)
     follow(c)
     return () => {
       c.shown--
