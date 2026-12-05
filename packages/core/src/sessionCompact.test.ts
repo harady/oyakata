@@ -4,6 +4,11 @@ import {
   CLI_HELP,
   OYAKATA_GUIDE,
   SESSION_COMPACT_KEEP_MAX,
+  IDLE_COMPACT_AFTER_MS,
+  IDLE_COMPACT_TOKENS,
+  SEND_COMPACT_PERCENT,
+  compactsAtRest,
+  compactsBeforeMail,
   parseCliArgs,
   parseSessionCompact,
   sessionCompactCommand,
@@ -75,4 +80,32 @@ test('its sender is told when it begins, or that it was not done', () => {
 test('the help and the guide say how', () => {
   assert.match(CLI_HELP, /session compact <name> \[<what to keep>\]/)
   assert.match(OYAKATA_GUIDE, /oyakata session compact "<name>" "<what the summary should keep>"/)
+})
+
+test('a Claude Code conversation is compacted at rest only when large and resting near an hour', () => {
+  const large = { used: IDLE_COMPACT_TOKENS + 1, size: 1_000_000, percent: 20 }
+  const small = { used: IDLE_COMPACT_TOKENS, size: 1_000_000, percent: 20 }
+  assert.equal(compactsAtRest('claude', large, IDLE_COMPACT_AFTER_MS), true)
+  assert.equal(compactsAtRest('claude', large, IDLE_COMPACT_AFTER_MS - 1), false, 'not rested long enough')
+  assert.equal(compactsAtRest('claude', small, IDLE_COMPACT_AFTER_MS), false, 'not large enough')
+  assert.equal(compactsAtRest('claude', undefined, IDLE_COMPACT_AFTER_MS), false, 'its size not said')
+  assert.equal(compactsAtRest('codex', large, IDLE_COMPACT_AFTER_MS), false, 'only Claude Code')
+  assert.ok(IDLE_COMPACT_AFTER_MS < 60 * 60_000, 'before the hour its cache is kept')
+})
+
+test('send --compact compacts first only a conversation of Claude Code or Codex over a fifth full', () => {
+  const at = (percent: number) => ({ used: percent * 1000, size: 100_000, percent })
+  assert.equal(compactsBeforeMail('claude', at(SEND_COMPACT_PERCENT + 1)), true)
+  assert.equal(compactsBeforeMail('codex', at(60)), true)
+  assert.equal(compactsBeforeMail('claude', at(SEND_COMPACT_PERCENT)), false)
+  assert.equal(compactsBeforeMail('claude', undefined), false, 'its size not said: sent as usual')
+  assert.equal(compactsBeforeMail('gemini', at(90)), false)
+})
+
+test('session send reads --compact', () => {
+  assert.deepEqual(parseCliArgs(['session', 'send', '--compact', '--to', 'Docs', 'next', 'task']), { kind: 'session-send', to: 'Docs', message: 'next task', compact: true })
+  assert.deepEqual(parseCliArgs(['session', 'send', '--to', 'Docs', 'next']), { kind: 'session-send', to: 'Docs', message: 'next' })
+  assert.deepEqual(parseCliArgs(['session', 'send', '--to', 'Docs', '--file', 'a.md', '--compact']), { kind: 'session-send', to: 'Docs', file: 'a.md', compact: true })
+  assert.equal((parseCliArgs(['session', 'send', '--compact', '--compact', '--to', 'Docs', 'x']) as { ok?: boolean }).ok, false)
+  assert.match(CLI_HELP, /--compact/)
 })

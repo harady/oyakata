@@ -241,6 +241,8 @@ export interface AppSettings {
   updateFolder?: string
   /** Install a downloaded update when Oyakata quits. Missing means yes; only `false` is stored. */
   installUpdatesOnQuit?: false
+  /** Compact a large Claude Code conversation resting near an hour (see compactsAtRest). Missing means yes; only `false` is stored. */
+  compactIdleClaude?: false
   /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
   keepAwake?: KeepAwakeMode
   /** When an agent finishes: absent means the OS notification, false means the unread mark only. */
@@ -260,6 +262,11 @@ export function notificationDelivery(settings: AppSettings | undefined, reason: 
 /** Whether a downloaded update is installed when Oyakata quits (on unless turned off). */
 export function installsUpdatesOnQuit(settings: AppSettings | undefined): boolean {
   return settings?.installUpdatesOnQuit !== false
+}
+
+/** Whether a large Claude Code conversation resting near an hour is compacted (on unless turned off). */
+export function compactsIdleClaude(settings: AppSettings | undefined): boolean {
+  return settings?.compactIdleClaude !== false
 }
 
 /** A usable folder path, or undefined. */
@@ -476,6 +483,7 @@ export function updateSettings(
     allowSkippingPermissions?: boolean
     agentStatusHooks?: boolean
     installUpdatesOnQuit?: boolean
+    compactIdleClaude?: boolean
     notifyFinished?: boolean | 'sound'
     terminalClipboardWrites?: boolean
     terminalYenBackslash?: boolean
@@ -587,6 +595,10 @@ export function updateSettings(
   if ('installUpdatesOnQuit' in patch) {
     if (patch.installUpdatesOnQuit === false) next.installUpdatesOnQuit = false
     else delete next.installUpdatesOnQuit
+  }
+  if ('compactIdleClaude' in patch) {
+    if (patch.compactIdleClaude === false) next.compactIdleClaude = false
+    else delete next.compactIdleClaude
   }
   if ('keepAwake' in patch) {
     if (isKeepAwakeMode(patch.keepAwake) && patch.keepAwake !== DEFAULT_KEEP_AWAKE) next.keepAwake = patch.keepAwake
@@ -855,6 +867,7 @@ export function parseSettings(raw: unknown): AppSettings {
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
+  if (r.compactIdleClaude === false) settings.compactIdleClaude = false
   const shell = cleanCommand(r.shell)
   if (shell) settings.shell = shell
   const worktreeFolder = cleanFolder(r.worktreeFolder)
