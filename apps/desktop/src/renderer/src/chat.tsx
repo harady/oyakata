@@ -753,11 +753,13 @@ function Thumb(props: { src: string; name: string }) {
       type="button"
       className="row-image"
       title={t('Click to enlarge')}
+      data-viewer-url={props.src}
+      data-viewer-name={props.name}
       onClick={(e) => {
         // In a row's heading: the row stays as it is.
         e.preventDefault()
         e.stopPropagation()
-        showChatImage(props.src, props.name)
+        showChatImage(props.src, props.name, e.currentTarget)
       }}
     >
       <canvas ref={canvas} role="img" aria-label={props.name} style={{ width, height: THUMB_HEIGHT }} />
@@ -769,7 +771,7 @@ function Thumb(props: { src: string; name: string }) {
 function ChatImage(props: { src: string; name: string }) {
   if (!SAFE_CHAT_IMAGE.test(props.src)) return null
   return (
-    <button type="button" className="chat-image" title={t('Click to enlarge')} onClick={() => showChatImage(props.src, props.name)}>
+    <button type="button" className="chat-image" title={t('Click to enlarge')} data-viewer-url={props.src} data-viewer-name={props.name} onClick={(e) => showChatImage(props.src, props.name, e.currentTarget)}>
       <img src={props.src} alt={props.name} decoding="async" draggable={false} />
     </button>
   )

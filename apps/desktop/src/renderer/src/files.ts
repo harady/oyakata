@@ -33,6 +33,8 @@ export interface ShownImage {
   url: string
   /** An image in the chat (pasted, or a tool gave it) rather than a file the chat names. */
   inChat?: true
+  /** The chat's images in the order shown, when there are several: the viewer steps through them. */
+  group?: { images: ShownImage[]; at: number }
 }
 export const SHOW_IMAGE_EVENT = 'oyakata:show-image'
 export const OPEN_PDF_EVENT = 'oyakata:open-pdf'
@@ -55,8 +57,18 @@ export interface OpenChatEditor {
 const VIEWABLE_IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
 
 /** Shows an image of the chat itself over the app, as a file the chat names is shown. */
-export function showChatImage(url: string, name: string): void {
-  window.dispatchEvent(new CustomEvent<ShownImage>(SHOW_IMAGE_EVENT, { detail: { path: name, url, inChat: true } }))
+export function showChatImage(url: string, name: string, from?: Element | null): void {
+  const detail: ShownImage = { path: name, url, inChat: true }
+  // The other images of the same conversation (marked data-viewer-image), to step to with the arrow keys.
+  const marked = [...(from?.closest('.chat')?.querySelectorAll<HTMLElement>('[data-viewer-url]') ?? [])]
+  const images: ShownImage[] = []
+  for (const el of marked) {
+    const u = el.dataset.viewerUrl
+    if (u && !images.some((i) => i.url === u)) images.push({ path: el.dataset.viewerName ?? '', url: u, inChat: true })
+  }
+  const at = images.findIndex((i) => i.url === url)
+  if (images.length > 1 && at >= 0) detail.group = { images, at }
+  window.dispatchEvent(new CustomEvent<ShownImage>(SHOW_IMAGE_EVENT, { detail }))
 }
 
 /** Opens a PDF from a session's folder in the app's browser. */
