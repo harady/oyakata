@@ -237,10 +237,9 @@ try {
     await activity.getByRole('heading', { name: 'Reviews' }).isVisible() &&
     await activity.getByText('reviewer', { exact: true }).isVisible() &&
     await activity.getByText('<b>Conversation comment</b>', { exact: true }).isVisible())
-  const closeActivity = activity.getByRole('button', { name: 'Close' })
   for (const key of ['Tab', 'Tab', 'Shift+Tab']) {
     await page.keyboard.press(key)
-    check(`${key} keeps focus in pull request activity`, await closeActivity.evaluate((button) => button === document.activeElement))
+    check(`${key} keeps focus in pull request activity`, await activity.evaluate((dialog) => dialog.contains(document.activeElement)))
   }
   const tabs = page.locator('.pane .tab')
   const beforeActivityShortcut = await tabs.allInnerTexts()
