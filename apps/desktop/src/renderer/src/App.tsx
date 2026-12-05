@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   activeWorkbench,
   defaultSessionView,
@@ -3175,8 +3175,8 @@ function Sidebar(props: {
               {open && inIt.length > 0 && (
                 <li className="wb-sessions">
                   <ul className="sessions" aria-label={t('Sessions in {name}', { name: w.name })}>
-                    {nestStartedSessions(inIt).map(({ session: s, child: startedHere }) => (
-                      <li key={s.id} className={startedHere ? "started-here" : undefined}>
+                    {nestStartedSessions(inIt).map(({ session: s, depth: startedDepth }) => (
+                      <li key={s.id} className={startedDepth ? "started-here" : undefined} style={startedDepth ? ({ "--depth": startedDepth } as CSSProperties) : undefined}>
                         <button
                           className={`session ${s.unread ? 'unread' : ''}`}
                           data-session-id={s.id}
@@ -3321,7 +3321,7 @@ function Sidebar(props: {
                   )}
                   {!folded && (
                     <ul className="sessions">
-                      {nestStartedSessions(g.sessions).map(({ session: s, child: startedHere }) => {
+                      {nestStartedSessions(g.sessions).map(({ session: s, depth: startedDepth }) => {
                         const status = statusOf(s.id)
                         const shownIn = workbenchesShowing(props.state, s.id)
                         const children = terminals.childrenOf(s.id)
@@ -3329,7 +3329,7 @@ function Sidebar(props: {
                         const workItem = githubWorkItem(s.worktree?.githubLink)
                         if (renaming === s.id) {
                           return (
-                            <li key={s.id} className={startedHere ? "started-here" : undefined}>
+                            <li key={s.id} className={startedDepth ? "started-here" : undefined} style={startedDepth ? ({ "--depth": startedDepth } as CSSProperties) : undefined}>
                               <input
                                 className="wb-edit session-edit"
                                 autoFocus
@@ -3359,7 +3359,7 @@ function Sidebar(props: {
                         }
                         return (
                           <Fragment key={s.id}>
-                          <li className={startedHere ? "started-here" : undefined}>
+                          <li className={startedDepth ? "started-here" : undefined} style={startedDepth ? ({ "--depth": startedDepth } as CSSProperties) : undefined}>
                             {children.length > 0 && (
                               <button type="button" className="row-action subagent-toggle" aria-expanded={childrenOpen}
                                 aria-label={t('Subagents for {title}', { title: s.title })}
