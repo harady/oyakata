@@ -1,0 +1,130 @@
+import type { IBufferLine, ILink, Terminal } from '@xterm/xterm'
+import { findPathsInLine, type Session } from '@oyakata/core'
+import { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink } from './chatTerminal'
+import { t } from './i18n'
+import { openFile } from './files'
+import { openInBrowser } from './browserOpen'
+import { settingsSource } from './terminalState'
+
+// A link, and the event asking for its menu, are the chat view's too (see chatTerminal.ts).
+export { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink } from './chatTerminal'
+
+/** The link under the pointer, for a right-click. */
+let hovered: TerminalLink | null = null
+
+/** The link under the pointer, if any. */
+export function hoveredLink(): TerminalLink | null {
+  return hovered
+}
+
+/** A terminal is gone: its link is no longer under the pointer. */
+export function clearHoveredFor(sessionId: string): void {
+  if (hovered?.sessionId === sessionId) hovered = null
+}
+
+/** The same actions are available from a web link's plain click and from a right-click. */
+export function showLinkMenu(e: MouseEvent, link: TerminalLink): void {
+  const detail = { link, x: e.clientX, y: e.clientY, terminalSessionId: link.sessionId }
+  window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail }))
+}
+
+/** Modifier-click opens directly. The web-link setting only affects an unmodified click. */
+export function openLink(e: MouseEvent, link: TerminalLink, term?: Terminal): void {
+  if (e.button !== 0) return
+  if (e.ctrlKey || e.metaKey) {
+    if (link.kind === 'url') openWebLink(link.target, e.shiftKey)
+    // An HTML file is shown beside the session when it is in its folder, as from the chat.
+    else if (/\.html?$/i.test(link.target)) window.dispatchEvent(new CustomEvent(PREVIEW_HTML_LINK_EVENT, { detail: link }))
+    else openTerminalLink(link)
+  } else if (link.kind === 'url' && /^https?:\/\//i.test(link.target) &&
+    term?.modes.mouseTrackingMode === 'none' && !term.hasSelection() && !e.altKey && !e.shiftKey) {
+    const action = settingsSource()?.terminalUrlClick
+    if (action === 'open') openWebLink(link.target, false)
+    else if (action !== 'modifier') showLinkMenu(e, link)
+  }
+}
+
+export function openWebLink(url: string, alternate: boolean): void {
+  if (!/^https?:\/\//i.test(url)) return
+  const inApp = settingsSource()?.browserLinksInApp === true
+  if (inApp !== alternate) openInBrowser(url)
+  else window.open(url)
+}
+
+/** Opens a web address in the browser, or a file the way the app opens files. */
+export function openTerminalLink(link: TerminalLink): void {
+  if (link.kind === 'url') {
+    // The main process sends http and https addresses to the browser and nothing else.
+    if (/^https?:\/\//i.test(link.target)) window.open(link.target)
+  } else {
+    void openFile(link.target, link.cwd)
+  }
+}
+
+/** The pointer is on a link (or left it): remember it for a right-click, and say how it opens. */
+export function pointAt(host: HTMLElement, e: MouseEvent | null, link: TerminalLink | null): void {
+  hovered = e ? link : null
+  if (!e) host.title = ''
+  else if (link?.kind !== 'url' || !/^https?:\/\//i.test(link.target)) host.title = t('Ctrl+click to open')
+  else {
+    const action = settingsSource()?.terminalUrlClick
+    host.title = t(action === 'open' ? 'Click to open' : action === 'modifier' ? 'Ctrl+click to open' : 'Click for link actions')
+  }
+}
+
+/** Files on disk this session's output names, checked once each. */
+const fileChecks = new Map<string, Promise<boolean>>()
+
+function fileExists(path: string, cwd: string): Promise<boolean> {
+  const key = `${cwd}\0${path}`
+  let check = fileChecks.get(key)
+  if (!check) {
+    check = window.oyakata.fileExists(path, cwd)
+    fileChecks.set(key, check)
+    // A file made later gets its link once this answer is forgotten.
+    setTimeout(() => fileChecks.delete(key), 30_000)
+  }
+  return check
+}
+
+/** A line's text, and the cell each character starts in (wide characters take two cells). */
+function lineCells(line: IBufferLine, cols: number): { text: string; cells: number[] } {
+  let text = ''
+  const cells: number[] = []
+  for (let x = 0; x < cols; x++) {
+    const cell = line.getCell(x)
+    if (!cell || cell.getWidth() === 0) continue
+    const chars = cell.getChars() || ' '
+    for (let i = 0; i < chars.length; i++) cells.push(x)
+    text += chars
+  }
+  cells.push(cols)
+  return { text, cells }
+}
+
+/** Links for the file paths on a line of the terminal (1-based `y`) that are there on disk. */
+export function providePathLinks(term: Terminal, session: Session, host: HTMLElement, y: number, done: (links: ILink[] | undefined) => void, cwdNow: () => string): void {
+  const line = term.buffer.active.getLine(y - 1)
+  if (!line) return done(undefined)
+  const { text, cells } = lineCells(line, term.cols)
+  const found = findPathsInLine(text)
+  if (!found.length) return done(undefined)
+  // The folder it runs in now: a session moved to another folder keeps its terminal.
+  const cwd = cwdNow()
+  void Promise.all(found.map((f) => fileExists(f.path, cwd))).then((there) => {
+    const links = found.flatMap((f, i): ILink[] => {
+      if (!there[i]) return []
+      const link: TerminalLink = { kind: 'file', target: f.path, sessionId: session.id, cwd }
+      return [
+        {
+          range: { start: { x: (cells[f.start] ?? 0) + 1, y }, end: { x: cells[f.end - 1] !== undefined ? cells[f.end - 1]! + 1 : term.cols, y } },
+          text: text.slice(f.start, f.end),
+          activate: (e) => openLink(e, link),
+          hover: (e) => pointAt(host, e, link),
+          leave: () => pointAt(host, null, null),
+        },
+      ]
+    })
+    done(links.length ? links : undefined)
+  })
+}
