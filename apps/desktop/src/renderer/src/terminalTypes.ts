@@ -76,5 +76,7 @@ export interface FirstMessage {
   toldWaiting?: boolean
   /** When the selector was seen gone, after it was answered. */
   selectorClosedAt?: number
+  /** Sent only when its turn has come (a go-on): it holds nothing else back while it waits (see blocksMail). */
+  waitsForTurn?: boolean
   timer: ReturnType<typeof setInterval>
 }

@@ -4,10 +4,10 @@
 
 import { appendFileSync, readFileSync } from 'node:fs'
 import { cpus, freemem, totalmem } from 'node:os'
-import { cpuBusy, mayGoOn, type SystemRoom } from '@oyakata/core'
+import { cpuBusy, GO_ON_GAP_MS, mayGoOn, type SystemRoom } from '@oyakata/core'
 
 /** The sessions ready and waiting for their turn, in every window: whether a window shows it, when last asked about. */
-const waiting = new Map<string, { shown: boolean; askedAt: number }>()
+const waiting = new Map<string, { shown: boolean; askedAt: number; since: number; toldAt: number }>()
 /** When a session was last given its turn. */
 let lastAt = 0
 /** The computer's room as last read (null while not read yet), when that reading was begun, and when one was last asked for. */
@@ -18,6 +18,8 @@ let roomAskedAt = 0
 const ROOM_READ_MS = 2000
 /** A session not asked about for this long waits no more (its window closed, its agent ended). */
 const GONE_MS = 5000
+/** A session left waiting is told in the log this often. */
+const WAIT_TOLD_MS = 60_000
 /** The screen test supplies its own room and checks the times at which turns are granted. */
 const testRoomFile = process.env.OYAKATA_TEST_SYSTEM_ROOM
 
@@ -40,11 +42,15 @@ export async function readSystemRoom(): Promise<SystemRoom | null> {
 
 /**
  * Asked by a window, again and again, for a session of its ready to be asked to go on (`shown`: the
- * window shows it): true gives it its turn, and it is asked at once.
+ * window shows it): true gives it its turn, and it is asked at once. `since`: when the window began
+ * to wait for it (it is not asked while it is not ready: this side keeps the time, for the longest
+ * wait for room to count from there).
  */
-export function goOnTurn(sessionId: string, shown: boolean, now = Date.now()): boolean {
+export function goOnTurn(sessionId: string, shown: boolean, now = Date.now(), since?: number): boolean {
   for (const [id, w] of waiting) if (now - w.askedAt > GONE_MS) waiting.delete(id)
-  waiting.set(sessionId, { shown, askedAt: now })
+  const before = waiting.get(sessionId)
+  const w = { shown, askedAt: now, since: Math.min(since ?? Infinity, before?.since ?? now), toldAt: before?.toldAt ?? 0 }
+  waiting.set(sessionId, w)
   // Read afresh while sessions wait; one read long ago (none waiting since) counts for nothing till
   // this one comes (see mayGoOn).
   if (now - roomAskedAt >= ROOM_READ_MS) {
@@ -60,7 +66,17 @@ export function goOnTurn(sessionId: string, shown: boolean, now = Date.now()): b
     )
   }
   const shownWaiting = [...waiting].some(([id, w]) => id !== sessionId && w.shown)
-  if (!mayGoOn({ now, lastAt, room, roomAt, shown, shownWaiting })) return false
+  const waitedMs = now - w.since
+  if (!mayGoOn({ now, lastAt, room, roomAt, shown, shownWaiting, waitedMs })) {
+    // Said now and then, so that a session left waiting can be told why from the log.
+    if (now - w.toldAt >= WAIT_TOLD_MS && waitedMs >= WAIT_TOLD_MS) {
+      w.toldAt = now
+      const why = now - lastAt < GO_ON_GAP_MS ? 'another was asked lately' : !shown && shownWaiting ? 'a shown one goes first' : 'no room on the computer'
+      console.warn(`[go-on] ${sessionId} waits for its turn (${why}; free ${room?.freeMB ?? '?'} MB, busy ${room ? Math.round(room.busy * 100) : '?'}%, waited ${Math.round(waitedMs / 1000)} s)`)
+    }
+    return false
+  }
+  console.warn(`[go-on] ${sessionId} was given its turn (waited ${Math.round(waitedMs / 1000)} s; free ${room?.freeMB ?? '?'} MB)`)
   waiting.delete(sessionId)
   lastAt = now
   // Receiving the prompt in a terminal also includes the time to send its input and Enter.

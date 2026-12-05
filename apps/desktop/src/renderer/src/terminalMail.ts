@@ -230,6 +230,16 @@ function replayHiddenMailScreen(id: string): void {
 }
 
 /**
+ * Whether a first message not sent yet holds back messages from other sessions. A go-on waiting for
+ * its turn does not: it may wait long (the computer is busy, its tab is not shown), and the mail
+ * waits for nothing of its own (it goes at rest, into an empty box, as the go-on does).
+ */
+function blocksMail(sessionId: string): boolean {
+  const m = firstMessages.get(sessionId)
+  return !!m && !m.waitsForTurn
+}
+
+/**
  * Why the agent cannot take a message from another session now; null when it can (see typeMail).
  * `midTurn`: into the turn under way, only Claude Code in a terminal at work: 'not-at-rest' says it
  * is not (its turn over, a question of its own asked).
@@ -239,7 +249,7 @@ export function mailNotNow(sessionId: string, vendor: string, midTurn = false): 
   if (!e || !(midTurn ? e.status === 'working' && vendor === 'claude' && !e.stream : ['waiting', 'running', 'quiet', 'background'].includes(e.status))) return 'not-at-rest'
   if (inputWithin(sessionId, MAIL_AFTER_INPUT_MS)) return 'typing'
   if (composing.has(sessionId)) return 'composing'
-  if (firstMessages.has(sessionId)) return 'first-message'
+  if (blocksMail(sessionId)) return 'first-message'
   if (e.stream) return null
   if (!e.drawing?.opened || replaying(e.drawing)) return 'drawing'
   const hasInputBox = vendor === 'claude' || vendor === 'codex'

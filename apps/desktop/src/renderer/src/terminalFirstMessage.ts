@@ -1,7 +1,7 @@
 import { claudeInputEmpty, selectorOpen, type ChatAttachment } from '@oyakata/core'
 import { t } from './i18n'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
-import { entries, firstMessages, lastInputAt, isHeld, inputWithin } from './terminalState'
+import { entries, firstMessages, lastInputAt, mailHolds, isHeld, inputWithin } from './terminalState'
 import type { FirstMessage } from './terminalTypes'
 import { replaying, screenLines } from './terminalScreen'
 import { sendMessage } from './terminalSend'
@@ -49,6 +49,7 @@ export function sendWhenReady(
     text,
     vendor: files.vendor,
     attachments: files.attachments,
+    waitsForTurn: !!turnCome,
     lastOutputAt: 0,
     since: Date.now(),
     timer: setInterval(() => {
@@ -63,7 +64,9 @@ export function sendWhenReady(
         void Promise.resolve(sent).then((went) => onDone?.(went))
       }
       // Waiting for its worktree's setup: the time to get ready has not begun.
-      if (isHeld(sessionId)) m.since = now
+      // A go-on for a tab not shown yet likewise: nothing is drawn there to be ready, so it is not
+      // given up, and counts from when the tab is shown.
+      if (isHeld(sessionId) || (turnCome && !d?.opened)) m.since = now
       if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || e?.status === 'exited') {
         d?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the first message: the agent did not get ready')}]\x1b[0m\r\n`)
         finish(false)
@@ -109,6 +112,12 @@ export function sendWhenReady(
       }
       if (now - m.lastOutputAt < quiet) return
       if (m.toldWaiting && (!['waiting', 'running', 'quiet'].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS))) return
+      // A go-on never goes in over words in the box (another message being typed, or someone's own):
+      // it waits, the clock stopped, until the box is empty.
+      if (turnCome && (mailHolds.has(sessionId) || (e.vendor === 'claude' && claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) === false))) {
+        m.since = now
+        return
+      }
       // Ready, but its turn has not come (see goOnNow): the clock stops meanwhile.
       if (turnCome && !turnCome()) {
         m.since = now

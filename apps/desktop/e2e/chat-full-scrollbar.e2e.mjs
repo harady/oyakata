@@ -196,7 +196,11 @@ try {
   assert.ok(steps > 0, `the start of the part read is reached by scrolling: ${steps}`)
   await chat.getByText('Loading earlier messages').waitFor({ state: 'detached', timeout: 30_000 })
   await page.waitForTimeout(300)
-  const now = await topRow()
+  // The row that was at the top, where it is now: the rows above it in view are drawn as they come in.
+  const now = await list.evaluate((el, text) => {
+    const row = [...el.children].find((c) => !c.classList.contains('chat-history-space') && c.textContent.slice(0, 60) === text)
+    return row ? { text, top: Math.round(row.offsetTop - el.scrollTop) } : null
+  }, was?.text)
   const upHeld = await mostHeld()
   console.log(`scrolled up ${steps} steps from question ${at30}: the top of the view was "${was?.text.slice(0, 20)}" at ${was?.top} as what came before was read, is "${now?.text.slice(0, 20)}" at ${now?.top}; the main thread's own work at most ${upHeld} ms at a time`)
   assert.equal(now?.text, was?.text, 'the view stays on the turn it was on')

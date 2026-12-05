@@ -57,7 +57,7 @@ import { droppedFiles } from './files'
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, lastInputAt, composing, typedAfterMail, firstMessages, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt } from './terminalState'
 import type { Drawing, Entry } from './terminalTypes'
 import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus } from './terminalStatus'
-import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted } from './terminalGoOn'
+import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince } from './terminalGoOn'
 import { sendWhenReady } from './terminalFirstMessage'
 import { typeMail, mailNotTypedWhy, mailNotNow } from './terminalMail'
 import { sendMessage, SUBMIT_AFTER_MS, SUBMIT_CHECK_MS, unsentInBox, goOnWords, pasteFiles } from './terminalSend'
@@ -464,6 +464,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   // Its turn was cut short when the app went away: ask it to go on once it is ready, and its turn
   // has come (see goOnNow). Set up before it starts, so its first output counts towards being ready.
   if (plan.resumed && (await wasInterrupted(session.id))) {
+    goOnSince.set(session.id, Date.now())
     sendWhenReady(session.id, goOnWords(), undefined, undefined, () => goOnNow(session.id))
   }
   const task = commandShells.get(session.id)
@@ -553,6 +554,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     // Its turn was cut short when the app went away: asked to go on when its turn has come, as a
     // terminal's is.
     if (plan.resumed && (await wasInterrupted(session.id))) {
+      goOnSince.set(session.id, Date.now())
       const timer = setInterval(() => {
         const now = entries.get(session.id)
         if (now === e && now.status !== 'exited') {
