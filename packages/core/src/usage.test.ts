@@ -82,8 +82,10 @@ test('vendors are ordered by sessions started in the last 7 days, ties keeping t
     { vendor: 'codex' as const, createdAt: NOW - 2 * day },
     { vendor: 'grok' as const, createdAt: NOW - 3 * day },
     { vendor: 'claude' as const, createdAt: NOW - 8 * day },
+    { vendor: 'claude' as const, createdAt: NOW - 30 * day, lastActiveAt: NOW - 2 * day },
+    { vendor: 'claude' as const, createdAt: NOW - 30 * day, lastActiveAt: NOW - day },
   ]
-  assert.deepEqual(orderVendorsByUse(sessions, NOW, base), ['codex', 'grok', 'claude', 'antigravity'])
+  assert.deepEqual(orderVendorsByUse(sessions, NOW, base), ['claude', 'codex', 'grok', 'antigravity'])
 })
 
 test('levels, reset times and ages read as short words', () => {

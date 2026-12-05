@@ -249,14 +249,15 @@ export function formatAgo(at: number, now: number): string {
 }
 
 /**
- * Vendors in the order the usage bar and list show them: the one used for the
- * most sessions in the last 7 days first, so a person's main agent leads. Equal
+ * Vendors in the order the usage bar and list show them: the one with the
+ * most sessions active in the last 7 days first, so a person's main agent leads. Equal
  * counts keep the order of `base`. (Ordering by how full a plan is would put
  * the cheapest plan first; a fixed order leaves an unused vendor on the left.)
+ * Reads only what the state already holds: each session's vendor and last activity.
  */
-export function orderVendorsByUse(sessions: { vendor: VendorId; createdAt: number }[], now: number, base: readonly VendorId[]): VendorId[] {
+export function orderVendorsByUse(sessions: { vendor: VendorId; createdAt: number; lastActiveAt?: number }[], now: number, base: readonly VendorId[]): VendorId[] {
   const since = now - 7 * 24 * 60 * 60 * 1000
-  const count = (v: VendorId) => sessions.filter((s) => s.vendor === v && s.createdAt >= since).length
+  const count = (v: VendorId) => sessions.filter((s) => s.vendor === v && (s.lastActiveAt ?? s.createdAt) >= since).length
   const counts = new Map(base.map((v) => [v, count(v)]))
   return [...base].sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0))
 }
