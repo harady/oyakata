@@ -3,7 +3,7 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { createContext, isValidElement, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type SyntheticEvent, type RefObject } from 'react'
+import { createContext, isValidElement, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -42,7 +42,6 @@ import {
   type ChatTodo,
   summarizeToolRun,
   type ChatToolRun,
-  type ToolKind,
   reduceChat,
   shedToolDetail,
   steeredIn,
@@ -72,8 +71,9 @@ import * as approvals from './approvals'
 import { chatTerminal, LINK_MENU_EVENT, OPEN_CHIP_EVENT, type TerminalLink } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
-import { fileExists, openFile, showChatImage, type ChatFileOrigin } from './files'
+import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
+import { DiffView } from './chatDiff'
 import { recordSteer, useSteerTimes } from './steers'
 import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
 import { ATTACH_EVENT, AttachmentList, useFileDrop, type PendingAttachment } from './attachments'
@@ -86,6 +86,12 @@ import { ChatFind, rangeOfChatMatch, type ChatFindMatch, type ChatFindOutside } 
 import { turnAtHeight, turnFrom, turnTops, type ChatOutline } from '../../shared/chatOutline'
 import { RowHeights, rowAtHeight, widthStep } from './chatHeights'
 import type { DiffHit } from './changesFind'
+import { clipboardCode, compactNumber, elapsedText, runSentence, SAFE_CHAT_IMAGE, SAFE_IMAGE, shortPath } from './chatFormat'
+import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, Rewind, SentNow, useWholeWhenOpen, type RewindRequest } from './chatContexts'
+import { openRows, useRememberedOpen } from './chatOpenRows'
+
+// App imports the type from here.
+export type { RewindRequest }
 
 /**
  * A session's conversation as read so far, and where in its file the reading got to. Kept while
@@ -203,19 +209,6 @@ async function readWhole(c: Conversation, toolIds: readonly string[]): Promise<v
   if (!changed) return
   c.view = { ...c.view, items }
   for (const l of c.listeners) l()
-}
-
-/** Reads calls kept short again, for the conversation the chat shows (see readWhole). */
-const ReadWhole = createContext<(toolIds: readonly string[]) => void>(() => {})
-
-/** Once a row is open, reads again in full the calls it shows that were kept short (null: none). */
-function useWholeWhenOpen(open: boolean, toolIds: readonly string[] | null): void {
-  const read = useContext(ReadWhole)
-  // Compared as text: the list is made anew on each render.
-  const ids = toolIds?.join(' ') ?? ''
-  useEffect(() => {
-    if (open && ids) read(ids.split(' '))
-  }, [open, ids, read])
 }
 
 /** Conversations kept while no chat shows them. */
@@ -456,8 +449,6 @@ function useConversation(session: Session): ConversationView {
   )
 }
 
-const SAFE_IMAGE = /^(https?:|data:image\/(png|jpeg|gif|webp);base64,)/
-
 /** The least and the most time between the steps of an answer typed into the agent's selector. */
 const STEP_MIN_MS = 250
 const STEP_MAX_MS = 3000
@@ -488,11 +479,6 @@ function typeStepByStep(sessionId: string, steps: readonly KeyStep[]): boolean {
   }
   setTimeout(look, 50)
   return true
-}
-
-/** Code copied from the chat, with the line endings the platform's editors expect. */
-function clipboardCode(code: string): string {
-  return navigator.userAgent.includes('Windows') ? code.replace(/\r?\n/g, '\r\n') : code
 }
 
 function CopyIcon() {
@@ -829,19 +815,6 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compac
   )
 }
 
-/** A count in the language's short form, to three figures: 108K, or 10.8万 in Japanese. */
-function compactNumber(n: number): string {
-  return new Intl.NumberFormat(currentLanguage(), { notation: 'compact', maximumSignificantDigits: 3 }).format(n)
-}
-
-/** 7s, 1m 05s, 1h 02m: short, as the turn's time is shown while it runs. */
-function elapsedText(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`
-  const m = Math.floor(seconds / 60)
-  if (m < 60) return `${m}m ${String(seconds % 60).padStart(2, '0')}s`
-  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
-}
-
 /** A row shows at most this many images at its end; more, and the last place counts the rest ("+N"). */
 const ROW_IMAGES = 4
 /** The bounds of an image at the end of a row, in CSS pixels. */
@@ -953,9 +926,6 @@ function ChatImage(props: { src: string; name: string }) {
     </button>
   )
 }
-
-/** An image of the chat: a pasted one as its data, or one a tool gave as the app's address for it. */
-const SAFE_CHAT_IMAGE = /^(data:image\/(png|jpeg|gif|webp);base64,|oyakata-image:\/\/(chat|codex)\/)/
 
 /** A tool row's state and the mark it shows. */
 function toolState(tool: ChatTool): { state: 'running' | 'error' | 'done'; icon: string; label: string } {
@@ -1077,37 +1047,6 @@ function PlainToolRow(props: { tool: ChatTool }) {
   )
 }
 
-/** Where the conversation and the files it names belong. */
-const ChatLocation = createContext<{ folder: string; origin?: ChatFileOrigin }>({ folder: '' })
-
-/** The user's messages Send now brought into a turn, marked as such. */
-const NO_STEERED_MESSAGES: ReadonlySet<string> = new Set()
-const SentNow = createContext(NO_STEERED_MESSAGES)
-const ChatFindTarget = createContext<string | undefined>(undefined)
-/**
- * Rows the person opened or closed (a tool call, a turn's steps, its changes), by their block: one
- * that leaves the page as the person reads elsewhere comes back as it was.
- */
-const openRows = new Map<string, boolean>()
-function useRememberedOpen(key: string): { open: boolean; onToggle: (e: SyntheticEvent<HTMLDetailsElement>) => void } {
-  const [open, setOpen] = useState(() => openRows.get(key) ?? false)
-  return {
-    open,
-    onToggle: (e) => {
-      const now = e.currentTarget.open
-      if (now === open) return
-      setOpen(now)
-      openRows.delete(key)
-      openRows.set(key, now)
-      // Kept for the rows opened most recently.
-      if (openRows.size > 2000) openRows.delete(openRows.keys().next().value!)
-    },
-  }
-}
-
-/** Brings the conversation back to its latest and follows it again (answering the agent does). */
-const FollowLatest = createContext<() => void>(() => {})
-
 /** Keep the number of blocks the browser lays out bounded, even when reading far back. */
 const CHAT_WINDOW = 80
 const CHAT_OVERSCAN = 20
@@ -1159,239 +1098,12 @@ export function restoreChatViews(kept: unknown): void {
   }
 }
 
-/** A path as short as it can be: from the session's folder when it is inside it. */
-function shortPath(path: string, folder: string): string {
-  const norm = (p: string) => p.replace(/\\/g, '/')
-  const p = norm(path)
-  const f = norm(folder).replace(/\/$/, '')
-  return f && p.toLowerCase().startsWith(`${f.toLowerCase()}/`) ? p.slice(f.length + 1) : p
-}
-
 /** Lines added and removed, in their colors: "+3 −1". */
 function LineCounts(props: { added: number; removed: number }) {
   return (
     <span className="line-counts">
       <span className="added">+{props.added}</span> <span className="removed">−{props.removed}</span>
     </span>
-  )
-}
-
-// How diffs are shown, the same for every diff and kept for this viewer: line numbers and wrapping.
-interface DiffPrefs {
-  numbers: boolean
-  wrap: boolean
-}
-const DIFF_PREFS_KEY = 'oyakata.diffView'
-let diffPrefs: DiffPrefs = (() => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(DIFF_PREFS_KEY) ?? '{}') as Partial<DiffPrefs>
-    return { numbers: saved.numbers !== false, wrap: saved.wrap !== false }
-  } catch {
-    return { numbers: true, wrap: true }
-  }
-})()
-const diffPrefListeners = new Set<() => void>()
-function setDiffPrefs(next: DiffPrefs): void {
-  diffPrefs = next
-  try {
-    localStorage.setItem(DIFF_PREFS_KEY, JSON.stringify(next))
-  } catch {
-    // Kept for this window only.
-  }
-  for (const l of diffPrefListeners) l()
-}
-function useDiffPrefs(): DiffPrefs {
-  return useSyncExternalStore(
-    (l) => {
-      diffPrefListeners.add(l)
-      return () => diffPrefListeners.delete(l)
-    },
-    () => diffPrefs,
-  )
-}
-
-/** Where each change (a run of added and removed lines) starts, and the line after it ends. */
-function changeRuns(lines: readonly DiffLine[]): { start: number; end: number }[] {
-  const runs: { start: number; end: number }[] = []
-  lines.forEach((l, i) => {
-    const changed = l.kind === 'add' || l.kind === 'del'
-    const last = runs[runs.length - 1]
-    if (changed && last && last.end === i) last.end = i + 1
-    else if (changed) runs.push({ start: i, end: i + 1 })
-  })
-  return runs
-}
-
-/** Notes on a diff's lines (see diffNotes.tsx): what shows under a line, and leaving one on it. */
-export interface DiffLineNotes {
-  /** Under a line: its notes, and the box while one is being written there. */
-  under: (line: DiffLine) => ReactNode
-  /** A note begun on a line (one in the file as changed: kept or added). */
-  onAdd: (line: DiffLine) => void
-}
-
-/**
- * Changed lines, marked as added (+), removed (−) or kept, with their numbers in the file when
- * known. Its bar steps through the changes (also F7 and Shift+F7 while the diff has the focus)
- * and turns line numbers and wrapping on and off. With `notes`, a line of the file as changed
- * takes a note (its + in the margin), shown under it.
- */
-export function DiffView(props: {
-  lines: readonly DiffLine[]
-  notes?: DiffLineNotes
-  lineControls?: ReadonlyMap<number, ReactNode>
-  ignoreTrim?: boolean
-  trimUnavailable?: boolean
-  onToggleIgnoreTrim?: () => void
-  findMatch?: DiffHit
-}) {
-  const prefs = useDiffPrefs()
-  const ref = useRef<HTMLPreElement>(null)
-  const mark = useRef<HTMLElement>(null)
-  const [chosen, setAt] = useState(-1)
-  const hasNotes = !!props.notes
-  const lineKeys = useMemo(() => {
-    if (!hasNotes) return undefined
-    const occurrences = new Map<string, number>()
-    return props.lines.map((line, index) => {
-      const coordinate = line.newNo !== undefined ? `after:${line.newNo}` : line.oldNo !== undefined ? `before:${line.oldNo}` : null
-      if (coordinate === null) return index
-      // An editor belongs to a file line, even when revealing context moves its displayed row.
-      const occurrence = occurrences.get(coordinate) ?? 0
-      occurrences.set(coordinate, occurrence + 1)
-      return `${coordinate}:${occurrence}`
-    })
-  }, [hasNotes, props.lines])
-  const runs = changeRuns(props.lines)
-  // The lines can be replaced (an edit's result brings its line numbers) with fewer changes.
-  const at = chosen < runs.length ? chosen : -1
-  const known = props.lines.some((l) => l.oldNo !== undefined || l.newNo !== undefined)
-  const numbers = known && prefs.numbers
-  useLayoutEffect(() => { mark.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [props.findMatch])
-  if (!props.lines.length) return null
-  const go = (step: 1 | -1) => {
-    if (!runs.length) return
-    const next = at < 0 ? (step > 0 ? 0 : runs.length - 1) : (at + step + runs.length) % runs.length
-    setAt(next)
-    const pre = ref.current
-    const line = pre?.children[runs[next]!.start] as HTMLElement | undefined
-    // The diff is the lines' offset parent (position: relative), so offsetTop is from its top.
-    if (pre && line) pre.scrollTop = line.offsetTop - 6
-  }
-  const current = at >= 0 ? runs[at] : undefined
-  return (
-    <div className="diff-box">
-      <div className="diff-tools" role="toolbar" aria-label={t('Diff')}>
-        {runs.length > 0 && (
-          <span className="diff-count" aria-live="polite">
-            {at >= 0 ? t('{n} of {total}', { n: at + 1, total: runs.length }) : t(runs.length === 1 ? '1 change' : '{n} changes', { n: runs.length })}
-          </span>
-        )}
-        <button className="mini" disabled={runs.length === 0} title={t('Previous change (Shift+F7)')} aria-label={t('Previous change')} onClick={() => go(-1)}>
-          ↑
-        </button>
-        <button className="mini" disabled={runs.length === 0} title={t('Next change (F7)')} aria-label={t('Next change')} onClick={() => go(1)}>
-          ↓
-        </button>
-        <button
-          className="mini"
-          aria-pressed={numbers}
-          disabled={!known}
-          aria-label={t('Line numbers')}
-          title={known ? t('Line numbers') : t('Line numbers are not known for this change')}
-          onClick={() => setDiffPrefs({ ...prefs, numbers: !prefs.numbers })}
-        >
-          #
-        </button>
-        <button className="mini" aria-pressed={prefs.wrap} title={t('Wrap long lines')} aria-label={t('Wrap long lines')} onClick={() => setDiffPrefs({ ...prefs, wrap: !prefs.wrap })}>
-          ↩
-        </button>
-        {props.onToggleIgnoreTrim && (
-          <button
-            className="mini"
-            disabled={props.trimUnavailable}
-            aria-pressed={props.ignoreTrim}
-            title={t('Hide changes to leading and trailing whitespace')}
-            aria-label={t('Hide changes to leading and trailing whitespace')}
-            onClick={props.onToggleIgnoreTrim}
-          >¶</button>
-        )}
-      </div>
-      {props.trimUnavailable && (
-        <p className="changes-note">{t('This diff is truncated. Hiding whitespace-only changes is unavailable.')}</p>
-      )}
-      {props.ignoreTrim && runs.length === 0 && (
-        <p className="changes-note">{t('Only leading or trailing whitespace changed.')}</p>
-      )}
-      <pre
-        ref={ref}
-        className={`diff ${prefs.wrap ? '' : 'nowrap'} ${numbers ? 'numbered' : ''}`}
-        tabIndex={0}
-        aria-label={t('Changes')}
-        onKeyDown={(e) => {
-          // Ctrl+Shift+A: a note on the change shown now (the first one before any is stepped to),
-          // on the diff itself; the box being written in keeps its own keys.
-          const noteKey = !e.altKey && !e.metaKey && (
-            e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'a' ||
-            !e.ctrlKey && !e.shiftKey && e.key === 'c'
-          )
-          if (props.notes && e.target === e.currentTarget && noteKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-            const run = current ?? runs[0]
-            const line = run ? props.lines.slice(run.start, run.end).find((l) => l.newNo !== undefined) : props.lines.find((l) => l.newNo !== undefined)
-            if (line) {
-              e.preventDefault()
-              props.notes.onAdd(line)
-            }
-            return
-          }
-          if (e.key !== 'F7') return
-          e.preventDefault()
-          go(e.shiftKey ? -1 : 1)
-        }}
-      >
-        {props.lines.map((l, i) =>
-          l.kind === 'gap' ? (
-            <span key={i} className="diff-line gap">
-              {props.lineControls?.get(i) ?? '⋯'}{'\n'}
-            </span>
-          ) : (
-            <span key={lineKeys?.[i] ?? i} className={`diff-line ${l.kind} ${current && i >= current.start && i < current.end ? 'current' : ''}`}>
-              {props.lineControls?.get(i)}
-              {props.notes && l.newNo !== undefined && (
-                <button
-                  type="button"
-                  className="diff-note-add"
-                  aria-label={t('Add a note on line {n}', { n: l.newNo })}
-                  title={t('Add a note on line {n}', { n: l.newNo })}
-                  aria-keyshortcuts="C"
-                  onClick={() => props.notes?.onAdd(l)}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'c' || e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing || e.keyCode === 229) return
-                    e.preventDefault()
-                    if (!e.repeat) props.notes?.onAdd(l)
-                  }}
-                />
-              )}
-              {numbers && (
-                <>
-                  <span className="diff-no">{l.oldNo ?? ''}</span>
-                  <span className="diff-no">{l.newNo ?? ''}</span>
-                </>
-              )}
-              {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}
-              {' '}{props.findMatch?.line === i ? <>
-                {l.text.slice(0, props.findMatch.start)}
-                <mark className="diff-find-hit" ref={mark}>{l.text.slice(props.findMatch.start, props.findMatch.end)}</mark>
-                {l.text.slice(props.findMatch.end)}
-              </> : l.text}
-              {'\n'}
-              {/* Inside the line, so the lines stay the diff's children one for one (stepping through changes counts them). */}
-              {props.notes?.under(l)}
-            </span>
-          ),
-        )}
-      </pre>
-    </div>
   )
 }
 
@@ -1439,21 +1151,6 @@ function TurnChangesCard(props: { id: string; files: readonly ChangedFile[]; too
       {problem && <div className="composer-note ask">{problem}</div>}
     </details>
   )
-}
-
-/** What a run of tool calls did, in words: "Read 2 files · Ran 1 command". */
-function runSentence(kinds: readonly { kind: ToolKind; count: number }[]): string {
-  const words: Record<ToolKind, [string, string]> = {
-    read: ['Read 1 file', 'Read {n} files'],
-    search: ['Searched once', 'Searched {n} times'],
-    edit: ['Edited 1 file', 'Edited {n} files'],
-    run: ['Ran 1 command', 'Ran {n} commands'],
-    fetch: ['Fetched 1 page', 'Fetched {n} pages'],
-    agent: ['Ran 1 agent', 'Ran {n} agents'],
-    image: ['Generated 1 image', 'Generated {n} images'],
-    other: ['1 other tool call', '{n} other tool calls'],
-  }
-  return kinds.map(({ kind, count }) => t(words[kind][count === 1 ? 0 : 1], { n: count })).join(' · ')
 }
 
 /**
@@ -1572,27 +1269,6 @@ function PastedText(props: { text: string }) {
   )
 }
 
-/**
- * Taking a chat-only session back to before one of its messages, between turns.
- */
-const Rewind = createContext<{
-  vendor: 'claude' | 'codex'
-  busy: boolean
-  /** Resolves with why it could not, or null once done. */
-  go: (req: RewindRequest) => Promise<string | null>
-  /** The files putting them back to before this message changes. */
-  filesSince: (messageId: string) => ChangedFile[]
-} | null>(null)
-
-/**
- * What a rewind puts back, as the agent's own rewind offers it: the files and the conversation,
- * only the conversation, or only the files. `after`: where the conversation stood before the
- * message `messageId`; `text`: the message, put back in the box.
- */
-export type RewindRequest = { text: string } & (
-  | { vendor: 'claude'; mode: 'both' | 'conversation' | 'code'; after: string | null; messageId: string }
-  | { vendor: 'codex'; beforeTurn: string }
-)
 type RewindMode = Extract<RewindRequest, { vendor: 'claude' }>['mode']
 
 /** "Rewind to here" beside a message the user typed, offering what the agent's own rewind does. */

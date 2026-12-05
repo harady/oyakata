@@ -1,0 +1,63 @@
+import type { FitAddon } from '@xterm/addon-fit'
+import type { SearchAddon } from '@xterm/addon-search'
+import type { Terminal } from '@xterm/xterm'
+import type { SessionStatus, VendorId } from '@oyakata/core'
+import type { StatusSource } from '../../shared/api'
+
+export interface Drawing {
+  term: Terminal
+  fit: FitAddon
+  host: HTMLDivElement
+  /** Reads the screen once its output settles (Claude Code's permission mode). */
+  screenTimer: ReturnType<typeof setTimeout> | null
+  /** Finds text in the terminal; loaded the first time it is searched. */
+  search: SearchAddon | null
+  opened: boolean
+  awaitingReplay: boolean
+  replaying: boolean
+  replayCompleted?: true
+  linesBack: number
+  detached?: { window: Window; button: HTMLButtonElement }
+  /** A key that may have cleared the idle Claude Code composer, awaiting its next live draw. */
+  claudeDraftCancelAt?: number
+}
+
+export interface Entry {
+  vendor: VendorId
+  drawing?: Drawing
+  /** The size at which the program printed the output we will replay. */
+  released?: { cols: number; rows: number; linesBack: number }
+  exit?: { code: number; tail: string }
+  /** As where its process runs keeps it (see shared/statusTracker.ts), told by the main process. */
+  status: SessionStatus
+  /** Started, its status not told yet: not to be started again meanwhile (shown while started in turn). */
+  starting?: boolean
+  statusSource: StatusSource
+  /** Counts every status change, so a sender can tell whether anything happened since. */
+  changes: number
+  /**
+   * Claude Code in its stream mode (a chat with no terminal): its terminal here stays empty, and
+   * messages and interrupts go to the main process as lines (see claudeStreamSessions.ts).
+   */
+  stream: boolean
+  /** Why its process failed, when it said (a stream-mode session's error output). */
+  exitError?: string
+  /** A hidden screen was already replayed for held mail in this idle period. */
+  mailScreenReplayed?: true
+  /**
+   * Since when held mail has found no input box on its screen in this idle period, and whether the
+   * log has been told what the screen showed instead (see mailNotTypedWhy).
+   */
+  noInputBoxSince?: number
+  noInputBoxTold?: true
+  /** A plain example may look exactly like someone's draft. Keep evidence of input until it is sent. */
+  claudeDraftEdited?: true
+  claudeEnterPending?: true
+}
+
+export type StatusListener = (sessionId: string, status: SessionStatus) => void
+
+export interface KnownVendorSession {
+  sessionId: string
+  vendorSessionId: string
+}

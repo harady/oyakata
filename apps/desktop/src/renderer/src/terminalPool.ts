@@ -77,60 +77,9 @@ import { droppedFiles, openFile } from './files'
 import { openInBrowser } from './browserOpen'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
 
-interface Drawing {
-  term: Terminal
-  fit: FitAddon
-  host: HTMLDivElement
-  /** Reads the screen once its output settles (Claude Code's permission mode). */
-  screenTimer: ReturnType<typeof setTimeout> | null
-  /** Finds text in the terminal; loaded the first time it is searched. */
-  search: SearchAddon | null
-  opened: boolean
-  awaitingReplay: boolean
-  replaying: boolean
-  replayCompleted?: true
-  linesBack: number
-  detached?: { window: Window; button: HTMLButtonElement }
-  /** A key that may have cleared the idle Claude Code composer, awaiting its next live draw. */
-  claudeDraftCancelAt?: number
-}
+import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions } from './terminalState'
+import type { Drawing, Entry, StatusListener, KnownVendorSession } from './terminalTypes'
 
-interface Entry {
-  vendor: VendorId
-  drawing?: Drawing
-  /** The size at which the program printed the output we will replay. */
-  released?: { cols: number; rows: number; linesBack: number }
-  exit?: { code: number; tail: string }
-  /** As where its process runs keeps it (see shared/statusTracker.ts), told by the main process. */
-  status: SessionStatus
-  /** Started, its status not told yet: not to be started again meanwhile (shown while started in turn). */
-  starting?: boolean
-  statusSource: StatusSource
-  /** Counts every status change, so a sender can tell whether anything happened since. */
-  changes: number
-  /**
-   * Claude Code in its stream mode (a chat with no terminal): its terminal here stays empty, and
-   * messages and interrupts go to the main process as lines (see claudeStreamSessions.ts).
-   */
-  stream: boolean
-  /** Why its process failed, when it said (a stream-mode session's error output). */
-  exitError?: string
-  /** A hidden screen was already replayed for held mail in this idle period. */
-  mailScreenReplayed?: true
-  /**
-   * Since when held mail has found no input box on its screen in this idle period, and whether the
-   * log has been told what the screen showed instead (see mailNotTypedWhy).
-   */
-  noInputBoxSince?: number
-  noInputBoxTold?: true
-  /** A plain example may look exactly like someone's draft. Keep evidence of input until it is sent. */
-  claudeDraftEdited?: true
-  claudeEnterPending?: true
-}
-
-type StatusListener = (sessionId: string, status: SessionStatus) => void
-
-const entries = new Map<string, Entry>()
 /** The shell each Shell session's terminal was started with (changing the setting does not change a running one). One started before this was kept is not here: its shell is not known. */
 const STARTED_SHELL_KEY = 'oyakata:started-shell:'
 const startedShells = new Map<string, string | undefined>()
@@ -170,11 +119,6 @@ function screenChanged(id: string): void {
 
 type VendorSessionListener = (sessionId: string, vendorSessionId: string) => void
 const vendorSessionListeners = new Set<VendorSessionListener>()
-interface KnownVendorSession {
-  sessionId: string
-  vendorSessionId: string
-}
-let knownVendorSessions: () => KnownVendorSession[] = () => []
 
 /** Terminal colors matching the app's light and dark palettes. */
 const TERMINAL_THEMES = {
@@ -246,17 +190,7 @@ export function setAppearance(next: Appearance): void {
   }
 }
 
-let pool: HTMLDivElement | null = null
 let wired = false
-
-function poolElement(): HTMLDivElement {
-  if (!pool) {
-    pool = document.createElement('div')
-    pool.style.cssText = 'position:fixed;left:-10000px;top:0;width:800px;height:600px;visibility:hidden'
-    document.body.appendChild(pool)
-  }
-  return pool
-}
 
 function wireIpc(): void {
   if (wired) return
@@ -964,7 +898,7 @@ export function canOpenTerminalWindow(id: string): boolean {
   const e = entries.get(id)
   const d = e?.drawing
   if (!e || !d?.opened || e.stream || e.status === 'exited' || e.status === 'not-started') return false
-  return !!d.detached || (!!d.host.parentElement && d.host.parentElement !== pool)
+  return !!d.detached || (!!d.host.parentElement && d.host.parentElement !== currentPool())
 }
 
 function moveTerminalDrawing(d: Drawing, container: HTMLElement): void {
@@ -1027,7 +961,7 @@ export function openTerminalWindow(session: Session): void {
     if (entries.get(id)?.drawing !== d) return
     const pane = original?.isConnected ? original : poolElement()
     moveTerminalDrawing(d, pane)
-    if (pane === pool) parkDrawing(id, true)
+    if (pane === currentPool()) parkDrawing(id, true)
     else showSession(id)
   }, { once: true })
   showSession(id)
@@ -1048,7 +982,7 @@ export function startHidden(session: Session): void {
 function openHiddenDrawing(session: Session, e: Entry): Drawing {
   const d = makeDrawing(session, e)
   openTerminal(d)
-  if (d.host.parentElement === pool && !parked.has(session.id)) parkDrawing(session.id, false)
+  if (d.host.parentElement === currentPool() && !parked.has(session.id)) parkDrawing(session.id, false)
   return d
 }
 
@@ -1179,7 +1113,7 @@ function scheduleRelease(): void {
   for (const [id, at] of [...parked].reverse()) {
     const e = entries.get(id)
     const d = e?.drawing
-    if (!e || !d || e.stream || d.host.parentElement !== pool) {
+    if (!e || !d || e.stream || d.host.parentElement !== currentPool()) {
       parked.delete(id)
       continue
     }
@@ -1800,7 +1734,7 @@ function tellNoInputBox(id: string): void {
   const facts = [
     `${e.vendor}, ${e.status}`,
     `${d.term.cols}x${d.term.rows}, ${b.type} screen, cursor at ${b.cursorX},${b.cursorY}`,
-    !d.host.isConnected ? 'not in the page' : pool && d.host.parentElement === pool ? 'parked' : d.host.offsetParent === null ? 'not shown' : 'shown',
+    !d.host.isConnected ? 'not in the page' : currentPool() && d.host.parentElement === currentPool() ? 'parked' : d.host.offsetParent === null ? 'not shown' : 'shown',
     looksAfter(id) ? 'looked after here' : 'looked after by another window',
     e.mailScreenReplayed ? 'drawn anew' : 'not drawn anew',
     replaying(d) ? 'still drawing' : 'drawn',
@@ -1818,7 +1752,7 @@ function replayHiddenMailScreen(id: string): void {
   const e = entries.get(id)
   const d = e?.drawing
   if (!e || (e.vendor !== 'claude' && e.vendor !== 'codex') || e.status === 'working' || !d?.opened || replaying(d) || !looksAfter(id) || e.mailScreenReplayed) return
-  if (d.host.parentElement !== pool && d.host.offsetParent !== null) return
+  if (d.host.parentElement !== currentPool() && d.host.offsetParent !== null) return
   if (Date.now() - (outputAt.get(id) ?? 0) < READY_AFTER_QUIET_MS) return
   e.mailScreenReplayed = true
   const { baseY, viewportY } = d.term.buffer.active
@@ -2042,22 +1976,7 @@ export async function continueInChat(session: Session): Promise<void> {
   await start(session, e, d)
 }
 
-let settingsSource: () => AppSettings | undefined = () => undefined
-/** The app's sessions, for what one's start depends on (see planLaunch). */
-let sessionsSource: () => readonly Session[] = () => []
-export function setSessionsSource(source: () => readonly Session[]): void {
-  sessionsSource = source
-}
-
-/** Tells the pool where the app settings are (the command each vendor starts with). */
-export function setSettingsSource(source: () => AppSettings | undefined): void {
-  settingsSource = source
-}
-
-/** Tells the pool which vendor conversation ID each session has. */
-export function setVendorSessionIdSource(source: () => KnownVendorSession[]): void {
-  knownVendorSessions = source
-}
+export { setSessionsSource, setSettingsSource, setVendorSessionIdSource } from './terminalState'
 
 type StartOptionsListener = (sessionId: string, options: LaunchOptions | undefined) => void
 const startOptionsListeners = new Set<StartOptionsListener>()
@@ -2234,7 +2153,7 @@ export function holdTerminalSizes(hold: boolean): void {
 }
 
 function safeFit(e: Drawing): void {
-  if (holdingSizes || !e.opened || replaying(e) || e.host.parentElement === pool) return
+  if (holdingSizes || !e.opened || replaying(e) || e.host.parentElement === currentPool()) return
   // A terminal behind the chat view is hidden: it keeps its last size, rather than being
   // squeezed to a few columns, which would make the agent draw its screens that narrow.
   if (e.host.offsetParent === null) return

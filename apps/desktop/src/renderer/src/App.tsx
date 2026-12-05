@@ -173,7 +173,6 @@ import {
   setVendorSessionId,
   setLaunchParent,
   setSessionsParent,
-  sameFolder,
   parentsInList,
   rewindConversation,
   splitPane,
@@ -2298,8 +2297,9 @@ export function App() {
       (shownSession.view === 'chat' || runsChatOnly(shownSession)) && !folderGone(shownSession)
       ? () => cycleTranscriptView(shownSession)
       : undefined,
+    // Its chat when it is shown as one, else its terminal.
     findInTerminal:
-      shownSession && !shownSession.draft && (shownSession.vendor === 'codex' || (!(shownSession.view === 'chat' && hasChatView(shownSession.vendor)) && !runsChatOnly(shownSession)))
+      shownSession && !shownSession.draft
         ? () => setSearch((s) => ({ sessionId: shownSession.id, n: (s?.sessionId === shownSession.id ? s.n : 0) + 1 }))
         : undefined,
     modelMenu: shownSession && !shownSession.draft && !folderGone(shownSession) && hasLaunchOptions(shownSession.vendor)
@@ -3093,6 +3093,18 @@ function Sidebar(props: {
   const worktreeSelectionAnchor = useRef<string | null>(null)
   const [projectOrder, setProjectOrder] = useState(() => loadSidebarKeys(PROJECT_ORDER_KEY))
   const draggedProject = useRef<string | null>(null)
+  // While the pointer is over the list or pressed on it, the order stays as it was shown (a row
+  // does not move away as it is about to be pressed); it follows the new order once the pointer leaves.
+  const [sessionsPointerOver, setSessionsPointerOver] = useState(false)
+  const [sessionsPressed, setSessionsPressed] = useState(false)
+  const shownOrder = useRef<{ basis: string; groups: string[]; rows: Map<string, string[]> } | null>(null)
+  useEffect(() => {
+    if (!sessionsPressed) return
+    const release = () => setSessionsPressed(false)
+    const events = ['pointerup', 'pointercancel', 'dragend', 'drop'] as const
+    for (const name of events) window.addEventListener(name, release)
+    return () => { for (const name of events) window.removeEventListener(name, release) }
+  }, [sessionsPressed])
   const [projectDrop, setProjectDrop] = useState<string | null>(null)
   const clearWorktreeSelection = () => {
     setSelectedWorktreeRows([])
@@ -3202,6 +3214,28 @@ function Sidebar(props: {
     const rank = (key: string) => ranks.get(key) ?? ranks.size
     groups.sort((a, b) => rank(a.key) - rank(b.key))
   }
+  // What the user chose (the view, a pin, a move under another, a session added or removed) shows at once;
+  // only the movement that comes of activity (what was last active) waits for the pointer to leave.
+  const orderBasis = JSON.stringify([listView, pullFilter, listed.map((s) => [s.id, s.pinned, s.archived, s.nestedUnder])])
+  if (sessionsPointerOver || sessionsPressed || rowMenu) {
+    // Keep the order last shown; what is new goes to the end of its group until the pointer leaves.
+    const kept = shownOrder.current
+    if (kept && kept.basis === orderBasis) {
+      const rankIn = (keys: string[]) => {
+        const ranks = new Map(keys.map((key, i) => [key, i]))
+        return (key: string) => ranks.get(key) ?? ranks.size
+      }
+      const groupRank = rankIn(kept.groups)
+      groups.sort((a, b) => groupRank(a.key) - groupRank(b.key))
+      groups.forEach((g, i) => {
+        const rowRank = rankIn(kept.rows.get(g.key) ?? [])
+        groups[i] = { ...g, sessions: [...g.sessions].sort((a, b) => rowRank(a.id) - rowRank(b.id)) }
+      })
+    }
+  }
+  if (!(sessionsPointerOver || sessionsPressed || rowMenu) || shownOrder.current?.basis !== orderBasis) {
+    shownOrder.current = { basis: orderBasis, groups: groups.map((g) => g.key), rows: new Map(groups.map((g) => [g.key, g.sessions.map((s) => s.id)])) }
+  }
   const visibleWorktreeRows = groups
     .filter((group) => !group.label || !isFolded(group.key))
     .flatMap((group) => group.sessions.filter((s) => s.worktree).map((s) => s.id))
@@ -3241,13 +3275,13 @@ function Sidebar(props: {
     for (let at: string | undefined = id, hops = 0; at && hops < 1000; at = nestedParents.get(at), hops++) if (at === ancestor) return true
     return false
   }
-  /** Whether what is being dragged from the list may go under this session: its own folder, never itself or its own. */
+  /** Whether what is being dragged from the list may go under this session: its own project (a worktree counts as its repository), never itself or its own. */
   const canNestUnder = (target: Session) => {
     const ids = draggedSessions.current
     if (!ids || target.draft || target.archived) return false
     return ids.every((id) => {
       const one = props.state.sessions.find((s) => s.id === id)
-      return !!one && id !== target.id && sameFolder(one.cwd, target.cwd, window.oyakata.platform) && !underOf(target.id, id)
+      return !!one && id !== target.id && projectKey(projectFolder(one), window.oyakata.platform) === projectKey(projectFolder(target), window.oyakata.platform) && !underOf(target.id, id)
     })
   }
   const endNestDrag = () => {
@@ -3467,7 +3501,10 @@ function Sidebar(props: {
       )}
 
       {/* Sessions, grouped by project by default. */}
-      <section className="side-section" aria-label={t('Sessions')} ref={sessionList}>
+      <section className="side-section" aria-label={t('Sessions')} ref={sessionList}
+        onPointerEnter={() => setSessionsPointerOver(true)}
+        onPointerLeave={() => setSessionsPointerOver(false)}
+        onPointerDown={() => setSessionsPressed(true)}>
         <div className="section-head">
           <button className="section-toggle" aria-expanded={!isFolded('section:sessions')} onClick={() => toggleFolded('section:sessions')}>
             <span className="chevron" aria-hidden="true">
@@ -5256,7 +5293,7 @@ function Pane(props: {
                 workbenchId={props.workbenchId}
                 status={props.status}
                 commandPreviews={props.commandPreviews}
-                searchRequest={session.vendor === 'codex' ? props.searchRequest : 0}
+                searchRequest={props.searchRequest}
                 onCloseSearch={props.onCloseSearch}
                 onShowTerminal={() => props.onSetView(session, 'terminal')}
                 onRewind={(req) => props.onRewind(session, req)}

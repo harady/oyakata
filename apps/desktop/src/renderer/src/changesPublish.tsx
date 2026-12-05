@@ -115,7 +115,13 @@ function PublishDialog({ folder, action, onClose, onDone }: {
         <ul className="changes-publish-files">{state.staged.map((path) => <li key={path}>{path}</li>)}</ul>
         <label>{t('Commit message')}
           <textarea autoFocus rows={4} maxLength={16000} value={message} disabled={busy}
-            onChange={(event) => setMessage(event.currentTarget.value)} />
+            onChange={(event) => setMessage(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && event.ctrlKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                event.preventDefault()
+                event.currentTarget.form?.requestSubmit()
+              }
+            }} />
         </label>
       </>}
       {state && action === 'push' && state.origin && <p>{t('Push {branch} to origin at {origin}?', { branch: state.branch, origin: state.origin })}</p>}
