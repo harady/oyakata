@@ -98,6 +98,7 @@ export function AppMenu(props: {
         ...(PROBLEM_REPORTS_URL ? [{ label: t('Report a problem…'), run: win('reportProblem') }] : []),
         { label: t('Copy problem report template'), run: win('copyProblemReport') },
         { label: t('Open logs folder'), run: win('logs') },
+        { label: t('Save diagnostic bundle…'), run: win('diagnostics') },
         'separator',
         { label: t('Keyboard shortcuts'), keys: 'Ctrl+/', run: props.onShortcuts },
         'separator',

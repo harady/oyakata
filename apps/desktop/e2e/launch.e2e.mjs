@@ -8,6 +8,7 @@
 // read-only sign-in checks (`codex login status` and so on) for the vendors
 // that are installed.
 
+import { userInfo } from 'node:os'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -348,7 +349,7 @@ try {
   await page.locator('.app-menu-button').click()
   await page.getByRole('menuitem', { name: 'Help' }).click()
   const helpItems = (await page.locator('.app-menu-sub .app-menu-item > span:first-child').allInnerTexts()).join(',')
-  check('Help lists the report template, logs, shortcuts, about and updates', helpItems === 'Copy problem report template,Open logs folder,Keyboard shortcuts,About Oyakata,Check for updates…', helpItems)
+  check('Help lists the report template, logs, diagnostic bundle, shortcuts, about and updates', helpItems === 'Copy problem report template,Open logs folder,Save diagnostic bundle…,Keyboard shortcuts,About Oyakata,Check for updates…', helpItems)
   await page.locator('.app-menu-sub').getByRole('menuitem', { name: 'Copy problem report template' }).click()
   const report = await app.evaluate(async () => {
     for (let i = 0; i < 30; i++) {
@@ -364,6 +365,12 @@ try {
   await page.locator('.app-menu-sub').getByRole('menuitem', { name: 'Open logs folder' }).click()
   const opened = await page.waitForTimeout(300).then(() => app.evaluate(() => globalThis.oyakataTestOpened ?? ''))
   check('Open logs folder opens the logs in the app’s data folder', opened === join(userData, 'logs'), opened)
+  await page.locator('.app-menu-button').click()
+  await page.getByRole('menuitem', { name: 'Help' }).click()
+  await page.locator('.app-menu-sub').getByRole('menuitem', { name: 'Save diagnostic bundle…' }).click()
+  const bundle = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestDiagnostics ?? []))
+  const bundleText = bundle.map((f) => f.data).join(' ')
+  check('the diagnostic bundle holds the facts, with the data folder and the user name hidden', bundle.some((f) => f.name === 'about.txt') && bundleText.includes('Version:') && !bundleText.includes(userData) && !bundleText.includes(userInfo().username), bundle.map((f) => f.name).join(','))
   const log = existsSync(join(userData, 'logs', 'main.log')) ? readFileSync(join(userData, 'logs', 'main.log'), 'utf8') : ''
   check('where the log says when the app started and on what', /Oyakata [\d.]+ started \(\w+ \w+, Electron [\d.]+\)/.test(log), log.split('\n')[0])
   await app.evaluate(() => console.error('A test error, %d', 42))

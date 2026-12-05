@@ -938,6 +938,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Report a problem…': '問題を報告…',
   'Copy problem report template': '問題報告のひな型をコピー',
   'Open logs folder': 'ログのフォルダを開く',
+  'Save diagnostic bundle…': '診断の束を保存…',
   'Memory usage': 'メモリ使用量',
   Resources: 'リソース',
   'Measure memory usage': 'メモリ使用量を測る',

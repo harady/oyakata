@@ -1,0 +1,113 @@
+// Help › Save diagnostic bundle: the app's logs and the facts of this build and its sessions in
+// one zip, to attach to a report. The names a person gave and the places on their computer are
+// hidden first (see makeRedactor); the person is shown what goes in, and may look at the files,
+// before choosing where to save. Nothing is sent anywhere.
+
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir, userInfo } from 'node:os'
+import { join } from 'node:path'
+import { app, dialog, type BrowserWindow } from 'electron'
+import { aboutLines, makeRedactor, makeZip, parseState, type ZipEntry } from '@oyakata/core'
+import { aboutFacts } from './about'
+import { logsFolder } from './appLog'
+import { openLocalPath } from './outsideApp'
+
+/** A log bigger than this is cut to its end: the latest lines are the ones that matter. */
+const LOG_KEEP = 512 * 1024
+
+export interface DiagnosticSources {
+  /** The app's state as saved (what `appState()` holds). */
+  state: unknown
+  statusOf: (sessionId: string) => string | undefined
+}
+
+function readLog(name: string): string {
+  try {
+    const text = readFileSync(join(logsFolder(), name), 'utf8')
+    return text.length > LOG_KEEP ? `… (the start is not kept)\n${text.slice(-LOG_KEEP)}` : text
+  } catch {
+    return ''
+  }
+}
+
+/** The files of the bundle, with the names and places hidden. */
+export function diagnosticFiles(from: DiagnosticSources): ZipEntry[] {
+  const state = parseState(from.state)
+  const sessions = state?.sessions ?? []
+  const workbenches = state?.workbenches ?? []
+  const hide = makeRedactor({
+    sessions: sessions.map((s) => s.title),
+    workbenches: workbenches.map((w) => w.name),
+    folders: sessions.map((s) => s.cwd),
+    user: userInfo().username,
+    places: [app.getPath('userData'), homedir()],
+  })
+  const lines = sessions.map((s, i) => {
+    const bits = [s.vendor, from.statusOf(s.id) ?? 'not-started', s.chatOnly ? 'chat' : s.view === 'chat' ? 'chat view' : 'terminal', s.launch?.model ? `model ${s.launch.model}` : '', s.vendorSessionId ? 'has a conversation' : '']
+    return `session ${i + 1}: ${bits.filter(Boolean).join(', ')}`
+  })
+  const summary = [
+    ...aboutLines(aboutFacts()),
+    `Saved: ${new Date().toISOString()}`,
+    `Sessions: ${sessions.length}`,
+    `Workbenches: ${workbenches.length}`,
+    '',
+    ...lines,
+    '',
+  ].join('\n')
+  return [
+    { name: 'about.txt', data: hide(summary) },
+    { name: 'main.log', data: hide(readLog('main.log')) },
+    { name: 'main.old.log', data: hide(readLog('main.old.log')) },
+  ].filter((f) => f.data.trim())
+}
+
+const bytes = (n: number): string => (n < 1024 ? `${n} B` : `${Math.round(n / 1024)} KB`)
+
+/**
+ * Shows what the bundle holds and saves it where the person chooses. In a test run, what it
+ * would have saved is noted instead (`oyakataTestDiagnostics`).
+ */
+export async function saveDiagnosticBundle(w: BrowserWindow, from: DiagnosticSources, hiddenWindow: boolean, ja: boolean): Promise<void> {
+  const files = diagnosticFiles(from)
+  if (hiddenWindow) {
+    ;(globalThis as { oyakataTestDiagnostics?: unknown }).oyakataTestDiagnostics = files
+    return
+  }
+  const preview = files.find((f) => f.name === 'about.txt')?.data ?? ''
+  const detail = [...files.map((f) => `${f.name}  (${bytes(f.data.length)})`), '', preview].join('\n')
+  const buttons = ja ? ['保存…', 'ファイルを見る', 'やめる'] : ['Save…', 'Look at the files', 'Cancel']
+  let folder = ''
+  for (;;) {
+    const { response } = await dialog.showMessageBox(w, {
+      type: 'info',
+      title: ja ? '診断の束' : 'Diagnostic bundle',
+      message: ja ? '次の中身を 1 つの zip にして保存します' : 'This is what goes into the zip',
+      detail: `${ja ? 'セッションなどの名前・フォルダの場所・ユーザー名・メール・鍵らしい文字は伏せてあります。どこにも送りません。' : 'Names, folder places, the user name, mail addresses and anything like a key are hidden. Nothing is sent.'}\n\n${detail}`,
+      buttons,
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    })
+    if (response === 1) {
+      // The very files that would be saved, to read in full.
+      if (!folder) {
+        folder = join(tmpdir(), `oyakata-diagnostics-${Date.now()}`)
+        mkdirSync(folder, { recursive: true })
+        for (const f of files) writeFileSync(join(folder, f.name), f.data)
+      }
+      await openLocalPath(folder)
+      continue
+    }
+    if (response !== 0) return
+    break
+  }
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')
+  const { canceled, filePath } = await dialog.showSaveDialog(w, {
+    title: ja ? '診断の束を保存' : 'Save diagnostic bundle',
+    defaultPath: join(app.getPath('documents'), `oyakata-diagnostics-${stamp}.zip`),
+    filters: [{ name: 'zip', extensions: ['zip'] }],
+  })
+  if (canceled || !filePath) return
+  writeFileSync(filePath, makeZip(files))
+}
