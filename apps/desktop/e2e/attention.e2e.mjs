@@ -78,6 +78,8 @@ process.stdin.on('data', (d) => appendFileSync(cue + '.typed', d))
 const cueDir = join(userData, 'cues')
 mkdirSync(cueDir, { recursive: true })
 const cue = (sessionId, what) => writeFileSync(join(cueDir, sessionId), what)
+const branchFolder = join(userData, 'branch-worktree')
+mkdirSync(branchFolder, { recursive: true })
 
 const claude = (id, title, at) => ({ id, vendor: 'claude', cwd: repo, title, createdAt: at, lastActiveAt: 100 + at })
 writeFileSync(
@@ -89,6 +91,8 @@ writeFileSync(
       claude('s_other', 'Other work', 2),
       { id: 's_shell', vendor: 'shell', cwd: repo, title: 'A shell', createdAt: 3, lastActiveAt: 90 },
       { id: 's_docs', vendor: 'shell', cwd: repo, title: 'Docs shell', createdAt: 4, lastActiveAt: 80 },
+      // One started in a worktree of the same repository: listed with the sessions of its repository.
+      { id: 's_branch', vendor: 'shell', cwd: branchFolder, title: 'Branch shell', createdAt: 4, lastActiveAt: 60, worktree: { root: repo, path: branchFolder, branch: 'feature/e2e' } },
       // One that has had a conversation, in no workbench: never started here.
       { ...claude('s_kept', 'Earlier talk', 0), vendorSessionId: '0b7c1d2e-3f40-4a5b-8c6d-7e8f9a0b1c2d' },
       // One that worked with no conversation ID known, as Antigravity going on with its folder's.
@@ -306,6 +310,11 @@ try {
   check('and it can go under again', await until(page, async () => sessionOf('s_shell').nestedUnder === 's_other'))
   await row('A shell').dragTo(page.locator('.project-head').first())
   check('dropped on a folder heading it comes out', await until(page, async () => sessionOf('s_shell').nestedUnder === ''))
+  // A session in a worktree of the same repository can go under one in the main folder, whatever agent either is.
+  await row('Branch shell').dragTo(row('Other work'))
+  check('a session in a worktree goes under one in the repository’s main folder', await until(page, async () => sessionOf('s_branch').nestedUnder === 's_other'), JSON.stringify(sessionOf('s_branch')))
+  await row('Branch shell').dragTo(page.locator('.project-head').first())
+  check('and comes out again', await until(page, async () => sessionOf('s_branch').nestedUnder === ''))
 
   // Removing a session says what is left of its conversation.
   const removeItem = (m) => m.locator('.menu-item', { hasText: 'Remove…' })
