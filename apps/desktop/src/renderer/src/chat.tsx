@@ -62,7 +62,9 @@ import {
   streamingReplyText,
   runsChatOnly,
   type ApprovalAnswer,
+  parseSessionMail,
 } from '@oyakata/core'
+import { SessionMailCard } from './sessionMailCard'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit } from '../../shared/api'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
@@ -1686,12 +1688,26 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
   )
 }
 
+/** Finds the session a message came from by its name: what opens it, or null when it is gone. */
+const NO_SENDER = (): null => null
+const SenderOpener = createContext<(name: string) => (() => void) | null>(NO_SENDER)
+
 function ChatMessage(props: { item: ChatItem }) {
   const { item } = props
   const sentNow = useContext(SentNow)
   const findCurrent = useContext(ChatFindTarget) === item.id
+  const openerFor = useContext(SenderOpener)
   switch (item.kind) {
-    case 'user':
+    case 'user': {
+      // A message another session sent is its own card, never the words of the person at the keyboard.
+      const mail = item.images.length === 0 ? parseSessionMail(item.text) : null
+      if (mail) {
+        return (
+          <div className="chat-mail-row" data-chat-find-current={findCurrent ? '' : undefined}>
+            <SessionMailCard mail={mail} onOpenSender={openerFor(mail.from) ?? undefined} />
+          </div>
+        )
+      }
       return (
         <div className={`chat-user${sentNow.has(item.id) ? ' sent-now' : ''}`} data-chat-find-current={findCurrent ? '' : undefined}>
           {sentNow.has(item.id) && <span className="chat-sent-now-label">{t('Sent now')}</span>}
@@ -1711,6 +1727,7 @@ function ChatMessage(props: { item: ChatItem }) {
           </div> : <RewindOffer item={item} />}
         </div>
       )
+    }
     case 'text':
       return <MessageText text={item.text} quotable findCurrent={findCurrent} copy={!chatTerminal().remote && !!item.text} />
     case 'thinking':
@@ -1939,6 +1956,8 @@ export function ChatView(props: {
   onCloseSearch?: () => void
   /** Takes the chat back to before a message (see Rewind); unset where it cannot be. */
   onRewind?: (req: RewindRequest) => Promise<string | null>
+  /** Opens the session a message came from, by its name; null when no such session is there. */
+  openSessionNamed?: (name: string) => (() => void) | null
 }) {
   const { session, status, onRewind, workbenchId, paneId } = props
   const location = useMemo(() => ({
@@ -2449,6 +2468,7 @@ export function ChatView(props: {
     <SentNow.Provider value={steered.messages.size ? steered.messages : NO_STEERED_MESSAGES}>
     <Rewind.Provider value={rewind}>
     <FollowLatest.Provider value={followLatest}>
+    <SenderOpener.Provider value={props.openSessionNamed ?? NO_SENDER}>
     <ChatFindTarget.Provider value={searchMatch?.itemId}>
     <div
       ref={chatRef}
@@ -2588,6 +2608,7 @@ export function ChatView(props: {
       />
     </div>
     </ChatFindTarget.Provider>
+    </SenderOpener.Provider>
     </FollowLatest.Provider>
     </Rewind.Provider>
     </SentNow.Provider>
@@ -3136,7 +3157,15 @@ function Composer(props: {
           </button>
         </div>
       )}
-      {!running && status !== 'not-started' && (
+      {!running && chatTerminal().needsFolderTrust?.(session.id) && (
+        <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
+          <strong>{t('Do you trust the files in this folder?')}</strong>
+          <code className="folder-trust-path">{session.cwd}</code>
+          <span>{t('{agent} can run commands and tools set up in this folder (hooks and MCP servers). Trust it only if you know where it came from.', { agent: label })}</span>
+          <button type="button" className="primary" onClick={() => chatTerminal().trustFolderAndStart?.(session)}>{t('Trust this folder')}</button>
+        </div>
+      )}
+      {!running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
         <div className="composer-note composer-stopped" role="status">
           <span>
             <span aria-hidden="true">■ </span>

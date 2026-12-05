@@ -67,6 +67,10 @@ Codex sessions; Codex takes no "what to keep"). Done once it is at rest: if it i
 its turn is over, and you are told when it begins. Only compacting: a message you send never
 runs as its command.
 
+To hand a session at rest work unlike what it did, add --compact to \`session send\`: if its
+conversation is over a fifth full, it is compacted first and your message typed in once that is
+over (one at work, or with little in it, gets the message as usual).
+
 ## Start another session
 
     oyakata session new --agent <claude|codex|grok|shell> [--cwd <folder>] [--name <name>]

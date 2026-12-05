@@ -12,6 +12,7 @@ import {
   shellLaunch,
   WINDOWS_SHELL_PRESETS,
   windowsShellPreset,
+  trustFolder,
   type WindowsShellPreset,
   quickCommandsFor,
   setQuickCommand,
@@ -170,6 +171,10 @@ import {
   wakeWorkbench,
   setPaneSession,
   setVendorSessionId,
+  setLaunchParent,
+  setSessionsParent,
+  sameFolder,
+  parentsInList,
   rewindConversation,
   splitPane,
   updateLayout,
@@ -204,7 +209,7 @@ import {
   type VendorId,
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
-import type { FileLinkPosition } from '@oyakata/core'
+import { insidePath, type FileLinkPosition } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
@@ -840,9 +845,35 @@ export function App() {
       ),
     )
     terminals.setSettingsSource(() => stateRef.current?.settings)
+    terminals.setFolderTrustSaver((folder) => update((s) => trustFolder(s, folder)))
     terminals.setSessionsSource(() => stateRef.current?.sessions ?? [])
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
+  // A Claude Code conversation opened here before it was told where it was launched from (it may sit
+  // under another one in the app that launched it): its record is searched once, one at a time, and the
+  // answer kept with the session, so the record is never read again.
+  const launchAsked = useRef(new Set<string>())
+  const launchSearching = useRef(false)
+  const [, setLaunchTick] = useState(0)
+  const toSearch = state?.sessions.find(
+    (s) => s.vendor === 'claude' && s.vendorSessionId && !s.draft && !s.startedById && !s.launchedFrom && !s.launchChecked && !launchAsked.current.has(s.id),
+  )
+  useEffect(() => {
+    if (!toSearch || launchSearching.current) return
+    launchSearching.current = true
+    launchAsked.current.add(toSearch.id)
+    void window.oyakata.launchParent(toSearch.vendorSessionId!).then(
+      (parent) => {
+        launchSearching.current = false
+        if (parent !== null) update((s) => setLaunchParent(s, toSearch.id, parent))
+        else setLaunchTick((n) => n + 1)
+      },
+      () => {
+        launchSearching.current = false
+        setLaunchTick((n) => n + 1)
+      },
+    )
+  }, [toSearch, update])
   // The workbench this window shows wakes, however it came to be shown (a click, another window,
   // a jump to one of its sessions): its sessions start again in turn, their conversations continued
   // (those in front start as they are shown).
@@ -962,6 +993,7 @@ export function App() {
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
   const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
   const openChatEditorRef = useRef<(file: OpenChatEditor) => void>(() => {})
+  const previewTerminalHtmlRef = useRef<(link: terminals.TerminalLink) => void>(() => {})
   useEffect(() => {
     const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
     const pdf = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
@@ -971,12 +1003,15 @@ export function App() {
       openChatEditorRef.current((e as CustomEvent<OpenChatEditor>).detail)
     }
     window.addEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
+    const htmlLink = (e: Event) => previewTerminalHtmlRef.current((e as CustomEvent<terminals.TerminalLink>).detail)
+    window.addEventListener(terminals.PREVIEW_HTML_LINK_EVENT, htmlLink)
     const off = window.oyakata.onBrowserOpen((url) => openPageRef.current(url))
     const offReopen = window.oyakata.onBrowserReopen(() => shortcutActions.reopenClosedPage?.())
     return () => {
       window.removeEventListener(OPEN_IN_BROWSER_EVENT, asked)
       window.removeEventListener(OPEN_PDF_EVENT, pdf)
       window.removeEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
+      window.removeEventListener(terminals.PREVIEW_HTML_LINK_EVENT, htmlLink)
       off()
       offReopen()
     }
@@ -1484,6 +1519,14 @@ export function App() {
       setEditorJump(position && paneId ? { path, position, workbenchId: wb.id, paneId } : null)
     }
   }
+  // A terminal's HTML link, modifier-clicked: shown beside the session when it is in its folder,
+  // else opened as any file is.
+  previewTerminalHtmlRef.current = (link) => {
+    const absolute = /^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`
+    const { relative } = pathsOf(absolute, link.cwd)
+    if (relative && insidePath(relative)) previewHtmlBeside(absolute, link.sessionId)
+    else terminals.openTerminalLink(link)
+  }
   /** A file only looked at becomes one kept open (edited, or pressed twice). */
   const keepFile = (id: string) =>
     setPreviewFiles((was) => {
@@ -1755,6 +1798,12 @@ export function App() {
     // Back to before one of its messages. Its files first, where asked (by Claude Code itself, the
     // session stopped meanwhile); then its conversation: it goes on in a copy up to there, with
     // that message back in its box to send again or change. Says why, when the files could not be.
+    // The name on a message from another session opens that session, while it is still there.
+    openSessionNamed: (name: string): (() => void) | null => {
+      const found = state.sessions.find((s) => !s.archived && !s.draft && s.title === name)
+      if (!found) return null
+      return () => goTo(found.id, state.workbenches.find((w) => paneHolding(w.layout, found.id))?.id ?? null)
+    },
     onRewind: async (session: Session, req: RewindRequest): Promise<string | null> => {
       // As things are now, not as when the menu opened: a turn begun since is never stopped by a
       // rewind. And one rewind at a time for a session.
@@ -2551,6 +2600,7 @@ type PaneProps = {
   onStartFresh: (session: Session) => void
   /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
   onRewind: (session: Session, req: RewindRequest) => Promise<string | null>
+  openSessionNamed?: (name: string) => (() => void) | null
   /** Starts the sign-in of the agent of a session, when it no longer works. */
   onSignIn: (session: Session) => void
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
@@ -2655,6 +2705,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onStartFresh={props.onStartFresh}
         onSignIn={props.onSignIn}
         onRewind={props.onRewind}
+        openSessionNamed={props.openSessionNamed}
         onSetupRetry={props.onSetupRetry}
         onSetupSkip={props.onSetupSkip}
         onQuickCommands={props.onQuickCommands}
@@ -3069,6 +3120,10 @@ function Sidebar(props: {
   const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id))
   const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; from?: HTMLButtonElement; keyboardFrom?: HTMLButtonElement } | null>(null)
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
+  // Dragging sessions onto a session's row puts them under it; onto a folder's heading takes them out.
+  const draggedSessions = useRef<string[] | null>(null)
+  const [nestDropRow, setNestDropRow] = useState<string | null>(null)
+  const [takeOutDropHead, setTakeOutDropHead] = useState<string | null>(null)
   const [prActivity, setPrActivity] = useState<{ root: string; pr: PullRequest; from?: HTMLElement } | null>(null)
   const [issues, setIssues] = useState<{ folder: string; from?: HTMLElement } | null>(null)
   const closePrActivity = useCallback(() => {
@@ -3188,6 +3243,55 @@ function Sidebar(props: {
         return next
       })
       props.onShow(session.id, event.altKey)
+    }
+  }
+  // Who is under whom now (among the sessions listed), for "Take out from under" and for not choosing a session's own child.
+  const nestedParents = parentsInList(listed)
+  const underOf = (id: string, ancestor: string) => {
+    for (let at: string | undefined = id, hops = 0; at && hops < 1000; at = nestedParents.get(at), hops++) if (at === ancestor) return true
+    return false
+  }
+  /** Whether what is being dragged from the list may go under this session: its own folder, never itself or its own. */
+  const canNestUnder = (target: Session) => {
+    const ids = draggedSessions.current
+    if (!ids || target.draft || target.archived) return false
+    return ids.every((id) => {
+      const one = props.state.sessions.find((s) => s.id === id)
+      return !!one && id !== target.id && sameFolder(one.cwd, target.cwd, window.oyakata.platform) && !underOf(target.id, id)
+    })
+  }
+  const endNestDrag = () => {
+    draggedSessions.current = null
+    setNestDropRow(null)
+    setTakeOutDropHead(null)
+  }
+  /** A session row as a place to drop sessions on (and still one to drop files on). */
+  const nestDrop = (s: Session) => {
+    const files = fileDrop(s) as Record<string, any>
+    return {
+      ...files,
+      'data-nest-drop': nestDropRow === s.id ? t('Put under {name}', { name: s.title }) : undefined,
+      onDragOver: (e: ReactDragEvent<HTMLButtonElement>) => {
+        if (e.dataTransfer.types.includes(DRAG_TYPE) && canNestUnder(s)) {
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'move'
+          setNestDropRow(s.id)
+        } else files.onDragOver?.(e)
+      },
+      onDragLeave: (e: ReactDragEvent<HTMLButtonElement>) => {
+        files.onDragLeave?.(e)
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return
+        setNestDropRow((current) => current === s.id ? null : current)
+      },
+      onDrop: (e: ReactDragEvent<HTMLButtonElement>) => {
+        if (e.dataTransfer.types.includes(DRAG_TYPE) && canNestUnder(s)) {
+          e.preventDefault()
+          e.stopPropagation()
+          const ids = draggedSessions.current ?? []
+          endNestDrag()
+          props.update((st) => setSessionsParent(st, ids, s.id))
+        } else files.onDrop?.(e)
+      },
     }
   }
   const menuFrom = rowMenu?.keyboardFrom ?? rowMenu?.from
@@ -3404,7 +3508,7 @@ function Sidebar(props: {
                 <section key={g.key} className="project" aria-label={g.label ? heading : t('All sessions')}>
                   {g.label !== '' && (
                     <div
-                      className={`project-head${projectDrop === 'before:' + g.key ? ' project-drop-before' : projectDrop === 'after:' + g.key ? ' project-drop-after' : ''}`}
+                      className={`project-head${takeOutDropHead === g.key ? ' project-drop-out' : ''}${projectDrop === 'before:' + g.key ? ' project-drop-before' : projectDrop === 'after:' + g.key ? ' project-drop-after' : ''}`}
                       draggable={canReorderProjects}
                       onDragStart={(event) => {
                         if (!canReorderProjects) return
@@ -3413,15 +3517,31 @@ function Sidebar(props: {
                         event.dataTransfer.setData('application/x-oyakata-project', g.key)
                       }}
                       onDragOver={(event) => {
+                        if (draggedSessions.current && event.dataTransfer.types.includes(DRAG_TYPE)) {
+                          event.preventDefault()
+                          event.dataTransfer.dropEffect = 'move'
+                          setTakeOutDropHead(g.key)
+                          return
+                        }
                         if (!canReorderProjects || !draggedProject.current || g.key === draggedProject.current) return
                         event.preventDefault()
                         event.dataTransfer.dropEffect = 'move'
                         setProjectDrop((afterMiddle(event) ? 'after:' : 'before:') + g.key)
                       }}
                       onDragLeave={(event) => {
-                        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setProjectDrop(null)
+                        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+                          setProjectDrop(null)
+                          setTakeOutDropHead(null)
+                        }
                       }}
                       onDrop={(event) => {
+                        if (draggedSessions.current && event.dataTransfer.types.includes(DRAG_TYPE)) {
+                          event.preventDefault()
+                          const ids = draggedSessions.current
+                          endNestDrag()
+                          props.update((st) => setSessionsParent(st, ids, ''))
+                          return
+                        }
                         if (!canReorderProjects || !draggedProject.current) return
                         event.preventDefault()
                         moveProject(draggedProject.current, g.key, afterMiddle(event))
@@ -3526,7 +3646,7 @@ function Sidebar(props: {
                               data-vendor={s.vendor}
                               aria-pressed={s.worktree ? selectedHere.includes(s.id) : undefined}
                               aria-keyshortcuts="F2 Shift+F10 ContextMenu"
-                              {...fileDrop(s)}
+                              {...nestDrop(s)}
                               onClick={(e) => clickSession(e, s)}
                               onDoubleClick={(e) => { if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) setRenaming(s.id) }}
                               onKeyDown={(e) => sessionKeys(e, s.id, true)}
@@ -3539,9 +3659,14 @@ function Sidebar(props: {
                               onDragStart={(e) => {
                                 e.dataTransfer.setData(DRAG_TYPE, s.id)
                                 e.dataTransfer.effectAllowed = 'move'
+                                // A selected row drags the whole selection; another row, only itself.
+                                draggedSessions.current = selectedHere.length > 1 && selectedHere.includes(s.id) ? selectedHere : [s.id]
                                 props.onDragStart(s.id)
                               }}
-                              onDragEnd={props.onDragEnd}
+                              onDragEnd={() => {
+                                endNestDrag()
+                                props.onDragEnd()
+                              }}
                             >
                               <AgentMark vendor={s.vendor} size={14} />
                               <span className="s-title">{s.title}</span>
@@ -3677,7 +3802,11 @@ function Sidebar(props: {
         <PaneActionsMenu
           target={{ tab: null, x: rowMenu.x, y: rowMenu.y, from: menuFrom }}
           label={t('Selected worktrees')}
-          actions={[{ label: t('Archive {count} selected sessions', { count: selectedHere.length }), run: () => {
+          actions={[
+            ...(selectedHere.some((id) => nestedParents.has(id)) ? [{ label: t('Take {count} selected sessions out from under', { count: selectedHere.length }), run: () => {
+              props.update((st) => setSessionsParent(st, selectedHere, ''))
+            } }] : []), {
+            label: t('Archive {count} selected sessions', { count: selectedHere.length }), run: () => {
             props.onArchive(selectedHere)
             setSelectedWorktreeRows([])
             worktreeSelectionAnchor.current = null
@@ -3700,6 +3829,7 @@ function Sidebar(props: {
           onPullRequestState={props.onPullRequestState}
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onRename={() => setRenaming(menuSession.id)}
+          onTakeOut={nestedParents.has(menuSession.id) ? () => props.update((st) => setSessionsParent(st, [menuSession.id], '')) : undefined}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
           onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}
           onSleepWorktree={worktreeCanSleep && menuWorktreePath ? () => {
@@ -3790,6 +3920,7 @@ function PaneActionsMenu(props: {
   const ref = useRef<HTMLDivElement>(null)
   const [choosingShell, setChoosingShell] = useState(false)
   const [wsl, setWsl] = useState(false)
+  const [gitBash, setGitBash] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   useMenuDismiss(ref, props.onClose, props.target.from)
   useLayoutEffect(() => {
@@ -3799,10 +3930,11 @@ function PaneActionsMenu(props: {
     if (!choosingShell) return
     let live = true
     void window.oyakata.hasWindowsWslShell().then((available) => { if (live) setWsl(available) }, () => {})
+    void window.oyakata.findGitBash().then((found) => { if (live) setGitBash(found) }, () => {})
     return () => { live = false }
   }, [choosingShell])
   const term = query.trim()
-  const actions = choosingShell ? WINDOWS_SHELL_PRESETS.filter((preset) => wsl || preset.id !== 'wsl')
+  const actions = choosingShell ? WINDOWS_SHELL_PRESETS.filter((preset) => (wsl || preset.id !== 'wsl') && (gitBash || preset.id !== 'git-bash'))
     .map((preset) => ({ label: t(preset.label), run: () => props.onOpenWindowsShell?.(preset.id) })) : [
     ...props.actions.filter(({ label }) => !term || label.toLocaleLowerCase().includes(term.toLocaleLowerCase())),
     ...(props.search && term ? [
@@ -3926,6 +4058,7 @@ function SessionRowMenu(props: {
   onSplit: () => void
   onRename: () => void
   onToggleRead: () => void
+  onTakeOut?: () => void
   onTogglePin: () => void
   onSleepWorktree?: () => void
   onArchive: () => void
@@ -3959,6 +4092,7 @@ function SessionRowMenu(props: {
         {!session.archived && <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />}
         {!session.archived && <MenuItem label={session.unread ? t('Mark as read') : t('Mark as unread')} onPick={pick(props.onToggleRead)} />}
         {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
+        {props.onTakeOut && <MenuItem label={t('Take out from under')} onPick={pick(props.onTakeOut)} />}
         {!session.archived && <MenuItem label={t('Open in split view')} hint={t(window.oyakata.platform === 'darwin' ? 'Option+click' : 'Alt+click')} onPick={pick(props.onSplit)} />}
         {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}
         {props.onSleepWorktree && <MenuItem label={t('Sleep worktree')} onPick={pick(props.onSleepWorktree)} />}
@@ -4575,6 +4709,8 @@ function Pane(props: {
   onStartFresh: (session: Session) => void
   /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
   onRewind: (session: Session, req: RewindRequest) => Promise<string | null>
+  /** Opens the session a message came from, by its name, or null when there is none. */
+  openSessionNamed?: (name: string) => (() => void) | null
   /** Starts the sign-in of the agent of a session, when it no longer works. */
   onSignIn: (session: Session) => void
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
@@ -5206,6 +5342,7 @@ function Pane(props: {
                 onCloseSearch={props.onCloseSearch}
                 onShowTerminal={() => props.onSetView(session, 'terminal')}
                 onRewind={(req) => props.onRewind(session, req)}
+                openSessionNamed={props.openSessionNamed}
               />}
             </div>
           )}

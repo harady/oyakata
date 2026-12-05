@@ -8,7 +8,7 @@ import {
   formatResetIn,
   fullestWindow,
   keepAwakeMode,
-  sortUsage,
+  orderVendorsByUse,
   usageLevel,
   vendorById,
   vendorCommand,
@@ -189,7 +189,17 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
     if (check?.signIn === 'signed-out') return [{ vendor, state: 'signed-out', windows: [], readAt: reading?.readAt ?? now }]
     return [reading ?? { vendor, state: vendor === 'claude' ? 'waiting' : 'unavailable', windows: [], readAt: now }]
   })
-  const sorted = sortUsage(shown, now)
+  // Both the bar and the list follow the vendors' use over the last 7 days. The order is worked
+  // out when the window starts and when the date changes (on the existing clock tick), then kept,
+  // so it does not shuffle while it is being read.
+  const orderAt = useRef<{ day: string; order: VendorId[] } | null>(null)
+  const day = new Date(now).toDateString()
+  if (!orderAt.current || orderAt.current.day !== day) {
+    orderAt.current = { day, order: orderVendorsByUse(props.state.sessions, now, USAGE_VENDORS) }
+  }
+  const order = orderAt.current.order
+  shown.sort((a, b) => order.indexOf(a.vendor) - order.indexOf(b.vendor))
+  const sorted = shown
 
   return (
     // Along the bottom: usage on the left, keep awake at the right end.
@@ -286,9 +296,8 @@ function Meter(props: { window: UsageWindow; show: Show; small?: boolean }) {
 
 /** The bar's part for one vendor: name, then each window as a small meter and a share. */
 function VendorSummary(props: { usage: VendorUsage; now: number; show: Show; display: UsageDisplay }) {
-  const { usage: u, now, display } = props
+  const { usage: u, now, display, show } = props
   const agy = u.vendor === 'antigravity'
-  const show = agy ? 'left' : props.show
   const label = vendorById(u.vendor).label
   const all = currentWindows(u, now)
   const top = fullestWindow(u, now)
@@ -324,8 +333,7 @@ function VendorSummary(props: { usage: VendorUsage; now: number; show: Show; dis
 
 /** One vendor in the list: plan, when read, and each window with its reset time. */
 function VendorDetail(props: { usage: VendorUsage; now: number; show: Show; display: UsageDisplay }) {
-  const { usage: u, now, display } = props
-  const show = u.vendor === 'antigravity' ? 'left' : props.show
+  const { usage: u, now, display, show } = props
   const all = currentWindows(u, now)
   const top = display === 'compact' && u.vendor !== 'antigravity' ? fullestWindow(u, now) : null
   const windows = top ? [top] : all

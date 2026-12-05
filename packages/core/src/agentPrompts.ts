@@ -159,6 +159,8 @@ const INPUT_RULE = /^\s*─{8,}\s*$/
 const BOX_RULE = /^\s*─{8,}(?:\s+[^─❯>\s][^❯>]*?)?\s*─*\s*$/
 /** The box's prompt; not a menu's chosen row, as in "❯ 1. Default". */
 const PROMPT = /^\s*[❯>](?!\s*\d+\.)/
+/** The top rule of a box too tall for the screen: a short run of "─" and an up arrow, then a hint. */
+const SCROLLED_RULE = /^\s*─{3,}\s+↑/
 const RULE_THEN_PROMPT = /^(\s*─{8,}[^❯>]*?)(\s*[❯>].*)$/
 
 /**
@@ -249,11 +251,14 @@ export function claudeInputEmpty(lines: readonly string[], plainExampleAtStart =
  */
 export function claudeInputTyped(lines: readonly string[], plainExampleAtStart = false): string | null {
   const bottom = apartFromRules(lines).filter((l) => l.trim()).slice(-12)
-  const rules = bottom.flatMap((l, i) => (BOX_RULE.test(l) ? [i] : []))
+  const rules = bottom.flatMap((l, i) => (BOX_RULE.test(l) || SCROLLED_RULE.test(l) ? [i] : []))
   if (rules.length < 2) return null
   const [top, under] = rules.slice(-2) as [number, number]
   const inside = bottom.slice(top + 1, under)
   const first = inside[0]
+  // A box with more lines than the screen has rows draws "↑ …" in its top rule and scrolls its
+  // first lines, the "❯" among them, out of view. What is left of it is words that were not sent.
+  if (SCROLLED_RULE.test(bottom[top]!)) return inside.join('').trim() || null
   if (!first || !/^\s*[❯>]/.test(first)) return null
   const typed = [first.replace(/^\s*[❯>]/, ''), ...inside.slice(1)].join('').trim()
   if (plainExampleAtStart && inside.length === 1 && /^Try "[^"]+"$/.test(typed)) return ''
@@ -289,8 +294,15 @@ const PASTE_STAND_IN = /^\[Pasted text #\d+(?: \+\d+ lines?)?\]$/
 export function claudeInputHolds(typed: string, pasted: string): boolean {
   const words = (text: string) => text.replace(/\s+/g, '')
   const box = typed.trim()
-  return box !== '' && (words(box) === words(pasted) || PASTE_STAND_IN.test(box))
+  if (box === '') return false
+  if (words(box) === words(pasted) || PASTE_STAND_IN.test(box)) return true
+  // A message too long for the screen has its first lines scrolled out of view (see claudeInputTyped):
+  // what is left is the end of it.
+  return words(box).length >= SCROLLED_TAIL_MIN && words(pasted).endsWith(words(box))
 }
+
+/** The fewest characters of a message's end that count as the message when its start is scrolled away. */
+const SCROLLED_TAIL_MIN = 20
 
 /** The plan approval's choice that sends Claude Code back to planning with the user's words. */
 export function isFeedbackChoice(label: string): boolean {

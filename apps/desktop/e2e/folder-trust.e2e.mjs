@@ -1,0 +1,135 @@
+// End-to-end check of the question asked before a chat starts in a folder nobody trusted yet.
+// Claude Code run as `claude -p` asks nothing before the folder's hooks and MCP servers run, so
+// the app asks first: a folder Claude Code's own record trusts starts at once, any other shows
+// one card and starts once the user trusts it. Drives a build of the app with Playwright, hidden
+// like layout.e2e.mjs.
+//
+// No real agent is started: the Claude Code command is a small stand-in that writes the
+// arguments it was started with and waits.
+//
+//   pnpm build && node e2e/folder-trust.e2e.mjs
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repo = resolve(appDir, '../..')
+const shotsDir = join(repo, '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+const userData = tempFolder()
+const claudeConfig = join(userData, 'claude-config')
+const strange = join(userData, 'strange')
+const known = join(userData, 'known')
+for (const dir of [claudeConfig, strange, known, join(userData, 'tmp')]) mkdirSync(dir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const argsLog = join(userData, 'args.log')
+
+const fake = join(userData, 'fake-claude.mjs')
+writeFileSync(
+  fake,
+  `import { appendFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+if (args.length === 1 && args[0] === '--version') {
+  console.log('2.1.333 (Claude Code)')
+  process.exit(0)
+}
+if (args.includes('-p')) appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify({ cwd: process.cwd(), args }) + '\\n')
+setInterval(() => {}, 1000)
+`,
+)
+
+const seed = (cwd) => writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [{ id: 's_chat', vendor: 'claude', cwd, title: 'Trust check', createdAt: 1, view: 'chat', chatOnly: true }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { commands: { claude: `node "${fake}"` }, ...(saved().settings?.trustedFolders ? { trustedFolders: saved().settings.trustedFolders } : {}) },
+  }),
+)
+const saved = () => (existsSync(join(userData, 'state.json')) ? JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')) : {})
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
+  if (!ok) failed++
+}
+const until = async (fn, ms = 15000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 150))) {
+    try {
+      if (await fn()) return true
+    } catch {
+      // Not there yet.
+    }
+  }
+  return false
+}
+const launches = () => (existsSync(argsLog) ? readFileSync(argsLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+const launch = async () => {
+  // This check asks the question itself: the blanket answer other checks give is taken away.
+  const env = { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, TMP: join(userData, 'tmp'), TEMP: join(userData, 'tmp') }
+  delete env.OYAKATA_TRUST_ALL_FOLDERS
+  const app = await electron.launch({ executablePath: electronPath, args: [appDir], env })
+  const page = await app.firstWindow()
+  await page.waitForSelector('.pane', { timeout: 40000 })
+  return { app, page }
+}
+const shot = async (app, name) => {
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
+}
+
+// A folder nobody trusted: one card, nothing started, and trusting starts it.
+seed(strange)
+let { app, page } = await launch()
+try {
+  const card = page.getByRole('alertdialog', { name: 'Trust this folder?' })
+  check('an untrusted folder asks before the chat starts', await until(() => card.isVisible()))
+  check('the card names the folder', (await card.innerText()).includes(strange))
+  await shot(app, 'chat-folder-trust.png')
+  await page.waitForTimeout(1500)
+  check('nothing is started while it waits', launches().length === 0, JSON.stringify(launches()))
+  await card.getByRole('button', { name: 'Trust this folder' }).click()
+  check('trusting starts the chat in that folder', await until(() => launches().some((l) => l.args.includes('stream-json'))), JSON.stringify(launches()))
+  check('the card goes away', await until(async () => !(await card.isVisible())))
+  check('the folder is kept as trusted', await until(() => saved().settings?.trustedFolders?.includes(strange)), JSON.stringify(saved().settings))
+  check('Claude Code’s own record is left alone', !existsSync(join(claudeConfig, '.claude.json')))
+} finally {
+  await app.close().catch(() => {})
+}
+
+// The same folder on the next start: kept, so no question.
+const before = launches().length
+;({ app, page } = await launch())
+try {
+  check('a trusted folder starts without asking', await until(() => launches().length > before))
+  check('and shows no card', (await page.getByRole('alertdialog', { name: 'Trust this folder?' }).count()) === 0)
+} finally {
+  await app.close().catch(() => {})
+}
+
+// A folder Claude Code's own record trusts (or one it is inside): no question either.
+writeFileSync(join(claudeConfig, '.claude.json'), JSON.stringify({ projects: { [userData.split('\\').join('/')]: { hasTrustDialogAccepted: true } } }))
+writeFileSync(join(userData, 'state.json'), JSON.stringify({ ...saved(), settings: { commands: { claude: `node "${fake}"` } }, sessions: [{ id: 's_chat', vendor: 'claude', cwd: known, title: 'Trust check', createdAt: 1, view: 'chat', chatOnly: true }] }))
+const again = launches().length
+;({ app, page } = await launch())
+try {
+  check('a folder Claude Code trusts starts without asking', await until(() => launches().length > again && launches().at(-1).cwd.toLowerCase().endsWith('known')), JSON.stringify(launches()))
+  check('and shows no card', (await page.getByRole('alertdialog', { name: 'Trust this folder?' }).count()) === 0)
+} finally {
+  await app.close().catch(() => {})
+}
+
+console.log(failed ? `${failed} FAILED` : 'all passed')
+process.exit(failed ? 1 : 0)

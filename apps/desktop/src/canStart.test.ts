@@ -32,3 +32,22 @@ test('on macOS and Linux, a program is here when a folder of PATH has it as a fi
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('on Windows, only a file the shell can run counts: a script or a shim with no ending is not started', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-can-start-win-'))
+  try {
+    for (const name of ['agent.cmd', 'agent.ps1', 'tool', 'tool.cmd', 'plain.ps1', 'bare']) writeFileSync(join(dir, name), '')
+    const ext = '.COM;.EXE;.BAT;.CMD'
+    const can = (line: string) => canStart(line, 'win32', dir, ext)
+    assert.equal(can('agent --version'), true)
+    assert.equal(can('tool --version'), true)
+    assert.equal(can(`"${join(dir, 'agent.cmd')}" --version`), true)
+    assert.equal(can(`"${join(dir, 'tool')}" --version`), true)
+    assert.equal(can('agent.ps1 --version'), false)
+    assert.equal(can(`"${join(dir, 'plain.ps1')}" --version`), false)
+    assert.equal(can('bare'), false)
+    assert.equal(can(`"${join(dir, 'bare')}"`), false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

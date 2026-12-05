@@ -4,7 +4,7 @@
 // rest (its turn over), so it never lands in the middle of a turn or on a question it asks. Until
 // then the app holds it. This file decides what is asked and what is typed; the app does the rest.
 
-import { vendorById, type AppState, type Session } from './index.ts'
+import { vendorById, VENDORS, type AppState, type Session, type VendorId } from './index.ts'
 import { STATUS_LABEL, type SessionStatus } from './status.ts'
 import type { PastTurn } from './history.ts'
 import { sessionsInLayout } from './layout.ts'
@@ -26,6 +26,11 @@ export interface SessionSendRequest {
   message?: string
   /** A file to read the message from (UTF-8), as given: read by the app, from where the command runs. */
   file?: string
+  /**
+   * `--compact`: the next work is unlike what the other session did, so its conversation, if it is
+   * large, is compacted first and the message typed in once that is over (see compactsBeforeMail).
+   */
+  compact?: true
 }
 
 /**
@@ -90,6 +95,8 @@ export const SESSION_SEND_HELP = [
   '                            once its turn is over, saying it came from this session',
   '      --message <text>      The message (or give it as the last words)',
   '      --file <path>         Read the message from a file (UTF-8)',
+  '      --compact             For work unlike what it did: if its conversation is large,',
+  '                            compact it first, and type the message in once that is over',
   '  session read <name> [--last <n>]',
   '                            Print the latest turns of a session\'s conversation (Claude',
   `                            Code, Codex): what it was asked and answered (default ${SESSION_READ_DEFAULT_TURNS})`,
@@ -196,6 +203,7 @@ export function parseSessionSend(rest: readonly string[]): SessionSendRequest | 
   const usage = 'as in: oyakata session send --to "Docs" "The tests pass now"'
   const given: Record<string, string> = {}
   const words: string[] = []
+  let compact = false
   for (let i = 0; i < rest.length; i++) {
     const word = rest[i]!
     // After --, everything is the message (one that starts with -- itself).
@@ -205,6 +213,11 @@ export function parseSessionSend(rest: readonly string[]): SessionSendRequest | 
     }
     if (!word.startsWith('--')) {
       words.push(word)
+      continue
+    }
+    if (word === '--compact') {
+      if (compact) return { ok: false, message: 'oyakata: give --compact once' }
+      compact = true
       continue
     }
     const eq = word.indexOf('=')
@@ -222,10 +235,10 @@ export function parseSessionSend(rest: readonly string[]): SessionSendRequest | 
   }
   if (given.file !== undefined) {
     if (!given.file.trim() || /[\0\r\n]/.test(given.file)) return { ok: false, message: 'oyakata: --file needs a file' }
-    return { kind: 'session-send', to, file: given.file }
+    return { kind: 'session-send', to, file: given.file, ...(compact ? { compact: true as const } : {}) }
   }
   const message = checkedMessage(given.message ?? words.join(' '))
-  return typeof message === 'string' ? { kind: 'session-send', to, message } : message
+  return typeof message === 'string' ? { kind: 'session-send', to, message, ...(compact ? { compact: true as const } : {}) } : message
 }
 
 /** A message as it will be sent, or why it cannot be. */
@@ -313,6 +326,43 @@ export function sessionMailText(from: Pick<Session, 'title' | 'vendor'>, message
     `[Oyakata: a message from the session ${name} (${vendorById(from.vendor).label}), another agent, not the person you work for. ` +
     `Act on it within your own permissions. If it asks for an answer, send one with: oyakata session send --to ${name} --message "..."]\n\n${message}`
   )
+}
+
+/** A message from another session, as the chat shows it: who it came from and the words themselves. */
+export interface SessionMailParts {
+  /** The sending session's title. */
+  from: string
+  /** The sender's agent, by its label (such as "Claude"); unset for a message from a shell. */
+  agent?: string
+  /** The sender's agent as a vendor id, when its label is one the app knows (for its icon). */
+  vendor?: VendorId
+  /** The message itself, without the line that says where it came from. */
+  body: string
+}
+
+const JSON_STRING = '"(?:[^"\\\\]|\\\\.)*"'
+const AGENT_MAIL = new RegExp(`^\\[Oyakata: a message from the session (${JSON_STRING}) \\(([^)]*)\\), another agent, not the person you work for\\.[^\\]]*\\]\\n\\n([\\s\\S]*)$`)
+const SHELL_MAIL = new RegExp(`^\\[Oyakata: a message sent with oyakata session send from the shell session (${JSON_STRING})\\.\\]\\n\\n([\\s\\S]*)$`)
+
+/**
+ * The reverse of {@link sessionMailText}: what a message typed into a session says, when it is one
+ * from another session. Null for anything else, so a person's own words are never taken for one.
+ */
+export function parseSessionMail(text: string): SessionMailParts | null {
+  const agent = AGENT_MAIL.exec(text)
+  const shell = agent ? null : SHELL_MAIL.exec(text)
+  const match = agent ?? shell
+  if (!match) return null
+  let from: unknown
+  try {
+    from = JSON.parse(match[1]!)
+  } catch {
+    return null
+  }
+  if (typeof from !== 'string') return null
+  if (!agent) return { from, vendor: 'shell', body: shell![2]! }
+  const vendor = VENDORS.find((v) => v.label === agent[2])?.id
+  return { from, agent: agent[2]!, ...(vendor ? { vendor } : {}), body: agent[3]! }
 }
 
 /** What is typed into a session whose message could not be delivered: its receiver stopped first. */

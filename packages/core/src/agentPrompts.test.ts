@@ -121,6 +121,11 @@ test("what is typed in Claude Code's input box is read, its lines joined", () =>
   assert.equal(claudeInputTyped(['', ...inputBox('❯ [Pasted text #1 +3 lines]and mine')]), '[Pasted text #1 +3 lines]and mine')
   assert.equal(claudeInputTyped(['', rule, '❯ first line', 'second line', rule]), 'first linesecond line')
   assert.equal(claudeInputTyped(['  Select model', '  Enter to confirm · Esc to exit']), null)
+  // A long message in a hidden 80x24 terminal: the box's "❯" has scrolled off above its "↑" rule.
+  const status = `${'─'.repeat(80)}  [Opus 5.5] ctx: 12%`
+  const scrolled = ['✻ Idle · 3m', '─── ↑ more above ' + '─'.repeat(40), '  second line of the message', '  third line', status, '  ⏵⏵ bypass permissions on']
+  assert.equal(claudeInputTyped(scrolled), 'second line of the message  third line')
+  assert.equal(claudeInputEmpty(scrolled), false)
 })
 
 test('the bottom of a screen is told to the log with its words hidden, its marks kept', () => {
@@ -170,6 +175,11 @@ test("Claude Code's input box is told to hold a pasted text, wrapped or shown in
   assert.equal(claudeInputHolds(typed(`❯ ${message} and more`), message), false)
   assert.equal(claudeInputHolds(typed('❯ [Pasted text #1 +3 lines]and mine'), 'one\ntwo\nthree\nfour'), false)
   assert.equal(claudeInputHolds(typed('❯ '), message), false)
+  // The start of a long message scrolled out of view: its end is what is left, and still the message.
+  const long = 'first line of a long message\nsecond line of a long message\nthird line of a long message'
+  assert.equal(claudeInputHolds('second line of a long message  third line of a long message', long), true)
+  assert.equal(claudeInputHolds('third line of another message', long), false)
+  assert.equal(claudeInputHolds('line of a long', long), false)
 })
 
 test('an input box whose rules run the full width is read as well', () => {

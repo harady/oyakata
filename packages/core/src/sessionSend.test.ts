@@ -20,6 +20,7 @@ import {
   sessionListText,
   sessionMailLostText,
   sessionMailText,
+  parseSessionMail,
   sessionSendPermission,
   sessionSendRateRefusal,
   sessionSendRefusal,
@@ -140,6 +141,17 @@ test('what is typed says who it came from, how to answer, and never reads as a c
   assert.match(fromShell, /^\[Oyakata: a message sent with oyakata session send from the shell session "Terminal"\.\]\n\n!rm -rf$/)
   assert.doesNotMatch(fromShell, /answer/)
   assert.match(sessionMailLostText({ title: 'Docs' }), /^\[Oyakata: your message to the session "Docs" was not delivered/)
+})
+
+test('a message from another session is read back as who sent it and what it says', () => {
+  const body = 'Line one\n\n[Oyakata: not a header]\nLine three'
+  assert.deepEqual(parseSessionMail(sessionMailText({ title: 'Lead "A"', vendor: 'codex' }, body)), { from: 'Lead "A"', agent: 'Codex', vendor: 'codex', body })
+  assert.deepEqual(parseSessionMail(sessionMailText({ title: 'Terminal', vendor: 'shell' }, 'ok')), { from: 'Terminal', vendor: 'shell', body: 'ok' })
+  // A person's own words, and the other notices Oyakata types, are never taken for one.
+  assert.equal(parseSessionMail('Please rebase.'), null)
+  assert.equal(parseSessionMail('[Oyakata: a message from the session "Lead" (Claude), another agent'), null)
+  assert.equal(parseSessionMail(sessionMailLostText({ title: 'Docs' })), null)
+  assert.equal(parseSessionMail(`pasted: ${sessionMailText({ title: 'Lead', vendor: 'claude' }, 'x')}`), null)
 })
 
 test('the list names each session to send to, with its agent, status and folder', () => {
