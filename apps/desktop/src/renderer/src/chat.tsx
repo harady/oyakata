@@ -11,7 +11,6 @@ import {
   isCodexPlanCommand,
   usesCodexAppServer,
   isNetworkPath,
-  askAnswerKeys,
   shownConversation,
   type ShownCache,
   type TranscriptView,
@@ -22,14 +21,6 @@ import {
   toolsIn,
   type ChatShown,
   type ChatTurnSteps,
-  isFeedbackChoice,
-  screenChoices,
-  selectorOpen,
-  codexModelSwitchMenu,
-  type CodexModelSwitchMenu,
-  type AskQuestion,
-  type AskSelection,
-  type KeyStep,
   latestTodos,
   type ChatTodo,
   summarizeToolRun,
@@ -40,7 +31,6 @@ import {
   undelivered,
   unshownMessages,
   vendorById,
-  type ApprovalRequest,
   type ChatAttachment,
   type ChatEntry,
   type ChatItem,
@@ -52,7 +42,6 @@ import {
   type SessionStatus,
   streamingReplyText,
   runsChatOnly,
-  type ApprovalAnswer,
   parseSessionMail,
 } from '@oyakata/core'
 import { SessionMailCard } from './sessionMailCard'
@@ -82,6 +71,7 @@ import { openRows, useRememberedOpen } from './chatOpenRows'
 import { CopyTextButton, MessageText, showPathMenu } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { WorkingRow } from './chatWorking'
+import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 
 // App imports the type from here.
 export type { RewindRequest }
@@ -442,38 +432,6 @@ function useConversation(session: Session): ConversationView {
   )
 }
 
-/** The least and the most time between the steps of an answer typed into the agent's selector. */
-const STEP_MIN_MS = 250
-const STEP_MAX_MS = 3000
-
-/**
- * Answers an agent's selector (a question, a plan approval) by typing its steps one at a time,
- * each once the screen shows the one before was taken (it changed), or after a while. Sent on a
- * set beat, a busy computer could have the selector get the next key before it was ready for it
- * (a choice and the words after it as one). False when the session's terminal is not running.
- */
-function typeStepByStep(sessionId: string, steps: readonly KeyStep[]): boolean {
-  const term = chatTerminal()
-  let screen = term.screenLines(sessionId).join('\n')
-  if (!steps.length || !term.typeKeys(sessionId, [steps[0]!])) return false
-  let next = 1
-  let since = Date.now()
-  const look = () => {
-    if (next >= steps.length) return
-    const now = term.screenLines(sessionId).join('\n')
-    const waited = Date.now() - since
-    if ((now !== screen && waited >= STEP_MIN_MS) || waited >= STEP_MAX_MS) {
-      if (!term.typeKeys(sessionId, [steps[next]!])) return
-      screen = now
-      next++
-      since = Date.now()
-    }
-    setTimeout(look, 50)
-  }
-  setTimeout(look, 50)
-  return true
-}
-
 /** Tools whose one line is the file they work on. */
 const FILE_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'NotebookRead', 'NotebookEdit', 'View image'])
 
@@ -715,9 +673,23 @@ function PlainToolRow(props: { tool: ChatTool }) {
   )
 }
 
-/** Keep the number of blocks the browser lays out bounded, even when reading far back. */
-const CHAT_WINDOW = 80
-const CHAT_OVERSCAN = 20
+/**
+ * Only the rows in view are drawn, and this many more on each side (rows, not pixels: they differ
+ * too much in height and in the work of drawing them), so the browser lays out few however long
+ * the conversation. The rows drawn move once fewer than CHAT_SLACK are left beyond the view on a side.
+ */
+const CHAT_OVERSCAN = 6
+const CHAT_SLACK = 2
+/** Following the end, how many of the last rows to draw (`px` of them, and CHAT_OVERSCAN more above). */
+function endRowsFor(tops: Float64Array, px: number): number {
+  const count = tops.length - 1
+  return count - Math.max(0, rowAtHeight(tops, tops[count]! - px) - CHAT_OVERSCAN)
+}
+/** Text selected in the list: its rows are kept on the page, as the selection would go with them. */
+function selectedIn(el: HTMLElement): boolean {
+  const selection = document.getSelection()
+  return !!selection && !selection.isCollapsed && selection.rangeCount > 0 && el.contains(selection.getRangeAt(0).commonAncestorContainer)
+}
 /** Scrolled up this close to the top of what is read of a long conversation, what came before is read. */
 const EARLIER_AT_PX = 300
 /** Scrolled into a part of a long conversation not read, it is read once the scrolling rests this long. */
@@ -1210,8 +1182,10 @@ export function ChatView(props: {
   const remembered = chatViews.get(session.id)
   const stick = useRef(remembered?.atEnd ?? true)
   const [atEnd, setAtEnd] = useState(remembered?.atEnd ?? true)
-  // While reading above, the first block on the page. Null follows the window at the end.
-  const [from, setFrom] = useState<number | null>(remembered?.atEnd === false ? remembered.from : null)
+  // While reading above, the rows drawn (see fitWindow). Null while following the end: the last
+  // `endRows` of them, or until the view is laid out, as many as are estimated to fill it twice.
+  const [range, setRange] = useState<{ start: number; end: number } | null>(null)
+  const [endRows, setEndRows] = useState<number | null>(null)
   // Each row's height, measured once drawn (see chatHeights.ts), and the list's width they are for.
   const [heights] = useState(() => new RowHeights())
   const [listWidth, setListWidth] = useState(0)
@@ -1254,7 +1228,8 @@ export function ChatView(props: {
     jump.current = null
     chatViews.set(session.id, { atEnd: true, from: null, index: -1, top: 0 })
     setAtEnd(true)
-    setFrom(null)
+    setRange(null)
+    setEndRows(null)
     const el = listRef.current
     if (el) {
       el.scrollTop = el.scrollHeight
@@ -1341,7 +1316,7 @@ export function ChatView(props: {
   if (firstKeys.join('\n') !== drawnFirst.join('\n')) {
     setDrawnFirst(firstKeys)
     const moved = drawnFirst.map((key, i) => blocks.findIndex((b) => blockKey(b) === key) - i).find((d) => d >= 0) ?? 0
-    if (from !== null && moved > 0) setFrom(from + moved)
+    if (range && moved > 0) setRange({ start: range.start + moved, end: range.end + moved })
   }
   const todos = useMemo(() => latestTodos(items), [items])
   const plan = useMemo(() => {
@@ -1351,18 +1326,23 @@ export function ChatView(props: {
       if (item?.kind === 'tool' && item.plan) return item.plan
     }
   }, [items, session.vendor])
-  const lastStart = Math.max(0, blocks.length - CHAT_WINDOW)
-  const start = from === null ? lastStart : Math.min(from, lastStart)
-  const end = Math.min(start + CHAT_WINDOW, blocks.length)
-  const onPage = lastStart ? blocks.slice(start, end) : blocks
+  // The rows not drawn take the room they would: as measured when they were drawn, else estimated
+  // (see chatHeights.ts). Worked out again as the rows drawn change, with those measured meanwhile.
+  const tops = useMemo(() => heights.tops(blocks, blockKey), [heights, blocks, listWidth, range, endRows])
+  // The rows drawn: those in view and a few on each side (see fitWindow).
+  const start = range ? Math.min(range.start, Math.max(0, blocks.length - 1)) : Math.max(0, blocks.length - (endRows ?? endRowsFor(tops, window.innerHeight * 2)))
+  const end = range ? Math.max(start, Math.min(range.end, blocks.length)) : blocks.length
+  const onPage = start > 0 || end < blocks.length ? blocks.slice(start, end) : blocks
   const showEmpty = (items.length === 0 || !loaded) && !streamingText.length && !begun.length
   const showWorking = busy || compacting || streaming.compactingSince !== undefined
   const compactionError = streaming.compactionError
-  const windowStart = (index: number) => Math.max(0, Math.min(lastStart, index - CHAT_OVERSCAN))
   const blockElement = (index: number) => listRef.current?.children[index + Number(beforeRef.current !== null)] as HTMLElement | undefined
-  // The rows not drawn take the room they would: as measured when they were drawn, else estimated
-  // (see chatHeights.ts). Worked out again as the window moves, with the rows measured meanwhile.
-  const tops = useMemo(() => heights.tops(blocks, blockKey), [heights, blocks, listWidth, start, end])
+  // The rows to draw for a row to be put at the top of the view, `inset` px into it.
+  const windowAround = (index: number, inset = 0) => {
+    const view = listRef.current?.clientHeight || window.innerHeight
+    const last = Math.max(index, rowAtHeight(tops, tops[index]! + inset + view))
+    return { start: Math.max(0, index - CHAT_OVERSCAN), end: Math.min(blocks.length, last + 1 + CHAT_OVERSCAN) }
+  }
   const spaceAbove = tops[start]!
   const spaceBelow = tops[blocks.length]! - tops[end]!
   const spaceHeight = (px: number, unreadPx = 0) => `calc(${px + unreadPx}px - var(--chat-row-gap))`
@@ -1379,6 +1359,53 @@ export function ChatView(props: {
       const next = row.nextElementSibling as HTMLElement | null
       heights.note(blockKey(onPage[i]!), next ? next.offsetTop - row.offsetTop : row.offsetHeight + (parseFloat(getComputedStyle(el).rowGap) || 0))
     }
+  }
+  /** The first and last rows in view, drawn or not: where the view is in the room of rows not drawn, by `tops`. */
+  const rowsInView = (el: HTMLElement): { first: number; last: number } | null => {
+    const firstRow = blockElement(0)
+    const lastRow = blockElement(onPage.length - 1)
+    if (!firstRow || !lastRow) return null
+    const drawnTop = firstRow.offsetTop
+    const drawnBottom = lastRow.offsetTop + lastRow.offsetHeight
+    const rowAt = (y: number) => {
+      if (y < drawnTop) return Math.min(start, rowAtHeight(tops, tops[start]! - (drawnTop - y)))
+      if (y >= drawnBottom) return Math.max(end - 1, rowAtHeight(tops, tops[end]! + (y - drawnBottom)))
+      // Among the rows drawn, the last to start at or above it.
+      let lo = 0
+      let hi = onPage.length - 1
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1
+        if (blockElement(mid)!.offsetTop <= y) lo = mid
+        else hi = mid - 1
+      }
+      return start + lo
+    }
+    return { first: rowAt(el.scrollTop), last: rowAt(el.scrollTop + el.clientHeight - 1) }
+  }
+  /**
+   * The rows drawn follow the view: those in it and CHAT_OVERSCAN more on each side. Moved once
+   * fewer than CHAT_SLACK are left beyond it on a side, or twice as many as that are, not on every
+   * scroll. While text in the list is selected, rows are only added.
+   */
+  const fitWindow = (el: HTMLElement) => {
+    // Hidden, nothing is in view: the rows drawn stay as they are until it is shown again.
+    if (showEmpty || !el.clientHeight) return
+    const view = rowsInView(el)
+    if (!view) return
+    const count = blocks.length
+    const keep = selectedIn(el)
+    let want = { start: Math.max(0, view.first - CHAT_OVERSCAN), end: Math.min(count, view.last + 1 + CHAT_OVERSCAN) }
+    if (keep) want = { start: Math.min(want.start, start), end: Math.max(want.end, end) }
+    if (range === null && stick.current) {
+      // Following the end: the last rows, from a few above the view.
+      const short = start > Math.max(0, view.first - CHAT_SLACK)
+      const long = !keep && view.first - start > 2 * CHAT_OVERSCAN
+      if ((short || long || endRows === null) && count - want.start !== endRows) setEndRows(count - want.start)
+      return
+    }
+    const short = start > Math.max(0, view.first - CHAT_SLACK) || end < Math.min(count, view.last + 1 + CHAT_SLACK)
+    const long = !keep && (view.first - start > 2 * CHAT_OVERSCAN || end - 1 - view.last > 2 * CHAT_OVERSCAN)
+    if ((range === null || short || long) && (range?.start !== want.start || range.end !== want.end)) setRange(want)
   }
 
   // The parts of a long conversation not read take about the room they would, turn by turn (see
@@ -1448,7 +1475,7 @@ export function ChatView(props: {
       return
     }
     if (index < start || index >= end) {
-      setFrom(windowStart(index))
+      setRange(windowAround(index, want.inset))
       return
     }
     const block = blockElement(index - start)
@@ -1457,6 +1484,7 @@ export function ChatView(props: {
     el.scrollTop = block.offsetTop + Math.min(want.inset, Math.max(0, block.offsetHeight - 1))
     lastTop.current = el.scrollTop
     rememberView(noteReading(el))
+    fitWindow(el)
   }, [landed, blocks, start, end, loaded])
 
   // When the conversation changes: the newest in view while following the end; else the block
@@ -1472,6 +1500,7 @@ export function ChatView(props: {
         el.scrollTop = bottom
         lastTop.current = el.scrollTop
       } else lastTop.current = top
+      fitWindow(el)
       return
     }
     // A scrollbar drag can land in empty space. Once that part is drawn, put its estimated
@@ -1484,6 +1513,7 @@ export function ChatView(props: {
         el.scrollTop = target.inset === null ? 0 : block.offsetTop + Math.min(target.inset, Math.max(0, block.offsetHeight - 1))
         lastTop.current = el.scrollTop
         rememberView(noteReading(el))
+        fitWindow(el)
         return
       }
     }
@@ -1495,6 +1525,8 @@ export function ChatView(props: {
         el.scrollTop = want
         lastTop.current = el.scrollTop
       }
+      // The rows drawn there were estimated: those still to draw around the view.
+      fitWindow(el)
     }
   }
   useLayoutEffect(keepView, [session.id, blocks, start, end, spaceAbove, spaceBelow, showEmpty, streamingText, begun, showWorking, compactionError, unreadAbove, unreadBelow])
@@ -1505,8 +1537,9 @@ export function ChatView(props: {
     // Going to a part not read (see goToUnread): not what is next to the items.
     if (!el || !loaded || readingFile || landing.current) return
     const unfilled = el.scrollHeight - unreadAbove - unreadBelow <= el.clientHeight + EARLIER_AT_PX
-    if (earlier && start === 0 && (el.scrollTop < unreadAbove + EARLIER_AT_PX || unfilled)) void readEarlier(conversationFor(session))
-    else if (later && end === blocks.length && (el.scrollHeight - unreadBelow - el.scrollTop - el.clientHeight < EARLIER_AT_PX || unfilled)) void readLater(conversationFor(session))
+    // By where the view is, not by which rows are drawn: only those near it are (see fitWindow).
+    if (earlier && (el.scrollTop < unreadAbove + EARLIER_AT_PX || unfilled)) void readEarlier(conversationFor(session))
+    else if (later && (el.scrollHeight - unreadBelow - el.scrollTop - el.clientHeight < EARLIER_AT_PX || unfilled)) void readLater(conversationFor(session))
   }, [session, loaded, earlier, later, readingFile, start, end, blocks, unreadAbove, unreadBelow])
   // Shown again: back where it was read, when it was not following the end. Once the whole
   // conversation is in (a long one comes oldest first): looked for in part of it, the block read
@@ -1525,7 +1558,7 @@ export function ChatView(props: {
     // of its turns as they were folded then); by its place only for a view kept without one.
     const at = was.key ? blocks.findIndex((b) => blockKey(b) === was.key) : was.index >= 0 ? (was.from ?? start) + was.index : -1
     if (at >= 0 && at < blocks.length && (at < start || at >= end)) {
-      setFrom(windowStart(at))
+      setRange(windowAround(at, Math.max(0, -was.top)))
       return
     }
     const block = at >= start && at < end ? blockElement(at - start) : undefined
@@ -1535,6 +1568,7 @@ export function ChatView(props: {
     el.scrollTop = block.offsetTop - was.top
     lastTop.current = el.scrollTop
     rememberView(noteReading(el))
+    fitWindow(el)
   }, [session.id, loaded, blocks.length > 0, start, end])
   // A block that grows after it is drawn (a picture, a diagram, a row opened) keeps the view
   // where it was: at the end, or on the block being read. One watcher for the list, following its
@@ -1612,22 +1646,21 @@ export function ChatView(props: {
     if (!first || !last) return
     const top = el.scrollTop
     const bottom = afterRef.current?.offsetTop ?? last.offsetTop + last.offsetHeight
-    const inBefore = start > 0 && top < first.offsetTop
+    // None of the rows drawn in view (the scrollbar dragged, a long fling): the row there is gone to.
+    // With some in view, they keep where they are as the rows around them are drawn (see fitWindow).
+    const inBefore = start > 0 && top + el.clientHeight <= first.offsetTop
     if (inBefore || (end < blocks.length && top >= bottom)) {
       // Where the view's top is among the rows, by their heights (`tops` counts from the first row).
       const y = inBefore ? tops[start]! - (first.offsetTop - top) : tops[end]! + (top - bottom)
       const index = top === 0 ? 0 : Math.max(0, Math.min(blocks.length - 1, rowAtHeight(tops, y)))
+      const inset = top === 0 ? null : Math.max(0, y - tops[index]!)
       reading.current = []
-      jump.current = { index, inset: top === 0 ? null : Math.max(0, y - tops[index]!) }
-      setFrom(windowStart(index))
+      jump.current = { index, inset }
+      setRange(windowAround(index, inset ?? 0))
       return
     }
-    const index = noteReading(el)
-    rememberView(index)
-    const nearStart = start > 0 && index < CHAT_OVERSCAN / 2
-    const nearEnd = end < blocks.length && index > CHAT_OVERSCAN && top + el.clientHeight * 2 > bottom
-    if (nearStart || nearEnd) setFrom(windowStart(start + index))
-    else if (from === null) setFrom(start)
+    rememberView(noteReading(el))
+    fitWindow(el)
   }
 
   useLayoutEffect(() => {
@@ -1649,7 +1682,7 @@ export function ChatView(props: {
     stick.current = false
     setAtEnd(false)
     if (blockIndex < start || blockIndex >= end) {
-      setFrom(windowStart(blockIndex))
+      setRange(windowAround(blockIndex))
       return
     }
     const block = blockElement(blockIndex - start)
@@ -1661,6 +1694,7 @@ export function ChatView(props: {
     list.scrollTop += target.top - list.getBoundingClientRect().top - 44
     lastTop.current = list.scrollTop
     rememberView(noteReading(list))
+    fitWindow(list)
     return () => { globalThis.CSS?.highlights?.delete('chat-find') }
   }, [searchMatch, start, end])
 
@@ -1687,7 +1721,7 @@ export function ChatView(props: {
           chatRef.current?.querySelector<HTMLTextAreaElement>('.composer-box textarea')?.focus()
         }} />
       ) : null}
-      {((readingFile === 'earlier' && start === 0) || readingFile === 'part') && (
+      {(readingFile === 'earlier' || readingFile === 'part') && (
         <div className="chat-earlier-dock">
           <p className="chat-earlier" role="status">
             {readingFile === 'part' ? t('Loading the conversation…') : t('Loading earlier messages…')}
@@ -1712,8 +1746,8 @@ export function ChatView(props: {
             dropPart(conversationFor(session), landing.current.at)
             landing.current = null
           }
-          if (earlier && start === 0 && el.scrollTop < unreadAbove + EARLIER_AT_PX) void readEarlier(conversationFor(session))
-          if (later && end === blocks.length && el.scrollHeight - unreadBelow - el.scrollTop - el.clientHeight < EARLIER_AT_PX) void readLater(conversationFor(session))
+          if (earlier && el.scrollTop < unreadAbove + EARLIER_AT_PX) void readEarlier(conversationFor(session))
+          if (later && el.scrollHeight - unreadBelow - el.scrollTop - el.clientHeight < EARLIER_AT_PX) void readLater(conversationFor(session))
           // Following the end and not moved up, yet not at it: what is there grew before this
           // scroll was heard of (a long conversation arriving, a picture laid out). On to the end.
           if (stick.current && !near && !movedUp) {
@@ -1729,7 +1763,11 @@ export function ChatView(props: {
             // Back at the end: the older blocks leave the page again.
             reading.current = []
             chatViews.set(session.id, { atEnd: true, from: null, index: -1, top: 0 })
-            if (from !== null) setFrom(null)
+            // The rows drawn stay as they are, now counted from the end.
+            if (range !== null) {
+              setRange(null)
+              setEndRows(blocks.length - start)
+            }
             return
           }
           readAtScroll(el)
@@ -2501,489 +2539,6 @@ function Composer(props: {
         ) : (
           <button className="primary send" disabled={!running || !canSend || queueing} onClick={() => send()} aria-label={t('Send')}>
             ↑
-          </button>
-        )}
-      </div>
-    </div>
-  )
-}
-
-/** The minimum time between reads while terminal output keeps arriving. */
-const SELECTOR_LOOK_MS = 600
-
-/**
- * A terminal selector read off the screen while the agent runs without an approval card.
- * Returns its choices when known, a waiting flag otherwise, and a function that looks now.
- */
-function useTerminalSelector(sessionId: string, codex: boolean, watching: boolean): [boolean | CodexModelSwitchMenu, () => boolean] {
-  const [selector, setSelector] = useState<boolean | CodexModelSwitchMenu>(false)
-  const terminal = chatTerminal()
-  const lookNow = useCallback(() => {
-    if (!watching || !terminal.onScreenChange) return false
-    const lines = terminal.screenLines(sessionId)
-    const menu = codex && terminal.chooseCodexModel && codexModelSwitchMenu(lines)
-      ? codexModelSwitchMenu(terminal.screenLines(sessionId, 40, { currentScreen: true }))
-      : null
-    if (menu) {
-      const key = JSON.stringify(menu)
-      setSelector((previous) => typeof previous === 'object' && JSON.stringify(previous) === key ? previous : menu)
-      return true
-    }
-    const open = selectorOpen(lines)
-    setSelector(open)
-    return open
-  }, [codex, sessionId, terminal, watching])
-  useEffect(() => {
-    if (!watching || !terminal.onScreenChange) {
-      setSelector(false)
-      return
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let lastRead = 0
-    const look = () => {
-      timer = undefined
-      lastRead = performance.now()
-      lookNow()
-    }
-    const off = terminal.onScreenChange(sessionId, () => {
-      timer ??= setTimeout(look, Math.max(0, SELECTOR_LOOK_MS - (performance.now() - lastRead)))
-    })
-    look()
-    return () => {
-      off()
-      clearTimeout(timer)
-    }
-  }, [lookNow, sessionId, terminal, watching])
-  return [watching ? selector : false, lookNow]
-}
-
-function TerminalModelChoice(props: { menu: CodexModelSwitchMenu; onPick: (number: number) => boolean; onShowTerminal?: () => void }) {
-  const [picked, setPicked] = useState<number | null>(null)
-  const [failed, setFailed] = useState(false)
-  const pick = (number: number) => {
-    if (picked !== null) return
-    if (props.onPick(number)) {
-      setFailed(false)
-      setPicked(number)
-    } else setFailed(true)
-  }
-  return (
-    <div className="question-card" role="group" aria-label={props.menu.title}>
-      <span className="question-hint" dir="auto">{props.menu.title}</span>
-      <div className="question-head">
-        <span className="question-text" dir="auto">{props.menu.question}</span>
-      </div>
-      <div className="question-options">
-        {props.menu.options.map((option) => (
-          <button
-            key={option.number}
-            type="button"
-            className={`question-option${picked === option.number ? ' on' : ''}`}
-            disabled={picked !== null}
-            onClick={() => pick(option.number)}
-          >
-            <span className="question-badge" aria-hidden>{picked === option.number ? '✓' : option.number}</span>
-            <span className="question-option-words">
-              <span className="question-option-label" dir="auto">{option.label}</span>
-              {option.description && <span className="question-option-detail" dir="auto">{option.description}</span>}
-            </span>
-          </button>
-        ))}
-      </div>
-      {failed && <div className="composer-note ask" role="status">{t('The answer could not be sent. Answer it in the terminal.')}</div>}
-      {props.onShowTerminal && (
-        <div className="approval-actions">
-          <button className="link approval-terminal" onClick={props.onShowTerminal}>{t('Show terminal')}</button>
-        </div>
-      )}
-    </div>
-  )
-}
-
-const TODO_MARK: Record<ChatTodo['status'], string> = { completed: '✓', in_progress: '◐', pending: '○' }
-
-/**
- * The latest plan and the agent's task list, above the message box.
- * Both use the same read-only disclosure.
- */
-function TaskPanel(props: { plan?: string; todos: readonly ChatTodo[]; latest: boolean }) {
-  const { plan, todos, latest } = props
-  const done = todos.filter((t) => t.status === 'completed').length
-  const now = todos.find((t) => t.status === 'in_progress')
-  return (
-    <details className="task-panel">
-      <summary>
-        <span className="task-panel-title">{t(latest ? 'Latest plan' : 'Tasks')}</span>
-        {todos.length > 0 && <span className="task-panel-count">{t('{done} of {all} done', { done, all: todos.length })}</span>}
-        {now && <span className="task-panel-now">◐ {now.text}</span>}
-      </summary>
-      <div className="task-panel-body">
-        {plan && <MessageText text={plan} />}
-        {todos.length > 0 && (
-          <ul className="task-list">
-            {todos.map((todo, i) => (
-              <li key={i} className={`task ${todo.status}`}>
-                <span className="task-mark" aria-hidden>
-                  {TODO_MARK[todo.status]}
-                </span>
-                <span className="task-text">{todo.text}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </details>
-  )
-}
-
-/**
- * The agent's questions, answered from the chat by pressing the keys a person would in
- * the terminal's selector. The selector stays in the terminal; whichever is answered first
- * counts, and the card goes once the agent moves on.
- */
-/** How long a picked answer shows as chosen before the card goes on: long enough to see, short enough to read as one motion. */
-const PICK_SHOWN_MS = 200
-
-function QuestionCard(props: {
-  sessionId: string
-  questions: readonly AskQuestion[]
-  label: string
-  /** The approval, when the stream asked it: answered through it, not by keys in a terminal. */
-  streamApproval?: ApprovalRequest
-  onShowTerminal?: () => void
-}) {
-  const { questions } = props
-  const [selections, setSelections] = useState<AskSelection[]>(() => questions.map(() => ({ indices: [] })))
-  const [sent, setSent] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const choose = (qi: number, oi: number) =>
-    setSelections((now) =>
-      now.map((sel, i) => {
-        if (i !== qi) return sel
-        if (!questions[qi]?.multiSelect) return { ...sel, indices: [oi] }
-        return { ...sel, indices: sel.indices.includes(oi) ? sel.indices.filter((x) => x !== oi) : [...sel.indices, oi].sort((a, b) => a - b) }
-      }),
-    )
-  const setOther = (qi: number, other: string) => setSelections((now) => now.map((sel, i) => (i === qi ? { ...sel, other } : sel)))
-  const followLatest = useContext(FollowLatest)
-  const submit = (chosen: AskSelection[] = selections) => {
-    followLatest()
-    if (props.streamApproval) {
-      setSent(true)
-      void approvals.answer(props.streamApproval, { behavior: 'answer', selections: chosen }).then((ok) => {
-        if (!ok) {
-          setSent(false)
-          setFailed(true)
-        }
-      })
-      return
-    }
-    if (typeStepByStep(props.sessionId, askAnswerKeys(questions, chosen))) setSent(true)
-    else setFailed(true)
-  }
-  // One question at a time, with the way to the others at its top.
-  const [index, setIndex] = useState(0)
-  const answeredAt = (sel: readonly AskSelection[], i: number) => (sel[i]?.indices.length ?? 0) > 0 || Boolean(sel[i]?.other?.trim())
-  /** On from this question: the next one, or the first left unanswered, or the answers sent. */
-  const goOn = (sel: AskSelection[]) => {
-    if (index < questions.length - 1) return setIndex(index + 1)
-    const open = questions.findIndex((_, i) => !answeredAt(sel, i))
-    if (open === -1) submit(sel)
-    else setIndex(open)
-  }
-  // An answer to pick, not marks to make: picking it shows it chosen, then goes on, with no button
-  // to press after. Picked again meanwhile, it is taken back.
-  const goingOn = useRef<{ timer: ReturnType<typeof setTimeout>; qi: number; oi: number } | null>(null)
-  const stopGoingOn = () => {
-    if (goingOn.current) clearTimeout(goingOn.current.timer)
-    goingOn.current = null
-  }
-  useEffect(() => stopGoingOn, [])
-  const pick = (qi: number, oi: number) => {
-    if (questions[qi]?.multiSelect) return choose(qi, oi)
-    const takenBack = goingOn.current?.qi === qi && goingOn.current.oi === oi
-    stopGoingOn()
-    const next = selections.map((s, i) => (i === qi ? { ...s, indices: takenBack ? [] : [oi] } : s))
-    setSelections(next)
-    if (takenBack) return
-    const timer = setTimeout(() => {
-      goingOn.current = null
-      goOn(next)
-    }, PICK_SHOWN_MS)
-    goingOn.current = { timer, qi, oi }
-  }
-  // The question set aside, as Esc does in the terminal.
-  const dismiss = () => {
-    stopGoingOn()
-    followLatest()
-    setSent(true)
-    if (props.streamApproval) void approvals.answer(props.streamApproval, { behavior: 'deny' }).then((ok) => !ok && setSent(false))
-    else chatTerminal().sendEscape(props.sessionId)
-  }
-  const q = questions[index]!
-  const qi = index
-  const last = index === questions.length - 1
-  // Marks to make, or words typed: a button goes on (on the last question, sends).
-  const needsButton = q.multiSelect || Boolean(selections[qi]?.other?.trim())
-  return (
-    <div className="question-card" role="group" aria-label={t('{agent} asks you', { agent: props.label })}>
-      <div className="question-head">
-        <span className="question-text" dir="auto">{q.question}</span>
-        {questions.length > 1 && (
-          <span className="question-steps">
-            <button className="question-step" aria-label={t('Previous question')} disabled={index === 0} onClick={() => setIndex(index - 1)}>
-              ‹
-            </button>
-            {t('{n} of {all}', { n: index + 1, all: questions.length })}
-            <button className="question-step" aria-label={t('Next question')} disabled={last} onClick={() => setIndex(index + 1)}>
-              ›
-            </button>
-          </span>
-        )}
-        <button className="question-dismiss" aria-label={t('Dismiss')} title={t('Dismiss')} disabled={sent} onClick={dismiss}>
-          ×
-        </button>
-      </div>
-      {q.multiSelect && <div className="question-hint">{t('Choose any')}</div>}
-      <div className="question-options">
-        {q.options.map((o, oi) => {
-          const on = selections[qi]?.indices.includes(oi) ?? false
-          return (
-            <button key={oi} type="button" className={`question-option${on ? ' on' : ''}`} aria-pressed={on} disabled={sent} onClick={() => pick(qi, oi)}>
-              <span className="question-badge" aria-hidden>
-                {on ? '✓' : oi + 1}
-              </span>
-              <span className="question-option-words">
-                <span className="question-option-label" dir="auto">{o.label}</span>
-                {o.description && <span className="question-option-detail" dir="auto">{o.description}</span>}
-              </span>
-            </button>
-          )
-        })}
-      </div>
-      <input
-        className="question-other"
-        dir="auto"
-        placeholder={t('Something else…')}
-        value={selections[qi]?.other ?? ''}
-        disabled={sent}
-        onChange={(e) => setOther(qi, e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing && answeredAt(selections, qi)) goOn(selections)
-        }}
-      />
-      {failed && <div className="composer-note ask">{props.streamApproval ? t('The answer could not be sent.') : t('The answer could not be sent. Answer it in the terminal.')}</div>}
-      <div className="approval-actions">
-        {(needsButton || sent) && (
-          <button className="primary" disabled={sent || !answeredAt(selections, qi)} onClick={() => goOn(selections)}>
-            {sent ? t('Sent') : last ? t('Submit') : t('Next')}
-          </button>
-        )}
-        {props.onShowTerminal && (
-          <button className="link approval-terminal" onClick={props.onShowTerminal}>
-            {t('Show terminal')}
-          </button>
-        )}
-      </div>
-    </div>
-  )
-}
-
-/**
- * The agent's plan, approved from the chat. The choices are read off the terminal's
- * selector, as their wording follows the user's settings; the one that sends the agent
- * back to planning takes the user's words.
- */
-function PlanCard(props: {
-  sessionId: string
-  plan: string
-  label: string
-  /** The approval, when the stream asked it: its choices are the app's, answered through it. */
-  streamApproval?: ApprovalRequest
-  onShowTerminal?: () => void
-}) {
-  if (props.streamApproval) return <StreamPlanCard {...props} streamApproval={props.streamApproval} />
-  return <TerminalPlanCard {...props} />
-}
-
-/** A plan asked in the stream mode: the choices Claude Code's own prompt offers, answered from here. */
-function StreamPlanCard(props: { plan: string; label: string; streamApproval: ApprovalRequest }) {
-  const [feedback, setFeedback] = useState(false)
-  const [words, setWords] = useState('')
-  const [sent, setSent] = useState(false)
-  const followLatest = useContext(FollowLatest)
-  const answer = (a: Extract<ApprovalAnswer, { behavior: 'plan' }>) => {
-    followLatest()
-    setSent(true)
-    void approvals.answer(props.streamApproval, a).then((ok) => !ok && setSent(false))
-  }
-  return (
-    <div className="approval plan-card" role="group" aria-label={t('{agent} asks to go ahead with its plan', { agent: props.label })}>
-      <div className="approval-head">
-        <span className="approval-mark" aria-hidden>
-          ?
-        </span>
-        <span>{t('{agent} has a plan and asks to go ahead', { agent: props.label })}</span>
-      </div>
-      <div className="plan-text">
-        <MessageText text={props.plan} />
-      </div>
-      {feedback ? (
-        <div className="plan-feedback">
-          <textarea value={words} rows={2} placeholder={t('What should change?')} onChange={(e) => setWords(e.target.value)} autoFocus />
-          <div className="approval-actions">
-            <button className="primary" disabled={sent || !words.trim()} onClick={() => answer({ behavior: 'plan', approve: false, feedback: words })}>
-              {t('Send')}
-            </button>
-            <button className="mini" disabled={sent} onClick={() => setFeedback(false)}>
-              {t('Back')}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="approval-actions">
-          <button className="primary" disabled={sent} onClick={() => answer({ behavior: 'plan', approve: true, mode: 'acceptEdits' })}>
-            {t('Yes, and auto-accept edits')}
-          </button>
-          <button className="mini" disabled={sent} onClick={() => answer({ behavior: 'plan', approve: true, mode: 'default' })}>
-            {t('Yes, and manually approve edits')}
-          </button>
-          <button className="mini" disabled={sent} onClick={() => setFeedback(true)}>
-            {t('No, keep planning')}
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
-
-function TerminalPlanCard(props: { sessionId: string; plan: string; label: string; onShowTerminal?: () => void }) {
-  const [choices, setChoices] = useState<{ number: number; label: string }[]>([])
-  const [feedback, setFeedback] = useState<number | null>(null)
-  const [words, setWords] = useState('')
-  const [sent, setSent] = useState(false)
-  useEffect(() => {
-    // The selector appears a moment after the request; look for it for a few seconds.
-    let tries = 0
-    const timer = setInterval(() => {
-      const found = screenChoices(chatTerminal().screenLines(props.sessionId))
-      if (found.length || ++tries > 30) {
-        setChoices(found)
-        clearInterval(timer)
-      }
-    }, 200)
-    return () => clearInterval(timer)
-  }, [props.sessionId])
-  const followLatest = useContext(FollowLatest)
-  const press = (steps: KeyStep[]) => {
-    followLatest()
-    if (typeStepByStep(props.sessionId, steps)) setSent(true)
-  }
-  return (
-    <div className="approval plan-card" role="group" aria-label={t('{agent} asks to go ahead with its plan', { agent: props.label })}>
-      <div className="approval-head">
-        <span className="approval-mark" aria-hidden>
-          ?
-        </span>
-        <span>{t('{agent} has a plan and asks to go ahead', { agent: props.label })}</span>
-      </div>
-      <div className="plan-text">
-        <MessageText text={props.plan} />
-      </div>
-      {feedback !== null ? (
-        <div className="plan-feedback">
-          <textarea value={words} rows={2} placeholder={t('What should change?')} onChange={(e) => setWords(e.target.value)} autoFocus />
-          <div className="approval-actions">
-            <button className="primary" disabled={sent || !words.trim()} onClick={() => press([{ raw: String(feedback) }, { text: words.trim() }, { raw: '\r' }])}>
-              {t('Send')}
-            </button>
-            <button className="mini" disabled={sent} onClick={() => setFeedback(null)}>
-              {t('Back')}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="approval-actions">
-          {choices.length === 0 && <span className="composer-note">{t('Answer it in the terminal.')}</span>}
-          {choices.map((c) => (
-            <button
-              key={c.number}
-              className={c.number === 1 ? 'primary' : 'mini'}
-              disabled={sent}
-              onClick={() => (isFeedbackChoice(c.label) ? setFeedback(c.number) : press([{ raw: String(c.number) }]))}
-            >
-              {c.label}
-            </button>
-          ))}
-          {props.onShowTerminal && (
-            <button className="link approval-terminal" onClick={props.onShowTerminal}>
-              {t('Show terminal')}
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
-/**
- * A permission prompt, answered from the chat through the agent's hook. Claude Code shows
- * the same prompt in its terminal, and whichever is answered first counts; Codex shows
- * its own only once the chat lets the question go (see main/approvals.ts).
- */
-function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTerminal?: () => void }) {
-  const { request, label } = props
-  const [busy, setBusy] = useState(false)
-  const followLatest = useContext(FollowLatest)
-  const reply = (a: Parameters<typeof approvals.answer>[1]) => {
-    followLatest()
-    setBusy(true)
-    void approvals.answer(request, a).finally(() => setBusy(false))
-  }
-  const oneLine = request.detail === request.summary
-  const permissions = request.turnPermissions
-  const permissionTitle = t('{agent} requests additional permissions', { agent: label })
-  const detail = permissions
-    ? [
-        [
-          ...(permissions.network ? [t('Network access')] : []),
-          ...permissions.read.map((path) => t('Read access to {path}', { path })),
-          ...permissions.write.map((path) => t('Write access to {path}', { path })),
-        ].join('\n'),
-        ...(request.detail ? [t('Reason: {reason}', { reason: request.detail })] : []),
-      ].join('\n\n')
-    : request.detail
-  // The bold tool name sits inside the sentence, so the translated sentence is split at it.
-  const [wantsBefore, wantsAfter] = t('{agent} wants to use {tool}', { agent: label, tool: '{tool}' }).split('{tool}')
-  return (
-    <div className="approval" role="alertdialog" aria-label={permissions ? permissionTitle : t('{agent} asks to use {tool}', { agent: label, tool: request.toolName })}>
-      <div className="approval-head">
-        <span className="approval-mark" aria-hidden>
-          !
-        </span>
-        {permissions ? <b>{permissionTitle}</b> : <span>
-          {wantsBefore}
-          <b>{request.toolName}</b>
-          {wantsAfter}
-          {request.summary && !oneLine && <span className="approval-summary"> — {request.summary}</span>}
-        </span>}
-      </div>
-      {detail && <pre className="approval-detail">{detail}</pre>}
-      <div className="approval-actions">
-        <button className="primary" disabled={busy} onClick={() => reply({ behavior: 'allow' })}>
-          {permissions ? t('Allow for this turn') : t('Yes')}
-        </button>
-        {request.suggestions.map((s, i) => (
-          <button key={i} className="mini" disabled={busy} onClick={() => reply({ behavior: 'allow', suggestion: i })}>
-            {t(s.label)}
-          </button>
-        ))}
-        <button className="mini" disabled={busy} onClick={() => reply({ behavior: 'deny' })}>
-          {t('No')}
-        </button>
-        {props.onShowTerminal && (
-          <button className="link approval-terminal" onClick={props.onShowTerminal}>
-            {t('Show terminal')}
           </button>
         )}
       </div>

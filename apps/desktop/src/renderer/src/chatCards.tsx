@@ -1,0 +1,538 @@
+// The cards a chat shows for what the agent asks or lays out: a question, a plan to approve, a
+// permission, the model choice its terminal shows, and its list of tasks. Answered by keys typed
+// into its terminal, step by step, or through its approval hook.
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import {
+  askAnswerKeys,
+  codexModelSwitchMenu,
+  isFeedbackChoice,
+  screenChoices,
+  selectorOpen,
+  type ApprovalAnswer,
+  type ApprovalRequest,
+  type AskQuestion,
+  type AskSelection,
+  type ChatTodo,
+  type CodexModelSwitchMenu,
+  type KeyStep,
+} from '@oyakata/core'
+import * as approvals from './approvals'
+import { FollowLatest } from './chatContexts'
+import { MessageText } from './chatMarkdown'
+import { chatTerminal } from './chatTerminal'
+import { t } from './i18n'
+
+/** The least and the most time between the steps of an answer typed into the agent's selector. */
+const STEP_MIN_MS = 250
+const STEP_MAX_MS = 3000
+
+/**
+ * Answers an agent's selector (a question, a plan approval) by typing its steps one at a time,
+ * each once the screen shows the one before was taken (it changed), or after a while. Sent on a
+ * set beat, a busy computer could have the selector get the next key before it was ready for it
+ * (a choice and the words after it as one). False when the session's terminal is not running.
+ */
+function typeStepByStep(sessionId: string, steps: readonly KeyStep[]): boolean {
+  const term = chatTerminal()
+  let screen = term.screenLines(sessionId).join('\n')
+  if (!steps.length || !term.typeKeys(sessionId, [steps[0]!])) return false
+  let next = 1
+  let since = Date.now()
+  const look = () => {
+    if (next >= steps.length) return
+    const now = term.screenLines(sessionId).join('\n')
+    const waited = Date.now() - since
+    if ((now !== screen && waited >= STEP_MIN_MS) || waited >= STEP_MAX_MS) {
+      if (!term.typeKeys(sessionId, [steps[next]!])) return
+      screen = now
+      next++
+      since = Date.now()
+    }
+    setTimeout(look, 50)
+  }
+  setTimeout(look, 50)
+  return true
+}
+
+/** The minimum time between reads while terminal output keeps arriving. */
+const SELECTOR_LOOK_MS = 600
+
+/**
+ * A terminal selector read off the screen while the agent runs without an approval card.
+ * Returns its choices when known, a waiting flag otherwise, and a function that looks now.
+ */
+export function useTerminalSelector(sessionId: string, codex: boolean, watching: boolean): [boolean | CodexModelSwitchMenu, () => boolean] {
+  const [selector, setSelector] = useState<boolean | CodexModelSwitchMenu>(false)
+  const terminal = chatTerminal()
+  const lookNow = useCallback(() => {
+    if (!watching || !terminal.onScreenChange) return false
+    const lines = terminal.screenLines(sessionId)
+    const menu = codex && terminal.chooseCodexModel && codexModelSwitchMenu(lines)
+      ? codexModelSwitchMenu(terminal.screenLines(sessionId, 40, { currentScreen: true }))
+      : null
+    if (menu) {
+      const key = JSON.stringify(menu)
+      setSelector((previous) => typeof previous === 'object' && JSON.stringify(previous) === key ? previous : menu)
+      return true
+    }
+    const open = selectorOpen(lines)
+    setSelector(open)
+    return open
+  }, [codex, sessionId, terminal, watching])
+  useEffect(() => {
+    if (!watching || !terminal.onScreenChange) {
+      setSelector(false)
+      return
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let lastRead = 0
+    const look = () => {
+      timer = undefined
+      lastRead = performance.now()
+      lookNow()
+    }
+    const off = terminal.onScreenChange(sessionId, () => {
+      timer ??= setTimeout(look, Math.max(0, SELECTOR_LOOK_MS - (performance.now() - lastRead)))
+    })
+    look()
+    return () => {
+      off()
+      clearTimeout(timer)
+    }
+  }, [lookNow, sessionId, terminal, watching])
+  return [watching ? selector : false, lookNow]
+}
+
+export function TerminalModelChoice(props: { menu: CodexModelSwitchMenu; onPick: (number: number) => boolean; onShowTerminal?: () => void }) {
+  const [picked, setPicked] = useState<number | null>(null)
+  const [failed, setFailed] = useState(false)
+  const pick = (number: number) => {
+    if (picked !== null) return
+    if (props.onPick(number)) {
+      setFailed(false)
+      setPicked(number)
+    } else setFailed(true)
+  }
+  return (
+    <div className="question-card" role="group" aria-label={props.menu.title}>
+      <span className="question-hint" dir="auto">{props.menu.title}</span>
+      <div className="question-head">
+        <span className="question-text" dir="auto">{props.menu.question}</span>
+      </div>
+      <div className="question-options">
+        {props.menu.options.map((option) => (
+          <button
+            key={option.number}
+            type="button"
+            className={`question-option${picked === option.number ? ' on' : ''}`}
+            disabled={picked !== null}
+            onClick={() => pick(option.number)}
+          >
+            <span className="question-badge" aria-hidden>{picked === option.number ? '✓' : option.number}</span>
+            <span className="question-option-words">
+              <span className="question-option-label" dir="auto">{option.label}</span>
+              {option.description && <span className="question-option-detail" dir="auto">{option.description}</span>}
+            </span>
+          </button>
+        ))}
+      </div>
+      {failed && <div className="composer-note ask" role="status">{t('The answer could not be sent. Answer it in the terminal.')}</div>}
+      {props.onShowTerminal && (
+        <div className="approval-actions">
+          <button className="link approval-terminal" onClick={props.onShowTerminal}>{t('Show terminal')}</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const TODO_MARK: Record<ChatTodo['status'], string> = { completed: '✓', in_progress: '◐', pending: '○' }
+
+/**
+ * The latest plan and the agent's task list, above the message box.
+ * Both use the same read-only disclosure.
+ */
+export function TaskPanel(props: { plan?: string; todos: readonly ChatTodo[]; latest: boolean }) {
+  const { plan, todos, latest } = props
+  const done = todos.filter((t) => t.status === 'completed').length
+  const now = todos.find((t) => t.status === 'in_progress')
+  return (
+    <details className="task-panel">
+      <summary>
+        <span className="task-panel-title">{t(latest ? 'Latest plan' : 'Tasks')}</span>
+        {todos.length > 0 && <span className="task-panel-count">{t('{done} of {all} done', { done, all: todos.length })}</span>}
+        {now && <span className="task-panel-now">◐ {now.text}</span>}
+      </summary>
+      <div className="task-panel-body">
+        {plan && <MessageText text={plan} />}
+        {todos.length > 0 && (
+          <ul className="task-list">
+            {todos.map((todo, i) => (
+              <li key={i} className={`task ${todo.status}`}>
+                <span className="task-mark" aria-hidden>
+                  {TODO_MARK[todo.status]}
+                </span>
+                <span className="task-text">{todo.text}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </details>
+  )
+}
+
+/**
+ * The agent's questions, answered from the chat by pressing the keys a person would in
+ * the terminal's selector. The selector stays in the terminal; whichever is answered first
+ * counts, and the card goes once the agent moves on.
+ */
+/** How long a picked answer shows as chosen before the card goes on: long enough to see, short enough to read as one motion. */
+const PICK_SHOWN_MS = 200
+
+export function QuestionCard(props: {
+  sessionId: string
+  questions: readonly AskQuestion[]
+  label: string
+  /** The approval, when the stream asked it: answered through it, not by keys in a terminal. */
+  streamApproval?: ApprovalRequest
+  onShowTerminal?: () => void
+}) {
+  const { questions } = props
+  const [selections, setSelections] = useState<AskSelection[]>(() => questions.map(() => ({ indices: [] })))
+  const [sent, setSent] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const choose = (qi: number, oi: number) =>
+    setSelections((now) =>
+      now.map((sel, i) => {
+        if (i !== qi) return sel
+        if (!questions[qi]?.multiSelect) return { ...sel, indices: [oi] }
+        return { ...sel, indices: sel.indices.includes(oi) ? sel.indices.filter((x) => x !== oi) : [...sel.indices, oi].sort((a, b) => a - b) }
+      }),
+    )
+  const setOther = (qi: number, other: string) => setSelections((now) => now.map((sel, i) => (i === qi ? { ...sel, other } : sel)))
+  const followLatest = useContext(FollowLatest)
+  const submit = (chosen: AskSelection[] = selections) => {
+    followLatest()
+    if (props.streamApproval) {
+      setSent(true)
+      void approvals.answer(props.streamApproval, { behavior: 'answer', selections: chosen }).then((ok) => {
+        if (!ok) {
+          setSent(false)
+          setFailed(true)
+        }
+      })
+      return
+    }
+    if (typeStepByStep(props.sessionId, askAnswerKeys(questions, chosen))) setSent(true)
+    else setFailed(true)
+  }
+  // One question at a time, with the way to the others at its top.
+  const [index, setIndex] = useState(0)
+  const answeredAt = (sel: readonly AskSelection[], i: number) => (sel[i]?.indices.length ?? 0) > 0 || Boolean(sel[i]?.other?.trim())
+  /** On from this question: the next one, or the first left unanswered, or the answers sent. */
+  const goOn = (sel: AskSelection[]) => {
+    if (index < questions.length - 1) return setIndex(index + 1)
+    const open = questions.findIndex((_, i) => !answeredAt(sel, i))
+    if (open === -1) submit(sel)
+    else setIndex(open)
+  }
+  // An answer to pick, not marks to make: picking it shows it chosen, then goes on, with no button
+  // to press after. Picked again meanwhile, it is taken back.
+  const goingOn = useRef<{ timer: ReturnType<typeof setTimeout>; qi: number; oi: number } | null>(null)
+  const stopGoingOn = () => {
+    if (goingOn.current) clearTimeout(goingOn.current.timer)
+    goingOn.current = null
+  }
+  useEffect(() => stopGoingOn, [])
+  const pick = (qi: number, oi: number) => {
+    if (questions[qi]?.multiSelect) return choose(qi, oi)
+    const takenBack = goingOn.current?.qi === qi && goingOn.current.oi === oi
+    stopGoingOn()
+    const next = selections.map((s, i) => (i === qi ? { ...s, indices: takenBack ? [] : [oi] } : s))
+    setSelections(next)
+    if (takenBack) return
+    const timer = setTimeout(() => {
+      goingOn.current = null
+      goOn(next)
+    }, PICK_SHOWN_MS)
+    goingOn.current = { timer, qi, oi }
+  }
+  // The question set aside, as Esc does in the terminal.
+  const dismiss = () => {
+    stopGoingOn()
+    followLatest()
+    setSent(true)
+    if (props.streamApproval) void approvals.answer(props.streamApproval, { behavior: 'deny' }).then((ok) => !ok && setSent(false))
+    else chatTerminal().sendEscape(props.sessionId)
+  }
+  const q = questions[index]!
+  const qi = index
+  const last = index === questions.length - 1
+  // Marks to make, or words typed: a button goes on (on the last question, sends).
+  const needsButton = q.multiSelect || Boolean(selections[qi]?.other?.trim())
+  return (
+    <div className="question-card" role="group" aria-label={t('{agent} asks you', { agent: props.label })}>
+      <div className="question-head">
+        <span className="question-text" dir="auto">{q.question}</span>
+        {questions.length > 1 && (
+          <span className="question-steps">
+            <button className="question-step" aria-label={t('Previous question')} disabled={index === 0} onClick={() => setIndex(index - 1)}>
+              ‹
+            </button>
+            {t('{n} of {all}', { n: index + 1, all: questions.length })}
+            <button className="question-step" aria-label={t('Next question')} disabled={last} onClick={() => setIndex(index + 1)}>
+              ›
+            </button>
+          </span>
+        )}
+        <button className="question-dismiss" aria-label={t('Dismiss')} title={t('Dismiss')} disabled={sent} onClick={dismiss}>
+          ×
+        </button>
+      </div>
+      {q.multiSelect && <div className="question-hint">{t('Choose any')}</div>}
+      <div className="question-options">
+        {q.options.map((o, oi) => {
+          const on = selections[qi]?.indices.includes(oi) ?? false
+          return (
+            <button key={oi} type="button" className={`question-option${on ? ' on' : ''}`} aria-pressed={on} disabled={sent} onClick={() => pick(qi, oi)}>
+              <span className="question-badge" aria-hidden>
+                {on ? '✓' : oi + 1}
+              </span>
+              <span className="question-option-words">
+                <span className="question-option-label" dir="auto">{o.label}</span>
+                {o.description && <span className="question-option-detail" dir="auto">{o.description}</span>}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <input
+        className="question-other"
+        dir="auto"
+        placeholder={t('Something else…')}
+        value={selections[qi]?.other ?? ''}
+        disabled={sent}
+        onChange={(e) => setOther(qi, e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing && answeredAt(selections, qi)) goOn(selections)
+        }}
+      />
+      {failed && <div className="composer-note ask">{props.streamApproval ? t('The answer could not be sent.') : t('The answer could not be sent. Answer it in the terminal.')}</div>}
+      <div className="approval-actions">
+        {(needsButton || sent) && (
+          <button className="primary" disabled={sent || !answeredAt(selections, qi)} onClick={() => goOn(selections)}>
+            {sent ? t('Sent') : last ? t('Submit') : t('Next')}
+          </button>
+        )}
+        {props.onShowTerminal && (
+          <button className="link approval-terminal" onClick={props.onShowTerminal}>
+            {t('Show terminal')}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The agent's plan, approved from the chat. The choices are read off the terminal's
+ * selector, as their wording follows the user's settings; the one that sends the agent
+ * back to planning takes the user's words.
+ */
+export function PlanCard(props: {
+  sessionId: string
+  plan: string
+  label: string
+  /** The approval, when the stream asked it: its choices are the app's, answered through it. */
+  streamApproval?: ApprovalRequest
+  onShowTerminal?: () => void
+}) {
+  if (props.streamApproval) return <StreamPlanCard {...props} streamApproval={props.streamApproval} />
+  return <TerminalPlanCard {...props} />
+}
+
+/** A plan asked in the stream mode: the choices Claude Code's own prompt offers, answered from here. */
+function StreamPlanCard(props: { plan: string; label: string; streamApproval: ApprovalRequest }) {
+  const [feedback, setFeedback] = useState(false)
+  const [words, setWords] = useState('')
+  const [sent, setSent] = useState(false)
+  const followLatest = useContext(FollowLatest)
+  const answer = (a: Extract<ApprovalAnswer, { behavior: 'plan' }>) => {
+    followLatest()
+    setSent(true)
+    void approvals.answer(props.streamApproval, a).then((ok) => !ok && setSent(false))
+  }
+  return (
+    <div className="approval plan-card" role="group" aria-label={t('{agent} asks to go ahead with its plan', { agent: props.label })}>
+      <div className="approval-head">
+        <span className="approval-mark" aria-hidden>
+          ?
+        </span>
+        <span>{t('{agent} has a plan and asks to go ahead', { agent: props.label })}</span>
+      </div>
+      <div className="plan-text">
+        <MessageText text={props.plan} />
+      </div>
+      {feedback ? (
+        <div className="plan-feedback">
+          <textarea value={words} rows={2} placeholder={t('What should change?')} onChange={(e) => setWords(e.target.value)} autoFocus />
+          <div className="approval-actions">
+            <button className="primary" disabled={sent || !words.trim()} onClick={() => answer({ behavior: 'plan', approve: false, feedback: words })}>
+              {t('Send')}
+            </button>
+            <button className="mini" disabled={sent} onClick={() => setFeedback(false)}>
+              {t('Back')}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="approval-actions">
+          <button className="primary" disabled={sent} onClick={() => answer({ behavior: 'plan', approve: true, mode: 'acceptEdits' })}>
+            {t('Yes, and auto-accept edits')}
+          </button>
+          <button className="mini" disabled={sent} onClick={() => answer({ behavior: 'plan', approve: true, mode: 'default' })}>
+            {t('Yes, and manually approve edits')}
+          </button>
+          <button className="mini" disabled={sent} onClick={() => setFeedback(true)}>
+            {t('No, keep planning')}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function TerminalPlanCard(props: { sessionId: string; plan: string; label: string; onShowTerminal?: () => void }) {
+  const [choices, setChoices] = useState<{ number: number; label: string }[]>([])
+  const [feedback, setFeedback] = useState<number | null>(null)
+  const [words, setWords] = useState('')
+  const [sent, setSent] = useState(false)
+  useEffect(() => {
+    // The selector appears a moment after the request; look for it for a few seconds.
+    let tries = 0
+    const timer = setInterval(() => {
+      const found = screenChoices(chatTerminal().screenLines(props.sessionId))
+      if (found.length || ++tries > 30) {
+        setChoices(found)
+        clearInterval(timer)
+      }
+    }, 200)
+    return () => clearInterval(timer)
+  }, [props.sessionId])
+  const followLatest = useContext(FollowLatest)
+  const press = (steps: KeyStep[]) => {
+    followLatest()
+    if (typeStepByStep(props.sessionId, steps)) setSent(true)
+  }
+  return (
+    <div className="approval plan-card" role="group" aria-label={t('{agent} asks to go ahead with its plan', { agent: props.label })}>
+      <div className="approval-head">
+        <span className="approval-mark" aria-hidden>
+          ?
+        </span>
+        <span>{t('{agent} has a plan and asks to go ahead', { agent: props.label })}</span>
+      </div>
+      <div className="plan-text">
+        <MessageText text={props.plan} />
+      </div>
+      {feedback !== null ? (
+        <div className="plan-feedback">
+          <textarea value={words} rows={2} placeholder={t('What should change?')} onChange={(e) => setWords(e.target.value)} autoFocus />
+          <div className="approval-actions">
+            <button className="primary" disabled={sent || !words.trim()} onClick={() => press([{ raw: String(feedback) }, { text: words.trim() }, { raw: '\r' }])}>
+              {t('Send')}
+            </button>
+            <button className="mini" disabled={sent} onClick={() => setFeedback(null)}>
+              {t('Back')}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="approval-actions">
+          {choices.length === 0 && <span className="composer-note">{t('Answer it in the terminal.')}</span>}
+          {choices.map((c) => (
+            <button
+              key={c.number}
+              className={c.number === 1 ? 'primary' : 'mini'}
+              disabled={sent}
+              onClick={() => (isFeedbackChoice(c.label) ? setFeedback(c.number) : press([{ raw: String(c.number) }]))}
+            >
+              {c.label}
+            </button>
+          ))}
+          {props.onShowTerminal && (
+            <button className="link approval-terminal" onClick={props.onShowTerminal}>
+              {t('Show terminal')}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * A permission prompt, answered from the chat through the agent's hook. Claude Code shows
+ * the same prompt in its terminal, and whichever is answered first counts; Codex shows
+ * its own only once the chat lets the question go (see main/approvals.ts).
+ */
+export function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTerminal?: () => void }) {
+  const { request, label } = props
+  const [busy, setBusy] = useState(false)
+  const followLatest = useContext(FollowLatest)
+  const reply = (a: Parameters<typeof approvals.answer>[1]) => {
+    followLatest()
+    setBusy(true)
+    void approvals.answer(request, a).finally(() => setBusy(false))
+  }
+  const oneLine = request.detail === request.summary
+  const permissions = request.turnPermissions
+  const permissionTitle = t('{agent} requests additional permissions', { agent: label })
+  const detail = permissions
+    ? [
+        [
+          ...(permissions.network ? [t('Network access')] : []),
+          ...permissions.read.map((path) => t('Read access to {path}', { path })),
+          ...permissions.write.map((path) => t('Write access to {path}', { path })),
+        ].join('\n'),
+        ...(request.detail ? [t('Reason: {reason}', { reason: request.detail })] : []),
+      ].join('\n\n')
+    : request.detail
+  // The bold tool name sits inside the sentence, so the translated sentence is split at it.
+  const [wantsBefore, wantsAfter] = t('{agent} wants to use {tool}', { agent: label, tool: '{tool}' }).split('{tool}')
+  return (
+    <div className="approval" role="alertdialog" aria-label={permissions ? permissionTitle : t('{agent} asks to use {tool}', { agent: label, tool: request.toolName })}>
+      <div className="approval-head">
+        <span className="approval-mark" aria-hidden>
+          !
+        </span>
+        {permissions ? <b>{permissionTitle}</b> : <span>
+          {wantsBefore}
+          <b>{request.toolName}</b>
+          {wantsAfter}
+          {request.summary && !oneLine && <span className="approval-summary"> — {request.summary}</span>}
+        </span>}
+      </div>
+      {detail && <pre className="approval-detail">{detail}</pre>}
+      <div className="approval-actions">
+        <button className="primary" disabled={busy} onClick={() => reply({ behavior: 'allow' })}>
+          {permissions ? t('Allow for this turn') : t('Yes')}
+        </button>
+        {request.suggestions.map((s, i) => (
+          <button key={i} className="mini" disabled={busy} onClick={() => reply({ behavior: 'allow', suggestion: i })}>
+            {t(s.label)}
+          </button>
+        ))}
+        <button className="mini" disabled={busy} onClick={() => reply({ behavior: 'deny' })}>
+          {t('No')}
+        </button>
+        {props.onShowTerminal && (
+          <button className="link approval-terminal" onClick={props.onShowTerminal}>
+            {t('Show terminal')}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

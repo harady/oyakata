@@ -13,6 +13,8 @@ export async function wasInterrupted(sessionId: string): Promise<boolean> {
 /** Sessions whose turn to be asked to go on is asked about now, and those given it, and when, to be asked when next ready. */
 const goOnAsking = new Set<string>()
 const goOnGiven = new Map<string, number>()
+/** When each session's go-on began to wait (the app's start of it), for the longest wait for room. */
+export const goOnSince = new Map<string, number>()
 /**
  * A turn given and not taken this soon (the session no longer ready by then) is asked for again:
  * another may have been given its own since.
@@ -43,7 +45,7 @@ export function goOnNow(sessionId: string): boolean {
   // Counted from the asking, given no sooner: an answer long on its way is given long ago.
   const askedAt = Date.now()
   void window.oyakata
-    .goOnTurn(sessionId, shownSessions.has(sessionId))
+    .goOnTurn(sessionId, shownSessions.has(sessionId), goOnSince.get(sessionId))
     .then((given) => {
       if (given && entries.has(sessionId)) goOnGiven.set(sessionId, askedAt)
     }, () => {})

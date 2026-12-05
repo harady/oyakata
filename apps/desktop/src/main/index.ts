@@ -1195,7 +1195,8 @@ function registerIpc(): void {
   })()
   ipcMain.handle('working:atStart', () => workingAtStart)
   // Whose turn it is to be asked to go on, for every window together (see goOnTurns.ts).
-  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown): boolean => typeof sessionId === 'string' && goOnTurn(sessionId, shown === true))
+  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown): boolean =>
+    typeof sessionId === 'string' && goOnTurn(sessionId, shown === true, Date.now(), typeof since === 'number' ? since : undefined))
   // What the page shows (the sessions in its panes): those the person can see are read.
   ipcMain.on('attention:shown', (e, ids: unknown) => {
     const w = windowOf(e.sender)
