@@ -429,6 +429,8 @@ test('the marker Claude Code writes for an attached image is not shown with the 
   }
   assert.equal(textOf('u9b', [picture, { type: 'text', text: '[Image #23]Can this be done?' }]), 'Can this be done?')
   assert.equal(textOf('u9c', [picture, { type: 'text', text: '[Image #1]' }]), '')
+  // Only the marker at the start goes: a picture number the user wrote in the text stays.
+  assert.equal(textOf('u9e', [picture, { type: 'text', text: '[Image #23] Compare this with [Image #7] in the manual.' }]), 'Compare this with [Image #7] in the manual.')
   // Text typed with no picture attached is left as written.
   assert.equal(textOf('u9d', [{ type: 'text', text: 'see [Image #1] above' }]), 'see [Image #1] above')
 })
