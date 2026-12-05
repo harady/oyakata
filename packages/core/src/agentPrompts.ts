@@ -260,6 +260,24 @@ export function claudeInputTyped(lines: readonly string[], plainExampleAtStart =
   return typed
 }
 
+/**
+ * The bottom of a screen with its words hidden, for the log: where an input box was looked for and
+ * not found, what was there instead. Its last `count` lines that are not empty, each letter and
+ * digit an "x", and long runs (of a rule's "─", of x, of spaces) as the character and how many;
+ * the marks the box is read by ("─", "❯", ">") and other signs left as they are.
+ */
+export function screenShape(lines: readonly string[], count = 14): string[] {
+  return lines
+    .filter((l) => l.trim())
+    .slice(-count)
+    .map((l) =>
+      l
+        .trimEnd()
+        .replace(/[\p{L}\p{N}]/gu, 'x')
+        .replace(/(─|x| )\1{3,}/g, (run, c: string) => `${c === ' ' ? '_' : c}×${[...run].length}`),
+    )
+}
+
 /** What Claude Code shows in its input box for a long paste, in place of its words. */
 const PASTE_STAND_IN = /^\[Pasted text #\d+(?: \+\d+ lines?)?\]$/
 
