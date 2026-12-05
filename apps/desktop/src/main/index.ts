@@ -130,7 +130,7 @@ import { projectTools } from './projectTools'
 import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { stopHiddenRuns } from './hiddenRun'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
-import { readCodexInfo, readConversation, readToolDetail, refreshChatFolders, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
+import { readCodexInfo, readConversation, readOlderChat, readToolDetail, refreshChatFolders, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState, worktreeHasChanges } from './worktrees'
 import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, repoOf, setSessionFolders, stageChangeFile, stageDiffHunk, changeConflict, abortGitOperation, discardChangeFile, gitOperation } from './changes'
@@ -1026,14 +1026,23 @@ function registerIpc(): void {
   // The chat view follows the vendor's own conversation file, read only (an agent run over ACP: the
   // chat its messages make). Each window's page follows on its own, from where it got to: two
   // windows showing one chat each get all of it.
-  ipcMain.handle('chat:watch', (e, sessionId: string, vendor: unknown, vendorSessionId: unknown, from: unknown) => {
+  ipcMain.handle('chat:watch', (e, sessionId: string, vendor: unknown, vendorSessionId: unknown, from: unknown, fromEnd: unknown) => {
     if (typeof sessionId !== 'string') return false
     const page = e.sender
-    const send = (entries: ChatEntry[], reset: boolean, at: number, caughtUp = true) => !page.isDestroyed() && page.send('chat:entries', sessionId, entries, reset, at, caughtUp)
+    const send = (entries: ChatEntry[], reset: boolean, at: number, caughtUp = true, before?: number) => !page.isDestroyed() && page.send('chat:entries', sessionId, entries, reset, at, caughtUp, before)
     if (isAcpSession(sessionId) || (typeof vendor === 'string' && acpAgentArgs(vendor as VendorId) !== null)) return acpWatch(sessionId, String(page.id), send)
     if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return false
     const name = () => `"${parseState(appState())?.sessions.find((s) => s.id === sessionId)?.title ?? sessionId}"`
-    return watchChat(chatKey(page.id, sessionId), vendor, vendorSessionId, send, typeof from === 'number' ? from : 0, () => sessionFolders.get(sessionId), name)
+    return watchChat(chatKey(page.id, sessionId), vendor, vendorSessionId, send, typeof from === 'number' ? from : 0, () => sessionFolders.get(sessionId), name, fromEnd === true)
+  })
+  // What comes before the end of a long conversation a page was given (see watchChat's fromEnd).
+  ipcMain.handle('chat:older', async (_e, vendor: unknown, vendorSessionId: unknown, before: unknown) => {
+    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' || typeof before !== 'number') return { entries: [], from: 0 }
+    try {
+      return await readOlderChat(vendor, vendorSessionId, before)
+    } catch {
+      return { entries: [], from: 0 }
+    }
   })
   ipcMain.on('chat:unwatch', (e, sessionId: string) => {
     unwatchChat(chatKey(e.sender.id, sessionId))

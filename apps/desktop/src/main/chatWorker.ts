@@ -6,20 +6,22 @@
 import { parentPort } from 'node:worker_threads'
 import type { ChatEntry } from '@oyakata/core'
 import { imagesWritten, setChatImageFolder } from './chatImages'
-import { newReading, readConversation, readingAt, readNew, readToolDetail, type ChatVendor, type Reading } from './chatRead'
+import { newReading, readConversation, readingAt, readNew, readOlder, readToolDetail, type ChatVendor, type Reading } from './chatRead'
 
 export type ChatWorkerRequest =
   | { kind: 'images'; folder: string }
-  | { kind: 'watch'; key: string; gen: number; vendor: ChatVendor; vendorSessionId: string; from: number; folder?: string }
+  | { kind: 'watch'; key: string; gen: number; vendor: ChatVendor; vendorSessionId: string; from: number; folder?: string; fromEnd?: boolean }
   | { kind: 'unwatch'; key: string }
   | { kind: 'folder'; key: string; folder: string }
   /** The main process has passed on the last piece sent for a reader. */
   | { kind: 'taken'; key: string; gen: number }
   | { kind: 'detail'; id: number; vendor: ChatVendor; vendorSessionId: string; toolIds: string[] }
   | { kind: 'read'; id: number; vendor: ChatVendor; vendorSessionId: string }
+  | { kind: 'older'; id: number; vendor: ChatVendor; vendorSessionId: string; before: number }
 
 export type ChatWorkerMessage =
-  | { kind: 'entries'; key: string; gen: number; entries: ChatEntry[]; reset: boolean; at: number; caughtUp: boolean }
+  /** `before`: the reading started there, from the end of the file (see readNew). */
+  | { kind: 'entries'; key: string; gen: number; entries: ChatEntry[]; reset: boolean; at: number; caughtUp: boolean; before?: number }
   | { kind: 'reply'; id: number; result: unknown }
 
 const POLL_MS = 600
@@ -60,7 +62,7 @@ async function step(key: string, f: Follow): Promise<void> {
       // A file being written can fail to read for a moment; the next poll tries again.
       return
     }
-    const { entries, reset, more } = read
+    const { entries, reset, more, before } = read
     f.more = !!more
     if (!f.first && !entries.length && !reset) {
       // A piece with no whole line in it (one long line, an image's): the reading goes straight on;
@@ -75,7 +77,7 @@ async function step(key: string, f: Follow): Promise<void> {
     f.first = false
     f.sent = true
     f.behind = !!more
-    post({ kind: 'entries', key, gen: f.gen, entries, reset: fresh || reset, at: readingAt(f.reading), caughtUp: !more })
+    post({ kind: 'entries', key, gen: f.gen, entries, reset: fresh || reset, at: readingAt(f.reading), caughtUp: !more, ...(before !== undefined ? { before } : {}) })
   } finally {
     f.busy = false
   }
@@ -112,7 +114,7 @@ parentPort?.on('message', (m: ChatWorkerRequest) => {
       unwatch(m.key)
       const f: Follow = {
         gen: m.gen,
-        reading: newReading(m.vendor, m.vendorSessionId, m.from, m.folder),
+        reading: newReading(m.vendor, m.vendorSessionId, m.from, m.folder, m.fromEnd),
         from: m.from,
         timer: setInterval(() => void step(m.key, f), POLL_MS),
         first: true,
@@ -147,6 +149,9 @@ parentPort?.on('message', (m: ChatWorkerRequest) => {
       return
     case 'read':
       void answer(m.id, () => readConversation(m.vendor, m.vendorSessionId))
+      return
+    case 'older':
+      void answer(m.id, () => readOlder(m.vendor, m.vendorSessionId, m.before))
       return
   }
 })
