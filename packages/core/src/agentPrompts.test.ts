@@ -175,6 +175,11 @@ test("Claude Code's input box is told to hold a pasted text, wrapped or shown in
   assert.equal(claudeInputHolds(typed(`❯ ${message} and more`), message), false)
   assert.equal(claudeInputHolds(typed('❯ [Pasted text #1 +3 lines]and mine'), 'one\ntwo\nthree\nfour'), false)
   assert.equal(claudeInputHolds(typed('❯ '), message), false)
+  // The start of a long message scrolled out of view: its end is what is left, and still the message.
+  const long = 'first line of a long message\nsecond line of a long message\nthird line of a long message'
+  assert.equal(claudeInputHolds('second line of a long message  third line of a long message', long), true)
+  assert.equal(claudeInputHolds('third line of another message', long), false)
+  assert.equal(claudeInputHolds('line of a long', long), false)
 })
 
 test('an input box whose rules run the full width is read as well', () => {
