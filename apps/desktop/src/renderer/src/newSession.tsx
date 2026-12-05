@@ -151,6 +151,12 @@ export function NewSessionPage(props: {
   // in the worktree menu below).
   const shownFolder = inTree && trees ? trees.root : session.cwd
   const folders = shownFolder && !props.folders.includes(shownFolder) ? [shownFolder, ...props.folders] : props.folders
+  // Chosen from the list, by click or by Enter in the search: the folder already chosen through
+  // its worktree stays on that worktree.
+  const pickListedFolder = (f: string | undefined) => {
+    if (f && !(inTree && f === shownFolder)) props.onPickFolder(f)
+    setFolderQuery('')
+  }
   const matchingFolders = folders.filter((folder) => asSearchText(folder).includes(folderNeedle))
   // Making the worktree takes a moment (the default branch is fetched first).
   const [starting, setStarting] = useState(false)
@@ -270,8 +276,7 @@ export function NewSessionPage(props: {
                 onKeyDown={(e) => {
                   if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229 || !folderNeedle || !matchingFolders[0]) return
                   e.preventDefault()
-                  props.onPickFolder(matchingFolders[0])
-                  setFolderQuery('')
+                  pickListedFolder(matchingFolders[0])
                 }}
               />
             )}
@@ -283,11 +288,7 @@ export function NewSessionPage(props: {
                   role="radio"
                   aria-checked={f === shownFolder}
                   title={f}
-                  onClick={() => {
-                    // The folder already chosen through its worktree stays on that worktree.
-                    if (!(inTree && f === shownFolder)) props.onPickFolder(f)
-                    setFolderQuery('')
-                  }}
+                  onClick={() => pickListedFolder(f)}
                 >
                   <span className="pi-text">
                     <span className="pi-label">{folderName(f)}</span>

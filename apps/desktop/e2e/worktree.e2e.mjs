@@ -288,6 +288,12 @@ try {
   await worktreeChip.click()
   const offered = await worktreeMenu.locator('.menu-item .mi-label').allInnerTexts()
   check('its menu offers none, a new worktree, and the worktrees there already', offered.slice(0, 2).join(',') === 'None,New worktree' && offered.includes('handed'), offered.join(','))
+  await worktreeMenu.locator('.menu-item', { hasText: 'handed' }).click()
+  check('a worktree there already is chosen', await until(page, async () => (await worktreeChip.innerText()).includes('handed')))
+  await folderSearch.fill('app')
+  await folderSearch.press('Enter')
+  check('choosing the repository from the folder search by Enter keeps that worktree', await folderSearch.inputValue() === '' && (await worktreeChip.innerText()).includes('handed'))
+  await worktreeChip.click()
   await worktreeMenu.locator('.menu-item', { hasText: 'New worktree' }).click()
   check('a new worktree is chosen', await until(page, async () => (await chipOn()) && (await worktreeChip.innerText()).includes('New worktree')))
   const issueUrl = 'https://github.com/example/app/issues/42'
