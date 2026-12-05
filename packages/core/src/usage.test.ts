@@ -119,6 +119,8 @@ test("the relay runs the user's status line, then forwards every payload to the 
   assert.ok(!r.script.includes('rate_limits'))
   assert.ok(r.script.indexOf('user.sh') < r.script.indexOf('curl'))
   assert.ok(r.script.includes(`'${endpoint}'`))
+  // curl's input is a file that ends, never a pipe that may stay open.
+  assert.ok(!/\| *curl/.test(r.script) && /curl .*< "\$body"/.test(r.script))
   const bare = claudeStatusLineRelay(endpoint, null, files)!
   assert.equal(bare.userScript, null)
   assert.ok(!bare.script.includes('bash'))
