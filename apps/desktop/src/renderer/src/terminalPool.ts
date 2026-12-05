@@ -273,6 +273,8 @@ async function wasInterrupted(sessionId: string): Promise<boolean> {
 /** Sessions whose turn to be asked to go on is asked about now, and those given it, and when, to be asked when next ready. */
 const goOnAsking = new Set<string>()
 const goOnGiven = new Map<string, number>()
+/** When each session's go-on began to wait (the app's start of it), for the longest wait for room. */
+const goOnSince = new Map<string, number>()
 /**
  * A turn given and not taken this soon (the session no longer ready by then) is asked for again:
  * another may have been given its own since.
@@ -303,7 +305,7 @@ function goOnNow(sessionId: string): boolean {
   // Counted from the asking, given no sooner: an answer long on its way is given long ago.
   const askedAt = Date.now()
   void window.oyakata
-    .goOnTurn(sessionId, shownSessions.has(sessionId))
+    .goOnTurn(sessionId, shownSessions.has(sessionId), goOnSince.get(sessionId))
     .then((given) => {
       if (given && entries.has(sessionId)) goOnGiven.set(sessionId, askedAt)
     }, () => {})
@@ -550,6 +552,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   // Its turn was cut short when the app went away: ask it to go on once it is ready, and its turn
   // has come (see goOnNow). Set up before it starts, so its first output counts towards being ready.
   if (plan.resumed && (await wasInterrupted(session.id))) {
+    goOnSince.set(session.id, Date.now())
     sendWhenReady(session.id, goOnWords(), undefined, undefined, () => goOnNow(session.id))
   }
   const task = commandShells.get(session.id)
@@ -639,6 +642,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     // Its turn was cut short when the app went away: asked to go on when its turn has come, as a
     // terminal's is.
     if (plan.resumed && (await wasInterrupted(session.id))) {
+      goOnSince.set(session.id, Date.now())
       const timer = setInterval(() => {
         const now = entries.get(session.id)
         if (now === e && now.status !== 'exited') {
