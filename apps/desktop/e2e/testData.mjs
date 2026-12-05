@@ -18,6 +18,9 @@
 //   launch makes, those of the app it starts) go inside its first folder, and so go with it.
 
 import { spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { createServer } from 'node:net'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -28,6 +31,18 @@ const PREFIX = 'oyakata-e2e-'
 /** The computer's temporary folder, where checks make theirs (taken before a check moves its own). */
 const BASE = tmpdir()
 const mine = []
+// The OS closes these connections when the check dies, even on a forced exit.
+// Loopback works across platforms and survives a test removing its data folder.
+// The listener and its connections must not keep the check itself running.
+const ownerId = randomUUID()
+const owner = createServer((socket) => {
+  socket.on('error', () => {})
+  socket.write(ownerId)
+  socket.unref()
+})
+owner.listen(0, '127.0.0.1')
+await once(owner, 'listening')
+owner.unref()
 export const SWEEP_PARENT = 'OYAKATA_E2E_SWEEP_PARENT'
 export const CLEANUP_REPORT = 'OYAKATA_E2E_CLEANUP_REPORT'
 /** How long something in a folder with no owner written down runs before it is taken as left over. */
@@ -96,7 +111,7 @@ function halfRemoved(folder) {
   }
 }
 
-const alive = (pid) => {
+export const alive = (pid) => {
   try {
     process.kill(pid, 0)
   } catch (err) {
@@ -381,6 +396,8 @@ export function tempFolder(label = '') {
   const folder = mkdtempSync(join(BASE, PREFIX + label))
   writeFileSync(join(folder, OWNER_FILE), String(process.pid))
   mine.push(folder)
+  process.env.OYAKATA_E2E_OWNER_PORT = String(owner.address().port)
+  process.env.OYAKATA_E2E_OWNER_ID = ownerId
   if (mine.length === 1 && process.platform === 'win32') {
     // This check's temporary files, and those of the app it starts with its environment, go with
     // its folder. Playwright leaves an empty folder in the temporary folder at each launch.

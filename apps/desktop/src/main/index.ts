@@ -7,6 +7,7 @@ import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setC
 import { createHash } from 'node:crypto'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { mkdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises'
+import { createConnection } from 'node:net'
 import { homedir, release, type } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
@@ -3344,9 +3345,39 @@ const HOST_END_WAIT_MS = 5_000
  */
 const UPDATE_HOST_WAIT_MS = 15 * 60_000
 /** Tests: quitting leaves the session host and its terminals running, to be found again. */
-const keepSessionsOnQuit = process.env.OYAKATA_KEEP_SESSIONS === '1'
+let keepSessionsOnQuit = process.env.OYAKATA_KEEP_SESSIONS === '1'
 /** The session host has been told it stays (see keepSessionsOnQuit and update:restart). */
 let hostLeft = false
+
+// A hidden check can be killed before it closes Electron. Losing its private
+// connection also catches an owner that exited before this app finished starting.
+const ownerPort = Number(process.env.OYAKATA_E2E_OWNER_PORT)
+const ownerId = process.env.OYAKATA_E2E_OWNER_ID
+if (isFirstInstance && hiddenWindow && process.env.OYAKATA_USER_DATA && ownerId && Number.isInteger(ownerPort) && ownerPort > 0 && ownerPort <= 65535) {
+  const owner = createConnection({ host: '127.0.0.1', port: ownerPort })
+  // The OS may already have given the port to another listener, including one
+  // that never answers. Only the original check can identify this connection.
+  const deadline = setTimeout(() => owner.destroy(), 10_000).unref()
+  let received = ''
+  owner.setEncoding('utf8')
+  const identify = (part: string): void => {
+    received += part
+    if (received === ownerId) {
+      clearTimeout(deadline)
+      owner.off('data', identify)
+    } else if (!ownerId.startsWith(received)) owner.destroy()
+  }
+  owner.on('data', identify)
+  owner.on('error', () => {}) // A failed connection also emits close.
+  owner.once('close', () => {
+    clearTimeout(deadline)
+    keepSessionsOnQuit = false
+    quitAgreed = true
+    setTimeout(() => app.exit(1), HOST_END_WAIT_MS + 5_000).unref()
+    app.quit()
+  })
+  owner.unref()
+}
 
 app.on('before-quit', (e) => {
   if (!isFirstInstance) return
