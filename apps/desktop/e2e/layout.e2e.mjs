@@ -165,9 +165,9 @@ try {
   const savedTabs = () => JSON.stringify(panesOfSaved().find((p) => p.tabs)?.tabs)
   check('the tabs are saved', savedTabs() === '["s_alpha","s_beta"]', savedTabs())
   await shot('4-tabs.png')
-  // A session's tab is one width whatever its name, capped at 200px.
+  // A session's tab is one width whatever its name, capped at 300px; it shrinks only when the pane is too narrow for its tabs.
   const tabWidths = await page.locator('.pane .tab[data-vendor]').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)))
-  check('session tabs are 200px wide, short names too', tabWidths.length > 0 && tabWidths.every((w) => w >= 198 && w <= 200), tabWidths.join(','))
+  check('session tabs are at most 300px, and a pane with room gives short names the full 300px', tabWidths.length > 0 && tabWidths.every((w) => w <= 300) && tabWidths.some((w) => w >= 298), tabWidths.join(','))
   // Too many tabs for the row: each keeps at least 144px and the row scrolls sideways (names never shrink to nothing).
   const narrow = await tabbed.locator('.tab-row').evaluate((row) => {
     row.style.maxWidth = '260px'
