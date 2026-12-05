@@ -2,7 +2,7 @@
 // diagram library is large, so it is loaded the first time a reply has one. A diagram that
 // cannot be drawn (unfinished while the reply streams in, or wrong) shows as its code.
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from './i18n'
 
 type Mermaid = (typeof import('mermaid'))['default']
@@ -66,7 +66,7 @@ export function useDarkTheme(): boolean {
  * A diagram's code drawn as a diagram, or `fallback` (the code block) while it is drawn
  * and when it cannot be.
  */
-export function Diagram(props: { code: string; fallback: ReactNode }) {
+export function Diagram(props: { code: string; fallback: ReactNode; interactive?: boolean }) {
   const dark = useDarkTheme()
   const [svg, setSvg] = useState<string | null>(null)
   useEffect(() => {
@@ -82,6 +82,44 @@ export function Diagram(props: { code: string; fallback: ReactNode }) {
     }
   }, [props.code, dark])
   if (!svg) return <>{props.fallback}</>
+  if (props.interactive) return <DiagramViewer svg={svg} />
   // The markup comes from the diagram library in its strict mode (see drawDiagram).
   return <div className="diagram" role="img" aria-label={t('Diagram')} dangerouslySetInnerHTML={{ __html: svg }} />
+}
+
+function DiagramViewer({ svg }: { svg: string }) {
+  const [zoom, setZoom] = useState(100)
+  const viewport = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ pointer: number; x: number; y: number; left: number; top: number } | null>(null)
+  return (
+    <>
+      <div className="diagram-tools" role="group" aria-label={t('Diagram controls')}>
+        <button className="mini" aria-label={t('Zoom out')} disabled={zoom <= 50} onClick={() => setZoom(zoom - 25)}>−</button>
+        <button className="mini" aria-label={t('Fit diagram')} title={t('Fit diagram')} onClick={() => {
+          setZoom(100)
+          viewport.current?.scrollTo(0, 0)
+        }}>{zoom}%</button>
+        <button className="mini" aria-label={t('Zoom in')} disabled={zoom >= 300} onClick={() => setZoom(zoom + 25)}>+</button>
+      </div>
+      <div className={`diagram-viewport${zoom > 100 ? ' zoomed' : ''}`} tabIndex={0} ref={viewport}
+        onPointerDown={(event) => {
+          const pane = event.currentTarget
+          if (event.button !== 0 || event.pointerType !== 'mouse' ||
+              (pane.scrollWidth <= pane.clientWidth && pane.scrollHeight <= pane.clientHeight)) return
+          event.preventDefault()
+          pane.setPointerCapture(event.pointerId)
+          drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, left: pane.scrollLeft, top: pane.scrollTop }
+        }}
+        onPointerMove={(event) => {
+          const start = drag.current
+          if (start?.pointer !== event.pointerId) return
+          event.currentTarget.scrollTo(start.left + start.x - event.clientX, start.top + start.y - event.clientY)
+        }}
+        onLostPointerCapture={(event) => {
+          if (drag.current?.pointer === event.pointerId) drag.current = null
+        }}>
+        <div className="diagram" role="img" aria-label={t('Diagram')} style={{ width: `${zoom}%` }} dangerouslySetInnerHTML={{ __html: svg }} />
+      </div>
+    </>
+  )
 }

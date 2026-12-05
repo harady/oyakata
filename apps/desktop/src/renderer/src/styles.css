@@ -581,6 +581,7 @@ button.p-branch:hover { text-decoration: underline; }
 .notebook-output { margin-top: 8px; padding-inline-start: 12px; border-inline-start: 2px solid var(--line); }
 .document-table { border-collapse: collapse; }
 .document-table th, .document-table td { border: 1px solid var(--line); padding: 4px 8px; text-align: start; white-space: pre-wrap; vertical-align: top; }
+.document-table th button { border: 0; color: inherit; background: transparent; padding: 0; font: inherit; cursor: pointer; text-align: inherit; }
 .document-pages { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .file-preview img { max-width: 100%; }
 .file-preview pre { white-space: pre-wrap; }
@@ -590,6 +591,9 @@ button.p-branch:hover { text-decoration: underline; }
 .file-preview .md-outline-item { text-align: left; border: 0; background: none; padding: 2px 8px; color: var(--muted); font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-preview .md-outline-item:hover { color: var(--ink); }
 .file-preview .md-body { flex: 1 1 280px; min-width: 0; }
+.file-preview .md-callout { margin: 12px 0; padding: 8px 12px; border-inline-start: 3px solid var(--run); background: var(--run-soft); }
+.file-preview .md-callout[data-kind="warning"], .file-preview .md-callout[data-kind="caution"] { border-inline-start-color: var(--warn); }
+.file-preview .md-callout p:last-child { margin-bottom: 0; }
 .file-preview.with-outline { container-type: inline-size; }
 @container (max-width: 560px) {
   .file-preview .md-outline { position: static; flex: 1 1 100%; max-height: 9em; border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 6px; }
@@ -715,6 +719,12 @@ button.p-branch:hover { text-decoration: underline; }
 /* A diagram drawn from a code block, in place of its code. */
 .diagram { padding: 10px 12px; overflow-x: auto; text-align: center; }
 .diagram svg { max-width: 100%; height: auto; }
+.diagram-tools { display: flex; align-items: center; justify-content: end; gap: 3px; margin-bottom: 6px; }
+.diagram-viewport { overflow: auto; max-height: 65vh; }
+.diagram-viewport.zoomed { cursor: grab; }
+.diagram-viewport.zoomed:active { cursor: grabbing; }
+.diagram-viewport .diagram { overflow: visible; padding: 0; margin-inline: auto; }
+.diagram-viewport .diagram svg { display: block; width: 100%; max-width: none !important; }
 .md blockquote { border-left: 3px solid var(--line); padding-left: 10px; color: var(--muted); }
 .md a { color: var(--accent); }
 .md img { max-width: 100%; border-radius: 6px; }
@@ -1267,6 +1277,9 @@ button.p-branch:hover { text-decoration: underline; }
 .terminal-search input { width: 180px; border: 0; outline: 0; background: transparent; font: inherit; font-size: 12px; color: var(--ink); }
 .terminal-search .ts-count { min-width: 64px; text-align: right; padding: 0 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .terminal-search .mini.on { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
+.file-editor .document-find { position: static; align-self: end; max-width: calc(100% - 16px); margin: 6px 8px 0; box-shadow: none; }
+.document-find input { min-width: 0; }
+::highlight(document-find) { background-color: var(--run-soft); color: var(--ink); }
 .chat [data-chat-find-current] { outline: 1px solid var(--run); outline-offset: 3px; }
 ::highlight(chat-find) { background-color: var(--run-soft); color: var(--ink); }
 

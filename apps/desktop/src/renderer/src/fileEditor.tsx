@@ -111,7 +111,10 @@ export function FileEditor(props: {
   const jump = request?.path === path && request.workbenchId === props.workbenchId && request.paneId === props.paneId ? request : null
   const activeEditor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
   const canPreview = /\.(?:md|markdown|mdown|mkd|mmd|mermaid|csv|tsv|ipynb)$/i.test(path)
+  const markdown = /\.(?:md|markdown|mdown|mkd)$/i.test(path)
   const [preview, setPreview] = useState(() => /\.(?:[ct]sv|ipynb|mmd|mermaid)$/i.test(path))
+  const [outline, setOutline] = useState(true)
+  const [findRequest, setFindRequest] = useState<number | null>(null)
   const [showChanges, setShowChanges] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'large' | 'unreadable'>('loading')
@@ -122,6 +125,7 @@ export function FileEditor(props: {
     const model = editor?.getModel()
     if (!editor || !model) return complete(jump)
     setPreview(false)
+    setFindRequest(null)
     setShowChanges(false)
     // A document preview must be replaced before the editor can measure and focus its text.
     const frame = requestAnimationFrame(() => {
@@ -257,16 +261,33 @@ export function FileEditor(props: {
               {crlf ? 'CRLF' : 'LF'}
             </button>
           )}
-          {canPreview && <button className="mini" aria-pressed={preview} onClick={() => { setShowChanges(false); setPreview(!preview) }}>{preview ? t('Show source') : t('Preview')}</button>}
+          {canPreview && <button className="mini" aria-pressed={preview} onClick={() => {
+            setShowChanges(false)
+            setPreview(!preview)
+            setFindRequest(null)
+          }}>{preview ? t('Show source') : t('Preview')}</button>}
           <ChipMenu below className="icon" label="⋯" ariaLabel={t('File editor options')} title={t('File editor options')}>
           {(close) => (
             <>
+              {preview && markdown && (
+                <>
+                  <MenuItem label={t('Find in preview')} onPick={() => {
+                    setFindRequest((n) => (n ?? 0) + 1)
+                    close()
+                  }} />
+                  <MenuItem toggle label={t('Show contents')} checked={outline} onPick={() => {
+                    setOutline(!outline)
+                    close()
+                  }} />
+                </>
+              )}
               <MenuItem toggle label={t('Auto save')} checked={automatic} onPick={() => {
                 setAutoSave(!automatic)
                 close()
               }} />
               <MenuItem toggle label={t('Show changes on disk')} checked={showChanges} onPick={() => {
                 setPreview(false)
+                setFindRequest(null)
                 setShowChanges(!showChanges)
                 close()
               }} />
@@ -295,7 +316,11 @@ export function FileEditor(props: {
       {state !== 'ready' && state !== 'loading' && (
         <p className="changes-none">{state === 'binary' ? t('This file is not text.') : state === 'large' ? t('This file is too large to open here.') : t('This file cannot be read.')}</p>
       )}
-      {preview && doc && <Suspense fallback={<p className="changes-none">{t('Loading…')}</p>}><DocumentPreview model={doc.model} path={path} /></Suspense>}
+      {preview && doc && (
+        <Suspense fallback={<p className="changes-none">{t('Loading…')}</p>}>
+          <DocumentPreview model={doc.model} path={path} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} />
+        </Suspense>
+      )}
       {showChanges && <EditorChanges path={path} folder={folder} />}
       <div className={`file-editor-box ${state === 'ready' && !preview && !showChanges ? '' : 'hidden'}`} ref={box} />
     </div>
