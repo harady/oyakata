@@ -150,6 +150,8 @@ export interface Session {
   archivedAt?: number
   /** The session that started it with `oyakata session new`, by its name then. */
   startedBy?: string
+  /** The ID of that session, to list it under it while that one is in the same list. */
+  startedById?: string
   /** What it is doing now, in a line or few, as its agent set it with `oyakata session note` (see cleanNote). */
   note?: string
   /**
@@ -168,6 +170,7 @@ export * from './about.ts'
 export * from './logLine.ts'
 export * from './status.ts'
 export * from './subagents.ts'
+export * from './sessionTree.ts'
 export * from './chat.ts'
 export * from './codexChat.ts'
 export * from './approval.ts'
@@ -810,7 +813,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, titleSince, titleTracksCodex, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, titleSince, titleTracksCodex, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, startedById, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -840,6 +843,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (out.vendor === 'codex' && titleTracksCodex === true) out.titleTracksCodex = true
     if (typeof chosenName === 'string' && cleanName(chosenName)) out.chosenName = cleanName(chosenName)
     if (typeof startedBy === 'string' && cleanName(startedBy)) out.startedBy = cleanName(startedBy)
+    if (typeof startedById === 'string' && /^[\w-]{1,100}$/.test(startedById) && out.startedBy) out.startedById = startedById
     if (typeof note === 'string' && cleanNote(note)) out.note = cleanNote(note)
     if (typeof chosenPermission === 'string' && /^[\w-]{1,40}$/.test(chosenPermission)) out.chosenPermission = chosenPermission
     if (isValidVendorSessionId(vendorSessionId)) out.vendorSessionId = vendorSessionId
