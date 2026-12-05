@@ -38,10 +38,21 @@ const writing = new Map<string, Promise<void>>()
 /** Files known to be there, so a conversation read again does not write them again. */
 const written = new Set<string>()
 
-/** Where the files go; called once the app knows its data folder. */
+/** Where the files go; called once the app knows its data folder (and in the chat worker, told by it). */
 export function setChatImageFolder(path: string): void {
   folder = path
   mkdirSync(folder, { recursive: true })
+}
+
+/** Where the files go, once known. */
+export const chatImageFolder = (): string | null => folder
+
+/**
+ * Once the files being written now are there. The chat worker writes them, and the main process
+ * serves them: the worker waits for them before it passes on the addresses.
+ */
+export async function imagesWritten(): Promise<void> {
+  await Promise.all([...writing.values()])
 }
 
 /** The address for an image given as a data URL, written to its file if it is not there yet. */
