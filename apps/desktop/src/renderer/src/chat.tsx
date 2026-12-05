@@ -3,18 +3,11 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { createContext, isValidElement, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
-import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import {
   appendChatQuote,
   beginCompaction,
   isCompactCommand,
-  pathPieces,
-  fileLinkPosition,
-  fileLinkTarget,
-  type FileLinkPosition,
-  isDrivePath,
   isCodexCompactCommand,
   isCodexPlanCommand,
   usesCodexAppServer,
@@ -68,11 +61,10 @@ import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit } from '../../shared/api'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import * as approvals from './approvals'
-import { chatTerminal, LINK_MENU_EVENT, OPEN_CHIP_EVENT, type TerminalLink } from './chatTerminal'
+import { chatTerminal, OPEN_CHIP_EVENT } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
-import { fileExists, openFile, showChatImage } from './files'
-import { Diagram } from './diagram'
+import { openFile, showChatImage } from './files'
 import { DiffView } from './chatDiff'
 import { recordSteer, useSteerTimes } from './steers'
 import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
@@ -84,10 +76,12 @@ import { ChatTasks } from './chatTasks'
 import type { CodexSideReply } from '../../shared/api'
 import { ChatFind, rangeOfChatMatch, type ChatFindMatch, type ChatFindOutside } from './chatFind'
 import { turnAtHeight, turnFrom, turnTops, type ChatOutline } from '../../shared/chatOutline'
+import { RowHeights, rowAtHeight, widthStep } from './chatHeights'
 import type { DiffHit } from './changesFind'
-import { clipboardCode, compactNumber, elapsedText, runSentence, SAFE_CHAT_IMAGE, SAFE_IMAGE, shortPath } from './chatFormat'
+import { compactNumber, elapsedText, runSentence, SAFE_CHAT_IMAGE, shortPath } from './chatFormat'
 import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, Rewind, SentNow, useWholeWhenOpen, type RewindRequest } from './chatContexts'
 import { openRows, useRememberedOpen } from './chatOpenRows'
+import { CopyTextButton, MessageText, showPathMenu } from './chatMarkdown'
 
 // App imports the type from here.
 export type { RewindRequest }
@@ -480,162 +474,6 @@ function typeStepByStep(sessionId: string, steps: readonly KeyStep[]): boolean {
   return true
 }
 
-function CopyIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">
-      <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
-      <path d="M10.5 5.5V3.5A1.5 1.5 0 0 0 9 2H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2" />
-    </svg>
-  )
-}
-
-function CheckIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M3 8.5l3 3 7-7" />
-    </svg>
-  )
-}
-
-/** Copies text on explicit request and shows brief confirmation. */
-function CopyTextButton(props: { label: string; read: () => string }) {
-  const [copied, setCopied] = useState(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
-  const copy = () => {
-    const text = props.read()
-    if (!text) return
-    window.oyakata.copyText(text)
-    setCopied(true)
-    clearTimeout(timer.current)
-    timer.current = setTimeout(() => setCopied(false), 1500)
-  }
-  const label = t(copied ? 'Copied' : props.label)
-  return (
-    <button type="button" className={`code-copy${copied ? ' copied' : ''}`} onClick={copy} aria-label={label} title={label}>
-      {copied ? <CheckIcon /> : <CopyIcon />}
-    </button>
-  )
-}
-
-/** A fenced code block: its language and a copy button above it, or the button on hover without a language. */
-function CodeBlock(props: { children?: ReactNode }) {
-  const code = isValidElement<{ className?: string; children?: ReactNode }>(props.children) ? props.children : null
-  const text = typeof code?.props.children === 'string' ? code.props.children.replace(/\n$/, '') : ''
-  const language = /language-([\w+#.-]+)/.exec(code?.props.className ?? '')?.[1]
-  return (
-    <div className={`code-block${language ? '' : ' bare'}`}>
-      {language ? (
-        <div className="code-head">
-          <span className="code-lang">{language}</span>
-          {text && <CopyTextButton label="Copy code" read={() => clipboardCode(text)} />}
-        </div>
-      ) : (
-        text && (
-          <div className="code-float">
-            <CopyTextButton label="Copy code" read={() => clipboardCode(text)} />
-          </div>
-        )
-      )}
-      {/* A diagram's code is drawn as the diagram; the copy button above still copies the code. */}
-      {language === 'mermaid' && text ? <Diagram code={text} fallback={<pre>{props.children}</pre>} /> : <pre>{props.children}</pre>}
-    </div>
-  )
-}
-
-/** A Markdown tree node, as far as the file-path pass reads it. */
-interface MdNode {
-  type: string
-  value?: string
-  children?: MdNode[]
-  data?: { hName?: string; hProperties?: Record<string, unknown>; hChildren?: unknown[] }
-}
-
-/**
- * Marks the file paths a reply names, in its words and in inline code that holds a path and
- * nothing else, so they can be opened. Code blocks and links are left as they are.
- */
-function remarkFilePaths() {
-  const visit = (node: MdNode): void => {
-    if (node.type === 'code' || node.type === 'link' || node.type === 'linkReference' || !node.children) return
-    node.children = node.children.flatMap((child): MdNode[] => {
-      if (child.type === 'inlineCode') {
-        const [only, ...rest] = pathPieces(child.value ?? '')
-        if (only?.path && !rest.length) child.data = { ...child.data, hProperties: { ...child.data?.hProperties, dataPath: only.path } }
-        return [child]
-      }
-      if (child.type !== 'text') {
-        visit(child)
-        return [child]
-      }
-      const pieces = pathPieces(child.value ?? '')
-      if (!pieces.some((p) => p.path)) return [child]
-      return pieces.map((p) =>
-        p.path
-          ? { type: 'filePath', data: { hName: 'span', hProperties: { dataPath: p.path }, hChildren: [{ type: 'text', value: p.text }] } }
-          : { type: 'text', value: p.text },
-      )
-    })
-  }
-  return (tree: MdNode) => visit(tree)
-}
-
-/**
- * A file path in a reply. Once it is found on disk (from the session's folder when it is
- * relative), a click opens it the way the app opens files; until then, or when it is not
- * there, it stays plain text.
- */
-function FilePath(props: { path: string; children: ReactNode; code?: boolean; position?: FileLinkPosition }) {
-  const { folder, origin } = useContext(ChatLocation)
-  const [there, setThere] = useState(false)
-  const [problem, setProblem] = useState('')
-  useEffect(() => {
-    // Another computer's files are never looked at (the main process refuses them too).
-    if (isNetworkPath(props.path)) return
-    let live = true
-    void fileExists(props.path, folder).then((found) => live && setThere(found))
-    return () => {
-      live = false
-    }
-  }, [props.path, folder])
-  const content = props.code ? <code>{props.children}</code> : props.children
-  if (!there) return <>{content}</>
-  return (
-    <>
-      <button
-        type="button"
-        className="file-link"
-        // The paths in a reply are for the mouse; Tab keeps to the box and the cards.
-        tabIndex={-1}
-        title={t('Open {path}', { path: props.path })}
-        onClick={(e) => {
-          // A double click selects a word (to quote it); it opens nothing, and never twice.
-          if (e.detail > 1) return
-          void openFile(props.path, folder, origin, props.position).then((why) => setProblem(why ? t(why) : ''))
-        }}
-        onContextMenu={(e) => showPathMenu(e, props.path, folder)}
-      >
-        {content}
-      </button>
-      {problem && <span className="file-link-problem"> ({problem})</span>}
-    </>
-  )
-}
-
-/**
- * Right-click on a file the chat names (a path in a reply, a tool's file, a changed file): open
- * it, open it in the editor, show it in its folder, or copy its path, as for a path in a terminal.
- */
-function showPathMenu(e: React.MouseEvent, path: string, folder: string): void {
-  showLinkMenu(e, { kind: 'file', target: path, sessionId: '', cwd: folder || undefined })
-}
-
-function showLinkMenu(e: React.MouseEvent, link: TerminalLink): void {
-  e.preventDefault()
-  e.stopPropagation()
-  window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY, fromChat: true } }))
-}
-
 /** Tools whose one line is the file they work on. */
 const FILE_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'NotebookRead', 'NotebookEdit', 'View image'])
 
@@ -644,98 +482,6 @@ function toolFile(tool: ChatTool): string | null {
   if (tool.edits?.length === 1) return tool.edits[0]!.path
   return FILE_TOOLS.has(tool.name) && tool.summary ? tool.summary : null
 }
-
-/** Keeps a link to a Windows drive (`C:\…`), which the default check takes for a scheme. */
-function chatUrl(url: string): string {
-  return isDrivePath(url) ? url : defaultUrlTransform(url)
-}
-
-const MARKDOWN: Components = {
-  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-  p: ({ children }) => <p dir="auto">{children}</p>,
-  ul: ({ node: _node, ...props }) => <ul {...props} dir="auto" />,
-  ol: ({ node: _node, ...props }) => <ol {...props} dir="auto" />,
-  th: ({ node: _node, ...props }) => <th {...props} dir="auto" />,
-  td: ({ node: _node, ...props }) => <td {...props} dir="auto" />,
-  a: ({ href, children }) => {
-    const file = fileLinkTarget(href)
-    if (file) return <FilePath path={file} position={fileLinkPosition(href)}>{children}</FilePath>
-    const webAddress = href && /^https?:\/\//i.test(href) ? href : null
-    return (
-      <a
-        href={href}
-        target="_blank"
-        rel="noreferrer"
-        onClick={webAddress ? (e) => {
-          const open = chatTerminal().openWebLink
-          if (!open) return
-          e.preventDefault()
-          open(webAddress, e.shiftKey)
-        } : undefined}
-        onContextMenu={webAddress ? (e) => {
-          if (!chatTerminal().remote) showLinkMenu(e, { kind: 'url', target: webAddress, sessionId: '' })
-        } : undefined}
-      >
-        {children}
-      </a>
-    )
-  },
-  span: ({ node: _node, children, ...rest }) => {
-    const path = (rest as Record<string, unknown>)['data-path']
-    return typeof path === 'string' ? <FilePath path={path}>{children}</FilePath> : <span {...rest}>{children}</span>
-  },
-  code: ({ node: _node, children, ...rest }) => {
-    const path = (rest as Record<string, unknown>)['data-path']
-    return typeof path === 'string' ? (
-      <FilePath path={path} code>
-        {children}
-      </FilePath>
-    ) : (
-      <code {...rest}>{children}</code>
-    )
-  },
-  img: ({ src, alt }) => (typeof src === 'string' && SAFE_IMAGE.test(src) ? <img src={src} alt={alt ?? ''} /> : null),
-  table: ({ children }) => <MessageTable>{children}</MessageTable>,
-}
-
-function MessageTable({ children }: { children: ReactNode }) {
-  const table = useRef<HTMLTableElement>(null)
-  const csv = () => {
-    if (!table.current) return ''
-    return Array.from(table.current.rows, (row) =>
-      Array.from(row.cells, (cell) => {
-        const value = cell.innerText
-        return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
-      }).join(',')).join('\r\n')
-  }
-  return (
-    <div className="md-table">
-      <table ref={table}>{children}</table>
-      {!chatTerminal().remote && <div className="md-table-actions">
-        <CopyTextButton label="Copy table as CSV" read={csv} />
-      </div>}
-    </div>
-  )
-}
-
-const REMARK_PLUGINS = [remarkGfm, remarkFilePaths]
-
-/**
- * Markdown with tables and openable file paths. Raw HTML in a message is shown as text, never run. An agent's reply
- * in the conversation is quotable: text selected in it can be added to the message box.
- */
-const MessageText = memo(function MessageText(props: { text: string; quotable?: boolean; findCurrent?: boolean; copy?: boolean }) {
-  return (
-    <div className="md" data-quotable={props.quotable ? '' : undefined} data-chat-find-current={props.findCurrent ? '' : undefined}>
-      <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN} urlTransform={chatUrl}>
-        {props.text}
-      </Markdown>
-      {props.copy && <div className="chat-reply-actions">
-        <CopyTextButton label="Copy message" read={() => props.text} />
-      </div>}
-    </div>
-  )
-})
 
 /**
  * At the end of the conversation while the agent works: how long its turn has run, and what it
@@ -1051,7 +797,6 @@ const CHAT_WINDOW = 80
 const CHAT_OVERSCAN = 20
 /** Scrolled up this close to the top of what is read of a long conversation, what came before is read. */
 const EARLIER_AT_PX = 300
-const CHAT_ESTIMATED_ROW = 64
 /** Scrolled into a part of a long conversation not read, it is read once the scrolling rests this long. */
 const UNREAD_WAIT_MS = 150
 /** The most room the parts not read take: a browser lays out no taller page than about 16 million pixels. */
@@ -1692,7 +1437,9 @@ export function ChatView(props: {
   const [atEnd, setAtEnd] = useState(remembered?.atEnd ?? true)
   // While reading above, the first block on the page. Null follows the window at the end.
   const [from, setFrom] = useState<number | null>(remembered?.atEnd === false ? remembered.from : null)
-  const [estimatedRow, setEstimatedRow] = useState<number | null>(null)
+  // Each row's height, measured once drawn (see chatHeights.ts), and the list's width they are for.
+  const [heights] = useState(() => new RowHeights())
+  const [listWidth, setListWidth] = useState(0)
   const jump = useRef<{ index: number; inset: number | null } | null>(null)
   // While reading above: the blocks in view and how far down each starts, so the view keeps to
   // them when blocks above change (older ones come in, a turn's steps fold up into one row).
@@ -1833,22 +1580,34 @@ export function ChatView(props: {
   const start = from === null ? lastStart : Math.min(from, lastStart)
   const end = Math.min(start + CHAT_WINDOW, blocks.length)
   const onPage = lastStart ? blocks.slice(start, end) : blocks
-  const rowHeight = estimatedRow ?? CHAT_ESTIMATED_ROW
   const showEmpty = (items.length === 0 || !loaded) && !streamingText.length && !begun.length
   const showWorking = busy || compacting || streaming.compactingSince !== undefined
   const compactionError = streaming.compactionError
   const windowStart = (index: number) => Math.max(0, Math.min(lastStart, index - CHAT_OVERSCAN))
   const blockElement = (index: number) => listRef.current?.children[index + Number(beforeRef.current !== null)] as HTMLElement | undefined
-  const spaceHeight = (count: number, unreadPx = 0) => `calc(${count * rowHeight + unreadPx}px - var(--chat-row-gap))`
+  // The rows not drawn take the room they would: as measured when they were drawn, else estimated
+  // (see chatHeights.ts). Worked out again as the window moves, with the rows measured meanwhile.
+  const tops = useMemo(() => heights.tops(blocks, blockKey), [heights, blocks, listWidth, start, end])
+  const spaceAbove = tops[start]!
+  const spaceBelow = tops[blocks.length]! - tops[end]!
+  const spaceHeight = (px: number, unreadPx = 0) => `calc(${px + unreadPx}px - var(--chat-row-gap))`
+  // The rows on the page, measured for when they leave it (the gap after each included), and the
+  // list's width, should it have changed. Not while the chat is hidden, which lays nothing out.
+  const measureRows = (el: HTMLElement) => {
+    const width = el.clientWidth
+    if (!width) return
+    if (heights.setWidth(width)) setListWidth(widthStep(width))
+    if (showEmpty) return
+    for (let i = 0; i < onPage.length; i++) {
+      const row = blockElement(i)
+      if (!row) break
+      const next = row.nextElementSibling as HTMLElement | null
+      heights.note(blockKey(onPage[i]!), next ? next.offsetTop - row.offsetTop : row.offsetHeight + (parseFloat(getComputedStyle(el).rowGap) || 0))
+    }
+  }
 
   // The parts of a long conversation not read take about the room they would, turn by turn (see
   // shared/chatOutline.ts): the scrollbar is the whole conversation's. Estimated for the list's width.
-  const [listWidth, setListWidth] = useState(0)
-  useLayoutEffect(() => {
-    if (!outline) return
-    const width = listRef.current?.clientWidth ?? 0
-    if (Math.abs(width - listWidth) > 40) setListWidth(width)
-  })
   const unread = useMemo(() => {
     if (!outline || !listWidth || !loaded) return null
     const tops = turnTops(outline, listWidth)
@@ -1925,22 +1684,12 @@ export function ChatView(props: {
     rememberView(noteReading(el))
   }, [landed, blocks, start, end, loaded])
 
-  // Sample the first window once. Re-estimating the whole history as each page comes into view
-  // would move the scrollbar repeatedly, especially when a row is opened or an image loads.
-  useLayoutEffect(() => {
-    if (!loaded || !lastStart || estimatedRow !== null) return
-    const first = blockElement(0)
-    const last = blockElement(onPage.length - 1)
-    if (!first || !last || last.offsetTop <= first.offsetTop) return
-    const average = (last.offsetTop - first.offsetTop) / (onPage.length - 1)
-    setEstimatedRow(Math.round(Math.max(24, Math.min(average, 256))))
-  }, [loaded, lastStart, estimatedRow, start, onPage.length])
-
   // When the conversation changes: the newest in view while following the end; else the block
   // being read where it was.
   const keepView = () => {
     const el = listRef.current
     if (!el) return
+    measureRows(el)
     if (stick.current) {
       const top = el.scrollTop
       const bottom = Math.max(0, el.scrollHeight - el.clientHeight)
@@ -1973,7 +1722,7 @@ export function ChatView(props: {
       }
     }
   }
-  useLayoutEffect(keepView, [session.id, blocks, start, end, rowHeight, showEmpty, streamingText, begun, showWorking, compactionError, unreadAbove, unreadBelow])
+  useLayoutEffect(keepView, [session.id, blocks, start, end, spaceAbove, spaceBelow, showEmpty, streamingText, begun, showWorking, compactionError, unreadAbove, unreadBelow])
   // What is read of a long conversation does not fill the view: what came before is read too (and
   // what comes after, in a part away from its end).
   useEffect(() => {
@@ -2090,11 +1839,11 @@ export function ChatView(props: {
     const bottom = afterRef.current?.offsetTop ?? last.offsetTop + last.offsetHeight
     const inBefore = start > 0 && top < first.offsetTop
     if (inBefore || (end < blocks.length && top >= bottom)) {
-      const relative = (top - (inBefore ? first.offsetTop : bottom)) / rowHeight
-      const shift = Math.floor(relative)
-      const index = top === 0 ? 0 : Math.max(0, Math.min(blocks.length - 1, (inBefore ? start : end) + shift))
+      // Where the view's top is among the rows, by their heights (`tops` counts from the first row).
+      const y = inBefore ? tops[start]! - (first.offsetTop - top) : tops[end]! + (top - bottom)
+      const index = top === 0 ? 0 : Math.max(0, Math.min(blocks.length - 1, rowAtHeight(tops, y)))
       reading.current = []
-      jump.current = { index, inset: top === 0 ? null : (relative - shift) * rowHeight }
+      jump.current = { index, inset: top === 0 ? null : Math.max(0, y - tops[index]!) }
       setFrom(windowStart(index))
       return
     }
@@ -2218,9 +1967,9 @@ export function ChatView(props: {
           </p>
         ) : (
           <>
-            {(start > 0 || unreadAbove > 0) && <div ref={beforeRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(start, unreadAbove) }} />}
+            {(start > 0 || unreadAbove > 0) && <div ref={beforeRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(spaceAbove, unreadAbove) }} />}
             {onPage.map((block) => <ShownBlock key={blockKey(block)} block={block} language={currentLanguage()} />)}
-            {(end < blocks.length || unreadBelow > 0) && <div ref={afterRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(blocks.length - end, unreadBelow) }} />}
+            {(end < blocks.length || unreadBelow > 0) && <div ref={afterRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(spaceBelow, unreadBelow) }} />}
           </>
         )}
         {begun.map((m) => (
