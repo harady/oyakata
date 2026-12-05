@@ -390,6 +390,7 @@ button.p-branch:hover { text-decoration: underline; }
 .history-list { list-style: none; margin: 0; padding: 0 4px; }
 .history-tasks { padding-left: 10px; }
 .history-row { border-radius: 6px; }
+.history-row.started-here { margin-left: calc(var(--depth, 1) * 14px); }
 .history-row.open { background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); margin: 2px 0; }
 .history-head { width: 100%; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: 6px; align-items: center; border: 0; background: none; color: inherit; text-align: left; padding: 5px 6px; border-radius: 6px; cursor: pointer; }
 .history-head:hover { background: var(--off-soft); }
