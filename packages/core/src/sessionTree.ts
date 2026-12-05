@@ -7,6 +7,8 @@ export interface NestedSession<S> {
   session: S
   /** Listed under the session that started it. */
   child: boolean
+  /** How many sessions it is under: 0 for one listed where it is. */
+  depth: number
 }
 
 /** The sessions in the order given, each one that was started by another in the list right under that one. */
@@ -20,14 +22,14 @@ export function nestStartedSessions<S extends Pick<Session, 'id' | 'startedById'
   }
   const out: NestedSession<S>[] = []
   const placed = new Set<string>()
-  const place = (s: S, child: boolean) => {
+  const place = (s: S, depth: number) => {
     if (placed.has(s.id)) return
     placed.add(s.id)
-    out.push({ session: s, child })
-    for (const c of under.get(s.id) ?? []) place(c, true)
+    out.push({ session: s, child: depth > 0, depth })
+    for (const c of under.get(s.id) ?? []) place(c, depth + 1)
   }
-  for (const s of sessions) if (!parentOf(s)) place(s, false)
+  for (const s of sessions) if (!parentOf(s)) place(s, 0)
   // Started by one another in a ring: none is a root, and none is lost.
-  for (const s of sessions) place(s, false)
+  for (const s of sessions) place(s, 0)
   return out
 }

@@ -160,6 +160,7 @@ writeFileSync(
       { id: 's_plain_folder', vendor: 'shell', cwd: userData, title: 'Plain folder', createdAt: Date.now() - 800 },
       // Started by the one before, in the same folder: listed right under it, a step in.
       { id: 's_plain_child', vendor: 'shell', cwd: userData, title: 'Plain child', createdAt: Date.now() - 900, startedBy: 'Plain folder', startedById: 's_plain_folder' },
+      { id: 's_plain_grand', vendor: 'shell', cwd: userData, title: 'Plain grandchild', createdAt: Date.now() - 950, startedBy: 'Plain child', startedById: 's_plain_child' },
       { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Claude Code', createdAt: Date.now() - 1000, vendorSessionId: CONVERSATION },
       // Chosen by a person to run without asking, in no workbench until the test shows it.
       { id: 's_ended', vendor: 'codex', cwd: repo, title: 'Ended agent', createdAt: Date.now() - 2000, launch: { permission: 'full-access' }, chosenPermission: 'full-access' },
@@ -395,6 +396,11 @@ try {
     const at = rows.findIndex((li) => li.querySelector('.session')?.textContent?.includes('Plain child'))
     return at > 0 && rows[at].classList.contains('started-here') && !!rows[at - 1].querySelector('.session')?.textContent?.includes('Plain folder')
   }))
+  const indents = await page.evaluate(() => ['Plain folder', 'Plain child', 'Plain grandchild'].map((title) => {
+    const li = [...document.querySelectorAll('.sidebar .sessions > li')].find((row) => row.querySelector('.session')?.textContent?.includes(title))
+    return li ? Math.round(li.getBoundingClientRect().left) : -1
+  }))
+  check('a session under that is a step further in', indents[0] >= 0 && indents[1] > indents[0] && indents[2] > indents[1], indents.join(','))
   check('without --view it starts in chat', helper?.view === 'chat' && helper?.chatOnly === true)
   const receivedIn = (folder) => () => (existsSync(join(folder, 'received.txt')) ? readFileSync(join(folder, 'received.txt'), 'utf8') : '')
   const got = receivedIn(helperDir)
