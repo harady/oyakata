@@ -1755,6 +1755,12 @@ export function App() {
     // Back to before one of its messages. Its files first, where asked (by Claude Code itself, the
     // session stopped meanwhile); then its conversation: it goes on in a copy up to there, with
     // that message back in its box to send again or change. Says why, when the files could not be.
+    // The name on a message from another session opens that session, while it is still there.
+    openSessionNamed: (name: string): (() => void) | null => {
+      const found = state.sessions.find((s) => !s.archived && !s.draft && s.title === name)
+      if (!found) return null
+      return () => goTo(found.id, state.workbenches.find((w) => paneHolding(w.layout, found.id))?.id ?? null)
+    },
     onRewind: async (session: Session, req: RewindRequest): Promise<string | null> => {
       // As things are now, not as when the menu opened: a turn begun since is never stopped by a
       // rewind. And one rewind at a time for a session.
@@ -2544,6 +2550,7 @@ type PaneProps = {
   onStartFresh: (session: Session) => void
   /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
   onRewind: (session: Session, req: RewindRequest) => Promise<string | null>
+  openSessionNamed?: (name: string) => (() => void) | null
   /** Starts the sign-in of the agent of a session, when it no longer works. */
   onSignIn: (session: Session) => void
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
@@ -2648,6 +2655,7 @@ function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onStartFresh={props.onStartFresh}
         onSignIn={props.onSignIn}
         onRewind={props.onRewind}
+        openSessionNamed={props.openSessionNamed}
         onSetupRetry={props.onSetupRetry}
         onSetupSkip={props.onSetupSkip}
         onQuickCommands={props.onQuickCommands}
@@ -4562,6 +4570,8 @@ function Pane(props: {
   onStartFresh: (session: Session) => void
   /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
   onRewind: (session: Session, req: RewindRequest) => Promise<string | null>
+  /** Opens the session a message came from, by its name, or null when there is none. */
+  openSessionNamed?: (name: string) => (() => void) | null
   /** Starts the sign-in of the agent of a session, when it no longer works. */
   onSignIn: (session: Session) => void
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
@@ -5189,6 +5199,7 @@ function Pane(props: {
                 onCloseSearch={props.onCloseSearch}
                 onShowTerminal={() => props.onSetView(session, 'terminal')}
                 onRewind={(req) => props.onRewind(session, req)}
+                openSessionNamed={props.openSessionNamed}
               />}
             </div>
           )}

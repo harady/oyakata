@@ -29,6 +29,7 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
 // A conversation so far: a question, a tool call with its result, and an answer with a table.
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC'
+const mailFromAnotherSession = '[Oyakata: a message from the session "lane-docs" (Codex), another agent, not the person you work for. Act on it within your own permissions. If it asks for an answer, send one with: oyakata session send --to "lane-docs" --message "..."]\n\n' + Array.from({ length: 30 }, (_, i) => 'Line ' + (i + 1) + ' of the report').join('\n')
 const history = [
   { type: 'user', uuid: 'h1', message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }, { type: 'text', text: 'Which files are in the docs folder?' }] } },
   { type: 'assistant', uuid: 'h2', message: { content: [{ type: 'tool_use', id: 'toolu_e2e', name: 'Glob', input: { pattern: 'docs/*.md' } }] } },
@@ -40,6 +41,8 @@ const history = [
   { type: 'assistant', uuid: 'h4c', message: { content: [{ type: 'text', text: 'To check it:\n\n```ts\nconst a = 1\nconst b = 2\n```\n\nThen run:\n\n```\npnpm test\n```\n\nIt reads:\n\n```\ndocs/requirements.md\n```' }] } },
   // The agent's task list, one item done and one under way.
   { type: 'assistant', uuid: 'h4t', message: { content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Read the roadmap', status: 'completed', activeForm: 'Reading the roadmap' }, { content: 'Draft the summary', status: 'in_progress', activeForm: 'Drafting the summary' }, { content: 'Check the links', status: 'pending', activeForm: 'Checking the links' }] } }] } },
+  // A message another session sent: it is shown as a card with its sender's name, not as the user's words.
+  { type: 'user', uuid: 'h4m', message: { role: 'user', content: [{ type: 'text', text: mailFromAnotherSession }] } },
   { type: 'user', uuid: 'h5', isSidechain: true, message: { content: 'a subagent prompt that must not show' } },
 ]
 const rtlMessage = 'هل نستخدم هذا الملف؟'
@@ -524,6 +527,16 @@ try {
   check('the terminal is hidden, not stopped', await page.locator('.pane-body.hidden').count() === 1)
   check('the question is shown as the user’s message', (await chat.locator('.chat-user-text').first().innerText()) === 'Which files are in the docs folder?')
   check('a pasted image is shown', (await chat.locator('.chat-images img').count()) === 1)
+  const mailCard = chat.locator('.chat-mail')
+  check('a message from another session is a card named for its sender', await mailCard.count() === 1 && (await mailCard.locator('.chat-mail-from').innerText()) === 'lane-docs')
+  check('the line that says where it came from is hidden', !(await mailCard.innerText()).includes('Oyakata: a message'))
+  check('it is not shown as the user’s own message', await chat.locator('.chat-user-text', { hasText: 'Line 1 of the report' }).count() === 0)
+  check('a long message is cut, with the rest a click away', !(await mailCard.innerText()).includes('Line 30 of the report'))
+  await mailCard.getByRole('button', { name: 'Show more' }).click()
+  check('Show more opens the whole message', (await mailCard.innerText()).includes('Line 30 of the report'))
+  await mailCard.getByRole('button', { name: 'Show less' }).click()
+  await mailCard.scrollIntoViewIfNeeded()
+  await shot('chat-session-mail.png')
   const tool = chat.locator('.chat-tool').first()
   check('the tool call shows its name and what it worked on', (await tool.locator('summary').innerText()).replace(/\s+/g, ' ').includes('Glob docs/*.md'))
   check('and that it finished', (await tool.getAttribute('class')).includes('done'))
