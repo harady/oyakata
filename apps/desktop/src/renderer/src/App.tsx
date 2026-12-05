@@ -204,7 +204,7 @@ import {
   type VendorId,
 } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
-import type { FileLinkPosition } from '@oyakata/core'
+import { insidePath, type FileLinkPosition } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
@@ -962,6 +962,7 @@ export function App() {
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
   const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
   const openChatEditorRef = useRef<(file: OpenChatEditor) => void>(() => {})
+  const previewTerminalHtmlRef = useRef<(link: terminals.TerminalLink) => void>(() => {})
   useEffect(() => {
     const asked = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
     const pdf = (e: Event) => openPageRef.current(String((e as CustomEvent).detail ?? ''), true)
@@ -971,12 +972,15 @@ export function App() {
       openChatEditorRef.current((e as CustomEvent<OpenChatEditor>).detail)
     }
     window.addEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
+    const htmlLink = (e: Event) => previewTerminalHtmlRef.current((e as CustomEvent<terminals.TerminalLink>).detail)
+    window.addEventListener(terminals.PREVIEW_HTML_LINK_EVENT, htmlLink)
     const off = window.oyakata.onBrowserOpen((url) => openPageRef.current(url))
     const offReopen = window.oyakata.onBrowserReopen(() => shortcutActions.reopenClosedPage?.())
     return () => {
       window.removeEventListener(OPEN_IN_BROWSER_EVENT, asked)
       window.removeEventListener(OPEN_PDF_EVENT, pdf)
       window.removeEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
+      window.removeEventListener(terminals.PREVIEW_HTML_LINK_EVENT, htmlLink)
       off()
       offReopen()
     }
@@ -1483,6 +1487,14 @@ export function App() {
       const paneId = openEditorTab(path, false)
       setEditorJump(position && paneId ? { path, position, workbenchId: wb.id, paneId } : null)
     }
+  }
+  // A terminal's HTML link, modifier-clicked: shown beside the session when it is in its folder,
+  // else opened as any file is.
+  previewTerminalHtmlRef.current = (link) => {
+    const absolute = /^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`
+    const { relative } = pathsOf(absolute, link.cwd)
+    if (relative && insidePath(relative)) previewHtmlBeside(absolute, link.sessionId)
+    else terminals.openTerminalLink(link)
   }
   /** A file only looked at becomes one kept open (edited, or pressed twice). */
   const keepFile = (id: string) =>
