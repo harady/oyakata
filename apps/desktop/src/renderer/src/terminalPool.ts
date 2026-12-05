@@ -1241,7 +1241,10 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   // one as a single message: it is taken out again, and given after this one.
   if (!hold) pullMailBack(sessionId, d)
   // The app's own words (asking it to go on) left in the box, unsent, would go with this message as one.
-  if (!hold) takeOwnWordsBack(sessionId, d)
+  if (!hold) {
+    takeOwnWordsBack(sessionId, d)
+    dropGoOnWaiting(sessionId)
+  }
   const now = Date.now()
   let at = Math.max(0, (inputFreeAt.get(sessionId) ?? 0) - now)
   // When the app's own last paste went in: keys pressed after it are someone's. A paste is input in
@@ -1282,6 +1285,7 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
     // A command is never entered again: it may start no turn, and Enter would then answer the
     // screen it opened (as the choice of how to sign in).
     if (!COMMAND.test(text.trimStart())) confirmSubmitted(sessionId, 2, freeAt)
+    if (text === goOnWords()) watchOwnWords(sessionId, entered.get(sessionId))
   }, wait)
   return true
 }
@@ -1314,6 +1318,43 @@ function pullMailBack(sessionId: string, d: Drawing): void {
  */
 const entered = new Map<string, { text: string; since: number; at: number; /** Words the app wrote itself (asking to go on), not a person's. */ own: boolean }>()
 
+/** How often, and for how long, the app's own words left in the box are looked at (see watchOwnWords). */
+const OWN_WORDS_LOOK_MS = 20_000
+const OWN_WORDS_WATCH_MS = 60 * 60_000
+
+/**
+ * The request to go on is the app's, and nobody is watching for it: while Claude Code's box still
+ * holds it, unsent (its Enter was dropped, and the five minutes of confirmSubmitted are over),
+ * Enter is pressed again, until it goes or someone types there or sends a message of their own
+ * (which takes it out: see takeOwnWordsBack).
+ */
+function watchOwnWords(sessionId: string, sent: { since: number; at: number } | undefined): void {
+  if (!sent) return
+  const timer = setInterval(() => {
+    const e = entries.get(sessionId)
+    const last = entered.get(sessionId)
+    if (last !== sent || !e?.drawing || e.status === 'exited' || Date.now() - sent.since > OWN_WORDS_WATCH_MS) return clearInterval(timer)
+    // Someone has typed there since, or is putting words together: Enter would send theirs with it.
+    if (typedSince(sessionId, last.at) || selectorOpen(screenLines(sessionId)) || e.status === 'needs-approval') return clearInterval(timer)
+    if (!unsentInBox(sessionId, true)) return
+    e.drawing.term.input('\r', true)
+    last.at = Date.now()
+  }, OWN_WORDS_LOOK_MS)
+}
+
+/**
+ * A request to go on still waiting for its turn is dropped when a person sends the session a message
+ * of their own: they have spoken, and the request would come after it, or be held in front of what
+ * others send meanwhile.
+ */
+function dropGoOnWaiting(sessionId: string): void {
+  const m = firstMessages.get(sessionId)
+  if (!m || m.text !== goOnWords()) return
+  clearInterval(m.timer)
+  firstMessages.delete(sessionId)
+  firstMessageDone(sessionId)
+}
+
 /**
  * Takes the app's own words (asking a session to go on) out of Claude Code's box when its Enter was
  * dropped and a message of someone's is about to be pasted: the box holds just those words, and
@@ -1322,7 +1363,7 @@ const entered = new Map<string, { text: string; since: number; at: number; /** W
  */
 function takeOwnWordsBack(sessionId: string, d: Drawing): void {
   const last = entered.get(sessionId)
-  if (!last?.own || !unsentInBox(sessionId)) return
+  if (!last?.own || !unsentInBox(sessionId, true)) return
   entered.delete(sessionId)
   d.term.input(BACKSPACE_KEY.repeat([...last.text].length), true)
   inputFreeAt.set(sessionId, Date.now())
@@ -1338,9 +1379,9 @@ const UNSENT_ENTER_MS = 5 * 60_000
  * then: the message is left in its box, as if someone had written it there. Only for a while after
  * it was sent: Enter is pressed again meanwhile, and the terminal's view kept for it.
  */
-function unsentInBox(sessionId: string): boolean {
+function unsentInBox(sessionId: string, anyAge = false): boolean {
   const last = entered.get(sessionId)
-  if (!last || Date.now() - last.since > UNSENT_ENTER_MS || (lastInputAt.get(sessionId) ?? 0) > last.at) return false
+  if (!last || (!anyAge && Date.now() - last.since > UNSENT_ENTER_MS) || (lastInputAt.get(sessionId) ?? 0) > last.at) return false
   const typed = claudeInputTyped(screenLines(sessionId, 40, { currentScreen: true, withoutDim: true }))
   return typed !== null && claudeInputHolds(typed, last.text)
 }
