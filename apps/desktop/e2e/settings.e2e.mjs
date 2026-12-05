@@ -19,12 +19,22 @@ const shotsDir = join(repo, '.scratch', 'e2e')
 const userData = tempFolder()
 mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const project = join(userData, 'project')
+const claudeSkill = join(project, '.claude', 'skills', 'review-guide')
+const sharedSkill = join(project, '.agents', 'skills', 'test-guide')
+for (const path of [claudeSkill, sharedSkill]) mkdirSync(path, { recursive: true })
+for (const path of [claudeSkill, sharedSkill]) writeFileSync(join(path, 'SKILL.md'), '# Example skill\n')
+writeFileSync(join(project, '.mcp.json'), JSON.stringify({ mcpServers: {
+  bibliography: { type: 'http', url: 'https://example.invalid', headers: { Authorization: 'fixture-private-value' } },
+} }))
+writeFileSync(join(project, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'review@examples': true, 'docs@examples': true } }))
+writeFileSync(join(project, '.claude', 'settings.local.json'), JSON.stringify({ enabledPlugins: { 'review@examples': false } }))
 
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
     version: 2,
-    sessions: [{ id: 's_shell', vendor: 'shell', cwd: repo, title: 'Shell', createdAt: 0 }],
+    sessions: [{ id: 's_shell', vendor: 'shell', cwd: project, title: 'Shell', createdAt: 0 }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_shell' } }],
     activeWorkbenchId: 'wb_main',
   }),
@@ -150,6 +160,27 @@ try {
   check('settings have four groups', groups.join(',') === 'General,New sessions,Agents,Phone', groups.join(','))
   check('General opens first', (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'General')
   const search = modal.getByRole('searchbox', { name: 'Search settings' })
+  await search.fill('MCP servers')
+  await modal.getByRole('button', { name: 'Project tools Agents', exact: true }).click()
+  const tools = modal.getByRole('region', { name: 'Project tools' })
+  check('project configuration stays unread until requested', !await tools.getByText('bibliography', { exact: true }).isVisible())
+  await tools.getByRole('button', { name: 'Read project tools' }).click()
+  await tools.getByText('bibliography', { exact: true }).waitFor()
+  check('project tool entries list server names, skills and plugin declarations', await tools.getByText('bibliography', { exact: true }).isVisible() &&
+    await tools.getByText('review-guide', { exact: false }).isVisible() && await tools.getByText('test-guide', { exact: false }).isVisible() &&
+    await tools.getByText('review@examples · Disabled in project').isVisible() && await tools.getByText('docs@examples · Enabled in project').isVisible())
+  const inventory = await page.evaluate((folder) => window.oyakata.projectTools(folder), project)
+  check('only inventory metadata reaches the page, and other folders are refused', !JSON.stringify(inventory).includes('fixture-private-value') &&
+    !JSON.stringify(inventory).includes('example.invalid') &&
+    await page.evaluate((folder) => window.oyakata.projectTools(folder), userData) === null)
+  await search.fill('memory usage')
+  await modal.getByRole('button', { name: 'Memory usage General', exact: true }).click()
+  const memory = modal.getByRole('region', { name: 'Memory usage' })
+  check('memory is sampled on request', !await memory.getByText(/GiB free of/).isVisible())
+  await memory.getByRole('button', { name: 'Measure memory usage' }).click()
+  check('a memory sample shows the computer and app readings', await memory.getByText(/GiB free of/).waitFor().then(() => true, () => false) &&
+    await memory.getByText(/Oyakata windows and services: \d+ MiB/).isVisible())
+  check('using these read-only tools adds no settings', !Object.keys(saved().settings ?? {}).some((key) => /memory|projectTools/.test(key)))
   await search.fill('not-a-setting')
   check('a search with no matches says so', await modal.getByText('No settings found', { exact: true }).isVisible())
   await search.fill('ＳＥＳＳＩＯＮＳ start')

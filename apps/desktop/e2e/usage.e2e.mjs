@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -47,12 +47,34 @@ writeFileSync(fakeClaude, `process.stdout.write(JSON.stringify({ loggedIn: true 
 const fakeCodex = join(userData, 'fake-codex.mjs')
 writeFileSync(fakeCodex, `process.stdout.write('Logged in using ChatGPT\\n')\n`)
 // Grok Build and Antigravity are here and signed in. Grok's check runs \`grok models\`; Antigravity's
-// stand-in says so if it is ever run, and it must not be: the bar does not ask Antigravity.
+// stand-in records the calls from live reads, outside the usage fixture.
 const fakeGrok = join(userData, 'fake-grok.mjs')
 writeFileSync(fakeGrok, `process.stdout.write('You are logged in with grok.com.\\n')\n`)
 const fakeAgy = join(userData, 'fake-agy.mjs')
 const agyRan = join(userData, 'agy-ran')
-writeFileSync(fakeAgy, `require('node:fs').writeFileSync(${JSON.stringify(agyRan)}, 'ran')\nprocess.stdout.write('Fetching available models...\\ngemini-3.8-flash-low\\tGemini 3.8 Flash (Low)\\n')\n`)
+const agyHelper = join(userData, 'agy-helper')
+const agyHome = join(userData, 'agy-home')
+mkdirSync(agyHome)
+writeFileSync(fakeAgy, `
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { getPriority } from 'node:os'
+const args = process.argv.slice(2)
+appendFileSync(${JSON.stringify(agyRan)}, JSON.stringify({ args, priority: getPriority(), autoUpdate: process.env.AGY_CLI_DISABLE_AUTO_UPDATE }) + '\\n')
+// The installed version: the file, once written (the CLI updated in place), else as launched.
+const installed = ${JSON.stringify(join(userData, 'agy-version'))}
+if (args[0] === '--version') console.log('agy ' + (existsSync(installed) ? readFileSync(installed, 'utf8') : process.env.OYAKATA_TEST_AGY_VERSION))
+else {
+  if (process.platform === 'win32') {
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true, detached: true })
+    writeFileSync(${JSON.stringify(agyHelper)}, String(child.pid))
+    child.unref()
+  }
+  console.log(JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [
+    { name: 'Claude and GPT models', buckets: [{ window: 'weekly', remaining_fraction: 0.12 }] },
+  ] } } }))
+}
+`)
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -70,10 +92,10 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
 
-const launch = () => electron.launch({
+const launch = (fixturePath = fixture, agyVersion = '1.1.11') => electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USAGE_FIXTURE: fixture },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USAGE_FIXTURE: fixturePath, OYAKATA_ANTIGRAVITY_HOME: agyHome, OYAKATA_TEST_AGY_VERSION: agyVersion },
 })
 let app = await launch()
 const page = await app.firstWindow()
@@ -183,10 +205,14 @@ try {
   await shot('usage-3-narrow.png')
 
   // Grok Build, once read, with its two windows (the week's credits, the month's spending): the
-  // bar shows the one with the least left, the list both. Antigravity is not on the bar even with
-  // a reading, and its CLI is never run for it.
+  // Antigravity shows the most constrained group, with all its windows inside the panel.
   await narrow('')
-  const agy = { vendor: 'antigravity', state: 'ok', readAt: -2 * MIN, windows: [{ label: 'Gemini · Week', usedPercent: 25, resetsAt: 6 * 1440 * MIN }] }
+  const agy = { vendor: 'antigravity', state: 'ok', readAt: -2 * MIN, windows: [
+    { label: 'Gemini · 5h', usedPercent: 25, resetsAt: 90 * MIN },
+    { label: 'Gemini · Week', usedPercent: 30, resetsAt: 6 * 1440 * MIN },
+    { label: 'Claude/GPT · 5h', usedPercent: 45, resetsAt: 130 * MIN },
+    { label: 'Claude/GPT · Week', usedPercent: 88, resetsAt: 4 * 1440 * MIN },
+  ] }
   const grokUsage = {
     vendor: 'grok',
     state: 'ok',
@@ -207,8 +233,15 @@ try {
   const grokRows = await panel.locator('.usage-card[data-vendor="grok"] .usage-row-label').allTextContents()
   check('the list shows every window', grokRows.join(',') === 'Week,Month', grokRows.join(','))
   check('Grok Build’s plan is shown', (await text(panel.locator('.usage-card[data-vendor="grok"] .usage-plan'))) === 'SuperGrok')
-  check('Antigravity is not on the bar, even with a reading', (await bar.locator('.usage-vendor[data-vendor="antigravity"]').count()) === 0 && (await panel.locator('.usage-card[data-vendor="antigravity"]').count()) === 0)
-  check('Antigravity’s CLI was never run', !existsSync(agyRan))
+  const agyPart = bar.locator('.usage-vendor[data-vendor="antigravity"]')
+  check('Antigravity shows the tightest group and its remaining share', (await text(agyPart)) === 'Antigravity Claude/GPT 12% left', await text(agyPart))
+  await panel.getByRole('button', { name: 'Compact' }).click()
+  const agyRows = await panel.locator('.usage-card[data-vendor="antigravity"] .usage-row-label').allTextContents()
+  check('Antigravity detail shows the four windows even in compact mode', agyRows.join(',') === 'Gemini · 5h,Gemini · Week,Claude/GPT · 5h,Claude/GPT · Week', agyRows.join(','))
+  const agyShares = await panel.locator('.usage-card[data-vendor="antigravity"] .usage-pct').allTextContents()
+  check('Antigravity detail shows the remainder for each group', agyShares.join(',') === '75% left,70% left,55% left,12% left', agyShares.join(','))
+  await panel.getByRole('button', { name: 'Detailed' }).click()
+  check('the usage fixture does not run the Antigravity CLI', !existsSync(agyRan))
   await shot('usage-4-more.png')
 
   const menu = page.getByRole('menu', { name: 'Subscription usage' })
@@ -216,12 +249,13 @@ try {
   await bar.click({ button: 'right' })
   await menu.waitFor()
   const choices = (await menu.locator('.mi-label').allTextContents()).join(',')
-  check('right-click lists the installed agents with usage controls', choices === 'Claude,Codex,Grok Build', choices)
+  check('right-click lists the installed agents with usage controls', choices === 'Claude,Codex,Grok Build,Antigravity', choices)
   await vendorChoice('Claude').click()
   check('unchecking Claude hides its usage', (await claudePart.count()) === 0 && (await vendorChoice('Claude').getAttribute('aria-checked')) === 'false')
   await shot('usage-5-visibility.png')
   await vendorChoice('Codex').click()
   await vendorChoice('Grok Build').click()
+  await vendorChoice('Antigravity').click()
   check('all vendor summaries can be hidden', (await bar.locator('.usage-summary').count()) === 0)
   await page.reload()
   await page.waitForSelector('.pane .xterm-rows')
@@ -248,6 +282,82 @@ try {
   const reopenedBar = reopened.getByRole('contentinfo', { name: 'Subscription usage' })
   await reopenedBar.locator('.usage-vendor[data-vendor="claude"]').waitFor()
   check('usage visibility is kept after restarting the app', (await reopenedBar.locator('.usage-vendor').count()) === 1)
+  await app.close()
+
+  app = await launch('')
+  const signedOut = await app.firstWindow()
+  await signedOut.evaluate(() => localStorage.removeItem('oyakata.usageHidden.antigravity'))
+  await signedOut.reload()
+  const agyUnavailable = signedOut.locator('.usage-vendor[data-vendor="antigravity"]')
+  await agyUnavailable.waitFor({ timeout: 15000 })
+  check('no CLI starts when the account is signed out', (await text(agyUnavailable)).includes('Not signed in') && !existsSync(agyRan))
+  await app.close()
+
+  writeFileSync(join(agyHome, 'antigravity-oauth-token'), '')
+  app = await launch('')
+  const live = await app.firstWindow()
+  const agyLive = live.locator('.usage-vendor[data-vendor="antigravity"] .usage-pct')
+  await agyLive.waitFor({ timeout: 40000 }).catch(async (error) => {
+    console.error('Antigravity CLI invocations:', existsSync(agyRan) ? readFileSync(agyRan, 'utf8') : 'none')
+    throw error
+  })
+  if (process.platform === 'win32') {
+    const helperPid = Number(readFileSync(agyHelper, 'utf8'))
+    const helperAlive = () => {
+      try { process.kill(helperPid, 0); return true } catch { return false }
+    }
+    for (let i = 0; i < 20 && helperAlive(); i++) await live.waitForTimeout(100)
+    check('the completed usage command leaves no detached helper', !helperAlive())
+    if (helperAlive()) process.kill(helperPid)
+  }
+  await live.locator('.usage-summary').click()
+  await live.getByRole('button', { name: 'Refresh' }).click()
+  await live.waitForTimeout(400)
+  const calls = readFileSync(agyRan, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  check('opening the bar and refreshing within five minutes do not restart the CLI', calls.length === 2, JSON.stringify(calls))
+  check('both invocations are low priority with updates disabled', calls.every((call) => call.autoUpdate === 'true' && call.priority > 0))
+  check('the installed version is checked and quota uses print mode', calls[0]?.args.join(' ') === '--version' &&
+    calls[1]?.args.join(' ') === '-p /usage --output-format json --print-timeout 20s')
+
+  const fakeAgyCommand = `node "${fakeAgy}"`
+  const callCount = () => readFileSync(agyRan, 'utf8').trim().split('\n').length
+  const refreshAgy = (force) => live.evaluate(({ command, force }) => window.oyakata.readUsage({ antigravity: command }, false, force), { command: fakeAgyCommand, force })
+  await app.evaluate(({ BrowserWindow }) => {
+    const now = Date.now.bind(Date)
+    Date.now = () => now() + 10 * 60_000
+    BrowserWindow.getAllWindows()[0].hide()
+  })
+  await refreshAgy(true)
+  await live.waitForTimeout(400)
+  check('a hidden workbench does not read quota even on request', callCount() === 2)
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].showInactive() })
+  await refreshAgy(false)
+  await live.waitForTimeout(400)
+  check('automatic refresh waits fifteen minutes', callCount() === 2)
+  await refreshAgy(true)
+  await live.getByText('12% left').first().waitFor()
+  for (let i = 0; i < 50 && callCount() < 3; i++) await live.waitForTimeout(100)
+  check('a manual refresh after five minutes reuses the checked CLI version', callCount() === 3)
+  await app.close()
+
+  app = await launch('', '1.1.10')
+  const old = await app.firstWindow()
+  for (let i = 0; i < 180 && callCount() < 4; i++) await old.waitForTimeout(100)
+  await old.waitForTimeout(1000)
+  check('a CLI older than 1.1.11 is never asked for quota', callCount() === 4 &&
+    JSON.parse(readFileSync(agyRan, 'utf8').trim().split('\n').at(-1)).args[0] === '--version')
+
+  // Updated in place at the same path while the app stays open: the next attempt checks the
+  // version again and reads quota, with no restart.
+  writeFileSync(join(userData, 'agy-version'), '1.1.11')
+  await app.evaluate(() => {
+    const now = Date.now.bind(Date)
+    Date.now = () => now() + 16 * 60_000
+  })
+  await old.evaluate((command) => window.oyakata.readUsage({ antigravity: command }, false, true), fakeAgyCommand)
+  for (let i = 0; i < 100 && callCount() < 6; i++) await old.waitForTimeout(100)
+  const afterUpdate = readFileSync(agyRan, 'utf8').trim().split('\n').slice(4).map((line) => JSON.parse(line).args[0])
+  check('a CLI updated in place without a restart is checked again and asked for quota', afterUpdate.join(',') === '--version,-p', afterUpdate.join(','))
 } finally {
   await app.close().catch(() => {})
 }

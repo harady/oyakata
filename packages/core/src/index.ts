@@ -150,6 +150,8 @@ export interface Session {
   archivedAt?: number
   /** The session that started it with `oyakata session new`, by its name then. */
   startedBy?: string
+  /** The ID of that session, to list it under it while that one is in the same list. */
+  startedById?: string
   /** What it is doing now, in a line or few, as its agent set it with `oyakata session note` (see cleanNote). */
   note?: string
   /**
@@ -168,6 +170,8 @@ export * from './about.ts'
 export * from './logLine.ts'
 export * from './status.ts'
 export * from './subagents.ts'
+export * from './sessionTree.ts'
+export * from './workbenchColors.ts'
 export * from './chat.ts'
 export * from './codexChat.ts'
 export * from './approval.ts'
@@ -238,6 +242,7 @@ export * from './heldMail.ts'
 export * from './sessionCompact.ts'
 import { cleanName, cleanNote } from './names.ts'
 import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
+import { isWorkbenchColor, nextWorkbenchColor, withWorkbenchColors, type WorkbenchColor } from './workbenchColors.ts'
 import { forgetClosedPages, parseBrowserPages, parseRecentLocalPages, type BrowserPage } from './browserPages.ts'
 import { parsePageNotes, type PageNote } from './pageNotes.ts'
 export { newId } from './ids.ts'
@@ -276,6 +281,8 @@ export interface Workbench {
    * do not start when the app opens. Opening the workbench wakes it.
    */
   asleep?: boolean
+  /** Its colour, for the dots that say which workbench a session is open in (see workbenchColors.ts). */
+  color?: WorkbenchColor
 }
 
 export interface AppState {
@@ -299,7 +306,7 @@ export interface AppState {
 }
 
 export function createInitialState(): AppState {
-  const wb: Workbench = { id: newId('wb'), name: 'Main', layout: gridLayout(2, 1) }
+  const wb: Workbench = { id: newId('wb'), name: 'Main', layout: gridLayout(2, 1), color: nextWorkbenchColor([]) }
   return { version: 2, sessions: [], workbenches: [wb], activeWorkbenchId: wb.id, chosenPermissions: true }
 }
 
@@ -317,7 +324,7 @@ export function updateLayout(state: AppState, workbenchId: string, fn: (layout: 
 }
 
 export function addWorkbench(state: AppState, name: string): AppState {
-  const wb: Workbench = { id: newId('wb'), name: name.trim() || 'Workbench', layout: gridLayout(2, 1) }
+  const wb: Workbench = { id: newId('wb'), name: name.trim() || 'Workbench', layout: gridLayout(2, 1), color: nextWorkbenchColor(state.workbenches) }
   return { ...state, workbenches: [...state.workbenches, wb], activeWorkbenchId: wb.id }
 }
 
@@ -512,11 +519,26 @@ export function continueInChat(state: AppState, sessionId: string): AppState {
 
 export const NEW_SESSION_TITLE = 'New session'
 
-/** Folders of earlier sessions, most recently used first, for the New session page. */
+/**
+ * The main folder of the repository a worktree folder belongs to, or the folder itself.
+ * A session made in a worktree names its repository; a worktree folder chosen by hand is told
+ * by the `.claude/worktrees/<name>` place that agents' tools make them in.
+ */
+function mainFolderOf(s: Pick<Session, 'cwd' | 'worktree'>): string {
+  if (s.worktree?.root) return s.worktree.root
+  const made = /^(.*?)[\\/]\.claude[\\/]worktrees[\\/][^\\/]+(?:[\\/].*)?$/.exec(s.cwd)
+  return made?.[1] || s.cwd
+}
+
+/**
+ * Folders of earlier sessions, most recently used first, for the New session page.
+ * A worktree's folder is not listed on its own: it counts as the repository's main folder
+ * (a worktree is chosen from that folder's own worktree menu).
+ */
 export function recentFolders(sessions: Session[], limit = 6): string[] {
   const used = sessions
     .filter((s) => !s.draft && s.cwd)
-    .map((s) => ({ cwd: s.cwd, at: s.lastActiveAt ?? s.createdAt }))
+    .map((s) => ({ cwd: mainFolderOf(s), at: s.lastActiveAt ?? s.createdAt }))
     .sort((a, b) => b.at - a.at)
   const seen = new Set<string>()
   const out: string[] = []
@@ -810,7 +832,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, titleSince, titleTracksCodex, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, titleSince, titleTracksCodex, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, startedById, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -840,6 +862,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (out.vendor === 'codex' && titleTracksCodex === true) out.titleTracksCodex = true
     if (typeof chosenName === 'string' && cleanName(chosenName)) out.chosenName = cleanName(chosenName)
     if (typeof startedBy === 'string' && cleanName(startedBy)) out.startedBy = cleanName(startedBy)
+    if (typeof startedById === 'string' && /^[\w-]{1,100}$/.test(startedById) && out.startedBy) out.startedById = startedById
     if (typeof note === 'string' && cleanNote(note)) out.note = cleanNote(note)
     if (typeof chosenPermission === 'string' && /^[\w-]{1,40}$/.test(chosenPermission)) out.chosenPermission = chosenPermission
     if (isValidVendorSessionId(vendorSessionId)) out.vendorSessionId = vendorSessionId
@@ -857,7 +880,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
   const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
-  const workbenches = (s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; recentLocalPages?: unknown }[]).map((w): Workbench => {
+  const workbenches = withWorkbenchColors((s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; recentLocalPages?: unknown; color?: unknown }[]).map((w): Workbench => {
     const layout = (s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1)
     const recentLocalPages = parseRecentLocalPages(w.recentLocalPages)
     return {
@@ -865,9 +888,10 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       name: w.name,
       layout: keepKnownSessions(layout, ids),
       ...(w.asleep === true ? { asleep: true } : {}),
+      ...(isWorkbenchColor(w.color) ? { color: w.color } : {}),
       ...(recentLocalPages.length ? { recentLocalPages } : {}),
     }
-  })
+  }))
   const activeWorkbenchId = workbenches.some((w) => w.id === s.activeWorkbenchId)
     ? (s.activeWorkbenchId as string)
     : workbenches[0]!.id

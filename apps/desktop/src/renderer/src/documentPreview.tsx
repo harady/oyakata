@@ -1,9 +1,10 @@
-import { isValidElement, useSyncExternalStore, useCallback, useEffect, useRef, useState } from 'react'
+import { Children, cloneElement, isValidElement, useSyncExternalStore, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { editor } from 'monaco-editor/editor/editor.api'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { splitFrontMatter } from '@oyakata/core'
 import { NotebookPreview } from './notebookPreview'
+import { DocumentFind } from './documentFind'
 import { TablePreview } from './tablePreview'
 import { Diagram } from './diagram'
 import { t } from './i18n'
@@ -27,10 +28,29 @@ function DocumentImage({ path, src, alt }: { path: string; src: string; alt: str
   return <span ref={holder} className="document-image">{url ? <img src={url} alt={alt} /> : alt}</span>
 }
 
+const CALLOUTS = { NOTE: 'Note', TIP: 'Tip', IMPORTANT: 'Important', WARNING: 'Warning', CAUTION: 'Caution' } as const
+
+function Quote({ children }: { children?: ReactNode }) {
+  const blocks = Children.toArray(children)
+  const index = blocks.findIndex(isValidElement)
+  const paragraph = blocks[index]
+  if (!isValidElement<{ children?: ReactNode }>(paragraph) || paragraph.type !== 'p') return <blockquote>{children}</blockquote>
+  const parts = Children.toArray(paragraph.props.children)
+  const first = parts[0]
+  const marker = typeof first === 'string' ? /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\n|$)/.exec(first) : null
+  if (!marker || typeof first !== 'string') return <blockquote>{children}</blockquote>
+  const kind = marker[1] as keyof typeof CALLOUTS
+  const title = t(CALLOUTS[kind])
+  const rest = first.slice(marker[0].length)
+  blocks[index] = rest || parts.length > 1 ? cloneElement(paragraph, {}, rest, ...parts.slice(1)) : ''
+  return <aside className="md-callout" data-kind={kind.toLowerCase()} aria-label={title}><strong>{title}</strong>{blocks}</aside>
+}
+
 /** A document can contain raw HTML. Render Markdown as React elements and open links only on a click. */
 function DocumentMarkdown({ text, path }: { text: string; path: string }) {
   const directory = path.replace(/[\\/][^\\/]+$/, '')
   return <div className="md"><Markdown remarkPlugins={[remarkGfm]} components={{
+    blockquote: Quote,
     a: ({ href, children }) => {
       if (!href) return <>{children}</>
       if (/^https?:\/\//i.test(href)) return <a href={href} target="_blank" rel="noreferrer">{children}</a>
@@ -50,7 +70,13 @@ function DocumentMarkdown({ text, path }: { text: string; path: string }) {
   }}>{text}</Markdown></div>
 }
 
-export default function DocumentPreview({ model, path }: { model: editor.ITextModel; path: string }) {
+export default function DocumentPreview({ model, path, showOutline, findRequest, onCloseFind }: {
+  model: editor.ITextModel
+  path: string
+  showOutline: boolean
+  findRequest: number | null
+  onCloseFind: () => void
+}) {
   const subscribe = useCallback((changed: () => void) => {
     const listener = model.onDidChangeContent(changed)
     return () => listener.dispose()
@@ -59,6 +85,7 @@ export default function DocumentPreview({ model, path }: { model: editor.ITextMo
   const text = useSyncExternalStore(subscribe, snapshot)
   const notebook = /\.ipynb$/i.test(path)
   const body = useRef<HTMLDivElement>(null)
+  const article = useRef<HTMLElement>(null)
   const [headings, setHeadings] = useState<{ level: number; text: string }[]>([])
   // Read from what is drawn, so that every kind of heading is found (and in the order it is shown).
   useEffect(() => {
@@ -72,7 +99,7 @@ export default function DocumentPreview({ model, path }: { model: editor.ITextMo
   } else if (notebook) {
     content = <NotebookPreview text={text} />
   } else if (/\.(?:mmd|mermaid)$/i.test(path)) {
-    content = <Diagram code={text} fallback={<pre>{text}</pre>} />
+    content = <Diagram code={text} fallback={<pre>{text}</pre>} interactive />
   } else if (/\.[ct]sv$/i.test(path)) {
     content = <TablePreview text={text} tabs={/\.tsv$/i.test(path)} />
   } else {
@@ -88,7 +115,7 @@ export default function DocumentPreview({ model, path }: { model: editor.ITextMo
         <DocumentMarkdown text={bodyText} path={path} />
       </div>
     )
-    if (headings.length > 1) {
+    if (showOutline && headings.length > 1) {
       const lowest = Math.min(...headings.map((h) => h.level))
       outline = (
         <nav className="md-outline" aria-label={t('Contents')}>
@@ -102,9 +129,12 @@ export default function DocumentPreview({ model, path }: { model: editor.ITextMo
     }
   }
   return (
-    <article className={`file-preview ${outline ? 'with-outline' : ''}`} aria-label={t('Preview')}>
-      {outline}
-      {content}
-    </article>
+    <>
+      {findRequest !== null && <DocumentFind body={body} viewport={article} request={findRequest} revision={text} onClose={onCloseFind} />}
+      <article className={`file-preview ${outline ? 'with-outline' : ''}`} aria-label={t('Preview')} ref={article}>
+        {outline}
+        {content}
+      </article>
+    </>
   )
 }

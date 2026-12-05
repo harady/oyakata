@@ -34,6 +34,11 @@ export function commandWords(command: string): string[] {
  * Null when the file is not one npm writes (it is then not run without a shell).
  */
 export function cmdShimTarget(content: string): { script: string } | { program: string } | null {
+  // The npm launcher bundled with Node names its CLI in a variable.
+  if (/^\s*SET "NPM_CLI_JS=%~dp0\\node_modules\\npm\\bin\\npm-cli\.js"\s*$/im.test(content) &&
+      /^\s*"%NODE_EXE%" "%NPM_CLI_JS%" %\*\s*$/im.test(content)) {
+    return { script: 'node_modules\\npm\\bin\\npm-cli.js' }
+  }
   // npm's files name their target as "%dp0%\…" (or "%~dp0\…" in older ones); node.exe beside
   // the file is where Node may be, not the target.
   const targets = [...content.matchAll(/"%~?dp0%?\\([^"%]+)"/g)].map((m) => m[1]!).filter((p) => !/^node(\.exe)?$/i.test(p))

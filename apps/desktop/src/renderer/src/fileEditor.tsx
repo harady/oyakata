@@ -8,6 +8,8 @@ import type * as Monaco from 'monaco-editor/editor/editor.api'
 import type { FileContentMatch } from '../../shared/api'
 import { watchFolder } from './files'
 import { t } from './i18n'
+import { DiffView } from './chat'
+import type { ChangePatch } from '../../shared/api'
 
 const DocumentPreview = lazy(() => import('./documentPreview'))
 
@@ -36,19 +38,22 @@ const themeOf = () => document.documentElement.dataset.editorTheme ?? (document.
 export interface EditorLook {
   fontFamily: string
   wordWrap: boolean
+  minimap: boolean
 }
-let look: EditorLook = { fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace', wordWrap: true }
+let look: EditorLook = { fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace', wordWrap: true, minimap: false }
 /** The editors open, to take a change of look at once. */
 const open = new Set<Monaco.editor.IStandaloneCodeEditor>()
 /** Told when Alt+Z is pressed in an editor: the settings turn wrapping the other way. */
 let toggleWrap: () => void = () => {}
 
-const optionsOf = (l: EditorLook): Monaco.editor.IEditorOptions => ({ fontFamily: l.fontFamily, wordWrap: l.wordWrap ? 'on' : 'off' })
+const optionsOf = (l: EditorLook): Monaco.editor.IEditorOptions => ({
+  fontFamily: l.fontFamily, wordWrap: l.wordWrap ? 'on' : 'off', minimap: { enabled: l.minimap },
+})
 
 /** Applies the settings' font and wrapping to every editor, open now or later. */
 export function setEditorLook(next: EditorLook, onToggleWrap: () => void): void {
   toggleWrap = onToggleWrap
-  if (next.fontFamily === look.fontFamily && next.wordWrap === look.wordWrap) return
+  if (next.fontFamily === look.fontFamily && next.wordWrap === look.wordWrap && next.minimap === look.minimap) return
   look = next
   for (const e of open) e.updateOptions(optionsOf(look))
 }
@@ -74,6 +79,32 @@ export function requestMarkdownPreview(target: EventTarget | null, repeat: boole
   return true
 }
 
+function EditorChanges({ path, folder }: { path: string; folder: string | null }) {
+  const [patch, setPatch] = useState<ChangePatch | null>()
+  useEffect(() => {
+    let active = true
+    let reading = false
+    let again = false
+    const read = async () => {
+      if (reading) { again = true; return }
+      reading = true
+      const next = await window.oyakata.fileEditorDiff(path).catch(() => null)
+      reading = false
+      if (!active) return
+      setPatch(next)
+      if (again) { again = false; void read() }
+    }
+    void read()
+    const stop = folder ? watchFolder(folder, () => void read()) : undefined
+    return () => { active = false; stop?.() }
+  }, [path, folder])
+  return <section className="file-editor-diff" aria-label={t('Changes on disk')}>
+    {patch?.lines.length ? <DiffView lines={patch.lines} /> : <p className="changes-note" role="status">
+      {t(patch === undefined ? 'Loading…' : 'No text changes to display.')}
+    </p>}
+  </section>
+}
+
 export function FileEditor(props: {
   path: string
   folder: string | null
@@ -94,6 +125,9 @@ export function FileEditor(props: {
   const markdown = /\.(?:md|markdown|mdown|mkd)$/i.test(path)
   const canPreview = /\.(?:md|markdown|mdown|mkd|mmd|mermaid|csv|tsv|ipynb)$/i.test(path)
   const [preview, setPreview] = useState(() => /\.(?:[ct]sv|ipynb|mmd|mermaid)$/i.test(path))
+  const [outline, setOutline] = useState(true)
+  const [findRequest, setFindRequest] = useState<number | null>(null)
+  const [showChanges, setShowChanges] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'large' | 'unreadable'>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
@@ -124,6 +158,8 @@ export function FileEditor(props: {
     }
     if (!doc || !editor || !model) return cannotJump()
     setPreview(false)
+    setFindRequest(null)
+    setShowChanges(false)
     let live = true
     let frame = 0
     void (async () => {
@@ -180,7 +216,6 @@ export function FileEditor(props: {
         theme: themeOf(),
         autoDetectHighContrast: false,
         automaticLayout: true,
-        minimap: { enabled: false },
         scrollBeyondLastLine: false,
         fontSize: 13,
         renderLineHighlight: 'line',
@@ -277,13 +312,37 @@ export function FileEditor(props: {
           )}
           {canPreview && <button className="mini" aria-pressed={preview}
             title={markdown ? t('Toggle Markdown preview (Ctrl+Shift+M)') : undefined}
-            onClick={() => setPreview(!preview)}>{preview ? t('Show source') : t('Preview')}</button>}
+            onClick={() => {
+              setShowChanges(false)
+              setPreview(!preview)
+              setFindRequest(null)
+            }}>{preview ? t('Show source') : t('Preview')}</button>}
           <ChipMenu below className="icon" label="⋯" ariaLabel={t('File editor options')} title={t('File editor options')}>
           {(close) => (
-            <MenuItem toggle label={t('Auto save')} checked={automatic} onPick={() => {
-              setAutoSave(!automatic)
-              close()
-            }} />
+            <>
+              {preview && markdown && (
+                <>
+                  <MenuItem label={t('Find in preview')} onPick={() => {
+                    setFindRequest((n) => (n ?? 0) + 1)
+                    close()
+                  }} />
+                  <MenuItem toggle label={t('Show contents')} checked={outline} onPick={() => {
+                    setOutline(!outline)
+                    close()
+                  }} />
+                </>
+              )}
+              <MenuItem toggle label={t('Auto save')} checked={automatic} onPick={() => {
+                setAutoSave(!automatic)
+                close()
+              }} />
+              <MenuItem toggle label={t('Show changes on disk')} checked={showChanges} onPick={() => {
+                setPreview(false)
+                setFindRequest(null)
+                setShowChanges(!showChanges)
+                close()
+              }} />
+            </>
           )}
           </ChipMenu>
         </>,
@@ -311,8 +370,13 @@ export function FileEditor(props: {
       {state !== 'ready' && state !== 'loading' && (
         <p className="changes-none">{state === 'binary' ? t('This file is not text.') : state === 'large' ? t('This file is too large to open here.') : t('This file cannot be read.')}</p>
       )}
-      {preview && doc && <Suspense fallback={<p className="changes-none">{t('Loading…')}</p>}><DocumentPreview model={doc.model} path={path} /></Suspense>}
-      <div className={`file-editor-box ${state === 'ready' && !preview ? '' : 'hidden'}`} ref={box} />
+      {preview && doc && (
+        <Suspense fallback={<p className="changes-none">{t('Loading…')}</p>}>
+          <DocumentPreview model={doc.model} path={path} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} />
+        </Suspense>
+      )}
+      {showChanges && <EditorChanges path={path} folder={folder} />}
+      <div className={`file-editor-box ${state === 'ready' && !preview && !showChanges ? '' : 'hidden'}`} ref={box} />
     </div>
   )
 }

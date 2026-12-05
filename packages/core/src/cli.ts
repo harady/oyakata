@@ -615,7 +615,7 @@ export function addStartedSession(
     createdAt: input.now,
     unread: true,
     ...newSessionViewFields(state.settings, input.vendor, input.view),
-    ...(caller ? { startedBy: caller.title } : {}),
+    ...(caller ? { startedBy: caller.title, startedById: caller.id } : {}),
     ...(input.worktree ? { worktree: input.worktree } : {}),
     ...(launch ? { launch } : {}),
     // As given here (never looser than its caller's), it is the most it may ever count as.

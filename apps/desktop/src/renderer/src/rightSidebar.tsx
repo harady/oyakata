@@ -7,7 +7,7 @@ import { useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
 import { ChangesView } from './changes'
 import { FileTree } from './fileTree'
 import { HistoryView } from './history'
-import type { PastConversation, VendorId } from '@oyakata/core'
+import type { FileLinkPosition, PastConversation, VendorId } from '@oyakata/core'
 import type { ChangesNotes } from './diffNotes'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
@@ -110,7 +110,7 @@ export function SideToggle() {
 export function RightSidebar(props: {
   folder: string | null
   busy: boolean
-  onOpenFile: (path: string, keep: boolean) => void
+  onOpenFile: (path: string, keep: boolean, position?: FileLinkPosition) => void
   onPreviewHtml: (path: string) => void
   /** For the History tab (see HistoryView). */
   history: {
@@ -119,6 +119,7 @@ export function RightSidebar(props: {
   }
   /** Notes on the folder's changes, for an agent (the Changes tab). */
   notes?: ChangesNotes
+  onAskToResolve?: (paths: string[]) => string | null
   reviewSessionId?: string
 }) {
   const s = useSide()
@@ -150,7 +151,7 @@ export function RightSidebar(props: {
         ) : s.tab === 'files' ? (
           <FileTree key={folder} folder={folder} onOpen={props.onOpenFile} />
         ) : (
-          <ChangesView folder={folder} busy={props.busy} notes={props.notes} reviewSessionId={props.reviewSessionId}
+          <ChangesView folder={folder} busy={props.busy} notes={props.notes} reviewSessionId={props.reviewSessionId} onAskToResolve={props.onAskToResolve}
             onOpenFile={props.onOpenFile} onPreviewHtml={props.onPreviewHtml} />
         )}
       </div>

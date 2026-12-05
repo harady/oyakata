@@ -10,6 +10,11 @@ const documents = new Map<string, EditorDocument>()
 const preference = 'oyakata.editor.autoSave'
 let automatic = localStorage.getItem(preference) !== 'off'
 export const autoSave = () => automatic
+let finalNewline = false
+
+export function setEditorFinalNewline(enabled: boolean): void {
+  finalNewline = enabled
+}
 
 function applyAutoSave() {
   automatic = localStorage.getItem(preference) !== 'off'
@@ -163,7 +168,19 @@ export class EditorDocument {
   save(overwrite = false) {
     clearTimeout(this.timer)
     if (!this.dirty || (this.problem === 'changed' && !overwrite)) return
-    const text = this.model.getValue()
+    let text = this.model.getValue()
+    if (finalNewline && text && !text.endsWith('\n')) {
+      const line = this.model.getLineCount()
+      const column = this.model.getLineMaxColumn(line)
+      this.model.pushStackElement()
+      this.model.pushEditOperations([], [{
+        range: { startLineNumber: line, startColumn: column, endLineNumber: line, endColumn: column },
+        text: this.model.getEOL(),
+      }], () => null)
+      this.model.pushStackElement()
+      clearTimeout(this.timer)
+      text = this.model.getValue()
+    }
     const savedVersion = this.model.getAlternativeVersionId()
     const save = this.queue.then(async () => {
       if (!this.dirty || (this.problem === 'changed' && !overwrite)) return

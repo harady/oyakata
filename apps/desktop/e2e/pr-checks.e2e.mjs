@@ -39,21 +39,44 @@ git(repo, 'worktree', 'add', '-q', '-b', 'feature/docs', docs)
 const pr = (number, branch, title) => ({ headRefName: branch, number, state: 'OPEN', isDraft: false, url: `https://github.com/example/app/pull/${number}`, updatedAt: '2026-11-30T00:00:00Z', title })
 const pullRequests = join(userData, 'pull-requests.json')
 writeFileSync(pullRequests, JSON.stringify([pr(7, 'feature/loader', 'Fix the loader'), pr(8, 'feature/docs', 'Tidy the docs')]))
+const issues = join(userData, 'issues.json')
+writeFileSync(issues, JSON.stringify([
+  { number: 10, title: 'Fix loading', state: 'OPEN', url: 'https://github.com/example/app/issues/10', updatedAt: '2026-01-01T00:00:00Z' },
+  { number: 11, title: 'Fix documentation', state: 'CLOSED', url: 'https://github.com/example/app/issues/11', updatedAt: '2026-01-01T00:00:00Z' },
+  { number: 12, title: 'Invalid address', state: 'OPEN', url: 'file:///tmp/issue', updatedAt: '2026-01-01T00:00:00Z' },
+]))
 const job = (n) => `https://github.com/example/app/actions/runs/11/job/${n}`
+const buildJob = 'https://github.com/other-org/build-checks/actions/runs/11/job/2?pr=7'
 const checksFile = join(userData, 'checks.json')
 writeFileSync(
   checksFile,
   JSON.stringify({
     7: [
       { bucket: 'pass', name: 'lint', state: 'SUCCESS', link: job(1), workflow: 'CI' },
-      { bucket: 'fail', name: 'build', state: 'FAILURE', link: job(2), workflow: 'CI' },
+      { bucket: 'fail', name: 'build', state: 'FAILURE', link: buildJob, workflow: 'CI' },
       { bucket: 'pending', name: 'e2e', state: 'IN_PROGRESS', link: job(3), workflow: 'CI' },
     ],
     8: [{ bucket: 'fail', name: 'spelling', state: 'FAILURE', link: job(4), workflow: 'Docs' }],
   }),
 )
+const reviewView = join(userData, 'pr-view.json')
+writeFileSync(reviewView, JSON.stringify({ 7: { comments: [], reviews: [] } }))
+const reviewComments = join(userData, 'review-comments.json')
+const comment = { id: 81, path: 'src/loader.ts', line: 3, body: 'Keep the fallback.',
+  user: { login: 'reviewer' }, reactions: { total_count: 1 }, pull_request_url: 'https://api.github.com/repos/example/app/pulls/7' }
+const reviewFixture = (login, fail = false) => writeFileSync(reviewComments, JSON.stringify({
+  login, fail, comments: [comment, { ...comment, id: 82, in_reply_to_id: 81, body: 'I agree.' },
+    { ...comment, id: 99, body: 'Other pull request', pull_request_url: 'https://api.github.com/repos/example/app/pulls/8' }],
+}))
+reviewFixture('first-user')
+const reviewWrites = reviewComments + '.writes'
+const writes = () => existsSync(reviewWrites) ? readFileSync(reviewWrites, 'utf8').trim().split('\n').map(JSON.parse) : []
 const logsFile = join(userData, 'logs.json')
-writeFileSync(logsFile, JSON.stringify({ '11/2': 'compiling…\nsrc/loader.ts(3,7): error TS2322: expected 2\n', '11/4': 'teh: did you mean the?\n' }))
+writeFileSync(logsFile, JSON.stringify({
+  [JSON.stringify(['run', 'view', '11', '--repo', 'github.com/other-org/build-checks', '--job', '2', '--log-failed'])]:
+    'compiling…\nsrc/loader.ts(3,7): error TS2322: expected 2\n',
+  [JSON.stringify(['run', 'view', '11', '--repo', 'github.com/example/app', '--job', '4', '--log-failed'])]: 'teh: did you mean the?\n',
+}))
 
 // The stand-in: draws a prompt, writes down a paste when it ends, and whether Enter followed.
 const fake = join(userData, 'fake-agent.mjs')
@@ -116,8 +139,11 @@ const app = await electron.launch({
     CODEX_HOME: join(userData, 'codex-home'),
     OYAKATA_E2E_OUT: userData,
     OYAKATA_E2E_PULL_REQUESTS: pullRequests,
+    OYAKATA_E2E_GITHUB_ISSUES: issues,
     OYAKATA_E2E_PULL_REQUEST_CHECKS: checksFile,
     OYAKATA_E2E_CHECK_LOGS: logsFile,
+    OYAKATA_E2E_PULL_REQUEST_VIEW: reviewView,
+    OYAKATA_E2E_REVIEW_COMMENTS: reviewComments,
   },
 })
 const page = await app.firstWindow()
@@ -155,13 +181,19 @@ try {
   const names = await list.locator('.check-name').allInnerTexts()
   check('failing and running ones first, each with its state', names.join(',') === 'build,e2e,lint' && (await list.locator('.check-state').allInnerTexts()).join(',') === 'Failed,Running,Passed', names.join(','))
   await shot('pr-checks-1-list.png')
+  await list.getByRole('button', { name: 'View failed log for build' }).click()
+  const failedLog = list.getByRole('region', { name: 'Failed log for build' })
+  check('a failed GitHub Actions job opens its log from the repository in its link', await until(page, async () =>
+    (await failedLog.locator('pre').textContent())?.includes('error TS2322: expected 2')))
+  check('running and passing jobs have no failed log action', (await list.getByRole('button', { name: /View failed log/ }).count()) === 1)
+  await list.getByRole('button', { name: 'View failed log for build' }).click()
 
   // Fixing: the message put in the session's terminal, not sent.
   await list.getByRole('button', { name: 'Fix failing checks' }).click()
   const pasted = join(userData, 'codex.paste.txt')
   check('Fix failing checks puts a message in the agent’s terminal', await until(page, async () => existsSync(pasted), 15000))
   const got = existsSync(pasted) ? readFileSync(pasted, 'utf8').replace(/\r/g, '\n') : ''
-  check('naming the pull request and its failing check, with where it is', got.startsWith('Look into the failing checks of pull request #7 (Fix the loader), https://github.com/example/app/pull/7') && got.includes(`- build (CI): ${job(2)}`), got.slice(0, 300))
+  check('naming the pull request and its failing check, with where it is', got.startsWith('Look into the failing checks of pull request #7 (Fix the loader), https://github.com/example/app/pull/7') && got.includes(`- build (CI): ${buildJob}`), got.slice(0, 300))
   check('with the end of its log', got.includes('error TS2322: expected 2'))
   check('only the failing one', !got.includes('- lint') && !got.includes('- e2e'))
   check('and the list closes', (await list.count()) === 0)
@@ -179,13 +211,117 @@ try {
   await shot('pr-checks-2-chat.png')
 
   // All passed since: the mark says so, read again with the pull requests.
-  writeFileSync(checksFile, JSON.stringify({ 7: [{ bucket: 'pass', name: 'build', state: 'SUCCESS', link: job(2), workflow: 'CI' }], 8: [] }))
+  writeFileSync(checksFile, JSON.stringify({ 7: [{ bucket: 'pass', name: 'build', state: 'SUCCESS', link: buildJob, workflow: 'CI' }], 8: [] }))
   // A pull request's checks are read again no sooner than 20 seconds after they were.
   await advanceMainTime(app, 21_000)
   await page.reload()
   await page.waitForSelector('.sidebar')
   check('once they pass, the mark says so', await until(page, async () => (await page.locator('.sidebar .session', { hasText: 'Loader work' }).locator('.s-checks').innerText().catch(() => '')) === '✓', 20000))
   check('a pull request with no checks shows no mark', (await page.locator('.sidebar .session', { hasText: 'Docs work' }).locator('.s-checks').count()) === 0)
+
+  const closePr = sessionMenu.getByText('Close pull request…', { exact: true })
+  const reopenPr = sessionMenu.getByText('Reopen pull request…', { exact: true })
+  const openRowMenu = () => row.click({ button: 'right' })
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Close pull request #7?' })
+  await openRowMenu()
+  await closePr.click()
+  const question = await page.evaluate(() => globalThis.oyakataTestDialogs.at(-1) ?? '')
+  check('closing asks about the exact pull request and keeps the branch',
+    question.includes('Close pull request #7?') && question.includes('https://github.com/example/app/pull/7'))
+  await openRowMenu()
+  check('cancelling leaves the pull request open', await closePr.isVisible())
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
+  await closePr.click()
+  await until(page, async () => !await mark.isVisible())
+  await openRowMenu()
+  check('confirming close updates the action for that pull request', await reopenPr.isVisible())
+  await reopenPr.click()
+  check('confirming reopen restores the checks badge', await until(page, async () => await mark.isVisible()))
+
+  // The list in main can already be newer than the one in the open window.
+  await openRowMenu()
+  const originalList = readFileSync(pullRequests, 'utf8')
+  const replacement = { ...pr(7, 'feature/loader', 'Fix the other loader'), url: 'https://github.com/example/other-app/pull/7' }
+  writeFileSync(pullRequests, JSON.stringify([replacement, pr(8, 'feature/docs', 'Tidy the docs')]))
+  const refresh = () => page.evaluate(async (root) => (await window.oyakata.pullRequests([root]))[root]['feature/loader'].url, repo)
+  check('the refreshed list points to a different repository with the same branch and number', await refresh() === replacement.url)
+  await closePr.click()
+  check('confirming the original URL does not close a replacement pull request', await until(page, () => page.evaluate(() =>
+    globalThis.oyakataTestDialogs.at(-1) === 'The pull request changed. Open its menu again.')) && await mark.isVisible())
+  writeFileSync(pullRequests, originalList)
+  await refresh()
+
+  await openRowMenu()
+  await sessionMenu.getByText('Show pull request activity', { exact: true }).click()
+  const activity = page.getByRole('dialog', { name: 'Activity for pull request #7' })
+  await activity.getByRole('button', { name: 'Load inline review comments' }).click()
+  const thread = activity.locator('li').filter({ hasText: 'Keep the fallback.' })
+  await thread.getByRole('button', { name: 'Reply…' }).click()
+  const sendReply = thread.getByRole('button', { name: 'Send reply' })
+  const reply = thread.getByRole('textbox', { name: 'Reply' })
+  await reply.fill('Preserved the fallback.\nThanks!')
+  await thread.getByText('This will be posted to GitHub as @first-user using gh.', { exact: true }).waitFor()
+  check('the account and inline comment target are visible before a write', writes().length === 0 &&
+    await thread.getByText('src/loader.ts:3', { exact: true }).isVisible() &&
+    await activity.getByText('Other pull request').count() === 0)
+  reviewFixture('other-user')
+  await sendReply.click()
+  await thread.getByRole('alert').getByText(/The GitHub account changed/).waitFor()
+  check('an account change prevents sending and keeps the reply text', writes().length === 0 && (await reply.inputValue()).includes('Thanks!'))
+  reviewFixture('first-user', true)
+  await sendReply.click()
+  await thread.getByRole('alert').getByText('The GitHub request failed.').waitFor()
+  check('a failed write preserves the reply for retry', writes().length === 0 && (await reply.inputValue()).includes('Thanks!'))
+  reviewFixture('first-user')
+  await sendReply.click()
+  await activity.getByText('Reply sent.').waitFor()
+  check('reply sends the checked account, exact root comment and multiline body', writes().length === 1 &&
+    writes()[0].login === 'first-user' && writes()[0].id === 81 && writes()[0].body === 'Preserved the fallback.\nThanks!')
+  const child = activity.locator('li').filter({ hasText: 'I agree.' })
+  await child.getByRole('button', { name: 'Add reaction…' }).click()
+  await child.getByRole('combobox', { name: 'Reaction' }).selectOption('heart')
+  await child.getByText('This will be posted to GitHub as @first-user using gh.', { exact: true }).waitFor()
+  check('reactions require confirmation and offer the eight GitHub choices', writes().length === 1 &&
+    await child.getByRole('option').count() === 8 && await child.getByRole('button', { name: 'Reply…' }).count() === 0)
+  await child.getByRole('button', { name: 'Add reaction', exact: true }).click()
+  await activity.getByText('Reaction added.').waitFor()
+  check('a reaction is sent to the selected comment', writes().length === 2 && writes()[1].id === 82 && writes()[1].reaction === 'heart')
+  await activity.getByRole('button', { name: 'Close' }).click()
+  await openRowMenu()
+  await sessionMenu.getByText('GitHub issues…', { exact: true }).click()
+  const issueList = page.getByRole('dialog', { name: 'GitHub issues' })
+  const openIssue = issueList.getByRole('button', { name: '#10 Fix loading' })
+  const closedIssue = issueList.getByRole('button', { name: '#11 Fix documentation' })
+  await closedIssue.waitFor()
+  check('the issue dialog lists open and closed issues and rejects invalid URLs',
+    await openIssue.isVisible() && await issueList.getByText('Invalid address').count() === 0)
+  await issueList.getByRole('combobox', { name: 'Issue state' }).selectOption('closed')
+  check('issues can be filtered by their state', !await openIssue.isVisible() && await closedIssue.isVisible())
+  await issueList.getByRole('textbox', { name: 'Find issues' }).fill('#10')
+  check('search applies within the selected state', await issueList.getByText('No matching issues.').isVisible())
+  await issueList.getByRole('combobox', { name: 'Issue state' }).selectOption('all')
+  check('search also matches an issue number', await openIssue.isVisible() && !await closedIssue.isVisible())
+  await shot('github-issues.png')
+  await page.keyboard.press('Escape')
+  check('Escape closes the issue dialog', !await issueList.isVisible())
+
+  writeFileSync(join(docs, 'README.md'), 'Docs version\n')
+  git(docs, 'commit', '-qam', 'Edit docs')
+  writeFileSync(join(repo, 'README.md'), 'Main version\n')
+  git(repo, 'commit', '-qam', 'Edit main')
+  try { git(docs, 'merge', '--no-edit', 'main') } catch (error) {
+    if (error.status !== 1) throw error
+  }
+  const unmerged = git(docs, 'ls-files', '--unmerged')
+  await page.locator('.pane .tab-title', { hasText: /^Docs work$/ }).click()
+  await page.keyboard.press('Control+Shift+D')
+  const conflictHelp = page.getByRole('button', { name: 'Ask agent to resolve conflicts' })
+  await conflictHelp.click()
+  check('asking for conflict help prepares a draft for this session and leaves the operation in progress',
+    await until(page, async () => {
+      const text = await page.locator('.composer textarea').first().inputValue()
+      return text.includes('Review and resolve the Git conflicts') && text.includes('"README.md"')
+    }) && git(docs, 'ls-files', '--unmerged') === unmerged)
 } finally {
   await app.close().catch(() => {})
 }

@@ -93,10 +93,10 @@ export function AppMenu(props: {
     },
     {
       name: t('Help'),
-      // A problem first: a report (once reports are taken, see PROBLEM_REPORTS_URL) and the logs
-      // to look at or attach; then help with the app; then about this version.
+      // A problem first: a report or its draft and the logs; then help and about this version.
       items: [
         ...(PROBLEM_REPORTS_URL ? [{ label: t('Report a problem…'), run: win('reportProblem') }] : []),
+        { label: t('Copy problem report template'), run: win('copyProblemReport') },
         { label: t('Open logs folder'), run: win('logs') },
         'separator',
         { label: t('Keyboard shortcuts'), keys: 'Ctrl+/', run: props.onShortcuts },

@@ -6,14 +6,26 @@ import { openLocalPath, openUrl, revealPath } from './outsideApp'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
-import { homedir, release, type } from 'node:os'
-import { basename, delimiter, dirname, isAbsolute, join, relative } from 'node:path'
+import { mkdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises'
+import { createConnection } from 'node:net'
+import { homedir, release, type, freemem, totalmem } from 'node:os'
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import {
+  activeWorkbench,
+  activateTab,
   applyStatePatch,
+  createInitialState,
+  diffState,
   rememberModel,
   isStatePatch,
+  paneHolding,
+  panesOf,
+  resumePastConversation,
+  savedState,
+  sessionOfConversation,
+  setPaneSession,
+  updateLayout,
   type StatePatch,
   type WindowPlace,
   parseState,
@@ -97,6 +109,7 @@ import {
   subagentDescription,
   subagentMetaPath,
   aboutLines,
+  problemReportDraft,
   problemReportUrl,
   REPOSITORY_URL,
   type AboutFacts,
@@ -104,27 +117,28 @@ import {
   type ChatEntry,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
-import type { AgentEvent, AppInfo, CodexSideQuestion, CodexWorktreeResult, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
+import type { AgentEvent, AppInfo, CodexSideQuestion, CodexWorktreeResult, SpawnReply, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
 import { TERMINAL_WINDOW_PREFIX } from '../shared/api'
-
-type SpawnReply = { ok: true; statusSource: StatusSource } | { ok: false; error: string }
 import { cleanAttachments, saveAttachment } from './attachments'
 import { WindowActs } from './windowActs'
 import { DraftAttachments } from './draftAttachments'
 import { discoveredCommands, findFileContents, folderFiles, imagePreview } from './composerSources'
+import { projectTools } from './projectTools'
 import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { stopHiddenRuns } from './hiddenRun'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState, worktreeHasChanges } from './worktrees'
-import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, setSessionFolders, stageChangeFile, stageDiffHunk } from './changes'
+import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, repoOf, setSessionFolders, stageChangeFile, stageDiffHunk, changeConflict, abortGitOperation, discardChangeFile, gitOperation } from './changes'
 import { cleanArchivedWorktree, cleanArchivedWorktreeHead } from './worktrees'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
+import { projectPreviewLaunch, projectPreviews, reservePreviewPort } from './projectPreviews'
 import { clearBrowserCookies, clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
-import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText, pullRequestActivity, githubBudget } from './pullRequests'
-import { listPastConversations, pastConversationDetails, pastTranscript } from './history'
+import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText, pullRequestActivity, githubBudget, changePullRequestState, githubIssues, pullRequestCheckLog, listPullRequestReviewComments, pullRequestReviewActor, writePullRequestReviewComment } from './pullRequests'
+import { findPastClaudeConversation, listPastConversations, pastConversationDetails, pastTranscript } from './history'
+import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from './claudeResume'
 import { copyFileToClipboard } from './fileClipboard'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
@@ -292,7 +306,8 @@ app.setName(productName)
 if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_USER_DATA)
 else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), devDataFolderName(app.getAppPath())))
 const draftAttachments = new DraftAttachments(app.getPath('userData'))
-const isFirstInstance = app.requestSingleInstanceLock()
+const launchResume = claudeResumeArg(process.argv.slice(process.defaultApp ? 2 : 1))
+const isFirstInstance = app.requestSingleInstanceLock(launchResume ? { claudeResume: launchResume.id ?? '' } : {})
 const uninstalling = process.platform === 'win32' && app.isPackaged && process.argv.includes('--stop-session-host-for-uninstall')
 // The person's shell's PATH (macOS and Linux: see loginShellEnv.ts), asked for at once, while
 // Electron starts.
@@ -434,6 +449,13 @@ async function withoutShell(command: string, env: Record<string, string>): Promi
   }
   if (!(await startsShellAfter())) return null
   return { ...started, then: { file: 'powershell.exe', args: ['-NoLogo'] } }
+}
+
+async function previewProjectRoot(folder: string): Promise<string> {
+  if (!isAbsolute(folder) || isNetworkPath(folder)) throw new Error('The preview folder must be a local folder.')
+  const local = await realpath(folder)
+  if (isNetworkPath(local)) throw new Error('The preview folder must be a local folder.')
+  return (await repoOf(local))?.top ?? local
 }
 
 /** Per-session settings files for agent hooks. Recreated on every launch. */
@@ -907,6 +929,12 @@ function registerIpc(): void {
   registerFileIpc(ipcMain)
   registerHtmlPreview(ipcMain)
   ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), isDevBuild, defaultUpdateFolder: builtInUpdateFolder() }))
+  ipcMain.handle('project:tools', (_e, folder: unknown) => projectTools(folder))
+  ipcMain.handle('app:memory', () => {
+    const workingSets = app.getAppMetrics().flatMap((metric) => metric.memory ? [metric.memory.workingSetSize] : [])
+    return { freeBytes: freemem(), totalBytes: totalmem(),
+      appWorkingSetBytes: workingSets.length ? workingSets.reduce((total, size) => total + size, 0) * 1024 : null }
+  })
   ipcMain.handle('update:status', () => updateStatus())
   // The page asked first whether to stop working agents (see askToQuit).
   // Whether restarting to update cuts no session off: the session host runs apart from the app's files.
@@ -1211,17 +1239,27 @@ function registerIpc(): void {
   ipcMain.handle('changes:list', (_e, folder, scope, comparison) => branchChanges(folder, scope, comparison))
   ipcMain.handle('changes:branches', (_e, folder) => comparisonBranches(folder))
   ipcMain.handle('changes:commits', (_e, folder) => comparisonCommits(folder))
+  ipcMain.handle('changes:discard', (_e, folder, path, untracked) => discardChangeFile(folder, path, untracked))
+  ipcMain.handle('changes:operation', (_e, folder) => gitOperation(folder))
+  ipcMain.handle('changes:abort', (_e, folder, kind, token) => abortGitOperation(folder, kind, token))
   ipcMain.handle('changes:stage', (_e, folder, stage, path, oldPath) => stageChangeFile(folder, stage, path, oldPath))
   ipcMain.handle('changes:stage-hunk', (_e, folder, scope, path, revision, hunk) => stageDiffHunk(folder, scope, path, revision, hunk))
   ipcMain.handle('changes:images', (_e, folder, group, path, oldPath, scope, comparison) => changeImages(folder, group, path, oldPath, scope, comparison))
+  ipcMain.handle('changes:conflict', (_e, folder, path) => changeConflict(folder, path))
   ipcMain.handle('changes:diff', (_e, folder, group, path, oldPath, scope, comparison, context) => changeDiff(folder, group, path, oldPath ?? undefined, scope, comparison, context))
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
   ipcMain.handle('pr:list', (_e, roots: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : []))
   // The checks (CI) of sessions' pull requests, and the message asking an agent to fix the failing ones.
   ipcMain.handle('pr:checks', (_e, items: unknown) => pullRequestChecks(items))
+  ipcMain.handle('pr:review-comments', (_e, root, number) => listPullRequestReviewComments(root, number))
+  ipcMain.handle('pr:review-actor', (_e, root, number) => pullRequestReviewActor(root, number))
+  ipcMain.handle('pr:review-write', (_e, root, number, request) => writePullRequestReviewComment(root, number, request))
   ipcMain.handle('pr:activity', (_e, root: unknown, number: unknown) => pullRequestActivity(root, number))
+  ipcMain.handle('pr:state', (_e, root, branch, confirmedUrl, state) => changePullRequestState(root, branch, confirmedUrl, state))
+  ipcMain.handle('github:issues', (_e, folder) => githubIssues(folder))
   ipcMain.handle('github:budget', () => githubBudget())
+  ipcMain.handle('pr:check-log', (_e, root, number, link) => pullRequestCheckLog(root, number, link))
   ipcMain.handle('pr:fix-checks', (_e, root: unknown, number: unknown) => fixChecksText(root, number))
   ipcMain.handle('pr:open', (_e, root: unknown, branch: unknown) => {
     const page = pullRequestPage(root, branch)
@@ -1231,6 +1269,14 @@ function registerIpc(): void {
   })
   // Worktrees for sessions (see worktrees.ts).
   ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
+  ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
+    if (typeof folder !== 'string') return { entries: [] }
+    try {
+      return { entries: await projectPreviews(await previewProjectRoot(folder)) }
+    } catch {
+      return { entries: [], invalid: true }
+    }
+  })
   const preferredWorktreeBase = (root: string) => repositoryPreference(parseState(appState())?.settings, root, process.platform)?.base
   ipcMain.handle('worktree:create', async (_e, folder: unknown, options: unknown) => {
     if (typeof folder !== 'string' || !isAbsolute(folder)) return { ok: false, error: 'No folder' }
@@ -1361,7 +1407,7 @@ function registerIpc(): void {
     typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
   )
 
-  ipcMain.handle('usage:read', (_e, commands: unknown, force: unknown) => {
+  ipcMain.handle('usage:read', (e, commands: unknown, force: unknown, refreshAgy: unknown) => {
     const clean: Partial<Record<VendorId, string>> = {}
     if (commands && typeof commands === 'object') {
       for (const [vendor, command] of Object.entries(commands)) {
@@ -1369,7 +1415,8 @@ function registerIpc(): void {
         if (c) clean[vendor as VendorId] = c
       }
     }
-    return readUsage(clean, force === true)
+    const window = appWindows.get(e.sender.id)
+    return readUsage(clean, force === true, () => !!window && inFront(window.win), refreshAgy === true)
   })
 
   // Which of the other agents' programs are here, all looked for at once.
@@ -1636,19 +1683,36 @@ function registerIpc(): void {
         env.OYAKATA_WORKTREE_NAME = basename(made.path)
       }
     }
-    const direct = req.vendor === 'shell' ? null : await withoutShell(command, env)
-    const { file, args } = direct ?? shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
+    let reservation: Awaited<ReturnType<typeof reservePreviewPort>> | undefined
     try {
+      let launchCwd = cwd
+      let launch: { file: string; args: string[] } | undefined
+      if (req.vendor === 'shell' && typeof req.projectPreview === 'string') {
+        const preview = await projectPreviewLaunch(await previewProjectRoot(cwd), req.projectPreview)
+        launchCwd = preview.cwd
+        Object.assign(env, preview.env)
+        const executable = /[\\/]/.test(preview.executable) ? resolve(launchCwd, preview.executable) : preview.executable
+        launch = wordsCommand([executable, ...preview.args], { ...process.env, ...env })
+        reservation = await reservePreviewPort(preview.port, preview.autoPort)
+        env.PORT = String(reservation.port)
+        if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+          reservation.release()
+          return { ok: false, error: 'Stopped before it started' }
+        }
+      }
+      const direct = req.vendor === 'shell' ? null : await withoutShell(command, env)
+      const { file, args } = launch ?? direct ?? shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
       const p = await spawnTerminal(req.sessionId, {
         file,
         args,
         cols: Math.max(req.cols, 2),
         rows: Math.max(req.rows, 2),
-        cwd,
+        cwd: launchCwd,
         env,
         statusSource,
         ...(direct ? { then: direct.then } : {}),
       })
+      if (reservation) p.onExit(reservation.release)
       // Stopped while it started: it does not run.
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
         p.kill()
@@ -1662,8 +1726,9 @@ function registerIpc(): void {
           (vendorSessionId) => send('agent:vendor-session', req.sessionId, vendorSessionId),
         )
       }
-      return { ok: true, statusSource }
+      return { ok: true, statusSource, ...(reservation ? { previewUrl: `http://localhost:${reservation.port}` } : {}) }
     } catch (err) {
+      reservation?.release()
       removeHookSettings(req.sessionId)
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
@@ -2182,6 +2247,9 @@ function runMenuAction(action: unknown, w: BrowserWindow | null): void {
       return
     case 'logs':
       void openLocalPath(logsFolder())
+      return
+    case 'copyProblemReport':
+      copyToClipboard(problemReportDraft(aboutFacts()))
       return
     case 'reportProblem': {
       const url = problemReportUrl(aboutFacts())
@@ -2936,8 +3004,89 @@ function closeToTray(w: BrowserWindow): void {
   }
 }
 
-app.on('second-instance', () => {
-  if (!uninstalling) showWindow()
+const resumeRequests: (string | null)[] = launchResume ? [launchResume.id] : []
+let desktopStarted = false
+let resuming = false
+
+function resumeProblem(en: string, ja: string): void {
+  const message = uiLanguage === 'ja' ? ja : en
+  console.warn(message)
+  if (hiddenWindow) {
+    const tests = globalThis as { oyakataTestResumeProblems?: string[] }
+    tests.oyakataTestResumeProblems = [...(tests.oyakataTestResumeProblems ?? []), message]
+    return
+  }
+  void dialog.showMessageBox({ type: 'info', message })
+}
+
+async function resumeClaudeFromLaunch(id: string | null): Promise<void> {
+  if (!id) {
+    resumeProblem('Use --resume-claude with a Claude Code conversation ID.', '--resume-claude には Claude Code の会話 ID を指定してください。')
+    return
+  }
+  const known = sessionOfConversation(parseState(appState()) ?? createInitialState(), 'claude', id)
+  const existing = known && (isStreamSession(known.id) || (runsHere(known.id) && !agentEndedHere(known.id)))
+  const conversation = known ? { vendor: 'claude' as const, id, cwd: known.cwd, title: known.title } : await findPastClaudeConversation(id)
+  if (!conversation || !isAbsolute(conversation.cwd) || isNetworkPath(conversation.cwd)) {
+    resumeProblem('That local Claude Code conversation could not be found.', 'その Claude Code の会話はこの PC 上に見つかりませんでした。')
+    return
+  }
+  const tree = known ? null : await worktreeOf(conversation.cwd).catch(() => null)
+  if (!existing && await claudeConversationInUse(id)) {
+    resumeProblem('Close the Claude Code conversation in the other terminal before opening it here.', '別のターミナルで Claude Code の会話を閉じてから開いてください。')
+    return
+  }
+  const raw = appState()
+  const parsed = parseState(raw, { drafts: true })
+  const state = parsed ?? createInitialState()
+  const resumed = resumePastConversation(state, { ...conversation, ...(tree ? { worktree: tree } : {}) })
+  if (!resumed) return
+  const sessionId = resumed.session.id
+  const current = openWindows().find((w) => w.win === leadWindow())
+  const active = state.workbenches.find((w) => w.id === current?.workbenchId) ?? activeWorkbench(state)
+  const holder = state.workbenches.find((w) => paneHolding(w.layout, sessionId))
+  const target = paneHolding(active.layout, sessionId) ? active : holder ?? active
+  const pane = paneHolding(target.layout, sessionId) ?? panesOf(target.layout)[0]
+  if (!pane) return
+  const next = updateLayout(resumed.state, target.id, (layout) => holder
+    ? activateTab(layout, pane.id, sessionId)
+    : setPaneSession(layout, pane.id, sessionId))
+  const patch = diffState(parsed ? savedState(parsed) : raw, savedState(next))
+  if (patch) {
+    keepState(applyStatePatch(raw, patch))
+    for (const w of openWindows()) w.win.webContents.send('state:patched', patch, w.applied)
+  }
+  const destination = openWindows().find((w) => w.workbenchId === target.id) ?? current
+  if (destination) {
+    if (destination.workbenchId !== target.id) showWorkbenchIn(destination, target.id)
+    showWindow(destination.win)
+  } else {
+    openWorkbenchWindow(target.id)
+  }
+}
+
+async function drainClaudeResumeRequests(): Promise<void> {
+  if (!desktopStarted || resuming) return
+  resuming = true
+  try {
+    while (resumeRequests.length) {
+      try {
+        await resumeClaudeFromLaunch(resumeRequests.shift() ?? null)
+      } catch {
+        resumeProblem('The Claude Code conversation could not be opened.', 'Claude Code の会話を開けませんでした。')
+      }
+    }
+  } finally {
+    resuming = false
+  }
+}
+
+app.on('second-instance', (_event, _args, _cwd, data) => {
+  if (uninstalling) return
+  if (data && typeof data === 'object' && 'claudeResume' in data) {
+    resumeRequests.push(checkedClaudeResumeId(data.claudeResume))
+    void drainClaudeResumeRequests()
+  } else showWindow()
 })
 
 app.whenReady().then(async () => {
@@ -3172,6 +3321,8 @@ app.whenReady().then(async () => {
   startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved))
   startKeepAwake(keepAwakeMode(saved), (id) => ptys.has(id), (status) => send('awake:status', status))
   app.on('activate', () => showWindow())
+  desktopStarted = true
+  void drainClaudeResumeRequests()
 })
 
 /**
@@ -3313,9 +3464,39 @@ const HOST_END_WAIT_MS = 5_000
  */
 const UPDATE_HOST_WAIT_MS = 15 * 60_000
 /** Tests: quitting leaves the session host and its terminals running, to be found again. */
-const keepSessionsOnQuit = process.env.OYAKATA_KEEP_SESSIONS === '1'
+let keepSessionsOnQuit = process.env.OYAKATA_KEEP_SESSIONS === '1'
 /** The session host has been told it stays (see keepSessionsOnQuit and update:restart). */
 let hostLeft = false
+
+// A hidden check can be killed before it closes Electron. Losing its private
+// connection also catches an owner that exited before this app finished starting.
+const ownerPort = Number(process.env.OYAKATA_E2E_OWNER_PORT)
+const ownerId = process.env.OYAKATA_E2E_OWNER_ID
+if (isFirstInstance && hiddenWindow && process.env.OYAKATA_USER_DATA && ownerId && Number.isInteger(ownerPort) && ownerPort > 0 && ownerPort <= 65535) {
+  const owner = createConnection({ host: '127.0.0.1', port: ownerPort })
+  // The OS may already have given the port to another listener, including one
+  // that never answers. Only the original check can identify this connection.
+  const deadline = setTimeout(() => owner.destroy(), 10_000).unref()
+  let received = ''
+  owner.setEncoding('utf8')
+  const identify = (part: string): void => {
+    received += part
+    if (received === ownerId) {
+      clearTimeout(deadline)
+      owner.off('data', identify)
+    } else if (!ownerId.startsWith(received)) owner.destroy()
+  }
+  owner.on('data', identify)
+  owner.on('error', () => {}) // A failed connection also emits close.
+  owner.once('close', () => {
+    clearTimeout(deadline)
+    keepSessionsOnQuit = false
+    quitAgreed = true
+    setTimeout(() => app.exit(1), HOST_END_WAIT_MS + 5_000).unref()
+    app.quit()
+  })
+  owner.unref()
+}
 
 app.on('before-quit', (e) => {
   if (!isFirstInstance) return

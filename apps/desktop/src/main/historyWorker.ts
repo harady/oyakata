@@ -8,14 +8,15 @@
 // watched. Details are read when asked for, from a conversation previously returned in a list.
 
 import { existsSync } from 'node:fs'
-import { open, readdir, readFile, stat } from 'node:fs/promises'
+import { lstat, open, readdir, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join, normalize } from 'node:path'
+import { dirname, isAbsolute, join, normalize } from 'node:path'
 import { parentPort } from 'node:worker_threads'
 import {
   antigravityListed,
   codexThreadNames,
   HISTORY_VENDORS,
+  isNetworkPath,
   pastAntigravityConversation,
   pastGrokConversation,
   type AntigravityListed,
@@ -314,6 +315,21 @@ async function pastConversationDetails(file: unknown, vendor: unknown): Promise<
   }
 }
 
+/** A CLI resume can name an older conversation that was never shown in the history list. */
+async function findPastClaudeConversation(id: string): Promise<PastConversation | null> {
+  if (!UUID_FILE.test(id + '.jsonl')) return null
+  const projects = await dirs(join(claudeHome(), 'projects'))
+  const found = await inTurns(projects, 16, async (project) => {
+    const file = join(project, id + '.jsonl')
+    const metadata = await lstat(file).catch(() => null)
+    if (!metadata?.isFile()) return null
+    const { mtimeMs, size } = metadata
+    const c = await readOne({ vendor: 'claude', file, mtimeMs, size, revision: JSON.stringify([mtimeMs, size]) }, new Map())
+    return c && c.id.toLowerCase() === id && isAbsolute(c.cwd) && !isNetworkPath(c.cwd) && existsSync(c.cwd) ? { ...c, id } : null
+  })
+  return found.filter((c): c is PastConversation => c !== null).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null
+}
+
 /** Reads the recent part of a transcript already listed by this worker. */
 async function pastTranscript(file: unknown, vendor: unknown): Promise<PastTranscript | null> {
   if (typeof file !== 'string') return null
@@ -350,6 +366,10 @@ port.on('message', ({ id, request }: { id: number; request: HistoryRequest }) =>
     return
   }
   listQueue = listQueue.then(async () => {
+    if (request.kind === 'find-claude') {
+      respond(await findPastClaudeConversation(request.vendorSessionId))
+      return
+    }
     const list = await listPastConversations(request.limit, request.fresh, request.vendors)
     for (const { file, vendor, cwd } of list.conversations) remember(listedFiles, file, { vendor, cwd }, HISTORY_MAX)
     respond(list)
