@@ -4082,6 +4082,17 @@ function TabMenu(props: {
     fn()
     onClose()
   }
+  // The branch its folder is on as the menu opens (none for a folder that is not a repository, or on a detached HEAD).
+  const [branch, setBranch] = useState<string | null>(null)
+  const folder = props.session.draft ? undefined : props.session.cwd
+  useEffect(() => {
+    if (!folder) return
+    let live = true
+    void window.oyakata.gitHead(folder).then((head) => live && setBranch(head && 'branch' in head ? head.branch : null), () => {})
+    return () => {
+      live = false
+    }
+  }, [folder])
   // The name other Claude Code sessions send messages to.
   const [messageName, setMessageName] = useState<string | null>(null)
   const { vendor, vendorSessionId } = props.session
@@ -4160,9 +4171,12 @@ function TabMenu(props: {
           onPick={pick(() => window.oyakata.copyText(props.session.id))} />}
         {props.onOpenTerminalWindow && <MenuItem label={t('Open terminal in new window')} onPick={pick(props.onOpenTerminalWindow)} />}
         {props.onQuickCommands && <MenuItem label={t('Quick commands…')} onPick={pick(props.onQuickCommands)} />}
-        {props.session.worktree?.branch && (
+        {branch && folder && (
           <>
-            <MenuItem label={t('Copy branch name')} detail={props.session.worktree.branch} onPick={pick(() => window.oyakata.copyText(props.session.worktree!.branch))} />
+            {/* Read again as it is picked: an agent may have switched branches since the menu opened. */}
+            <MenuItem label={t('Copy branch name')} detail={branch} onPick={pick(() => void window.oyakata.gitHead(folder).then((head) => {
+              if (head && 'branch' in head) window.oyakata.copyText(head.branch)
+            }, () => {}))} />
             <hr />
           </>
         )}
