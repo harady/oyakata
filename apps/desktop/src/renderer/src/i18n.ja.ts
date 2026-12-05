@@ -454,7 +454,6 @@ export const ja: Readonly<Record<string, string>> = {
   'Reference selection in chat': '選択範囲をチャットで参照',
   'Pin or unpin the focused chat': '表示中のチャットをピン留め・解除',
   'Rename the focused chat': '表示中のチャットの名前を編集',
-  'Ask a side question (starts /btw in the message box)': '脇の質問をする（入力欄に /btw を入れる）',
   'Mark as unread': '未読にする',
   'Mark all sessions as read': 'すべてのセッションを既読にする',
   Unpin: '固定を外す',

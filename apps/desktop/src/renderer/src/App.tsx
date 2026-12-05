@@ -210,7 +210,7 @@ import {
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import { insidePath, type FileLinkPosition } from '@oyakata/core'
 import * as terminals from './terminalPool'
-import { setChatTerminal, SIDE_CHAT_EVENT } from './chatTerminal'
+import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
 import { isCompacting } from './compacting'
 import { MenuItem, MenuList, menuKeys, OPEN_CHIP_EVENT, SessionOptionsChips, setSkippingAllowed } from './agents'
@@ -2226,7 +2226,6 @@ export function App() {
       if (url) openPage(url)
     },
     jump: () => setOverlay('jump'),
-    agentActivity: () => setOverlay('activity'),
     annotateBrowser: shownHere && isWebTab(shownHere)
       ? () => void togglePagePick(webTabPage(shownHere), pageNotesSending.add)
       : undefined,
@@ -5217,13 +5216,6 @@ function Pane(props: {
                       setRenaming(session.id)
                     }
                   }
-                  return
-                }
-                if (id === 'sideChat') {
-                  if (session.vendor !== 'claude' && session.vendor !== 'codex') return
-                  event.preventDefault()
-                  event.stopPropagation()
-                  if (!event.repeat) window.dispatchEvent(new CustomEvent(SIDE_CHAT_EVENT, { detail: { sessionId: session.id } }))
                   return
                 }
                 if (id !== 'copyChatWorkingDirectory' || session.vendor !== 'codex' || !session.cwd) return

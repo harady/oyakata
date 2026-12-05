@@ -69,7 +69,7 @@ import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit } from '../../shared/api'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import * as approvals from './approvals'
-import { chatTerminal, LINK_MENU_EVENT, OPEN_CHIP_EVENT, SIDE_CHAT_EVENT, type TerminalLink } from './chatTerminal'
+import { chatTerminal, LINK_MENU_EVENT, OPEN_CHIP_EVENT, type TerminalLink } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
 import { fileExists, openFile, showChatImage, type ChatFileOrigin } from './files'
@@ -2749,16 +2749,6 @@ function Composer(props: {
       ref.current.setSelectionRange(value.length, value.length)
     })
   }
-  // A shortcut asks for a side question: the box starts with the command, unless it holds words already.
-  useEffect(() => {
-    const onSide = (e: Event) => {
-      if ((e as CustomEvent<{ sessionId: string }>).detail?.sessionId !== session.id) return
-      if (draftText(session.id).trim() === '') putInComposer('/btw ')
-      else ref.current?.focus()
-    }
-    window.addEventListener(SIDE_CHAT_EVENT, onSide)
-    return () => window.removeEventListener(SIDE_CHAT_EVENT, onSide)
-  })
   const askCodexSideQuestion = chatTerminal().askCodexSideQuestion
   const localSide = session.vendor === 'codex' && !!askCodexSideQuestion
   const codexSideDraft = localSide && /^\/(?:side|btw)(?:\s+([\s\S]*))?$/.exec(text.trim())

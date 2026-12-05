@@ -67,6 +67,3 @@ export const PREVIEW_HTML_LINK_EVENT = 'oyakata:preview-html-link'
 
 /** A command or shortcut asks the given session to open one of its options chips. */
 export const OPEN_CHIP_EVENT = 'oyakata:open-chip'
-
-/** A shortcut asks the given session's message box to start a side question (`/btw `). */
-export const SIDE_CHAT_EVENT = 'oyakata:side-chat'
