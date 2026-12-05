@@ -4633,6 +4633,10 @@ function Pane(props: {
   const shownFile = props.shownFile
   const shownPage = props.shownPage
   const shownTab = shownFile ?? shownPage ?? (props.shownScheduled ? SCHEDULED_TAB : null) ?? session?.id ?? null
+  // With more tabs than the row holds it scrolls sideways; the one shown stays in view.
+  useEffect(() => {
+    headRef.current?.querySelector('.tab[aria-selected="true"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  }, [shownTab, props.tabIds.length])
   // Two or more tabs: one of them can be dragged to an edge of this same pane to split it off.
   const tabbed = props.tabIds.length > 1
   // The New session page: nothing runs until it is started.
