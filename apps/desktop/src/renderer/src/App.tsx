@@ -219,6 +219,7 @@ import { SettingsDialog } from './settings'
 import { addToChatDraft, insertChatReference, ChatView, cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions, type RewindRequest } from './chat'
 import { attachDroppedFiles } from './draftAttachments'
 import { ChecksMark, PullRequestActivityDialog } from './checks'
+import { GitHubIssuesDialog } from './githubIssues'
 import { UsageBar } from './usage'
 import { buildHandoff, handOffTargets } from './handoff'
 import { useDetachedWorktreePaths } from './gitHead'
@@ -1966,6 +1967,18 @@ export function App() {
     window.oyakata.copyText(made.text)
     return t('Its agent is not running: the message was copied, to paste once it runs.')
   }
+
+  const updatePullRequestState = async (root: string, branch: string, pr: PullRequest) => {
+    const state = pr.state === 'closed' ? 'open' : 'closed'
+    const question = state === 'open' ? 'Reopen pull request #{number}?' : 'Close pull request #{number}? The branch will be kept.'
+    if (!confirm(`${t(question, { number: pr.number })}\n${pr.url}`)) return
+    const reply = await window.oyakata.changePullRequestState(root, branch, pr.url, state).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
+    if (!reply.ok) return alert(t(reply.error))
+    setPulls((current) => current[root]?.[branch]?.url === pr.url
+      ? { ...current, [root]: { ...current[root], [branch]: reply.pullRequest } }
+      : current)
+    if (state === 'open') readChecks([{ root, number: pr.number }])
+  }
   /**
    * A past conversation (from the History tab or the jump palette): shown where a session holds
    * it already (brought back when archived), else resumed in a new session, as a tab of the pane
@@ -2272,6 +2285,7 @@ export function App() {
           pullRequestOf={pullRequestOf}
           checksOf={checksOf}
           onFixChecks={fixChecks}
+          onPullRequestState={updatePullRequestState}
           onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
           update={update}
@@ -2906,6 +2920,7 @@ function Sidebar(props: {
   checksOf: (session: Session) => readonly PullRequestCheck[] | undefined
   /** Puts a message asking its agent to fix the failing checks in its box: why it could not be, or null. */
   onFixChecks: (session: Session) => Promise<string | null>
+  onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
   /** Opens the New session page, with this folder chosen when given (a project's ＋). */
   onNew: (cwd?: string) => void
   /** Opens the scheduled tasks' page, choosing a task when given. */
@@ -2974,6 +2989,7 @@ function Sidebar(props: {
   const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; from?: HTMLButtonElement; keyboardFrom?: HTMLButtonElement } | null>(null)
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
   const [prActivity, setPrActivity] = useState<{ root: string; pr: PullRequest; from?: HTMLElement } | null>(null)
+  const [issues, setIssues] = useState<{ folder: string; from?: HTMLElement } | null>(null)
   const closePrActivity = useCallback(() => {
     setPrActivity(null)
     prActivity?.from?.focus()
@@ -3585,6 +3601,8 @@ function Sidebar(props: {
           onSplit={() => props.onShow(menuSession.id, true)}
           pullRequest={props.pullRequestOf(menuSession)}
           onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
+          onPullRequestState={props.onPullRequestState}
+          onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onRename={() => setRenaming(menuSession.id)}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
           onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}
@@ -3602,6 +3620,10 @@ function Sidebar(props: {
         />
       )}
       {prActivity && <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />}
+      {issues && <GitHubIssuesDialog folder={issues.folder} onClose={() => {
+        setIssues(null)
+        issues.from?.focus()
+      }} />}
     </aside>
   )
 }
@@ -3761,6 +3783,8 @@ function SessionRowMenu(props: {
   session: Session
   pullRequest?: PullRequest
   onPullRequestActivity: (root: string, pr: PullRequest) => void
+  onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
+  onGitHubIssues: () => void
   onSplit: () => void
   onRename: () => void
   onToggleRead: () => void
@@ -3810,8 +3834,13 @@ function SessionRowMenu(props: {
             <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
             <MenuItem label={t('Copy pull request number')} onPick={pick(() => window.oyakata.copyText('#' + pullRequest.number))} />
             <MenuItem label={t('Show pull request activity')} onPick={pick(() => props.onPullRequestActivity(worktree.root, pullRequest))} />
+            {pullRequest.state !== 'merged' && <MenuItem
+              label={t(pullRequest.state === 'closed' ? 'Reopen pull request…' : 'Close pull request…')}
+              onPick={pick(() => void props.onPullRequestState(worktree.root, worktree.branch, pullRequest))}
+            />}
           </>
         )}
+        {!session.archived && <MenuItem label={t('GitHub issues…')} onPick={pick(props.onGitHubIssues)} />}
         <MenuItem
           label={session.archived ? t('Unarchive') : t('Archive')}
           detail={session.archived ? t('Back to the list') : t('Out of the list and every workbench; it stops')}

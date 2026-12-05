@@ -39,6 +39,12 @@ git(repo, 'worktree', 'add', '-q', '-b', 'feature/docs', docs)
 const pr = (number, branch, title) => ({ headRefName: branch, number, state: 'OPEN', isDraft: false, url: `https://github.com/example/app/pull/${number}`, updatedAt: '2026-11-30T00:00:00Z', title })
 const pullRequests = join(userData, 'pull-requests.json')
 writeFileSync(pullRequests, JSON.stringify([pr(7, 'feature/loader', 'Fix the loader'), pr(8, 'feature/docs', 'Tidy the docs')]))
+const issues = join(userData, 'issues.json')
+writeFileSync(issues, JSON.stringify([
+  { number: 10, title: 'Fix loading', state: 'OPEN', url: 'https://github.com/example/app/issues/10', updatedAt: '2026-01-01T00:00:00Z' },
+  { number: 11, title: 'Fix documentation', state: 'CLOSED', url: 'https://github.com/example/app/issues/11', updatedAt: '2026-01-01T00:00:00Z' },
+  { number: 12, title: 'Invalid address', state: 'OPEN', url: 'file:///tmp/issue', updatedAt: '2026-01-01T00:00:00Z' },
+]))
 const job = (n) => `https://github.com/example/app/actions/runs/11/job/${n}`
 const checksFile = join(userData, 'checks.json')
 writeFileSync(
@@ -116,6 +122,7 @@ const app = await electron.launch({
     CODEX_HOME: join(userData, 'codex-home'),
     OYAKATA_E2E_OUT: userData,
     OYAKATA_E2E_PULL_REQUESTS: pullRequests,
+    OYAKATA_E2E_GITHUB_ISSUES: issues,
     OYAKATA_E2E_PULL_REQUEST_CHECKS: checksFile,
     OYAKATA_E2E_CHECK_LOGS: logsFile,
   },
@@ -186,6 +193,56 @@ try {
   await page.waitForSelector('.sidebar')
   check('once they pass, the mark says so', await until(page, async () => (await page.locator('.sidebar .session', { hasText: 'Loader work' }).locator('.s-checks').innerText().catch(() => '')) === '✓', 20000))
   check('a pull request with no checks shows no mark', (await page.locator('.sidebar .session', { hasText: 'Docs work' }).locator('.s-checks').count()) === 0)
+
+  const closePr = sessionMenu.getByText('Close pull request…', { exact: true })
+  const reopenPr = sessionMenu.getByText('Reopen pull request…', { exact: true })
+  const openRowMenu = () => row.click({ button: 'right' })
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Close pull request #7?' })
+  await openRowMenu()
+  await closePr.click()
+  const question = await page.evaluate(() => globalThis.oyakataTestDialogs.at(-1) ?? '')
+  check('closing asks about the exact pull request and keeps the branch',
+    question.includes('Close pull request #7?') && question.includes('https://github.com/example/app/pull/7'))
+  await openRowMenu()
+  check('cancelling leaves the pull request open', await closePr.isVisible())
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
+  await closePr.click()
+  await until(page, async () => !await mark.isVisible())
+  await openRowMenu()
+  check('confirming close updates the action for that pull request', await reopenPr.isVisible())
+  await reopenPr.click()
+  check('confirming reopen restores the checks badge', await until(page, async () => await mark.isVisible()))
+
+  // The list in main can already be newer than the one in the open window.
+  await openRowMenu()
+  const originalList = readFileSync(pullRequests, 'utf8')
+  const replacement = { ...pr(7, 'feature/loader', 'Fix the other loader'), url: 'https://github.com/example/other-app/pull/7' }
+  writeFileSync(pullRequests, JSON.stringify([replacement, pr(8, 'feature/docs', 'Tidy the docs')]))
+  const refresh = () => page.evaluate(async (root) => (await window.oyakata.pullRequests([root]))[root]['feature/loader'].url, repo)
+  check('the refreshed list points to a different repository with the same branch and number', await refresh() === replacement.url)
+  await closePr.click()
+  check('confirming the original URL does not close a replacement pull request', await until(page, () => page.evaluate(() =>
+    globalThis.oyakataTestDialogs.at(-1) === 'The pull request changed. Open its menu again.')) && await mark.isVisible())
+  writeFileSync(pullRequests, originalList)
+  await refresh()
+
+  await openRowMenu()
+  await sessionMenu.getByText('GitHub issues…', { exact: true }).click()
+  const issueList = page.getByRole('dialog', { name: 'GitHub issues' })
+  const openIssue = issueList.getByRole('button', { name: '#10 Fix loading' })
+  const closedIssue = issueList.getByRole('button', { name: '#11 Fix documentation' })
+  await closedIssue.waitFor()
+  check('the issue dialog lists open and closed issues and rejects invalid URLs',
+    await openIssue.isVisible() && await issueList.getByText('Invalid address').count() === 0)
+  await issueList.getByRole('combobox', { name: 'Issue state' }).selectOption('closed')
+  check('issues can be filtered by their state', !await openIssue.isVisible() && await closedIssue.isVisible())
+  await issueList.getByRole('textbox', { name: 'Find issues' }).fill('#10')
+  check('search applies within the selected state', await issueList.getByText('No matching issues.').isVisible())
+  await issueList.getByRole('combobox', { name: 'Issue state' }).selectOption('all')
+  check('search also matches an issue number', await openIssue.isVisible() && !await closedIssue.isVisible())
+  await shot('github-issues.png')
+  await page.keyboard.press('Escape')
+  check('Escape closes the issue dialog', !await issueList.isVisible())
 } finally {
   await app.close().catch(() => {})
 }
