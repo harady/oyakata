@@ -1,7 +1,7 @@
 import type { FitAddon } from '@xterm/addon-fit'
 import type { SearchAddon } from '@xterm/addon-search'
 import type { Terminal } from '@xterm/xterm'
-import type { SessionStatus, VendorId } from '@oyakata/core'
+import type { ChatAttachment, SessionStatus, VendorId } from '@oyakata/core'
 import type { StatusSource } from '../../shared/api'
 
 export interface Drawing {
@@ -60,4 +60,21 @@ export type StatusListener = (sessionId: string, status: SessionStatus) => void
 export interface KnownVendorSession {
   sessionId: string
   vendorSessionId: string
+}
+
+/** A message from another session being typed into Claude Code's box at rest, until its Enter has been pressed (see pullMailBack). */
+export type MailHold = { paste: string; pasted: boolean; pastedAt: number; entered: boolean; cancelled: boolean }
+
+export interface FirstMessage {
+  text: string
+  /** The agent, for how attached files are pasted, and the files themselves. */
+  vendor: string
+  attachments: readonly ChatAttachment[]
+  lastOutputAt: number
+  since: number
+  /** Said in the terminal that it waits for a selector to be answered. */
+  toldWaiting?: boolean
+  /** When the selector was seen gone, after it was answered. */
+  selectorClosedAt?: number
+  timer: ReturnType<typeof setInterval>
 }

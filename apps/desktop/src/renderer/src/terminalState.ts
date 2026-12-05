@@ -1,7 +1,7 @@
 // The terminal pool's shared state: its sessions, its hidden element and the sources the app plugs in.
 // Moved out of terminalPool.ts as it was; the sources are read through functions so any file can use them.
-import type { AppSettings, Session } from '@oyakata/core'
-import type { Entry, KnownVendorSession } from './terminalTypes'
+import type { AppSettings, MailNotNow, Session } from '@oyakata/core'
+import type { Entry, FirstMessage, KnownVendorSession, MailHold } from './terminalTypes'
 
 export const entries = new Map<string, Entry>()
 
@@ -48,4 +48,52 @@ export function setSettingsSource(source: () => AppSettings | undefined): void {
 /** Tells the pool which vendor conversation ID each session has. */
 export function setVendorSessionIdSource(source: () => KnownVendorSession[]): void {
   knownVendorSessionsFn = source
+}
+
+// ---- Input state: what was typed, pasted and sent into each terminal, and what waits to be.
+
+/** When each session's input is free for the next message: the one before has had its Enter. */
+export const inputFreeAt = new Map<string, number>()
+
+/**
+ * What was last pasted into each terminal for a message sent (see sendMessage), when Enter was
+ * first pressed for it, and when last.
+ */
+export const entered = new Map<string, { text: string; since: number; at: number; /** Words the app wrote itself (asking to go on), not a person's. */ own: boolean }>()
+
+// When something was last typed or sent into each terminal, so the app does not type
+// over someone in the middle of writing there.
+export const lastInputAt = new Map<string, number>()
+
+/** Sessions whose terminal has words being put together with an IME. */
+export const composing = new Set<string>()
+
+/** What was typed in each terminal since the app last pasted a message there (see takeMailBack). */
+export const typedAfterMail = new Map<string, string>()
+
+export const mailHolds = new Map<string, MailHold>()
+
+/** Why the last message from another session was not typed into each session, and when (see typeMail). */
+export const mailNotTyped = new Map<string, { why: MailNotNow; at: number }>()
+
+export const firstMessages = new Map<string, FirstMessage>()
+
+/** The shell each Shell session's terminal was started with (changing the setting does not change a running one). One started before this was kept is not here: its shell is not known. */
+const STARTED_SHELL_KEY = 'oyakata:started-shell:'
+export const startedShells = new Map<string, string | undefined>()
+/** Kept past a restart, one key a session (windows must not overwrite each other's): a terminal the session host kept running is taken over with the shell it has. */
+export function rememberStartedShell(sessionId: string, file: string | undefined): void {
+  startedShells.set(sessionId, file)
+  try {
+    localStorage.setItem(STARTED_SHELL_KEY + sessionId, file ?? '')
+  } catch { /* Not kept: the shell is then not known after a restart. */ }
+}
+/** The shell a Shell session's terminal was started with: undefined for the default one, null when it is not known. */
+export function startedShellOf(sessionId: string): string | undefined | null {
+  // What is kept comes first: the same session may be started again from another window.
+  try {
+    const kept = localStorage.getItem(STARTED_SHELL_KEY + sessionId)
+    if (kept !== null) return kept || undefined
+  } catch { /* Not readable: what this window started is used. */ }
+  return startedShells.has(sessionId) ? startedShells.get(sessionId) : null
 }
