@@ -318,8 +318,7 @@ try {
   check('the ignored file .worktreeinclude names is copied in', readFileSync(join(tree.path, '.env'), 'utf8') === 'SECRET=1\n')
   const repoStatus = git(repo, 'status', '--porcelain')
   check('the repository’s own status stays clean', repoStatus === '', repoStatus)
-  const header = await page.locator('.pane .p-folder').first().innerText()
-  check('the pane names the branch', header.replace(/\s+/g, ' ').trim() === tree.branch, header)
+  check('the pane header has no folder or branch', (await page.locator('.pane .p-folder').count()) === 0)
   const group = await page.locator('.sidebar .project', { has: page.locator('.session', { hasText: 'In the repository' }) }).locator('.s-title').allInnerTexts()
   check('the sidebar lists it with its repository', group.includes(started.title) && group.includes('In the repository'), group.join(','))
   const linkedIssue = page.locator('.sidebar').getByRole('link', { name: 'Linked issue #42' })
@@ -531,22 +530,6 @@ try {
   // Saved under a key of its own, which versions before it do not read (they would take it for one made for the session).
   check('the session starts in it, keeping it as one there already', await until(page, async () => saved().sessions.some((s) => s.cwd === lane && !s.worktree && s.existingWorktree?.branch === 'feature/lane' && s.existingWorktree.root === repo)), JSON.stringify(saved().sessions.map((s) => [s.worktree, s.existingWorktree])))
   const inLane = saved().sessions.find((s) => s.cwd === lane)
-  const laneHeader = await page.locator('.pane', { hasText: inLane.title }).locator('.p-folder').innerText()
-  check('its pane names the branch', laneHeader.replace(/\s+/g, ' ').trim() === 'feature/lane', laneHeader)
-  // Left with no branch (as an agent may leave it, waiting at main): the header follows, and
-  // says where it is, then the branch again once it is back on one. It is read again when the
-  // window comes back to the front (or the session's status changes), never on a timer.
-  const laneFolder = page.locator('.pane', { hasText: inLane.title }).locator('.p-folder')
-  const branchAt = git(lane, 'rev-parse', '--abbrev-ref', 'HEAD')
-  git(lane, 'checkout', '--quiet', '--detach', 'main')
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  const detachedShown = await until(page, async () => (await laneFolder.innerText()).replace(/\s+/g, ' ').trim() === 'main (no branch)', 30_000)
-  check('a folder with no branch checked out says where it is', detachedShown, await laneFolder.innerText())
-  await shot('worktree-3b-no-branch.png')
-  git(lane, 'checkout', '--quiet', branchAt)
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  const backShown = await until(page, async () => (await laneFolder.innerText()).replace(/\s+/g, ' ').trim() === 'feature/lane', 30_000)
-  check('and the branch again once it is back on one', backShown, await laneFolder.innerText())
   await questions.clear()
   await removeSessionRow(inLane.title)
   check('removing it does not speak of deleting its worktree', await until(page, async () => (await questions.asked()).length > 0) && !(await questions.asked()).some((m) => m.includes('deleted too')), (await questions.asked()).join(' | '))

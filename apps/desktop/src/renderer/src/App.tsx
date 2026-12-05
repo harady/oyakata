@@ -220,7 +220,7 @@ import { attachDroppedFiles } from './draftAttachments'
 import { ChecksMark, PullRequestActivityDialog } from './checks'
 import { UsageBar } from './usage'
 import { buildHandoff, handOffTargets } from './handoff'
-import { headDetail, headLabel, useDetachedWorktreePaths, useGitHead } from './gitHead'
+import { useDetachedWorktreePaths } from './gitHead'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { RequestedChangeContext } from './requestedChange'
@@ -4420,10 +4420,6 @@ function Pane(props: {
   // Its worktree was taken away outside the app: it is not started (anywhere else either) and says
   // so. One still running goes on as it is.
   const gone = Boolean(session && !isDraft && props.folderGone && (props.status === 'not-started' || props.status === 'exited'))
-  // Looked at again as a turn starts and ends (not as the session exits: its folder may be going away).
-  const branchBusy = props.status === 'working' || props.status === 'needs-approval' || props.status === 'background'
-  // The branch its folder is on now (an agent may switch it), for the header.
-  const { head, readHead } = useGitHead(session && !isDraft && !gone ? session.cwd : undefined, branchBusy)
 
   // Move the session's terminal into this pane while it is shown. Only another session moves it:
   // moving it takes the keyboard from it, and the session changes often while it runs (its last
@@ -4853,43 +4849,6 @@ function Pane(props: {
                 {props.tabIds.map(renderTab)}
                 <div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}`}>
                   {newButton}
-                  {session.cwd && (head || session.worktree) && (
-                    <span
-                      className="p-folder"
-                      title={[
-                        session.cwd,
-                        session.worktree ? t('A worktree of {repo}', { repo: session.worktree.root }) : '',
-                        head ? headDetail(head) : session.worktree?.branch ? t('On the branch {branch}', { branch: session.worktree.branch }) : '',
-                      ]
-                        .filter(Boolean)
-                        .join('\n')}
-                    >
-                      {head && 'branch' in head ? (
-                        <button
-                          type="button"
-                          className="p-branch"
-                          title={t('Copy branch name')}
-                          aria-label={`${t('Copy branch name')}: ${head.branch}`}
-                          onClick={async () => {
-                            const checkedOut = await readHead()
-                            if (checkedOut && 'branch' in checkedOut) window.oyakata.copyText(checkedOut.branch)
-                          }}
-                        >
-                          <BranchIcon /> {head.branch}
-                        </button>
-                      ) : head ? (
-                        <span className="p-branch detached">
-                          <BranchIcon /> {headLabel(head)}
-                        </span>
-                      ) : (
-                        session.worktree && (
-                          <span className="p-branch">
-                            <BranchIcon /> {session.worktree.branch || t('detached HEAD')}
-                          </span>
-                        )
-                      )}
-                    </span>
-                  )}
                 </div>
             </div>
             {isDraft && (
