@@ -36,6 +36,8 @@ interface Follow {
   sent: boolean
   /** The last read stopped before the end: the next piece is read as soon as the last is taken. */
   more: boolean
+  /** The last piece sent was not the end: the reader has not been told it has all of it. */
+  behind: boolean
   /** Reading now (a read waits for its images to be written). */
   busy: boolean
 }
@@ -60,13 +62,19 @@ async function step(key: string, f: Follow): Promise<void> {
     }
     const { entries, reset, more } = read
     f.more = !!more
-    if (!f.first && !entries.length && !reset) return
+    if (!f.first && !entries.length && !reset) {
+      // A piece with no whole line in it (one long line, an image's): the reading goes straight on;
+      // at the end, the reader is told it has the end, which it waits for to show the chat.
+      if (more) setImmediate(() => void step(key, f))
+      if (more || !f.behind) return
+    }
     // The images in it are in their files before the page is given their addresses.
     if (entries.length) await imagesWritten()
     if (follows.get(key) !== f) return
     const fresh = f.first && (f.reading.offset === 0 || reset || f.from === 0)
     f.first = false
     f.sent = true
+    f.behind = !!more
     post({ kind: 'entries', key, gen: f.gen, entries, reset: fresh || reset, at: readingAt(f.reading), caughtUp: !more })
   } finally {
     f.busy = false
@@ -110,6 +118,7 @@ parentPort?.on('message', (m: ChatWorkerRequest) => {
         first: true,
         sent: false,
         more: false,
+        behind: false,
         busy: false,
       }
       follows.set(m.key, f)
