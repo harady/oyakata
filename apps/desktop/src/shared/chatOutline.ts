@@ -48,25 +48,50 @@ const STEPS_PX = 28
 const REPLY_EXTRA_PX = 24
 
 /** Lines a text of `width` characters and `breaks` line breaks takes in `px` (a paragraph's space counted as a line). */
-function linesOf(width: number, breaks: number, px: number): number {
+export function linesOf(width: number, breaks: number, px: number): number {
   return Math.max(1, Math.ceil((width * CHAR_PX) / px) + breaks)
 }
+
+/** The room text has in a chat `listWidth` wide: a reply's column, and a question's bubble in it. */
+export interface ChatColumns {
+  content: number
+  bubble: number
+}
+export function chatColumns(listWidth: number): ChatColumns {
+  const content = Math.max(200, Math.min(MAX_WIDTH, listWidth - SIDES))
+  return { content, bubble: content * 0.85 - 24 }
+}
+
+// Estimated heights, each with the gap after it: what the chat leaves for what it does not draw.
+/** A question of `width` characters and `breaks` line breaks, in its bubble. */
+export function questionHeight(width: number, breaks: number, columns: ChatColumns): number {
+  return linesOf(width, breaks, columns.bubble) * LINE_PX + QUESTION_EXTRA_PX + GAP
+}
+/** A reply of `width` characters and `breaks` line breaks. */
+export function replyHeight(width: number, breaks: number, columns: ChatColumns): number {
+  return linesOf(width, breaks, columns.content) * LINE_PX + REPLY_EXTRA_PX + GAP
+}
+/** A row of one line, folded: a turn's steps, a tool call. */
+export const ROW_HEIGHT = STEPS_PX + GAP
+/** What pictures given with a question add to it. */
+export const PICTURES_HEIGHT = PICTURE_PX
+/** A line of text. */
+export const LINE_HEIGHT = LINE_PX
 
 /**
  * Where each turn's estimated height starts, from the outline's first turn, for a chat `listWidth`
  * wide: one more than the turns, the last the height of them all.
  */
 export function turnTops(outline: ChatOutline, listWidth: number): Float64Array {
-  const content = Math.max(200, Math.min(MAX_WIDTH, listWidth - SIDES))
-  const bubble = content * 0.85 - 24
+  const columns = chatColumns(listWidth)
   const n = outline.at.length
   const tops = new Float64Array(n + 1)
   for (let i = 0; i < n; i++) {
     let height = 0
-    if (outline.ask[i]! >= 0) height += linesOf(outline.ask[i]!, outline.askBreaks[i]!, bubble) * LINE_PX + QUESTION_EXTRA_PX + GAP
+    if (outline.ask[i]! >= 0) height += questionHeight(outline.ask[i]!, outline.askBreaks[i]!, columns)
     height += outline.pictures[i]! * PICTURE_PX
-    if (outline.steps[i]) height += STEPS_PX + GAP
-    if (outline.reply[i]! >= 0) height += linesOf(outline.reply[i]!, outline.replyBreaks[i]!, content) * LINE_PX + REPLY_EXTRA_PX + GAP
+    if (outline.steps[i]) height += ROW_HEIGHT
+    if (outline.reply[i]! >= 0) height += replyHeight(outline.reply[i]!, outline.replyBreaks[i]!, columns)
     tops[i + 1] = tops[i]! + height
   }
   return tops
