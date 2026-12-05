@@ -10,14 +10,18 @@ export const REPOSITORY_URL = 'https://github.com/harady/oyakata'
  */
 export const PROBLEM_REPORTS_URL: string | null = null
 
+/** A local draft with build facts that can also be shared by hand. */
+export function problemReportDraft(facts: AboutFacts): string {
+  return ['**What happened**', '', '', '**What you expected**', '', '', '**Steps to make it happen again**', '', '', '**Oyakata**', '', '```', ...aboutLines(facts), '```', ''].join('\n')
+}
+
 /**
  * The page to report a problem on, with the facts of this build filled in (the person adds what
  * happened); null while reports are not taken (see PROBLEM_REPORTS_URL).
  */
 export function problemReportUrl(facts: AboutFacts, reportsUrl: string | null = PROBLEM_REPORTS_URL): string | null {
   if (!reportsUrl) return null
-  const body = ['**What happened**', '', '', '**What you expected**', '', '', '**Steps to make it happen again**', '', '', '**Oyakata**', '', '```', ...aboutLines(facts), '```', ''].join('\n')
-  return `${reportsUrl}?${new URLSearchParams({ body }).toString()}`
+  return `${reportsUrl}?${new URLSearchParams({ body: problemReportDraft(facts) }).toString()}`
 }
 
 export interface AboutFacts {

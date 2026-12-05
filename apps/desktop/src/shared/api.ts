@@ -349,8 +349,21 @@ export type ReviewCommentWrite = { id: number; login: string; url: string } & (
 
 export type OperationResult = 'ok' | 'failed' | 'filtered' | 'stale'
 export interface GitOperation { kind: 'merge' | 'rebase'; token: string; conflicts: string[] }
+export interface ProjectTools {
+  servers: string[]
+  skills: { name: string; source: string }[]
+  plugins: { name: string; enabled: boolean }[]
+}
+
+export interface MemorySnapshot {
+  freeBytes: number
+  totalBytes: number
+  appWorkingSetBytes: number | null
+}
 
 export interface OyakataApi {
+  projectTools(folder: string): Promise<ProjectTools | null>
+  memorySnapshot(): Promise<MemorySnapshot>
   platform: string
   /** An automated test drives this window (it is hidden, and counts as the one in front). */
   testRun: boolean
@@ -757,4 +770,4 @@ export interface OyakataApi {
 export type MenuAction =
   | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll'
   | 'zoomIn' | 'zoomOut' | 'resetZoom' | 'fullScreen' | 'reload' | 'devTools'
-  | 'minimize' | 'maximize' | 'close' | 'quit' | 'about' | 'logs' | 'reportProblem'
+  | 'minimize' | 'maximize' | 'close' | 'quit' | 'about' | 'logs' | 'reportProblem' | 'copyProblemReport'

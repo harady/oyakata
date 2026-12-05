@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { mkdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises'
 import { createConnection } from 'node:net'
-import { homedir, release, type } from 'node:os'
+import { homedir, release, type, freemem, totalmem } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import {
@@ -109,6 +109,7 @@ import {
   subagentDescription,
   subagentMetaPath,
   aboutLines,
+  problemReportDraft,
   problemReportUrl,
   REPOSITORY_URL,
   type AboutFacts,
@@ -122,6 +123,7 @@ import { cleanAttachments, saveAttachment } from './attachments'
 import { WindowActs } from './windowActs'
 import { DraftAttachments } from './draftAttachments'
 import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
+import { projectTools } from './projectTools'
 import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { stopHiddenRuns } from './hiddenRun'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
@@ -927,6 +929,12 @@ function registerIpc(): void {
   registerFileIpc(ipcMain)
   registerHtmlPreview(ipcMain)
   ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), isDevBuild, defaultUpdateFolder: builtInUpdateFolder() }))
+  ipcMain.handle('project:tools', (_e, folder: unknown) => projectTools(folder))
+  ipcMain.handle('app:memory', () => {
+    const workingSets = app.getAppMetrics().flatMap((metric) => metric.memory ? [metric.memory.workingSetSize] : [])
+    return { freeBytes: freemem(), totalBytes: totalmem(),
+      appWorkingSetBytes: workingSets.length ? workingSets.reduce((total, size) => total + size, 0) * 1024 : null }
+  })
   ipcMain.handle('update:status', () => updateStatus())
   // The page asked first whether to stop working agents (see askToQuit).
   // Whether restarting to update cuts no session off: the session host runs apart from the app's files.
@@ -2237,6 +2245,9 @@ function runMenuAction(action: unknown, w: BrowserWindow | null): void {
       return
     case 'logs':
       void openLocalPath(logsFolder())
+      return
+    case 'copyProblemReport':
+      copyToClipboard(problemReportDraft(aboutFacts()))
       return
     case 'reportProblem': {
       const url = problemReportUrl(aboutFacts())

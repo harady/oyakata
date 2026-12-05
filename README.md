@@ -27,6 +27,8 @@ Oyakata takes the good half of each.
 
 See [docs/requirements.md](docs/requirements.md) for the full list.
 
+For high memory usage, logs, and problem reports, see [Troubleshooting on Windows](docs/troubleshooting.md).
+
 ## How agents are run
 
 Your agents, your subscriptions. Oyakata starts the official CLIs you installed and signed in to (Claude Code, Codex and others), as they are. Your sign-in stays with each CLI, and Oyakata never asks for an API key.
