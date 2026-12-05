@@ -124,7 +124,7 @@ import { TERMINAL_WINDOW_PREFIX } from '../shared/api'
 import { cleanAttachments, saveAttachment } from './attachments'
 import { WindowActs } from './windowActs'
 import { DraftAttachments } from './draftAttachments'
-import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
+import { discoveredCommands, findFileContents, folderFiles, imagePreview } from './composerSources'
 import { projectTools } from './projectTools'
 import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { stopHiddenRuns } from './hiddenRun'
@@ -1411,6 +1411,7 @@ function registerIpc(): void {
     typeof vendor === 'string' && typeof cwd === 'string' ? discoveredCommands(vendor, cwd) : [],
   )
   ipcMain.handle('composer:files', (_e, cwd: unknown) => (typeof cwd === 'string' ? folderFiles(cwd) : []))
+  ipcMain.handle('files:find-contents', (_e, folder: unknown, query: unknown) => findFileContents(folder, query))
   ipcMain.handle('agent:messageName', (_e, vendorSessionId: unknown) =>
     typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
   )

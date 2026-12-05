@@ -271,6 +271,7 @@ const api: OyakataApi = {
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
   composerCommands: (vendor, cwd) => ipcRenderer.invoke('composer:commands', vendor, cwd),
   composerFiles: (cwd) => ipcRenderer.invoke('composer:files', cwd),
+  findFileContents: (folder, query) => ipcRenderer.invoke('files:find-contents', folder, query),
   messageName: (vendorSessionId) => ipcRenderer.invoke('agent:messageName', vendorSessionId),
   watchChat: (sessionId, vendor, vendorSessionId, from) => ipcRenderer.invoke('chat:watch', sessionId, vendor, vendorSessionId, from ?? 0),
   unwatchChat: (sessionId) => ipcRenderer.send('chat:unwatch', sessionId),

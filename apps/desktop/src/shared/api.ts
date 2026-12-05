@@ -139,6 +139,21 @@ export type RemoveWorktreeResult =
   | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' | 'kept' }
   | { ok: false; reason: 'changes' | 'error'; error?: string }
 
+export interface FileContentMatch {
+  path: string
+  line: number
+  column: number
+  text: string
+  /** SHA-256 of the decoded text, without a leading BOM. */
+  revision: string
+  excerpt: string
+}
+
+export interface FileContentSearch {
+  matches: FileContentMatch[]
+  partial: boolean
+}
+
 export interface TerminalSize {
   cols: number
   rows: number
@@ -619,6 +634,7 @@ export interface OyakataApi {
   composerCommands(vendor: string, cwd: string): Promise<CommandItem[]>
   /** A folder's files, relative to it. */
   composerFiles(cwd: string): Promise<string[]>
+  findFileContents(folder: string, query: string): Promise<FileContentSearch>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default
    * settings are read again each time. `cwd` adds that folder's own settings. `light`: for a list

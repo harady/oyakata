@@ -5,6 +5,7 @@ import { isProtectedFile } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
 import { autoSave, EditorDocument, setAutoSave } from './editorDocument'
 import type * as Monaco from 'monaco-editor/editor/editor.api'
+import type { FileContentMatch } from '../../shared/api'
 import { watchFolder } from './files'
 import { t } from './i18n'
 import { DiffView } from './chat'
@@ -57,17 +58,26 @@ export function setEditorLook(next: EditorLook, onToggleWrap: () => void): void 
   for (const e of open) e.updateOptions(optionsOf(look))
 }
 
-export interface EditorJump {
+export type EditorJump = {
   path: string
-  position: FileLinkPosition
   workbenchId: string
   paneId: string
-}
+} & ({ position: FileLinkPosition } | { match: FileContentMatch })
 
 export const EditorJumpContext = createContext<{ request: EditorJump | null; complete: (request: EditorJump) => void }>({
   request: null,
   complete: () => {},
 })
+
+const TOGGLE_MARKDOWN_PREVIEW = 'oyakata:toggle-markdown-preview'
+
+/** In a Markdown tab this chord is local to the editor and its preview. */
+export function requestMarkdownPreview(target: EventTarget | null, repeat: boolean): boolean {
+  const editor = target instanceof Element ? target.closest('[data-markdown-editor]') : null
+  if (!editor) return false
+  if (!repeat) editor.dispatchEvent(new Event(TOGGLE_MARKDOWN_PREVIEW))
+  return true
+}
 
 function EditorChanges({ path, folder }: { path: string; folder: string | null }) {
   const [patch, setPatch] = useState<ChangePatch | null>()
@@ -110,8 +120,10 @@ export function FileEditor(props: {
   const { request, complete } = useContext(EditorJumpContext)
   const jump = request?.path === path && request.workbenchId === props.workbenchId && request.paneId === props.paneId ? request : null
   const activeEditor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
-  const canPreview = /\.(?:md|markdown|mdown|mkd|mmd|mermaid|csv|tsv|ipynb)$/i.test(path)
+  const root = useRef<HTMLDivElement>(null)
+  const moveFocus = useRef(false)
   const markdown = /\.(?:md|markdown|mdown|mkd)$/i.test(path)
+  const canPreview = /\.(?:md|markdown|mdown|mkd|mmd|mermaid|csv|tsv|ipynb)$/i.test(path)
   const [preview, setPreview] = useState(() => /\.(?:[ct]sv|ipynb|mmd|mermaid)$/i.test(path))
   const [outline, setOutline] = useState(true)
   const [findRequest, setFindRequest] = useState<number | null>(null)
@@ -119,25 +131,62 @@ export function FileEditor(props: {
   const box = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'large' | 'unreadable'>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
+  const [staleResult, setStaleResult] = useState(false)
+  useLayoutEffect(() => {
+    const element = root.current
+    if (!element || !markdown || !doc) return
+    const toggle = () => { moveFocus.current = true; setPreview((before) => !before) }
+    element.addEventListener(TOGGLE_MARKDOWN_PREVIEW, toggle)
+    return () => element.removeEventListener(TOGGLE_MARKDOWN_PREVIEW, toggle)
+  }, [markdown, doc])
+  useLayoutEffect(() => {
+    if (!moveFocus.current) return
+    moveFocus.current = false
+    if (preview) root.current?.focus()
+    else activeEditor.current?.focus()
+  }, [preview])
   useLayoutEffect(() => {
     if (!jump || state === 'loading') return
+    const match = 'match' in jump ? jump.match : null
+    setStaleResult(false)
     const editor = activeEditor.current
     const model = editor?.getModel()
-    if (!editor || !model) return complete(jump)
+    const cannotJump = () => {
+      setStaleResult(!!match)
+      if (match) root.current?.focus()
+      complete(jump)
+    }
+    if (!doc || !editor || !model) return cannotJump()
     setPreview(false)
     setFindRequest(null)
     setShowChanges(false)
-    // A document preview must be replaced before the editor can measure and focus its text.
-    const frame = requestAnimationFrame(() => {
-      const at = model.validatePosition({ lineNumber: jump.position.line, column: jump.position.column })
-      editor.layout()
-      editor.focus()
-      editor.setPosition(at)
-      editor.revealPositionInCenterIfOutsideViewport(at)
-      complete(jump)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [jump, complete, state])
+    let live = true
+    let frame = 0
+    void (async () => {
+      const version = model.getVersionId()
+      // The file may have changed since the search, including while an open editor refreshes.
+      if (match && !await doc.matchesSavedFile(match.revision)) {
+        if (live) cannotJump()
+        return
+      }
+      if (!live) return
+      // A document preview must be replaced before the editor can measure and focus its text.
+      frame = requestAnimationFrame(() => {
+        if (match && version !== model.getVersionId()) return cannotJump()
+        const position = 'position' in jump
+          ? { lineNumber: jump.position.line, column: jump.position.column }
+          : doc.searchPosition(jump.match)
+        if (!position) return cannotJump()
+        const at = model.validatePosition(position)
+        editor.layout()
+        editor.focus()
+        editor.setPosition(at)
+        editor.revealPositionInCenterIfOutsideViewport(at)
+        complete(jump)
+      })
+    })()
+    return () => { live = false; cancelAnimationFrame(frame) }
+  }, [jump, complete, state, doc])
   const [dirty, setDirty] = useState(false)
   // How the file's lines end (as it was read: the editor keeps them as they are, and saves them so).
   const [crlf, setCrlf] = useState(false)
@@ -248,7 +297,7 @@ export function FileEditor(props: {
     : problem === 'unreadable' ? t('This file cannot be read.') : t('Unsaved changes')
 
   return (
-    <div className="file-editor">
+    <div className="file-editor" ref={root} tabIndex={-1} data-markdown-editor={markdown && doc ? '' : undefined}>
       {doc && props.tools && createPortal(
         <>
           {!protectedFile && (
@@ -261,11 +310,13 @@ export function FileEditor(props: {
               {crlf ? 'CRLF' : 'LF'}
             </button>
           )}
-          {canPreview && <button className="mini" aria-pressed={preview} onClick={() => {
-            setShowChanges(false)
-            setPreview(!preview)
-            setFindRequest(null)
-          }}>{preview ? t('Show source') : t('Preview')}</button>}
+          {canPreview && <button className="mini" aria-pressed={preview}
+            title={markdown ? t('Toggle Markdown preview (Ctrl+Shift+M)') : undefined}
+            onClick={() => {
+              setShowChanges(false)
+              setPreview(!preview)
+              setFindRequest(null)
+            }}>{preview ? t('Show source') : t('Preview')}</button>}
           <ChipMenu below className="icon" label="⋯" ariaLabel={t('File editor options')} title={t('File editor options')}>
           {(close) => (
             <>
@@ -297,6 +348,9 @@ export function FileEditor(props: {
         </>,
         props.tools,
       )}
+      {staleResult && <div className="file-editor-bar" role="alert">
+        <span>{t('The result no longer matches this file. Search again.')}</span>
+      </div>}
       {doc && protectedFile && (
         <div className="file-editor-bar" role="status">
           <span>{t('This file changes how the agent runs, so it is shown to read only.')}</span>
