@@ -1,15 +1,20 @@
-// Tells the app's log when the main process is held up: by one piece of work for a second or more,
-// or kept busy nearly all the time for a while by many small ones (a page asking for the same thing
-// over and over). Either way its windows stop answering, and on Windows one cannot even be moved:
-// Windows moves a window through the thread that made it, which is this one, so the mouse is held
-// with it. What the work was is not known here; `oyakata debug profile` measures that.
+// Tells the app's log when the main process is held up: by one long piece of work (always one of
+// three seconds or more; one of one to three seconds only when it ends past a look's due time by a
+// second or more, as looks are two seconds apart), or kept busy nearly all the time for a while by
+// many small ones (a page asking for the same thing over and over). Either way its windows stop
+// answering, and on Windows one cannot even be moved: Windows moves a window through the thread
+// that made it, which is this one, so the mouse is held with it. What the work was is not known
+// here; `oyakata debug profile` measures that.
 //
 // Looked at every few seconds, from the process's CPU time: Electron's main process runs its
 // Node event loop inside Chromium's, so Node's own measure of how busy the loop is reads nothing.
 
 /** How often it is looked at. */
 const EVERY_MS = 2000
-/** A look this much later than due: the thread was held up by one piece of work. */
+/**
+ * A look this much later than due: the thread was held up by one piece of work, of at least this
+ * long (it may have begun up to EVERY_MS before the look was due: up to that much longer).
+ */
 const HELD_MS = 1000
 /** The share of one core the process used for a look to count as busy. */
 const BUSY_SHARE = 0.8
