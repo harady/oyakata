@@ -673,6 +673,9 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-latest-dock { position: relative; height: 0; }
 .chat-latest { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 30px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--ink); box-shadow: 0 2px 6px var(--shadow); font-size: 15px; line-height: 1; cursor: pointer; z-index: 2; }
 .chat-latest:hover { background: var(--accent-soft); }
+/* Over the top of the chat while the part of a long conversation before what is shown is read. */
+.chat-earlier-dock { position: relative; height: 0; }
+.chat-earlier { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); margin: 0; padding: 3px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--muted); box-shadow: 0 2px 6px var(--shadow); font-size: 12px; white-space: nowrap; z-index: 2; }
 .chat-list > * { max-width: 760px; width: 100%; margin-left: auto; margin-right: auto; }
 .chat-empty { color: var(--muted); text-align: center; margin-top: 24px; }
 .chat-user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }

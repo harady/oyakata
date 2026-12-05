@@ -99,9 +99,15 @@ interface Conversation {
   sessionId: string
   vendor: Session['vendor']
   vendorSessionId: string | undefined
-  view: { items: ChatItem[]; loaded: boolean }
+  /** `earlier`: there is more before the items (see `before`); `readingEarlier` while it is read. */
+  view: ConversationView
   /** Where in the file the reading got to (the end of the last whole line read). */
   at: number
+  /**
+   * Where in the file the items start: a long conversation is read from its end, and what comes
+   * before is read when the chat is scrolled up to it (readEarlier). 0 once all is in.
+   */
+  before: number
   listeners: Set<() => void>
   /** Chats showing it now. */
   shown: number
@@ -113,6 +119,12 @@ interface Conversation {
   /** Calls read again in full when opened, kept so from then on. */
   opened: Set<string>
   codexTurn: CodexChatTurn
+}
+interface ConversationView {
+  items: ChatItem[]
+  loaded: boolean
+  earlier?: boolean
+  readingEarlier?: boolean
 }
 const conversations = new Map<string, Conversation>()
 /**
@@ -205,6 +217,7 @@ function conversationFor(session: Session): Conversation {
     vendorSessionId,
     view: { items: [], loaded: !vendorSessionId },
     at: 0,
+    before: 0,
     listeners: new Set(),
     shown: 0,
     hiddenSince: 0,
@@ -217,30 +230,59 @@ function conversationFor(session: Session): Conversation {
   return c
 }
 
-/** Follows the conversation's file from where its reading got to (from its start, the first time). */
+/**
+ * Follows the conversation's file from where its reading got to (the first time, from its start,
+ * or the end of a long one: what comes before is read when the chat is scrolled up to it).
+ */
 function follow(c: Conversation): void {
   if (c.stop || !c.vendorSessionId) return
-  const off = window.oyakata.onChatEntries((id, entries, reset, at, caughtUp) => {
+  const off = window.oyakata.onChatEntries((id, entries, reset, at, caughtUp, before) => {
     if (id !== c.sessionId) return
     c.at = at
     if (reset) {
       c.shortUpTo = 0
       c.codexTurn.firstUserIn = null
+      c.before = before ?? 0
     }
     const items = reduceChat(reset ? [] : c.view.items, entries, c.codexTurn)
     keepShort(c, items)
     // Loaded once read to the end: a long conversation read from its start comes oldest first, in
     // pieces, and is not shown (nor scrolled to where it was read) until it is all there.
     const done = caughtUp !== false
-    c.view = { items, loaded: reset ? done : c.view.loaded || done }
+    // Read anew (reset): an older part being read is for what was there before, and is dropped.
+    c.view = { items, loaded: reset ? done : c.view.loaded || done, earlier: c.before > 0, readingEarlier: !reset && c.view.readingEarlier }
     for (const l of c.listeners) l()
   })
-  void window.oyakata.watchChat(c.sessionId, c.vendor, c.vendorSessionId, c.at)
+  void window.oyakata.watchChat(c.sessionId, c.vendor, c.vendorSessionId, c.at, true)
   c.stop = () => {
     off()
     window.oyakata.unwatchChat(c.sessionId)
     c.stop = null
   }
+}
+
+/**
+ * Reads the part of a long conversation before its items (it was read from its end) and puts it
+ * before them, its calls kept short as the older ones are (see keepShort).
+ */
+async function readEarlier(c: Conversation): Promise<void> {
+  const before = c.before
+  if (before <= 0 || c.view.readingEarlier || !c.vendorSessionId) return
+  c.view = { ...c.view, readingEarlier: true }
+  for (const l of c.listeners) l()
+  // Not read (gone, or the app could not): nothing more is asked for.
+  const { entries, from } = await window.oyakata.readOlderChat(c.vendor, c.vendorSessionId, before).catch(() => ({ entries: [], from: 0 }))
+  // Let go of, or read anew meanwhile (see follow).
+  if (conversations.get(c.sessionId) !== c || c.before !== before || !c.view.readingEarlier) return
+  const known = new Set(c.view.items.map((i) => `${i.kind}:${i.id}`))
+  const older = reduceChat([], entries, { firstUserIn: null }).flatMap((i) => {
+    if (known.has(`${i.kind}:${i.id}`)) return []
+    return [i.kind === 'tool' && !c.opened.has(i.id) ? shedToolDetail(i) : i]
+  })
+  c.before = from
+  c.shortUpTo += older.length
+  c.view = { ...c.view, items: [...older, ...c.view.items], earlier: from > 0, readingEarlier: false }
+  for (const l of c.listeners) l()
 }
 
 /** Lets go of the conversations hidden longest, beyond the ones kept. */
@@ -250,7 +292,7 @@ function trimConversations(): void {
 }
 
 /** Follows the session's conversation file while the chat is shown; kept a while after (see Conversation). */
-function useConversation(session: Session): { items: ChatItem[]; loaded: boolean } {
+function useConversation(session: Session): ConversationView {
   const c = conversationFor(session)
   useEffect(() => {
     c.shown++
@@ -934,6 +976,8 @@ const FollowLatest = createContext<() => void>(() => {})
 /** Keep the number of blocks the browser lays out bounded, even when reading far back. */
 const CHAT_WINDOW = 80
 const CHAT_OVERSCAN = 20
+/** Scrolled up this close to the top of what is read of a long conversation, what came before is read. */
+const EARLIER_AT_PX = 300
 const CHAT_ESTIMATED_ROW = 64
 
 /**
@@ -1784,7 +1828,7 @@ export function ChatView(props: {
     folder: session.cwd,
     origin: workbenchId && paneId ? { workbenchId, paneId, sessionId: session.id } : undefined,
   }), [session.cwd, session.id, workbenchId, paneId])
-  const { items, loaded } = useConversation(session)
+  const { items, loaded, earlier, readingEarlier } = useConversation(session)
   const compacting = useCompacting(session.id)
   const codexRewind = usesCodexAppServer(session) && !chatTerminal().remote
   const rewindBusy = status === 'working' || status === 'needs-approval' || status === 'background' || (codexRewind && compacting)
@@ -1933,6 +1977,16 @@ export function ChatView(props: {
   // The turns before the last one are worked out once, not on every line added (see shownConversation).
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
   const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current, sawWorking, view), [shownItems, busy, sawWorking, view])
+  // Older blocks came in before the first ones (readEarlier): the page moves down with the blocks
+  // being read, so they stay on it, and in view (see keepView). Done as it is drawn: drawn first
+  // with the page where it was, they would leave it, and the view would land on the older ones.
+  const firstKeys = blocks.slice(0, 5).map(blockKey)
+  const [drawnFirst, setDrawnFirst] = useState(firstKeys)
+  if (firstKeys.join('\n') !== drawnFirst.join('\n')) {
+    setDrawnFirst(firstKeys)
+    const moved = drawnFirst.map((key, i) => blocks.findIndex((b) => blockKey(b) === key) - i).find((d) => d >= 0) ?? 0
+    if (from !== null && moved > 0) setFrom(from + moved)
+  }
   const todos = useMemo(() => latestTodos(items), [items])
   const plan = useMemo(() => {
     if (session.vendor !== 'claude') return
@@ -2002,6 +2056,12 @@ export function ChatView(props: {
     }
   }
   useLayoutEffect(keepView, [session.id, blocks, start, end, rowHeight, showEmpty, streamingText, begun, showWorking, compactionError])
+  // What is read of a long conversation does not fill the view: what came before is read too.
+  useEffect(() => {
+    const el = listRef.current
+    if (!el || !loaded || !earlier || readingEarlier || start !== 0) return
+    if (el.scrollTop < EARLIER_AT_PX || el.scrollHeight <= el.clientHeight + EARLIER_AT_PX) void readEarlier(conversationFor(session))
+  }, [session, loaded, earlier, readingEarlier, start, blocks])
   // Shown again: back where it was read, when it was not following the end. Once the whole
   // conversation is in (a long one comes oldest first): looked for in part of it, the block read
   // was not there, and the view stayed days back.
@@ -2168,6 +2228,13 @@ export function ChatView(props: {
           chatRef.current?.querySelector<HTMLTextAreaElement>('.composer-box textarea')?.focus()
         }} />
       ) : null}
+      {readingEarlier && start === 0 && (
+        <div className="chat-earlier-dock">
+          <p className="chat-earlier" role="status">
+            {t('Loading earlier messages…')}
+          </p>
+        </div>
+      )}
       <div
         className="chat-list"
         ref={listRef}
@@ -2179,6 +2246,7 @@ export function ChatView(props: {
           const near = el.scrollHeight - el.scrollTop - el.clientHeight < 60
           const movedUp = el.scrollTop < lastTop.current - 1
           lastTop.current = el.scrollTop
+          if (earlier && start === 0 && el.scrollTop < EARLIER_AT_PX) void readEarlier(conversationFor(session))
           // Following the end and not moved up, yet not at it: what is there grew before this
           // scroll was heard of (a long conversation arriving, a picture laid out). On to the end.
           if (stick.current && !near && !movedUp) {

@@ -14,7 +14,8 @@ import { StartsOverAndOver } from './startsOverAndOver'
 
 export { conversationFile, readCodexInfo, type ChatVendor } from './chatRead'
 
-type Send = (entries: ChatEntry[], reset: boolean, at: number, caughtUp: boolean) => void
+/** `before`: the reading started there, from the end of a long file; what comes before is read with readOlder. */
+type Send = (entries: ChatEntry[], reset: boolean, at: number, caughtUp: boolean, before?: number) => void
 
 interface Watch {
   /** Which following of the reader the worker's pieces are for: one let go of is not passed on. */
@@ -27,6 +28,8 @@ interface Watch {
   /** The session's folder, when known: where Claude Code will write its conversation. */
   folder?: () => string | undefined
   folderTold?: string
+  /** Read from the start, a long file is read from its end (see readNew in chatRead.ts). */
+  fromEnd: boolean
 }
 
 const watches = new Map<string, Watch>()
@@ -52,7 +55,7 @@ function tell(request: ChatWorkerRequest): void {
 
 function follow(key: string, w: Watch): void {
   w.folderTold = w.folder?.()
-  tell({ kind: 'watch', key, gen: w.gen, vendor: w.vendor, vendorSessionId: w.vendorSessionId, from: w.at, folder: w.folderTold })
+  tell({ kind: 'watch', key, gen: w.gen, vendor: w.vendor, vendorSessionId: w.vendorSessionId, from: w.at, folder: w.folderTold, fromEnd: w.fromEnd })
 }
 
 function received(m: ChatWorkerMessage): void {
@@ -66,7 +69,7 @@ function received(m: ChatWorkerMessage): void {
   if (!w || w.gen !== m.gen) return
   w.at = m.at
   try {
-    w.send(m.entries, m.reset, m.at, m.caughtUp)
+    w.send(m.entries, m.reset, m.at, m.caughtUp, m.before)
   } finally {
     tell({ kind: 'taken', key: m.key, gen: m.gen })
   }
@@ -101,13 +104,24 @@ function chatWorker(): Worker | null {
   return current
 }
 
-/** Asks the worker; `none` when it cannot answer. */
+/** How long an answer of the worker is waited for: one stuck (not stopped) leaves its asker no answer. */
+const ASK_WAIT_MS = 30_000
+
+/** Asks the worker; `none` when it cannot answer, or does not in time. */
 function ask<T>(request: (id: number) => ChatWorkerRequest, none: T): Promise<T> {
   const id = ++nextId
   const current = chatWorker()
   if (!current) return Promise.resolve(none)
   return new Promise((resolve) => {
-    asked.set(id, (result) => resolve((result as T | null) ?? none))
+    const late = setTimeout(() => {
+      asked.delete(id)
+      console.warn(`The chat worker did not answer in ${ASK_WAIT_MS / 1000} s (${request(id).kind})`)
+      resolve(none)
+    }, ASK_WAIT_MS)
+    asked.set(id, (result) => {
+      clearTimeout(late)
+      resolve((result as T | null) ?? none)
+    })
     current.postMessage(request(id))
   })
 }
@@ -120,6 +134,8 @@ function ask<T>(request: (id: number) => ChatWorkerRequest, none: T): Promise<T>
  * stopped (`from`, for a chat shown again), what came after it: a file that is
  * shorter than that now is read again from its start. A long file is read a piece at a time,
  * one piece after another (each sent as it is read), and `caughtUp` says when the end is reached.
+ * A reader that can read what comes before (readOlder) is given only the end of a long file
+ * (`fromEnd`), and told where it starts.
  */
 export function watchChat(
   key: string,
@@ -130,10 +146,11 @@ export function watchChat(
   folder?: () => string | undefined,
   /** How the log names the session, should the reader start over and over (see RESTART_WAIT_MS). */
   label: () => string = () => 'a session',
+  fromEnd = false,
 ): boolean {
   unwatchChat(key)
   if (!isValidVendorSessionId(vendorSessionId)) return false
-  const w: Watch = { gen: ++gens, vendor, vendorSessionId, send, at: Number.isSafeInteger(from) && from > 0 ? from : 0, folder }
+  const w: Watch = { gen: ++gens, vendor, vendorSessionId, send, at: Number.isSafeInteger(from) && from > 0 ? from : 0, folder, fromEnd }
   watches.set(key, w)
   if (!restarts.note(key, label, RESTART_WAIT_MS)) follow(key, w)
   else setTimeout(() => watches.get(key) === w && follow(key, w), RESTART_WAIT_MS)
@@ -170,6 +187,11 @@ export function refreshChatFolders(): void {
 /** Some tool calls of a conversation read again in full (see readToolDetail in chatRead.ts). */
 export function readToolDetail(vendor: ChatVendor, vendorSessionId: string, toolIds: string[]): Promise<ChatEntry[]> {
   return ask((id) => ({ kind: 'detail', id, vendor, vendorSessionId, toolIds }), [] as ChatEntry[])
+}
+
+/** The part of a conversation before `before`, for a reader given only its end (see readOlder in chatRead.ts). */
+export function readOlderChat(vendor: ChatVendor, vendorSessionId: string, before: number): Promise<{ entries: ChatEntry[]; from: number }> {
+  return ask((id) => ({ kind: 'older', id, vendor, vendorSessionId, before }), { entries: [] as ChatEntry[], from: 0 })
 }
 
 /** A whole conversation, read once (for a handoff), and where its file is (see chatRead.ts). */

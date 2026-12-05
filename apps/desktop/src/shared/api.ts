@@ -706,15 +706,23 @@ export interface OyakataApi {
   messageName(vendorSessionId: string): Promise<string | null>
   /** Starts showing a Claude Code conversation as a chat. Entries arrive through onChatEntries. */
   /** Follows a Claude Code or Codex conversation file. */
-  /** `from`: where an earlier reading of it stopped (onChatEntries' `at`), to read only what came after. */
-  watchChat(sessionId: string, vendor: VendorId, vendorSessionId: string, from?: number): Promise<boolean>
+  /**
+   * `from`: where an earlier reading of it stopped (onChatEntries' `at`), to read only what came after.
+   * `fromEnd`: read from the start, a long conversation is read from its end only (onChatEntries' `before`).
+   */
+  watchChat(sessionId: string, vendor: VendorId, vendorSessionId: string, from?: number, fromEnd?: boolean): Promise<boolean>
   unwatchChat(sessionId: string): void
+  /** The part of a conversation before `before`, a few megabytes of it; `from` is where it starts (0: the beginning). */
+  readOlderChat(vendor: VendorId, vendorSessionId: string, before: number): Promise<{ entries: ChatEntry[]; from: number }>
   /** A whole conversation, read once, and where its file is (for a handoff). */
   readConversation(vendor: VendorId, vendorSessionId: string): Promise<{ entries: ChatEntry[]; path: string | null }>
   /** Some tool calls of a conversation read again in full, with their results (the page keeps old ones short). */
   readToolDetail(vendor: VendorId, vendorSessionId: string, toolIds: string[]): Promise<ChatEntry[]>
-  /** New chat entries; `reset` means start over with these (the first read, or the file was replaced); `at` is where the reading has got to in the file; `caughtUp` once it has read to the file's end (a long one comes in pieces). */
-  onChatEntries(listener: (sessionId: string, entries: ChatEntry[], reset: boolean, at: number, caughtUp: boolean) => void): () => void
+  /**
+   * New chat entries; `reset` means start over with these (the first read, or the file was replaced); `at` is where the reading has got to in the file; `caughtUp` once it has read to the file's end (a long one comes in pieces).
+   * `before`: these start there, at the end of a long conversation, and what comes before is read with readOlderChat.
+   */
+  onChatEntries(listener: (sessionId: string, entries: ChatEntry[], reset: boolean, at: number, caughtUp: boolean, before?: number) => void): () => void
   /** Permission prompts open right now (Claude Code), for a window that loads after they arrived. */
   pendingApprovals(): Promise<ApprovalRequest[]>
   /** Answers a permission prompt from the chat. False when it was already answered elsewhere. */
