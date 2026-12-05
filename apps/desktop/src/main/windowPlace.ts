@@ -95,8 +95,13 @@ export function keepWindowPlace(w: BrowserWindow, workbench: () => string | null
 export function windowGone(w: BrowserWindow, keep: boolean): void {
   const at = kept.findIndex((k) => k.win === w)
   if (at < 0) return
-  if (keep) kept[at]!.win = null
-  else kept.splice(at, 1)
+  if (keep) {
+    const k = kept[at]!
+    // What it shows is read again as it goes: its page may have switched workbench after the
+    // window was closed to its icon (a change sent just before, applied once it came).
+    k.lastWorkbench = k.workbench() ?? k.lastWorkbench
+    k.win = null
+  } else kept.splice(at, 1)
   write()
 }
 
