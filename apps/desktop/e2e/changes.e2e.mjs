@@ -300,6 +300,19 @@ try {
   const readmeDiff = uncommitted.locator('.changes-file.open', { hasText: 'README.md' }).locator('.diff-box')
   check('a changed file shows what was taken out and put in', await readmeDiff.waitFor({ timeout: 5000 }).then(async () => /One line\.[\s\S]*One line, changed\./.test(await readmeDiff.textContent()), () => false))
   await shot('changes-1-frame.png')
+  await newDiff.getByRole('button', { name: 'Add a note on line 2' }).press('c')
+  await noteOnSecondLine.fill('Keep this finding for later.')
+  await noteOnSecondLine.press('Control+Enter')
+  const noteCard = newDiff.locator('.diff-note').filter({ hasText: 'Keep this finding for later.' })
+  await noteCard.getByRole('button', { name: 'Resolve note' }).click()
+  check('resolving a note folds its body and removes it from the send queue',
+    !await noteCard.getByText('Keep this finding for later.', { exact: true }).isVisible() &&
+    await frame.getByText('All notes resolved', { exact: true }).isVisible())
+  await noteCard.getByText('Resolved note', { exact: true }).click()
+  check('a resolved note can still be read', await noteCard.getByText('Keep this finding for later.', { exact: true }).isVisible())
+  await noteCard.getByRole('button', { name: 'Reopen note' }).click()
+  check('reopening an unsent note restores it to the queue', await frame.getByText('1 note to send', { exact: true }).isVisible())
+  await noteCard.getByRole('button', { name: 'Delete note' }).click()
 
   await uncommitted.locator('.changes-file-row', { hasText: 'notes.md' }).click()
   const readmePatch = readmeDiff.locator('pre')
@@ -466,6 +479,33 @@ try {
     return text.includes('Staged line.') && text.includes('Working copy line.') && text.includes('untracked-after-stage[1].txt')
   }))
   await shot('changes-stage-file.png')
+  const discard = (name) => unstaged.getByRole('button', { name: `Discard changes in ${name}`, exact: true })
+  const latestQuestion = () => page.evaluate(() => globalThis.oyakataTestDialogs.at(-1) ?? '')
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Discard the unstaged changes in this file?' })
+  await discard('README.md').click()
+  check('discard confirmation names the file and cancelling keeps the working edit',
+    (await latestQuestion()).includes('"README.md"') && readFileSync(join(tree, 'README.md'), 'utf8').includes('Working copy line.'))
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
+  await discard('README.md').click()
+  check('discard restores the index version without touching the staged text',
+    await until(page, () => readFileSync(join(tree, 'README.md'), 'utf8').includes('Staged line.')) &&
+    git(tree, 'show', ':README.md').includes('Staged line.'))
+  writeFileSync(join(tree, 'discard[1].txt'), 'Confirmed deletion.\n')
+  writeFileSync(join(tree, 'discard1.txt'), 'Keep this neighbor.\n')
+  await advancePageTime(page, 5_500)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await discard('discard[1].txt').click()
+  check('discard identifies an untracked deletion and removes just that literal file',
+    (await latestQuestion()).includes('Permanently delete this untracked file?') &&
+    (await latestQuestion()).includes('"discard[1].txt"') &&
+    await until(page, () => !existsSync(join(tree, 'discard[1].txt'))) && existsSync(join(tree, 'discard1.txt')))
+  rmSync(join(tree, 'discard1.txt'))
+  check('an outside path and the wrong file kind cannot be discarded',
+    await page.evaluate((folder) => window.oyakata.discardChangeFile(folder, '../untouched.txt', true), tree) === 'failed' &&
+    await page.evaluate((folder) => window.oyakata.discardChangeFile(folder, 'README.md', true), tree) === 'stale')
+  writeFileSync(join(tree, 'README.md'), '# app\n\nWorking copy line.\n')
+  await advancePageTime(page, 5_500)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
 
   const stageFile = (name) => unstaged.getByRole('button', { name: `Stage ${name}`, exact: true })
   const unstageFile = (name) => staged.getByRole('button', { name: `Unstage ${name}`, exact: true })
@@ -725,6 +765,33 @@ try {
   check('viewing a conflict leaves the index and the working file intact',
     git(localTree, 'ls-files', '--unmerged') === conflictIndex && readFileSync(join(localTree, 'a.txt'), 'utf8').includes('<<<<<<<'))
   await shot('changes-conflict.png', frame)
+  const abortMerge = frame.getByRole('button', { name: 'Abort merge…' })
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Abort the merge?' })
+  await abortMerge.click()
+  check('cancelling abort leaves the conflict in place', (await latestQuestion()).includes('Abort the merge?') &&
+    git(localTree, 'ls-files', '--unmerged') === conflictIndex)
+  const merge = await page.evaluate((folder) => window.oyakata.gitOperation(folder), localTree)
+  check('an obsolete operation token cannot abort the current merge', await page.evaluate((folder) =>
+    window.oyakata.abortGitOperation(folder, 'merge', 'obsolete'), localTree) === 'stale')
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
+  await abortMerge.click()
+  check('abort merge restores the current checkout and keeps an unrelated untracked file',
+    await until(page, async () => !await abortMerge.count()) &&
+    git(localTree, 'ls-files', '--unmerged') === '' &&
+    readFileSync(join(localTree, 'a.txt'), 'utf8').replace(/\r\n/g, '\n') === 'current text\n' && existsSync(join(localTree, nested)))
+  try { git(localTree, 'rebase', 'main') } catch (error) {
+    if (error.status !== 1) throw error
+  }
+  await advancePageTime(page, 5_500)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  const abortRebase = frame.getByRole('button', { name: 'Abort rebase…' })
+  await abortRebase.waitFor()
+  check('a merge token cannot abort a rebase', await page.evaluate(([folder, token]) =>
+    window.oyakata.abortGitOperation(folder, 'merge', token), [localTree, merge.token]) === 'stale')
+  await abortRebase.click()
+  check('abort rebase asks and returns to the original branch', (await latestQuestion()).includes('Abort the rebase?') &&
+    await until(page, async () => !await abortRebase.count()) &&
+    git(localTree, 'branch', '--show-current') === 'side' && git(localTree, 'ls-files', '--unmerged') === '')
 
   // The sidebar follows the tab shown, a session not on a branch of its own too: its own folder's.
   await page.locator('.pane .tab', { hasText: 'In the repository' }).click()

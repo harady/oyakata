@@ -23,6 +23,8 @@ export interface DiffNote {
   createdAt: number
   /** When it was sent to an agent. Editing it makes it unsent again. */
   sentAt?: number
+  /** Resolved notes are kept for reference and skipped when sending notes. */
+  resolved?: true
 }
 
 /** Notes kept at most (the oldest sent ones go first), and the longest a note may be. */
@@ -81,6 +83,19 @@ export function editDiffNote(state: AppState, id: string, body: string): AppStat
   )
 }
 
+export const canSendDiffNote = (note: DiffNote): boolean => note.resolved !== true
+
+export function setDiffNoteResolved(state: AppState, id: string, resolved: boolean): AppState {
+  const notes = state.diffNotes ?? []
+  if (!notes.some((note) => note.id === id && Boolean(note.resolved) !== resolved)) return state
+  return withNotes(state, notes.map((note) => {
+    if (note.id !== id) return note
+    if (resolved) return { ...note, resolved: true }
+    const { resolved: _resolved, ...reopened } = note
+    return reopened
+  }))
+}
+
 export function removeDiffNotes(state: AppState, ids: readonly string[]): AppState {
   const gone = new Set(ids)
   const notes = state.diffNotes ?? []
@@ -137,6 +152,7 @@ export function parseDiffNotes(raw: unknown): DiffNote[] {
     if (!id || !folder || !file || !body || !line) continue
     const note: DiffNote = { id, folder, group, file, line, text: str(n.text, 500), body, createdAt }
     if (typeof n.sentAt === 'number' && Number.isFinite(n.sentAt)) note.sentAt = n.sentAt
+    if (n.resolved === true) note.resolved = true
     out.push(note)
   }
   return keep(out)

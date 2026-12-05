@@ -46,7 +46,9 @@ import {
   webTabsIn,
   type BrowserPage,
   addDiffNote,
+  canSendDiffNote,
   diffNotesMessage,
+  setDiffNoteResolved,
   pageNoteTargets,
   pageNotesOf,
   addPageNote,
@@ -1405,10 +1407,11 @@ export function App() {
         })),
         add: (note: Omit<Parameters<typeof addDiffNote>[1], 'folder'>) => update((s) => addDiffNote(s, { ...note, folder: sideFolder })),
         edit: (id: string, body: string) => update((s) => editDiffNote(s, id, body)),
+        resolve: (id: string, resolved: boolean) => update((s) => setDiffNoteResolved(s, id, resolved)),
         remove: (ids: readonly string[]) => update((s) => removeDiffNotes(s, ids)),
         send: async (targetId: string, ids: readonly string[]) => {
           const chosen = new Set(ids)
-          const notes = diffNotesOf(stateRef.current ?? state, sideFolder).filter((n) => chosen.has(n.id))
+          const notes = diffNotesOf(stateRef.current ?? state, sideFolder).filter((n) => chosen.has(n.id) && canSendDiffNote(n))
           if (!notes.length) return false
           const sent = await deliverNotes(targetId, diffNotesMessage(notes))
           if (sent) update((s) => markDiffNotesSent(s, notes.map((n) => n.id)))
@@ -1960,19 +1963,22 @@ export function App() {
    * ends of their logs) is put in the session's box, shown, and not sent; the person reads it over
    * and sends it. Why it could not be, or null.
    */
+  const draftForAgent = (s: Session, message: string): string | null => {
+    goTo(s.id, state.workbenches.find((w) => sessionsInLayout(w.layout).includes(s.id))?.id ?? null)
+    if (showsChat(s)) {
+      addToChatDraft(s.id, message)
+      return null
+    }
+    if (terminals.pasteWithoutSending(s.id, message)) return null
+    window.oyakata.copyText(message)
+    return t('Its agent is not running: the message was copied, to paste once it runs.')
+  }
   const fixChecks = async (s: Session): Promise<string | null> => {
     const pr = pullRequestOf(s)
     if (!pr || !s.worktree) return t('There is no pull request.')
     const made = await window.oyakata.fixChecksText(s.worktree.root, pr.number)
     if (!made.ok) return t(made.error)
-    goTo(s.id, state.workbenches.find((w) => sessionsInLayout(w.layout).includes(s.id))?.id ?? null)
-    if (s.view === 'chat' || s.chatOnly) {
-      addToChatDraft(s.id, made.text)
-      return null
-    }
-    if (terminals.pasteWithoutSending(s.id, made.text)) return null
-    window.oyakata.copyText(made.text)
-    return t('Its agent is not running: the message was copied, to paste once it runs.')
+    return draftForAgent(s, made.text)
   }
 
   const updatePullRequestState = async (root: string, branch: string, pr: PullRequest) => {
@@ -2334,6 +2340,11 @@ export function App() {
           onPreviewHtml={previewHtmlBeside}
           history={historyProps}
           notes={sideNotes}
+          onAskToResolve={sideFolder && shownSession && shownSession.vendor !== 'shell' ? (paths) => draftForAgent(shownSession,
+            ['Review and resolve the Git conflicts in this checkout.',
+              'Use git status to check the operation and inspect the base, current, and incoming versions before editing.',
+              'Preserve unrelated changes. Leave the merge or rebase in progress and explain the proposed resolutions.',
+              'Conflicting files:', ...paths.map((path) => JSON.stringify(path))].join('\n')) : undefined}
           reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
         />}
         <BrowserLayer pages={shownPages} openPages={state.browserPages} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
@@ -3470,7 +3481,7 @@ function Sidebar(props: {
                               <span className="s-mark" aria-hidden="true" />
                               <span className="s-title">{s.title}</span>
                               <PullRequestBadge pr={props.pullRequestOf(s)} />
-                              {props.pullRequestOf(s) && <ChecksMark pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
+                              {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
                               {/* What its agent says it is doing now (oyakata session note): a mark, the words in the row's tooltip. */}
                               {s.note && (
                                 <svg className="s-note" width="11" height="11" viewBox="0 0 16 16" role="img" aria-label={t('Note: {note}', { note: s.note })}>

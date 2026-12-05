@@ -333,6 +333,23 @@ export type CodexTurnDiff =
   | { turnId: string; status: 'working' | 'unavailable' | 'too-large' }
   | { turnId: string; status: 'ready'; diff: string }
 
+export const GITHUB_REACTIONS = ['+1', '-1', 'laugh', 'confused', 'heart', 'hooray', 'rocket', 'eyes'] as const
+export interface PullRequestReviewComment {
+  id: number
+  replyTo?: number
+  path: string
+  line?: number
+  body: string
+  author: string
+  reactions: number
+}
+export type ReviewCommentWrite = { id: number; login: string; url: string } & (
+  { kind: 'reply'; body: string } | { kind: 'reaction'; reaction: typeof GITHUB_REACTIONS[number] }
+)
+
+export type OperationResult = 'ok' | 'failed' | 'filtered' | 'stale'
+export interface GitOperation { kind: 'merge' | 'rebase'; token: string; conflicts: string[] }
+
 export interface OyakataApi {
   platform: string
   /** An automated test drives this window (it is hidden, and counts as the one in front). */
@@ -475,6 +492,9 @@ export interface OyakataApi {
   /** The recent commits reachable from the checked-out commit. */
   comparisonCommits(folder: string): Promise<ComparisonCommit[]>
   /** Stage or unstage a file listed under uncommitted changes. */
+  discardChangeFile(folder: string, path: string, untracked: boolean): Promise<OperationResult>
+  gitOperation(folder: string): Promise<GitOperation | null>
+  abortGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>
   stageChangeFile(folder: string, stage: boolean, path: string, oldPath?: string): Promise<StageChangeResult>
   /** Stage one unstaged hunk, or unstage one staged hunk from the displayed revision. */
   stageDiffHunk(folder: string, scope: 'staged' | 'unstaged', path: string, revision: string, hunk: number): Promise<StageHunkResult>
@@ -509,11 +529,15 @@ export interface OyakataApi {
   pullRequests(roots: string[]): Promise<Record<string, Record<string, PullRequest>>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
   pullRequestChecks(items: { root: string; number: number }[]): Promise<Record<string, PullRequestCheck[]>>
+  listPullRequestReviewComments(root: string, number: number): Promise<{ ok: true; comments: PullRequestReviewComment[] } | { ok: false; error: string }>
+  pullRequestReviewActor(root: string, number: number): Promise<{ ok: true; login: string } | { ok: false; error: string }>
+  writePullRequestReviewComment(root: string, number: number, request: ReviewCommentWrite): Promise<{ ok: true } | { ok: false; error: string }>
   pullRequestActivity(root: string, number: number): Promise<{ ok: true; activity: PullRequestActivity } | { ok: false; error: string }>
   changePullRequestState(root: string, branch: string, confirmedUrl: string, state: 'open' | 'closed'): Promise<PullRequestStateReply>
   githubIssues(folder: string): Promise<{ ok: true; issues: GitHubIssue[] } | { ok: false; error: string }>
   githubBudget(): Promise<{ ok: true; rows: GitHubBudgetRow[] } | { ok: false; error: string }>
   /** The message asking an agent to fix a pull request's failing checks (with the ends of their logs), or why there is none. */
+  pullRequestCheckLog(root: string, number: number, link: string): Promise<{ ok: true; text: string } | { ok: false; error: string }>
   fixChecksText(root: string, number: number): Promise<{ ok: true; text: string } | { ok: false; error: string }>
   /** Opens the page of a branch's pull request in the browser. False when none was found. */
   openPullRequest(root: string, branch: string): Promise<boolean>
