@@ -129,6 +129,7 @@ import { setSessionFolders } from './changes'
 import { sessionPath, previewProjectRoot } from './pathChecks'
 import { findGitBash, hasPosixShellForClaude, hasWindowsWslShell, shellFor, withoutShell } from './shellLaunch'
 import { aboutFacts, showAbout } from './about'
+import { saveDiagnosticBundle } from './diagnostics'
 import { cleanArchivedWorktree, cleanArchivedWorktreeHead } from './worktrees'
 import { registerAgentCheckIpc } from './ipc/agentCheckIpc'
 import { registerChangesIpc } from './ipc/changesIpc'
@@ -2194,6 +2195,9 @@ function runMenuAction(action: unknown, w: BrowserWindow | null): void {
       return
     case 'logs':
       void openLocalPath(logsFolder())
+      return
+    case 'diagnostics':
+      void saveDiagnosticBundle(w, { state: appState(), statusOf: (id) => statuses.get(id)?.status }, hiddenWindow, uiLanguage === 'ja')
       return
     case 'copyProblemReport':
       copyToClipboard(problemReportDraft(aboutFacts()))
