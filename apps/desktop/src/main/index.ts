@@ -2254,8 +2254,14 @@ function killSession(sessionId: string): void {
   endedAgents.delete(sessionId)
   markTails.delete(sessionId)
   claudeSessions.delete(sessionId)
-  // Its exit, once ptys no longer holds it, cleans up nothing (see runTerminal): forgotten here.
+  // Its exit, once ptys no longer holds it, cleans up nothing (see runTerminal): forgotten here,
+  // as that cleanup would have done.
+  terminalSizes.delete(sessionId)
+  lastAgentInfo.delete(sessionId)
   lastContext.delete(sessionId)
+  if (statuses.delete(sessionId)) agentsWorkingChanged()
+  // What was held for it is not delivered, and the senders are told so.
+  mailSessionStopped(sessionId)
   codexSessions.delete(sessionId)
   releaseSession(sessionId)
   removeHookSettings(sessionId)
