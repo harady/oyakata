@@ -11,7 +11,7 @@ export const ja: Readonly<Record<string, string>> = {
   '{free} of {total} GiB': '{total} GiB 中 {free} GiB',
   'Stop all': 'すべて停止',
   'Stop {count} running sessions? Their conversations can be resumed later.': '実行中の {count} 件のセッションを停止しますか？ 会話はあとで再開できます。',
-  'Running sessions':'実行中のセッション',
+  'Running sessions': '実行中のセッション',
   'No session processes are running.': '実行中のセッションはありません。',
   'Could not read session resources.': 'リソース情報を読み取れませんでした。',
   'Quick commands': '定型コマンド',

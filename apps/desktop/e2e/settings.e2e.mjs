@@ -135,6 +135,15 @@ try {
   await shot('settings-resource-manager.png', await resources.boundingBox())
   await processRow.getByRole('button', { name: 'Shell', exact: true }).click()
   check('a session in the resource manager returns to its terminal', !await resources.isVisible() && await page.locator('.pane .xterm-rows').isVisible())
+  // Accepting stops the running processes and the list reads again.
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'View', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Resource manager…' }).click()
+  await resources.getByRole('button', { name: 'Stop all' }).click()
+  await resources.getByText('No session processes are running.', { exact: true }).waitFor()
+  check('Stop all stops the running sessions and the list reads again',
+    await page.evaluate(async () => (await window.oyakata.sessionResources()).processes.length === 0) && await resources.getByRole('button', { name: 'Stop all' }).isDisabled())
+  await resources.getByRole('button', { name: 'Close' }).click()
   await page.getByRole('button', { name: 'Menu', exact: true }).click()
   await page.locator('.app-menu-item', { hasText: 'File' }).hover()
   await page.locator('.app-menu-sub').waitFor()
