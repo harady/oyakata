@@ -277,9 +277,11 @@ const goOnGiven = new Map<string, number>()
 const goOnSince = new Map<string, number>()
 /**
  * A turn given and not taken this soon (the session no longer ready by then) is asked for again:
- * another may have been given its own since.
+ * another may have been given its own since. Kept for most of the gap main leaves after a turn
+ * (GO_ON_GAP_MS, 30 s), in which no other is given its own, so a screen slow to settle does not
+ * cost the turn (and the 30 s everyone else then waits for nothing).
  */
-const GO_ON_GIVEN_MS = 5000
+const GO_ON_GIVEN_MS = 25_000
 /** How often a chat-only one waiting looks whether its turn has come. */
 const GO_ON_LOOK_MS = 1000
 /** The sessions the window shows in the panes of its workbench (see App.tsx). */
