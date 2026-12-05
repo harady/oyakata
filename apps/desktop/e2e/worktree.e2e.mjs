@@ -328,7 +328,7 @@ try {
   check('the sidebar link opens the saved issue', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestOpened)) === issueUrl))
   await page.locator('.pane .tab.on').click({ button: 'right' })
   await page.locator('.tab-menu .menu-item', { hasText: 'Copy branch name' }).click()
-  check('the tab’s menu copies the branch name', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === tree.branch)
+  check('the tab’s menu copies the branch name', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestClipboard)) === tree.branch))
   await shot('worktree-2-started.png')
   const startedRow = page.locator(`.sidebar .session[data-session-id="${started.id}"]`)
   await startedRow.click({ button: 'right' })

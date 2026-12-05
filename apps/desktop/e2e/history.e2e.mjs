@@ -87,6 +87,11 @@ const readmeFile = claudeFile(ids.readme, app, [
   // Renamed later: the latest title is the one shown.
   { type: 'custom-title', customTitle: 'Readme tidy', sessionId: ids.readme },
 ])
+// Two runs of a scheduled task: each begins with the task's name in a tag.
+for (const [i, ago] of [[1, 5], [2, 10]]) {
+  const id = `dddddddd-dddd-4ddd-8ddd-${String(i).padStart(12, '0')}`
+  claudeFile(id, app, [user(id, app, '<scheduled-task name="nightly-patrol">\nThis is an automated run.\n</scheduled-task>',`p${i}`, 'main', at(ago)), agent(id, app, 'Nothing new.', `q${i}`)])
+}
 const archivedFiles = []
 for (let i = 1; i <= 35; i++) {
   const id = `eeeeeeee-eeee-4eee-8eee-${String(i).padStart(12, '0')}`
@@ -209,7 +214,7 @@ try {
   const side = page.locator('.right-side')
   await side.getByRole('tab', { name: 'History' }).click()
   const rows = side.locator('.history-row')
-  const titles = async () => (await side.locator('.history-title').allInnerTexts()).map((s) => s.trim())
+  const titles = async () => (await side.locator('.history-row .history-title').allInnerTexts()).map((s) => s.trim())
   check('the History tab lists past conversations, read from the agents’ own files', await until(page, async () => (await rows.count()) > 0, 20000))
 
   // Of the workbench shown at first: its session is in app/.
@@ -222,12 +227,19 @@ try {
   check('a run no one talked with (grok -p) is left out', !shown.includes('A scripted grok run'))
   const readmeRow = rows.filter({ hasText: 'Readme tidy' })
   check('a row says where it was had, and on which branch', (await readmeRow.locator('.history-meta').innerText()).includes('app · main'), await readmeRow.locator('.history-meta').innerText())
+  check('runs of a scheduled task are not rows of their own, but one group of the list', !shown.includes('This is an automated run.') && (await side.locator('.history-group').count()) === 1)
+  const group = side.locator('.history-group')
+  await group.locator('.history-group-head').click()
+  check('the group opens to a row a task, with its count of runs', (await group.locator('.history-task').count()) === 1 && (await group.locator('.history-task .history-meta').innerText()).includes('2'), await group.innerText())
+  await group.locator('.history-task .history-head').click()
+  check('a task opens to its runs', (await group.locator('.history-row').count()) === 2)
+  await group.locator('.history-group-head').click()
   check('one a session of the app holds says so', (await rows.filter({ hasText: 'Held by a session already' }).locator('.history-in-app').count()) === 1)
 
   // All of them, and searching.
   await side.getByRole('radio', { name: 'All' }).click()
   check('All lists those of every folder', await until(page, async () => (await titles()).includes('Find the slow query in the report')))
-  check('the first page is limited and offers to read older files', (await rows.count()) === 32 && await side.getByRole('button', { name: 'Show more' }).isVisible())
+  check('the first page is limited and offers to read older files', (await rows.count()) === 30 && await side.getByRole('button', { name: 'Show more' }).isVisible())
   const search = side.getByRole('searchbox', { name: 'Search conversations' })
   const options = side.getByRole('button', { name: 'History options' })
   const historyOptions = side.getByRole('menu', { name: 'History options' })
@@ -250,7 +262,7 @@ try {
     await historyOptions.getByRole('menuitemcheckbox', { name, exact: true }).click()
   }
   await page.keyboard.press('Escape')
-  check('restoring all agents also restores pagination', await until(page, async () => (await rows.count()) === 32))
+  check('restoring all agents also restores pagination', await until(page, async () => (await rows.count()) === 30))
   await search.fill('Archived example 35')
   check('search reads further than the first page', await until(page, async () => (await titles()).join('|') === 'Archived example 35'))
   await search.fill('slow query')
