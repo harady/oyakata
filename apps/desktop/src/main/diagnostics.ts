@@ -7,8 +7,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { app, dialog, type BrowserWindow } from 'electron'
-import { aboutLines, makeRedactor, makeZip, parseState, type ZipEntry } from '@oyakata/core'
+import { aboutLines, makeRedactor, makeZip, parseState, vendorById, type ZipEntry } from '@oyakata/core'
 import { aboutFacts } from './about'
+import { agentVersion } from './agentCheck'
 import { logsFolder } from './appLog'
 import { openLocalPath } from './outsideApp'
 
@@ -31,7 +32,7 @@ function readLog(name: string): string {
 }
 
 /** The files of the bundle, with the names and places hidden. */
-export function diagnosticFiles(from: DiagnosticSources): ZipEntry[] {
+export async function diagnosticFiles(from: DiagnosticSources): Promise<ZipEntry[]> {
   const state = parseState(from.state)
   const sessions = state?.sessions ?? []
   const workbenches = state?.workbenches ?? []
@@ -42,6 +43,9 @@ export function diagnosticFiles(from: DiagnosticSources): ZipEntry[] {
     user: userInfo().username,
     places: [app.getPath('userData'), homedir()],
   })
+  // The agents the sessions use, each asked its version (at the same time: they are few).
+  const vendors = [...new Set(sessions.map((s) => s.vendor))]
+  const versions = await Promise.all(vendors.map(async (v) => `${vendorById(v).label}: ${(await agentVersion(v, vendorById(v).command).catch(() => '')) || 'not known'}`))
   const lines = sessions.map((s, i) => {
     const bits = [s.vendor, from.statusOf(s.id) ?? 'not-started', s.chatOnly ? 'chat' : s.view === 'chat' ? 'chat view' : 'terminal', s.launch?.model ? `model ${s.launch.model}` : '', s.vendorSessionId ? 'has a conversation' : '']
     return `session ${i + 1}: ${bits.filter(Boolean).join(', ')}`
@@ -51,6 +55,7 @@ export function diagnosticFiles(from: DiagnosticSources): ZipEntry[] {
     `Saved: ${new Date().toISOString()}`,
     `Sessions: ${sessions.length}`,
     `Workbenches: ${workbenches.length}`,
+    ...(versions.length ? ['', 'Agents:', ...versions] : []),
     '',
     ...lines,
     '',
@@ -69,7 +74,7 @@ const bytes = (n: number): string => (n < 1024 ? `${n} B` : `${Math.round(n / 10
  * would have saved is noted instead (`oyakataTestDiagnostics`).
  */
 export async function saveDiagnosticBundle(w: BrowserWindow, from: DiagnosticSources, hiddenWindow: boolean, ja: boolean): Promise<void> {
-  const files = diagnosticFiles(from)
+  const files = await diagnosticFiles(from)
   if (hiddenWindow) {
     ;(globalThis as { oyakataTestDiagnostics?: unknown }).oyakataTestDiagnostics = files
     return
