@@ -8,7 +8,9 @@ import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { isValidVendorSessionId, type ChatEntry } from '@oyakata/core'
 import { chatImageFolder } from './chatImages'
+import type { ChatFound, ChatPart } from '../shared/api'
 import type { ChatVendor } from './chatRead'
+import type { ChatRange } from './chatSearch'
 import type { ChatWorkerMessage, ChatWorkerRequest } from './chatWorker'
 import { StartsOverAndOver } from './startsOverAndOver'
 
@@ -192,6 +194,24 @@ export function readToolDetail(vendor: ChatVendor, vendorSessionId: string, tool
 /** The part of a conversation before `before`, for a reader given only its end (see readOlder in chatRead.ts). */
 export function readOlderChat(vendor: ChatVendor, vendorSessionId: string, before: number): Promise<{ entries: ChatEntry[]; from: number }> {
   return ask((id) => ({ kind: 'older', id, vendor, vendorSessionId, before }), { entries: [] as ChatEntry[], from: 0 })
+}
+
+/** Part of a conversation around `at`, for a reader that goes there (see readPart in chatRead.ts). */
+export function readChatPart(vendor: ChatVendor, vendorSessionId: string, at: number): Promise<ChatPart | null> {
+  return ask((id) => ({ kind: 'part', id, vendor, vendorSessionId, at }), null)
+}
+
+/** Part of a conversation from `after`, for a reader that reads on towards its end (see readNewer in chatRead.ts). */
+export function readNewerChat(vendor: ChatVendor, vendorSessionId: string, after: number): Promise<ChatPart | null> {
+  return ask((id) => ({ kind: 'newer', id, vendor, vendorSessionId, after }), null)
+}
+
+/**
+ * The messages and replies that `query` is in, in parts of a conversation a reader has not read
+ * (see chatSearch.ts). `key` names the reader's search: a newer one replaces it, which then gives null.
+ */
+export function findInChat(key: string, vendor: ChatVendor, vendorSessionId: string, query: string, ranges: ChatRange[]): Promise<ChatFound | null> {
+  return ask((id) => ({ kind: 'find', id, key, vendor, vendorSessionId, query, ranges }), null)
 }
 
 /** A whole conversation, read once (for a handoff), and where its file is (see chatRead.ts). */
