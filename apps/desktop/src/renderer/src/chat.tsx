@@ -3,7 +3,7 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
   beginCompaction,
   usesCodexAppServer,
@@ -12,11 +12,7 @@ import {
   type TranscriptView,
   formatChatQuote,
   filesChangedSince,
-  toolsIn,
-  type ChatShown,
-  type ChatTurnSteps,
   latestTodos,
-  summarizeToolRun,
   steeredIn,
   undelivered,
   unshownMessages,
@@ -40,16 +36,15 @@ import { ChatTasks } from './chatTasks'
 import { ChatFind, rangeOfChatMatch, type ChatFindMatch, type ChatFindOutside } from './chatFind'
 import { turnAtHeight, turnFrom, turnTops } from '../../shared/chatOutline'
 import { RowHeights, rowAtHeight, widthStep } from './chatHeights'
-import { runSentence } from './chatFormat'
 import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, Rewind, SentNow, type RewindRequest } from './chatContexts'
-import { openRows, useRememberedOpen } from './chatOpenRows'
+import { openRows } from './chatOpenRows'
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { WorkingRow } from './chatWorking'
 import { Composer, RUNNING } from './chatComposer'
 import { conversationFor, dropPart, readEarlier, readLater, readLatest, readPart, readWhole, useConversation } from './chatConversation'
-import { RowImages, ToolRunRow, TurnChangesCard } from './chatToolRows'
-import { ChatMessage, NO_SENDER, SenderOpener } from './chatMessage'
+import { NO_SENDER, SenderOpener } from './chatMessage'
+import { ShownBlock } from './chatBlocks'
 
 // App imports the type from here.
 export type { RewindRequest }
@@ -117,47 +112,6 @@ export function restoreChatViews(kept: unknown): void {
     const key = typeof v.key === 'string' ? v.key : undefined
     if (!chatViews.has(entry[0])) chatViews.set(entry[0], { atEnd: v.atEnd, from: v.from as number | null, index: v.index, top: v.top, ...(key ? { key } : {}) })
   }
-}
-
-/** One thing in the conversation as shown: a message, a tool call, a run of calls, or a folded turn's work. */
-// Older blocks keep the same object as the conversation grows. The language can change independently.
-const ShownBlock = memo(function ShownBlock(props: { block: ChatShown; language: ReturnType<typeof currentLanguage> }) {
-  const { block } = props
-  if (block.kind === 'turn-steps') return <TurnStepsRow steps={block} />
-  if (block.kind === 'turn-changes') return <TurnChangesCard id={block.id} files={block.files} toolIds={block.toolIds} cut={block.cut} />
-  if (block.kind === 'tool-run') return <ToolRunRow run={block} />
-  return <ChatMessage item={block} />
-})
-
-/**
- * The work of a finished turn before its answer (the agent's notes and its tool calls), as
- * one row: how many steps, and what the calls did. It opens to show them.
- */
-function TurnStepsRow(props: { steps: ChatTurnSteps }) {
-  const { blocks } = props.steps
-  const found = useContext(ChatFindTarget)
-  const showsMatch = !!found && blocks.some((block) => block.id === found)
-  const tools = toolsIn(blocks)
-  const { kinds, failed } = summarizeToolRun(tools)
-  const count = blocks.reduce((n, b) => n + (b.kind === 'tool-run' ? b.tools.length : 1), 0)
-  const remembered = useRememberedOpen(`turn-steps:${props.steps.id}`)
-  return (
-    <>
-      <details className="turn-steps" {...remembered} open={remembered.open || showsMatch}>
-        <summary>
-          <span className="turn-steps-count">{t(count === 1 ? '1 step' : '{n} steps', { n: count })}</span>
-          {kinds.length > 0 && <span className="turn-steps-sentence">· {runSentence(kinds)}</span>}
-          {failed > 0 && <span className="tool-run-failed">· {t('{n} failed', { n: failed })}</span>}
-          <RowImages tools={tools} />
-        </summary>
-        <div className="turn-steps-body">
-          {blocks.map((block) => (
-            <ShownBlock key={`${block.kind}:${block.id}`} block={block} language={currentLanguage()} />
-          ))}
-        </div>
-      </details>
-    </>
-  )
 }
 
 /** How long a sent message may stay unshown, the agent no longer busy, before it counts as not delivered. */
