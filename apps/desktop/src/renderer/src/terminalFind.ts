@@ -1,6 +1,6 @@
 import { SearchAddon, type ISearchOptions } from '@xterm/addon-search'
-import type { TerminalPalette } from '@oyakata/core'
 import { entries } from './terminalState'
+import { appearance, type Appearance } from './terminalAppearance'
 import type { Drawing } from './terminalTypes'
 
 /** How matches are marked, in each theme: all of them, and the current one more strongly. */
@@ -9,7 +9,7 @@ const SEARCH_MARKS = {
   dark: { matchBackground: '#5c4a12', activeMatchBackground: '#9a5a00', matchOverviewRuler: '#b08800', activeMatchColorOverviewRuler: '#e07000' },
 } as const
 
-function searchMarks(appearance: { theme: string; palette?: TerminalPalette; forcedColors: boolean }) {
+function searchMarks(appearance: Appearance) {
   const foreground = appearance.palette?.foreground
   if (!foreground || appearance.forcedColors) return SEARCH_MARKS[appearance.theme === 'light' ? 'light' : 'dark']
   const rgb = Number.parseInt(foreground.slice(1), 16)
@@ -33,7 +33,7 @@ function searchOf(e: Drawing): SearchAddon {
 }
 
 /** Finds the next (1) or previous (-1) match in a session's terminal, marking them all. False when there is none. */
-export function findMatch(sessionId: string, query: string, options: FindOptions, direction: 1 | -1, appearance: { theme: string; palette?: TerminalPalette; forcedColors: boolean }): boolean {
+export function findMatch(sessionId: string, query: string, options: FindOptions, direction: 1 | -1): boolean {
   const e = entries.get(sessionId)?.drawing
   if (!e || !query) return false
   const search = searchOf(e)
@@ -41,7 +41,7 @@ export function findMatch(sessionId: string, query: string, options: FindOptions
     caseSensitive: options.caseSensitive,
     regex: options.regex,
     incremental: options.incremental,
-    decorations: searchMarks(appearance),
+    decorations: searchMarks(appearance()),
   }
   try {
     return direction > 0 ? search.findNext(query, opts) : search.findPrevious(query, opts)

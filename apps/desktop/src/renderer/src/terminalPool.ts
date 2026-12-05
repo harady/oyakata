@@ -6,7 +6,7 @@
 
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
-import { Terminal, type ITheme } from '@xterm/xterm'
+import { Terminal } from '@xterm/xterm'
 import { quietSelectionRedraws } from './xtermQuietSelection'
 import { muteReplayReplies } from './xtermReplayInput'
 import type { TerminalLink } from './chatTerminal'
@@ -54,7 +54,6 @@ import {
   type AppSettings,
   type Session,
   type SessionStatus,
-  type TerminalPalette,
   type SessionWorktree,
   childrenAfter,
   describeChild,
@@ -75,12 +74,20 @@ import { entries, currentPool, poolElement, settingsSource, sessionsSource, know
 import type { Drawing, Entry, StatusListener, KnownVendorSession } from './terminalTypes'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo } from './terminalStores'
 import { hoveredLink, clearHoveredFor, showLinkMenu, openLink, pointAt, providePathLinks } from './terminalLinks'
-import { findMatch, type FindOptions } from './terminalFind'
+import { appearance, terminalTheme, applyAppearance, type Appearance } from './terminalAppearance'
+import { replaying, bottomLines, claudeCursorAtPromptStart, screenLines } from './terminalScreen'
 
 // What other files use of these lives with their owners now; the pool stays the one place they import from.
 export { childrenOf, childrenVersion, onChildren, infoOf, onInfo } from './terminalStores'
 export { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink, openWebLink, openTerminalLink } from './terminalLinks'
 export { clearSearch, onSearchResults, type FindOptions } from './terminalFind'
+export { screenLines } from './terminalScreen'
+export type { Appearance } from './terminalAppearance'
+
+/** Applies the theme, text, lines kept and cursor to every terminal, shown or parked. */
+export function setAppearance(next: Appearance): void {
+  applyAppearance(next, safeFit)
+}
 
 /** The shell each Shell session's terminal was started with (changing the setting does not change a running one). One started before this was kept is not here: its shell is not known. */
 const STARTED_SHELL_KEY = 'oyakata:started-shell:'
@@ -121,76 +128,6 @@ function screenChanged(id: string): void {
 
 type VendorSessionListener = (sessionId: string, vendorSessionId: string) => void
 const vendorSessionListeners = new Set<VendorSessionListener>()
-
-/** Terminal colors matching the app's light and dark palettes. */
-const TERMINAL_THEMES = {
-  light: { background: '#ffffff', foreground: '#171717', cursor: '#171717', selectionBackground: '#d9d9d9' },
-  dark: { background: '#1b1b1b', foreground: '#ededed', cursor: '#ededed', selectionBackground: '#3d3d3d' },
-  midnight: { background: '#121b2e', foreground: '#e5eefc', cursor: '#8dd9ff', selectionBackground: '#344b70' },
-} as const
-
-function forcedTerminalTheme(): ITheme {
-  const sample = document.createElement('span')
-  sample.style.cssText = 'position:fixed;visibility:hidden;forced-color-adjust:none;background:Canvas;color:CanvasText;border-color:Highlight;outline-color:HighlightText'
-  document.body.appendChild(sample)
-  const colors = getComputedStyle(sample)
-  const background = colors.backgroundColor
-  const foreground = colors.color
-  const selectionBackground = colors.borderTopColor
-  const selectionForeground = colors.outlineColor
-  sample.remove()
-  return { background, foreground, cursor: foreground, cursorAccent: background, selectionBackground, selectionForeground }
-}
-
-export interface Appearance {
-  theme: keyof typeof TERMINAL_THEMES
-  palette?: TerminalPalette
-  forcedColors: boolean
-  fontSize: number
-  /** Lines kept to scroll back to. */
-  scrollback: number
-  /** A CSS font list. */
-  fontFamily: string
-  /** The space a line takes, as a multiple of its text's height. */
-  lineHeight: number
-  padding: number
-  cursor: 'block' | 'bar' | 'underline'
-  cursorBlink: boolean
-}
-
-let appearance: Appearance = { theme: 'light', forcedColors: false, fontSize: 13, scrollback: 5000, fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace', lineHeight: 1, padding: 0, cursor: 'block', cursorBlink: true }
-
-let terminalTheme: ITheme = TERMINAL_THEMES.light
-
-/** Applies the theme, text, lines kept and cursor to every terminal, shown or parked. */
-export function setAppearance(next: Appearance): void {
-  const same = (Object.keys(next) as (keyof Appearance)[]).every((k) => next[k] === appearance[k])
-  if (same) return
-  // Fit again when the cells or the space for them change.
-  const resized = next.fontSize !== appearance.fontSize || next.fontFamily !== appearance.fontFamily || next.lineHeight !== appearance.lineHeight || next.padding !== appearance.padding
-  if (next.padding !== appearance.padding) document.documentElement.style.setProperty('--terminal-padding', `${next.padding}px`)
-  appearance = next
-  const palette = next.palette
-  if (next.forcedColors) terminalTheme = forcedTerminalTheme()
-  else if (palette) terminalTheme = { ...palette, cursor: palette.cursor ?? palette.foreground, cursorAccent: palette.background }
-  else terminalTheme = TERMINAL_THEMES[next.theme]
-  document.documentElement.style.setProperty('--terminal-background', terminalTheme.background ?? '')
-  for (const e of entries.values()) {
-    const d = e.drawing
-    if (!d) continue
-    d.term.options.theme = terminalTheme
-    d.term.options.minimumContrastRatio = next.forcedColors ? 7 : 1
-    d.term.options.fontSize = next.fontSize
-    d.term.options.fontFamily = next.fontFamily
-    d.term.options.lineHeight = next.lineHeight
-    d.term.options.cursorStyle = next.cursor
-    d.term.options.cursorBlink = next.cursorBlink
-    // Fewer lines drops the oldest beyond them; more keeps more from now on.
-    if (d.term.options.scrollback !== next.scrollback) d.term.options.scrollback = next.scrollback
-    // A parked terminal is fitted when it is shown again.
-    if (resized) safeFit(d)
-  }
-}
 
 let wired = false
 
@@ -281,10 +218,6 @@ function wireIpc(): void {
   })
 }
 
-function replaying(d: Drawing): boolean {
-  return d.awaitingReplay || d.replaying
-}
-
 function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boolean, size?: TerminalSize): void {
   if (again) {
     d.awaitingReplay = false
@@ -342,19 +275,6 @@ function readScreenSoon(id: string, e: Drawing): void {
     const mode = claudePermissionOnScreen(bottomLines(e, 12))
     if (mode) mergeInfo(id, { permission: mode })
   }, SCREEN_SETTLE_MS)
-}
-
-/**
- * The last lines of a terminal's screen that hold text (it need not be shown). An agent that
- * draws inline leaves the rest of a new screen blank below its own last line.
- */
-function bottomLines(e: Drawing, count: number): string[] {
-  const buffer = e.term.buffer.active
-  let end = buffer.baseY + e.term.rows
-  while (end > 0 && !buffer.getLine(end - 1)?.translateToString(true).trim()) end--
-  const lines: string[] = []
-  for (let y = Math.max(0, end - count); y < end; y++) lines.push(buffer.getLine(y)?.translateToString(true) ?? '')
-  return lines
 }
 
 /** A Codex turn ended: its conversation file has the turn's model, effort, permissions and tokens. */
@@ -473,16 +393,17 @@ function makeDrawing(session: Session, e: Entry): Drawing {
   host.className = 'term-host'
   poolElement().appendChild(host)
   const url = (target: string): TerminalLink => ({ kind: 'url', target, sessionId: session.id })
+  const look = appearance()
   const term = new Terminal({
     ...(e.released ? { cols: e.released.cols, rows: e.released.rows } : {}),
-    fontFamily: appearance.fontFamily,
-    fontSize: appearance.fontSize,
-    lineHeight: appearance.lineHeight,
-    cursorStyle: appearance.cursor,
-    cursorBlink: appearance.cursorBlink,
-    scrollback: appearance.scrollback,
-    theme: terminalTheme,
-    minimumContrastRatio: appearance.forcedColors ? 7 : 1,
+    fontFamily: look.fontFamily,
+    fontSize: look.fontSize,
+    lineHeight: look.lineHeight,
+    cursorStyle: look.cursor,
+    cursorBlink: look.cursorBlink,
+    scrollback: look.scrollback,
+    theme: terminalTheme(),
+    minimumContrastRatio: look.forcedColors ? 7 : 1,
     // Search marks its matches with decorations.
     allowProposedApi: true,
     // Links a program marks as such (OSC 8), as the web addresses below.
@@ -1745,13 +1666,6 @@ function mailNotNow(sessionId: string, vendor: string, midTurn = false): MailNot
   return null
 }
 
-/** The cursor is just after Claude Code's prompt, rather than after its example's words. */
-function claudeCursorAtPromptStart(drawing: Drawing): boolean {
-  const buffer = drawing.term.buffer.active
-  const row = buffer.getLine(buffer.baseY + buffer.cursorY)
-  return !!row && /^\s*❯\s+$/.test(row.translateToString(false, 0, buffer.cursorX))
-}
-
 /** How long a sign-in is waited for, its screen looked at, before it is let be. */
 const SIGN_IN_WATCH_MS = 10 * 60_000
 
@@ -1853,38 +1767,6 @@ export function chooseCodexModel(sessionId: string, menu: CodexModelSwitchMenu, 
   inputFreeAt.set(sessionId, now + KEY_STEP_MS)
   d.term.input(String(number), true)
   return true
-}
-
-/** The last lines shown in a session's terminal, as text, to read the choices of a selector. */
-export function screenLines(sessionId: string, count = 40, options: { withoutDim?: boolean; currentScreen?: boolean } = {}): string[] {
-  const e = entries.get(sessionId)?.drawing
-  if (!e?.opened || replaying(e)) return []
-  const buffer = e.term.buffer.active
-  const end = buffer.baseY + e.term.rows
-  const lines: string[] = []
-  // Faint text (a hint such as an empty input box's example) is left out when asked: it is not typed text.
-  const read = (line: ReturnType<typeof buffer.getLine>): string => {
-    if (!line) return ''
-    if (!options.withoutDim) return line.translateToString(true)
-    let text = ''
-    for (let x = 0; x < line.length; x++) {
-      const cell = line.getCell(x)
-      if (!cell || cell.getWidth() === 0) continue
-      text += cell.isDim() ? ' '.repeat(cell.getWidth()) : cell.getChars() || ' '
-    }
-    return text.trimEnd()
-  }
-  // A screen the output has not filled yet ends in blank lines; those are left out.
-  // Sending to a terminal must never recognize a prompt that has scrolled off its live screen.
-  for (let y = Math.max(options.currentScreen ? buffer.baseY : 0, end - count - e.term.rows); y < end; y++) {
-    const line = buffer.getLine(y)
-    const text = read(line)
-    // A line the terminal wrapped is joined back to the one it continues.
-    if (line?.isWrapped && lines.length) lines[lines.length - 1] += text
-    else lines.push(text)
-  }
-  while (lines.length && !lines[lines.length - 1]?.trim()) lines.pop()
-  return lines.slice(-count)
 }
 
 /**
@@ -2094,9 +1976,7 @@ export function holdTerminalSizes(hold: boolean): void {
 }
 
 /** Finds the next (1) or previous (-1) match in a session's terminal, marking them all. False when there is none. */
-export function find(sessionId: string, query: string, options: FindOptions, direction: 1 | -1): boolean {
-  return findMatch(sessionId, query, options, direction, appearance)
-}
+export { findMatch as find } from './terminalFind'
 
 function safeFit(e: Drawing): void {
   if (holdingSizes || !e.opened || replaying(e) || e.host.parentElement === currentPool()) return
