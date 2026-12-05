@@ -105,10 +105,15 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
     refresh(false)
     const timer = setInterval(() => refresh(false), REFRESH_MS)
     const onFocus = () => refresh(false)
+    const onVisibility = () => {
+      if (!document.hidden) refresh(false)
+    }
     window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisibility)
     return () => {
       clearInterval(timer)
       window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [refresh])
   useEffect(() => window.oyakata.onUsage(setReadings), [])

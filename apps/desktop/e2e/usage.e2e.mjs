@@ -295,7 +295,10 @@ try {
   app = await launch('')
   const live = await app.firstWindow()
   const agyLive = live.locator('.usage-vendor[data-vendor="antigravity"] .usage-pct')
-  await agyLive.waitFor({ timeout: 15000 })
+  await agyLive.waitFor({ timeout: 40000 }).catch(async (error) => {
+    console.error('Antigravity CLI invocations:', existsSync(agyRan) ? readFileSync(agyRan, 'utf8') : 'none')
+    throw error
+  })
   if (process.platform === 'win32') {
     const helperPid = Number(readFileSync(agyHelper, 'utf8'))
     const helperAlive = () => {
@@ -337,7 +340,7 @@ try {
 
   app = await launch('', '1.1.10')
   const old = await app.firstWindow()
-  for (let i = 0; i < 80 && callCount() < 4; i++) await old.waitForTimeout(100)
+  for (let i = 0; i < 180 && callCount() < 4; i++) await old.waitForTimeout(100)
   await old.waitForTimeout(1000)
   check('a CLI older than 1.1.11 is never asked for quota', callCount() === 4 &&
     JSON.parse(readFileSync(agyRan, 'utf8').trim().split('\n').at(-1)).args[0] === '--version')

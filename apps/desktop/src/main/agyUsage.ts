@@ -170,7 +170,7 @@ async function ask(command: string, inFront: () => boolean): Promise<VendorUsage
     const stat = statSync(program.file)
     const fingerprint = JSON.stringify([command, program.file, stat.size, stat.mtimeMs])
     if (checked?.fingerprint !== fingerprint) {
-      const result = await probe(program, ['--version'], env, 5_000)
+      const result = await probe(program, ['--version'], env, 12_000)
       const match = /(?:^|\s)v?(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?(?=$|\s)/m.exec(result.text)
       const major = Number(match?.[1])
       const minor = Number(match?.[2])
