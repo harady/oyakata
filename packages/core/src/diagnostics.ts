@@ -24,6 +24,19 @@ export interface RedactNames {
 /** Names shorter than this are left alone: they would mask ordinary words. */
 const NAME_MIN = 3
 
+/**
+ * Words that are not hidden even when a person gave one as a name: the app's own name and the
+ * agents' companies are what a report needs to read, and common words would mask the log.
+ */
+const KEEP = new Set(['oyakata', 'claude', 'codex', 'grok', 'gemini', 'anthropic', 'openai', 'google', 'xai', 'main', 'chat', 'terminal', 'shell', 'session', 'sessions', 'workbench', 'default', 'new', 'untitled', 'home', 'test', 'app', 'error', 'warn', 'info', 'electron', 'node'])
+
+/** A name found whole: one made of letters and digits is not found inside a longer word. */
+function nameRe(name: string, flags: string): RegExp {
+  const lead = /^[\p{L}\p{N}_]/u.test(name) ? '(?<![\\p{L}\\p{N}_])' : ''
+  const tail = /[\p{L}\p{N}_]$/u.test(name) ? '(?![\\p{L}\\p{N}_])' : ''
+  return new RegExp(lead + escape(name) + tail, flags + 'u')
+}
+
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** A path in either slash style, the way it may be written in a log. */
@@ -42,9 +55,9 @@ export function makeRedactor(names: RedactNames): (text: string) => string {
     const seen = new Set<string>()
     list.forEach((name) => {
       const n = name.trim()
-      if (n.length < NAME_MIN || seen.has(n)) return
+      if (n.length < NAME_MIN || seen.has(n) || KEEP.has(n.toLowerCase())) return
       seen.add(n)
-      steps.push([new RegExp(escape(n), 'g'), `<${kind}-${seen.size}>`])
+      steps.push([nameRe(n, 'g'), `<${kind}-${seen.size}>`])
     })
   }
   // A name that holds another is hidden first.
@@ -52,7 +65,7 @@ export function makeRedactor(names: RedactNames): (text: string) => string {
   named(byLength(names.sessions), 'session')
   named(byLength(names.workbenches), 'workbench')
   named(byLength(names.folders.map((f) => f.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '')), 'name')
-  if (names.user.trim().length >= NAME_MIN) steps.push([new RegExp(escape(names.user.trim()), 'gi'), '<user>'])
+  if (names.user.trim().length >= NAME_MIN) steps.push([nameRe(names.user.trim(), 'gi'), '<user>'])
   const mail = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g
   return (text: string): string => {
     let out = text

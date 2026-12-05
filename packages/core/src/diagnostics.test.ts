@@ -39,3 +39,10 @@ test('a zip holds the files, readable back with the right sums', () => {
   assert.equal(new TextDecoder().decode(zip.subarray(30 + 5, 30 + 5 + 5)), 'hello')
   assert.equal(crc32(new TextEncoder().encode('123456789')), 0xcbf43926)
 })
+
+test('a name is found whole, not inside a longer word; the app and the agents are not hidden', () => {
+  const hide = makeRedactor({ ...names, workbenches: ['Oyakata', 'Main', 'chat', 'Claude', 'work'], sessions: ['Fix'], user: 'ali' })
+  assert.equal(hide('Oyakata 0.0.46 started (Main, chat, Claude Code)'), 'Oyakata 0.0.46 started (Main, chat, Claude Code)')
+  assert.equal(hide('network Fixture Fix it, alice'), 'network Fixture <session-1> it, alice')
+  assert.equal(hide('a work-tree'), 'a <workbench-1>-tree')
+})
