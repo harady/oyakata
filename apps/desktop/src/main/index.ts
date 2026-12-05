@@ -84,12 +84,14 @@ import {
   cleanFolder,
   devDataFolderName,
   installsUpdatesOnQuit,
+  compactsIdleClaude,
   parseSettings,
   themeSetting,
   parseClaudeStatusLineInfo,
   isNetworkPath,
   keepAwakeMode,
   type AppSettings,
+  type ContextUsage,
   hasLaunchOptions,
   parseClaudePeer,
   peerNameFor,
@@ -496,6 +498,16 @@ const sha256Hex = (text: string): string => createHash('sha256').update(text).di
 const claudeSessions = new Set<string>()
 /** What each Claude Code session last said about itself, so only a change is sent. */
 const lastAgentInfo = new Map<string, string>()
+/** How full each Claude Code session last said its context window was: when to compact it (see sessionMail.ts). */
+const lastContext = new Map<string, ContextUsage>()
+
+/** How full a session's context window is now, as its agent last said; undefined when it has not said. */
+function contextOf(sessionId: string): ContextUsage | undefined {
+  const said = lastContext.get(sessionId)
+  if (said) return said
+  const session = parseState(appState())?.sessions.find((s) => s.id === sessionId)
+  return session?.vendor === 'codex' && session.vendorSessionId ? readCodexInfo(session.vendorSessionId)?.context : undefined
+}
 
 /**
  * A Claude Code status line payload: the plan's usage, and what the session says about
@@ -506,6 +518,7 @@ function onStatusLine(payload: unknown, sessionId: string): void {
   if (!sessionId || !ptys.has(sessionId)) return
   const info = parseClaudeStatusLineInfo(payload)
   if (!info) return
+  if (info.context) lastContext.set(sessionId, info.context)
   const key = JSON.stringify(info)
   if (lastAgentInfo.get(sessionId) === key) return
   lastAgentInfo.set(sessionId, key)
@@ -1981,6 +1994,7 @@ function registerIpc(): void {
         markTails.delete(req.sessionId)
         claudeSessions.delete(req.sessionId)
         lastAgentInfo.delete(req.sessionId)
+        lastContext.delete(req.sessionId)
         codexSessions.delete(req.sessionId)
         releaseSession(req.sessionId)
         removeHookSettings(req.sessionId)
@@ -3211,6 +3225,8 @@ app.whenReady().then(async () => {
         return codexServerStartMail(id, text, beforeSend, later)
       },
       command: (id, text) => phoneAct(id, { kind: 'command', text }),
+      context: contextOf,
+      compactsIdle: () => compactsIdleClaude(savedSettings()),
       delegated: (id, plain) => delegated.asked(id, plain),
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window
       // needed. So does Claude Code, as it does one a person sends while it works: written to its

@@ -335,6 +335,9 @@ export const ja: Readonly<Record<string, string>> = {
   'Agent status hooks': 'エージェントの状態フック',
   'Estimate status from terminal activity when turned off. Applies when a Claude Code or Codex terminal starts.':
     'オフの場合は端末の動きから状態を推定します。Claude Code または Codex の端末を起動したときに適用されます。',
+  'Compact idle Claude conversations': '手が空いた Claude の会話をコンパクトする',
+  'A Claude Code conversation over 200,000 tokens that has waited nearly an hour is compacted before its cache expires, so the next turn does not read it all again.':
+    '20 万トークンを超える Claude Code の会話が 1 時間近く待っていると、キャッシュが切れる前にコンパクトします。次のターンで会話を全部読み直さずに済みます。',
   'Clear status filter ({status})': '状態の絞り込みを解除（{status}）',
   'Group by': 'グループ化',
   'Sort by': '並び替え',

@@ -17,6 +17,7 @@ import {
   editorWordWrap,
   TERMINAL_FONT_FAMILY_DEFAULT,
   installsUpdatesOnQuit,
+  compactsIdleClaude,
   themeSetting,
   updateSettings,
   languageSetting,
@@ -189,6 +190,15 @@ test('a downloaded update is installed on quit unless turned off', () => {
   assert.equal(installsUpdatesOnQuit(parseState(JSON.parse(JSON.stringify(off)))!.settings), false)
   const on = updateSettings(off, { installUpdatesOnQuit: true })
   assert.equal('installUpdatesOnQuit' in on.settings!, false, 'the default is not stored')
+})
+
+test('idle Claude Code conversations are compacted unless turned off', () => {
+  const fresh = createInitialState()
+  assert.equal(compactsIdleClaude(fresh.settings), true)
+  const off = updateSettings(fresh, { compactIdleClaude: false })
+  assert.equal(compactsIdleClaude(parseState(JSON.parse(JSON.stringify(off)))!.settings), false)
+  const on = updateSettings(off, { compactIdleClaude: true })
+  assert.equal('compactIdleClaude' in on.settings!, false, 'the default is not stored')
 })
 
 test('the language follows the system until one is chosen, and only a choice is stored', () => {

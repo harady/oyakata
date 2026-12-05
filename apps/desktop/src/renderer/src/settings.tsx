@@ -8,6 +8,7 @@ import {
   defaultSessionView,
   hasLaunchOptions,
   allowsSkippingPermissions,
+  compactsIdleClaude,
   installsUpdatesOnQuit,
   notificationDelivery,
   newSessionDefaults,
@@ -141,6 +142,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     ...Object.fromEntries(VENDORS.map((v) => [`agent-${v.id}`, vendorProgram(v.id)])),
     'allow-skipping-permissions': ['Permissions', 'Allow agents to run without asking'],
     'agent-status-hooks': 'Agent status hooks',
+    'compact-idle-claude': ['Compact idle Claude conversations', 'Compact'],
     'other-agents': 'Other agents',
     'project-tools': ['Project tools', 'MCP servers', 'Skills', 'Plugins'],
   },
@@ -967,6 +969,14 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
         </label>
       </div>
       <p className="hint setting-note">{t('Estimate status from terminal activity when turned off. Applies when a Claude Code or Codex terminal starts.')}</p>
+      <div className="setting" {...settingTarget('compact-idle-claude')}>
+        <label className="check">
+          <input type="checkbox" checked={compactsIdleClaude(props.settings)}
+            onChange={(e) => props.update((s) => updateSettings(s, { compactIdleClaude: e.target.checked }))} />
+          {t('Compact idle Claude conversations')}
+        </label>
+      </div>
+      <p className="hint setting-note">{t('A Claude Code conversation over 200,000 tokens that has waited nearly an hour is compacted before its cache expires, so the next turn does not read it all again.')}</p>
       <ul className="agent-rows">
         {AGENT_VENDORS.map((v) => (
           <AgentRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />

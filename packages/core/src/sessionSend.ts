@@ -26,6 +26,11 @@ export interface SessionSendRequest {
   message?: string
   /** A file to read the message from (UTF-8), as given: read by the app, from where the command runs. */
   file?: string
+  /**
+   * `--compact`: the next work is unlike what the other session did, so its conversation, if it is
+   * large, is compacted first and the message typed in once that is over (see compactsBeforeMail).
+   */
+  compact?: true
 }
 
 /**
@@ -90,6 +95,8 @@ export const SESSION_SEND_HELP = [
   '                            once its turn is over, saying it came from this session',
   '      --message <text>      The message (or give it as the last words)',
   '      --file <path>         Read the message from a file (UTF-8)',
+  '      --compact             For work unlike what it did: if its conversation is large,',
+  '                            compact it first, and type the message in once that is over',
   '  session read <name> [--last <n>]',
   '                            Print the latest turns of a session\'s conversation (Claude',
   `                            Code, Codex): what it was asked and answered (default ${SESSION_READ_DEFAULT_TURNS})`,
@@ -196,6 +203,7 @@ export function parseSessionSend(rest: readonly string[]): SessionSendRequest | 
   const usage = 'as in: oyakata session send --to "Docs" "The tests pass now"'
   const given: Record<string, string> = {}
   const words: string[] = []
+  let compact = false
   for (let i = 0; i < rest.length; i++) {
     const word = rest[i]!
     // After --, everything is the message (one that starts with -- itself).
@@ -205,6 +213,11 @@ export function parseSessionSend(rest: readonly string[]): SessionSendRequest | 
     }
     if (!word.startsWith('--')) {
       words.push(word)
+      continue
+    }
+    if (word === '--compact') {
+      if (compact) return { ok: false, message: 'oyakata: give --compact once' }
+      compact = true
       continue
     }
     const eq = word.indexOf('=')
@@ -222,10 +235,10 @@ export function parseSessionSend(rest: readonly string[]): SessionSendRequest | 
   }
   if (given.file !== undefined) {
     if (!given.file.trim() || /[\0\r\n]/.test(given.file)) return { ok: false, message: 'oyakata: --file needs a file' }
-    return { kind: 'session-send', to, file: given.file }
+    return { kind: 'session-send', to, file: given.file, ...(compact ? { compact: true as const } : {}) }
   }
   const message = checkedMessage(given.message ?? words.join(' '))
-  return typeof message === 'string' ? { kind: 'session-send', to, message } : message
+  return typeof message === 'string' ? { kind: 'session-send', to, message, ...(compact ? { compact: true as const } : {}) } : message
 }
 
 /** A message as it will be sent, or why it cannot be. */
