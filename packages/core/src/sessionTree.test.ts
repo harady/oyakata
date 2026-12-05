@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addSession, createInitialState, nestStartedSessions, parseState, savedState, setLaunchParent } from './index.ts'
+import { addSession, createInitialState, nestStartedSessions, parseState, savedState, setLaunchParent, setSessionsParent, parentsInList } from './index.ts'
 
 const s = (id: string, startedById?: string) => ({ id, ...(startedById ? { startedById } : {}) })
 const order = (list: { session: { id: string }; depth: number }[]) => list.map((x) => `${'>'.repeat(x.depth)}${x.session.id}`).join(' ')
@@ -50,4 +50,34 @@ test('an open conversation is told once where it was launched from, found or not
   assert.equal(setLaunchParent(state, id, '../x').sessions[0]?.launchedFrom, undefined)
   assert.equal(parseState(savedState(none))!.sessions[0]?.launchChecked, true)
   assert.equal(parseState(savedState(found))!.sessions[0]?.launchedFrom, PARENT)
+})
+
+test('a session put under another by hand beats who started it, and taking it out beats both', () => {
+  const x = (id: string, more: object = {}) => ({ id, ...more })
+  // By hand: under b although a started it.
+  assert.equal(order(nestStartedSessions([x('a'), x('b'), x('c', { startedById: 'a', nestedUnder: 'b' })])), 'a b >c')
+  // Taken out: flat although a started it, and although its conversation was launched from another.
+  assert.equal(order(nestStartedSessions([x('a', { vendorSessionId: 'va' }), x('c', { startedById: 'a', launchedFrom: 'va', nestedUnder: '' })])), 'a c')
+  // The one chosen is not in the list: back to where it would be.
+  assert.equal(order(nestStartedSessions([x('a'), x('c', { startedById: 'a', nestedUnder: 'gone' })])), 'a >c')
+  // A ring by hand loses none.
+  assert.equal(order(nestStartedSessions([x('a', { nestedUnder: 'b' }), x('b', { nestedUnder: 'a' })])), 'a >b')
+})
+
+test('putting sessions under one is kept, never under themselves or their own, and is saved', () => {
+  let state = addSession(createInitialState(), { vendor: 'claude', cwd: '/w' }).state
+  state = addSession(state, { vendor: 'claude', cwd: '/w' }).state
+  state = addSession(state, { vendor: 'claude', cwd: '/w' }).state
+  const [a, b, c] = state.sessions.map((s) => s.id) as [string, string, string]
+  const under = setSessionsParent(state, [b, c], a)
+  assert.deepEqual(under.sessions.map((s) => s.nestedUnder), [undefined, a, a])
+  // Under its own child, or itself: unchanged for that one.
+  const ring = setSessionsParent(under, [a, b], b)
+  assert.deepEqual(ring.sessions.map((s) => s.nestedUnder), [undefined, a, a])
+  assert.equal(setSessionsParent(under, [a], 'nowhere'), under)
+  const out = setSessionsParent(under, [b], '')
+  assert.equal(out.sessions[1]?.nestedUnder, '')
+  assert.equal([...parentsInList(out.sessions)].map(([k, v]) => k + v).join(), c + a)
+  assert.deepEqual(parseState(savedState(out))!.sessions.map((s) => s.nestedUnder), [undefined, '', a])
+  assert.equal(parseState(savedState({ ...out, sessions: out.sessions.map((s) => ({ ...s, nestedUnder: '../x' })) }))!.sessions[0]?.nestedUnder, undefined)
 })
