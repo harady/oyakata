@@ -1,9 +1,11 @@
 // A long conversation is read from its end, and what came before when the chat is scrolled up to
 // it. Read whole, a conversation of more than a gigabyte took the chat seconds to show and the page
 // hundreds of megabytes to keep, mostly turns nobody scrolls back to. Here a conversation of about
-// 26 MB is opened: the page is given only its last 8 MB, and shows its latest turn. Scrolled to the
-// top, the part before comes in above, a few megabytes at a time, while the view stays on the turn
-// it was on, until the first turn is reached. The main thread's own work is watched as it is read.
+// 26 MB is opened: the page is given only its last 8 MB, and shows its latest turn. Scrolled up a
+// little at a time, as a wheel does, the part before comes in above as the top of what is read is
+// reached, a few megabytes at a time, while the view stays on the turn it was on, until the first
+// turn is reached. (Dragged far up at once, the scrollbar goes to the part there instead, see
+// chat-full-scrollbar.e2e.mjs.) The main thread's own work is watched as it is read.
 //
 //   pnpm build && node e2e/chat-from-the-end.e2e.mjs
 import assert from 'node:assert/strict'
@@ -108,7 +110,7 @@ try {
   assert.ok(firstQuestion > TURNS / 2, 'the turns long before are not given')
   assert.ok((await mostHeld()) < HELD_MAX_MS)
 
-  // Scrolled to the top: the part before comes in above, and the view stays on the turn it was on.
+  // Scrolled up to the top of what is read: the part before comes in above, and the view stays on the turn it was on.
   // The turn at the top of the view as the part before is asked for, kept to look at once it is in.
   await page.evaluate(() => {
     window.asked = []
@@ -131,14 +133,27 @@ try {
       el.scrollTop = 0
       el.dispatchEvent(new Event('scroll'))
     })
+  // Up a little at a time, as a wheel does (never past what is read in one step), until the part
+  // before is asked for, or the list goes no further.
+  const stepUp = () =>
+    list.evaluate(async (el) => {
+      const asked = window.asked.length
+      for (let step = 0; step < 3000; step++) {
+        const was = el.scrollTop
+        el.scrollTop -= Math.round(el.clientHeight * 0.9)
+        el.dispatchEvent(new Event('scroll'))
+        await new Promise((r) => setTimeout(r, 20))
+        if (window.asked.length > asked || el.scrollTop === was) return
+      }
+    })
   const reachedStart = () => list.getByText('Question 0', { exact: true }).count().then((n) => n > 0)
   await watch()
   let reads = 0
   for (let tries = 0; !(await reachedStart()); tries++) {
     assert.ok(tries < 30, 'the first turn is reached')
     const asked = await page.evaluate(() => window.asked.length)
-    await toTop()
-    // The part before asked for (or, the window having been further down, the top of it reached first).
+    await stepUp()
+    // The part before asked for (or the top of the list reached).
     const more = await page.waitForFunction((n) => window.asked.length > n, asked, { timeout: 3000 }).then(() => true, () => false)
     if (!more) continue
     reads++

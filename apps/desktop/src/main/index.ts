@@ -130,7 +130,7 @@ import { projectTools } from './projectTools'
 import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { stopHiddenRuns } from './hiddenRun'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
-import { findInChat, readChatPart, readCodexInfo, readConversation, readNewerChat, readOlderChat, readToolDetail, refreshChatFolders, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
+import { findInChat, outlineChat, readChatPart, readCodexInfo, readConversation, readNewerChat, readOlderChat, readToolDetail, refreshChatFolders, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState, worktreeHasChanges } from './worktrees'
 import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, repoOf, setSessionFolders, stageChangeFile, stageDiffHunk, changeConflict, abortGitOperation, discardChangeFile, gitOperation } from './changes'
@@ -1050,6 +1050,15 @@ function registerIpc(): void {
     if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' || !Number.isSafeInteger(at) || (at as number) < 0) return null
     try {
       return await (newer === true ? readNewerChat(vendor, vendorSessionId, at as number) : readChatPart(vendor, vendorSessionId, at as number))
+    } catch {
+      return null
+    }
+  })
+  // How long a long conversation's chat would be, turn by turn, for the parts it has not read.
+  ipcMain.handle('chat:outline', async (_e, vendor: unknown, vendorSessionId: unknown) => {
+    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return null
+    try {
+      return await outlineChat(vendor, vendorSessionId)
     } catch {
       return null
     }

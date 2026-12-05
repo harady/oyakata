@@ -165,14 +165,26 @@ try {
     new MutationObserver(() => { if (document.querySelector('.chat-later')) window.laterShown = true })
       .observe(document.querySelector('.pane .chat'), { childList: true, subtree: true })
   })
-  for (let tries = 0; (await lastShown()) <= partEnd; tries++) {
-    assert.ok(tries < 200, 'what comes after the part is read')
-    await list.evaluate((el) => {
-      el.scrollTop = el.scrollHeight
+  // Down a little at a time, as a wheel does (never past what is read in one step: dragged far down
+  // at once, the scrollbar goes to the part there instead), waiting while what comes after is read.
+  const reachedPastPart = await list.evaluate(async (el, past) => {
+    const chat = el.closest('.chat')
+    const lastShown = () => Math.max(...[...el.querySelectorAll(':scope > .chat-user')].map((c) => Number(c.textContent.match(/Question (\d+)/)?.[1] ?? -1)))
+    for (let step = 0; step < 5000; step++) {
+      if (lastShown() > past) return true
+      if (chat.querySelector('.chat-later')) {
+        await new Promise((r) => setTimeout(r, 50))
+        continue
+      }
+      const was = el.scrollTop
+      el.scrollTop += Math.round(el.clientHeight * 0.9)
       el.dispatchEvent(new Event('scroll'))
-    })
-    await page.waitForTimeout(250)
-  }
+      await new Promise((r) => setTimeout(r, 20))
+      if (el.scrollTop === was && !chat.querySelector('.chat-later')) return false
+    }
+    return false
+  }, partEnd)
+  assert.ok(reachedPastPart, 'what comes after the part is read')
   console.log(`scrolled down from the part (to question ${partEnd}): read on to question ${await lastShown()}`)
   assert.ok(await page.evaluate(() => window.laterShown), 'it says it is reading what comes after')
   assert.equal(await chat.getByText(`Answer ${TURNS - 1}.`, { exact: true }).count(), 0, 'the end is not read yet')

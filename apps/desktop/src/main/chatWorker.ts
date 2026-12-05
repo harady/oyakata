@@ -8,6 +8,7 @@ import type { ChatEntry } from '@oyakata/core'
 import { imagesWritten, setChatImageFolder } from './chatImages'
 import { newReading, readConversation, readingAt, readNew, readNewer, readOlder, readPart, readToolDetail, type ChatVendor, type Reading } from './chatRead'
 import type { ChatRange } from './chatSearch'
+import { outlineConversation } from './chatOutline'
 
 export type ChatWorkerRequest =
   | { kind: 'images'; folder: string }
@@ -23,6 +24,7 @@ export type ChatWorkerRequest =
   | { kind: 'newer'; id: number; vendor: ChatVendor; vendorSessionId: string; after: number }
   /** `key`: whose search it is; a newer one with the same key replaces it. */
   | { kind: 'find'; id: number; key: string; vendor: ChatVendor; vendorSessionId: string; query: string; ranges: ChatRange[] }
+  | { kind: 'outline'; id: number; vendor: ChatVendor; vendorSessionId: string }
 
 export type ChatWorkerMessage =
   /** `before`: the reading started there, from the end of the file (see readNew). */
@@ -181,5 +183,8 @@ parentPort?.on('message', (m: ChatWorkerRequest) => {
       })
       return
     }
+    case 'outline':
+      void answer(m.id, () => outlineConversation(m.vendor, m.vendorSessionId))
+      return
   }
 })

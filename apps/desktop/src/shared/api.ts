@@ -4,12 +4,15 @@
 import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PullRequestCheck } from '@oyakata/core'
 import type { GitHubBudgetRow, PullRequestActivity, SystemRoom } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
+import type { ChatOutline } from './chatOutline'
 
 /** Part of a conversation, from where a line starts to the end of its last whole line. */
 export interface ChatPart {
   entries: ChatEntry[]
   from: number
   to: number
+  /** What the line the part was read around is (its first message, reply or call), for a chat to show it. */
+  landing?: string
   /** It runs to the end of the file (all but a line still being written). */
   end: boolean
   /** The file's size when it was read. */
@@ -735,6 +738,8 @@ export interface OyakataApi {
    * starts to where one starts, null for the end). A newer search of the same chat replaces it: null.
    */
   findInChat(sessionId: string, vendor: VendorId, vendorSessionId: string, query: string, ranges: [number, number | null][]): Promise<ChatFound | null>
+  /** An outline of a conversation, turn by turn, to tell how long the parts a chat has not read would be. */
+  outlineChat(vendor: VendorId, vendorSessionId: string): Promise<ChatOutline | null>
   /** A whole conversation, read once, and where its file is (for a handoff). */
   readConversation(vendor: VendorId, vendorSessionId: string): Promise<{ entries: ChatEntry[]; path: string | null }>
   /** Some tool calls of a conversation read again in full, with their results (the page keeps old ones short). */

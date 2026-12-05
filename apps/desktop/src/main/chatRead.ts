@@ -324,9 +324,24 @@ export function readPart(vendor: ChatVendor, vendorSessionId: string, at: number
     const half = END_BYTES / 2
     const from = at <= half ? 0 : lineStartNear(fd, at - half, at)
     // Past the line at `at`, however long the lines before it.
-    return partFrom(fd, vendor, from, Math.max(from + END_BYTES, at + 1), size)
+    const part = partFrom(fd, vendor, from, Math.max(from + END_BYTES, at + 1), size)
+    const landing = landingAt(fd, vendor, at, part.to)
+    return landing ? { ...part, landing } : part
   })
 }
+
+/** What the line at `at` (where one starts) shows first: its message, reply or call, as `kind:id`. */
+function landingAt(fd: number, vendor: ChatVendor, at: number, to: number): string | undefined {
+  if (at >= to) return
+  const data = readAt(fd, at, Math.min(to - at, LANDING_MAX))
+  const end = data.indexOf(0x0a)
+  if (end === -1) return
+  const shown = entriesOfLine(vendor, data.subarray(0, end).toString('utf8'), at).find((e) => e.kind === 'user' || e.kind === 'text' || e.kind === 'tool')
+  return shown && 'id' in shown ? `${shown.kind}:${shown.id}` : undefined
+}
+
+/** The longest line whose first message is told (see landingAt): a question with pictures can be megabytes. */
+const LANDING_MAX = 16 * 1024 * 1024
 
 /**
  * About END_BYTES of a conversation from `after` (where the part a reader has ends), for one that
