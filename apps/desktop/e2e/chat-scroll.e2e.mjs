@@ -114,6 +114,20 @@ try {
   const list = page.locator('.chat-list')
   await list.getByText(`Answer ${TURNS - 1}.`).waitFor({ timeout: 30000 })
   const onPage = () => list.locator('> :not(.chat-history-space)').count()
+  // The rows drawn that are not in view: only a few on each side of it (see CHAT_OVERSCAN in the chat).
+  const beyondView = () =>
+    list.evaluate((el) => [...el.children].filter((row) => !row.classList.contains('chat-history-space') && (row.offsetTop + row.offsetHeight <= el.scrollTop || row.offsetTop >= el.scrollTop + el.clientHeight)).length)
+  // A scroll by `px`, drawn before the next (as one reads, not a fling).
+  const step = async (px) => {
+    await scroll(px)
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  }
+  // Only the rows near the view are drawn: the view moves by `px` at a time until a question's is.
+  const drawn = (question) => list.evaluate((el, question) => [...el.querySelectorAll(':scope > .chat-user')].some((c) => c.textContent.trim() === question), question)
+  const scrollUntilDrawn = async (question, px) => {
+    for (let i = 0; i < 80 && !(await drawn(question)); i++) await step(px)
+    return drawn(question)
+  }
   const scrollHeight = () => list.evaluate((el) => el.scrollHeight)
   const scroll = (to) =>
     list.evaluate((el, to) => {
@@ -146,7 +160,8 @@ try {
 
   check('a long conversation opens at its end', await atEnd())
   const kept = await onPage()
-  check('with only its end on the page', kept <= 90 && kept >= 40, String(kept))
+  const keptBeyond = await beyondView()
+  check('with only the rows in view on the page, and a few above them', kept > keptBeyond && keptBeyond <= 12, `${kept} rows, ${keptBeyond} of them out of view`)
   const fullHeight = await scrollHeight()
   const drawnHeight = await list.evaluate((el) => {
     const rows = [...el.children].filter((child) => !child.classList.contains('chat-history-space'))
@@ -181,27 +196,28 @@ try {
   const heights = [await scrollHeight()]
   const questions = [questionAt]
   const counts = [await onPage()]
+  const beyond = [await beyondView()]
   for (let i = 0; i < 4; i++) {
     await scroll(-2400)
     questionAt = await firstQuestionInView()
     heights.push(await scrollHeight())
     counts.push(await onPage())
+    beyond.push(await beyondView())
     questions.push(questionAt)
   }
   check('scrolling up through several windows keeps reaching earlier questions', questions.every((q, i) => Number.isFinite(q) && (i === 0 || q < questions[i - 1])), questions.join(' → '))
   check('the scroll range stays close to its initial size', heights.every(rangeIsStable), [fullHeight, ...heights].join(' → '))
-  check('reading further never accumulates more history rows on the page', counts.every((count) => count <= kept + 1), counts.join(' → '))
-  // Back down over rows drawn on the way up (half the way: not past them, to rows not drawn yet):
-  // they keep the room they took when they were drawn, so the scroll range does not change.
+  check('reading further draws only the rows in view and a few around them', beyond.every((b) => b <= 24), `${counts.join(' → ')} rows, ${beyond.join(' → ')} out of view`)
+  // Up a little at a time, as one reads (each row on the way drawn), then back down the same way:
+  // the rows keep the room they took when they were drawn, so the scroll range does not change.
+  for (let i = 0; i < 8; i++) await step(-300)
   const upHeight = await scrollHeight()
-  for (let i = 0; i < 2; i++) {
-    await scroll(2400)
-    // As the scrolling up above, each step is drawn before the next.
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
-  }
+  const upAt = await firstQuestionInView()
+  check('read up a little at a time, the rows above come in', upAt < questions.at(-1), `question ${questions.at(-1)} → ${upAt}`)
+  for (let i = 0; i < 8; i++) await step(300)
   const downAt = await firstQuestionInView()
-  check('back down over rows drawn before, the scroll range stays as it was', downAt > questions.at(-1) && await until(page, async () => Math.abs((await scrollHeight()) - upHeight) <= 2),
-    `${upHeight} → ${await scrollHeight()}, question ${questions.at(-1)} → ${downAt}`)
+  check('back down over rows drawn before, the scroll range stays as it was', downAt > upAt && await until(page, async () => Math.abs((await scrollHeight()) - upHeight) <= 2),
+    `${upHeight} → ${await scrollHeight()}, question ${upAt} → ${downAt}`)
   await scroll({ fraction: 0.7 })
   questionAt = await firstQuestionInView()
   check('a jump into the space below also draws the right part', questionAt > TURNS * 0.6 && questionAt < TURNS * 0.8, String(questionAt))
@@ -221,7 +237,7 @@ try {
   await list.getByText('A new answer arrives.').waitFor()
   check('the button brings the view back to the latest', await until(page, atEnd))
   check('and goes', await until(page, async () => (await button.count()) === 0))
-  check('the older blocks leave the page again', await until(page, async () => (await onPage()) <= kept + 1), String(await onPage()))
+  check('the older blocks leave the page again', await until(page, async () => (await beyondView()) <= 12), String(await beyondView()))
   check('the keyboard stays in the message box, with what was typed', await page.evaluate(() => document.activeElement?.tagName === 'TEXTAREA') && (await box.inputValue()) === 'half a thought')
   appendFileSync(transcript, line({ type: 'assistant', uuid: 'new2', message: { content: [{ type: 'text', text: 'Followed again.' }] } }))
   await list.getByText('Followed again.').waitFor({ timeout: 10000 })
@@ -261,6 +277,7 @@ With a second paragraph about it.` }] } })
       return null
     })
   // Up into the middle of the turn's work, its question above the view.
+  check('reading up, the turn’s question is drawn', await scrollUntilDrawn('Working turn', -300))
   await page.evaluate(() => {
     const el = document.querySelector('.chat-list')
     const q = [...el.children].find((c) => c.textContent.includes('Working turn'))
@@ -290,6 +307,8 @@ With a second paragraph about it.` }] } })
   const firstMessage = list.getByText('Question 0', { exact: true })
   await firstMessage.waitFor()
   check('one jump to the top reaches the first message', (await list.evaluate((el) => el.scrollTop)) === 0 && (await firstQuestionInView()) === 0)
+  // The first turn with steps, a little further down.
+  await scrollUntilDrawn('Question 10', 300)
   const opened = await page.evaluate(() => {
     const row = document.querySelector('.chat-list .turn-steps')
     if (!row) return null
@@ -298,7 +317,7 @@ With a second paragraph about it.` }] } })
   })
   check('an older turn’s steps can be opened', opened !== null, String(opened))
   await button.click()
-  await until(page, async () => (await onPage()) <= kept + 1)
+  await until(page, async () => (await beyondView()) <= 12)
   const rowFor = () =>
     page.evaluate((q) => {
       for (const row of document.querySelectorAll('.chat-list .turn-steps')) if (row.previousElementSibling?.textContent === q) return row.open
@@ -306,9 +325,11 @@ With a second paragraph about it.` }] } })
     }, opened)
   check('it leaves the page back at the latest', (await rowFor()) === null)
   await scroll('top')
+  await scrollUntilDrawn('Question 10', 300)
   check('and comes back still open', await until(page, async () => (await rowFor()) === true), String(await rowFor()))
 
   // The oldest call, far back: kept short on the page, it is read again from the file as it opens.
+  await scrollUntilDrawn('Question 10', 300)
   const oldest = await page.evaluate(() => {
     const user = [...document.querySelectorAll('.chat-list .chat-user')].find((u) => u.textContent.trim() === 'Question 10')
     let row = user?.nextElementSibling

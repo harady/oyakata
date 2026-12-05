@@ -315,6 +315,26 @@ const until = async (fn, ms = 15000) => {
   }
   return false
 }
+// Only the rows near the view are drawn: a chat's whole history is read by scrolling it from the top
+// down, and the view is left at its end, following it again.
+const wholeHistory = (list) =>
+  list.evaluate(async (el) => {
+    const drawn = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    let text = ''
+    el.scrollTop = 0
+    el.dispatchEvent(new Event('scroll'))
+    for (let i = 0; i < 400; i++) {
+      await drawn()
+      text += `${el.innerText}\n`
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 1) break
+      el.scrollTop += Math.max(100, Math.round(el.clientHeight * 0.8))
+      el.dispatchEvent(new Event('scroll'))
+    }
+    el.scrollTop = el.scrollHeight
+    el.dispatchEvent(new Event('scroll'))
+    await drawn()
+    return text
+  })
 const sent = () => (existsSync(sentLog) ? readFileSync(sentLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
 // The short-lived usage reader also starts app-server, with the client version "0".
 const appServers = () => sent().filter((m) => m.method === 'initialize' && m.params.clientInfo.version !== '0').length
@@ -846,7 +866,7 @@ try {
   const sessions = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions
   const forked = () => sessions().find((s) => s.vendorSessionId === FORK)
   check('the saved fork is a separate chat in the same folder', await until(() => forked()?.chatOnly === true && forked()?.cwd === work && !forked()?.forkOf))
-  check('the new chat shows the copied history', await until(async () => (await page.locator('.chat-list').innerText()).includes('Got it: hello')))
+  check('the new chat shows the copied history', await until(async () => (await wholeHistory(page.locator('.chat-list'))).includes('Got it: hello')))
   await box.fill('only in the fork')
   await box.press('Enter')
   check('further conversation goes to the fork', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.threadId === FORK && m.params.input.some((x) => x.text === 'only in the fork'))))
@@ -857,7 +877,7 @@ try {
   await originalTab.click()
   check('the original stays in its own tab and keeps its own history', await until(async () => {
     const original = page.locator('.chat[data-session-id="s_codex"] .chat-list')
-    const history = await original.innerText()
+    const history = await wholeHistory(original)
     return history.includes('Got it: hello') && !history.includes('only in the fork')
   }))
   await box.press('ArrowUp')
