@@ -123,11 +123,11 @@ try {
       if (window.asked.at(-1)?.text !== text) window.asked.push({ text, top: Math.round((row?.offsetTop ?? 0) - el.scrollTop) })
     }).observe(chat, { childList: true, subtree: true })
   })
-  const topRow = () =>
-    list.evaluate((el) => {
-      const row = [...el.children].find((c) => !c.classList.contains('chat-history-space') && c.offsetTop + c.offsetHeight > el.scrollTop)
-      return row ? { text: row.textContent.slice(0, 60), top: Math.round(row.offsetTop - el.scrollTop) } : null
-    })
+  const rowWith = (text) =>
+    list.evaluate((el, text) => {
+      const row = [...el.children].find((c) => !c.classList.contains('chat-history-space') && c.textContent.slice(0, 60) === text)
+      return row ? { text, top: Math.round(row.offsetTop - el.scrollTop) } : null
+    }, text)
   const toTop = () =>
     list.evaluate((el) => {
       el.scrollTop = 0
@@ -160,7 +160,8 @@ try {
     await chat.locator('.chat-earlier').waitFor({ state: 'detached', timeout: 30_000 })
     await page.waitForTimeout(300)
     const was = (await page.evaluate(() => window.asked.at(-1)))
-    const now = await topRow()
+    // The row that was at the top, where it is now: the rows above it in view are drawn as they come in.
+    const now = await rowWith(was.text)
     console.log(`read the part before: the top of the view was "${was.text.slice(0, 30)}" at ${was.top}, is "${now?.text.slice(0, 30)}" at ${now?.top}`)
     assert.equal(now?.text, was.text, 'the view stays on the turn it was on')
     assert.ok(Math.abs(now.top - was.top) <= 2, `the view stays where it was: ${was.top} then ${now.top}`)
