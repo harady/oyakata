@@ -665,6 +665,7 @@ function makeDrawing(session: Session, e: Entry): Drawing {
     const at = Date.now()
     const previousInputAt = lastInputAt.get(session.id) ?? 0
     lastInputAt.set(session.id, at)
+    typedAfterMail.set(session.id, ((typedAfterMail.get(session.id) ?? '') + data).slice(-4000))
     if (e.vendor === 'claude') {
       d.claudeDraftCancelAt = undefined
       const deleteChar = data === '\x7f' || data === '\x08' || data === '\x1b[3~'
@@ -1299,6 +1300,7 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
       if (i > 0 && typedSince(sessionId, pastedAt)) typedBetween = true
       if (e.drawing === d) d.term.paste(paste)
       pastedAt = Date.now()
+      typedAfterMail.set(sessionId, '')
     }, at)
     at += i === pastes.length - 1 ? 0 : IMAGE_PASTE_MS
   }
@@ -1564,11 +1566,13 @@ export function typeMail(sessionId: string, text: string, vendor: string, midTur
   return typeMailAtRest(sessionId, text, vendor)
 }
 
+/** What was typed in each terminal since the app last pasted a message there (see takeMailBack). */
+const typedAfterMail = new Map<string, string>()
+
 /** Keys that take a message out of Claude Code's input box again (see typeMailAtRest). */
-const HOME_KEY = String.fromCharCode(1)
 const RIGHT_KEY = String.fromCharCode(27) + '[C'
 const BACKSPACE_KEY = String.fromCharCode(127)
-const END_KEY = String.fromCharCode(5)
+const LEFT_KEY = String.fromCharCode(27) + '[D'
 
 /**
  * Types a message from another session into Claude Code's box at rest, and sends it. Should
@@ -1591,20 +1595,29 @@ function typeMailAtRest(sessionId: string, text: string, vendor: string): Promis
 
 /**
  * Takes the message just pasted out of Claude Code's box, where someone has typed since: it is at
- * the start of the box (the box was empty), their words after it. Only a message of one line, whose
- * words are all seen in the box: the cursor goes to the start, over the message, and its characters
- * are deleted; the cursor goes back to the end. Anything else is left in the box ('unsure').
+ * the start of the box (the box was empty), their words after it, all of them seen in the box (the
+ * message as it was pasted, or what Claude Code shows in place of a long one). The cursor goes back
+ * over their words, deletes the message (Backspace past the start of the box does nothing, so a long
+ * message shown as one label goes as well), and goes forward again to the end. Anything else (keys
+ * other than text typed, a screen of its own, words not all seen) is left in the box: 'unsure'.
  */
 function takeMailBack(sessionId: string, pasted: string): boolean | 'unsure' {
   const e = entries.get(sessionId)
   const d = e?.drawing
-  if (!e || !d?.opened || replaying(d) || pasted.includes(String.fromCharCode(10)) || composing.has(sessionId)) return 'unsure'
+  if (!e || !d?.opened || replaying(d) || composing.has(sessionId)) return 'unsure'
+  const theirs = (typedAfterMail.get(sessionId) ?? '').replace(/\x1b\[20[01]~/g, '').replace(/\r\n?/g, '\n')
+  // eslint-disable-next-line no-control-regex
+  if (!theirs || /[\x00-\x09\x0b-\x1f\x7f]/.test(theirs)) return 'unsure'
   const lines = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
   if (selectorOpen(lines) || e.status === 'needs-approval') return 'unsure'
   const typed = claudeInputTyped(lines)
-  if (typed === null || !typed.replace(/\s+/g, '').startsWith(pasted.replace(/\s+/g, ''))) return 'unsure'
-  const length = [...pasted].length
-  d.term.input(HOME_KEY + RIGHT_KEY.repeat(length) + BACKSPACE_KEY.repeat(length) + END_KEY, true)
+  if (typed === null) return 'unsure'
+  const words = (text: string) => text.replace(/\s+/g, '')
+  const box = words(typed)
+  const label = /^\[Pastedtext#\d+(?:\+\d+lines?)?\]/.exec(box)?.[0]
+  if (box !== words(pasted) + words(theirs) && !(label && box === label + words(theirs))) return 'unsure'
+  const theirLength = [...theirs].length
+  d.term.input(LEFT_KEY.repeat(theirLength) + BACKSPACE_KEY.repeat([...pasted].length) + RIGHT_KEY.repeat(theirLength), true)
   mailNotTyped.set(sessionId, { why: 'typing', at: Date.now() })
   return false
 }
