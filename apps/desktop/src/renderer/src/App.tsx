@@ -2298,8 +2298,9 @@ export function App() {
       (shownSession.view === 'chat' || runsChatOnly(shownSession)) && !folderGone(shownSession)
       ? () => cycleTranscriptView(shownSession)
       : undefined,
+    // Its chat when it is shown as one, else its terminal.
     findInTerminal:
-      shownSession && !shownSession.draft && (shownSession.vendor === 'codex' || (!(shownSession.view === 'chat' && hasChatView(shownSession.vendor)) && !runsChatOnly(shownSession)))
+      shownSession && !shownSession.draft
         ? () => setSearch((s) => ({ sessionId: shownSession.id, n: (s?.sessionId === shownSession.id ? s.n : 0) + 1 }))
         : undefined,
     modelMenu: shownSession && !shownSession.draft && !folderGone(shownSession) && hasLaunchOptions(shownSession.vendor)
@@ -5256,7 +5257,7 @@ function Pane(props: {
                 workbenchId={props.workbenchId}
                 status={props.status}
                 commandPreviews={props.commandPreviews}
-                searchRequest={session.vendor === 'codex' ? props.searchRequest : 0}
+                searchRequest={props.searchRequest}
                 onCloseSearch={props.onCloseSearch}
                 onShowTerminal={() => props.onSetView(session, 'terminal')}
                 onRewind={(req) => props.onRewind(session, req)}
