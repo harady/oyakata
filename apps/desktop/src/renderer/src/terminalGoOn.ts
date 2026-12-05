@@ -1,0 +1,69 @@
+import { entries } from './terminalState'
+
+// Sessions whose agent was in the middle of a turn when the app went away (quit, update,
+// crash): each is asked once to continue when it is resumed. The main process keeps the list
+// from the statuses, and keeps the computer awake while agents work.
+let interruptedAtStart: Promise<Set<string>> | null = null
+/** Whether a session's turn was cut short when the app last went away; true once per session. */
+export async function wasInterrupted(sessionId: string): Promise<boolean> {
+  interruptedAtStart ??= window.oyakata.workingAtStart().then((ids) => new Set(ids), () => new Set<string>())
+  return (await interruptedAtStart).delete(sessionId)
+}
+
+/** Sessions whose turn to be asked to go on is asked about now, and those given it, and when, to be asked when next ready. */
+const goOnAsking = new Set<string>()
+const goOnGiven = new Map<string, number>()
+/** When each session's go-on began to wait (the app's start of it), for the longest wait for room. */
+export const goOnSince = new Map<string, number>()
+/**
+ * A turn given and not taken this soon (the session no longer ready by then) is asked for again:
+ * another may have been given its own since. Kept for most of the gap main leaves after a turn
+ * (GO_ON_GAP_MS, 30 s), in which no other is given its own, so a screen slow to settle does not
+ * cost the turn (and the 30 s everyone else then waits for nothing).
+ */
+const GO_ON_GIVEN_MS = 25_000
+/** How often a chat-only one waiting looks whether its turn has come. */
+export const GO_ON_LOOK_MS = 1000
+/** The sessions the window shows in the panes of its workbench (see App.tsx). */
+let shownSessions = new Set<string>()
+
+/** The sessions the window shows now: one of them waiting to be asked to go on is asked first. */
+export function noteShownSessions(ids: readonly string[]): void {
+  shownSessions = new Set(ids)
+}
+
+/**
+ * Whether a session waiting to be asked to go on may be asked now, ready for it: the main process
+ * says whose turn it is, for every window together (one at a time, a while apart, with room on the
+ * computer, one a window shows first: see goOnTurns.ts). Asked again and again while it waits; true
+ * once it has been given its turn, lately (GO_ON_GIVEN_MS).
+ */
+export function goOnNow(sessionId: string): boolean {
+  const givenAt = goOnGiven.get(sessionId)
+  goOnGiven.delete(sessionId)
+  if (givenAt !== undefined && Date.now() - givenAt <= GO_ON_GIVEN_MS) return true
+  if (goOnAsking.has(sessionId)) return false
+  goOnAsking.add(sessionId)
+  // Counted from the asking, given no sooner: an answer long on its way is given long ago.
+  const askedAt = Date.now()
+  void window.oyakata
+    .goOnTurn(sessionId, shownSessions.has(sessionId), goOnSince.get(sessionId))
+    .then((given) => {
+      if (given && entries.has(sessionId)) goOnGiven.set(sessionId, askedAt)
+    }, () => {})
+    .finally(() => goOnAsking.delete(sessionId))
+  return false
+}
+
+/** A session gone: it is no longer waiting to be asked to go on. */
+export function forgetGoOn(sessionId: string): void {
+  goOnAsking.delete(sessionId)
+  goOnGiven.delete(sessionId)
+}
+
+/** A session taken away is not continued from the last time the app went away, if it was working then. */
+export function forgetInterrupted(id: string): void {
+  // (The main process forgets it from its own list once the state no longer lists it.)
+  interruptedAtStart ??= window.oyakata.workingAtStart().then((ids) => new Set(ids), () => new Set<string>())
+  void interruptedAtStart.then((ids) => ids.delete(id))
+}
