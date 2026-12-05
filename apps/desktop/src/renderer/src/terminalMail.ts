@@ -1,4 +1,5 @@
 import { chatPastes, claudeInputEmpty, claudeInputTyped, codexInputEmpty, screenShape, selectorOpen, type MailNotNow } from '@oyakata/core'
+import { t } from './i18n'
 import { FOR_THE_LOG } from '../../shared/pageLog'
 import { entries, currentPool, composing, typedAfterMail, mailHolds, mailNotTyped, firstMessages, inputFreeAt, lastInputAt, outputAt, looksAfter, inputWithin } from './terminalState'
 import type { MailHold } from './terminalTypes'
@@ -239,6 +240,37 @@ function blocksMail(sessionId: string): boolean {
   return !!m && !m.waitsForTurn
 }
 
+/** How often Enter is pressed again on a message of the app's own left in the box (see leftoverAppWords). */
+const LEFTOVER_ENTER_MS = 20_000
+const leftoverEnterAt = new Map<string, number>()
+const leftoverTold = new Set<string>()
+
+/**
+ * Claude Code's box holds words that start as the app's own messages do ("[Oyakata: ..."): a message
+ * from another session typed by an earlier run of the app, whose Enter was dropped, in an agent that
+ * outlived the app (this run knows nothing of having typed it). Nobody has typed in the terminal
+ * since this run began: the words are the app's, and Enter is pressed (again, every so often) once
+ * the screen has settled. Should someone have typed there, the words may be theirs: they are left,
+ * and said so once.
+ */
+function leftoverAppWords(sessionId: string, e: NonNullable<ReturnType<typeof entries.get>>, typed: string | null): void {
+  const d = e.drawing
+  if (!d || typed === null || !typed.trimStart().startsWith('[Oyakata:') || mailHolds.has(sessionId)) return
+  const now = Date.now()
+  // Its own Enter is input in the terminal too: only keys after it are someone's.
+  if ((lastInputAt.get(sessionId) ?? 0) > (leftoverEnterAt.get(sessionId) ?? 0)) {
+    if (!leftoverTold.has(sessionId)) {
+      leftoverTold.add(sessionId)
+      d.term.write(`\r\n\x1b[33m[${t('Oyakata is holding a message from another session: words are left in the box')}]\x1b[0m\r\n`)
+    }
+    return
+  }
+  if (now - (outputAt.get(sessionId) ?? 0) < PROMPT_SETTLE_MS || now - (leftoverEnterAt.get(sessionId) ?? 0) < LEFTOVER_ENTER_MS) return
+  console.warn(`${FOR_THE_LOG}Mail: ${sessionId}: pressing Enter on the app's own message left in the box`)
+  d.term.input('\r', true)
+  leftoverEnterAt.set(sessionId, Date.now())
+}
+
 /**
  * Why the agent cannot take a message from another session now; null when it can (see typeMail).
  * `midTurn`: into the turn under way, only Claude Code in a terminal at work: 'not-at-rest' says it
@@ -271,6 +303,7 @@ export function mailNotNow(sessionId: string, vendor: string, midTurn = false): 
     } else {
       empty = codexInputEmpty(text, lines)
     }
+    if (empty === false && vendor === 'claude') leftoverAppWords(sessionId, e, claudeInputTyped(text))
     if (empty !== true) return empty === false ? 'draft' : 'no-input-box'
   }
   // At work, its screen never keeps still (what it is doing is drawn as it goes): its empty box will do.
