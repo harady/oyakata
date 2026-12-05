@@ -365,6 +365,10 @@ export const ja: Readonly<Record<string, string>> = {
   'Shell preset': 'シェルの選択',
   'System default': 'システムの既定',
   'Windows PowerShell': 'Windows PowerShell',
+  'Trust this folder?': 'このフォルダを信頼しますか？',
+  'Do you trust the files in this folder?': 'このフォルダのファイルを信頼しますか？',
+  '{agent} can run commands and tools set up in this folder (hooks and MCP servers). Trust it only if you know where it came from.': '{agent} は、このフォルダに仕込まれたコマンドやツール（hooks・MCP サーバー）を動かすことがあります。入手元が分かっているときだけ信頼してください。',
+  'Trust this folder': 'このフォルダを信頼する',
   'Command Prompt': 'コマンド プロンプト',
   'Custom command': 'カスタム コマンド',
   'The shell Shell sessions start, with its arguments; a path with spaces goes in quotes. New Shell sessions use it; agents start in the default shell.':

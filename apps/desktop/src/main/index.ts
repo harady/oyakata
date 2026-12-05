@@ -59,6 +59,8 @@ import {
   archivedWorktreesToRemove,
   worktreeToDelete,
   claudeStreamArgs,
+  claudeTrustsFolder,
+  FOLDER_NOT_TRUSTED,
   claudeRewindFilesArgs,
   CLAUDE_FILE_CHECKPOINTS_ENV,
   claudeShowsThinking,
@@ -1758,6 +1760,13 @@ function registerIpc(): void {
     if (req.vendor === 'codex') return startCodexServer(req)
     if (acpAgentArgs(req.vendor)) return startAcp(req)
     if (req.vendor !== 'claude') return { ok: false, error: 'This agent does not run as a chat' }
+    // Run as `claude -p`, Claude Code asks nothing before the folder's hooks and MCP servers run.
+    // So the folder is asked about first: it starts once Claude Code's own record (only read) or
+    // the user here says it is trusted.
+    // Checks start chats in folders they just made: they set OYAKATA_TRUST_ALL_FOLDERS (testData.mjs).
+    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !claudeTrustsFolder(readText(join(process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json')) ?? undefined, req.cwd)) {
+      return { ok: false, error: FOLDER_NOT_TRUSTED }
+    }
     await oldSettingsCleared
     const base = req.command.trim() || 'claude'
     const { statusSource, settingsFile } = withStatusHooks({ ...req, command: base })
