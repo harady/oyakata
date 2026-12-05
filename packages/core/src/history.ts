@@ -150,9 +150,13 @@ const looksLike = (line: string, ...marks: string[]) => {
 const CLAUDE_PROMPT = ['"type":"user"', '"type":"attachment"']
 /** A scheduled task's run starts with its name in a tag: `<scheduled-task name="…">` (the quotes escaped in the file). */
 const scheduledTaskIn = (line: string): string => {
-  if (!looksLike(line, ...CLAUDE_PROMPT) || !line.includes('<scheduled-task name=')) return ''
-  // Only as the very start of the message's text: the same tag quoted in a sentence is a person's words.
-  return /"(?:content|text)":"(?:\\n|\\r|\s)*<scheduled-task name=\\"([^"\\]{1,200})/.exec(line)?.[1]?.trim() ?? ''
+  if (!looksLike(line, '"type":"user"') || !line.includes('<scheduled-task name=')) return ''
+  // Only as the very start of the message's text (its first text block): the same tag quoted in a
+  // sentence, or in a later block, is a person's words.
+  const message = parse(line)?.message
+  const content = message && typeof message === 'object' ? (message as Obj).content : undefined
+  const first = typeof content === 'string' ? content : Array.isArray(content) ? (content as Obj[]).find((b) => b?.type === 'text')?.text : undefined
+  return typeof first === 'string' ? (/^\s*<scheduled-task name="([^"]{1,200})"/.exec(first)?.[1]?.trim() ?? '') : ''
 }
 /** A conversation another one started has a record of that at its head: `{"type":"derived-from","sessions":[{"id":…,"via":"launch"}]}`. */
 const derivedFromIn = (line: string): string => {
