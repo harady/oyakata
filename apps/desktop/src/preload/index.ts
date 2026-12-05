@@ -126,7 +126,7 @@ const api: OyakataApi = {
   defaultPermission: (vendor, cwd) => ipcRenderer.invoke('agent:default-permission', vendor, cwd),
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
   hasWindowsWslShell: () => ipcRenderer.invoke('shell:wsl-available'),
-  readUsage: (commands, force) => ipcRenderer.invoke('usage:read', commands, force === true),
+  readUsage: (commands, force, refreshAgy) => ipcRenderer.invoke('usage:read', commands, force === true, refreshAgy === true),
   onUsage: (listener) => {
     const handler = (_e: IpcRendererEvent, list: VendorUsage[]) => listener(list)
     ipcRenderer.on('usage:changed', handler)

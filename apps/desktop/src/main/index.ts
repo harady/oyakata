@@ -1360,7 +1360,7 @@ function registerIpc(): void {
     typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
   )
 
-  ipcMain.handle('usage:read', (_e, commands: unknown, force: unknown) => {
+  ipcMain.handle('usage:read', (e, commands: unknown, force: unknown, refreshAgy: unknown) => {
     const clean: Partial<Record<VendorId, string>> = {}
     if (commands && typeof commands === 'object') {
       for (const [vendor, command] of Object.entries(commands)) {
@@ -1368,7 +1368,8 @@ function registerIpc(): void {
         if (c) clean[vendor as VendorId] = c
       }
     }
-    return readUsage(clean, force === true)
+    const window = appWindows.get(e.sender.id)
+    return readUsage(clean, force === true, () => !!window && inFront(window.win), refreshAgy === true)
   })
 
   // Which of the other agents' programs are here, all looked for at once.
