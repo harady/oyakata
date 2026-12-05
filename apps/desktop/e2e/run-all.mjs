@@ -28,7 +28,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { watchConsoleWindows } from './consoleWindows.mjs'
 import { CLEANUP_REPORT, endLeftovers, SWEEP_PARENT } from './testData.mjs'
-import { takeTurn } from './turn.mjs'
+import { takeTurn, wrapHeavy } from './turn.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const all = readdirSync(here)
@@ -43,7 +43,9 @@ if (unknown.length) {
 const chosen = asked.length ? all.filter((n) => asked.includes(n.replace('.e2e.mjs', ''))) : all
 
 // Several runs on one computer wait for their turn (see turn.mjs); this run's checks run within it.
-takeTurn(asked.length ? `run-all ${asked.join(' ')}` : 'run-all', asked.length ? 'checks' : 'all')
+const label = asked.length ? `run-all ${asked.join(' ')}` : 'run-all'
+wrapHeavy(label)
+takeTurn(label, asked.length ? 'checks' : 'all')
 
 const failed = []
 const timings = []

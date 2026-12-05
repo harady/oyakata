@@ -137,6 +137,29 @@ test('arguments reach the command as they were given', async () => {
   }
 })
 
+test('one wrapper covers nested jobs, preserves arguments, and returns the job status', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'oyakata-turn-'))
+  try {
+    const wrapper = join(folder, 'job wrapper.mjs')
+    const log = join(folder, 'labels')
+    writeFileSync(wrapper, `import { spawnSync } from 'node:child_process'
+import { appendFileSync } from 'node:fs'
+const [label, executable, ...args] = process.argv.slice(2)
+appendFileSync(${JSON.stringify(log)}, label + '\\n')
+process.exitCode = spawnSync(executable, args, { stdio: 'inherit' }).status ?? 1
+`)
+    const work = join(folder, 'work.mjs')
+    writeFileSync(work, "console.log(JSON.stringify(process.argv.slice(2)))\nprocess.exitCode = process.env.OYAKATA_E2E_TURN_HELD ? 17 : 18\n")
+    const args = ['one two', 'a&b']
+    await assert.rejects(through(folder, ['node', gate, 'nested', 'node', work, ...args], {
+      OYAKATA_HEAVY_WRAP: wrapper,
+    }), (error: Error) => error.message.startsWith('exit 17:') && error.message.includes(JSON.stringify(args)))
+    assert.equal(readFileSync(log, 'utf8'), 'test\n')
+  } finally {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
 test('a performance turn waits through the requested quiet interval', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'oyakata-turn-'))
   try {
