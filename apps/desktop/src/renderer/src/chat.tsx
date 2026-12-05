@@ -72,6 +72,7 @@ import { CopyTextButton, MessageText, showPathMenu } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { WorkingRow } from './chatWorking'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
+import { CHAT_DRAFT_EVENT, draftCaret, draftText, isDraftQueueing, saveDraftText, setDraftCaret, setDraftQueueing, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 
 // App imports the type from here.
 export type { RewindRequest }
@@ -1857,84 +1858,6 @@ export function ChatView(props: {
   )
 }
 
-// Unsent text stays with its session across tabs, views and restarts in this app's local storage.
-const DRAFTS_KEY = 'oyakata.chatDrafts'
-const draftCarets = new Map<string, number>()
-// A reservation can still be in flight when the session's composer is reopened.
-const queueingDrafts = new Set<string>()
-const queueingListeners = new Set<() => void>()
-const subscribeQueueing = (listener: () => void) => {
-  queueingListeners.add(listener)
-  return () => { queueingListeners.delete(listener) }
-}
-
-function setDraftQueueing(sessionId: string, queueing: boolean): void {
-  if (queueing) queueingDrafts.add(sessionId)
-  else queueingDrafts.delete(sessionId)
-  for (const listener of queueingListeners) listener()
-}
-
-function readDrafts(): Record<string, string> {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? '{}')
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
-  } catch {
-    return {}
-  }
-}
-
-function draftText(sessionId: string): string {
-  const text = readDrafts()[sessionId]
-  return typeof text === 'string' ? text : ''
-}
-
-/** A change to a session's saved draft, reflected in the composer that's showing it. */
-const CHAT_DRAFT_EVENT = 'oyakata:chat-draft'
-interface ChatDraftUpdate {
-  sessionId: string
-  caret?: number
-  clearAttachments?: boolean
-}
-
-/**
- * Adds a message to the end of a session's chat draft, without sending it (a person reads it over
- * and sends it): its box shows it at once, or when it is next shown.
- */
-export function addToChatDraft(sessionId: string, text: string): void {
-  const now = draftText(sessionId)
-  const value = now.trim() ? `${now.replace(/\s+$/, '')}\n\n${text}` : text
-  saveDraftText(sessionId, value)
-  if (value.trim()) draftCarets.set(sessionId, value.length)
-  window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId } }))
-}
-
-/** Adds a file and line reference at the draft's last caret, keeping the rest of the draft. */
-export function insertChatReference(sessionId: string, reference: string): void {
-  const text = draftText(sessionId)
-  const at = Math.min(draftCarets.get(sessionId) ?? text.length, text.length)
-  const before = text.slice(0, at)
-  const after = text.slice(at)
-  const lead = before && !/\s$/.test(before) ? ' ' : ''
-  const tail = after && !/^\s/.test(after) ? ' ' : ''
-  const inserted = before + lead + reference + tail
-  const caret = inserted.length
-  saveDraftText(sessionId, inserted + after)
-  draftCarets.set(sessionId, caret)
-  window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId, caret } }))
-}
-
-function saveDraftText(sessionId: string, text: string): void {
-  if (!text.trim()) draftCarets.delete(sessionId)
-  try {
-    const drafts = readDrafts()
-    if (text.trim()) drafts[sessionId] = text
-    else delete drafts[sessionId]
-    localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts))
-  } catch {
-    // Storage can be full or unavailable; the draft then lasts only while the box is shown.
-  }
-}
-
 /** The message box. Enter sends, Shift+Enter starts a new line. */
 function Composer(props: {
   session: Session
@@ -2038,17 +1961,17 @@ function Composer(props: {
   }
   const followUps = useCodexFollowUps(session.id, codex)
   const [followUpError, setFollowUpError] = useState(false)
-  const queueing = useSyncExternalStore(subscribeQueueing, () => queueingDrafts.has(session.id))
+  const queueing = useSyncExternalStore(subscribeQueueing, () => isDraftQueueing(session.id))
   const [planMode, setPlanMode] = useState(false)
   const [planError, setPlanError] = useState<string>()
   const changingMode = useRef(false)
   const pickerCaretAt = picker.caretAt
   const rememberCaret = (box: HTMLTextAreaElement) => {
     if (!box.value.trim()) return
-    draftCarets.set(session.id, box.selectionDirection === 'backward' ? box.selectionStart : box.selectionEnd)
+    setDraftCaret(session.id, box.selectionDirection === 'backward' ? box.selectionStart : box.selectionEnd)
   }
   useLayoutEffect(() => {
-    const caret = draftCarets.get(session.id)
+    const caret = draftCaret(session.id)
     if (caret === undefined) return
     ref.current?.setSelectionRange(caret, caret)
     pickerCaretAt(caret)
@@ -2148,7 +2071,7 @@ function Composer(props: {
   const [sendQueued, setSendQueued] = useState(false)
   const sending = useRef(false)
   const queueFollowUp = async () => {
-    if (!canQueue || sending.current || queueingDrafts.has(session.id)) return
+    if (!canQueue || sending.current || isDraftQueueing(session.id)) return
     setDraftQueueing(session.id, true)
     setSendQueued(false)
     try {
@@ -2186,7 +2109,7 @@ function Composer(props: {
    */
   const send = async (anyway = false): Promise<boolean> => {
     // Looked at again now: a screen may have opened since the last look.
-    if (sending.current || queueingDrafts.has(session.id) || !hasMessage) return false
+    if (sending.current || isDraftQueueing(session.id) || !hasMessage) return false
     setSideError(undefined)
     if ((codexSideDraft || claudeSideDraft) && (attachments.length || props.attachmentsLoading)) {
       setSideError('Send a side question without attachments.')
