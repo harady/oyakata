@@ -673,9 +673,23 @@ function PlainToolRow(props: { tool: ChatTool }) {
   )
 }
 
-/** Keep the number of blocks the browser lays out bounded, even when reading far back. */
-const CHAT_WINDOW = 80
-const CHAT_OVERSCAN = 20
+/**
+ * Only the rows in view are drawn, and this many more on each side (rows, not pixels: they differ
+ * too much in height and in the work of drawing them), so the browser lays out few however long
+ * the conversation. The rows drawn move once fewer than CHAT_SLACK are left beyond the view on a side.
+ */
+const CHAT_OVERSCAN = 6
+const CHAT_SLACK = 2
+/** Following the end, how many of the last rows to draw (`px` of them, and CHAT_OVERSCAN more above). */
+function endRowsFor(tops: Float64Array, px: number): number {
+  const count = tops.length - 1
+  return count - Math.max(0, rowAtHeight(tops, tops[count]! - px) - CHAT_OVERSCAN)
+}
+/** Text selected in the list: its rows are kept on the page, as the selection would go with them. */
+function selectedIn(el: HTMLElement): boolean {
+  const selection = document.getSelection()
+  return !!selection && !selection.isCollapsed && selection.rangeCount > 0 && el.contains(selection.getRangeAt(0).commonAncestorContainer)
+}
 /** Scrolled up this close to the top of what is read of a long conversation, what came before is read. */
 const EARLIER_AT_PX = 300
 /** Scrolled into a part of a long conversation not read, it is read once the scrolling rests this long. */
@@ -1168,8 +1182,10 @@ export function ChatView(props: {
   const remembered = chatViews.get(session.id)
   const stick = useRef(remembered?.atEnd ?? true)
   const [atEnd, setAtEnd] = useState(remembered?.atEnd ?? true)
-  // While reading above, the first block on the page. Null follows the window at the end.
-  const [from, setFrom] = useState<number | null>(remembered?.atEnd === false ? remembered.from : null)
+  // While reading above, the rows drawn (see fitWindow). Null while following the end: the last
+  // `endRows` of them, or until the view is laid out, as many as are estimated to fill it twice.
+  const [range, setRange] = useState<{ start: number; end: number } | null>(null)
+  const [endRows, setEndRows] = useState<number | null>(null)
   // Each row's height, measured once drawn (see chatHeights.ts), and the list's width they are for.
   const [heights] = useState(() => new RowHeights())
   const [listWidth, setListWidth] = useState(0)
@@ -1212,7 +1228,8 @@ export function ChatView(props: {
     jump.current = null
     chatViews.set(session.id, { atEnd: true, from: null, index: -1, top: 0 })
     setAtEnd(true)
-    setFrom(null)
+    setRange(null)
+    setEndRows(null)
     const el = listRef.current
     if (el) {
       el.scrollTop = el.scrollHeight
@@ -1299,7 +1316,7 @@ export function ChatView(props: {
   if (firstKeys.join('\n') !== drawnFirst.join('\n')) {
     setDrawnFirst(firstKeys)
     const moved = drawnFirst.map((key, i) => blocks.findIndex((b) => blockKey(b) === key) - i).find((d) => d >= 0) ?? 0
-    if (from !== null && moved > 0) setFrom(from + moved)
+    if (range && moved > 0) setRange({ start: range.start + moved, end: range.end + moved })
   }
   const todos = useMemo(() => latestTodos(items), [items])
   const plan = useMemo(() => {
@@ -1309,18 +1326,23 @@ export function ChatView(props: {
       if (item?.kind === 'tool' && item.plan) return item.plan
     }
   }, [items, session.vendor])
-  const lastStart = Math.max(0, blocks.length - CHAT_WINDOW)
-  const start = from === null ? lastStart : Math.min(from, lastStart)
-  const end = Math.min(start + CHAT_WINDOW, blocks.length)
-  const onPage = lastStart ? blocks.slice(start, end) : blocks
+  // The rows not drawn take the room they would: as measured when they were drawn, else estimated
+  // (see chatHeights.ts). Worked out again as the rows drawn change, with those measured meanwhile.
+  const tops = useMemo(() => heights.tops(blocks, blockKey), [heights, blocks, listWidth, range, endRows])
+  // The rows drawn: those in view and a few on each side (see fitWindow).
+  const start = range ? Math.min(range.start, Math.max(0, blocks.length - 1)) : Math.max(0, blocks.length - (endRows ?? endRowsFor(tops, window.innerHeight * 2)))
+  const end = range ? Math.max(start, Math.min(range.end, blocks.length)) : blocks.length
+  const onPage = start > 0 || end < blocks.length ? blocks.slice(start, end) : blocks
   const showEmpty = (items.length === 0 || !loaded) && !streamingText.length && !begun.length
   const showWorking = busy || compacting || streaming.compactingSince !== undefined
   const compactionError = streaming.compactionError
-  const windowStart = (index: number) => Math.max(0, Math.min(lastStart, index - CHAT_OVERSCAN))
   const blockElement = (index: number) => listRef.current?.children[index + Number(beforeRef.current !== null)] as HTMLElement | undefined
-  // The rows not drawn take the room they would: as measured when they were drawn, else estimated
-  // (see chatHeights.ts). Worked out again as the window moves, with the rows measured meanwhile.
-  const tops = useMemo(() => heights.tops(blocks, blockKey), [heights, blocks, listWidth, start, end])
+  // The rows to draw for a row to be put at the top of the view, `inset` px into it.
+  const windowAround = (index: number, inset = 0) => {
+    const view = listRef.current?.clientHeight || window.innerHeight
+    const last = Math.max(index, rowAtHeight(tops, tops[index]! + inset + view))
+    return { start: Math.max(0, index - CHAT_OVERSCAN), end: Math.min(blocks.length, last + 1 + CHAT_OVERSCAN) }
+  }
   const spaceAbove = tops[start]!
   const spaceBelow = tops[blocks.length]! - tops[end]!
   const spaceHeight = (px: number, unreadPx = 0) => `calc(${px + unreadPx}px - var(--chat-row-gap))`
@@ -1337,6 +1359,53 @@ export function ChatView(props: {
       const next = row.nextElementSibling as HTMLElement | null
       heights.note(blockKey(onPage[i]!), next ? next.offsetTop - row.offsetTop : row.offsetHeight + (parseFloat(getComputedStyle(el).rowGap) || 0))
     }
+  }
+  /** The first and last rows in view, drawn or not: where the view is in the room of rows not drawn, by `tops`. */
+  const rowsInView = (el: HTMLElement): { first: number; last: number } | null => {
+    const firstRow = blockElement(0)
+    const lastRow = blockElement(onPage.length - 1)
+    if (!firstRow || !lastRow) return null
+    const drawnTop = firstRow.offsetTop
+    const drawnBottom = lastRow.offsetTop + lastRow.offsetHeight
+    const rowAt = (y: number) => {
+      if (y < drawnTop) return Math.min(start, rowAtHeight(tops, tops[start]! - (drawnTop - y)))
+      if (y >= drawnBottom) return Math.max(end - 1, rowAtHeight(tops, tops[end]! + (y - drawnBottom)))
+      // Among the rows drawn, the last to start at or above it.
+      let lo = 0
+      let hi = onPage.length - 1
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1
+        if (blockElement(mid)!.offsetTop <= y) lo = mid
+        else hi = mid - 1
+      }
+      return start + lo
+    }
+    return { first: rowAt(el.scrollTop), last: rowAt(el.scrollTop + el.clientHeight - 1) }
+  }
+  /**
+   * The rows drawn follow the view: those in it and CHAT_OVERSCAN more on each side. Moved once
+   * fewer than CHAT_SLACK are left beyond it on a side, or twice as many as that are, not on every
+   * scroll. While text in the list is selected, rows are only added.
+   */
+  const fitWindow = (el: HTMLElement) => {
+    // Hidden, nothing is in view: the rows drawn stay as they are until it is shown again.
+    if (showEmpty || !el.clientHeight) return
+    const view = rowsInView(el)
+    if (!view) return
+    const count = blocks.length
+    const keep = selectedIn(el)
+    let want = { start: Math.max(0, view.first - CHAT_OVERSCAN), end: Math.min(count, view.last + 1 + CHAT_OVERSCAN) }
+    if (keep) want = { start: Math.min(want.start, start), end: Math.max(want.end, end) }
+    if (range === null && stick.current) {
+      // Following the end: the last rows, from a few above the view.
+      const short = start > Math.max(0, view.first - CHAT_SLACK)
+      const long = !keep && view.first - start > 2 * CHAT_OVERSCAN
+      if ((short || long || endRows === null) && count - want.start !== endRows) setEndRows(count - want.start)
+      return
+    }
+    const short = start > Math.max(0, view.first - CHAT_SLACK) || end < Math.min(count, view.last + 1 + CHAT_SLACK)
+    const long = !keep && (view.first - start > 2 * CHAT_OVERSCAN || end - 1 - view.last > 2 * CHAT_OVERSCAN)
+    if ((range === null || short || long) && (range?.start !== want.start || range.end !== want.end)) setRange(want)
   }
 
   // The parts of a long conversation not read take about the room they would, turn by turn (see
@@ -1406,7 +1475,7 @@ export function ChatView(props: {
       return
     }
     if (index < start || index >= end) {
-      setFrom(windowStart(index))
+      setRange(windowAround(index, want.inset))
       return
     }
     const block = blockElement(index - start)
@@ -1415,6 +1484,7 @@ export function ChatView(props: {
     el.scrollTop = block.offsetTop + Math.min(want.inset, Math.max(0, block.offsetHeight - 1))
     lastTop.current = el.scrollTop
     rememberView(noteReading(el))
+    fitWindow(el)
   }, [landed, blocks, start, end, loaded])
 
   // When the conversation changes: the newest in view while following the end; else the block
@@ -1430,6 +1500,7 @@ export function ChatView(props: {
         el.scrollTop = bottom
         lastTop.current = el.scrollTop
       } else lastTop.current = top
+      fitWindow(el)
       return
     }
     // A scrollbar drag can land in empty space. Once that part is drawn, put its estimated
@@ -1442,6 +1513,7 @@ export function ChatView(props: {
         el.scrollTop = target.inset === null ? 0 : block.offsetTop + Math.min(target.inset, Math.max(0, block.offsetHeight - 1))
         lastTop.current = el.scrollTop
         rememberView(noteReading(el))
+        fitWindow(el)
         return
       }
     }
@@ -1453,6 +1525,8 @@ export function ChatView(props: {
         el.scrollTop = want
         lastTop.current = el.scrollTop
       }
+      // The rows drawn there were estimated: those still to draw around the view.
+      fitWindow(el)
     }
   }
   useLayoutEffect(keepView, [session.id, blocks, start, end, spaceAbove, spaceBelow, showEmpty, streamingText, begun, showWorking, compactionError, unreadAbove, unreadBelow])
@@ -1463,8 +1537,9 @@ export function ChatView(props: {
     // Going to a part not read (see goToUnread): not what is next to the items.
     if (!el || !loaded || readingFile || landing.current) return
     const unfilled = el.scrollHeight - unreadAbove - unreadBelow <= el.clientHeight + EARLIER_AT_PX
-    if (earlier && start === 0 && (el.scrollTop < unreadAbove + EARLIER_AT_PX || unfilled)) void readEarlier(conversationFor(session))
-    else if (later && end === blocks.length && (el.scrollHeight - unreadBelow - el.scrollTop - el.clientHeight < EARLIER_AT_PX || unfilled)) void readLater(conversationFor(session))
+    // By where the view is, not by which rows are drawn: only those near it are (see fitWindow).
+    if (earlier && (el.scrollTop < unreadAbove + EARLIER_AT_PX || unfilled)) void readEarlier(conversationFor(session))
+    else if (later && (el.scrollHeight - unreadBelow - el.scrollTop - el.clientHeight < EARLIER_AT_PX || unfilled)) void readLater(conversationFor(session))
   }, [session, loaded, earlier, later, readingFile, start, end, blocks, unreadAbove, unreadBelow])
   // Shown again: back where it was read, when it was not following the end. Once the whole
   // conversation is in (a long one comes oldest first): looked for in part of it, the block read
@@ -1483,7 +1558,7 @@ export function ChatView(props: {
     // of its turns as they were folded then); by its place only for a view kept without one.
     const at = was.key ? blocks.findIndex((b) => blockKey(b) === was.key) : was.index >= 0 ? (was.from ?? start) + was.index : -1
     if (at >= 0 && at < blocks.length && (at < start || at >= end)) {
-      setFrom(windowStart(at))
+      setRange(windowAround(at, Math.max(0, -was.top)))
       return
     }
     const block = at >= start && at < end ? blockElement(at - start) : undefined
@@ -1493,6 +1568,7 @@ export function ChatView(props: {
     el.scrollTop = block.offsetTop - was.top
     lastTop.current = el.scrollTop
     rememberView(noteReading(el))
+    fitWindow(el)
   }, [session.id, loaded, blocks.length > 0, start, end])
   // A block that grows after it is drawn (a picture, a diagram, a row opened) keeps the view
   // where it was: at the end, or on the block being read. One watcher for the list, following its
@@ -1570,22 +1646,21 @@ export function ChatView(props: {
     if (!first || !last) return
     const top = el.scrollTop
     const bottom = afterRef.current?.offsetTop ?? last.offsetTop + last.offsetHeight
-    const inBefore = start > 0 && top < first.offsetTop
+    // None of the rows drawn in view (the scrollbar dragged, a long fling): the row there is gone to.
+    // With some in view, they keep where they are as the rows around them are drawn (see fitWindow).
+    const inBefore = start > 0 && top + el.clientHeight <= first.offsetTop
     if (inBefore || (end < blocks.length && top >= bottom)) {
       // Where the view's top is among the rows, by their heights (`tops` counts from the first row).
       const y = inBefore ? tops[start]! - (first.offsetTop - top) : tops[end]! + (top - bottom)
       const index = top === 0 ? 0 : Math.max(0, Math.min(blocks.length - 1, rowAtHeight(tops, y)))
+      const inset = top === 0 ? null : Math.max(0, y - tops[index]!)
       reading.current = []
-      jump.current = { index, inset: top === 0 ? null : Math.max(0, y - tops[index]!) }
-      setFrom(windowStart(index))
+      jump.current = { index, inset }
+      setRange(windowAround(index, inset ?? 0))
       return
     }
-    const index = noteReading(el)
-    rememberView(index)
-    const nearStart = start > 0 && index < CHAT_OVERSCAN / 2
-    const nearEnd = end < blocks.length && index > CHAT_OVERSCAN && top + el.clientHeight * 2 > bottom
-    if (nearStart || nearEnd) setFrom(windowStart(start + index))
-    else if (from === null) setFrom(start)
+    rememberView(noteReading(el))
+    fitWindow(el)
   }
 
   useLayoutEffect(() => {
@@ -1607,7 +1682,7 @@ export function ChatView(props: {
     stick.current = false
     setAtEnd(false)
     if (blockIndex < start || blockIndex >= end) {
-      setFrom(windowStart(blockIndex))
+      setRange(windowAround(blockIndex))
       return
     }
     const block = blockElement(blockIndex - start)
@@ -1619,6 +1694,7 @@ export function ChatView(props: {
     list.scrollTop += target.top - list.getBoundingClientRect().top - 44
     lastTop.current = list.scrollTop
     rememberView(noteReading(list))
+    fitWindow(list)
     return () => { globalThis.CSS?.highlights?.delete('chat-find') }
   }, [searchMatch, start, end])
 
@@ -1645,7 +1721,7 @@ export function ChatView(props: {
           chatRef.current?.querySelector<HTMLTextAreaElement>('.composer-box textarea')?.focus()
         }} />
       ) : null}
-      {((readingFile === 'earlier' && start === 0) || readingFile === 'part') && (
+      {(readingFile === 'earlier' || readingFile === 'part') && (
         <div className="chat-earlier-dock">
           <p className="chat-earlier" role="status">
             {readingFile === 'part' ? t('Loading the conversation…') : t('Loading earlier messages…')}
@@ -1670,8 +1746,8 @@ export function ChatView(props: {
             dropPart(conversationFor(session), landing.current.at)
             landing.current = null
           }
-          if (earlier && start === 0 && el.scrollTop < unreadAbove + EARLIER_AT_PX) void readEarlier(conversationFor(session))
-          if (later && end === blocks.length && el.scrollHeight - unreadBelow - el.scrollTop - el.clientHeight < EARLIER_AT_PX) void readLater(conversationFor(session))
+          if (earlier && el.scrollTop < unreadAbove + EARLIER_AT_PX) void readEarlier(conversationFor(session))
+          if (later && el.scrollHeight - unreadBelow - el.scrollTop - el.clientHeight < EARLIER_AT_PX) void readLater(conversationFor(session))
           // Following the end and not moved up, yet not at it: what is there grew before this
           // scroll was heard of (a long conversation arriving, a picture laid out). On to the end.
           if (stick.current && !near && !movedUp) {
@@ -1687,7 +1763,11 @@ export function ChatView(props: {
             // Back at the end: the older blocks leave the page again.
             reading.current = []
             chatViews.set(session.id, { atEnd: true, from: null, index: -1, top: 0 })
-            if (from !== null) setFrom(null)
+            // The rows drawn stay as they are, now counted from the end.
+            if (range !== null) {
+              setRange(null)
+              setEndRows(blocks.length - start)
+            }
             return
           }
           readAtScroll(el)
