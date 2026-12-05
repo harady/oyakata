@@ -618,6 +618,8 @@ export interface OyakataApi {
   pastConversations(limit: number, fresh?: boolean, vendors?: readonly HistoryVendor[]): Promise<{ conversations: PastConversation[]; more: boolean }>
   /** A listed conversation's first prompt in full and its latest turns, and whether its folder is there (null: not listed, or unreadable). */
   pastConversationDetails(file: string, vendor: HistoryVendor): Promise<PastConversationDetails | null>
+  /** Where a Claude Code conversation was launched from (a vendor session ID; '' when not), or null when its record is not found. */
+  launchParent(vendorSessionId: string): Promise<string | null>
   pastTranscript(file: string, vendor: HistoryVendor): Promise<PastTranscript | null>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
@@ -649,6 +651,8 @@ export interface OyakataApi {
   findAgents(commands: string[], force?: boolean): Promise<string[]>
   /** Whether Windows has a Linux distribution available to start as a shell. */
   hasWindowsWslShell(): Promise<boolean>
+  /** The Git Bash on this computer (Windows), or null. */
+  findGitBash(): Promise<string | null>
   /**
    * Subscription usage for the usage bar. Vendors are asked with the given
    * commands; `force` asks again now instead of using a recent reading.

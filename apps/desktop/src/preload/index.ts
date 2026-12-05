@@ -128,6 +128,7 @@ const api: OyakataApi = {
   defaultPermission: (vendor, cwd) => ipcRenderer.invoke('agent:default-permission', vendor, cwd),
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
   hasWindowsWslShell: () => ipcRenderer.invoke('shell:wsl-available'),
+  findGitBash: () => ipcRenderer.invoke('shell:git-bash-path'),
   readUsage: (commands, force, refreshAgy) => ipcRenderer.invoke('usage:read', commands, force === true, refreshAgy === true),
   onUsage: (listener) => {
     const handler = (_e: IpcRendererEvent, list: VendorUsage[]) => listener(list)
@@ -207,6 +208,7 @@ const api: OyakataApi = {
   worktreePullRequest: (folder, text) => ipcRenderer.invoke('worktree:pull-request', folder, text),
   pastConversations: (limit, fresh, vendors) => ipcRenderer.invoke('history:list', limit, fresh, vendors),
   pastConversationDetails: (file, vendor) => ipcRenderer.invoke('history:details', file, vendor),
+  launchParent: (vendorSessionId) => ipcRenderer.invoke('history:launchParent', vendorSessionId),
   pastTranscript: (file, vendor) => ipcRenderer.invoke('history:transcript', file, vendor),
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
   archivedWorktreeCandidates: () => ipcRenderer.invoke('worktree:cleanup-preview'),

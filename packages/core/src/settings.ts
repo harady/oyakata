@@ -703,6 +703,8 @@ export const WINDOWS_SHELL_PRESETS = [
   { id: 'powershell', command: 'powershell.exe -NoLogo', label: 'Windows PowerShell' },
   { id: 'cmd', command: 'cmd.exe', label: 'Command Prompt' },
   { id: 'wsl', command: 'wsl.exe', label: 'WSL' },
+  // Its program is replaced by the full path of the Git Bash found on this computer (see windowsShellCommand): a bare bash.exe on PATH is often WSL's launcher.
+  { id: 'git-bash', command: 'bash.exe --login -i', label: 'Git Bash' },
 ] as const
 
 export type WindowsShellPreset = (typeof WINDOWS_SHELL_PRESETS)[number]['id']
@@ -955,4 +957,13 @@ export function trustFolder(state: AppState, folder: string): AppState {
   const clean = cleanFolder(folder)
   if (!clean || folderTrustedHere(state.settings, clean)) return state
   return { ...state, settings: { commands: {}, ...state.settings, trustedFolders: [...(state.settings?.trustedFolders ?? []), clean] } }
+}
+
+/**
+ * The command a shell preset starts. Git Bash's program is the path found on this computer (null
+ * when there is none), quoted for the command line; the other presets are as written.
+ */
+export function windowsShellCommand(preset: (typeof WINDOWS_SHELL_PRESETS)[number], gitBash: string | null): string {
+  if (preset.id !== 'git-bash') return preset.command
+  return gitBash ? preset.command.replace('bash.exe', `"${gitBash}"`) : preset.command
 }

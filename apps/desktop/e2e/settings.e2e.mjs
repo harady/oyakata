@@ -350,6 +350,14 @@ try {
     check('Windows PowerShell is a preset', (await shell.inputValue()) === 'powershell.exe -NoLogo' && await kept('powershell.exe -NoLogo'))
     await preset.selectOption('cmd.exe')
     check('Command Prompt is a preset', (await shell.inputValue()) === 'cmd.exe' && await kept('cmd.exe'))
+    const gitBash = await page.evaluate(() => window.oyakata.findGitBash())
+    if (gitBash) {
+      const command = `"${gitBash}" --login -i`
+      await preset.selectOption(command)
+      check('Git Bash is a preset, started by the path found on this computer', (await shell.inputValue()) === command && await kept(command))
+    } else {
+      check('Git Bash is offered only where it is installed', (await preset.locator('option').allTextContents()).every((label) => label !== 'Git Bash'))
+    }
     await shell.fill('cmd.exe /Q')
     await shell.press('Enter')
     check('a shell with custom arguments stays editable', (await preset.inputValue()) === 'custom' && await kept('cmd.exe /Q'))

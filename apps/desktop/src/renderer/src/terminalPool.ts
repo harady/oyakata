@@ -21,6 +21,7 @@ import {
   windowsShellPreset,
   folderTrustedHere,
   FOLDER_NOT_TRUSTED,
+  windowsShellCommand,
   pathForTerminal,
   isTerminalYenKey,
   osc52Text,
@@ -799,8 +800,9 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   const commandShell = task && 'file' in task ? task : undefined
   const setupShell = setupShells.get(session.id)
   const preset = window.oyakata.platform === 'win32' ? windowsShellPreset(session.windowsShell) : undefined
+  const gitBash = preset?.id === 'git-bash' ? await window.oyakata.findGitBash() : null
   const shell = session.vendor === 'shell'
-    ? (commandShell ?? setupShell ?? shellLaunch(preset ? { shell: preset.command } : settingsSource()))
+    ? (commandShell ?? setupShell ?? shellLaunch(preset ? { shell: windowsShellCommand(preset, gitBash) } : settingsSource()))
     : undefined
   rememberStartedShell(session.id, shell?.file)
   const res = await window.oyakata.spawn({
@@ -1631,6 +1633,10 @@ function takeMailBack(sessionId: string, pasted: string): boolean | 'unsure' {
   const box = words(typed)
   const label = /^\[Pastedtext#\d+(?:\+\d+lines?)?\]/.exec(box)?.[0]
   if (box !== words(pasted) + words(theirs) && !(label && box === label + words(theirs))) return 'unsure'
+  // Claude Code may move and delete by a whole picture (a family, a skin tone) or by one code point.
+  // That is not checked against the real one, so a message or words with such pictures stay in the box.
+  const joined = (text: string) => [...new Intl.Segmenter().segment(text)].length !== [...text].length
+  if (joined(theirs) || joined(pasted)) return 'unsure'
   const theirLength = [...theirs].length
   d.term.input(LEFT_KEY.repeat(theirLength) + BACKSPACE_KEY.repeat([...pasted].length) + RIGHT_KEY.repeat(theirLength), true)
   mailNotTyped.set(sessionId, { why: 'typing', at: Date.now() })
@@ -2271,7 +2277,8 @@ export function onSearchResults(sessionId: string, listener: (index: number, cou
 // --- Links ----------------------------------------------------------------------
 
 // A link, and the event asking for its menu, are the chat view's too (see chatTerminal.ts).
-export { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
+export { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink } from './chatTerminal'
+import { PREVIEW_HTML_LINK_EVENT } from './chatTerminal'
 
 /** The link under the pointer, for a right-click. */
 let hovered: TerminalLink | null = null
@@ -2287,6 +2294,8 @@ function openLink(e: MouseEvent, link: TerminalLink, term?: Terminal): void {
   if (e.button !== 0) return
   if (e.ctrlKey || e.metaKey) {
     if (link.kind === 'url') openWebLink(link.target, e.shiftKey)
+    // An HTML file is shown beside the session when it is in its folder, as from the chat.
+    else if (/\.html?$/i.test(link.target)) window.dispatchEvent(new CustomEvent(PREVIEW_HTML_LINK_EVENT, { detail: link }))
     else openTerminalLink(link)
   } else if (link.kind === 'url' && /^https?:\/\//i.test(link.target) &&
     term?.modes.mouseTrackingMode === 'none' && !term.hasSelection() && !e.altKey && !e.shiftKey) {

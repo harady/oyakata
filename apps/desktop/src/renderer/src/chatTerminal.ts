@@ -62,5 +62,8 @@ export interface TerminalLink {
 /** Asks for a link's menu at a point: { link, x, y } in the event's detail. */
 export const LINK_MENU_EVENT = 'oyakata:terminal-link-menu'
 
+/** A terminal's HTML file link was opened with a modifier-click: the link is in the event's detail. */
+export const PREVIEW_HTML_LINK_EVENT = 'oyakata:preview-html-link'
+
 /** A command or shortcut asks the given session to open one of its options chips. */
 export const OPEN_CHIP_EVENT = 'oyakata:open-chip'
