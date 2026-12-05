@@ -74,6 +74,7 @@ import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
 import { fileExists, openFile, showChatImage, type ChatFileOrigin } from './files'
 import { Diagram } from './diagram'
+import { DiffView } from './chatDiff'
 import { recordSteer, useSteerTimes } from './steers'
 import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
 import { ATTACH_EVENT, AttachmentList, useFileDrop, type PendingAttachment } from './attachments'
@@ -83,7 +84,7 @@ import { STILL, useWorkingMark } from './spin'
 import { ChatTasks } from './chatTasks'
 import type { CodexSideReply } from '../../shared/api'
 import { ChatFind, rangeOfChatMatch, type ChatFindMatch, type ChatFindOutside } from './chatFind'
-import { DiffView } from './chatDiff'
+import type { DiffHit } from './changesFind'
 
 /**
  * A session's conversation as read so far, and where in its file the reading got to. Kept while
