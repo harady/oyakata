@@ -8,7 +8,7 @@ import {
   formatResetIn,
   fullestWindow,
   keepAwakeMode,
-  sortUsage,
+  orderVendorsByUse,
   usageLevel,
   vendorById,
   vendorCommand,
@@ -189,7 +189,17 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
     if (check?.signIn === 'signed-out') return [{ vendor, state: 'signed-out', windows: [], readAt: reading?.readAt ?? now }]
     return [reading ?? { vendor, state: vendor === 'claude' ? 'waiting' : 'unavailable', windows: [], readAt: now }]
   })
-  const sorted = sortUsage(shown, now)
+  // Both the bar and the list follow the vendors' use over the last 7 days. The order is worked
+  // out when the window starts and when the date changes (on the existing clock tick), then kept,
+  // so it does not shuffle while it is being read.
+  const orderAt = useRef<{ day: string; order: VendorId[] } | null>(null)
+  const day = new Date(now).toDateString()
+  if (!orderAt.current || orderAt.current.day !== day) {
+    orderAt.current = { day, order: orderVendorsByUse(props.state.sessions, now, USAGE_VENDORS) }
+  }
+  const order = orderAt.current.order
+  shown.sort((a, b) => order.indexOf(a.vendor) - order.indexOf(b.vendor))
+  const sorted = shown
 
   return (
     // Along the bottom: usage on the left, keep awake at the right end.
