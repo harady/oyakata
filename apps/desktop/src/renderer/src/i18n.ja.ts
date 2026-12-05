@@ -454,6 +454,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Archived {count} sessions': '{count} 件のセッションをアーカイブしました',
   'Selected worktrees': '選択中の作業ブランチ',
   'Archive {count} selected sessions': '選択中の {count} 件をアーカイブ',
+  'Remove {count} selected sessions…': '選択中の {count} 件を削除…',
+  'Remove {count} selected sessions? Each one that has a worktree asks before its files go.': '選択中の {count} 件を削除しますか？ 作業ブランチのあるものは、ファイルを消す前にそれぞれ確認します。',
   'Archive {count} selected sessions? Any running processes stop. Worktree files are kept.': '選択中の {count} 件をアーカイブしますか？ 実行中のプロセスは停止し、作業ブランチのファイルは保持されます。',
   'Back to the list': '一覧に戻す',
   'Out of the list and every workbench; it stops': '一覧とすべてのワークベンチから外し、止めます',

@@ -1927,10 +1927,16 @@ export function App() {
    * has stopped, all is looked at again as it is then (a session handed off from it meanwhile, a
    * commit made while the question was open), and when in doubt the worktree or branch is kept.
    */
+  /** Removes the selected sessions one after another; each still asks about its own worktree and changes. */
+  const removeSelectedWithWorktrees = async (ids: readonly string[]) => {
+    if (!confirm(t('Remove {count} selected sessions? Each one that has a worktree asks before its files go.', { count: ids.length }))) return
+    for (const id of ids) await removeWithWorktree(id)
+  }
+
   const removeWithWorktree = async (id: string) => {
-    const session = state.sessions.find((s) => s.id === id)
+    const session = (stateRef.current ?? state).sessions.find((s) => s.id === id)
     if (!session) return
-    const first = worktreeToDelete(state.sessions, session)
+    const first = worktreeToDelete((stateRef.current ?? state).sessions, session)
     if (!first) {
       terminals.dispose(id)
       update((s) => removeSession(s, id))
@@ -2314,6 +2320,7 @@ export function App() {
             if (split) focusView(id)
           }}
           onRemove={(id) => void removeWithWorktree(id)}
+          onRemoveMany={(ids) => void removeSelectedWithWorktrees(ids)}
           onRemoveWorkbench={removeWorkbenchWithConfirmation}
           onArchive={(ids) => void archiveWithWorktree(ids)}
           onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
@@ -3000,6 +3007,8 @@ function Sidebar(props: {
   focusedSessionId: string | null
   onShow: (id: string, split?: boolean) => void
   onRemove: (id: string) => void
+  /** Removes several sessions (a selection), each asking about its own worktree. */
+  onRemoveMany: (ids: readonly string[]) => void
   onRemoveWorkbench: (id: string) => void
   /** Puts a session away (it stops), or brings it back to the list. */
   onArchive: (ids: readonly string[]) => void
@@ -3670,6 +3679,10 @@ function Sidebar(props: {
           label={t('Selected worktrees')}
           actions={[{ label: t('Archive {count} selected sessions', { count: selectedHere.length }), run: () => {
             props.onArchive(selectedHere)
+            setSelectedWorktreeRows([])
+            worktreeSelectionAnchor.current = null
+          } }, { label: t('Remove {count} selected sessions…', { count: selectedHere.length }), run: () => {
+            props.onRemoveMany(selectedHere)
             setSelectedWorktreeRows([])
             worktreeSelectionAnchor.current = null
           } }]}
