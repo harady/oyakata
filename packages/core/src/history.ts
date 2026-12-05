@@ -529,7 +529,7 @@ export function sessionOfConversation(state: AppState, vendor: HistoryVendor, id
  */
 export function resumePastConversation(
   state: AppState,
-  c: Pick<PastConversation, 'vendor' | 'id' | 'cwd' | 'title'> & { worktree?: SessionWorktree },
+  c: Pick<PastConversation, 'vendor' | 'id' | 'cwd' | 'title'> & Partial<Pick<PastConversation, 'parent'>> & { worktree?: SessionWorktree },
   id: string = newId('s'),
   view?: SessionView,
 ): { state: AppState; session: Session; existing: boolean } | null {
@@ -551,11 +551,20 @@ export function resumePastConversation(
     title: c.title.trim() || c.id.slice(0, 8),
     createdAt: Date.now(),
     vendorSessionId: c.id,
+    ...(c.parent && c.parent !== c.id && isValidVendorSessionId(c.parent) ? { launchedFrom: c.parent } : {}),
     ...(c.vendor === 'codex' ? { titleTracksCodex: true } : {}),
     ...newSessionViewFields(state.settings, c.vendor, view),
     ...(c.worktree ? { worktree: c.worktree } : {}),
   }
   return { state: { ...state, sessions: [...state.sessions, session] }, session, existing: false }
+}
+
+/** Notes where a session's conversation was launched from (a vendor session ID), or that its record says nothing of it ('' ). */
+export function setLaunchParent(state: AppState, id: string, parent: string): AppState {
+  const one = state.sessions.find((s) => s.id === id)
+  if (!one || one.launchChecked) return state
+  const from = parent && isValidVendorSessionId(parent) && parent !== one.vendorSessionId ? { launchedFrom: parent } : {}
+  return { ...state, sessions: state.sessions.map((s) => (s.id === id ? { ...s, ...from, launchChecked: true as const } : s)) }
 }
 
 /** The conversations in the order given, each one another started right under that one (when it is in the list). */
