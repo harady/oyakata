@@ -173,7 +173,6 @@ import {
   setVendorSessionId,
   setLaunchParent,
   setSessionsParent,
-  sameFolder,
   parentsInList,
   rewindConversation,
   splitPane,
@@ -3241,13 +3240,13 @@ function Sidebar(props: {
     for (let at: string | undefined = id, hops = 0; at && hops < 1000; at = nestedParents.get(at), hops++) if (at === ancestor) return true
     return false
   }
-  /** Whether what is being dragged from the list may go under this session: its own folder, never itself or its own. */
+  /** Whether what is being dragged from the list may go under this session: its own project (a worktree counts as its repository), never itself or its own. */
   const canNestUnder = (target: Session) => {
     const ids = draggedSessions.current
     if (!ids || target.draft || target.archived) return false
     return ids.every((id) => {
       const one = props.state.sessions.find((s) => s.id === id)
-      return !!one && id !== target.id && sameFolder(one.cwd, target.cwd, window.oyakata.platform) && !underOf(target.id, id)
+      return !!one && id !== target.id && projectKey(projectFolder(one), window.oyakata.platform) === projectKey(projectFolder(target), window.oyakata.platform) && !underOf(target.id, id)
     })
   }
   const endNestDrag = () => {
