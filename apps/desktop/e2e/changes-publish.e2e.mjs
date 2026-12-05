@@ -2,7 +2,7 @@
 // GitHub pull request against a stand-in. All repositories, data and accounts are temporary.
 import { _electron as electron } from 'playwright-core'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -13,6 +13,7 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
 const repo = join(userData, 'work')
 const origin = join(userData, 'bare origin')
+const changedOrigin = join(userData, 'changed origin')
 const other = join(userData, 'other checkout')
 const emptyRepo = join(userData, 'first commit')
 const fixture = join(userData, 'github.json')
@@ -36,6 +37,7 @@ init(repo)
 init(emptyRepo)
 writeFileSync(join(emptyRepo, 'initial.txt'), 'First work\n')
 git(userData, ['init', '-q', '--bare', origin])
+git(userData, ['init', '-q', '--bare', changedOrigin])
 for (const file of ['picked.txt', 'private.txt']) writeFileSync(join(repo, file), 'base\n')
 git(repo, ['add', 'picked.txt', 'private.txt'])
 git(repo, ['commit', '-qm', 'Base'])
@@ -119,6 +121,14 @@ try {
   await push.getByText(/Push feature\/publish-example to origin/).waitFor()
   check('push waits for confirmation and presents the destination', (await push.textContent()).includes('bare origin') &&
     !git(origin, ['for-each-ref', '--format=%(refname)']))
+  git(repo, ['remote', 'set-url', 'origin', changedOrigin])
+  await push.getByRole('button', { name: 'Push to origin' }).click()
+  await push.getByRole('alert').getByText(/branch or its changes changed/).waitFor()
+  check('changing origin after confirmation leaves both destinations untouched',
+    !git(origin, ['for-each-ref', '--format=%(refname)']) && !git(changedOrigin, ['for-each-ref', '--format=%(refname)']))
+  await push.getByRole('button', { name: 'Cancel' }).click()
+  git(repo, ['remote', 'set-url', 'origin', origin])
+  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
   await push.getByRole('button', { name: 'Push to origin' }).click()
   await sidebar.getByText('Branch pushed to origin.', { exact: true }).waitFor()
   check('only the chosen branch was pushed to the temporary origin', git(origin, ['for-each-ref', '--format=%(refname)']) === headRef &&
@@ -152,6 +162,11 @@ try {
     await pr.getByText('From feature/publish-example into main in example/test-app').isVisible())
   await pr.getByRole('textbox', { name: 'Pull request title' }).fill('Publish selected changes')
   await pr.getByRole('textbox', { name: 'Pull request description' }).fill('The first paragraph.\n\nThe second paragraph.')
+  published(remoteHead)
+  await pr.getByRole('button', { name: 'Create pull request', exact: true }).click()
+  await pr.getByRole('alert').getByText(/Push this branch/).waitFor()
+  check('a changed published branch is refused and preserves the description', reads().length === 0 &&
+    await pr.getByRole('textbox', { name: 'Pull request description' }).inputValue() === 'The first paragraph.\n\nThe second paragraph.')
   published(committed, 'different-user')
   await pr.getByRole('button', { name: 'Create pull request', exact: true }).click()
   await pr.getByRole('alert').getByText(/GitHub account changed/).waitFor()
@@ -179,7 +194,6 @@ try {
     git(emptyRepo, ['show', '-s', '--format=%s']) === 'First commit')
 } finally {
   await app.close()
-  rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
 }
 console.log(failures ? failures + ' failed' : 'all passed')
 process.exit(failures ? 1 : 0)
