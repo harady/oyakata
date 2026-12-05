@@ -64,6 +64,7 @@ import {
   evenLayout,
   createInitialState,
   dropSession,
+  dropSessionAtEdge,
   findPane,
   folderName,
   activateTab,
@@ -459,6 +460,11 @@ export function App() {
   const [scheduledChosen, setScheduledChosen] = useState<string | null>(null)
   const [cliChanges, setCliChanges] = useState<ReadonlyMap<string, OpenChangeRequest>>(() => new Map())
   const [drag, setDrag] = useState<DragSource | null>(null)
+  // The outer edge of the layout a dragged tab is over: there it makes a pane across the whole layout.
+  const [edgeOver, setEdgeOver] = useState<'left' | 'right' | 'top' | 'bottom' | null>(null)
+  useEffect(() => {
+    if (!drag) setEdgeOver(null)
+  }, [drag])
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
   const side = useSide()
   // Files opened by a single press in the list, only looked at: the next one opens in their place.
@@ -1251,6 +1257,15 @@ export function App() {
   const shownPages = webTabsIn(wb.layout).flatMap((id) => pagesById.get(webTabPage(id)) ?? [])
   const focusedId = activePane.id
   const changeLayout = (fn: (layout: LayoutNode) => LayoutNode) => update((s) => updateLayout(s, wb.id, fn))
+  const dropAtEdge = (side: 'left' | 'right' | 'top' | 'bottom') => {
+    if (!drag) return
+    const placed = dropSessionAtEdge(wb.layout, drag.sessionId, side, drag.fromPaneId)
+    if (placed.layout !== wb.layout) {
+      changeLayout((l) => (l === wb.layout ? placed.layout : dropSessionAtEdge(l, drag.sessionId, side, drag.fromPaneId).layout))
+      setFocusedPaneId(placed.paneId)
+    }
+    setDrag(null)
+  }
   const closeFromLayout = (fn: (layout: LayoutNode) => LayoutNode) => {
     closeFileTabs(() => stateRef.current, wb.id, () => update((s) => forgetClosedPages(updateLayout(s, wb.id, fn))), fn)
   }
@@ -2270,6 +2285,26 @@ export function App() {
           }}>
             <LayoutView node={wb.layout} {...paneProps} />
           </EditorJumpContext.Provider>
+          {/* While a tab is dragged: a thin band along each outer edge, where it makes a pane across the whole layout. */}
+          {drag && (['left', 'right', 'top', 'bottom'] as const).map((edge) => (
+            <div
+              key={edge}
+              className={`edge-drop edge-drop-${edge}`}
+              data-edge={edge}
+              onDragOver={(e) => {
+                e.preventDefault()
+                e.dataTransfer.dropEffect = 'move'
+                setEdgeOver(edge)
+              }}
+              onDragLeave={() => setEdgeOver((current) => (current === edge ? null : current))}
+              onDrop={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                dropAtEdge(edge)
+              }}
+            />
+          ))}
+          {drag && edgeOver && <div className={`edge-shadow edge-shadow-${edgeOver}`} aria-hidden="true" />}
         </main>
         {side.open && <RightSidebar
           folder={sideFolder}

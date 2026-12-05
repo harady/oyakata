@@ -389,6 +389,38 @@ export function dropSession(
   return splitPane(next, target.id, side, sessionId).layout
 }
 
+/**
+ * Drops a session on an outer edge of the whole layout: a new pane that runs the full height (left,
+ * right) or width (top, bottom) of it, whatever the panes inside are. Next to the other panes of a
+ * split in that direction at the top level it takes an even share; around anything else it takes a
+ * third. The session leaves the pane it came from, which is closed if that leaves it with no tabs.
+ */
+export function dropSessionAtEdge(
+  node: LayoutNode,
+  sessionId: string,
+  side: Exclude<DropSide, 'center'>,
+  fromPaneId: string | null = null,
+): { layout: LayoutNode; paneId: string } {
+  // From the sidebar the source pane is not given: it is the one holding the session now, if any.
+  const from = (fromPaneId ? findPane(node, fromPaneId) : null) ?? paneHolding(node, sessionId) ?? null
+  // The only pane, with nothing else in it: nothing to split off from.
+  if (node.kind === 'pane' && from && tabsOf(from).length < 2) return { layout: node, paneId: node.id }
+  let next = clearSession(node, sessionId)
+  if (from && tabsOf(findPane(next, from.id)!).length === 0) next = closePane(next, from.id)
+  const direction = side === 'left' || side === 'right' ? 'row' : 'column'
+  const before = side === 'left' || side === 'top'
+  const fresh: PaneNode = { kind: 'pane', id: newId('p'), sessionId: null }
+  let layout: LayoutNode
+  if (next.kind === 'split' && next.direction === direction) {
+    const share = 1 / (next.children.length + 1)
+    const scaled = next.sizes.map((s) => s * (1 - share))
+    layout = { ...next, children: before ? [fresh, ...next.children] : [...next.children, fresh], sizes: before ? [share, ...scaled] : [...scaled, share] }
+  } else {
+    layout = split(direction, before ? [fresh, next] : [next, fresh], before ? [1 / 3, 2 / 3] : [2 / 3, 1 / 3])
+  }
+  return { layout: setPaneSession(layout, fresh.id, sessionId), paneId: fresh.id }
+}
+
 /** The pane with the largest share of the screen; new sessions open next to it when no pane is empty. */
 export function largestPane(node: LayoutNode): PaneNode {
   let best: { pane: PaneNode; area: number } | null = null
