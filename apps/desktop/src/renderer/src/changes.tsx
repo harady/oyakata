@@ -5,7 +5,7 @@
 
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { changeLineBreakdown, changeTotals, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
-import { DiffView } from './chat'
+import { DiffView } from './chatDiff'
 import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
 import { t } from './i18n'
 import { RequestedChangeContext } from './requestedChange'
