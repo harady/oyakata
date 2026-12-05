@@ -102,6 +102,8 @@ import {
   type AboutFacts,
   type ScheduledTask,
   type ChatEntry,
+  WORKBENCH_COLOR_HEX,
+  isWorkbenchColor,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
 import type { AgentEvent, AppInfo, CodexSideQuestion, CodexWorktreeResult, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
@@ -144,6 +146,7 @@ import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus,
 import { goOnTurn, readSystemRoom } from './goOnTurns'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from './files'
+import { withDot } from './windowMark'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
 import {
@@ -2567,6 +2570,27 @@ function shownElsewhere(w: AppWindow | undefined): string[] {
 
 /** Updates native window titles and tells each page which workbenches are shown elsewhere. */
 let workbenchesTold = new Map<number, string>()
+/**
+ * The window's icon (Alt+Tab, the taskbar), the app's own with a dot of the colour of the
+ * workbench it shows at the lower right. Made again only when the colour changes; a window that
+ * shows no coloured workbench keeps the app's icon. (macOS and Linux show the app's icon for all.)
+ */
+const markedWith = new WeakMap<BrowserWindow, string>()
+let baseIcon: Promise<Electron.NativeImage | null> | null = null
+function markWindowIcon(win: BrowserWindow, color: unknown): void {
+  if (process.platform !== 'win32' || hiddenWindow) return
+  const hex = isWorkbenchColor(color) ? WORKBENCH_COLOR_HEX[color] : ''
+  if ((markedWith.get(win) ?? '') === hex) return
+  markedWith.set(win, hex)
+  baseIcon ??= app.getFileIcon(process.execPath, { size: 'large' }).then((i) => (i.isEmpty() ? null : i), () => null)
+  void baseIcon.then((icon) => {
+    if (!icon || win.isDestroyed()) return
+    if (!hex) return void win.setIcon(icon)
+    const { width } = icon.getSize()
+    win.setIcon(nativeImage.createFromBitmap(withDot(icon.toBitmap(), width, hex), { width, height: width }))
+  })
+}
+
 let workbenchesShown = ''
 function tellWorkbenchesShown(): void {
   const windows = openWindows()
@@ -2579,6 +2603,8 @@ function tellWorkbenchesShown(): void {
   const workbenches = (appState() as { workbenches?: unknown } | null)?.workbenches
   const told = new Map<number, string>()
   for (const w of windows) {
+    const shown = w.workbenchId && Array.isArray(workbenches) ? workbenches.find((b) => b?.id === w.workbenchId) : undefined
+    markWindowIcon(w.win, shown?.color)
     const name = w.workbenchId && Array.isArray(workbenches) ? workbenches.find((b) => b?.id === w.workbenchId)?.name : undefined
     const title = typeof name === 'string' && name ? `${name} - ${baseWindowTitle}` : baseWindowTitle
     if (w.win.getTitle() !== title) w.win.setTitle(title)

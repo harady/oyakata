@@ -2208,6 +2208,7 @@ export function App() {
         update={update}
         showSettings={showSettings}
         setShowSettings={setShowSettings}
+        workbench={{ name: wb.name, color: wb.color }}
         onNewSession={() => openNew()}
         onJump={() => setOverlay('jump')}
         onQuickOpen={sideFolder ? () => setOverlay('files') : undefined}
@@ -2732,6 +2733,8 @@ function TopBar(props: {
   onSwitchBrowser: () => void
   onShortcuts: () => void
   onSessionResources: () => void
+  /** The workbench this window shows, named by the bar so windows can be told apart. */
+  workbench: { name: string; color?: string }
 }) {
   const { state, update, showSettings, setShowSettings } = props
 
@@ -2751,6 +2754,10 @@ function TopBar(props: {
         }}
       />
       <Brand />
+      <span className="window-workbench" title={props.workbench.name}>
+        <span className="wb-dot" data-color={props.workbench.color} aria-hidden="true" />
+        <span className="window-workbench-name">{props.workbench.name}</span>
+      </span>
       <span className="topbar-spacer" />
       <SideToggle />
       <button className="settings-btn" aria-label={t('Settings')} title={t('Settings')} onClick={() => setShowSettings(true)}>
