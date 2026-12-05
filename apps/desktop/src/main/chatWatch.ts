@@ -9,6 +9,7 @@ import { Worker } from 'node:worker_threads'
 import { isValidVendorSessionId, type ChatEntry } from '@oyakata/core'
 import { chatImageFolder } from './chatImages'
 import type { ChatFound, ChatPart } from '../shared/api'
+import type { ChatOutline } from '../shared/chatOutline'
 import type { ChatVendor } from './chatRead'
 import type { ChatRange } from './chatSearch'
 import type { ChatWorkerMessage, ChatWorkerRequest } from './chatWorker'
@@ -212,6 +213,11 @@ export function readNewerChat(vendor: ChatVendor, vendorSessionId: string, after
  */
 export function findInChat(key: string, vendor: ChatVendor, vendorSessionId: string, query: string, ranges: ChatRange[]): Promise<ChatFound | null> {
   return ask((id) => ({ kind: 'find', id, key, vendor, vendorSessionId, query, ranges }), null)
+}
+
+/** An outline of a conversation, turn by turn, for a reader that has read only part of it (see chatOutline.ts). */
+export function outlineChat(vendor: ChatVendor, vendorSessionId: string): Promise<ChatOutline | null> {
+  return ask((id) => ({ kind: 'outline', id, vendor, vendorSessionId }), null)
 }
 
 /** A whole conversation, read once (for a handoff), and where its file is (see chatRead.ts). */
