@@ -290,7 +290,7 @@ writeFileSync(
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 // How long keys pressed in a terminal (the app's own as well) keep a message from being typed
-// there (MAIL_AFTER_INPUT_MS in terminalPool.ts), and a little more.
+// there (MAIL_AFTER_INPUT_MS in terminalMail.ts), and a little more.
 const MAIL_AFTER_INPUT_MS = 5500
 let failed = 0
 const check = (name, ok, detail = '') => {

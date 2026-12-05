@@ -97,3 +97,36 @@ export function startedShellOf(sessionId: string): string | undefined | null {
   } catch { /* Not readable: what this window started is used. */ }
   return startedShells.has(sessionId) ? startedShells.get(sessionId) : null
 }
+
+// ---- Where each session stands: its terminal drawn, looked after here, held for its setup.
+
+/** When each terminal last drew what its process printed. */
+export const outputAt = new Map<string, number>()
+
+/** Sessions that start once their new worktree's setup is done (see runSetup). */
+export const held = new Set<string>()
+
+/** Whether a session waits for its new worktree's setup before it starts. */
+export function isHeld(sessionId: string): boolean {
+  return held.has(sessionId)
+}
+
+/** The sessions whose terminal this window looks after (see onOwnedTerminals). */
+let owned = new Set<string>()
+
+/** The sessions this window looks after are now these (see onOwnedTerminals). */
+export function setOwnedTerminals(ids: Iterable<string>): void {
+  owned = new Set(ids)
+}
+
+/**
+ * Whether this window does what is done to a session's terminal unasked (typing a name into the
+ * agent, starting it again once its folder is back): when several windows draw it, only one does.
+ */
+export function looksAfter(sessionId: string): boolean {
+  return owned.has(sessionId)
+}
+
+export function inputWithin(sessionId: string, ms: number): boolean {
+  return Date.now() - (lastInputAt.get(sessionId) ?? 0) < ms
+}

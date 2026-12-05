@@ -1,0 +1,123 @@
+import { claudeInputEmpty, selectorOpen, type ChatAttachment } from '@oyakata/core'
+import { t } from './i18n'
+import { firstMessageDone, firstMessageWaiting } from './firstMessages'
+import { entries, firstMessages, lastInputAt, isHeld, inputWithin } from './terminalState'
+import type { FirstMessage } from './terminalTypes'
+import { replaying, screenLines } from './terminalScreen'
+import { sendMessage } from './terminalSend'
+
+/** The agent counts as ready for its first message once its screen has been still this long. */
+export const READY_AFTER_QUIET_MS = 1500
+/** Once Claude Code's empty input box is on screen, the screen need be still only this long. */
+export const PROMPT_SETTLE_MS = 300
+/** Give up on a first message if the agent is not ready by then. */
+export const FIRST_MESSAGE_TIMEOUT_MS = 90_000
+
+/**
+ * Sends a session's first message (a handoff brief, or what was written on the New session
+ * page, with its attached files) once its agent has started and drawn its prompt: the
+ * terminal has printed something and then stayed still for a moment. With `turnCome`, only once
+ * that also says so (asked each time it is ready), however long that takes.
+ */
+export function sendWhenReady(
+  sessionId: string,
+  text: string,
+  onDone?: (sent: boolean) => void,
+  files: { vendor: string; attachments: readonly ChatAttachment[] } = { vendor: '', attachments: [] },
+  turnCome?: () => boolean,
+): void {
+  const old = firstMessages.get(sessionId)
+  if (old) clearInterval(old.timer)
+  // The stream mode takes a message as soon as its process runs: there is no screen to wait for.
+  if (entries.get(sessionId)?.stream) {
+    // Shown at once in the chat, waiting, until the conversation has it (see chat.tsx).
+    firstMessageWaiting(sessionId, { text, files: files.attachments.length })
+    let since = Date.now()
+    const timer = setInterval(() => {
+      const e = entries.get(sessionId)
+      const running = !!e && e.status !== 'not-started' && e.status !== 'exited'
+      // Waiting for its worktree's setup: the time to get ready has not begun.
+      if (isHeld(sessionId)) since = Date.now()
+      if (!running && Date.now() - since < FIRST_MESSAGE_TIMEOUT_MS && e?.status !== 'exited') return
+      clearInterval(timer)
+      firstMessageDone(sessionId)
+      void Promise.resolve(running && sendMessage(sessionId, text, files.vendor, files.attachments)).then((sent) => onDone?.(sent))
+    }, 100)
+    return
+  }
+  const m: FirstMessage = {
+    text,
+    vendor: files.vendor,
+    attachments: files.attachments,
+    lastOutputAt: 0,
+    since: Date.now(),
+    timer: setInterval(() => {
+      const e = entries.get(sessionId)
+      const d = e?.drawing
+      const now = Date.now()
+      const finish = (sent: boolean | Promise<boolean>) => {
+        clearInterval(m.timer)
+        firstMessages.delete(sessionId)
+        // The chat shows it as waiting until the conversation has it (see chat.tsx).
+        firstMessageDone(sessionId)
+        void Promise.resolve(sent).then((went) => onDone?.(went))
+      }
+      // Waiting for its worktree's setup: the time to get ready has not begun.
+      if (isHeld(sessionId)) m.since = now
+      if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || e?.status === 'exited') {
+        d?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the first message: the agent did not get ready')}]\x1b[0m\r\n`)
+        finish(false)
+        return
+      }
+      // A session started a moment ago is known to run in the stream mode only once its pane has
+      // made its entry: then it takes the message as soon as it runs, with no screen to wait for.
+      if (e?.stream) {
+        if (e.status !== 'not-started') finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
+        return
+      }
+      if (!e || !d?.opened || replaying(d) || e.status === 'not-started' || !m.lastOutputAt) return
+      // The terminal's own start-up output (before the shell has started the agent, which can
+      // take seconds) leaves the screen blank: nothing is ready until something is drawn.
+      if (!screenLines(sessionId).some((line) => line.trim())) return
+      // Claude Code's empty input box on screen: it takes the message after a short settle. Its
+      // footer and status line go on changing for seconds after it has drawn the box, so waiting
+      // for the screen to be still kept the message back that long. Anything else on screen (a
+      // question, a dialog, something typed in) waits for the screen to be still, as before.
+      const quiet = e.vendor === 'claude' && claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) === true ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS
+      // A selector of the agent's own (trusting the folder, a menu) would take the message as
+      // its answer: it waits until the person has answered it, however long that takes (the
+      // clock stops meanwhile), and the terminal says so once. Looked at on every round, so
+      // the moment it closes is known.
+      if (m.toldWaiting || now - m.lastOutputAt >= quiet) {
+        if (selectorOpen(screenLines(sessionId))) {
+          m.since = now
+          m.selectorClosedAt = undefined
+          if (!m.toldWaiting) {
+            m.toldWaiting = true
+            d.term.write(`\r\n\x1b[33m[${t('Oyakata sends the first message once this is answered')}]\x1b[0m\r\n`)
+          }
+          return
+        }
+        if (m.toldWaiting) m.selectorClosedAt ??= now
+      }
+      // Answered: it goes only once the agent waits at its prompt, and only if no one has typed
+      // there since (then the person is using the session, and the message is dropped, said so).
+      if (m.selectorClosedAt !== undefined && (lastInputAt.get(sessionId) ?? 0) > m.selectorClosedAt) {
+        d.term.write(`\r\n\x1b[33m[${t('Oyakata did not send the first message: the session was typed in after the question was answered')}]\x1b[0m\r\n`)
+        finish(false)
+        return
+      }
+      if (now - m.lastOutputAt < quiet) return
+      if (m.toldWaiting && (!['waiting', 'running', 'quiet'].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS))) return
+      // Ready, but its turn has not come (see goOnNow): the clock stops meanwhile.
+      if (turnCome && !turnCome()) {
+        m.since = now
+        return
+      }
+      finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
+    }, 300),
+  }
+  firstMessages.set(sessionId, m)
+  // Shown in the chat at once, waiting for the agent.
+  firstMessageWaiting(sessionId, { text, files: files.attachments.length })
+}

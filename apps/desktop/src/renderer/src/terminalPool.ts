@@ -11,7 +11,6 @@ import { quietSelectionRedraws } from './xtermQuietSelection'
 import { muteReplayReplies } from './xtermReplayInput'
 import type { TerminalLink } from './chatTerminal'
 import {
-  chatPastes,
   claudePermissionOnScreen,
   shellLaunch,
   windowsShellPreset,
@@ -22,7 +21,6 @@ import {
   osc52Text,
   terminalClipboardWrites,
   type VendorId,
-  type ChatAttachment,
   type KeyStep,
   conversationIdFromHook,
   claudeStreamPlan,
@@ -41,9 +39,7 @@ import {
   signInCommand,
   signInNews,
   signedInShown,
-  claudeInputEmpty,
   claudeInputTyped,
-  codexInputEmpty,
   vendorCommand,
   vendorEnv,
   type AppSettings,
@@ -52,26 +48,24 @@ import {
   type SessionWorktree,
   childrenAfter,
   describeChild,
-  type MailNotNow,
-  screenShape,
 } from '@oyakata/core'
 import type { StatusSource, TerminalSize } from '../../shared/api'
 import { TERMINAL_WINDOW_PREFIX } from '../../shared/api'
-import { FOR_THE_LOG } from '../../shared/pageLog'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
 import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 import { droppedFiles } from './files'
-import { firstMessageDone, firstMessageWaiting } from './firstMessages'
 
-import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, lastInputAt, composing, typedAfterMail, mailHolds, mailNotTyped, firstMessages, rememberStartedShell } from './terminalState'
-import type { Drawing, Entry, StatusListener, KnownVendorSession, MailHold, FirstMessage } from './terminalTypes'
-import { sendMessage, SUBMIT_AFTER_MS, SUBMIT_CHECK_MS, BACKSPACE_KEY, unsentInBox, goOnWords, pasteFiles, MULTILINE_EXTRA_MS } from './terminalSend'
+import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, lastInputAt, composing, typedAfterMail, firstMessages, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt } from './terminalState'
+import type { Drawing, Entry, StatusListener, KnownVendorSession } from './terminalTypes'
+import { sendWhenReady } from './terminalFirstMessage'
+import { typeMail, mailNotTypedWhy, mailNotNow } from './terminalMail'
+import { sendMessage, SUBMIT_AFTER_MS, SUBMIT_CHECK_MS, unsentInBox, goOnWords, pasteFiles } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo } from './terminalStores'
 import { hoveredLink, clearHoveredFor, showLinkMenu, openLink, pointAt, providePathLinks } from './terminalLinks'
 import { appearance, terminalTheme, applyAppearance, type Appearance } from './terminalAppearance'
-import { replaying, bottomLines, claudeCursorAtPromptStart, screenLines } from './terminalScreen'
+import { replaying, bottomLines, screenLines } from './terminalScreen'
 
 // What other files use of these lives with their owners now; the pool stays the one place they import from.
 export { childrenOf, childrenVersion, onChildren, infoOf, onInfo } from './terminalStores'
@@ -79,6 +73,9 @@ export { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink, openWebLin
 export { clearSearch, onSearchResults, type FindOptions } from './terminalFind'
 export { screenLines } from './terminalScreen'
 export { typedPath, pasteWithoutSending, sendMessage } from './terminalSend'
+export { sendWhenReady } from './terminalFirstMessage'
+export { typeMail, mailNotTypedWhy } from './terminalMail'
+export { looksAfter, inputWithin } from './terminalState'
 export type { Appearance } from './terminalAppearance'
 
 /** Applies the theme, text, lines kept and cursor to every terminal, shown or parked. */
@@ -183,7 +180,7 @@ function wireIpc(): void {
   window.oyakata.onAgentChildDescribed((id, agentId, description) => setChildren(id, describeChild(childrenOf(id), agentId, description)))
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
   window.oyakata.onAgentInfo((id, info) => entries.has(id) && mergeInfo(id, info))
-  window.oyakata.onOwnedTerminals((ids) => (owned = new Set(ids)))
+  window.oyakata.onOwnedTerminals((ids) => setOwnedTerminals(ids))
   void window.oyakata.agentStatuses().then((list) => {
     for (const [id, status] of list) setStatusElsewhere(id, status)
   })
@@ -226,17 +223,6 @@ function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boole
 
 function drawExit(d: Drawing, code: number): void {
   d.term.write(`\r\n\x1b[90m[${t('process exited with code {code}', { code })}]\x1b[0m\r\n`)
-}
-
-/** The sessions whose terminal this window looks after (see onOwnedTerminals). */
-let owned = new Set<string>()
-
-/**
- * Whether this window does what is done to a session's terminal unasked (typing a name into the
- * agent, starting it again once its folder is back): when several windows draw it, only one does.
- */
-export function looksAfter(sessionId: string): boolean {
-  return owned.has(sessionId)
 }
 
 /** How long Claude Code's screen is left to settle before its bottom lines are read. */
@@ -854,8 +840,6 @@ export function startInTurn(sessions: readonly Session[]): void {
   })()
 }
 
-/** Sessions that start once their new worktree's setup is done (see runSetup). */
-const held = new Set<string>()
 /** The shells that run a setup command in place of a shell. */
 type SetupShell = { file: string; args: string[]; worktree: SessionWorktree }
 const setupShells = new Map<string, SetupShell>()
@@ -1026,285 +1010,6 @@ export function copyRecentOutput(sessionId: string): void {
   if (text) window.oyakata.copyText(text)
 }
 
-/** The agent counts as ready for its first message once its screen has been still this long. */
-const READY_AFTER_QUIET_MS = 1500
-/** Once Claude Code's empty input box is on screen, the screen need be still only this long. */
-const PROMPT_SETTLE_MS = 300
-/** Give up on a first message if the agent is not ready by then. */
-const FIRST_MESSAGE_TIMEOUT_MS = 90_000
-
-/**
- * Sends a session's first message (a handoff brief, or what was written on the New session
- * page, with its attached files) once its agent has started and drawn its prompt: the
- * terminal has printed something and then stayed still for a moment. With `turnCome`, only once
- * that also says so (asked each time it is ready), however long that takes.
- */
-export function sendWhenReady(
-  sessionId: string,
-  text: string,
-  onDone?: (sent: boolean) => void,
-  files: { vendor: string; attachments: readonly ChatAttachment[] } = { vendor: '', attachments: [] },
-  turnCome?: () => boolean,
-): void {
-  const old = firstMessages.get(sessionId)
-  if (old) clearInterval(old.timer)
-  // The stream mode takes a message as soon as its process runs: there is no screen to wait for.
-  if (entries.get(sessionId)?.stream) {
-    // Shown at once in the chat, waiting, until the conversation has it (see chat.tsx).
-    firstMessageWaiting(sessionId, { text, files: files.attachments.length })
-    let since = Date.now()
-    const timer = setInterval(() => {
-      const e = entries.get(sessionId)
-      const running = !!e && e.status !== 'not-started' && e.status !== 'exited'
-      // Waiting for its worktree's setup: the time to get ready has not begun.
-      if (held.has(sessionId)) since = Date.now()
-      if (!running && Date.now() - since < FIRST_MESSAGE_TIMEOUT_MS && e?.status !== 'exited') return
-      clearInterval(timer)
-      firstMessageDone(sessionId)
-      void Promise.resolve(running && sendMessage(sessionId, text, files.vendor, files.attachments)).then((sent) => onDone?.(sent))
-    }, 100)
-    return
-  }
-  const m: FirstMessage = {
-    text,
-    vendor: files.vendor,
-    attachments: files.attachments,
-    lastOutputAt: 0,
-    since: Date.now(),
-    timer: setInterval(() => {
-      const e = entries.get(sessionId)
-      const d = e?.drawing
-      const now = Date.now()
-      const finish = (sent: boolean | Promise<boolean>) => {
-        clearInterval(m.timer)
-        firstMessages.delete(sessionId)
-        // The chat shows it as waiting until the conversation has it (see chat.tsx).
-        firstMessageDone(sessionId)
-        void Promise.resolve(sent).then((went) => onDone?.(went))
-      }
-      // Waiting for its worktree's setup: the time to get ready has not begun.
-      if (held.has(sessionId)) m.since = now
-      if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || e?.status === 'exited') {
-        d?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the first message: the agent did not get ready')}]\x1b[0m\r\n`)
-        finish(false)
-        return
-      }
-      // A session started a moment ago is known to run in the stream mode only once its pane has
-      // made its entry: then it takes the message as soon as it runs, with no screen to wait for.
-      if (e?.stream) {
-        if (e.status !== 'not-started') finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
-        return
-      }
-      if (!e || !d?.opened || replaying(d) || e.status === 'not-started' || !m.lastOutputAt) return
-      // The terminal's own start-up output (before the shell has started the agent, which can
-      // take seconds) leaves the screen blank: nothing is ready until something is drawn.
-      if (!screenLines(sessionId).some((line) => line.trim())) return
-      // Claude Code's empty input box on screen: it takes the message after a short settle. Its
-      // footer and status line go on changing for seconds after it has drawn the box, so waiting
-      // for the screen to be still kept the message back that long. Anything else on screen (a
-      // question, a dialog, something typed in) waits for the screen to be still, as before.
-      const quiet = e.vendor === 'claude' && claudeInputEmpty(screenLines(sessionId, 40, { withoutDim: true })) === true ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS
-      // A selector of the agent's own (trusting the folder, a menu) would take the message as
-      // its answer: it waits until the person has answered it, however long that takes (the
-      // clock stops meanwhile), and the terminal says so once. Looked at on every round, so
-      // the moment it closes is known.
-      if (m.toldWaiting || now - m.lastOutputAt >= quiet) {
-        if (selectorOpen(screenLines(sessionId))) {
-          m.since = now
-          m.selectorClosedAt = undefined
-          if (!m.toldWaiting) {
-            m.toldWaiting = true
-            d.term.write(`\r\n\x1b[33m[${t('Oyakata sends the first message once this is answered')}]\x1b[0m\r\n`)
-          }
-          return
-        }
-        if (m.toldWaiting) m.selectorClosedAt ??= now
-      }
-      // Answered: it goes only once the agent waits at its prompt, and only if no one has typed
-      // there since (then the person is using the session, and the message is dropped, said so).
-      if (m.selectorClosedAt !== undefined && (lastInputAt.get(sessionId) ?? 0) > m.selectorClosedAt) {
-        d.term.write(`\r\n\x1b[33m[${t('Oyakata did not send the first message: the session was typed in after the question was answered')}]\x1b[0m\r\n`)
-        finish(false)
-        return
-      }
-      if (now - m.lastOutputAt < quiet) return
-      if (m.toldWaiting && (!['waiting', 'running', 'quiet'].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS))) return
-      // Ready, but its turn has not come (see goOnNow): the clock stops meanwhile.
-      if (turnCome && !turnCome()) {
-        m.since = now
-        return
-      }
-      finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
-    }, 300),
-  }
-  firstMessages.set(sessionId, m)
-  // Shown in the chat at once, waiting for the agent.
-  firstMessageWaiting(sessionId, { text, files: files.attachments.length })
-}
-
-/** When each terminal last drew what its process printed. */
-const outputAt = new Map<string, number>()
-/** A message from another session waits this long after anything typed in the terminal. */
-const MAIL_AFTER_INPUT_MS = 5000
-
-/**
- * Types a message from another session (`oyakata session send`) and sends it, if the agent is at
- * rest at its prompt now: its turn over, its screen drawn and still, no selector of its own open,
- * nothing typed there lately or being put together, and (Claude Code and Codex) its input box empty, so the
- * message never takes in someone's half-written words. False when not now: the app tries again,
- * and why is kept for it (see mailNotTypedWhy). `midTurn`: into the turn under way instead, while
- * Claude Code in a terminal works (see typeIntoTurn).
- */
-export function typeMail(sessionId: string, text: string, vendor: string, midTurn = false, checkOnly = false): boolean | Promise<boolean | 'unsure'> {
-  const why = mailNotNow(sessionId, vendor, midTurn)
-  if (why) {
-    mailNotTyped.set(sessionId, { why, at: Date.now() })
-    return false
-  }
-  mailNotTyped.delete(sessionId)
-  const e = entries.get(sessionId)
-  if (e) e.noInputBoxSince = e.noInputBoxTold = undefined
-  if (checkOnly) return true
-  if (midTurn) return typeIntoTurn(sessionId, text, vendor)
-  if (vendor !== 'claude' || entries.get(sessionId)?.stream) return sendMessage(sessionId, text, vendor)
-  return typeMailAtRest(sessionId, text, vendor)
-}
-
-/** Keys that take a message out of Claude Code's input box again (see typeMailAtRest). */
-const RIGHT_KEY = String.fromCharCode(27) + '[C'
-const LEFT_KEY = String.fromCharCode(27) + '[D'
-
-/**
- * Types a message from another session into Claude Code's box at rest, and sends it. Should
- * someone start typing in the box before Enter (a voice-input app pastes whole sentences), Enter is
- * held back as always; and the message is taken out of the box again, leaving just their words, so
- * that their own Enter sends only what they wrote. It then counts as not typed (why 'typing'):
- * the app gives it again once they have stopped. 'unsure' if it may be left in the box.
- */
-function typeMailAtRest(sessionId: string, text: string, vendor: string): Promise<boolean | 'unsure'> | boolean {
-  const paste = chatPastes(vendor, text, [])[0]
-  return new Promise<boolean | 'unsure'>((resolve) => {
-    const hold: MailHold = { paste: paste ?? text, pasted: false, pastedAt: 0, entered: false, cancelled: false }
-    const started = sendMessage(sessionId, text, vendor, [], (outcome) => {
-      if (mailHolds.get(sessionId) === hold) mailHolds.delete(sessionId)
-      if (hold.cancelled) return resolve(false)
-      if (outcome === 'sent') return resolve(true)
-      if (outcome === 'gone') return resolve('unsure')
-      resolve(takeMailBack(sessionId, paste ?? text))
-    }, hold)
-    if (started === false) return resolve(false)
-    mailHolds.set(sessionId, hold)
-  })
-}
-
-/**
- * Takes the message just pasted out of Claude Code's box, where someone has typed since: it is at
- * the start of the box (the box was empty), their words after it, all of them seen in the box (the
- * message as it was pasted, or what Claude Code shows in place of a long one). The cursor goes back
- * over their words, deletes the message (Backspace past the start of the box does nothing, so a long
- * message shown as one label goes as well), and goes forward again to the end. Anything else (keys
- * other than text typed, a screen of its own, words not all seen) is left in the box: 'unsure'.
- */
-function takeMailBack(sessionId: string, pasted: string): boolean | 'unsure' {
-  const e = entries.get(sessionId)
-  const d = e?.drawing
-  if (!e || !d?.opened || replaying(d) || composing.has(sessionId)) return 'unsure'
-  const theirs = (typedAfterMail.get(sessionId) ?? '').replace(/\x1b\[20[01]~/g, '').replace(/\r\n?/g, '\n')
-  // eslint-disable-next-line no-control-regex
-  if (!theirs || /[\x00-\x09\x0b-\x1f\x7f]/.test(theirs)) return 'unsure'
-  const lines = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
-  if (selectorOpen(lines) || e.status === 'needs-approval') return 'unsure'
-  const typed = claudeInputTyped(lines)
-  if (typed === null) return 'unsure'
-  const words = (text: string) => text.replace(/\s+/g, '')
-  const box = words(typed)
-  const label = /^\[Pastedtext#\d+(?:\+\d+lines?)?\]/.exec(box)?.[0]
-  if (box !== words(pasted) + words(theirs) && !(label && box === label + words(theirs))) return 'unsure'
-  // Claude Code may move and delete by a whole picture (a family, a skin tone) or by one code point.
-  // That is not checked against the real one, so a message or words with such pictures stay in the box.
-  const joined = (text: string) => [...new Intl.Segmenter().segment(text)].length !== [...text].length
-  if (joined(theirs) || joined(pasted)) return 'unsure'
-  const theirLength = [...theirs].length
-  d.term.input(LEFT_KEY.repeat(theirLength) + BACKSPACE_KEY.repeat([...pasted].length) + RIGHT_KEY.repeat(theirLength), true)
-  mailNotTyped.set(sessionId, { why: 'typing', at: Date.now() })
-  return false
-}
-
-/** How long a message typed into a turn may wait in the box for Enter, a screen of Claude Code's own over it (see typeIntoTurn). */
-const INTO_TURN_HOLD_MS = 10 * 60_000
-/** How often the box is looked at meanwhile. */
-const INTO_TURN_LOOK_MS = 250
-
-/**
- * Types a message from another session into Claude Code's input box while it works, and sends it:
- * Claude Code takes it into the turn at its next step, as one a person sends meanwhile. Only into
- * its empty box (see mailNotNow). At work, Claude Code shows a paste in its box only a moment (a few
- * seconds) later: Enter waits till the box shows it, and while a screen of Claude Code's own covers
- * the box (a permission prompt or a question, opened since), as Enter would answer that. It goes
- * once the box is back with the message in it; never once someone types there meanwhile, into the
- * box (it would send their words with it) or over such a screen: keys pressed then may have answered
- * it, or gone into the box after it, and an agent at work may draw them there only later, so where
- * they went is never known for sure. The message is left in the box then, for them to send.
- *
- * Done once it is seen sent (the box empty after Enter); false if its agent ends before Enter (it
- * was never sent: why is kept, as typeMail keeps it); 'unsure' if it may be left in the box, never
- * seen sent (someone typed there, the box stayed covered too long, Enter did not send it, or its
- * terminal was drawn afresh), so that it is never given again.
- */
-function typeIntoTurn(sessionId: string, text: string, vendor: string): false | Promise<boolean | 'unsure'> {
-  const e = entries.get(sessionId)
-  const d = e?.drawing
-  const paste = chatPastes(vendor, text, [])[0]
-  if (!e || !d?.opened || replaying(d) || !paste) return false
-  d.term.paste(paste)
-  const pastedAt = Date.now()
-  // What was last typed there by this: anything typed after it is someone else's.
-  let ours = pastedAt
-  const wait = SUBMIT_AFTER_MS + (paste.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(paste.length / 40))
-  inputFreeAt.set(sessionId, pastedAt + wait + SUBMIT_AFTER_MS)
-  // Times Enter was pressed, and when last; times in a row the box was seen holding the message,
-  // free for it, and seen empty after Enter.
-  let entered = 0
-  let enteredAt = 0
-  let seen = 0
-  let empty = 0
-  return new Promise((resolve) => {
-    const end = (outcome: boolean | 'unsure') => {
-      if (outcome === false) mailNotTyped.set(sessionId, { why: 'not-at-rest', at: Date.now() })
-      resolve(outcome)
-    }
-    const look = () => {
-      // Its agent gone: before Enter, the message went with it, never sent.
-      if (e.status === 'exited') return end(entered ? 'unsure' : false)
-      if (entries.get(sessionId) !== e || e.drawing !== d || composing.has(sessionId)) return end('unsure')
-      // Keys pressed since, into the box or over a screen of Claude Code's own: never sent.
-      if ((lastInputAt.get(sessionId) ?? 0) > ours) return end('unsure')
-      const open = selectorOpen(screenLines(sessionId, 40, { currentScreen: true })) || e.status === 'needs-approval'
-      const boxLines = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
-      const typed = claudeInputTyped(boxLines, !open && claudeCursorAtPromptStart(d))
-      const box = typed === null ? null : typed === ''
-      // Empty after Enter, seen so twice in a row: taken in (nobody's words left in the box).
-      empty = box === true && entered && !open ? empty + 1 : 0
-      if (empty >= 2) return end(true)
-      // Just pressed: given a moment to go before Enter is pressed again.
-      const going = entered > 0 && Date.now() - enteredAt < SUBMIT_CHECK_MS
-      seen = box === false && !open && !going ? seen + 1 : 0
-      // Seen so twice in a row, so the paste has been taken in whole. Pressed again once, should
-      // the first Enter have come too soon.
-      if (seen >= 2) {
-        if (entered === 2) return end('unsure')
-        d.term.input('\r', true)
-        ours = enteredAt = Date.now()
-        entered++
-        seen = 0
-      }
-      if (Date.now() - pastedAt < INTO_TURN_HOLD_MS) setTimeout(look, INTO_TURN_LOOK_MS)
-      else end('unsure')
-    }
-    setTimeout(look, wait)
-  })
-}
-
 /**
  * Types one of the agent's own commands asked from another session (its /compact), if it is at
  * rest at its prompt now, as typeMail: in a terminal as the agent's command (one paste, one Enter,
@@ -1314,109 +1019,6 @@ export function typeAgentCommand(sessionId: string, command: string, vendor: str
   if (mailNotNow(sessionId, vendor)) return false
   // Enter is held back only if someone starts typing there meanwhile (the command is in the box by then).
   return entries.get(sessionId)?.stream ? sendMessage(sessionId, command, vendor) : sendCommand(sessionId, command, () => true)
-}
-
-/** Reports the failed attempt and, for a hidden Claude screen, prepares a fresh view for the retry. */
-export function mailNotTypedWhy(sessionId: string, since: number): MailNotNow | undefined {
-  const last = mailNotTyped.get(sessionId)
-  if (!last || last.at < since) return undefined
-  // A blank screen can still be waiting for its first output. Only retry if the replay finished.
-  if (last.why === 'no-input-box' || (last.why === 'drawing' && entries.get(sessionId)?.drawing?.replayCompleted)) {
-    replayHiddenMailScreen(sessionId)
-  }
-  if (last.why === 'no-input-box') tellNoInputBox(sessionId)
-  return last.why
-}
-
-/** How long held mail may find no input box before the log is told what the screen shows instead. */
-const NO_INPUT_BOX_TELL_MS = 60_000
-
-/**
- * Held mail has found no input box on a session's screen for a while (its screen drawn anew too,
- * if it could be): the log is told, once in each idle period, what the screen shows instead (its
- * words hidden; see screenShape), its size, and where and how it is drawn, so that what keeps a
- * message out can be found.
- */
-function tellNoInputBox(id: string): void {
-  const e = entries.get(id)
-  const d = e?.drawing
-  if (!e || !d || e.noInputBoxTold) return
-  e.noInputBoxSince ??= Date.now()
-  if (Date.now() - e.noInputBoxSince < NO_INPUT_BOX_TELL_MS) return
-  e.noInputBoxTold = true
-  const b = d.term.buffer.active
-  const output = outputAt.get(id)
-  const facts = [
-    `${e.vendor}, ${e.status}`,
-    `${d.term.cols}x${d.term.rows}, ${b.type} screen, cursor at ${b.cursorX},${b.cursorY}`,
-    !d.host.isConnected ? 'not in the page' : currentPool() && d.host.parentElement === currentPool() ? 'parked' : d.host.offsetParent === null ? 'not shown' : 'shown',
-    looksAfter(id) ? 'looked after here' : 'looked after by another window',
-    e.mailScreenReplayed ? 'drawn anew' : 'not drawn anew',
-    replaying(d) ? 'still drawing' : 'drawn',
-    output === undefined ? 'no output drawn' : `last output ${Math.round((Date.now() - output) / 1000)} s ago`,
-  ]
-  const shape = screenShape(screenLines(id, 40, { currentScreen: true, withoutDim: true }))
-  console.warn(`${FOR_THE_LOG}Held mail found no input box on the screen of ${id} for ${Math.round((Date.now() - e.noInputBoxSince) / 1000)} s (${facts.join('; ')}). Its last lines, words hidden: ${JSON.stringify(shape)}`)
-}
-
-/**
- * A partial replay can leave an idle terminal's input box missing from its hidden view.
- * Ask for its output and a fresh draw once. The next delivery goes through the same checks.
- */
-function replayHiddenMailScreen(id: string): void {
-  const e = entries.get(id)
-  const d = e?.drawing
-  if (!e || (e.vendor !== 'claude' && e.vendor !== 'codex') || e.status === 'working' || !d?.opened || replaying(d) || !looksAfter(id) || e.mailScreenReplayed) return
-  if (d.host.parentElement !== currentPool() && d.host.offsetParent !== null) return
-  if (Date.now() - (outputAt.get(id) ?? 0) < READY_AFTER_QUIET_MS) return
-  e.mailScreenReplayed = true
-  const { baseY, viewportY } = d.term.buffer.active
-  d.linesBack = baseY - viewportY
-  d.awaitingReplay = true
-  d.term.reset()
-  window.oyakata.releaseTerminalView(id)
-  window.oyakata.restoreTerminalView(id)
-}
-
-/**
- * Why the agent cannot take a message from another session now; null when it can (see typeMail).
- * `midTurn`: into the turn under way, only Claude Code in a terminal at work: 'not-at-rest' says it
- * is not (its turn over, a question of its own asked).
- */
-function mailNotNow(sessionId: string, vendor: string, midTurn = false): MailNotNow | null {
-  const e = entries.get(sessionId)
-  if (!e || !(midTurn ? e.status === 'working' && vendor === 'claude' && !e.stream : ['waiting', 'running', 'quiet', 'background'].includes(e.status))) return 'not-at-rest'
-  if (inputWithin(sessionId, MAIL_AFTER_INPUT_MS)) return 'typing'
-  if (composing.has(sessionId)) return 'composing'
-  if (firstMessages.has(sessionId)) return 'first-message'
-  if (e.stream) return null
-  if (!e.drawing?.opened || replaying(e.drawing)) return 'drawing'
-  const hasInputBox = vendor === 'claude' || vendor === 'codex'
-  const lines = screenLines(sessionId, 40, { currentScreen: hasInputBox })
-  if (!lines.some((line) => line.trim())) return 'drawing'
-  if (selectorOpen(lines)) return 'menu'
-  if (hasInputBox) {
-    const text = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
-    let empty: boolean | null
-    if (vendor === 'claude') {
-      const cancelAt = e.drawing.claudeDraftCancelAt
-      const redrawnAfterCancel = cancelAt !== undefined && (outputAt.get(sessionId) ?? 0) > cancelAt
-      empty = claudeInputEmpty(text, (!e.claudeDraftEdited || redrawnAfterCancel) && claudeCursorAtPromptStart(e.drawing))
-      if (empty && (redrawnAfterCancel || claudeInputTyped(text) === '')) {
-        e.claudeDraftEdited = undefined
-        e.claudeEnterPending = undefined
-        e.drawing.claudeDraftCancelAt = undefined
-      }
-    } else {
-      empty = codexInputEmpty(text, lines)
-    }
-    if (empty !== true) return empty === false ? 'draft' : 'no-input-box'
-  }
-  // At work, its screen never keeps still (what it is doing is drawn as it goes): its empty box will do.
-  if (midTurn) return null
-  const settle = vendor === 'claude' ? PROMPT_SETTLE_MS : READY_AFTER_QUIET_MS
-  if (Date.now() - (outputAt.get(sessionId) ?? 0) < settle) return 'changing'
-  return null
 }
 
 /** How long a sign-in is waited for, its screen looked at, before it is let be. */
@@ -1685,10 +1287,6 @@ export function mayBeWorking(sessionId: string): boolean {
 
 /** What a terminal sends as it gains or loses focus, once the program asks for it (focus reporting). */
 const FOCUS_REPORT = /^\x1b\[[IO]$/
-export function inputWithin(sessionId: string, ms: number): boolean {
-  return Date.now() - (lastInputAt.get(sessionId) ?? 0) < ms
-}
-
 export function composingIn(sessionId: string): boolean {
   return composing.has(sessionId)
 }

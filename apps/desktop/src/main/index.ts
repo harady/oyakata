@@ -840,7 +840,7 @@ const phoneActs = new WindowActs<MobileAct | SessionMailAct | SessionCommandAct,
 /**
  * How long a message given into Claude Code's turn under way may take: its window waits to see it
  * sent, a screen of Claude Code's own over its input box meanwhile, up to ten minutes (see
- * typeIntoTurn in the window's terminalPool.ts).
+ * typeIntoTurn in the window's terminalMail.ts).
  */
 const INTO_TURN_ACT_MS = 11 * 60_000
 
