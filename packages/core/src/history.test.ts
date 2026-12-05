@@ -315,3 +315,20 @@ test('an Antigravity conversation: its CLI lists it with its folder, what was sa
   assert.deepEqual(antigravityListed('{"conversations":"changed"}'), [])
   assert.deepEqual(antigravityListed('garbage'), [])
 })
+
+test('a run of a scheduled task is told by the tag at the head of its first message', () => {
+  const run = lines(user('<scheduled-task name="nightly-patrol">\nThis is an automated run.\n</scheduled-task>'), reply('Done.'))
+  assert.equal(pastClaudeConversation('/f', run, run, true, 1)?.scheduledTask, 'nightly-patrol')
+  // A person's conversation, even one that mentions the tag later on, is not one.
+  const person = lines(user('Tidy the README'), user('what is <scheduled-task name="x"> for?'))
+  assert.equal(pastClaudeConversation('/f', person, person, true, 1)?.scheduledTask, undefined)
+  // Nor one whose first message quotes the tag in a sentence.
+  const quoted = lines(user('Explain what <scheduled-task name="weekly-docs"> means in this example.'))
+  assert.equal(pastClaudeConversation('/f', quoted, quoted, true, 1)?.scheduledTask, undefined)
+  // The tag as the start of a text block of the first message counts too.
+  const blocks = lines({ type: 'user', uuid: 'b', sessionId: ID, cwd: '/work/app', timestamp: '2026-11-01T10:00:00Z', message: { role: 'user', content: [{ type: 'text', text: '<scheduled-task name="blocks">\nGo.\n</scheduled-task>' }] } })
+  assert.equal(pastClaudeConversation('/f', blocks, blocks, true, 1)?.scheduledTask, 'blocks')
+  // A tag quoted in a later block of a person's first message is not a start.
+  const later = lines({ type: 'user', uuid: 'l', sessionId: ID, cwd: '/work/app', timestamp: '2026-11-01T10:00:00Z', message: { role: 'user', content: [{ type: 'text', text: 'Please explain the following example.' }, { type: 'text', text: '<scheduled-task name="nightly-patrol">Example only.</scheduled-task>' }] } })
+  assert.equal(pastClaudeConversation('/f', later, later, true, 1)?.scheduledTask, undefined)
+})
