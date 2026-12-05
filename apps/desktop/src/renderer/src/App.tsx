@@ -171,6 +171,9 @@ import {
   setPaneSession,
   setVendorSessionId,
   setLaunchParent,
+  setSessionsParent,
+  sameFolder,
+  parentsInList,
   rewindConversation,
   splitPane,
   updateLayout,
@@ -3095,6 +3098,10 @@ function Sidebar(props: {
   const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id))
   const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; from?: HTMLButtonElement; keyboardFrom?: HTMLButtonElement } | null>(null)
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
+  // Dragging sessions onto a session's row puts them under it; onto a folder's heading takes them out.
+  const draggedSessions = useRef<string[] | null>(null)
+  const [nestDropRow, setNestDropRow] = useState<string | null>(null)
+  const [takeOutDropHead, setTakeOutDropHead] = useState<string | null>(null)
   const [prActivity, setPrActivity] = useState<{ root: string; pr: PullRequest; from?: HTMLElement } | null>(null)
   const [issues, setIssues] = useState<{ folder: string; from?: HTMLElement } | null>(null)
   const closePrActivity = useCallback(() => {
@@ -3214,6 +3221,55 @@ function Sidebar(props: {
         return next
       })
       props.onShow(session.id, event.altKey)
+    }
+  }
+  // Who is under whom now (among the sessions listed), for "Take out from under" and for not choosing a session's own child.
+  const nestedParents = parentsInList(listed)
+  const underOf = (id: string, ancestor: string) => {
+    for (let at: string | undefined = id, hops = 0; at && hops < 1000; at = nestedParents.get(at), hops++) if (at === ancestor) return true
+    return false
+  }
+  /** Whether what is being dragged from the list may go under this session: its own folder, never itself or its own. */
+  const canNestUnder = (target: Session) => {
+    const ids = draggedSessions.current
+    if (!ids || target.draft || target.archived) return false
+    return ids.every((id) => {
+      const one = props.state.sessions.find((s) => s.id === id)
+      return !!one && id !== target.id && sameFolder(one.cwd, target.cwd, window.oyakata.platform) && !underOf(target.id, id)
+    })
+  }
+  const endNestDrag = () => {
+    draggedSessions.current = null
+    setNestDropRow(null)
+    setTakeOutDropHead(null)
+  }
+  /** A session row as a place to drop sessions on (and still one to drop files on). */
+  const nestDrop = (s: Session) => {
+    const files = fileDrop(s) as Record<string, any>
+    return {
+      ...files,
+      'data-nest-drop': nestDropRow === s.id ? t('Put under {name}', { name: s.title }) : undefined,
+      onDragOver: (e: ReactDragEvent<HTMLButtonElement>) => {
+        if (e.dataTransfer.types.includes(DRAG_TYPE) && canNestUnder(s)) {
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'move'
+          setNestDropRow(s.id)
+        } else files.onDragOver?.(e)
+      },
+      onDragLeave: (e: ReactDragEvent<HTMLButtonElement>) => {
+        files.onDragLeave?.(e)
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return
+        setNestDropRow((current) => current === s.id ? null : current)
+      },
+      onDrop: (e: ReactDragEvent<HTMLButtonElement>) => {
+        if (e.dataTransfer.types.includes(DRAG_TYPE) && canNestUnder(s)) {
+          e.preventDefault()
+          e.stopPropagation()
+          const ids = draggedSessions.current ?? []
+          endNestDrag()
+          props.update((st) => setSessionsParent(st, ids, s.id))
+        } else files.onDrop?.(e)
+      },
     }
   }
   const menuFrom = rowMenu?.keyboardFrom ?? rowMenu?.from
@@ -3430,7 +3486,7 @@ function Sidebar(props: {
                 <section key={g.key} className="project" aria-label={g.label ? heading : t('All sessions')}>
                   {g.label !== '' && (
                     <div
-                      className={`project-head${projectDrop === 'before:' + g.key ? ' project-drop-before' : projectDrop === 'after:' + g.key ? ' project-drop-after' : ''}`}
+                      className={`project-head${takeOutDropHead === g.key ? ' project-drop-out' : ''}${projectDrop === 'before:' + g.key ? ' project-drop-before' : projectDrop === 'after:' + g.key ? ' project-drop-after' : ''}`}
                       draggable={canReorderProjects}
                       onDragStart={(event) => {
                         if (!canReorderProjects) return
@@ -3439,15 +3495,31 @@ function Sidebar(props: {
                         event.dataTransfer.setData('application/x-oyakata-project', g.key)
                       }}
                       onDragOver={(event) => {
+                        if (draggedSessions.current && event.dataTransfer.types.includes(DRAG_TYPE)) {
+                          event.preventDefault()
+                          event.dataTransfer.dropEffect = 'move'
+                          setTakeOutDropHead(g.key)
+                          return
+                        }
                         if (!canReorderProjects || !draggedProject.current || g.key === draggedProject.current) return
                         event.preventDefault()
                         event.dataTransfer.dropEffect = 'move'
                         setProjectDrop((afterMiddle(event) ? 'after:' : 'before:') + g.key)
                       }}
                       onDragLeave={(event) => {
-                        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setProjectDrop(null)
+                        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+                          setProjectDrop(null)
+                          setTakeOutDropHead(null)
+                        }
                       }}
                       onDrop={(event) => {
+                        if (draggedSessions.current && event.dataTransfer.types.includes(DRAG_TYPE)) {
+                          event.preventDefault()
+                          const ids = draggedSessions.current
+                          endNestDrag()
+                          props.update((st) => setSessionsParent(st, ids, ''))
+                          return
+                        }
                         if (!canReorderProjects || !draggedProject.current) return
                         event.preventDefault()
                         moveProject(draggedProject.current, g.key, afterMiddle(event))
@@ -3552,7 +3624,7 @@ function Sidebar(props: {
                               data-vendor={s.vendor}
                               aria-pressed={s.worktree ? selectedHere.includes(s.id) : undefined}
                               aria-keyshortcuts="F2 Shift+F10 ContextMenu"
-                              {...fileDrop(s)}
+                              {...nestDrop(s)}
                               onClick={(e) => clickSession(e, s)}
                               onDoubleClick={(e) => { if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) setRenaming(s.id) }}
                               onKeyDown={(e) => sessionKeys(e, s.id, true)}
@@ -3565,9 +3637,14 @@ function Sidebar(props: {
                               onDragStart={(e) => {
                                 e.dataTransfer.setData(DRAG_TYPE, s.id)
                                 e.dataTransfer.effectAllowed = 'move'
+                                // A selected row drags the whole selection; another row, only itself.
+                                draggedSessions.current = selectedHere.length > 1 && selectedHere.includes(s.id) ? selectedHere : [s.id]
                                 props.onDragStart(s.id)
                               }}
-                              onDragEnd={props.onDragEnd}
+                              onDragEnd={() => {
+                                endNestDrag()
+                                props.onDragEnd()
+                              }}
                             >
                               <AgentMark vendor={s.vendor} size={14} />
                               <span className="s-title">{s.title}</span>
@@ -3703,7 +3780,11 @@ function Sidebar(props: {
         <PaneActionsMenu
           target={{ tab: null, x: rowMenu.x, y: rowMenu.y, from: menuFrom }}
           label={t('Selected worktrees')}
-          actions={[{ label: t('Archive {count} selected sessions', { count: selectedHere.length }), run: () => {
+          actions={[
+            ...(selectedHere.some((id) => nestedParents.has(id)) ? [{ label: t('Take {count} selected sessions out from under', { count: selectedHere.length }), run: () => {
+              props.update((st) => setSessionsParent(st, selectedHere, ''))
+            } }] : []), {
+            label: t('Archive {count} selected sessions', { count: selectedHere.length }), run: () => {
             props.onArchive(selectedHere)
             setSelectedWorktreeRows([])
             worktreeSelectionAnchor.current = null
@@ -3726,6 +3807,7 @@ function Sidebar(props: {
           onPullRequestState={props.onPullRequestState}
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onRename={() => setRenaming(menuSession.id)}
+          onTakeOut={nestedParents.has(menuSession.id) ? () => props.update((st) => setSessionsParent(st, [menuSession.id], '')) : undefined}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
           onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}
           onSleepWorktree={worktreeCanSleep && menuWorktreePath ? () => {
@@ -3954,6 +4036,7 @@ function SessionRowMenu(props: {
   onSplit: () => void
   onRename: () => void
   onToggleRead: () => void
+  onTakeOut?: () => void
   onTogglePin: () => void
   onSleepWorktree?: () => void
   onArchive: () => void
@@ -3987,6 +4070,7 @@ function SessionRowMenu(props: {
         {!session.archived && <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />}
         {!session.archived && <MenuItem label={session.unread ? t('Mark as read') : t('Mark as unread')} onPick={pick(props.onToggleRead)} />}
         {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
+        {props.onTakeOut && <MenuItem label={t('Take out from under')} onPick={pick(props.onTakeOut)} />}
         {!session.archived && <MenuItem label={t('Open in split view')} hint={t(window.oyakata.platform === 'darwin' ? 'Option+click' : 'Alt+click')} onPick={pick(props.onSplit)} />}
         {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}
         {props.onSleepWorktree && <MenuItem label={t('Sleep worktree')} onPick={pick(props.onSleepWorktree)} />}
