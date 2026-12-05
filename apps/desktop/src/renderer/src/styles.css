@@ -679,6 +679,14 @@ button.p-branch:hover { text-decoration: underline; }
 /* A message Send now brought into the agent's turn. */
 .chat-sent-now-label { font-size: 11px; color: var(--muted); }
 .chat-user-text { background: var(--side); border: 1px solid var(--line); border-radius: 12px; padding: 7px 11px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 85%; }
+/* A message from another session: its own card, left-aligned and headed by the sender, apart from the person's bubble on the right. */
+.chat-mail { align-self: flex-start; max-width: 85%; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; padding: 6px 11px 8px; background: var(--panel); display: flex; flex-direction: column; gap: 4px; }
+.chat-mail-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.chat-mail-from { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.chat-mail-from.link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line);  color: var(--ink); }
+.chat-mail-from.link:hover { text-decoration-color: currentColor; }
+.chat-mail-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-mail-more { align-self: flex-start; }
 /* Rewind to here: under a message the user typed, shown while the pointer is on it (or its menu is open). */
 .chat-rewind { position: relative; display: flex; justify-content: flex-end; height: 18px; margin-top: -4px; }
 .chat-user-actions { display: flex; margin-top: -4px; }

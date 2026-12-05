@@ -200,6 +200,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Not approved': '却下',
   'Show more': 'もっと見る',
   'Show less': '閉じる',
+  'Message from {name}': '{name} からのメッセージ',
+  'sent a message': 'から',
   'What to change: {words}': '変えてほしいこと：{words}',
   'Not running': '止まっている',
   Today: '今日',
