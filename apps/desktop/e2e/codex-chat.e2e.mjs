@@ -314,6 +314,16 @@ try {
   const full = viewer.locator('img')
   check('read from the app’s copy, not passed as its data', /^oyakata-image:\/\/chat\/[0-9a-f]{64}\.png$/.test(await full.getAttribute('src')), await full.getAttribute('src'))
   check('and can be opened in another app', (await viewer.getByRole('button', { name: 'Open in another app' }).count()) === 1)
+  // The chat has more than one image: the arrow keys step through them, one at a time.
+  const counter = viewer.locator('.image-viewer-head .image-viewer-size').first()
+  const before = await counter.innerText().catch(() => '')
+  check('with several images it says which one this is', /^\d+ \/ \d+$/.test(before), before)
+  const [here, total] = before.split(' / ').map(Number)
+  await page.keyboard.press(here < total ? 'ArrowRight' : 'ArrowLeft')
+  const stepped = await page
+    .waitForFunction((was) => document.querySelector('.image-viewer-head .image-viewer-size')?.textContent !== was, before, { timeout: 3_000 })
+    .then(() => true, () => false)
+  check('an arrow key steps to the other image', stepped, `${before} -> ${await counter.innerText()}`)
   await page.keyboard.press('Escape')
   check('Esc closes it', await viewer.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
 
