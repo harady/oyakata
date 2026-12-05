@@ -2270,7 +2270,8 @@ export function onSearchResults(sessionId: string, listener: (index: number, cou
 // --- Links ----------------------------------------------------------------------
 
 // A link, and the event asking for its menu, are the chat view's too (see chatTerminal.ts).
-export { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
+export { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink } from './chatTerminal'
+import { PREVIEW_HTML_LINK_EVENT } from './chatTerminal'
 
 /** The link under the pointer, for a right-click. */
 let hovered: TerminalLink | null = null
@@ -2286,6 +2287,8 @@ function openLink(e: MouseEvent, link: TerminalLink, term?: Terminal): void {
   if (e.button !== 0) return
   if (e.ctrlKey || e.metaKey) {
     if (link.kind === 'url') openWebLink(link.target, e.shiftKey)
+    // An HTML file is shown beside the session when it is in its folder, as from the chat.
+    else if (/\.html?$/i.test(link.target)) window.dispatchEvent(new CustomEvent(PREVIEW_HTML_LINK_EVENT, { detail: link }))
     else openTerminalLink(link)
   } else if (link.kind === 'url' && /^https?:\/\//i.test(link.target) &&
     term?.modes.mouseTrackingMode === 'none' && !term.hasSelection() && !e.altKey && !e.shiftKey) {
