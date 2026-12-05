@@ -223,6 +223,8 @@ export interface AppSettings {
   shell?: string
   /** Where new sessions' worktrees go: a folder of their own, by repository. Unset: `.claude/worktrees` in the repository. */
   worktreeFolder?: string
+  /** Folders the user trusted for chats here, beyond those Claude Code already trusts. */
+  trustedFolders?: string[]
   /** What new worktrees' branches start with. Unset: `worktree-`. */
   branchPrefix?: string
   /** Each project's command to run in its new worktrees, by project (see worktreeSetup.ts). */
@@ -857,6 +859,10 @@ export function parseSettings(raw: unknown): AppSettings {
   if (shell) settings.shell = shell
   const worktreeFolder = cleanFolder(r.worktreeFolder)
   if (worktreeFolder) settings.worktreeFolder = worktreeFolder
+  if (Array.isArray(r.trustedFolders)) {
+    const trusted = [...new Set(r.trustedFolders.map(cleanFolder).filter((f): f is string => !!f))].slice(0, 500)
+    if (trusted.length > 0) settings.trustedFolders = trusted
+  }
   const branchPrefix = cleanBranchPrefix(r.branchPrefix)
   if (branchPrefix !== undefined && branchPrefix !== DEFAULT_BRANCH_PREFIX) settings.branchPrefix = branchPrefix
   const worktreeSetups = parseWorktreeSetups(r.worktreeSetups)
@@ -909,6 +915,48 @@ export function parseSettings(raw: unknown): AppSettings {
     }
   }
   return settings
+}
+
+/** A folder path in one form, to compare paths written with either slash and any drive-letter case. */
+function trustKey(folder: string): string {
+  const path = folder.split('\\').join('/').replace(/\/+$/, '')
+  return /^[a-z]:/i.test(path) ? path.toLowerCase() : path
+}
+
+function insideTrusted(folder: string, trusted: string): boolean {
+  const f = trustKey(folder)
+  const t = trustKey(trusted)
+  return !!t && (f === t || f.startsWith(`${t}/`))
+}
+
+/** Whether the user trusted this folder, or a folder it is in, here. */
+export function folderTrustedHere(settings: AppSettings | undefined, folder: string): boolean {
+  return (settings?.trustedFolders ?? []).some((trusted) => insideTrusted(folder, trusted))
+}
+
+/**
+ * Whether Claude Code's own record (its `.claude.json`, read as text) says the user trusted this
+ * folder or a folder it is in. Only read, never written.
+ */
+export function claudeTrustsFolder(claudeJson: string | undefined, folder: string): boolean {
+  if (!claudeJson) return false
+  try {
+    const projects = (JSON.parse(claudeJson) as { projects?: Record<string, { hasTrustDialogAccepted?: unknown }> }).projects
+    if (!projects || typeof projects !== 'object') return false
+    return Object.entries(projects).some(([path, entry]) => entry?.hasTrustDialogAccepted === true && insideTrusted(folder, path))
+  } catch {
+    return false
+  }
+}
+
+/** What a chat's start answers when the folder is not trusted yet (the page asks the user). */
+export const FOLDER_NOT_TRUSTED = 'The folder is not trusted yet'
+
+/** Marks a folder as trusted for chats here. */
+export function trustFolder(state: AppState, folder: string): AppState {
+  const clean = cleanFolder(folder)
+  if (!clean || folderTrustedHere(state.settings, clean)) return state
+  return { ...state, settings: { commands: {}, ...state.settings, trustedFolders: [...(state.settings?.trustedFolders ?? []), clean] } }
 }
 
 /**

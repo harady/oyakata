@@ -12,6 +12,7 @@ import {
   shellLaunch,
   WINDOWS_SHELL_PRESETS,
   windowsShellPreset,
+  trustFolder,
   type WindowsShellPreset,
   quickCommandsFor,
   setQuickCommand,
@@ -844,6 +845,7 @@ export function App() {
       ),
     )
     terminals.setSettingsSource(() => stateRef.current?.settings)
+    terminals.setFolderTrustSaver((folder) => update((s) => trustFolder(s, folder)))
     terminals.setSessionsSource(() => stateRef.current?.sessions ?? [])
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])

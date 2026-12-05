@@ -171,6 +171,8 @@ export interface SpawnRequest {
   sessionId: string
   vendor: VendorId
   cwd: string
+  /** A Claude chat: the user already trusted this folder here (Claude Code's own record is read in the main process). */
+  folderTrusted?: boolean
   /** Command to start inside the user's shell. Empty starts a plain shell. */
   command: string
   cols: number

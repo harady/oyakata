@@ -277,6 +277,22 @@ test('the file editor wraps long lines unless turned off, and only off is kept',
   assert.equal('editorWordWrap' in (updateSettings(off, { editorWordWrap: true }).settings ?? {}), false)
 })
 
+test('a folder is trusted by Claude Code\'s record or by the user, for it and the folders inside it', async () => {
+  const { claudeTrustsFolder, folderTrustedHere, trustFolder, parseSettings } = await import('./settings.ts')
+  const record = JSON.stringify({ projects: { 'C:/Work/app': { hasTrustDialogAccepted: true }, 'C:/Work/other': { hasTrustDialogAccepted: false } } })
+  assert.equal(claudeTrustsFolder(record, 'C:\\Work\\app'), true)
+  assert.equal(claudeTrustsFolder(record, 'c:\\work\\app\\packages\\ui'), true)
+  assert.equal(claudeTrustsFolder(record, 'C:\\Work\\appendix'), false)
+  assert.equal(claudeTrustsFolder(record, 'C:\\Work\\other'), false)
+  assert.equal(claudeTrustsFolder(undefined, 'C:\\Work\\app'), false)
+  assert.equal(claudeTrustsFolder('not json', 'C:\Work\app'), false)
+  const state = trustFolder({ ...createInitialState(), }, '/home/me/repo')
+  assert.equal(folderTrustedHere(state.settings, '/home/me/repo/sub'), true)
+  assert.equal(folderTrustedHere(state.settings, '/home/me/repo2'), false)
+  assert.deepEqual(parseSettings(JSON.parse(JSON.stringify(state.settings))).trustedFolders, ['/home/me/repo'])
+  assert.equal(parseSettings({}).trustedFolders, undefined)
+})
+
 test('the Git Bash shell preset starts the path found, quoted, and falls back to the plain name', async () => {
   const { WINDOWS_SHELL_PRESETS, windowsShellCommand } = await import('./settings.ts')
   const gitBash = WINDOWS_SHELL_PRESETS.find((preset) => preset.id === 'git-bash')!

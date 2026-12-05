@@ -33,6 +33,10 @@ export interface ChatTerminal {
   approvalAnswered(sessionId: string): void
   /** Why a session with no terminal (a stream) ended, when it said. */
   exitError(sessionId: string): string | undefined
+  /** Whether a chat waits for the user to say its folder may be trusted. */
+  needsFolderTrust?(sessionId: string): boolean
+  /** The user trusts the chat's folder: it is kept, and the chat starts. */
+  trustFolderAndStart?(session: Session): void
 }
 
 let current: ChatTerminal | null = null

@@ -19,6 +19,8 @@ import {
   mergeAgentInfo,
   shellLaunch,
   windowsShellPreset,
+  folderTrustedHere,
+  FOLDER_NOT_TRUSTED,
   windowsShellCommand,
   pathForTerminal,
   isTerminalYenKey,
@@ -871,6 +873,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     fastMode: session.launch?.fast,
     env: vendorEnv(settingsSource(), session.vendor),
     stream: plan.start,
+    folderTrusted: folderTrustedHere(settingsSource(), session.cwd) || trustedNow.has(session.cwd),
   })
   if (res.ok) {
     e.statusSource = res.statusSource
@@ -890,6 +893,8 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     return
   }
   if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
+  if (res.error === FOLDER_NOT_TRUSTED) untrusted.add(session.id)
+  else untrusted.delete(session.id)
   e.exitError = res.error
   notStarted(session.id)
 }
@@ -2383,4 +2388,28 @@ function providePathLinks(term: Terminal, session: Session, host: HTMLElement, y
     })
     done(links.length ? links : undefined)
   })
+}
+
+/** Chats that did not start because their folder is not trusted yet. */
+const untrusted = new Set<string>()
+/** Folders trusted just now, before the saved settings show it. */
+const trustedNow = new Set<string>()
+let saveFolderTrust: (folder: string) => void = () => {}
+
+/** Tells the pool how to keep a folder the user trusted. */
+export function setFolderTrustSaver(save: (folder: string) => void): void {
+  saveFolderTrust = save
+}
+
+/** Whether a chat waits for the user to say its folder may be trusted. */
+export function needsFolderTrust(sessionId: string): boolean {
+  return untrusted.has(sessionId)
+}
+
+/** The user trusts the chat's folder: it is kept, and the chat starts. */
+export function trustFolderAndStart(session: Session): void {
+  trustedNow.add(session.cwd)
+  saveFolderTrust(session.cwd)
+  untrusted.delete(session.id)
+  restart(session)
 }

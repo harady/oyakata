@@ -2817,7 +2817,15 @@ function Composer(props: {
           </button>
         </div>
       )}
-      {!running && status !== 'not-started' && (
+      {!running && chatTerminal().needsFolderTrust?.(session.id) && (
+        <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
+          <strong>{t('Do you trust the files in this folder?')}</strong>
+          <code className="folder-trust-path">{session.cwd}</code>
+          <span>{t('{agent} can run commands and tools set up in this folder (hooks and MCP servers). Trust it only if you know where it came from.', { agent: label })}</span>
+          <button type="button" className="primary" onClick={() => chatTerminal().trustFolderAndStart?.(session)}>{t('Trust this folder')}</button>
+        </div>
+      )}
+      {!running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
         <div className="composer-note composer-stopped" role="status">
           <span>
             <span aria-hidden="true">■ </span>
