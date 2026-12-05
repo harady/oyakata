@@ -327,6 +327,9 @@ if (!isFirstInstance) {
 }
 
 const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
+// A test run asked to (OYAKATA_NO_GPU=1, set by the gate while a person is at the computer) draws in
+// software, so the graphics card stays the person's. Otherwise it draws as the app does for real.
+if (hiddenWindow && process.env.OYAKATA_NO_GPU === '1') app.disableHardwareAcceleration()
 // A test run never shows the system's error box for an error nothing caught (it would be on the
 // screen of the person at the computer, and wait for them): it is written to the log, and to the
 // file a run of the checks names (OYAKATA_E2E_UNCAUGHT), which fails the check that caused it.
