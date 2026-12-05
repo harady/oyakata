@@ -12,7 +12,7 @@ import {
   parseGrokBilling,
   parseVendorUsage,
   pickClaudeStatusLine,
-  sortUsage,
+  orderVendorsByUse,
   usageLevel,
   windowLabel,
 } from './usage.ts'
@@ -71,7 +71,19 @@ test('a window whose reset has passed no longer counts; the fullest one leads', 
   assert.equal(fullestWindow(u, NOW - 5e6)?.usedPercent, 90)
   const codex = parseCodexRateLimits({ rateLimits: { primary: { usedPercent: 60, windowDurationMins: 300 } } }, null, NOW)
   const out = parseCodexRateLimits(null, { account: null }, NOW)
-  assert.deepEqual(sortUsage([out, u, codex], NOW).map((x) => x.vendor), ['codex', 'claude', 'codex'])
+})
+
+test('vendors are ordered by sessions started in the last 7 days, ties keeping the base order', () => {
+  const day = 24 * 60 * 60 * 1000
+  const base = ['claude', 'codex', 'grok', 'antigravity'] as const
+  assert.deepEqual(orderVendorsByUse([], NOW, base), [...base])
+  const sessions = [
+    { vendor: 'codex' as const, createdAt: NOW - day },
+    { vendor: 'codex' as const, createdAt: NOW - 2 * day },
+    { vendor: 'grok' as const, createdAt: NOW - 3 * day },
+    { vendor: 'claude' as const, createdAt: NOW - 8 * day },
+  ]
+  assert.deepEqual(orderVendorsByUse(sessions, NOW, base), ['codex', 'grok', 'claude', 'antigravity'])
 })
 
 test('levels, reset times and ages read as short words', () => {
