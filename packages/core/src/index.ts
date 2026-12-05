@@ -171,6 +171,7 @@ export * from './logLine.ts'
 export * from './status.ts'
 export * from './subagents.ts'
 export * from './sessionTree.ts'
+export * from './workbenchColors.ts'
 export * from './chat.ts'
 export * from './codexChat.ts'
 export * from './approval.ts'
@@ -241,6 +242,7 @@ export * from './heldMail.ts'
 export * from './sessionCompact.ts'
 import { cleanName, cleanNote } from './names.ts'
 import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
+import { isWorkbenchColor, nextWorkbenchColor, withWorkbenchColors, type WorkbenchColor } from './workbenchColors.ts'
 import { forgetClosedPages, parseBrowserPages, parseRecentLocalPages, type BrowserPage } from './browserPages.ts'
 import { parsePageNotes, type PageNote } from './pageNotes.ts'
 export { newId } from './ids.ts'
@@ -279,6 +281,8 @@ export interface Workbench {
    * do not start when the app opens. Opening the workbench wakes it.
    */
   asleep?: boolean
+  /** Its colour, for the dots that say which workbench a session is open in (see workbenchColors.ts). */
+  color?: WorkbenchColor
 }
 
 export interface AppState {
@@ -302,7 +306,7 @@ export interface AppState {
 }
 
 export function createInitialState(): AppState {
-  const wb: Workbench = { id: newId('wb'), name: 'Main', layout: gridLayout(2, 1) }
+  const wb: Workbench = { id: newId('wb'), name: 'Main', layout: gridLayout(2, 1), color: nextWorkbenchColor([]) }
   return { version: 2, sessions: [], workbenches: [wb], activeWorkbenchId: wb.id, chosenPermissions: true }
 }
 
@@ -320,7 +324,7 @@ export function updateLayout(state: AppState, workbenchId: string, fn: (layout: 
 }
 
 export function addWorkbench(state: AppState, name: string): AppState {
-  const wb: Workbench = { id: newId('wb'), name: name.trim() || 'Workbench', layout: gridLayout(2, 1) }
+  const wb: Workbench = { id: newId('wb'), name: name.trim() || 'Workbench', layout: gridLayout(2, 1), color: nextWorkbenchColor(state.workbenches) }
   return { ...state, workbenches: [...state.workbenches, wb], activeWorkbenchId: wb.id }
 }
 
@@ -861,7 +865,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
   const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
-  const workbenches = (s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; recentLocalPages?: unknown }[]).map((w): Workbench => {
+  const workbenches = withWorkbenchColors((s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; recentLocalPages?: unknown; color?: unknown }[]).map((w): Workbench => {
     const layout = (s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1)
     const recentLocalPages = parseRecentLocalPages(w.recentLocalPages)
     return {
@@ -869,9 +873,10 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       name: w.name,
       layout: keepKnownSessions(layout, ids),
       ...(w.asleep === true ? { asleep: true } : {}),
+      ...(isWorkbenchColor(w.color) ? { color: w.color } : {}),
       ...(recentLocalPages.length ? { recentLocalPages } : {}),
     }
-  })
+  }))
   const activeWorkbenchId = workbenches.some((w) => w.id === s.activeWorkbenchId)
     ? (s.activeWorkbenchId as string)
     : workbenches[0]!.id
