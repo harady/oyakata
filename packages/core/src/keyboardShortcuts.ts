@@ -64,6 +64,8 @@ export type ShortcutId =
   | 'clearUnread'
   | 'pinChat'
   | 'renameChat'
+  | 'sideChat'
+  | 'agentActivity'
   | 'shortcuts'
   | 'settings'
   | 'zoomIn'
@@ -124,6 +126,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'copyChatWorkingDirectory', keys: 'Ctrl+Shift+C', label: 'Copy working directory (Codex chat)', group: 'Chat' },
   { id: 'pinChat', keys: 'Ctrl+Alt+P', label: 'Pin or unpin the focused chat', group: 'Chat' },
   { id: 'renameChat', keys: 'Ctrl+Alt+R', label: 'Rename the focused chat', group: 'Chat' },
+  { id: 'sideChat', keys: 'Ctrl+;', label: 'Ask a side question (starts /btw in the message box)', group: 'Chat' },
   { id: 'modelMenu', keys: 'Alt+M / Ctrl+Shift+I', label: 'Choose the model', group: 'Chat' },
   { id: 'effortMenu', keys: 'Ctrl+Shift+E', label: 'Choose the effort', group: 'Chat' },
   { id: 'permissionMenu', keys: 'Ctrl+Shift+M', label: 'Choose the permission mode', group: 'Chat' },
@@ -135,6 +138,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: '/', label: 'Open the list of commands and skills', group: 'Chat' },
   { keys: '@', label: 'Mention a file in the folder', group: 'Chat' },
   { id: 'clearUnread', keys: 'Shift+Esc', label: 'Mark all sessions as read', group: 'Window' },
+  { id: 'agentActivity', keys: 'Ctrl+Alt+D', label: 'Agent activity', group: 'Window' },
   { id: 'shortcuts', keys: 'Ctrl+/', label: 'Keyboard shortcuts', group: 'Window' },
   { id: 'settings', keys: 'Ctrl+,', label: 'Settings', group: 'Window' },
   { id: 'workbenchSlot', keys: 'Ctrl+Alt+1–9 / Ctrl+Alt+0', label: 'Switch workbench or create one', group: 'Window' },
@@ -180,6 +184,7 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
     if (e.key === '[') return 'previousSameKindTab'
     if (letter(e, 'p')) return 'pinChat'
     if (letter(e, 'r')) return 'renameChat'
+    if (letter(e, 'd')) return 'agentActivity'
     return letter(e, 'w') ? 'closeEditorTabs' : null
   }
   if (!ctrl) {
@@ -216,6 +221,7 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
   if (shift && letter(e, 'l')) return 'sideBar'
   if (shift && letter(e, 'b')) return 'evenPanes'
   if (!shift && e.key === ',') return 'settings'
+  if (!shift && e.key === ';') return 'sideChat'
   if (e.key === '=' || e.key === '+') return 'zoomIn'
   if (!shift && e.key === '-') return 'zoomOut'
   if (!shift && e.key === '0') return 'resetZoom'
