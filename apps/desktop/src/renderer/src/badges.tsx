@@ -1,0 +1,108 @@
+import { STATUS_LABEL, STATUS_SHORT_LABEL, type PullRequest, type Session, type SessionStatus } from '@oyakata/core'
+import * as terminals from './terminalPool'
+import { STATUS_ICON } from './agentMark'
+import { t } from './i18n'
+import { useWorkingMark } from './spin'
+
+/** On a folded group: a mark when one of its sessions needs the user, so folding never hides that. */
+export function AttentionDot(props: { sessions: Session[]; statuses: Record<string, SessionStatus> }) {
+  const statusOf = (s: Session) => props.statuses[s.id] ?? terminals.statusOf(s.id)
+  const approval = props.sessions.filter((s) => statusOf(s) === 'needs-approval').length
+  const waiting = props.sessions.filter((s) => ['waiting', 'quiet'].includes(statusOf(s))).length
+  const summary = { needsApproval: approval, waiting }
+  return <AttentionBadge summary={summary} />
+}
+
+/** A window, for a workbench shown in another one. */
+export function WindowIcon(props: { className?: string; label: string }) {
+  return (
+    <svg className={props.className} viewBox="0 0 16 16" width="12" height="12" role="img" aria-label={props.label}>
+      <title>{props.label}</title>
+      <rect x="1.5" y="4.5" width="9" height="9" rx="1.5" fill="none" stroke="currentColor" />
+      <path d="M5.5 2.5h7a1.5 1.5 0 0 1 1.5 1.5v7" fill="none" stroke="currentColor" />
+    </svg>
+  )
+}
+
+/** Status in words, color and a shape, so it never relies on color alone. */
+export function StatusBadge(props: { status: SessionStatus; short?: boolean }) {
+  const label = (props.short ? STATUS_SHORT_LABEL : STATUS_LABEL)[props.status]
+  const mark = useWorkingMark('turn', props.status === 'working' || props.status === 'background')
+  return (
+    <span className={`status st-${props.status}`} title={t(STATUS_LABEL[props.status])}>
+      <span className="st-icon" aria-hidden="true" ref={mark}>
+        {STATUS_ICON[props.status]}
+      </span>
+      {t(label)}
+    </span>
+  )
+}
+
+export const PULL_REQUEST_STATE_LABEL: Record<PullRequest['state'], string> = { open: 'Open for review', draft: 'Draft', merged: 'Merged', closed: 'Closed' }
+
+/** The pull request of a session's branch, by its number, in the color of its state. */
+export function PullRequestBadge(props: { pr: PullRequest | undefined }) {
+  const { pr } = props
+  if (!pr) return null
+  const label = t('Pull request #{number}: {state}', { number: String(pr.number), state: t(PULL_REQUEST_STATE_LABEL[pr.state]) })
+  return (
+    <span className={`s-pr pr-${pr.state}`} title={label} aria-label={label}>
+      {/* Two branches: one coming back to the other (a pull request), or joined into it (merged). */}
+      <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="4" cy="3.5" r="1.75" />
+        <circle cx="4" cy="12.5" r="1.75" />
+        {pr.state === 'merged' ? (
+          <>
+            <circle cx="12" cy="9" r="1.75" />
+            <path d="M4 5.25v5.5M4 5.25c0 2.5 2.5 3.75 6.25 3.75" />
+          </>
+        ) : (
+          <>
+            <circle cx="12" cy="12.5" r="1.75" />
+            <path d="M4 5.25v5.5M12 10.75V6.5a2 2 0 0 0-2-2H7.5M9 3 7.5 4.5 9 6" />
+          </>
+        )}
+      </svg>
+      #{pr.number}
+    </span>
+  )
+}
+
+/** Count of sessions in a workbench that need the user. */
+export function AttentionBadge(props: { summary: { needsApproval: number; waiting: number } }) {
+  const { needsApproval, waiting } = props.summary
+  const parts: string[] = []
+  if (needsApproval) parts.push(needsApproval === 1 ? t('{count} needs approval', { count: needsApproval }) : t('{count} need approval', { count: needsApproval }))
+  if (waiting) parts.push(t('{count} waiting', { count: waiting }))
+  if (parts.length === 0) return null
+  const label = parts.join(', ')
+  return (
+    <span className={`wb-badge ${needsApproval ? 'approval' : 'waiting'}`} title={label} aria-label={label}>
+      {needsApproval ? `! ${needsApproval}` : ''}
+      {needsApproval && waiting ? ' · ' : ''}
+      {waiting ? `✓ ${waiting}` : ''}
+    </span>
+  )
+}
+
+/** The status of a tab as a symbol only; the words are in its tooltip and the pane's badge. */
+export function TabStatus(props: { status: SessionStatus }) {
+  const { status } = props
+  const mark = useWorkingMark('turn', status === 'working' || status === 'background')
+  if (status === 'not-started' || status === 'running') return null
+  return (
+    <span className={`tab-status ts-${status}`} title={t(STATUS_LABEL[status])} aria-label={t(STATUS_LABEL[status])} ref={mark}>
+      {STATUS_ICON[status]}
+    </span>
+  )
+}
+
+/** A clock: the scheduled tasks' mark, in the sidebar and on their page's tab. */
+export function ClockIcon(props: { className?: string }) {
+  return (
+    <svg className={props.className} width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" />
+      <path d="M6 3.2V6l1.8 1.2" fill="none" stroke="currentColor" strokeLinecap="round" />
+    </svg>
+  )
+}
