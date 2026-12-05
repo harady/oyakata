@@ -50,8 +50,8 @@ const cache = new Map<string, Promise<Probe>>()
 
 /**
  * Agents whose own CLI is run for a check only when the user picks or opens one of them, not to
- * fill a list (`light`): Antigravity's offers outside apps only its ACP server, so it is not run in
- * the background, and until then only whether its program is here is told.
+ * fill a list (`light`): Antigravity's model check can start helpers, so a list only checks whether
+ * its program is here.
  */
 const RUN_WHEN_CHOSEN: ReadonlySet<VendorId> = new Set<VendorId>(['antigravity'])
 

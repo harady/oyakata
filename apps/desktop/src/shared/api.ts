@@ -613,7 +613,7 @@ export interface OyakataApi {
    * Subscription usage for the usage bar. Vendors are asked with the given
    * commands; `force` asks again now instead of using a recent reading.
    */
-  readUsage(commands: Partial<Record<VendorId, string>>, force?: boolean): Promise<VendorUsage[]>
+  readUsage(commands: Partial<Record<VendorId, string>>, force?: boolean, refreshAgy?: boolean): Promise<VendorUsage[]>
   /** New usage readings (a Claude Code session replied, or Codex was read). */
   onUsage(listener: (list: VendorUsage[]) => void): () => void
   /** Lets the window frame and native controls follow the Theme setting. */

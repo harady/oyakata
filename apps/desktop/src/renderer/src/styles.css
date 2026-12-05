@@ -987,7 +987,7 @@ button.p-branch:hover { text-decoration: underline; }
 .usage-pct.lv-high { color: var(--ask); font-weight: 700; }
 /* Narrow windows: the small meters go first, then every window but the fullest. */
 @container (max-width: 620px) { .usage-meter.small { display: none; } }
-@container (max-width: 460px) { .usage-win:not(.top) { display: none; } .usage-win-label { display: none; } }
+@container (max-width: 460px) { .usage-win:not(.top) { display: none; } .usage-vendor:not([data-vendor='antigravity']) .usage-win-label { display: none; } }
 .usage-panel { position: absolute; left: 8px; bottom: calc(100% + 4px); z-index: 50; width: 380px; max-width: calc(100vw - 16px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px 10px; box-shadow: 0 8px 28px var(--shadow); font-size: 12px; }
 .usage-panel-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .usage-panel-head strong { flex: 1; }
