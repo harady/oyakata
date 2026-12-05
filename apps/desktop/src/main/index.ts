@@ -2655,6 +2655,7 @@ let workbenchesTold = new Map<number, string>()
  * workbench it shows at the lower right. Made again only when the colour changes; a window that
  * shows no coloured workbench keeps the app's icon. (macOS and Linux show the app's icon for all.)
  */
+const MARK_ICON_PX = 256
 const markedWith = new WeakMap<BrowserWindow, string>()
 let baseIcon: Promise<Electron.NativeImage | null> | null = null
 function markWindowIcon(win: BrowserWindow, color: unknown): void {
@@ -2666,8 +2667,10 @@ function markWindowIcon(win: BrowserWindow, color: unknown): void {
   void baseIcon.then((icon) => {
     if (!icon || win.isDestroyed()) return
     if (!hex) return void win.setIcon(icon)
-    const { width } = icon.getSize()
-    win.setIcon(nativeImage.createFromBitmap(withDot(icon.toBitmap(), width, hex), { width, height: width }))
+    // Alt+Tab asks for the large icon, bigger than 32 px on a high-density screen; a 32 px picture is
+    // stretched there. So the dot is drawn on a 256 px copy and the system scales that down to each size.
+    const big = icon.resize({ width: MARK_ICON_PX, height: MARK_ICON_PX, quality: 'best' })
+    win.setIcon(nativeImage.createFromBitmap(withDot(big.toBitmap(), MARK_ICON_PX, hex), { width: MARK_ICON_PX, height: MARK_ICON_PX }))
   })
 }
 
