@@ -170,6 +170,7 @@ import {
   wakeWorkbench,
   setPaneSession,
   setVendorSessionId,
+  setLaunchParent,
   rewindConversation,
   splitPane,
   updateLayout,
@@ -843,6 +844,31 @@ export function App() {
     terminals.setSessionsSource(() => stateRef.current?.sessions ?? [])
     return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
   }, [update])
+  // A Claude Code conversation opened here before it was told where it was launched from (it may sit
+  // under another one in the app that launched it): its record is searched once, one at a time, and the
+  // answer kept with the session, so the record is never read again.
+  const launchAsked = useRef(new Set<string>())
+  const launchSearching = useRef(false)
+  const [, setLaunchTick] = useState(0)
+  const toSearch = state?.sessions.find(
+    (s) => s.vendor === 'claude' && s.vendorSessionId && !s.draft && !s.startedById && !s.launchedFrom && !s.launchChecked && !launchAsked.current.has(s.id),
+  )
+  useEffect(() => {
+    if (!toSearch || launchSearching.current) return
+    launchSearching.current = true
+    launchAsked.current.add(toSearch.id)
+    void window.oyakata.launchParent(toSearch.vendorSessionId!).then(
+      (parent) => {
+        launchSearching.current = false
+        if (parent !== null) update((s) => setLaunchParent(s, toSearch.id, parent))
+        else setLaunchTick((n) => n + 1)
+      },
+      () => {
+        launchSearching.current = false
+        setLaunchTick((n) => n + 1)
+      },
+    )
+  }, [toSearch, update])
   // The workbench this window shows wakes, however it came to be shown (a click, another window,
   // a jump to one of its sessions): its sessions start again in turn, their conversations continued
   // (those in front start as they are shown).

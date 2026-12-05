@@ -559,6 +559,14 @@ export function resumePastConversation(
   return { state: { ...state, sessions: [...state.sessions, session] }, session, existing: false }
 }
 
+/** Notes where a session's conversation was launched from (a vendor session ID), or that its record says nothing of it ('' ). */
+export function setLaunchParent(state: AppState, id: string, parent: string): AppState {
+  const one = state.sessions.find((s) => s.id === id)
+  if (!one || one.launchChecked) return state
+  const from = parent && isValidVendorSessionId(parent) && parent !== one.vendorSessionId ? { launchedFrom: parent } : {}
+  return { ...state, sessions: state.sessions.map((s) => (s.id === id ? { ...s, ...from, launchChecked: true as const } : s)) }
+}
+
 /** The conversations in the order given, each one another started right under that one (when it is in the list). */
 export function nestPastConversations<C extends Pick<PastConversation, 'vendor' | 'id' | 'parent'>>(list: readonly C[]): { c: C; child: boolean; depth: number }[] {
   const key = (vendor: string, id: string) => `${vendor}:${id}`

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addSession, createInitialState, nestStartedSessions, parseState, savedState } from './index.ts'
+import { addSession, createInitialState, nestStartedSessions, parseState, savedState, setLaunchParent } from './index.ts'
 
 const s = (id: string, startedById?: string) => ({ id, ...(startedById ? { startedById } : {}) })
 const order = (list: { session: { id: string }; depth: number }[]) => list.map((x) => `${'>'.repeat(x.depth)}${x.session.id}`).join(' ')
@@ -34,4 +34,20 @@ test('who started a session is kept with it, and only a plain ID is', () => {
   assert.equal(parseState(kept)!.sessions[0]?.startedById, 's_lead')
   const bad = savedState({ ...state, sessions: [{ ...first, startedBy: 'Lead', startedById: '../x' }] })
   assert.equal(parseState(bad)!.sessions[0]?.startedById, undefined)
+})
+
+test('an open conversation is told once where it was launched from, found or not', () => {
+  const PARENT = '33333333-3333-4333-8333-333333333333'
+  const made = addSession(createInitialState(), { vendor: 'claude', cwd: '/w' }).state
+  const id = made.sessions[0]!.id
+  const state = { ...made, sessions: [{ ...made.sessions[0]!, vendorSessionId: '11111111-1111-4111-8111-111111111111' }] }
+  const found = setLaunchParent(state, id, PARENT)
+  assert.deepEqual([found.sessions[0]?.launchedFrom, found.sessions[0]?.launchChecked], [PARENT, true])
+  // Never changed once searched; not found is kept as searched too, and a bad ID is not kept.
+  assert.equal(setLaunchParent(found, id, '44444444-4444-4444-8444-444444444444'), found)
+  const none = setLaunchParent(state, id, '')
+  assert.deepEqual([none.sessions[0]?.launchedFrom, none.sessions[0]?.launchChecked], [undefined, true])
+  assert.equal(setLaunchParent(state, id, '../x').sessions[0]?.launchedFrom, undefined)
+  assert.equal(parseState(savedState(none))!.sessions[0]?.launchChecked, true)
+  assert.equal(parseState(savedState(found))!.sessions[0]?.launchedFrom, PARENT)
 })
