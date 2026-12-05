@@ -1,0 +1,265 @@
+import { FitAddon } from '@xterm/addon-fit'
+import { WebLinksAddon } from '@xterm/addon-web-links'
+import { Terminal } from '@xterm/xterm'
+import { quietSelectionRedraws } from './xtermQuietSelection'
+import { muteReplayReplies } from './xtermReplayInput'
+import type { TerminalLink } from './chatTerminal'
+import { claudePermissionOnScreen, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputTyped, selectorOpen, type Session } from '@oyakata/core'
+import type { TerminalSize } from '../../shared/api'
+import { t } from './i18n'
+import { droppedFiles } from './files'
+import { entries, currentPool, poolElement, settingsSource, composing, lastInputAt, typedAfterMail, firstMessages, outputAt, startedIn } from './terminalState'
+import type { Drawing, Entry } from './terminalTypes'
+import { mergeInfo } from './terminalStores'
+import { hoveredLink, showLinkMenu, openLink, pointAt, providePathLinks } from './terminalLinks'
+import { appearance, terminalTheme } from './terminalAppearance'
+import { replaying, bottomLines, screenLines } from './terminalScreen'
+import { pasteFiles } from './terminalSend'
+
+const screenListeners = new Map<string, Set<() => void>>()
+
+/** Tells a view when a session's parsed screen may have changed. */
+export function onScreenChange(id: string, listener: () => void): () => void {
+  const listeners = screenListeners.get(id) ?? new Set()
+  listeners.add(listener)
+  screenListeners.set(id, listeners)
+  return () => {
+    listeners.delete(listener)
+    if (!listeners.size) screenListeners.delete(id)
+  }
+}
+
+export function screenChanged(id: string): void {
+  screenListeners.get(id)?.forEach((listener) => listener())
+}
+
+/** What a terminal sends as it gains or loses focus, once the program asks for it (focus reporting). */
+const FOCUS_REPORT = /^\x1b\[[IO]$/
+export const TERMINAL_MENU_EVENT = 'oyakata:terminal-menu'
+
+export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boolean, size?: TerminalSize): void {
+  if (again) {
+    d.awaitingReplay = false
+    d.replaying = true
+    d.claudeDraftCancelAt = undefined
+    // A hidden view may have opened at xterm's default size. Decode positions and wraps at the PTY's size.
+    if (size && (d.term.cols !== size.cols || d.term.rows !== size.rows)) d.term.resize(size.cols, size.rows)
+  } else if (d.awaitingReplay) {
+    // Live data sent just before the page parked is also in the replay.
+    return
+  }
+  const first = firstMessages.get(id)
+  if (first) first.lastOutputAt = Date.now()
+  d.term.write(data, () => {
+    if (e.drawing !== d) return
+    if (again) {
+      d.replaying = false
+      d.replayCompleted = true
+      safeFit(d)
+      if (d.linesBack) d.term.scrollLines(-d.linesBack)
+      d.linesBack = 0
+    }
+    if (first) first.lastOutputAt = Date.now()
+    outputAt.set(id, Date.now())
+    if (e.vendor === 'claude') readScreenSoon(id, d)
+  })
+}
+
+export function drawExit(d: Drawing, code: number): void {
+  d.term.write(`\r\n\x1b[90m[${t('process exited with code {code}', { code })}]\x1b[0m\r\n`)
+}
+
+/** How long Claude Code's screen is left to settle before its bottom lines are read. */
+const SCREEN_SETTLE_MS = 300
+
+/** Claude Code names its permission mode under its input box; read it once the output settles. */
+function readScreenSoon(id: string, e: Drawing): void {
+  if (e.screenTimer) clearTimeout(e.screenTimer)
+  e.screenTimer = setTimeout(() => {
+    e.screenTimer = null
+    // The mode Claude Code draws under its input box is the one it runs in, either way: the
+    // chip shows it. The next start is never looser than chosen (see startLaunchOptions). While
+    // the line cannot be read (a dialog over it), the last one read stands.
+    const mode = claudePermissionOnScreen(bottomLines(e, 12))
+    if (mode) mergeInfo(id, { permission: mode })
+  }, SCREEN_SETTLE_MS)
+}
+
+export function safeFit(e: Drawing): void {
+  if (holdingSizes || !e.opened || replaying(e) || e.host.parentElement === currentPool()) return
+  // A terminal behind the chat view is hidden: it keeps its last size, rather than being
+  // squeezed to a few columns, which would make the agent draw its screens that narrow.
+  if (e.host.offsetParent === null) return
+  try {
+    e.fit.fit()
+  } catch {
+    // Fitting fails while the element has no size; the next resize fixes it.
+  }
+}
+
+/**
+ * While a border is dragged, terminals keep their size: each change would have the agent draw
+ * its whole screen again (Claude Code does), many times a second. They fit once it is let go.
+ */
+let holdingSizes = false
+export function holdTerminalSizes(hold: boolean): void {
+  holdingSizes = hold
+  if (!hold) for (const { drawing } of entries.values()) if (drawing) safeFit(drawing)
+}
+
+export function makeDrawing(session: Session, e: Entry): Drawing {
+  if (e.drawing) return e.drawing
+  const host = document.createElement('div')
+  host.className = 'term-host'
+  poolElement().appendChild(host)
+  const url = (target: string): TerminalLink => ({ kind: 'url', target, sessionId: session.id })
+  const look = appearance()
+  const term = new Terminal({
+    ...(e.released ? { cols: e.released.cols, rows: e.released.rows } : {}),
+    fontFamily: look.fontFamily,
+    fontSize: look.fontSize,
+    lineHeight: look.lineHeight,
+    cursorStyle: look.cursor,
+    cursorBlink: look.cursorBlink,
+    scrollback: look.scrollback,
+    theme: terminalTheme(),
+    minimumContrastRatio: look.forcedColors ? 7 : 1,
+    // Search marks its matches with decorations.
+    allowProposedApi: true,
+    // Links a program marks as such (OSC 8), as the web addresses below.
+    linkHandler: {
+      activate: (e, uri) => openLink(e, url(uri), term),
+      hover: (e, uri) => pointAt(host, e, url(uri)),
+      leave: () => pointAt(host, null, null),
+    },
+  })
+  const fit = new FitAddon()
+  const d: Drawing = {
+    term,
+    fit,
+    host,
+    screenTimer: null,
+    search: null,
+    opened: false,
+    awaitingReplay: false,
+    replaying: false,
+    linesBack: e.released?.linesBack ?? 0,
+  }
+  term.loadAddon(fit)
+  // Web addresses and file paths in the output share the link action menu.
+  term.loadAddon(
+    new WebLinksAddon((e, uri) => openLink(e, url(uri), term), {
+      hover: (e, uri) => pointAt(host, e, url(uri)),
+      leave: () => pointAt(host, null, null),
+    }),
+  )
+  term.registerLinkProvider({ provideLinks: (y, done) => providePathLinks(term, session, host, y, done, () => startedIn.get(session.id) ?? session.cwd) })
+  // A program in it (an editor, tmux, an agent's copy command) puts text on the clipboard with OSC
+  // 52, unless that is turned off in the settings. It is never let read the clipboard back.
+  term.parser.registerOscHandler(52, (data) => {
+    if (replaying(d) || !terminalClipboardWrites(settingsSource())) return true
+    const text = osc52Text(data)
+    if (text !== null) window.oyakata.copyText(text)
+    return true
+  })
+  host.addEventListener('contextmenu', (ev) => {
+    ev.preventDefault()
+    const at = { x: ev.clientX, y: ev.clientY }
+    const hover = hoveredLink()
+    if (hover?.sessionId === session.id) {
+      showLinkMenu(ev, hover)
+    } else {
+      window.dispatchEvent(new CustomEvent(TERMINAL_MENU_EVENT, { detail: { sessionId: session.id, ...at } }))
+    }
+  })
+  // Words being put together with an IME are not in the terminal yet; nothing is typed over them.
+  host.addEventListener('compositionstart', () => composing.add(session.id))
+  host.addEventListener('compositionend', () => composing.delete(session.id))
+  if (window.oyakata.platform === 'darwin') {
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== 'keydown' || !settingsSource()?.terminalYenBackslash || composing.has(session.id) || !isTerminalYenKey(e)) return true
+      e.preventDefault()
+      term.input('\\', true)
+      return false
+    })
+  }
+  const mutedReplies = muteReplayReplies(term, () => replaying(d))
+  term.onData((data) => {
+    if (!mutedReplies && d.replaying) return
+    window.oyakata.write(session.id, data)
+    // Forward terminal-generated focus reports without treating them as input.
+    if (FOCUS_REPORT.test(data)) return
+    const at = Date.now()
+    const previousInputAt = lastInputAt.get(session.id) ?? 0
+    lastInputAt.set(session.id, at)
+    typedAfterMail.set(session.id, ((typedAfterMail.get(session.id) ?? '') + data).slice(-4000))
+    if (e.vendor === 'claude') {
+      d.claudeDraftCancelAt = undefined
+      const deleteChar = data === '\x7f' || data === '\x08' || data === '\x1b[3~'
+      if ((data === '\x03' || deleteChar) && e.claudeDraftEdited && (e.status === 'waiting' || e.status === 'quiet') && !composing.has(session.id)) {
+        const lines = screenLines(session.id, 40, { currentScreen: true })
+        const draft = claudeInputTyped(lines)
+        // A deletion can leave a real draft that looks like the example. Only the last visible
+        // character can turn one deletion into a fresh hint, and it must have drawn since typing.
+        const lastChar = deleteChar && draft && [...draft].length === 1 && (outputAt.get(session.id) ?? 0) >= previousInputAt
+        if (draft && (data === '\x03' || lastChar) && !selectorOpen(lines)) d.claudeDraftCancelAt = at
+      }
+      if (data === '\r') e.claudeEnterPending = true
+      else if ((!e.claudeDraftEdited || e.claudeEnterPending) && e.status !== 'needs-approval') {
+        const key = data.codePointAt(0) ?? 0
+        const mayEdit = (key >= 32 && key !== 127) || data.startsWith('\x1b[200~') || data === '\x1b[A' || data === '\x1b[B'
+        if (mayEdit && claudeInputTyped(screenLines(session.id, 40, { currentScreen: true })) !== null) {
+          e.claudeDraftEdited = true
+          e.claudeEnterPending = undefined
+        }
+      }
+    }
+    // A lone Escape or Ctrl+C declines a prompt or interrupts the turn (its status follows where
+    // its process runs, which sees the same keys): a prompt open in the chat goes.
+    if (data === '\x1b' || data === '\x03') window.oyakata.releaseApprovals(session.id)
+  })
+  term.onWriteParsed(() => screenChanged(session.id))
+  term.onResize(({ cols, rows }) => {
+    if (!replaying(d)) window.oyakata.resize(session.id, cols, rows)
+    screenChanged(session.id)
+  })
+  // Files dropped on the terminal, or pasted into it, go in as their paths (an image on the
+  // clipboard is saved first), as terminals do; nothing is sent.
+  const typeFiles = (files: File[]) => {
+    if (!files.length) return
+    void droppedFiles(files).then((list) => pasteFiles(session.id, session.vendor, list))
+  }
+  host.addEventListener('dragover', (ev) => {
+    if (!ev.dataTransfer?.types.includes('Files')) return
+    ev.preventDefault()
+    ev.dataTransfer.dropEffect = 'copy'
+  })
+  host.addEventListener('drop', (ev) => {
+    if (!ev.dataTransfer?.types.includes('Files')) return
+    ev.preventDefault()
+    typeFiles(Array.from(ev.dataTransfer.files))
+  })
+  host.addEventListener(
+    'paste',
+    (ev) => {
+      const files = Array.from(ev.clipboardData?.files ?? [])
+      if (!files.length) return
+      ev.preventDefault()
+      ev.stopPropagation()
+      typeFiles(files)
+    },
+    true,
+  )
+  e.drawing = d
+  return d
+}
+
+/** Opens a session's terminal in its element, once. */
+export function openTerminal(e: Drawing): void {
+  if (e.opened) return
+  e.term.open(e.host)
+  e.opened = true
+  // Marked on its element, for a check that the change still fits the xterm the app ships.
+  e.host.dataset.quietSelection = quietSelectionRedraws(e.term) ? 'on' : 'off'
+}
+
