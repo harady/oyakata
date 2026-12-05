@@ -150,7 +150,9 @@ if (!args.includes('-p')) {
     record({ type: 'assistant', uuid: 'a' + n, message: { id: mid, role: 'assistant', content: [thought, { type: 'text', text }] } })
     // What it sent in (as Claude Code says it in each reply), the limits, and the model's window.
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
-    out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: 1796436000, unifiedWindows: { five_hour: { utilization: 0.12, resetsAt: 1796400000 }, seven_day: { utilization: 0.38, resetsAt: 1796436000 } } } })
+    const now = Math.floor(Date.now() / 1000)
+    const weekReset = now + 7 * 24 * 3600
+    out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: weekReset, unifiedWindows: { five_hour: { utilization: 0.12, resetsAt: now + 5 * 3600 }, seven_day: { utilization: 0.38, resetsAt: weekReset } } } })
     out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', modelUsage: { 'claude-stand-in': { contextWindow: 200000 } } })
     await hook('Stop')
   }
@@ -772,6 +774,8 @@ try {
   await chatTab.click({ button: 'right' })
   await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
   const commands = page.getByRole('dialog', { name: 'Quick commands' })
+  const launchFile = join(work, '.claude', 'launch.json')
+  check('opening Quick commands does not create the launch file', !existsSync(launchFile))
   await commands.getByRole('button', { name: 'Add command…' }).click()
   await commands.getByRole('textbox', { name: 'Name', exact: true }).fill('Local preview command')
   await commands.getByRole('textbox', { name: 'Shell command' }).fill('node preview-command.mjs')
@@ -837,6 +841,67 @@ try {
     !pidIsRunning(otherPreview) && !pidIsRunning(latestPreview) && (await localPreviews.count()) === 0 &&
       (await previewTabs.count()) === existingPreviewTabs))
   check('the chat remains available after stopping its previews', await box.isEditable())
+
+  const appFolder = join(work, 'sample app')
+  mkdirSync(appFolder)
+  writeFileSync(join(appFolder, 'package.json'), JSON.stringify({ scripts: { dev: 'node serve.mjs' } }))
+  mkdirSync(dirname(launchFile), { recursive: true })
+  writeFileSync(join(appFolder, 'serve.mjs'), `
+    import { writeFileSync } from 'node:fs'
+    import { createServer } from 'node:http'
+    const port = Number(process.env.PORT)
+    createServer((_req, res) => {
+      writeFileSync('visited', process.env.PREVIEW_LABEL + ':' + process.argv[2])
+      res.end('Project preview')
+    }).listen(port, '127.0.0.1', () => writeFileSync('port', String(port)))
+  `)
+  const launchContents = '// Project preview\n' + JSON.stringify({
+    version: '0.0.1',
+    configurations: [{
+      name: 'Sample app', runtimeExecutable: 'npm', runtimeArgs: ['run', 'dev', '--', 'two words'],
+      cwd: 'sample app', port: previewServer.address().port, autoPort: true, env: { PREVIEW_LABEL: 'example' },
+    }],
+  })
+  writeFileSync(launchFile, launchContents)
+  await chatTab.click({ button: 'right' })
+  await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
+  const startProjectPreview = commands.getByRole('button', { name: 'Start project preview Sample app' })
+  await startProjectPreview.waitFor()
+  check('the project preview is listed without running it', !existsSync(join(appFolder, 'port')))
+  await startProjectPreview.click()
+  const portFile = join(appFolder, 'port')
+  if (!(await until(() => existsSync(portFile)))) throw new Error('The project preview did not listen')
+  const port = Number(readFileSync(portFile, 'utf8'))
+  check('a project preview uses an available port instead of the occupied one', port > 0 && port !== previewServer.address().port, port)
+  await chatTab.click()
+  await localPreviews.getByText('http://localhost:' + port, { exact: true }).waitFor()
+  await localPreviews.getByRole('button', { name: 'Open in browser' }).click()
+  const visited = join(appFolder, 'visited')
+  check('the browser opens the assigned port and the launch uses the project folder, arguments and environment', await until(() =>
+    existsSync(visited) && readFileSync(visited, 'utf8') === 'example:two words'))
+  await chatTab.click()
+  await localPreviews.getByRole('button', { name: 'Stop preview Sample app' }).click()
+  check('stopping the project preview removes its card and terminal', await until(async () =>
+    !(await localPreviews.count()) && !(await page.locator('.pane .tab-title').filter({ hasText: /^Sample app$/ }).count())))
+  check('running a project preview leaves the launch file intact', readFileSync(launchFile, 'utf8') === launchContents)
+
+  const previewRepo = join(userData, 'preview repository')
+  const previewCheckout = join(userData, 'linked preview checkout')
+  const emptyHooks = join(userData, 'preview-empty-hooks')
+  mkdirSync(previewRepo)
+  mkdirSync(emptyHooks)
+  const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=' + emptyHooks, '-c', 'user.name=Example',
+    '-c', 'user.email=example@example.test', '-C', previewRepo, ...args], { windowsHide: true })
+  git('init', '--quiet')
+  git('commit', '--quiet', '--allow-empty', '-m', 'Initial')
+  git('worktree', 'add', '--quiet', '-b', 'preview', previewCheckout)
+  mkdirSync(join(previewCheckout, '.claude'))
+  const previewSubfolder = join(previewCheckout, 'nested')
+  mkdirSync(previewSubfolder)
+  writeFileSync(join(previewCheckout, '.claude', 'launch.json'), launchContents)
+  const checkoutPreviews = await page.evaluate((folder) => window.oyakata.projectPreviews(folder), previewSubfolder)
+  check('a linked checkout uses its own launch configuration even from a subfolder',
+    checkoutPreviews.entries.length === 1 && checkoutPreviews.entries[0].name === 'Sample app')
   await turnEnded()
 
   const sessionId = 's_chat'
