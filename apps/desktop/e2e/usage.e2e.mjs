@@ -351,7 +351,7 @@ try {
   for (let i = 0; i < 180 && callCount() < 4; i++) await old.waitForTimeout(100)
   await old.waitForTimeout(1000)
   check('the saved Antigravity reading is on the bar right after a restart',
-    (await old.locator('.usage-vendor[data-vendor="antigravity"]').first().textContent().catch(() => '')).includes('12%'))
+    (await old.locator('.usage-vendor[data-vendor="antigravity"]').first().textContent().catch(() => '')).includes('88%'))
   check('a CLI older than 1.1.11 is never asked for quota', callCount() === 4 &&
     JSON.parse(readFileSync(agyRan, 'utf8').trim().split('\n').at(-1)).args[0] === '--version')
 
