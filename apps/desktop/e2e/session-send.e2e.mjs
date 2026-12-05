@@ -650,6 +650,42 @@ try {
   const fromShell = await command('session', 'new', '--agent', 'claude', '--report')
   check('a shell cannot ask for reports (they would run as commands)', !fromShell.ok && /--report tells an agent; this session is a shell/.test(fromShell.message), JSON.stringify(fromShell))
 
+  // One that is stopped from outside (closed, or restarted: both kill it) while a message waits
+  // for it: the sender is told it was not delivered, as when it ends by itself.
+  await page.locator('.pane-head button', { hasText: 'Restart' }).first().click()
+  // Started again, it has no turn yet: one turn, as above, brings it to rest.
+  let working = false
+  for (let i = 0; i < 12 && !working; i++) {
+    await sleep(2500)
+    if (!existsSync(out('claude', 'cue'))) cue('claude', 'work')
+    working = await until(async () => (await statusOf('Lead')) === 'Working', 2500)
+  }
+  if (!working) throw new Error('Lead did not start again')
+  cue('claude', 'stop')
+  if (!(await until(async () => (await statusOf('Lead')) === 'Done', 30_000))) throw new Error('Lead did not come to rest')
+  cue('claude', 'menu')
+  await leadMenu.waitFor()
+  const notDelivered = () => (read('codex', 'received').match(/your message to the session "Lead" was not delivered: it stopped before it could take it\./g) ?? []).length
+  const notDeliveredBefore = notDelivered()
+  await advanceMainTime(app, 61_000)
+  const heldForKill = await asCodex('session', 'send', '--to', 'Lead', '--message', 'Held when killed')
+  check('a message to Lead behind its own choices is held', heldForKill.ok && /^Held for "Lead"/.test(heldForKill.message), JSON.stringify(heldForKill))
+  const watching = await asCodex('session', 'watch', 'Lead')
+  check('Codex watches Lead', watching.ok, JSON.stringify(watching))
+  await page.evaluate(() => window.oyakata.kill('s_lead'))
+  check(
+    'Lead is stopped from outside: its sender is told the message was not delivered',
+    await until(() => notDelivered() === notDeliveredBefore + 1, 30_000),
+    read('codex', 'received').slice(-300),
+  )
+  check(
+    'and the one watching it is told it stopped',
+    await until(() => read('codex', 'received').includes('[Oyakata: the session "Lead" (Claude) you watch stopped before it finished a turn.]'), 30_000),
+    read('codex', 'received').slice(-300),
+  )
+  await sleep(2000)
+  check('once only, and never typed in', notDelivered() === notDeliveredBefore + 1 && !read('claude', 'paste').includes('Held when killed'), String(notDelivered()))
+
   // A session none chose a permission mode for runs in its agent's own default. Set only in its
   // folder's settings, that came with the folder: it may do no more than asking first.
   // Each asked at its own address, as its agent would: started from the list, its stand-in writes it.
