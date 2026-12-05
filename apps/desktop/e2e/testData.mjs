@@ -28,7 +28,7 @@ import { takeTurn, wrapHeavy } from './turn.mjs'
 
 // Enter the wrapper before a standalone check creates fixtures or starts the app.
 const entry = basename(process.argv[1] ?? '')
-if (entry.endsWith('.e2e.mjs') || entry === 'perf.mjs' || entry === 'perf-load.mjs') wrapHeavy(entry)
+if (entry.endsWith('.e2e.mjs') || entry === 'perf.mjs' || entry === 'perf-load.mjs' || entry === 'perf-big.mjs') wrapHeavy(entry)
 
 const OWNER_FILE = '.e2e-owner'
 const PREFIX = 'oyakata-e2e-'
