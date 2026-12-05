@@ -286,9 +286,8 @@ function Meter(props: { window: UsageWindow; show: Show; small?: boolean }) {
 
 /** The bar's part for one vendor: name, then each window as a small meter and a share. */
 function VendorSummary(props: { usage: VendorUsage; now: number; show: Show; display: UsageDisplay }) {
-  const { usage: u, now, display } = props
+  const { usage: u, now, display, show } = props
   const agy = u.vendor === 'antigravity'
-  const show = agy ? 'left' : props.show
   const label = vendorById(u.vendor).label
   const all = currentWindows(u, now)
   const top = fullestWindow(u, now)
@@ -324,8 +323,7 @@ function VendorSummary(props: { usage: VendorUsage; now: number; show: Show; dis
 
 /** One vendor in the list: plan, when read, and each window with its reset time. */
 function VendorDetail(props: { usage: VendorUsage; now: number; show: Show; display: UsageDisplay }) {
-  const { usage: u, now, display } = props
-  const show = u.vendor === 'antigravity' ? 'left' : props.show
+  const { usage: u, now, display, show } = props
   const all = currentWindows(u, now)
   const top = display === 'compact' && u.vendor !== 'antigravity' ? fullestWindow(u, now) : null
   const windows = top ? [top] : all
