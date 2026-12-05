@@ -3,11 +3,10 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode } from 'react'
 import {
   appendChatQuote,
   beginCompaction,
-  isCompactCommand,
   isCodexCompactCommand,
   isCodexPlanCommand,
   usesCodexAppServer,
@@ -70,16 +69,17 @@ import { isCompacting, nextNoted, useCompacting, useCompactionAskedSince } from 
 import { ATTACH_EVENT, AttachmentList, useFileDrop, type PendingAttachment } from './attachments'
 import { draftFiles, sendWithAttachments, useSessionAttachments } from './draftAttachments'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
-import { STILL, useWorkingMark } from './spin'
 import { ChatTasks } from './chatTasks'
 import type { CodexSideReply } from '../../shared/api'
 import { ChatFind, rangeOfChatMatch, type ChatFindMatch, type ChatFindOutside } from './chatFind'
 import { turnAtHeight, turnFrom, turnTops, type ChatOutline } from '../../shared/chatOutline'
 import type { DiffHit } from './changesFind'
-import { compactNumber, elapsedText, runSentence, SAFE_CHAT_IMAGE, shortPath } from './chatFormat'
+import { compactNumber, runSentence, SAFE_CHAT_IMAGE, shortPath } from './chatFormat'
 import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, Rewind, SentNow, useWholeWhenOpen, type RewindRequest } from './chatContexts'
 import { openRows, useRememberedOpen } from './chatOpenRows'
 import { CopyTextButton, MessageText, showPathMenu } from './chatMarkdown'
+import { QuoteOffer } from './chatQuote'
+import { WorkingRow } from './chatWorking'
 
 // App imports the type from here.
 export type { RewindRequest }
@@ -479,83 +479,6 @@ const FILE_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'NotebookRead'
 function toolFile(tool: ChatTool): string | null {
   if (tool.edits?.length === 1) return tool.edits[0]!.path
   return FILE_TOOLS.has(tool.name) && tool.summary ? tool.summary : null
-}
-
-/**
- * At the end of the conversation while the agent works: how long its turn has run, and what it
- * is doing now (the call still running, or thinking). Counted from when the app saw the turn
- * start; the count moves once a second, and only while the turn goes on.
- */
-function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compacting: boolean; compactingSince?: number; compactFromHistory: boolean }) {
-  // From the message that started the turn, when its time is recorded; else from now.
-  const [shownAt] = useState(() => Date.now())
-  // Looked for again only when the conversation changes, from its end.
-  const startedAt = useMemo(() => {
-    for (let i = props.items.length - 1; i >= 0; i--) {
-      const item = props.items[i]!
-      if (item.kind === 'user' || (item.kind === 'notice' && item.startsTurn)) return 'at' in item && typeof item.at === 'number' ? item.at : undefined
-    }
-    return undefined
-  }, [props.items])
-  // The count moves only while the row can be seen: not in a pane in the back (another tab or
-  // workbench) or with the window hidden. Seen again, it shows the time from the start.
-  const ref = useRef<HTMLParagraphElement>(null)
-  const [, tick] = useReducer((n: number) => n + 1, 0)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    let onScreen = false
-    let timer: ReturnType<typeof setInterval> | null = null
-    const update = () => {
-      const run = onScreen && !document.hidden
-      if (run && !timer) {
-        tick()
-        timer = setInterval(tick, 1000)
-      } else if (!run && timer) {
-        clearInterval(timer)
-        timer = null
-      }
-    }
-    const seen = new IntersectionObserver((entries) => {
-      onScreen = entries.some((e) => e.isIntersecting)
-      update()
-    })
-    seen.observe(el)
-    document.addEventListener('visibilitychange', update)
-    return () => {
-      seen.disconnect()
-      document.removeEventListener('visibilitychange', update)
-      if (timer) clearInterval(timer)
-    }
-  }, [])
-  const last = props.items[props.items.length - 1]
-  // Codex chat-only compaction is an operation. A prompt can start with the same words.
-  const requested = props.compactFromHistory && last?.kind === 'user' && isCompactCommand(last.text)
-  // One that began by itself counts from when it did, not from the turn's start.
-  const compactSince = useRef<number | null>(null)
-  if (!props.compacting) compactSince.current = null
-  else compactSince.current ??= Date.now()
-  const compacting = props.compactingSince !== undefined || props.compacting || requested
-  const turnStart = startedAt && startedAt <= shownAt ? startedAt : shownAt
-  const since = props.compactingSince ?? (requested ? turnStart : compactSince.current ?? turnStart)
-  const doing = props.asking ? t('Waiting for your answer') : last?.kind === 'tool' && last.result === undefined ? `${last.name} ${last.summary}`.trim() : t('Thinking')
-  const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000))
-  const mark = useWorkingMark('twinkle')
-  return (
-    <p className="chat-working" role="status" ref={ref}>
-      {/* Twinkles from the page's one clock for it (spin.ts). */}
-      <span className="chat-working-mark" aria-hidden="true" ref={mark}>
-        {STILL}
-      </span>
-      {compacting ? (
-        <>
-          <span className="chat-working-doing">{t('Compacting the session')}</span> <span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{t('usually 1–2 min')}</span>
-        </>
-      ) : (
-        <><span className="chat-working-time">{elapsedText(seconds)}</span> · <span className="chat-working-doing">{doing}</span></>
-      )}
-    </p>
-  )
 }
 
 /** A row shows at most this many images at its end; more, and the last place counts the rest ("+N"). */
@@ -1392,154 +1315,6 @@ function ChatMessage(props: { item: ChatItem }) {
       // Printed by a command such as /rename, in columns at times, so kept in a fixed-width face.
       return <pre className={`chat-command-output${item.isError ? ' error' : ''}`}>{item.text}</pre>
   }
-}
-
-function QuoteIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="currentColor">
-      <path d="M2 9.5C2 6.6 3.6 4.6 6.2 4l.5 1.1C5.3 5.6 4.6 6.6 4.5 7.6H6.5V12H2V9.5zm7.5 0c0-2.9 1.6-4.9 4.2-5.5l.5 1.1c-1.4.5-2.1 1.5-2.2 2.5H14V12H9.5V9.5z" />
-    </svg>
-  )
-}
-
-/** Text selected in an agent's reply, and where its offer goes in the chat. */
-interface QuotableSelection {
-  text: string
-  top: number
-  left: number
-}
-
-/** Height of the offer, and its gap from the selection. */
-const OFFER_HEIGHT = 26
-const OFFER_GAP = 4
-
-/**
- * The selection, when it lies within one of the agent's replies in the list. Tool calls,
- * the user's own messages and notices are not quoted. A triple click ends its range at the
- * start of the next block, so what lies outside the reply may be blank; the selection is
- * then narrowed to the reply. Null while the selection is scrolled out of view.
- */
-function readQuotableSelection(list: HTMLElement, chat: HTMLElement, mayNarrow: boolean): QuotableSelection | null {
-  const selection = window.getSelection()
-  if (!selection || selection.isCollapsed || !selection.rangeCount) return null
-  const range = selection.getRangeAt(0)
-  const replyOf = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest('[data-quotable]') ?? null
-  // The reply the selection is in, once what lies outside it (if anything) is only blank.
-  // Either end may be the one in a reply: a selection can start at the very end of one
-  // reply, or end at the start of the next block.
-  const visible = (r: Range) => r.toString().replace(/\s+/g, '')
-  const candidates = [replyOf(range.startContainer), replyOf(range.endContainer)].filter((r): r is Element => r !== null && list.contains(r))
-  for (const reply of new Set(candidates)) {
-    const inside = document.createRange()
-    inside.selectNodeContents(reply)
-    const startsBefore = range.compareBoundaryPoints(Range.START_TO_START, inside) < 0
-    const endsAfter = range.compareBoundaryPoints(Range.END_TO_END, inside) > 0
-    if (!startsBefore) inside.setStart(range.startContainer, range.startOffset)
-    if (!endsAfter) inside.setEnd(range.endContainer, range.endOffset)
-    if (!startsBefore && !endsAfter) return offerFor(selection, range, list, chat)
-    if (inside.collapsed || visible(range) !== visible(inside) || !visible(inside)) continue
-    // Narrowed (never while the mouse is down or the list scrolls), the selection changes
-    // again and is read once more.
-    if (mayNarrow) {
-      selection.removeAllRanges()
-      selection.addRange(inside)
-    }
-    return null
-  }
-  return null
-}
-
-/** Where the offer goes for a selection inside one reply, or null when it is out of view. */
-function offerFor(selection: Selection, range: Range, list: HTMLElement, chat: HTMLElement): QuotableSelection | null {
-  const text = selection.toString()
-  if (!text.trim()) return null
-  const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 || r.height > 0)
-  const first = rects[0] ?? range.getBoundingClientRect()
-  const last = rects[rects.length - 1] ?? first
-  const box = chat.getBoundingClientRect()
-  const view = list.getBoundingClientRect()
-  // Below the last line when it fits in the list's visible part, else above the first line.
-  let top: number
-  if (last.bottom >= view.top && last.bottom + OFFER_GAP + OFFER_HEIGHT <= view.bottom) top = last.bottom + OFFER_GAP
-  else if (first.top <= view.bottom && first.top - OFFER_GAP - OFFER_HEIGHT >= view.top) top = first.top - OFFER_GAP - OFFER_HEIGHT
-  else return null
-  const right = top > last.bottom - 1 ? last.right : first.left
-  return { text, top: top - box.top, left: Math.max(8, Math.min(right - box.left, box.width - 130)) }
-}
-
-/**
- * Follows the selection in the conversation: offered once the mouse is let go (or the
- * selection is made with the keyboard), and gone when it is cleared, leaves a reply or
- * is scrolled out of view.
- */
-function useQuotableSelection(listRef: RefObject<HTMLDivElement | null>, chatRef: RefObject<HTMLDivElement | null>, enabled: boolean): QuotableSelection | null {
-  const [found, setFound] = useState<QuotableSelection | null>(null)
-  useEffect(() => {
-    if (!enabled) {
-      setFound(null)
-      return
-    }
-    let pressed = false
-    let settle: ReturnType<typeof setTimeout> | undefined
-    const read = (mayNarrow: boolean) => {
-      const list = listRef.current
-      const chat = chatRef.current
-      setFound(list && chat ? readQuotableSelection(list, chat, mayNarrow) : null)
-    }
-    const down = () => {
-      pressed = true
-    }
-    const up = () => {
-      pressed = false
-      // The selection settles after mouseup; read it once it has.
-      clearTimeout(settle)
-      settle = setTimeout(() => read(true), 0)
-    }
-    const changed = () => {
-      if (pressed) setFound(null)
-      else read(true)
-    }
-    // While scrolling the offer follows its selection; a drag that scrolls the list shows none.
-    const scrolled = () => {
-      if (pressed) setFound(null)
-      else read(false)
-    }
-    document.addEventListener('mousedown', down)
-    document.addEventListener('mouseup', up)
-    document.addEventListener('selectionchange', changed)
-    const list = listRef.current
-    list?.addEventListener('scroll', scrolled)
-    return () => {
-      clearTimeout(settle)
-      document.removeEventListener('mousedown', down)
-      document.removeEventListener('mouseup', up)
-      document.removeEventListener('selectionchange', changed)
-      list?.removeEventListener('scroll', scrolled)
-    }
-  }, [listRef, chatRef, enabled])
-  return found
-}
-
-/**
- * "Add to chat" beside text selected in a reply. Its own component, so following the
- * selection while the list scrolls redraws only the offer, not the conversation.
- */
-function QuoteOffer(props: { listRef: RefObject<HTMLDivElement | null>; chatRef: RefObject<HTMLDivElement | null>; enabled: boolean; onQuote: (text: string) => void }) {
-  const selected = useQuotableSelection(props.listRef, props.chatRef, props.enabled)
-  if (!selected) return null
-  return (
-    <button
-      type="button"
-      className="quote-selection"
-      style={{ top: selected.top, left: selected.left }}
-      // Pressing must not clear the selection before the click reads it.
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={() => props.onQuote(selected.text)}
-    >
-      <QuoteIcon />
-      {t('Add to chat')}
-    </button>
-  )
 }
 
 const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
