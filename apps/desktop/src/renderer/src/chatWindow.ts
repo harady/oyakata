@@ -1,0 +1,526 @@
+// Which rows of a chat's conversation are drawn, and where its view is kept as the conversation
+// changes; reading more of a long conversation as the view nears what is not read yet.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type UIEvent } from 'react'
+import type { ChatShown, Session } from '@oyakata/core'
+import { turnAtHeight, turnFrom, turnTops } from '../../shared/chatOutline'
+import { rangeOfChatMatch, type ChatFindMatch } from './chatFind'
+import { RowHeights, rowAtHeight, widthStep } from './chatHeights'
+import { conversationFor, dropPart, readEarlier, readLater, readLatest, readPart, type useConversation } from './chatConversation'
+import { chatViews } from './chatViewState'
+
+/**
+ * Only the rows in view are drawn, and this many more on each side (rows, not pixels: they differ
+ * too much in height and in the work of drawing them), so the browser lays out few however long
+ * the conversation. The rows drawn move once fewer than CHAT_SLACK are left beyond the view on a side.
+ */
+const CHAT_OVERSCAN = 6
+const CHAT_SLACK = 2
+/** Following the end, how many of the last rows to draw (`px` of them, and CHAT_OVERSCAN more above). */
+function endRowsFor(tops: Float64Array, px: number): number {
+  const count = tops.length - 1
+  return count - Math.max(0, rowAtHeight(tops, tops[count]! - px) - CHAT_OVERSCAN)
+}
+/** Text selected in the list: its rows are kept on the page, as the selection would go with them. */
+function selectedIn(el: HTMLElement): boolean {
+  const selection = document.getSelection()
+  return !!selection && !selection.isCollapsed && selection.rangeCount > 0 && el.contains(selection.getRangeAt(0).commonAncestorContainer)
+}
+/** Scrolled up this close to the top of what is read of a long conversation, what came before is read. */
+const EARLIER_AT_PX = 300
+/** Scrolled into a part of a long conversation not read, it is read once the scrolling rests this long. */
+const UNREAD_WAIT_MS = 150
+/** The most room the parts not read take: a browser lays out no taller page than about 16 million pixels. */
+const UNREAD_MAX_PX = 8_000_000
+
+/** A block's key on the page, which stays as other blocks come and go. */
+export function blockKey(block: { kind: string; id: string }): string {
+  return `${block.kind}:${block.id}`
+}
+
+/**
+ * The rows of a chat's conversation that are drawn (those in view and CHAT_OVERSCAN more on each
+ * side), and the view kept over them: following the end, or on the block being read as blocks come,
+ * go and change height. The list's element is the hook's: `onScroll` goes on it, and `beforeRef`
+ * and `afterRef` on the room the rows not drawn take above and below.
+ */
+export function useChatWindow(props: {
+  session: Session
+  /** The conversation as shown, all of it: only the rows near the view are drawn. */
+  blocks: readonly ChatShown[]
+  conversation: Pick<ReturnType<typeof useConversation>, 'loaded' | 'before' | 'after' | 'reading' | 'outline' | 'landed'>
+  /** Nothing to show yet: the list says so, and has no rows. */
+  showEmpty: boolean
+  /** What is drawn below the rows (a reply coming in, messages sent, the working row): as it changes, the view keeps to the end, or to the block being read. */
+  below: readonly unknown[]
+  /** Find's match to show, and the one the chat was last taken to (forgotten as Find closes). */
+  searchMatch: ChatFindMatch | null
+  matchShown: RefObject<string | null>
+}) {
+  const { session, blocks, showEmpty, searchMatch, matchShown } = props
+  const { loaded, before, after, reading: readingFile, outline, landed } = props.conversation
+  // There is more of the conversation before the items, or after them (a part away from its end).
+  const earlier = before > 0
+  const later = after !== null
+  const listRef = useRef<HTMLDivElement>(null)
+  const beforeRef = useRef<HTMLDivElement>(null)
+  const afterRef = useRef<HTMLDivElement>(null)
+  // Following the end: new messages scroll into view. Scrolled up to read, the view stays where
+  // it is (see `reading`), and a button brings it back.
+  const remembered = chatViews.get(session.id)
+  const stick = useRef(remembered?.atEnd ?? true)
+  const [atEnd, setAtEnd] = useState(remembered?.atEnd ?? true)
+  // While reading above, the rows drawn (see fitWindow). Null while following the end: the last
+  // `endRows` of them, or until the view is laid out, as many as are estimated to fill it twice.
+  const [range, setRange] = useState<{ start: number; end: number } | null>(null)
+  const [endRows, setEndRows] = useState<number | null>(null)
+  // Each row's height, measured once drawn (see chatHeights.ts), and the list's width they are for.
+  const [heights] = useState(() => new RowHeights())
+  const [listWidth, setListWidth] = useState(0)
+  const jump = useRef<{ index: number; inset: number | null } | null>(null)
+  // While reading above: the blocks in view and how far down each starts, so the view keeps to
+  // them when blocks above change (older ones come in, a turn's steps fold up into one row).
+  const reading = useRef<{ el: HTMLElement; top: number }[]>([])
+  // Where the view was last put or seen: only a move up from there stops it following the end.
+  const lastTop = useRef(0)
+  // Scrolled into a part of a long conversation not read (see goToUnread): the turn there, and how
+  // far into it the view was, to put the view there once that part is read.
+  const landing = useRef<{ at: number; inset: number } | null>(null)
+  const goingTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => {
+    if (goingTimer.current) clearTimeout(goingTimer.current)
+  }, [])
+  const followLatest = () => {
+    // From a part away from the end (see readPart): the end is read again.
+    readLatest(conversationFor(session))
+    stick.current = true
+    reading.current = []
+    jump.current = null
+    chatViews.set(session.id, { atEnd: true, from: null, index: -1, top: 0 })
+    setAtEnd(true)
+    setRange(null)
+    setEndRows(null)
+    const el = listRef.current
+    if (el) {
+      el.scrollTop = el.scrollHeight
+      lastTop.current = el.scrollTop
+    }
+  }
+  // Older blocks came in before the first ones (readEarlier): the page moves down with the blocks
+  // being read, so they stay on it, and in view (see keepView). Done as it is drawn: drawn first
+  // with the page where it was, they would leave it, and the view would land on the older ones.
+  const firstKeys = blocks.slice(0, 5).map(blockKey)
+  const [drawnFirst, setDrawnFirst] = useState(firstKeys)
+  if (firstKeys.join('\n') !== drawnFirst.join('\n')) {
+    setDrawnFirst(firstKeys)
+    const moved = drawnFirst.map((key, i) => blocks.findIndex((b) => blockKey(b) === key) - i).find((d) => d >= 0) ?? 0
+    if (range && moved > 0) setRange({ start: range.start + moved, end: range.end + moved })
+  }
+  // The rows not drawn take the room they would: as measured when they were drawn, else estimated
+  // (see chatHeights.ts). Worked out again as the rows drawn change, with those measured meanwhile.
+  const tops = useMemo(() => heights.tops(blocks, blockKey), [heights, blocks, listWidth, range, endRows])
+  // The rows drawn: those in view and a few on each side (see fitWindow).
+  const start = range ? Math.min(range.start, Math.max(0, blocks.length - 1)) : Math.max(0, blocks.length - (endRows ?? endRowsFor(tops, window.innerHeight * 2)))
+  const end = range ? Math.max(start, Math.min(range.end, blocks.length)) : blocks.length
+  const onPage = start > 0 || end < blocks.length ? blocks.slice(start, end) : blocks
+  const blockElement = (index: number) => listRef.current?.children[index + Number(beforeRef.current !== null)] as HTMLElement | undefined
+  // The rows to draw for a row to be put at the top of the view, `inset` px into it.
+  const windowAround = (index: number, inset = 0) => {
+    const view = listRef.current?.clientHeight || window.innerHeight
+    const last = Math.max(index, rowAtHeight(tops, tops[index]! + inset + view))
+    return { start: Math.max(0, index - CHAT_OVERSCAN), end: Math.min(blocks.length, last + 1 + CHAT_OVERSCAN) }
+  }
+  const spaceAbove = tops[start]!
+  const spaceBelow = tops[blocks.length]! - tops[end]!
+  // The rows on the page, measured for when they leave it (the gap after each included), and the
+  // list's width, should it have changed. Not while the chat is hidden, which lays nothing out.
+  const measureRows = (el: HTMLElement) => {
+    const width = el.clientWidth
+    if (!width) return
+    if (heights.setWidth(width)) setListWidth(widthStep(width))
+    if (showEmpty) return
+    for (let i = 0; i < onPage.length; i++) {
+      const row = blockElement(i)
+      if (!row) break
+      const next = row.nextElementSibling as HTMLElement | null
+      heights.note(blockKey(onPage[i]!), next ? next.offsetTop - row.offsetTop : row.offsetHeight + (parseFloat(getComputedStyle(el).rowGap) || 0))
+    }
+  }
+  /** The first and last rows in view, drawn or not: where the view is in the room of rows not drawn, by `tops`. */
+  const rowsInView = (el: HTMLElement): { first: number; last: number } | null => {
+    const firstRow = blockElement(0)
+    const lastRow = blockElement(onPage.length - 1)
+    if (!firstRow || !lastRow) return null
+    const drawnTop = firstRow.offsetTop
+    const drawnBottom = lastRow.offsetTop + lastRow.offsetHeight
+    const rowAt = (y: number) => {
+      if (y < drawnTop) return Math.min(start, rowAtHeight(tops, tops[start]! - (drawnTop - y)))
+      if (y >= drawnBottom) return Math.max(end - 1, rowAtHeight(tops, tops[end]! + (y - drawnBottom)))
+      // Among the rows drawn, the last to start at or above it.
+      let lo = 0
+      let hi = onPage.length - 1
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1
+        if (blockElement(mid)!.offsetTop <= y) lo = mid
+        else hi = mid - 1
+      }
+      return start + lo
+    }
+    return { first: rowAt(el.scrollTop), last: rowAt(el.scrollTop + el.clientHeight - 1) }
+  }
+  /**
+   * The rows drawn follow the view: those in it and CHAT_OVERSCAN more on each side. Moved once
+   * fewer than CHAT_SLACK are left beyond it on a side, or twice as many as that are, not on every
+   * scroll. While text in the list is selected, rows are only added.
+   */
+  const fitWindow = (el: HTMLElement) => {
+    // Hidden, nothing is in view: the rows drawn stay as they are until it is shown again.
+    if (showEmpty || !el.clientHeight) return
+    const view = rowsInView(el)
+    if (!view) return
+    const count = blocks.length
+    const keep = selectedIn(el)
+    let want = { start: Math.max(0, view.first - CHAT_OVERSCAN), end: Math.min(count, view.last + 1 + CHAT_OVERSCAN) }
+    if (keep) want = { start: Math.min(want.start, start), end: Math.max(want.end, end) }
+    if (range === null && stick.current) {
+      // Following the end: the last rows, from a few above the view.
+      const short = start > Math.max(0, view.first - CHAT_SLACK)
+      const long = !keep && view.first - start > 2 * CHAT_OVERSCAN
+      if ((short || long || endRows === null) && count - want.start !== endRows) setEndRows(count - want.start)
+      return
+    }
+    const short = start > Math.max(0, view.first - CHAT_SLACK) || end < Math.min(count, view.last + 1 + CHAT_SLACK)
+    const long = !keep && (view.first - start > 2 * CHAT_OVERSCAN || end - 1 - view.last > 2 * CHAT_OVERSCAN)
+    if ((range === null || short || long) && (range?.start !== want.start || range.end !== want.end)) setRange(want)
+  }
+
+  // The parts of a long conversation not read take about the room they would, turn by turn (see
+  // shared/chatOutline.ts): the scrollbar is the whole conversation's. Estimated for the list's width.
+  const unread = useMemo(() => {
+    if (!outline || !listWidth || !loaded) return null
+    const tops = turnTops(outline, listWidth)
+    const turns = outline.at.length
+    // The turns before the items (the one they start in, too), and those from where they end.
+    const first = before > 0 ? turnFrom(outline, before) : 0
+    const last = after === null ? turns : turnFrom(outline, after)
+    const above = tops[first]!
+    const below = tops[turns]! - tops[last]!
+    // A conversation too long to lay out whole: its parts not read take less room, alike.
+    const scale = Math.min(1, UNREAD_MAX_PX / Math.max(1, above + below))
+    return { tops, first, last, above: above * scale, below: below * scale, scale }
+  }, [outline, listWidth, loaded, before, after])
+  const unreadAbove = unread?.above ?? 0
+  const unreadBelow = unread?.below ?? 0
+  /**
+   * Scrolled into a part not read (`y` px into the room it takes above the items, or below them):
+   * the turn there is read, once the scrolling rests, and the view is put where it was in it.
+   */
+  const goToUnread = (where: 'above' | 'below', y: number) => {
+    if (!unread || !outline) return
+    const { tops, first, last, scale } = unread
+    const estimated = (where === 'above' ? 0 : tops[last]!) + y / scale
+    const turn = Math.max(where === 'above' ? 0 : last, Math.min(where === 'above' ? first - 1 : outline.at.length - 1, turnAtHeight(tops, estimated)))
+    const at = outline.at[turn]
+    if (at === undefined) return
+    stick.current = false
+    setAtEnd(false)
+    reading.current = []
+    landing.current = { at, inset: Math.max(0, (estimated - tops[turn]!) * scale) }
+    if (goingTimer.current) clearTimeout(goingTimer.current)
+    goingTimer.current = setTimeout(() => {
+      goingTimer.current = null
+      if (landing.current?.at !== at) return
+      const c = conversationFor(session)
+      void readPart(c, at)
+      // Read meanwhile (what came after the items reached it): nothing to go to.
+      if (c.partAt !== at) landing.current = null
+    }, UNREAD_WAIT_MS)
+  }
+  /** In a part not read, and none of what is read in view: that part is gone to (see goToUnread). */
+  const inUnread = (el: HTMLElement): boolean => {
+    if (unreadAbove > 0 && el.scrollTop + el.clientHeight < unreadAbove) {
+      goToUnread('above', el.scrollTop)
+      return true
+    }
+    const belowStart = el.scrollHeight - unreadBelow
+    if (unreadBelow > 0 && el.scrollTop > belowStart) {
+      goToUnread('below', el.scrollTop - belowStart)
+      return true
+    }
+    return false
+  }
+  // Gone to a part (see goToUnread): the view where it was scrolled to in it, once the turn is drawn.
+  useLayoutEffect(() => {
+    const want = landing.current
+    const el = listRef.current
+    if (!want || !el || !loaded || landed?.at !== want.at) return
+    const key = landed.key
+    const index = key ? blocks.findIndex((b) => blockKey(b) === key || (b.kind === 'turn-steps' && b.blocks.some((x) => blockKey(x) === key))) : -1
+    if (index < 0) {
+      landing.current = null
+      return
+    }
+    if (index < start || index >= end) {
+      setRange(windowAround(index, want.inset))
+      return
+    }
+    const block = blockElement(index - start)
+    if (!block) return
+    landing.current = null
+    el.scrollTop = block.offsetTop + Math.min(want.inset, Math.max(0, block.offsetHeight - 1))
+    lastTop.current = el.scrollTop
+    rememberView(noteReading(el))
+    fitWindow(el)
+  }, [landed, blocks, start, end, loaded])
+
+  // When the conversation changes: the newest in view while following the end; else the block
+  // being read where it was.
+  const keepView = () => {
+    const el = listRef.current
+    if (!el) return
+    measureRows(el)
+    if (stick.current) {
+      const top = el.scrollTop
+      const bottom = Math.max(0, el.scrollHeight - el.clientHeight)
+      if (Math.abs(bottom - top) >= 1) {
+        el.scrollTop = bottom
+        lastTop.current = el.scrollTop
+      } else lastTop.current = top
+      fitWindow(el)
+      return
+    }
+    // A scrollbar drag can land in empty space. Once that part is drawn, put its estimated
+    // first visible block in view using its actual position.
+    const target = jump.current
+    if (target && target.index >= start && target.index < end) {
+      const block = blockElement(target.index - start)
+      if (block) {
+        jump.current = null
+        el.scrollTop = target.inset === null ? 0 : block.offsetTop + Math.min(target.inset, Math.max(0, block.offsetHeight - 1))
+        lastTop.current = el.scrollTop
+        rememberView(noteReading(el))
+        fitWindow(el)
+        return
+      }
+    }
+    // The first block read that is still on the page: one folded away gives way to the next.
+    const at = reading.current.find((r) => r.el.isConnected)
+    if (at) {
+      const want = at.el.offsetTop - at.top
+      if (Math.abs(el.scrollTop - want) > 1) {
+        el.scrollTop = want
+        lastTop.current = el.scrollTop
+      }
+      // The rows drawn there were estimated: those still to draw around the view.
+      fitWindow(el)
+    }
+  }
+  useLayoutEffect(keepView, [session.id, blocks, start, end, spaceAbove, spaceBelow, showEmpty, ...props.below, unreadAbove, unreadBelow])
+  // What is read of a long conversation does not fill the view: what came before is read too (and
+  // what comes after, in a part away from its end).
+  useEffect(() => {
+    const el = listRef.current
+    // Going to a part not read (see goToUnread): not what is next to the items.
+    if (!el || !loaded || readingFile || landing.current) return
+    const unfilled = el.scrollHeight - unreadAbove - unreadBelow <= el.clientHeight + EARLIER_AT_PX
+    // By where the view is, not by which rows are drawn: only those near it are (see fitWindow).
+    if (earlier && (el.scrollTop < unreadAbove + EARLIER_AT_PX || unfilled)) void readEarlier(conversationFor(session))
+    else if (later && (el.scrollHeight - unreadBelow - el.scrollTop - el.clientHeight < EARLIER_AT_PX || unfilled)) void readLater(conversationFor(session))
+  }, [session, loaded, earlier, later, readingFile, start, end, blocks, unreadAbove, unreadBelow])
+  // Shown again: back where it was read, when it was not following the end. Once the whole
+  // conversation is in (a long one comes oldest first): looked for in part of it, the block read
+  // was not there, and the view stayed days back.
+  const restoredFor = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (restoredFor.current === session.id || !loaded || !blocks.length) return
+    const el = listRef.current
+    const was = chatViews.get(session.id)
+    if (!el) return
+    if (!was || was.atEnd) {
+      restoredFor.current = session.id
+      return
+    }
+    // The block itself (the blocks before it may have changed: a page loaded anew shows the rows
+    // of its turns as they were folded then); by its place only for a view kept without one.
+    const at = was.key ? blocks.findIndex((b) => blockKey(b) === was.key) : was.index >= 0 ? (was.from ?? start) + was.index : -1
+    if (at >= 0 && at < blocks.length && (at < start || at >= end)) {
+      setRange(windowAround(at, Math.max(0, -was.top)))
+      return
+    }
+    const block = at >= start && at < end ? blockElement(at - start) : undefined
+    restoredFor.current = session.id
+    // Gone (or never found): the latest, not some other place far back.
+    if (!block) return followLatest()
+    el.scrollTop = block.offsetTop - was.top
+    lastTop.current = el.scrollTop
+    rememberView(noteReading(el))
+    fitWindow(el)
+  }, [session.id, loaded, blocks.length > 0, start, end])
+  // A block that grows after it is drawn (a picture, a diagram, a row opened) keeps the view
+  // where it was: at the end, or on the block being read. One watcher for the list, following its
+  // blocks as they come and go: made anew on every render (each piece of a streamed reply), it
+  // measured every block again each time, and the view was laid out once more for it.
+  const keepViewNow = useRef(keepView)
+  keepViewNow.current = keepView
+  const watched = useRef<{ list: HTMLElement; stop: () => void } | null>(null)
+  useEffect(() => {
+    const el = listRef.current
+    if (watched.current?.list === el) return
+    watched.current?.stop()
+    watched.current = null
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(() => keepViewNow.current())
+    const blockOf = (node: Node): node is Element => node instanceof Element && node !== beforeRef.current && node !== afterRef.current
+    watch.observe(el, { box: 'border-box' })
+    for (const child of el.children) if (blockOf(child)) watch.observe(child, { box: 'border-box' })
+    const changes = new MutationObserver((records) => {
+      for (const r of records) {
+        for (const node of r.removedNodes) if (node instanceof Element) watch.unobserve(node)
+        for (const node of r.addedNodes) if (blockOf(node)) watch.observe(node, { box: 'border-box' })
+      }
+    })
+    changes.observe(el, { childList: true })
+    watched.current = {
+      list: el,
+      stop: () => {
+        changes.disconnect()
+        watch.disconnect()
+      },
+    }
+  })
+  // Let go of when taken off the page; put on it again (as React's strict mode does in development),
+  // the effect above makes a new one.
+  useEffect(
+    () => () => {
+      watched.current?.stop()
+      watched.current = null
+    },
+    [],
+  )
+  // Where it was, for the next time it is shown.
+  const rememberView = (index: number) => {
+    const key = index >= 0 && onPage[index] ? blockKey(onPage[index]) : undefined
+    chatViews.set(session.id, { atEnd: stick.current, from: start, index, top: reading.current[0]?.top ?? 0, ...(key ? { key } : {}) })
+  }
+  const noteReading = (el: HTMLElement) => {
+    const seen: { el: HTMLElement; top: number }[] = []
+    const above: { el: HTMLElement; top: number }[] = []
+    const top = el.scrollTop
+    const height = el.clientHeight
+    const beforeCount = beforeRef.current ? 1 : 0
+    for (let index = beforeCount; index < beforeCount + onPage.length; index++) {
+      const c = el.children[index] as HTMLElement | undefined
+      if (!c) break
+      const at = { el: c, top: c.offsetTop - top }
+      if (at.top + c.offsetHeight <= 0) {
+        above.push(at)
+        continue
+      }
+      seen.push(at)
+      // Those in view, and a few below them.
+      if (at.top > height && seen.length >= 10) break
+    }
+    // Then those above, nearest first: when all in view fold up into one row (the turn's
+    // steps), its question above keeps the view where it was.
+    reading.current = [...seen, ...above.slice(-40).reverse()]
+    return seen.length ? above.length : above.length - 1
+  }
+
+  const readAtScroll = (el: HTMLElement) => {
+    const first = blockElement(0)
+    const last = blockElement(onPage.length - 1)
+    if (!first || !last) return
+    const top = el.scrollTop
+    const bottom = afterRef.current?.offsetTop ?? last.offsetTop + last.offsetHeight
+    // None of the rows drawn in view (the scrollbar dragged, a long fling): the row there is gone to.
+    // With some in view, they keep where they are as the rows around them are drawn (see fitWindow).
+    const inBefore = start > 0 && top + el.clientHeight <= first.offsetTop
+    if (inBefore || (end < blocks.length && top >= bottom)) {
+      // Where the view's top is among the rows, by their heights (`tops` counts from the first row).
+      const y = inBefore ? tops[start]! - (first.offsetTop - top) : tops[end]! + (top - bottom)
+      const index = top === 0 ? 0 : Math.max(0, Math.min(blocks.length - 1, rowAtHeight(tops, y)))
+      const inset = top === 0 ? null : Math.max(0, y - tops[index]!)
+      reading.current = []
+      jump.current = { index, inset }
+      setRange(windowAround(index, inset ?? 0))
+      return
+    }
+    rememberView(noteReading(el))
+    fitWindow(el)
+  }
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!searchMatch || !list) return
+    const { blockIndex } = searchMatch
+    const key = `${searchMatch.itemId}\n${searchMatch.occurrence}`
+    // In a part of a long conversation not read: that part is read, and the match is then here.
+    // Not the one shown last, left there as the chat went back to the end: it is not gone back to.
+    if (blockIndex < 0) {
+      if (key === matchShown.current || searchMatch.at === undefined) return
+      matchShown.current = key
+      stick.current = false
+      setAtEnd(false)
+      void readPart(conversationFor(session), searchMatch.at)
+      return
+    }
+    matchShown.current = key
+    stick.current = false
+    setAtEnd(false)
+    if (blockIndex < start || blockIndex >= end) {
+      setRange(windowAround(blockIndex))
+      return
+    }
+    const block = blockElement(blockIndex - start)
+    const message = block?.matches('[data-chat-find-current]') ? block : block?.querySelector<HTMLElement>('[data-chat-find-current]')
+    if (!message) return
+    const range = rangeOfChatMatch(message, searchMatch)
+    if (range && globalThis.CSS?.highlights) CSS.highlights.set('chat-find', new Highlight(range))
+    const target = range?.getBoundingClientRect() ?? message.getBoundingClientRect()
+    list.scrollTop += target.top - list.getBoundingClientRect().top - 44
+    lastTop.current = list.scrollTop
+    rememberView(noteReading(list))
+    fitWindow(list)
+    return () => { globalThis.CSS?.highlights?.delete('chat-find') }
+  }, [searchMatch, start, end])
+
+  const onScroll = (e: UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget
+    if (!loaded || el.scrollTop === lastTop.current) return
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+    const movedUp = el.scrollTop < lastTop.current - 1
+    lastTop.current = el.scrollTop
+    // Far into a part not read (the scrollbar dragged there): that part, not the one next to what is read.
+    if (inUnread(el)) return
+    // Back to what is read before the part scrolled to came: it is not gone to.
+    if (landing.current) {
+      dropPart(conversationFor(session), landing.current.at)
+      landing.current = null
+    }
+    if (earlier && el.scrollTop < unreadAbove + EARLIER_AT_PX) void readEarlier(conversationFor(session))
+    if (later && el.scrollHeight - unreadBelow - el.scrollTop - el.clientHeight < EARLIER_AT_PX) void readLater(conversationFor(session))
+    // Following the end and not moved up, yet not at it: what is there grew before this
+    // scroll was heard of (a long conversation arriving, a picture laid out). On to the end.
+    if (stick.current && !near && !movedUp) {
+      el.scrollTop = el.scrollHeight
+      lastTop.current = el.scrollTop
+      return
+    }
+    // The end of a part away from the conversation's end is not its end: the view stays where
+    // it is as what comes after is read below it.
+    stick.current = near && !later
+    setAtEnd(stick.current)
+    if (stick.current) {
+      // Back at the end: the older blocks leave the page again.
+      reading.current = []
+      chatViews.set(session.id, { atEnd: true, from: null, index: -1, top: 0 })
+      // The rows drawn stay as they are, now counted from the end.
+      if (range !== null) {
+        setRange(null)
+        setEndRows(blocks.length - start)
+      }
+      return
+    }
+    readAtScroll(el)
+  }
+  return { listRef, beforeRef, afterRef, atEnd, followLatest, onScroll, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow }
+}
