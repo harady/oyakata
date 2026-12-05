@@ -3,7 +3,7 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { createContext, isValidElement, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type SyntheticEvent, type RefObject } from 'react'
+import { createContext, isValidElement, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -42,7 +42,6 @@ import {
   type ChatTodo,
   summarizeToolRun,
   type ChatToolRun,
-  type ToolKind,
   reduceChat,
   shedToolDetail,
   steeredIn,
@@ -72,7 +71,7 @@ import * as approvals from './approvals'
 import { chatTerminal, LINK_MENU_EVENT, OPEN_CHIP_EVENT, type TerminalLink } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
-import { fileExists, openFile, showChatImage, type ChatFileOrigin } from './files'
+import { fileExists, openFile, showChatImage } from './files'
 import { Diagram } from './diagram'
 import { DiffView } from './chatDiff'
 import { recordSteer, useSteerTimes } from './steers'
@@ -86,6 +85,12 @@ import type { CodexSideReply } from '../../shared/api'
 import { ChatFind, rangeOfChatMatch, type ChatFindMatch, type ChatFindOutside } from './chatFind'
 import { turnAtHeight, turnFrom, turnTops, type ChatOutline } from '../../shared/chatOutline'
 import type { DiffHit } from './changesFind'
+import { clipboardCode, compactNumber, elapsedText, runSentence, SAFE_CHAT_IMAGE, SAFE_IMAGE, shortPath } from './chatFormat'
+import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, Rewind, SentNow, useWholeWhenOpen, type RewindRequest } from './chatContexts'
+import { openRows, useRememberedOpen } from './chatOpenRows'
+
+// App imports the type from here.
+export type { RewindRequest }
 
 /**
  * A session's conversation as read so far, and where in its file the reading got to. Kept while
@@ -203,19 +208,6 @@ async function readWhole(c: Conversation, toolIds: readonly string[]): Promise<v
   if (!changed) return
   c.view = { ...c.view, items }
   for (const l of c.listeners) l()
-}
-
-/** Reads calls kept short again, for the conversation the chat shows (see readWhole). */
-const ReadWhole = createContext<(toolIds: readonly string[]) => void>(() => {})
-
-/** Once a row is open, reads again in full the calls it shows that were kept short (null: none). */
-function useWholeWhenOpen(open: boolean, toolIds: readonly string[] | null): void {
-  const read = useContext(ReadWhole)
-  // Compared as text: the list is made anew on each render.
-  const ids = toolIds?.join(' ') ?? ''
-  useEffect(() => {
-    if (open && ids) read(ids.split(' '))
-  }, [open, ids, read])
 }
 
 /** Conversations kept while no chat shows them. */
@@ -456,8 +448,6 @@ function useConversation(session: Session): ConversationView {
   )
 }
 
-const SAFE_IMAGE = /^(https?:|data:image\/(png|jpeg|gif|webp);base64,)/
-
 /** The least and the most time between the steps of an answer typed into the agent's selector. */
 const STEP_MIN_MS = 250
 const STEP_MAX_MS = 3000
@@ -488,11 +478,6 @@ function typeStepByStep(sessionId: string, steps: readonly KeyStep[]): boolean {
   }
   setTimeout(look, 50)
   return true
-}
-
-/** Code copied from the chat, with the line endings the platform's editors expect. */
-function clipboardCode(code: string): string {
-  return navigator.userAgent.includes('Windows') ? code.replace(/\r?\n/g, '\r\n') : code
 }
 
 function CopyIcon() {
@@ -829,19 +814,6 @@ function WorkingRow(props: { items: readonly ChatItem[]; asking: boolean; compac
   )
 }
 
-/** A count in the language's short form, to three figures: 108K, or 10.8万 in Japanese. */
-function compactNumber(n: number): string {
-  return new Intl.NumberFormat(currentLanguage(), { notation: 'compact', maximumSignificantDigits: 3 }).format(n)
-}
-
-/** 7s, 1m 05s, 1h 02m: short, as the turn's time is shown while it runs. */
-function elapsedText(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`
-  const m = Math.floor(seconds / 60)
-  if (m < 60) return `${m}m ${String(seconds % 60).padStart(2, '0')}s`
-  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
-}
-
 /** A row shows at most this many images at its end; more, and the last place counts the rest ("+N"). */
 const ROW_IMAGES = 4
 /** The bounds of an image at the end of a row, in CSS pixels. */
@@ -953,9 +925,6 @@ function ChatImage(props: { src: string; name: string }) {
     </button>
   )
 }
-
-/** An image of the chat: a pasted one as its data, or one a tool gave as the app's address for it. */
-const SAFE_CHAT_IMAGE = /^(data:image\/(png|jpeg|gif|webp);base64,|oyakata-image:\/\/(chat|codex)\/)/
 
 /** A tool row's state and the mark it shows. */
 function toolState(tool: ChatTool): { state: 'running' | 'error' | 'done'; icon: string; label: string } {
@@ -1077,37 +1046,6 @@ function PlainToolRow(props: { tool: ChatTool }) {
   )
 }
 
-/** Where the conversation and the files it names belong. */
-const ChatLocation = createContext<{ folder: string; origin?: ChatFileOrigin }>({ folder: '' })
-
-/** The user's messages Send now brought into a turn, marked as such. */
-const NO_STEERED_MESSAGES: ReadonlySet<string> = new Set()
-const SentNow = createContext(NO_STEERED_MESSAGES)
-const ChatFindTarget = createContext<string | undefined>(undefined)
-/**
- * Rows the person opened or closed (a tool call, a turn's steps, its changes), by their block: one
- * that leaves the page as the person reads elsewhere comes back as it was.
- */
-const openRows = new Map<string, boolean>()
-function useRememberedOpen(key: string): { open: boolean; onToggle: (e: SyntheticEvent<HTMLDetailsElement>) => void } {
-  const [open, setOpen] = useState(() => openRows.get(key) ?? false)
-  return {
-    open,
-    onToggle: (e) => {
-      const now = e.currentTarget.open
-      if (now === open) return
-      setOpen(now)
-      openRows.delete(key)
-      openRows.set(key, now)
-      // Kept for the rows opened most recently.
-      if (openRows.size > 2000) openRows.delete(openRows.keys().next().value!)
-    },
-  }
-}
-
-/** Brings the conversation back to its latest and follows it again (answering the agent does). */
-const FollowLatest = createContext<() => void>(() => {})
-
 /** Keep the number of blocks the browser lays out bounded, even when reading far back. */
 const CHAT_WINDOW = 80
 const CHAT_OVERSCAN = 20
@@ -1158,14 +1096,6 @@ export function restoreChatViews(kept: unknown): void {
     const key = typeof v.key === 'string' ? v.key : undefined
     if (!chatViews.has(entry[0])) chatViews.set(entry[0], { atEnd: v.atEnd, from: v.from as number | null, index: v.index, top: v.top, ...(key ? { key } : {}) })
   }
-}
-
-/** A path as short as it can be: from the session's folder when it is inside it. */
-function shortPath(path: string, folder: string): string {
-  const norm = (p: string) => p.replace(/\\/g, '/')
-  const p = norm(path)
-  const f = norm(folder).replace(/\/$/, '')
-  return f && p.toLowerCase().startsWith(`${f.toLowerCase()}/`) ? p.slice(f.length + 1) : p
 }
 
 /** Lines added and removed, in their colors: "+3 −1". */
@@ -1221,21 +1151,6 @@ function TurnChangesCard(props: { id: string; files: readonly ChangedFile[]; too
       {problem && <div className="composer-note ask">{problem}</div>}
     </details>
   )
-}
-
-/** What a run of tool calls did, in words: "Read 2 files · Ran 1 command". */
-function runSentence(kinds: readonly { kind: ToolKind; count: number }[]): string {
-  const words: Record<ToolKind, [string, string]> = {
-    read: ['Read 1 file', 'Read {n} files'],
-    search: ['Searched once', 'Searched {n} times'],
-    edit: ['Edited 1 file', 'Edited {n} files'],
-    run: ['Ran 1 command', 'Ran {n} commands'],
-    fetch: ['Fetched 1 page', 'Fetched {n} pages'],
-    agent: ['Ran 1 agent', 'Ran {n} agents'],
-    image: ['Generated 1 image', 'Generated {n} images'],
-    other: ['1 other tool call', '{n} other tool calls'],
-  }
-  return kinds.map(({ kind, count }) => t(words[kind][count === 1 ? 0 : 1], { n: count })).join(' · ')
 }
 
 /**
@@ -1354,27 +1269,6 @@ function PastedText(props: { text: string }) {
   )
 }
 
-/**
- * Taking a chat-only session back to before one of its messages, between turns.
- */
-const Rewind = createContext<{
-  vendor: 'claude' | 'codex'
-  busy: boolean
-  /** Resolves with why it could not, or null once done. */
-  go: (req: RewindRequest) => Promise<string | null>
-  /** The files putting them back to before this message changes. */
-  filesSince: (messageId: string) => ChangedFile[]
-} | null>(null)
-
-/**
- * What a rewind puts back, as the agent's own rewind offers it: the files and the conversation,
- * only the conversation, or only the files. `after`: where the conversation stood before the
- * message `messageId`; `text`: the message, put back in the box.
- */
-export type RewindRequest = { text: string } & (
-  | { vendor: 'claude'; mode: 'both' | 'conversation' | 'code'; after: string | null; messageId: string }
-  | { vendor: 'codex'; beforeTurn: string }
-)
 type RewindMode = Extract<RewindRequest, { vendor: 'claude' }>['mode']
 
 /** "Rewind to here" beside a message the user typed, offering what the agent's own rewind does. */

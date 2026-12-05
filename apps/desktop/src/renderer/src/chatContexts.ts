@@ -1,0 +1,52 @@
+// What a chat gives the parts it shows, through React contexts: where it belongs, what it finds,
+// the messages Send now brought in, following its latest, reading calls in full and rewinding.
+// Each context is made once, here, and imported by the parts that give or use it.
+import { createContext, useContext, useEffect } from 'react'
+import type { ChangedFile } from '@oyakata/core'
+import type { ChatFileOrigin } from './files'
+
+/** Where the conversation and the files it names belong. */
+export const ChatLocation = createContext<{ folder: string; origin?: ChatFileOrigin }>({ folder: '' })
+
+/** The user's messages Send now brought into a turn, marked as such. */
+export const NO_STEERED_MESSAGES: ReadonlySet<string> = new Set()
+export const SentNow = createContext(NO_STEERED_MESSAGES)
+export const ChatFindTarget = createContext<string | undefined>(undefined)
+
+/** Brings the conversation back to its latest and follows it again (answering the agent does). */
+export const FollowLatest = createContext<() => void>(() => {})
+
+/** Reads calls kept short again, for the conversation the chat shows (see readWhole). */
+export const ReadWhole = createContext<(toolIds: readonly string[]) => void>(() => {})
+
+/** Once a row is open, reads again in full the calls it shows that were kept short (null: none). */
+export function useWholeWhenOpen(open: boolean, toolIds: readonly string[] | null): void {
+  const read = useContext(ReadWhole)
+  // Compared as text: the list is made anew on each render.
+  const ids = toolIds?.join(' ') ?? ''
+  useEffect(() => {
+    if (open && ids) read(ids.split(' '))
+  }, [open, ids, read])
+}
+
+/**
+ * Taking a chat-only session back to before one of its messages, between turns.
+ */
+export const Rewind = createContext<{
+  vendor: 'claude' | 'codex'
+  busy: boolean
+  /** Resolves with why it could not, or null once done. */
+  go: (req: RewindRequest) => Promise<string | null>
+  /** The files putting them back to before this message changes. */
+  filesSince: (messageId: string) => ChangedFile[]
+} | null>(null)
+
+/**
+ * What a rewind puts back, as the agent's own rewind offers it: the files and the conversation,
+ * only the conversation, or only the files. `after`: where the conversation stood before the
+ * message `messageId`; `text`: the message, put back in the box.
+ */
+export type RewindRequest = { text: string } & (
+  | { vendor: 'claude'; mode: 'both' | 'conversation' | 'code'; after: string | null; messageId: string }
+  | { vendor: 'codex'; beforeTurn: string }
+)
