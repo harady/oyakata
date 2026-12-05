@@ -42,12 +42,14 @@ export async function readSystemRoom(): Promise<SystemRoom | null> {
 
 /**
  * Asked by a window, again and again, for a session of its ready to be asked to go on (`shown`: the
- * window shows it): true gives it its turn, and it is asked at once.
+ * window shows it): true gives it its turn, and it is asked at once. `since`: when the window began
+ * to wait for it (it is not asked while it is not ready: this side keeps the time, for the longest
+ * wait for room to count from there).
  */
-export function goOnTurn(sessionId: string, shown: boolean, now = Date.now()): boolean {
+export function goOnTurn(sessionId: string, shown: boolean, now = Date.now(), since?: number): boolean {
   for (const [id, w] of waiting) if (now - w.askedAt > GONE_MS) waiting.delete(id)
   const before = waiting.get(sessionId)
-  const w = { shown, askedAt: now, since: before?.since ?? now, toldAt: before?.toldAt ?? 0 }
+  const w = { shown, askedAt: now, since: Math.min(since ?? Infinity, before?.since ?? now), toldAt: before?.toldAt ?? 0 }
   waiting.set(sessionId, w)
   // Read afresh while sessions wait; one read long ago (none waiting since) counts for nothing till
   // this one comes (see mayGoOn).
