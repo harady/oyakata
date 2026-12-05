@@ -328,4 +328,7 @@ test('a run of a scheduled task is told by the tag at the head of its first mess
   // The tag as the start of a text block of the first message counts too.
   const blocks = lines({ type: 'user', uuid: 'b', sessionId: ID, cwd: '/work/app', timestamp: '2026-11-01T10:00:00Z', message: { role: 'user', content: [{ type: 'text', text: '<scheduled-task name="blocks">\nGo.\n</scheduled-task>' }] } })
   assert.equal(pastClaudeConversation('/f', blocks, blocks, true, 1)?.scheduledTask, 'blocks')
+  // A tag quoted in a later block of a person's first message is not a start.
+  const later = lines({ type: 'user', uuid: 'l', sessionId: ID, cwd: '/work/app', timestamp: '2026-11-01T10:00:00Z', message: { role: 'user', content: [{ type: 'text', text: 'Please explain the following example.' }, { type: 'text', text: '<scheduled-task name="nightly-patrol">Example only.</scheduled-task>' }] } })
+  assert.equal(pastClaudeConversation('/f', later, later, true, 1)?.scheduledTask, undefined)
 })
