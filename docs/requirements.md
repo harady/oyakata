@@ -26,7 +26,7 @@ Guiding principle: **don't invent new interaction patterns.** Start from interac
   - Claude Code passes `rate_limits` (5-hour and 7-day usage percentage plus reset time) to the status line script, for Pro, Max and Ultra subscribers.
   - Codex exposes `account/rateLimits/read` and `account/rateLimits/updated` through `codex app-server`.
   - Grok Build: its own billing endpoint (`https://cli-chat-proxy.grok.com/v1/billing`), which Grok Build itself asks for what it shows of its use. It is asked with the token Grok Build saved when the user signed in (`~/.grok/auth.json`, or under `GROK_HOME`). The token is sent only there, read again for each reading, and never stored, logged or shown, errors included.
-  - Antigravity: not read. Its CLI offers outside apps only its ACP server, so Oyakata does not run it in the background, for usage or anything else.
+  - Antigravity: its CLI's print-mode `/usage`, for signed-in users on CLI 1.1.11 or newer. Only a foreground workbench can request the read. The CLI uses its own sign-in.
 - **Claude and the Agent SDK.** Claude Code runs in one of two ways, both using the unmodified `claude` the user installed, signed in with the user's own account. Oyakata never handles the sign-in, never reads or passes its tokens, and never asks for an API key.
   - In a terminal: the interactive `claude`. The chat view reads the conversation file it writes and sends messages to its terminal.
   - Chat only: `claude -p` in its stream-json mode, the way the Agent SDK drives it. Claude Code still writes the same conversation file and runs the same hooks, so the chat view and the status work as for a terminal session. The stream adds the reply as it is written, the questions the user has to answer, and the end of each turn.

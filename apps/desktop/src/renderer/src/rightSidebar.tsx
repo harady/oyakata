@@ -7,7 +7,7 @@ import { useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
 import { ChangesView } from './changes'
 import { FileTree } from './fileTree'
 import { HistoryView } from './history'
-import type { PastConversation, VendorId } from '@oyakata/core'
+import type { FileLinkPosition, PastConversation, VendorId } from '@oyakata/core'
 import type { ChangesNotes } from './diffNotes'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
@@ -110,7 +110,7 @@ export function SideToggle() {
 export function RightSidebar(props: {
   folder: string | null
   busy: boolean
-  onOpenFile: (path: string, keep: boolean) => void
+  onOpenFile: (path: string, keep: boolean, position?: FileLinkPosition) => void
   onPreviewHtml: (path: string) => void
   /** For the History tab (see HistoryView). */
   history: {

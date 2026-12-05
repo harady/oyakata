@@ -12,7 +12,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime } from './testClock.mjs'
@@ -385,30 +385,25 @@ try {
   check('the Codex chat works again', await until(async () => (await statusOf('Codex chat')) === 'Working'), String(await statusOf('Codex chat')))
   const slow = await send('s_helper', 'Codex chat', 'slow answer please')
   check('slow to say it took one: the command answers that it is held, for now', slow.ok && slow.message.startsWith('Held for "Codex chat"'), JSON.stringify(slow))
+  // Mail can offer the next message once the first request times out. Queue it while the
+  // first reply is still on its way, and observe both replies before ending the turn.
+  const beforeSlowRefusal = codexDeliveryNotices('s_other')
+  const lateRefusal = send('s_other', 'Codex chat', 'slow refusal please')
   check(
     'once Codex says it took it, its sender is told it went in',
     await until(() => /\[Oyakata: your message to the session "Codex chat" \(sent at \d\d:\d\d, held while it was busy\) has been typed in there now\./.test(read('s_helper', 'paste')), 30_000),
     read('s_helper', 'paste').slice(-300),
   )
-  const beforeSlowRefusal = codexDeliveryNotices('s_other')
-  const refusedLate = await send('s_other', 'Codex chat', 'slow refusal please')
+  const refusedLate = await lateRefusal
   check('another, refused only after a while, is offered mid-turn', refusedLate.ok && (await until(() => count('turn/steer', 'slow refusal') === 1, 30_000)), JSON.stringify(refusedLate))
   // End the turn once the delayed refusal was handled, with the message held again.
   await waitForLateRefusals(mainClockOffset, 'slow refusal')
   cue('codex', 'finish')
   check('the one refused late goes once more, as the next turn', await until(() => count('turn/start', 'slow refusal') === 1, 30_000), JSON.stringify(sent().slice(-3)).slice(0, 300))
-  await sleep(4000)
-  check('the one taken late is never given again', count('turn/steer', 'slow answer') === 1 && count('turn/start', 'slow answer') === 0, `${count('turn/steer', 'slow answer')} ${count('turn/start', 'slow answer')}`)
-  check(
-    'nor offered mid-turn again once refused, nor given a third time',
-    count('turn/start', 'slow refusal') === 1 && count('turn/steer', 'slow refusal') === 1,
-    `turn/start ${count('turn/start', 'slow refusal')}, turn/steer ${count('turn/steer', 'slow refusal')}`,
-  )
   check('the sender of the late refusal is told it went in after the turn',
     await until(() => codexDeliveryNotices('s_other') > beforeSlowRefusal, 30_000), read('s_other', 'paste').slice(-400))
 
-  await until(async () => (await statusOf('Codex chat')) !== 'Working', 10_000)
-  await sleep(1000)
+  await waitForCodexDone()
   const box = page.locator('.composer textarea')
   await box.fill('/compact')
   await box.press('Enter')
@@ -419,8 +414,6 @@ try {
   check('nothing goes into the compacting turn', count('turn/steer', 'sent while compacting') === 0)
   cue('codex', 'finish')
   check('once compacting is over, it goes as the next turn, once', await until(() => count('turn/start', 'sent while compacting') === 1, 30_000), JSON.stringify(sent().slice(-3)).slice(0, 300))
-  await sleep(3000)
-  check('and only once', count('turn/start', 'sent while compacting') === 1 && count('turn/steer', 'sent while compacting') === 0)
 
   await passRateLimitWindow()
 
@@ -483,6 +476,15 @@ try {
     await until(() => senders.every((id, i) => codexDeliveryNotices(id) > beforeBatch[i]), 30_000),
     JSON.stringify(senders.map(codexDeliveryNotices)))
 
+  // The stand-in logs every offer. Check for duplicates after later turns have also had a chance to deliver them.
+  check('the one taken late is never given again', count('turn/steer', 'slow answer') === 1 && count('turn/start', 'slow answer') === 0, `${count('turn/steer', 'slow answer')} ${count('turn/start', 'slow answer')}`)
+  check(
+    'nor offered mid-turn again once refused, nor given a third time',
+    count('turn/start', 'slow refusal') === 1 && count('turn/steer', 'slow refusal') === 1,
+    `turn/start ${count('turn/start', 'slow refusal')}, turn/steer ${count('turn/steer', 'slow refusal')}`,
+  )
+  check('the message held during compaction went in only once', count('turn/start', 'sent while compacting') === 1 && count('turn/steer', 'sent while compacting') === 0)
+
   // E. One Codex says neither took nor refused: never said to have gone in, nor given again. The app
   // going meanwhile, its sender is told at the next start that it may not have gone in. Its session
   // stopping, likewise; and one given just before, unanswered when it stops, was not delivered.
@@ -499,9 +501,7 @@ try {
     `${senders.map(codexDeliveryNotices)} vs ${toldInBeforeQuit}`)
   // Another, its answer not come yet (a moment after it was given, well within the while), as the app goes.
   const goingSoon = send('s_other', 'Codex chat', 'no answer, the app going soon')
-  await until(() => count('turn/steer', 'no answer, the app going soon') === 1)
-  await sleep(2000)
-  const startedBefore = read('s_helper', 'url')
+  check('the last offer is awaiting its reply when the app closes', await until(() => count('turn/steer', 'no answer, the app going soon') === 1))
   await app.close()
   await goingSoon
   check(
@@ -513,10 +513,12 @@ try {
   const now = Date.now()
   const messages = keptMail().map((m) => ({ ...m, at: m.text.includes('no answer at quit') ? now - 65 * 60_000 : now }))
   writeFileSync(heldFile, JSON.stringify({ messages }))
+  // Only the newly launched stand-in can recreate its address, even if the port is reused.
+  rmSync(out('s_helper', 'url'))
   app = await launch()
   page = await app.firstWindow()
   page.on('dialog', (d) => void d.accept().catch(() => {}))
-  check('the app starts again, and the sessions with it', await until(() => read('s_helper', 'url') && read('s_helper', 'url') !== startedBefore, 40_000) || (await until(() => !!read('s_helper', 'url'), 5_000)))
+  check('the app starts again, and the sessions with it', await until(() => !!read('s_helper', 'url'), 40_000))
   const restartedNotice = /\[Oyakata: your message to the session "Codex chat" \(sent at \d\d:\d\d\) may not have gone in: Oyakata restarted before it said it took it\./
   check(
     'its sender is told it may not have gone in, as Oyakata restarted, though it was sent over an hour before',
@@ -524,14 +526,6 @@ try {
     read('s_helper', 'paste').slice(-400),
   )
   check('so is the sender of the one its answer had not come for', await until(() => restartedNotice.test(read('s_other', 'paste')), 30_000), read('s_other', 'paste').slice(-400))
-  await sleep(3000)
-  check(
-    'and neither is given again',
-    ['no answer at quit', 'no answer, the app going soon'].every((words) => count('turn/start', words) === 0 && count('turn/steer', words) === 1),
-    ['no answer at quit', 'no answer, the app going soon'].map((words) => `${count('turn/start', words)}/${count('turn/steer', words)}`).join(' '),
-  )
-  check('nor said to have gone in', noNewDeliveryNotices(toldInBeforeQuit),
-    `${senders.map(codexDeliveryNotices)} vs ${toldInBeforeQuit}`)
 
   // Started anew: its session stops with one unanswered past the while, and one given just before.
   await until(async () => !['Not started', 'Working', null].includes(await statusOf('Codex chat')), 30_000)
@@ -540,6 +534,13 @@ try {
   const toldInBeforeStop = senders.map(codexDeliveryNotices)
   await send('s_helper', 'Codex chat', 'no answer, then it stops')
   await waitPastSteerDeadline('no answer, then it stops')
+  check(
+    'neither unanswered message from before the restart is given again',
+    ['no answer at quit', 'no answer, the app going soon'].every((words) => count('turn/start', words) === 0 && count('turn/steer', words) === 1),
+    ['no answer at quit', 'no answer, the app going soon'].map((words) => `${count('turn/start', words)}/${count('turn/steer', words)}`).join(' '),
+  )
+  check('neither sender is told it went in after the restart', noNewDeliveryNotices(toldInBeforeQuit),
+    `${senders.map(codexDeliveryNotices)} vs ${toldInBeforeQuit}`)
   // Given now, it is unanswered still when the app-server stops, 7 seconds on.
   await send('s_other', 'Codex chat', 'never answered please')
   check(

@@ -9,6 +9,7 @@ import {
   createInitialState,
   firstPromptOf,
   latestTurnsOf,
+  nestPastConversations,
   pastClaudeConversation,
   pastCodexConversation,
   pastAntigravityConversation,
@@ -314,4 +315,46 @@ test('an Antigravity conversation: its CLI lists it with its folder, what was sa
   // A list it can no longer be read as lists none.
   assert.deepEqual(antigravityListed('{"conversations":"changed"}'), [])
   assert.deepEqual(antigravityListed('garbage'), [])
+})
+
+test('a run of a scheduled task is told by the tag at the head of its first message', () => {
+  const run = lines(user('<scheduled-task name="nightly-patrol">\nThis is an automated run.\n</scheduled-task>'), reply('Done.'))
+  assert.equal(pastClaudeConversation('/f', run, run, true, 1)?.scheduledTask, 'nightly-patrol')
+  // A person's conversation, even one that mentions the tag later on, is not one.
+  const person = lines(user('Tidy the README'), user('what is <scheduled-task name="x"> for?'))
+  assert.equal(pastClaudeConversation('/f', person, person, true, 1)?.scheduledTask, undefined)
+  // Nor one whose first message quotes the tag in a sentence.
+  const quoted = lines(user('Explain what <scheduled-task name="weekly-docs"> means in this example.'))
+  assert.equal(pastClaudeConversation('/f', quoted, quoted, true, 1)?.scheduledTask, undefined)
+  // The tag as the start of a text block of the first message counts too.
+  const blocks = lines({ type: 'user', uuid: 'b', sessionId: ID, cwd: '/work/app', timestamp: '2026-11-01T10:00:00Z', message: { role: 'user', content: [{ type: 'text', text: '<scheduled-task name="blocks">\nGo.\n</scheduled-task>' }] } })
+  assert.equal(pastClaudeConversation('/f', blocks, blocks, true, 1)?.scheduledTask, 'blocks')
+  // A tag quoted in a later block of a person's first message is not a start.
+  const later = lines({ type: 'user', uuid: 'l', sessionId: ID, cwd: '/work/app', timestamp: '2026-11-01T10:00:00Z', message: { role: 'user', content: [{ type: 'text', text: 'Please explain the following example.' }, { type: 'text', text: '<scheduled-task name="nightly-patrol">Example only.</scheduled-task>' }] } })
+  assert.equal(pastClaudeConversation('/f', later, later, true, 1)?.scheduledTask, undefined)
+})
+
+test('a conversation another one started is told by the record at its head, and listed under it', () => {
+  const PARENT = '33333333-3333-4333-8333-333333333333'
+  const record = { type: 'derived-from', sessions: [{ type: 'claude_code_session', id: PARENT, via: 'launch' }] }
+  const child = lines(record, user('Do the part'))
+  const c = pastClaudeConversation('/f', child, child, true, 1)!
+  assert.equal(c.parent, PARENT)
+  assert.equal(pastClaudeConversation('/f', lines(user('Plain')), lines(user('Plain')), true, 1)?.parent, undefined)
+  // A fork, a clear, a compaction, or another kind of source is not one that started it.
+  for (const via of ['fork', 'clear', 'compact']) {
+    const other = lines({ type: 'derived-from', sessions: [{ type: 'claude_code_session', id: PARENT, via }] }, user('Carry on'))
+    assert.equal(pastClaudeConversation('/f', other, other, true, 1)?.parent, undefined, via)
+  }
+  const notClaude = lines({ type: 'derived-from', sessions: [{ type: 'other', id: PARENT, via: 'launch' }] }, user('Carry on'))
+  assert.equal(pastClaudeConversation('/f', notClaude, notClaude, true, 1)?.parent, undefined)
+  const p = { vendor: 'claude' as const, id: PARENT }
+  const other = { vendor: 'claude' as const, id: 'x' }
+  const kid = { vendor: 'claude' as const, id: 'k', parent: PARENT }
+  assert.deepEqual(nestPastConversations([other, kid, p]).map((x) => `${x.child ? '>' : ''}${x.c.id}`), ['x', PARENT, '>k'])
+  // One it started in turn is a step further in.
+  const grand = { vendor: 'claude' as const, id: 'g', parent: 'k' }
+  assert.deepEqual(nestPastConversations([p, grand, kid]).map((x) => `${x.depth}${x.c.id}`), [`0${PARENT}`, '1k', '2g'])
+  // Its parent is not in the list: it stays where it is.
+  assert.deepEqual(nestPastConversations([other, kid]).map((x) => x.child), [false, false])
 })

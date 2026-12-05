@@ -421,6 +421,22 @@ test('a sent message with an image matches the conversation, which marks the ima
   assert.deepEqual(unshownMessages([{ id: 1, text: 'What is wrong here?', before: [] }], items), [])
 })
 
+test('the marker Claude Code writes for an attached image is not shown with the picture', () => {
+  const picture = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }
+  const textOf = (uuid: string, content: unknown[]): unknown => {
+    const user = read({ type: 'user', uuid, message: { content } }).find((i) => i.kind === 'user')
+    return user?.kind === 'user' ? user.text : undefined
+  }
+  assert.equal(textOf('u9b', [picture, { type: 'text', text: '[Image #23]Can this be done?' }]), 'Can this be done?')
+  assert.equal(textOf('u9c', [picture, { type: 'text', text: '[Image #1]' }]), '')
+  // Only the marker at the start goes: a picture number the user wrote in the text stays.
+  assert.equal(textOf('u9e', [picture, { type: 'text', text: '[Image #23] Compare this with [Image #7] in the manual.' }]), 'Compare this with [Image #7] in the manual.')
+  // Markers in blocks of their own come off; a number the user typed at the start of a later block stays.
+  assert.equal(textOf('u9f', [picture, picture, { type: 'text', text: '[Image #1]' }, { type: 'text', text: '[Image #2]' }, { type: 'text', text: 'See these' }, { type: 'text', text: '[Image #7] is the one I mean' }]), 'See these\n\n[Image #7] is the one I mean')
+  // Text typed with no picture attached is left as written.
+  assert.equal(textOf('u9d', [{ type: 'text', text: 'see [Image #1] above' }]), 'see [Image #1] above')
+})
+
 test('a sent message with files matches the conversation, which puts the paths first', () => {
   const items = read({ type: 'user', uuid: 'u10', message: { content: 'C:\\tmp\\shot.png\nWhat is wrong here?' } })
   assert.deepEqual(unshownMessages([{ id: 1, text: 'What is wrong here?', files: 1, before: [] }], items), [])

@@ -13,6 +13,7 @@ import {
   sessionsInLayout,
   tabsOf,
   dropSession,
+  dropSessionAtEdge,
   evenLayout,
   fileTabId,
   fileTabPath,
@@ -135,6 +136,28 @@ test('a pane holds tabs: shown, cycled, reordered, moved and closed', () => {
   assert.equal(panesOf(single).length, 1)
   assert.deepEqual(sessionsInLayout(l), ['a', 'e', 'c', 'd', 'b'])
   assert.equal(paneHolding(l, 'c')?.id, pa)
+})
+
+test('a tab dropped on an outer edge makes a pane across the whole layout', () => {
+  const g = gridLayout(2, 2, ['a', 'b', 'c', 'd'])
+  const [pa] = ids(g)
+  const right = dropSessionAtEdge(g, 'x', 'right')
+  assert.equal(shape(right.layout), 'row(col(row(a b) row(c d)) x)')
+  assert.deepEqual(sizes(right.layout), [0.67, 0.33])
+  assert.equal(shape(dropSessionAtEdge(g, 'x', 'bottom').layout), 'col(row(a b) row(c d) x)')
+  assert.deepEqual(sizes(dropSessionAtEdge(g, 'x', 'bottom').layout), [0.33, 0.33, 0.33])
+  assert.equal(shape(dropSessionAtEdge(g, 'x', 'top').layout), 'col(x row(a b) row(c d))')
+  // A row of panes takes one more in the same row, not a nested split.
+  const row = gridLayout(2, 1, ['a', 'b'])
+  assert.equal(shape(dropSessionAtEdge(row, 'x', 'left').layout), 'row(x a b)')
+  // A tab that comes from a pane with others leaves it; from a pane with only it, the pane closes.
+  const moved = dropSessionAtEdge(g, 'a', 'right', pa!)
+  assert.equal(shape(moved.layout), 'row(col(b row(c d)) a)')
+  const single = gridLayout(1, 1, ['a'])
+  assert.equal(dropSessionAtEdge(single, 'a', 'right', ids(single)[0]!).layout, single)
+  // From the sidebar no source pane is given: a session already shown still leaves its own.
+  assert.equal(shape(dropSessionAtEdge(g, 'a', 'right').layout), 'row(col(b row(c d)) a)')
+  assert.equal(dropSessionAtEdge(single, 'a', 'right').layout, single)
 })
 
 test('a tab dragged to an edge of its own pane splits off into a new pane', () => {

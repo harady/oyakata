@@ -91,10 +91,8 @@ export function NewSessionPage(props: {
   const shell = session.vendor === 'shell'
   const ready = Boolean(session.cwd)
   const [folderQuery, setFolderQuery] = useState('')
-  const folders = session.cwd && !props.folders.includes(session.cwd) ? [session.cwd, ...props.folders] : props.folders
   const asSearchText = (path: string) => path.replace(/\\/g, '/').toLowerCase()
   const folderNeedle = asSearchText(folderQuery.trim())
-  const matchingFolders = folders.filter((folder) => asSearchText(folder).includes(folderNeedle))
   // Files for the agent to start with. A plain shell takes none (a pasted path would run as a
   // command): files given to it are refused, and said so.
   const { attachments, loading, addFiles, remove } = useAttachments(attempt?.attachments)
@@ -149,6 +147,17 @@ export function NewSessionPage(props: {
   }, [repository, useWorktree, onToggleWorktree])
   // The worktree there already that the chosen folder is in, if any.
   const inTree = !worktree && session.cwd ? trees?.worktrees.find((w) => isFolderIn(session.cwd, w.path)) : undefined
+  // A worktree's folder is listed as its repository's main folder (the worktree itself is chosen
+  // in the worktree menu below).
+  const shownFolder = inTree && trees ? trees.root : session.cwd
+  const folders = shownFolder && !props.folders.includes(shownFolder) ? [shownFolder, ...props.folders] : props.folders
+  // Chosen from the list, by click or by Enter in the search: the folder already chosen through
+  // its worktree stays on that worktree.
+  const pickListedFolder = (f: string | undefined) => {
+    if (f && !(inTree && f === shownFolder)) props.onPickFolder(f)
+    setFolderQuery('')
+  }
+  const matchingFolders = folders.filter((folder) => asSearchText(folder).includes(folderNeedle))
   // Making the worktree takes a moment (the default branch is fetched first).
   const [starting, setStarting] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
@@ -267,8 +276,7 @@ export function NewSessionPage(props: {
                 onKeyDown={(e) => {
                   if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229 || !folderNeedle || !matchingFolders[0]) return
                   e.preventDefault()
-                  props.onPickFolder(matchingFolders[0])
-                  setFolderQuery('')
+                  pickListedFolder(matchingFolders[0])
                 }}
               />
             )}
@@ -278,18 +286,15 @@ export function NewSessionPage(props: {
                   key={f}
                   className="pick-item"
                   role="radio"
-                  aria-checked={f === session.cwd}
+                  aria-checked={f === shownFolder}
                   title={f}
-                  onClick={() => {
-                    props.onPickFolder(f)
-                    setFolderQuery('')
-                  }}
+                  onClick={() => pickListedFolder(f)}
                 >
                   <span className="pi-text">
                     <span className="pi-label">{folderName(f)}</span>
                     <span className="pi-detail">{f}</span>
                   </span>
-                  {f === session.cwd && (
+                  {f === shownFolder && (
                     <span className="pi-check" aria-hidden="true">
                       ✓
                     </span>

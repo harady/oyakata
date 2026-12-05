@@ -20,10 +20,10 @@ const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })
 writeFileSync(join(work, 'with-front.md'), '---\ntitle: Release notes\ntags: [a, b]\n---\n# Heading\n\nBody text.\n')
 const filler = Array.from({ length: 60 }, (_, i) => `Line ${i} of the text.\n`).join('\n')
-writeFileSync(join(work, 'long.md'), `# Guide\n\n${filler}\n## Second part\n\n${filler}\n### Detail\n\n${filler}\n## Last part\n\nThe end.\n`)
+writeFileSync(join(work, 'long.md'), `# Guide\n\n**First** needle.\n\n${filler}\n## Second part\n\n${filler}\n### Detail\n\n${filler}\n## Last part\n\nFIRST needle.\n\nSoft wrapped\nphrase.\n\nSpace **around**  formatting.\n\nAcross a separate\n\nparagraph.\n\nHard wrapped  \nline.\n`)
 writeFileSync(join(work, 'flow.md'), '# Flow\n\n```mermaid\ngraph TD\n  A[Start] --> B[Done]\n```\n\nNot finished:\n\n```mermaid\ngraph TD\n  A -->\n```\n')
 writeFileSync(join(work, 'chart.mmd'), 'graph TD\n  X[Begin] --> Y[End]\n')
-writeFileSync(join(work, 'plain.md'), '# Only a heading\n\n---\n\nA rule above, not front matter.\n')
+writeFileSync(join(work, 'plain.md'), '# Only a heading\n\n---\n\nA rule above, not front matter.\n\n> [!WARNING]\n> Read **before** proceeding.\n\n> Ordinary quote.\n')
 
 writeFileSync(
   join(userData, 'state.json'),
@@ -79,6 +79,35 @@ try {
   check('in a narrow pane the text keeps its width', await until(page, async () => (await preview.locator('.md-body').evaluate((b) => b.getBoundingClientRect().width)) > 300))
   check('and the contents are above it', await until(page, async () => (await outline.evaluate((n) => n.offsetTop + n.offsetHeight)) <= (await preview.locator('.md-body').evaluate((b) => b.offsetTop))))
   await preview.evaluate((p) => { p.style.width = '' })
+  const options = page.getByRole('button', { name: 'File editor options', exact: true })
+  await options.click()
+  await page.getByRole('menuitemcheckbox', { name: 'Show contents', exact: true }).click()
+  check('the editor menu can hide the outline', await until(page, async () => !(await outline.isVisible())))
+  await options.click()
+  await page.getByRole('menuitemcheckbox', { name: 'Show contents', exact: true }).click()
+  check('the outline can be opened again', await until(page, () => outline.isVisible()))
+  await options.click()
+  await page.getByText('Find in preview', { exact: true }).click()
+  const find = page.getByRole('searchbox', { name: 'Find in preview', exact: true })
+  await find.fill('first needle')
+  const picked = () => page.evaluate(() => [...(CSS.highlights.get('document-find') ?? [])][0]?.toString())
+  check('preview search finds the displayed words across inline formatting', await until(page, async () => await picked() === 'First needle'))
+  await find.press('Enter')
+  check('the next rendered occurrence is selected', await until(page, async () => await picked() === 'FIRST needle' && await preview.evaluate((p) => p.scrollTop > 500)))
+  await find.fill('Soft wrapped phrase.')
+  check('search follows the collapsed soft line break and highlights the original text',
+    await until(page, async () => await picked() === 'Soft wrapped\nphrase.'))
+  await find.fill('Space around formatting.')
+  check('the highlight maps a visible space back to a run of spaces across formatted text',
+    await until(page, async () => await picked() === 'Space around  formatting.'))
+  await find.fill('a separate paragraph.')
+  check('the search keeps two paragraphs separate',
+    await until(page, async () => await page.locator('.document-find .ts-count').innerText() === 'No results' && !(await picked())))
+  await find.fill('Hard wrapped line.')
+  check('a Markdown hard break still separates the two lines',
+    await until(page, async () => await page.locator('.document-find .ts-count').innerText() === 'No results' && !(await picked())))
+  await find.press('Escape')
+  check('closing preview search clears its highlight', await until(page, async () => !(await find.isVisible()) && !(await picked())))
   // With OYAKATA_SHOT set, a picture of the page is saved there (for a pull request).
   if (process.env.OYAKATA_SHOT) {
     const b64 = await app.evaluate(async ({ BrowserWindow }) => {
@@ -93,6 +122,9 @@ try {
   await row('plain.md').click()
   await page.getByRole('button', { name: 'Preview', exact: true }).click({ timeout: 3000 }).catch(() => {})
   check('a rule that does not begin the file is left in the text', await until(page, async () => (await preview.locator('h1').innerText()) === 'Only a heading' && (await preview.locator('details.front-matter').count()) === 0 && (await preview.locator('hr').count()) === 1))
+  check('a Markdown alert has a title and retains its formatting', await until(page, async () =>
+    (await preview.getByRole('complementary', { name: 'Warning' }).locator('strong').allTextContents()).join('|') === 'Warning|before'))
+  check('ordinary quotes remain quotes', (await preview.locator('blockquote').innerText()).trim() === 'Ordinary quote.')
 
   // A mermaid block in a page, and a .mmd file, are drawn as diagrams; one that cannot be drawn stays as its text.
   await row('flow.md').click()
@@ -101,6 +133,19 @@ try {
   check('one that cannot be drawn shows as its text', await until(page, async () => (await preview.locator('pre', { hasText: 'A -->' }).count()) === 1))
   await row('chart.mmd').click()
   check('a .mmd file opens as its diagram', await until(page, async () => (await preview.locator('.diagram svg').count()) === 1 && (await preview.locator('.diagram').first().innerText()).includes('Begin'), 20000))
+  const viewport = preview.locator('.diagram-viewport')
+  await preview.getByRole('button', { name: 'Zoom in' }).click()
+  check('a standalone diagram can be enlarged', await until(page, () => viewport.evaluate((p) => p.scrollWidth > p.clientWidth)))
+  const box = await viewport.boundingBox()
+  const x = box.x + box.width / 2
+  const y = box.y + Math.min(30, box.height / 2)
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 75, y, { steps: 5 })
+  await page.mouse.up()
+  check('dragging the diagram pans the enlarged view', await until(page, () => viewport.evaluate((p) => p.scrollLeft > 0)))
+  await preview.getByRole('button', { name: 'Fit diagram' }).click()
+  check('fit restores the diagram width and position', await until(page, () => viewport.evaluate((p) => p.scrollWidth === p.clientWidth && p.scrollLeft === 0)))
 } finally {
   await app.close().catch(() => {})
 }

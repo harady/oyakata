@@ -122,6 +122,7 @@ export function TerminalLinkMenu(props: {
   onOpenBrowser?: (url: string) => void
   keepUrlMenuOnCopy?: boolean
   onQuickCommands?: () => void
+  fileActions?: readonly { label: string; run: () => void }[]
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -135,7 +136,7 @@ export function TerminalLinkMenu(props: {
     const box = ref.current?.getBoundingClientRect()
     if (!box) return
     setAt({ left: Math.max(4, Math.min(props.x, window.innerWidth - box.width - 4)), top: Math.max(4, Math.min(props.y, window.innerHeight - box.height - 4)) })
-  }, [props.x, props.y, isUrl, editors.length])
+  }, [props.x, props.y, isUrl, editors.length, props.fileActions])
   useEffect(() => {
     // Taken first: Esc closes the menu and must not reach the terminal, where it would stop the agent.
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -198,6 +199,10 @@ export function TerminalLinkMenu(props: {
           }} />
         )}
         {props.onQuickCommands && <><hr /><MenuItem label={t('Quick commands…')} onPick={pick(props.onQuickCommands)} /></>}
+        {props.fileActions?.length ? <>
+          <hr />
+          {props.fileActions.map(({ label, run }) => <MenuItem key={label} label={t(label)} onPick={pick(run)} />)}
+        </> : null}
       </MenuList>
     </div>
   )

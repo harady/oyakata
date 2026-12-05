@@ -354,6 +354,17 @@ try {
   await shot('editor-table-preview.png')
   await page.getByRole('button', { name: 'Next page', exact: true }).click()
   check('the next page retains the headings and shows the remaining record', await table.locator('th').last().textContent() === 'Value' && await table.locator('td').last().textContent() === '99')
+  const unsorted = disk(join(work, 'table.csv'))
+  const valueColumn = table.getByRole('button', { name: 'Value', exact: true })
+  await valueColumn.click()
+  check('a table column sorts the full list and starts again on the first page', (await table.locator('th[aria-sort="ascending"]').count()) === 1 &&
+    (await table.locator('tbody tr').nth(2).locator('td').last().textContent()) === '2')
+  await valueColumn.click()
+  check('the next click reverses the column sort', (await table.locator('th[aria-sort="descending"]').count()) === 1 &&
+    (await table.locator('tbody tr').nth(1).locator('td').last().textContent()) === '99')
+  await valueColumn.click()
+  check('clearing row order brings the original view back and leaves the file untouched',
+    (await table.locator('tbody tr').first().locator('td').first().textContent()) === 'two, parts' && disk(join(work, 'table.csv')) === unsorted)
   await row('table.tsv').click()
   check('tab-separated fields preserve escaped quotes', await until(page, async () => await table.locator('td').last().textContent() === 'say "yes"'))
   await page.getByRole('button', { name: 'Show source', exact: true }).click()

@@ -1,0 +1,51 @@
+// The local Claude Code conversation chosen by the person who starts the desktop executable.
+import { readdir } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { readBoundedFile } from './readBoundedFile'
+
+const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export function checkedClaudeResumeId(value: unknown): string | null {
+  return typeof value === 'string' && value.length === 36 && CONVERSATION_ID.test(value) ? value.toLowerCase() : null
+}
+
+export function claudeResumeArg(args: readonly string[]): { id: string | null } | undefined {
+  const at = args.indexOf('--resume-claude')
+  return at < 0 ? undefined : { id: checkedClaudeResumeId(args[at + 1]) }
+}
+
+/** Claude Code registers live local sessions by process ID and removes their records on exit. */
+export async function claudeConversationInUse(id: string): Promise<boolean> {
+  const folder = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'sessions')
+  let names: string[]
+  try {
+    names = await readdir(folder)
+  } catch (error) {
+    // An absent directory has no registered sessions; other errors leave the state unknown.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+  for (const name of names) {
+    if (!/^\d+\.json$/.test(name)) continue
+    let record: { sessionId?: unknown; pid?: unknown } | null
+    try {
+      const text = await readBoundedFile(join(folder, name), 64 * 1024)
+      if (!text) throw new Error('Could not read Claude Code session metadata')
+      record = JSON.parse(text.toString('utf8')) as { sessionId?: unknown; pid?: unknown } | null
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
+      throw error
+    }
+    if (checkedClaudeResumeId(record?.sessionId) !== id) continue
+    const pid = typeof record?.pid === 'number' ? record.pid : Number(name.slice(0, -5))
+    if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0x7fffffff) return true
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return true
+    }
+  }
+  return false
+}

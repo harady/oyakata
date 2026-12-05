@@ -6,8 +6,7 @@
 //   a restart, before a session replies again.
 // - Codex: `codex app-server` is started for a moment and asked
 //   `account/rateLimits/read`, at most every few minutes. It only reads.
-// - Antigravity: not read. Its CLI offers outside apps only its ACP server, so it is not run in
-//   the background for its usage.
+// - Antigravity: its CLI reports quota to the foreground workbench.
 // - Grok Build: its billing (cli-chat-proxy.grok.com/v1/billing), asked with the token Grok Build
 //   saved (~/.grok/auth.json), at most every 15 minutes. The token goes only there.
 // - Claude Code's plan: from `claude auth status`, the answer of its sign-in check.
@@ -16,6 +15,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { signInAnswer } from './agentCheck'
+import { readAgyUsage } from './agyUsage'
 import { isTestRun, runHidden } from './hiddenRun'
 import { claudePlanName, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, vendorById, type VendorId, type VendorUsage } from '@oyakata/core'
 
@@ -40,7 +40,7 @@ export function startUsage(folder: string, changed: (list: VendorUsage[]) => voi
     if (Array.isArray(raw)) {
       for (const r of raw) {
         const u = parseVendorUsage(r)
-        if (u) readings.set(u.vendor, u)
+        if (u && u.vendor !== 'antigravity') readings.set(u.vendor, u)
       }
     }
   } catch {
@@ -55,7 +55,7 @@ function list(): VendorUsage[] {
 function save(): void {
   if (!file) return
   try {
-    writeFileSync(file, JSON.stringify(list()), 'utf8')
+    writeFileSync(file, JSON.stringify(list().filter((reading) => reading.vendor !== 'antigravity')), 'utf8')
   } catch (err) {
     console.error('Could not save usage:', err)
   }
@@ -63,7 +63,7 @@ function save(): void {
 
 function store(u: VendorUsage): void {
   readings.set(u.vendor, u)
-  save()
+  if (u.vendor !== 'antigravity') save()
   onChange(list())
 }
 
@@ -103,7 +103,12 @@ export function recordCodexRateLimits(rateLimits: unknown): void {
  * a command is not asked. A fixture file can stand in for live readings
  * (`OYAKATA_USAGE_FIXTURE`, for the screen checks).
  */
-export async function readUsage(commands: Partial<Record<VendorId, string>>, force: boolean): Promise<VendorUsage[]> {
+export async function readUsage(
+  commands: Partial<Record<VendorId, string>>,
+  force: boolean,
+  foreground: () => boolean,
+  refreshAgy: boolean,
+): Promise<VendorUsage[]> {
   const fixture = process.env.OYAKATA_USAGE_FIXTURE
   if (fixture) return fixtureReadings(fixture)
   const due = (vendor: VendorId, maxAge: number) => {
@@ -114,6 +119,13 @@ export async function readUsage(commands: Partial<Record<VendorId, string>>, for
   // A test run asks only stand-ins, never an agent's own CLI or its sign-in (see isTestRun).
   const own = (vendor: VendorId, command: string | undefined) => isTestRun() && command === vendorById(vendor).command
   const codex = own('codex', commands.codex?.trim()) ? undefined : commands.codex?.trim()
+  const agy = commands.antigravity?.trim()
+  if (agy && !own('antigravity', agy)) {
+    void readAgyUsage(agy, force || refreshAgy, foreground)?.then((reading) => {
+      if (reading?.state === 'unavailable') store(stale('antigravity', 'The last reading could not be taken.'))
+      else if (reading) store(reading)
+    })
+  }
   const asks: Promise<void>[] = []
   if (codex) {
     codexCommand = codex

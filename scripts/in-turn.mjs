@@ -5,7 +5,7 @@
 //   node scripts/in-turn.mjs <name> <command and its arguments>
 
 import { spawnSync } from 'node:child_process'
-import { takeTurn } from '../apps/desktop/e2e/turn.mjs'
+import { takeTurn, wrapHeavy } from '../apps/desktop/e2e/turn.mjs'
 
 const [name, ...command] = process.argv.slice(2)
 if (!name || !command.length) {
@@ -21,6 +21,7 @@ const quoted = (arg) => {
   return `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`
 }
 
+wrapHeavy(name)
 takeTurn(name, 'command')
 // Through the shell, as package scripts run: pnpm and tsc are .cmd files on Windows.
 const run = spawnSync(command.map(quoted).join(' '), { stdio: 'inherit', shell: true, windowsHide: true })

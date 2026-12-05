@@ -8,8 +8,10 @@
 // exact command line.
 
 import { _electron as electron } from 'playwright-core'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { createRequire } from 'node:module'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -85,6 +87,11 @@ const readmeFile = claudeFile(ids.readme, app, [
   // Renamed later: the latest title is the one shown.
   { type: 'custom-title', customTitle: 'Readme tidy', sessionId: ids.readme },
 ])
+// Two runs of a scheduled task: each begins with the task's name in a tag.
+for (const [i, ago] of [[1, 5], [2, 10]]) {
+  const id = `dddddddd-dddd-4ddd-8ddd-${String(i).padStart(12, '0')}`
+  claudeFile(id, app, [user(id, app, '<scheduled-task name="nightly-patrol">\nThis is an automated run.\n</scheduled-task>',`p${i}`, 'main', at(ago)), agent(id, app, 'Nothing new.', `q${i}`)])
+}
 const archivedFiles = []
 for (let i = 1; i <= 35; i++) {
   const id = `eeeeeeee-eeee-4eee-8eee-${String(i).padStart(12, '0')}`
@@ -95,6 +102,9 @@ for (let i = 1; i <= 35; i++) {
 }
 claudeFile(ids.slow, other, [user(ids.slow, other, 'Find the slow query in the report', 's1', 'perf'), agent(ids.slow, other, 'It is the join on orders.', 's2')])
 claudeFile(ids.held, app, [user(ids.held, app, 'Held by a session already', 'h1'), agent(ids.held, app, 'Yes.', 'h2')])
+// Started by another conversation (the record at its head names it): listed right under it.
+claudeFile('cccccccc-cccc-4ccc-8ccc-000000000001', app, [{ type: 'derived-from', sessions: [{ type: 'claude_code_session', id: ids.readme, via: 'launch' }] }, user('cccccccc-cccc-4ccc-8ccc-000000000001', app, 'Child task', 'c1', 'main', at(70)), agent('cccccccc-cccc-4ccc-8ccc-000000000001', app, 'On it.', 'c2')])
+claudeFile('cccccccc-cccc-4ccc-8ccc-000000000002', app, [{ type: 'derived-from', sessions: [{ type: 'claude_code_session', id: 'cccccccc-cccc-4ccc-8ccc-000000000001', via: 'launch' }] }, user('cccccccc-cccc-4ccc-8ccc-000000000002', app, 'Grandchild task', 'd1', 'main', at(69)), agent('cccccccc-cccc-4ccc-8ccc-000000000002', app, 'Done.', 'd2')])
 claudeFile(ids.gone, gone, [user(ids.gone, gone, 'In a folder taken away since', 'g1')])
 // A long one: its first prompt at the head, then a lot, then its title at the end (only both ends are read).
 const filler = Array.from({ length: 400 }, (_, i) => ({ type: 'user', uuid: `f${i}`, sessionId: ids.big, cwd: app, timestamp: at(30), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${i}`, content: 'x'.repeat(1000) }] } }))
@@ -186,11 +196,10 @@ const until = async (page, fn, timeout = 15000) => {
   return false
 }
 
-const electronApp = await electron.launch({
-  executablePath: electronPath,
-  args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome, GROK_HOME: grokHome, OYAKATA_ANTIGRAVITY_HOME: agyHome },
-})
+const testEnv = { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome, GROK_HOME: grokHome, OYAKATA_ANTIGRAVITY_HOME: agyHome }
+const launch = (args = []) => electron.launch({ executablePath: electronPath, args: [appDir, ...args], env: testEnv })
+const electronApp = await launch()
+let runningApp = electronApp
 const page = await electronApp.firstWindow()
 const shot = async (name) => {
   const b64 = await electronApp.evaluate(async ({ BrowserWindow }) => {
@@ -208,7 +217,7 @@ try {
   const side = page.locator('.right-side')
   await side.getByRole('tab', { name: 'History' }).click()
   const rows = side.locator('.history-row')
-  const titles = async () => (await side.locator('.history-title').allInnerTexts()).map((s) => s.trim())
+  const titles = async () => (await side.locator('.history-row .history-title').allInnerTexts()).map((s) => s.trim())
   check('the History tab lists past conversations, read from the agents’ own files', await until(page, async () => (await rows.count()) > 0, 20000))
 
   // Of the workbench shown at first: its session is in app/.
@@ -221,12 +230,23 @@ try {
   check('a run no one talked with (grok -p) is left out', !shown.includes('A scripted grok run'))
   const readmeRow = rows.filter({ hasText: 'Readme tidy' })
   check('a row says where it was had, and on which branch', (await readmeRow.locator('.history-meta').innerText()).includes('app · main'), await readmeRow.locator('.history-meta').innerText())
+  check('runs of a scheduled task are not rows of their own, but one group of the list', !shown.includes('This is an automated run.') && (await side.locator('.history-group').count()) === 1)
+  const group = side.locator('.history-group')
+  await group.locator('.history-group-head').click()
+  check('the group opens to a row a task, with its count of runs', (await group.locator('.history-task').count()) === 1 && (await group.locator('.history-task .history-meta').innerText()).includes('2'), await group.innerText())
+  await group.locator('.history-task .history-head').click()
+  check('a task opens to its runs', (await group.locator('.history-row').count()) === 2)
+  await group.locator('.history-group-head').click()
+  const order = await titles()
+  check('one another conversation started is listed right under it, a step in', order.indexOf('Child task') === order.indexOf('Readme tidy') + 1 && order.indexOf('Child task') > 0 && (await rows.filter({ hasText: 'Child task' }).first().getAttribute('class')).includes('started-here'), order.join(' | '))
+  const leftOf = async (title) => Math.round((await rows.filter({ hasText: new RegExp('^' + title) }).first().boundingBox()).x)
+  check('one it started in turn is a step further in', order.indexOf('Grandchild task') === order.indexOf('Child task') + 1 && (await leftOf('Grandchild task')) > (await leftOf('Child task')) && (await leftOf('Child task')) > (await leftOf('Readme tidy')))
   check('one a session of the app holds says so', (await rows.filter({ hasText: 'Held by a session already' }).locator('.history-in-app').count()) === 1)
 
   // All of them, and searching.
   await side.getByRole('radio', { name: 'All' }).click()
   check('All lists those of every folder', await until(page, async () => (await titles()).includes('Find the slow query in the report')))
-  check('the first page is limited and offers to read older files', (await rows.count()) === 32 && await side.getByRole('button', { name: 'Show more' }).isVisible())
+  check('the first page is limited and offers to read older files', (await rows.count()) === 30 && await side.getByRole('button', { name: 'Show more' }).isVisible())
   const search = side.getByRole('searchbox', { name: 'Search conversations' })
   const options = side.getByRole('button', { name: 'History options' })
   const historyOptions = side.getByRole('menu', { name: 'History options' })
@@ -249,7 +269,7 @@ try {
     await historyOptions.getByRole('menuitemcheckbox', { name, exact: true }).click()
   }
   await page.keyboard.press('Escape')
-  check('restoring all agents also restores pagination', await until(page, async () => (await rows.count()) === 32))
+  check('restoring all agents also restores pagination', await until(page, async () => (await rows.count()) === 30))
   await search.fill('Archived example 35')
   check('search reads further than the first page', await until(page, async () => (await titles()).join('|') === 'Archived example 35'))
   await search.fill('slow query')
@@ -388,8 +408,50 @@ try {
   check('the history menu resumes in a terminal even with chat as the default', await until(page, async () =>
     saved().sessions.some((session) => session.vendorSessionId === olderId && session.cwd === other && !session.chatOnly) &&
     launches().some((args) => Array.isArray(args) && !args.includes('-p') && args[args.indexOf('--resume') + 1] === olderId)))
+
+  const outsideId = 'dca8ae18-6bf7-48d6-a9a8-38bf62fd076b'
+  claudeFile(outsideId, app, [user(outsideId, app, 'Resume me from the shell', 'resume1')])
+  const records = join(claudeHome, 'sessions')
+  mkdirSync(records, { recursive: true })
+  const liveRecord = join(records, process.pid + '.json')
+  writeFileSync(liveRecord, JSON.stringify({ sessionId: outsideId, pid: process.pid }))
+  const askDesktop = () => promisify(execFile)(electronPath, [appDir, '--resume-claude', outsideId], {
+    windowsHide: true,
+    env: testEnv,
+  })
+  await askDesktop()
+  check('a shell launch refuses a conversation still open outside the app', await until(page, async () =>
+    (await electronApp.evaluate(() => globalThis.oyakataTestResumeProblems ?? [])).some((message) => message.includes('other terminal'))) &&
+    !saved().sessions.some((session) => session.vendorSessionId === outsideId))
+  rmSync(liveRecord)
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  check('a new session draft has reached the running app', await until(page, () => page.evaluate(async () =>
+    (await window.oyakata.loadState())?.sessions.some((session) => session.draft))))
+  await askDesktop()
+  const launchesOf = (id) => launches().filter((args) => Array.isArray(args) && args.includes('--resume') && args[args.indexOf('--resume') + 1] === id)
+  check('a shell launch opens the same local conversation, using its existing ID', await until(page, async () =>
+    saved().sessions.some((session) => session.vendorSessionId === outsideId) && launchesOf(outsideId).length === 1 &&
+    (await page.locator('.pane .tab.on').innerText()).includes('Resume me from the shell')))
+  check('opening a conversation from the shell leaves the other draft in its tab', await page.evaluate(async () =>
+    (await window.oyakata.loadState())?.sessions.some((session) => session.draft)))
+  const otherTab = page.locator('.pane .tab', { hasText: 'Held already' })
+  await otherTab.click()
+  await askDesktop()
+  check('opening the same conversation again switches back to its only tab', await until(page, async () =>
+    (await page.locator('.pane .tab.on').innerText()).includes('Resume me from the shell')) &&
+    saved().sessions.filter((session) => session.vendorSessionId === outsideId).length === 1 && launchesOf(outsideId).length === 1)
+
+  const coldId = 'f8625e5d-c7b0-4a88-b617-51e1a07ffcd2'
+  claudeFile(coldId, app, [user(coldId, app, 'Resume as the app opens', 'resume2')])
+  await runningApp.close()
+  runningApp = null
+  runningApp = await launch(['--resume-claude', coldId])
+  const started = await runningApp.firstWindow()
+  check('a shell launch also resumes the conversation when the app is closed', await until(started, async () =>
+    (await started.locator('.pane .tab.on').innerText()).includes('Resume as the app opens') &&
+    launchesOf(coldId).length === 1))
 } finally {
-  await electronApp.close().catch(() => {})
+  await runningApp?.close().catch(() => {})
 }
 if (failed) {
   console.log(`${failed} failed`)

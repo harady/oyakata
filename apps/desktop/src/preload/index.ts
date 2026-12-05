@@ -8,6 +8,8 @@ const api: OyakataApi = {
   // Tests set OYAKATA_LANGUAGE=en so they read the same words on any system.
   languageOverride: process.env.OYAKATA_LANGUAGE ?? '',
   appInfo: () => ipcRenderer.invoke('app:info'),
+  projectTools: (folder) => ipcRenderer.invoke('project:tools', folder),
+  memorySnapshot: () => ipcRenderer.invoke('app:memory'),
   updateStatus: () => ipcRenderer.invoke('update:status'),
   onUpdateStatus: (listener) => {
     const handler = (_e: IpcRendererEvent, status: UpdateStatus) => listener(status)
@@ -126,7 +128,7 @@ const api: OyakataApi = {
   defaultPermission: (vendor, cwd) => ipcRenderer.invoke('agent:default-permission', vendor, cwd),
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
   hasWindowsWslShell: () => ipcRenderer.invoke('shell:wsl-available'),
-  readUsage: (commands, force) => ipcRenderer.invoke('usage:read', commands, force === true),
+  readUsage: (commands, force, refreshAgy) => ipcRenderer.invoke('usage:read', commands, force === true, refreshAgy === true),
   onUsage: (listener) => {
     const handler = (_e: IpcRendererEvent, list: VendorUsage[]) => listener(list)
     ipcRenderer.on('usage:changed', handler)
@@ -175,6 +177,7 @@ const api: OyakataApi = {
   imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),
   chatEditorPath: (path, cwd) => ipcRenderer.invoke('file:chat-editor-path', path, cwd),
   repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
+  projectPreviews: (folder) => ipcRenderer.invoke('preview:configurations', folder),
   createWorktree: (folder, options) => ipcRenderer.invoke('worktree:create', folder, options),
   worktreeStartingPoints: (folder) => ipcRenderer.invoke('worktree:from', folder),
   onBrowserOpen: (cb) => {
@@ -235,6 +238,9 @@ const api: OyakataApi = {
   openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
   closeHtmlPreview: (token) => ipcRenderer.send('html-preview:close', token),
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
+  fileEditorDiff: (path) => ipcRenderer.invoke('files:editor-diff', path),
+  createFolderEntry: (folder, sub, name, directory) => ipcRenderer.invoke('files:create-entry', folder, sub, name, directory),
+  searchFolderText: (folder, sub, query) => ipcRenderer.invoke('files:find-text', folder, sub, query),
   changeFilePath: (folder, path) => ipcRenderer.invoke('files:change-path', folder, path),
   writeTextFile: (path, text, expected, bom) => ipcRenderer.invoke('files:write', path, text, expected, bom),
   watchFolder: (folder) => ipcRenderer.invoke('files:watch', folder),

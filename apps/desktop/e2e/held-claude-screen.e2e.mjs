@@ -143,12 +143,17 @@ try {
       original.call(this, channel, ...args)
     }
   }, receivers)
-  for (const { id, title, cwd } of receivers) {
-    const message = 'Recover the hidden delivery.'
-    const sent = await fetch(readFileSync(cliFile, 'utf8'), {
+  // Both terminals are already hidden. Let their independent replays retry at the same time.
+  const url = readFileSync(cliFile, 'utf8')
+  const deliveries = await Promise.all(receivers.map(async (receiver) => {
+    const message = `Recover the hidden delivery to ${receiver.title}.`
+    const sent = await fetch(url, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ session: 's-sender', args: ['session', 'send', '--to', title, '--message', message] }),
+      body: JSON.stringify({ session: 's-sender', args: ['session', 'send', '--to', receiver.title, '--message', message] }),
     }).then((r) => r.json())
+    return { ...receiver, message, sent }
+  }))
+  for (const { id, title, cwd, message, sent } of deliveries) {
     assert.equal(sent.ok, true, JSON.stringify(sent))
     const submitted = join(cwd, 'submitted')
     const arrived = await until(() => existsSync(submitted) && readFileSync(submitted, 'utf8').includes(message))
@@ -157,7 +162,9 @@ try {
     assert.equal(seen.replays, 2, 'one retry obtains a fresh view')
     assert(seen.size?.cols >= 2 && seen.size.rows >= 2, 'the replay carries the running terminal dimensions')
     assert.equal(seen.writesAtRecovery, 0, 'the app sent no input into the uncertain screen')
-    assert.equal(seen.writes.join('').split(message).length - 1, 1, 'the message went in once')
+    const written = seen.writes.join('')
+    assert.equal(written.split(message).length - 1, 1, 'the message went in once')
+    assert.equal(written.split('Recover the hidden delivery to ').length - 1, 1, 'no other recipient’s message went in')
     console.log(`Held mail reached ${title} after its hidden screen was replayed again.`)
   }
   assert.doesNotMatch(await rows.textContent(), /Receiver ready/, 'the receiving terminal stayed in its other workbench')

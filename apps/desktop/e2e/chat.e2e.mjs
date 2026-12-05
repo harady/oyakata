@@ -10,9 +10,10 @@
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advancePageTime } from './testClock.mjs'
+import { captureWindow } from './captureWindow.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -59,6 +60,7 @@ const args = process.argv.slice(2)
 const at = Math.max(args.indexOf('--session-id'), args.indexOf('--resume'))
 const id = at >= 0 ? args[at + 1] : 'none'
 const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'e2e-project')
+const firstInput = process.env.OYAKATA_SESSION_ID && join(process.env.CLAUDE_CONFIG_DIR, 'first-input-' + process.env.OYAKATA_SESSION_ID)
 mkdirSync(dir, { recursive: true })
 const file = join(dir, id + '.jsonl')
 const fresh = !existsSync(file)
@@ -427,6 +429,7 @@ process.stdin.on('data', (d) => {
       { type: 'assistant', uuid: 'a' + n, message: { content: [{ type: 'text', text: 'Echo: ' + text }] } },
     ]
     appendFileSync(file, lines.map((l) => JSON.stringify(l)).join('\\n') + '\\n')
+    if (firstInput && !existsSync(firstInput)) writeFileSync(firstInput, text)
     process.stdout.write('got: ' + text + '\\r\\n')
     if (text.startsWith('Oyakata restarted while you were working')) {
       void post('UserPromptSubmit', { prompt: text }).then(() => post('Stop', {}))
@@ -470,15 +473,7 @@ const launch = (extra = {}) =>
 // The app is started again near the end, to check what happens to a turn cut off by a restart.
 let app = await launch()
 let page = await app.firstWindow()
-const shot = async (name) => {
-  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
-    const wc = BrowserWindow.getAllWindows()[0].webContents
-    wc.invalidate()
-    await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage()).toPNG().toString('base64')
-  })
-  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
-}
+const shot = (name) => captureWindow(app, join(shotsDir, name))
 
 /**
  * Whether a condition comes true within a few seconds. The page draws a change a moment after
@@ -514,7 +509,7 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,Copy session ID,Open terminal in new window,Quick commands…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Split terminal right,Split terminal down,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
+  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,Copy session ID,Open terminal in new window,Quick commands…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Split terminal right,Split terminal down,New conversation,Hand off to Codex,Hand off to Grok Build,Hand off to Antigravity,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
   check('the menu shows the name other sessions send messages to', (await nameItem.innerText()).includes('oyakata-e2e-f4'))
@@ -541,13 +536,9 @@ try {
   const replyTable = replyWithTable.locator('.md-table')
   await replyTable.hover()
   const { x, y, width, height } = await replyWithTable.boundingBox()
-  const replyShot = await app.evaluate(async ({ BrowserWindow }, area) => {
-    const wc = BrowserWindow.getAllWindows()[0].webContents
-    wc.invalidate()
-    await new Promise((done) => setTimeout(done, 250))
-    return (await wc.capturePage(area)).toPNG().toString('base64')
-  }, { x: Math.floor(x), y: Math.floor(y), width: Math.ceil(width), height: Math.ceil(height) })
-  writeFileSync(join(shotsDir, 'chat-clipboard-actions.png'), Buffer.from(replyShot, 'base64'))
+  await captureWindow(app, join(shotsDir, 'chat-clipboard-actions.png'), {
+    x: Math.floor(x), y: Math.floor(y), width: Math.ceil(width), height: Math.ceil(height),
+  }, 250)
   await replyTable.getByRole('button', { name: 'Copy table as CSV' }).click()
   check('copying a table as CSV quotes commas and double quotes', await soon(async () =>
     (await copiedText()) === 'File,What\r\nrequirements.md,"The ""requirements"", draft"\r\nroadmap.md,What is next'))
@@ -644,7 +635,7 @@ try {
   // A message sent while the agent works waits above the box, then joins the conversation.
   await box.fill('busy')
   await box.press('Enter')
-  await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   await chat.locator('.chat-user-text', { hasText: /^busy$/ }).waitFor({ timeout: 10_000 })
   await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 })
   await box.fill('Also check the tests')
@@ -665,14 +656,14 @@ try {
   const shown = await chat.locator('.chat-user-text').allInnerTexts()
   check('once taken in, it is shown in the conversation', shown.includes('Also check the tests'), shown.join(' | '))
   check('and the queued card goes', await sentCard.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
-  const idle = (await page.locator('.pane .status').first().innerText()).trim()
+  const idle = (await page.locator('.pane .tab.on .tab-status').first().getAttribute('title')) ?? ''
   check('a finished turn reads Done', idle.endsWith('Done'), idle)
 
   // Send now: Esc stops the current step, and the agent takes the queued message at once.
   await box.fill('busy')
   await box.press('Enter')
   await page.waitForFunction(() => [...document.querySelectorAll('.chat-user-text')].filter((el) => el.textContent === 'busy').length === 2)
-  await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 })
   await box.fill('Change of plan')
   await box.press('Enter')
@@ -693,7 +684,7 @@ try {
 
   // A compaction asked for: the /compact shows as sent while it goes on (the conversation gets
   // it only once done), and nothing offers to stop it.
-  await page.locator('.pane .status.st-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
+  await page.locator('.pane .tab-status.ts-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
   await box.fill('/compact ')
   await box.press('Enter')
   const compactAsked = chat.locator('.chat-user-text', { hasText: /^\/compact$/ })
@@ -713,7 +704,7 @@ try {
   await chat.getByText('Took in: And then this').waitFor({ timeout: 15_000 }).catch(() => {})
   check('once done and recorded, the /compact shows once and nothing waits', await soon(async () => (await compactAsked.count()) === 1 && (await chat.locator('.chat-compaction').count()) === 1 && (await cards.count()) === 0), await compactShown())
   // While one begun some other way goes on, a /compact sent here has not begun: it waits.
-  await page.locator('.pane .status.st-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
+  await page.locator('.pane .tab-status.ts-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
   await box.fill('compact elsewhere')
   await box.press('Enter')
   const compactingRow = chat.locator('.chat-working', { hasText: 'Compacting the session' })
@@ -733,7 +724,7 @@ try {
   await box.fill('busy')
   await box.press('Enter')
   await page.waitForFunction(() => [...document.querySelectorAll('.chat-user-text')].filter((el) => el.textContent === 'busy').length === 3)
-  await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   await box.press('Escape')
   const stopped = await page
     .waitForFunction(() => [...document.querySelectorAll('.chat .md')].some((el) => el.textContent.trim() === 'Steered in:'), null, { timeout: 2_500 })
@@ -743,10 +734,10 @@ try {
 
   // While it works: at the end of the conversation, how long and what it is doing; in the box,
   // ■ stops it (nothing typed), and nothing sits above the box.
-  await page.locator('.pane .status.st-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
+  await page.locator('.pane .tab-status.ts-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
   await box.fill('busy')
   await box.press('Enter')
-  await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   const workingRow = chat.locator('.chat-list .chat-working')
   const workingText = async () => (await workingRow.innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
   const shownShape = () => workingRow.locator('.chat-working-mark').innerText()
@@ -977,15 +968,32 @@ try {
   check('and goes once the screen has passed', await chat.getByText('Echo: Please').waitFor({ timeout: 10_000 }).then(() => true, () => false))
 
   // A command is entered once: a second Enter would choose from the screen it opened.
+  await page.clock.install()
+  await app.evaluate(({ ipcMain }) => {
+    let enters = null
+    const countEnter = (_event, id, data) => {
+      if (id !== 's_claude') return
+      if (enters === null && data.includes('/accounts')) enters = 0
+      if (enters !== null && data === '\r') enters++
+    }
+    ipcMain.on('pty:write', countEnter)
+    globalThis.finishAccountEnterCheck = () => {
+      ipcMain.removeListener('pty:write', countEnter)
+      return enters
+    }
+  })
   const passes = () => page.evaluate(() => (document.querySelector('.pane .xterm-rows')?.textContent.match(/signed in/g) ?? []).length)
   await box.fill('/accounts')
   await box.press('Enter')
   await showAs('Terminal')
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('Choose an account'), null, { timeout: 15_000 })
   const passedBefore = await passes()
-  // Past the times an unanswered message is entered again.
-  await page.waitForTimeout(7_000)
-  check('a command is not entered again', (await passes()) === passedBefore, `${passedBefore} → ${await passes()}`)
+  // Run past the retry ticks and drain writes to main before reading the count.
+  await page.clock.runFor(7_000)
+  await page.evaluate(() => window.oyakata.claudeNames())
+  const enters = await app.evaluate(() => globalThis.finishAccountEnterCheck())
+  const passed = await passes()
+  check('a command is not entered again', passed === passedBefore && enters === 1, `${passedBefore} → ${passed}, ${enters} Enter`)
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Enter')
   await showAs('Chat')
@@ -1008,7 +1016,6 @@ try {
   check('Continue asks the agent to go on, and the bar goes', (await chat.getByText('Echo: Please continue from where you left off.').waitFor({ timeout: 10_000 }).then(() => true, () => false)) && (await signInBar.count()) === 0)
 
   // A message that never shows in the conversation is not dropped without a word.
-  await page.clock.install()
   await box.fill('This one is lost')
   await box.press('Enter')
   const lostCard = chat.locator('.chat-sent-card', { hasText: 'This one is lost' })
@@ -1193,7 +1200,7 @@ try {
   check('the built-in browser opens the exact address from the chat', await soon(async () => await address.inputValue() === previewUrl))
   check('the chat stays open beside the browser', await chat.isVisible())
   await shot('chat-25d-web-link-beside.png')
-  await browserPane.getByRole('button', { name: 'Close pane', exact: true }).click({ timeout: 5000 })
+  await browserPane.locator('.tab.on .tab-x').click({ timeout: 5000 })
   await guide.waitFor({ timeout: 5000 })
 
   // An image path opens in the app itself: fitted, its size shown, actual size on a click, Esc closes.
@@ -1552,12 +1559,14 @@ try {
     return el.textContent === text && top.size > 2 && el.scrollHeight <= el.clientHeight
   }, questionText)
   check('a long question wraps without clipping in the card', await fullQuestion(question.locator('.question-text')))
+  // The live card can arrive before the conversation records the same question.
+  const pastQuestion = chat.locator('.chat-ask .ask-question', { hasText: 'Please pick one below.' })
+  await pastQuestion.waitFor({ timeout: 10_000 })
   await shot('chat-14-question.png')
   await question.locator('.question-option', { hasText: 'Blue' }).click()
   check('the answer reaches the agent as the option it picked', await chat.getByText('Answered: Blue').waitFor({ timeout: 10_000 }).then(() => true, () => false))
   check('and the card goes', await question.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
 
-  const pastQuestion = chat.locator('.chat-ask .ask-question', { hasText: 'Please pick one below.' })
   await pastQuestion.waitFor({ timeout: 10_000 })
   check('the question also wraps without clipping in the transcript', await fullQuestion(pastQuestion))
 
@@ -1737,7 +1746,7 @@ try {
     if (!(await soon(() => existsSync(marker) && readFileSync(marker, 'utf8') === state, 15_000))) {
       throw new Error(`The rename fixture did not reach ${state}`)
     }
-    await page.locator(`.pane .status.st-${renameStatus[state]}`).waitFor({ timeout: 10_000 })
+    await page.locator(`.pane .tab-status.ts-${renameStatus[state]}`).waitFor({ timeout: 10_000 })
     // The reload for diff settings installed the clock before the renderer started its timers.
     // Advance past the typing guard, then let the rename poll and its delayed Enter both run.
     await page.clock.fastForward(15_000)
@@ -1772,7 +1781,7 @@ try {
   // to go on. A turn that had finished is left alone.
   await box.fill('busy')
   await box.press('Enter')
-  await page.locator('.pane .status.st-working').waitFor({ timeout: 10_000 })
+  await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   const renamesBeforeRestart = renames().length
   await app.close()
   app = await launch()
@@ -1784,7 +1793,7 @@ try {
     .then(() => true, () => false)
   check('an agent cut off by a restart is asked to continue once it is resumed', asked)
   await resumed.getByText(/^Echo: Oyakata restarted while you were working/).waitFor({ timeout: 10_000 })
-  await page.locator('.pane .status.st-waiting').waitFor({ timeout: 10_000 })
+  await page.locator('.pane .tab-status.ts-waiting').waitFor({ timeout: 10_000 })
   const renamesBeforeSecondRestart = renames().length
   await app.close()
   app = await launch()
@@ -1817,16 +1826,24 @@ try {
       paste.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], '', { type: 'image/png' }))
       document.querySelector('.new-page textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: paste, bubbles: true, cancelable: true }))
     }, PNG)
-  // What the stand-in agent printed it got, in the terminal shown: each "got:" up to its line's end.
-  const gotLines = () =>
-    page.evaluate(() =>
-      [...document.querySelectorAll('.pane-body:not(.hidden) .xterm-rows > div')]
-        .map((r) => r.textContent)
-        .join('\n')
-        .split('got: ')
-        .slice(1)
-        .map((s) => s.split('\n')[0]),
-    )
+  // Read the first submission from the stand-in for this session. Terminal rows wrap and
+  // can lose spaces at the right edge, so the visible echo cannot establish what it got.
+  const firstTerminalInput = async (previousSessions) => {
+    let input = ''
+    await soon(() => {
+      const session = saved().sessions.find((s) => !s.draft && !s.chatOnly && s.view !== 'chat' && !previousSessions.has(s.id))
+      if (!session) return false
+      const receipt = join(claudeConfig, 'first-input-' + session.id)
+      if (existsSync(receipt)) input = readFileSync(receipt, 'utf8')
+      return !!input
+    }, 30_000)
+    return input
+  }
+  const currentSessionIds = () => new Set(saved().sessions.map((s) => s.id))
+  const isPastedImage = (path) =>
+    dirname(path) === join(userData, 'attachments') &&
+    basename(path).startsWith('pasted-') && path.endsWith('.png') &&
+    existsSync(path) && readFileSync(path).toString('base64') === PNG
 
   // A shell takes no files, and says so.
   await openDraft()
@@ -1866,37 +1883,26 @@ try {
   // Claude started as a chat runs with no terminal (chat-only.e2e.mjs), where an image goes as
   // data. That it goes to an agent in a terminal by its path is checked with one started there.
   await page.locator('.pane .tab.on', { hasText: 'Look at this' }).waitFor({ timeout: 10_000 })
+  const beforeTextAndImage = currentSessionIds()
   await openDraft()
   await pasteOnDraft()
   await draft.locator('.composer-attachments .attachment img').first().waitFor({ timeout: 5_000 })
-  await draft.getByRole('textbox').fill('Look at this')
+  const firstText = 'Look at this'
+  await draft.getByRole('textbox').fill(firstText)
   await draft.getByRole('button', { name: /Start in the terminal/ }).click()
-  // The stand-in agent prints what it got, so its terminal is read.
-  await page.locator('.pane .tab.on', { hasText: 'Look at this' }).waitFor({ timeout: 10_000 })
-  const firstWithImage = await page
-    .waitForFunction(() => /got: .*attachments[\\/]pasted-.*\.png\s*Look at this/.test([...document.querySelectorAll('.pane-body:not(.hidden) .xterm-rows')].map((e) => e.textContent).join(' ')), null, { timeout: 30_000 })
-    .then(() => true, () => false)
-  check('the image goes to the agent with the first message, by its path', firstWithImage)
-  const firstGot = (await gotLines()).find((l) => l.includes('Look at this')) ?? ''
-  check('and only the one left on the page', (firstGot.match(/pasted-/g) ?? []).length === 1, firstGot)
+  const firstGot = await firstTerminalInput(beforeTextAndImage)
+  const imagePath = firstGot.endsWith(firstText) ? firstGot.slice(0, -firstText.length).trimEnd() : ''
+  check('the image goes to the agent with the first message, by its path', imagePath.endsWith('.png'), firstGot)
+  check('and only the one left on the page', isPastedImage(imagePath))
 
   // Started in the terminal with a file and no words, and right after pasting it, while it
   // is still being saved: it starts once the file is in, and the agent gets the file alone.
+  const beforeImageOnly = currentSessionIds()
   await openDraft()
   await pasteOnDraft()
   await draft.getByRole('textbox').press('Control+Enter')
-  await page.locator('.pane .tab.on', { hasText: 'New session' }).waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {})
-  const alone = await page
-    .waitForFunction(
-      () =>
-        [...document.querySelectorAll('.pane-body:not(.hidden) .xterm-rows > div')]
-          .map((r) => r.textContent)
-          .some((t) => /got: .*attachments[\\/]pasted-[^ ]*\.png\s*$/.test(t)),
-      null,
-      { timeout: 30_000 },
-    )
-    .then(() => true, () => false)
-  check('a file alone, pasted and started in the terminal at once, still reaches the agent', alone, JSON.stringify(await gotLines()))
+  const alone = await firstTerminalInput(beforeImageOnly)
+  check('a file alone, pasted and started in the terminal at once, still reaches the agent', isPastedImage(alone), alone)
 
   // Run the no-hooks case last so the attachments above can use the already running app.
   // Without hooks the app only guesses from the terminal: an agent at its box may be working, so

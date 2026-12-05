@@ -237,10 +237,9 @@ try {
     await activity.getByRole('heading', { name: 'Reviews' }).isVisible() &&
     await activity.getByText('reviewer', { exact: true }).isVisible() &&
     await activity.getByText('<b>Conversation comment</b>', { exact: true }).isVisible())
-  const closeActivity = activity.getByRole('button', { name: 'Close' })
   for (const key of ['Tab', 'Tab', 'Shift+Tab']) {
     await page.keyboard.press(key)
-    check(`${key} keeps focus in pull request activity`, await closeActivity.evaluate((button) => button === document.activeElement))
+    check(`${key} keeps focus in pull request activity`, await activity.evaluate((dialog) => dialog.contains(document.activeElement)))
   }
   const tabs = page.locator('.pane .tab')
   const beforeActivityShortcut = await tabs.allInnerTexts()
@@ -269,8 +268,10 @@ try {
   check('an empty folder search keeps the native folder picker available', await page.getByText('No matching folders').isVisible() &&
     await folderChoices.getByRole('button', { name: 'Choose a folder…' }).isVisible())
   await folderSearch.fill('WORKTREES/HANDED')
-  check('folder search matches part of a path regardless of case or separators', (await folderChoices.getByRole('radio').count()) === 1 &&
-    (await folderChoices.getByRole('radio').getAttribute('title')) === handed)
+  check('a worktree folder is not listed on its own', (await folderChoices.getByRole('radio').count()) === 0)
+  await folderSearch.fill(repo.toUpperCase().replace(/\\/g, '/'))
+  check('folder search matches part of a path regardless of case or separators, the repository standing for its worktrees', (await folderChoices.getByRole('radio').count()) === 1 &&
+    (await folderChoices.getByRole('radio').getAttribute('title')) === repo)
   await shot('worktree-0b-folder-search.png')
   await folderSearch.fill('PLAIN')
   await folderSearch.press('Enter')
@@ -286,6 +287,12 @@ try {
   await worktreeChip.click()
   const offered = await worktreeMenu.locator('.menu-item .mi-label').allInnerTexts()
   check('its menu offers none, a new worktree, and the worktrees there already', offered.slice(0, 2).join(',') === 'None,New worktree' && offered.includes('handed'), offered.join(','))
+  await worktreeMenu.locator('.menu-item', { hasText: 'handed' }).click()
+  check('a worktree there already is chosen', await until(page, async () => (await worktreeChip.innerText()).includes('handed')))
+  await folderSearch.fill('app')
+  await folderSearch.press('Enter')
+  check('choosing the repository from the folder search by Enter keeps that worktree', await folderSearch.inputValue() === '' && (await worktreeChip.innerText()).includes('handed'))
+  await worktreeChip.click()
   await worktreeMenu.locator('.menu-item', { hasText: 'New worktree' }).click()
   check('a new worktree is chosen', await until(page, async () => (await chipOn()) && (await worktreeChip.innerText()).includes('New worktree')))
   const issueUrl = 'https://github.com/example/app/issues/42'
@@ -318,8 +325,7 @@ try {
   check('the ignored file .worktreeinclude names is copied in', readFileSync(join(tree.path, '.env'), 'utf8') === 'SECRET=1\n')
   const repoStatus = git(repo, 'status', '--porcelain')
   check('the repository’s own status stays clean', repoStatus === '', repoStatus)
-  const header = await page.locator('.pane .p-folder').first().innerText()
-  check('the pane names the repository and the branch', header.replace(/\s+/g, ' ').trim() === `app ${tree.branch}`, header)
+  check('the pane header has no folder or branch', (await page.locator('.pane .p-folder').count()) === 0)
   const group = await page.locator('.sidebar .project', { has: page.locator('.session', { hasText: 'In the repository' }) }).locator('.s-title').allInnerTexts()
   check('the sidebar lists it with its repository', group.includes(started.title) && group.includes('In the repository'), group.join(','))
   const linkedIssue = page.locator('.sidebar').getByRole('link', { name: 'Linked issue #42' })
@@ -329,7 +335,7 @@ try {
   check('the sidebar link opens the saved issue', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestOpened)) === issueUrl))
   await page.locator('.pane .tab.on').click({ button: 'right' })
   await page.locator('.tab-menu .menu-item', { hasText: 'Copy branch name' }).click()
-  check('the tab’s menu copies the branch name', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === tree.branch)
+  check('the tab’s menu copies the branch name', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestClipboard)) === tree.branch))
   await shot('worktree-2-started.png')
   const startedRow = page.locator(`.sidebar .session[data-session-id="${started.id}"]`)
   await startedRow.click({ button: 'right' })
@@ -504,8 +510,8 @@ try {
 
   // Handed off from a session in a worktree: the new one works there too, and keeps it while it is there.
   await handedRow.click()
-  await page.getByRole('button', { name: 'Hand off' }).click()
-  await page.getByRole('menu', { name: 'Hand off to' }).getByRole('menuitem', { name: 'Codex' }).click()
+  await page.getByRole('button', { name: 'Pane options' }).click()
+  await page.getByRole('menu', { name: 'Pane options' }).getByRole('menuitem', { name: 'Hand off to Codex' }).click()
   check('the session handed off to works in the same worktree', await until(page, async () => saved().sessions.some((s) => s.vendor === 'codex' && s.cwd === handed && s.worktree?.path === handed)), JSON.stringify(saved().sessions.map((s) => [s.vendor, s.cwd === handed, s.worktree?.path === handed])))
   const codex = saved().sessions.find((s) => s.vendor === 'codex' && s.cwd === handed)
   await questions.clear()
@@ -531,22 +537,6 @@ try {
   // Saved under a key of its own, which versions before it do not read (they would take it for one made for the session).
   check('the session starts in it, keeping it as one there already', await until(page, async () => saved().sessions.some((s) => s.cwd === lane && !s.worktree && s.existingWorktree?.branch === 'feature/lane' && s.existingWorktree.root === repo)), JSON.stringify(saved().sessions.map((s) => [s.worktree, s.existingWorktree])))
   const inLane = saved().sessions.find((s) => s.cwd === lane)
-  const laneHeader = await page.locator('.pane', { hasText: inLane.title }).locator('.p-folder').innerText()
-  check('its pane names the repository and the branch', laneHeader.replace(/\s+/g, ' ').trim() === 'app feature/lane', laneHeader)
-  // Left with no branch (as an agent may leave it, waiting at main): the header follows, and
-  // says where it is, then the branch again once it is back on one. It is read again when the
-  // window comes back to the front (or the session's status changes), never on a timer.
-  const laneFolder = page.locator('.pane', { hasText: inLane.title }).locator('.p-folder')
-  const branchAt = git(lane, 'rev-parse', '--abbrev-ref', 'HEAD')
-  git(lane, 'checkout', '--quiet', '--detach', 'main')
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  const detachedShown = await until(page, async () => (await laneFolder.innerText()).replace(/\s+/g, ' ').trim() === 'app main (no branch)', 30_000)
-  check('a folder with no branch checked out says where it is', detachedShown, await laneFolder.innerText())
-  await shot('worktree-3b-no-branch.png')
-  git(lane, 'checkout', '--quiet', branchAt)
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  const backShown = await until(page, async () => (await laneFolder.innerText()).replace(/\s+/g, ' ').trim() === 'app feature/lane', 30_000)
-  check('and the branch again once it is back on one', backShown, await laneFolder.innerText())
   await questions.clear()
   await removeSessionRow(inLane.title)
   check('removing it does not speak of deleting its worktree', await until(page, async () => (await questions.asked()).length > 0) && !(await questions.asked()).some((m) => m.includes('deleted too')), (await questions.asked()).join(' | '))
@@ -568,6 +558,9 @@ try {
   check('removing it leaves that worktree and its branch, unasked', existsSync(join(cli, 'README.md')) && branches().includes('worktree-from-cli') && !(await questions.asked()).some((m) => m.includes('deleted too')), (await questions.asked()).join(' | '))
 
   // A worktree taken away outside the app: the session says so, and does not start elsewhere.
+  // Creating this worktree registers a fresh folder check interval on the test clock.
+  await page.clock.install()
+  const folderCheckMs = 5_000
   await newSessionIn('In the repository')
   await pickWorktree('New worktree')
   await page.locator('.new-page .start').click()
@@ -594,6 +587,7 @@ try {
     }
   }
   await takeAway(doomed.worktree.path)
+  await page.clock.runFor(folderCheckMs)
   check('the sidebar notices its worktree is gone', await until(page, async () => (await doomedRow.innerText()).includes('Worktree gone')), await doomedRow.innerText())
   check('its pane says so instead of a terminal', await until(page, async () => (await doomedPane.locator('.pane-gone').count()) === 1 && (await doomedPane.locator('.pane-body').count()) === 0))
   await shot('worktree-4-gone.png')
@@ -602,6 +596,7 @@ try {
   check('Make it again makes it again where it was, on its branch', await until(page, async () => existsSync(doomed.worktree.path) && git(doomed.worktree.path, 'rev-parse', '--abbrev-ref', 'HEAD') === doomed.worktree.branch, GIT_CHAIN_MS))
   check('its folder back, the mark goes', await until(page, async () => !(await doomedRow.innerText()).includes('Worktree gone') && (await doomedPane.locator('.pane-gone').count()) === 0), await doomedRow.innerText())
   await takeAway(doomed.worktree.path)
+  await page.clock.runFor(folderCheckMs)
   await until(page, async () => (await doomedRow.innerText()).includes('Worktree gone'))
   // Its branch gone too: it cannot be made again, and says why.
   git(repo, 'branch', '-D', doomed.worktree.branch)

@@ -64,15 +64,17 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
   const claude = useAgentCheck('claude', vendorCommand(props.state.settings, 'claude'))
   const codex = useAgentCheck('codex', vendorCommand(props.state.settings, 'codex'))
   const grok = useAgentCheck('grok', vendorCommand(props.state.settings, 'grok'))
-  const checks: Partial<Record<VendorId, typeof claude.check>> = { claude: claude.check, codex: codex.check, grok: grok.check }
-  // The CLIs the bar asks, each only once it is known to be installed (Grok is not shown at all
-  // until then). Antigravity is not asked: its CLI is not run in the background (see agentCheck.ts).
+  const agy = useAgentCheck('antigravity', vendorCommand(props.state.settings, 'antigravity'), undefined, true)
+  const checks: Partial<Record<VendorId, typeof claude.check>> = { claude: claude.check, codex: codex.check, grok: grok.check, antigravity: agy.check }
+  const hidden = useHiddenUsageVendors()
+  // The Antigravity presence check does not run the CLI. The main process gates quota on focus.
   const ask = (vendor: VendorId, installed: boolean | null | undefined) => (installed === false ? '' : vendorCommand(props.state.settings, vendor))
   const commands: Partial<Record<VendorId, string>> = {
     codex: ask('codex', codex.check?.installed),
     // Claude Code is asked only for its plan (its sign-in check's answer); its usage comes from its sessions.
     claude: ask('claude', claude.check?.installed),
     ...(grok.check?.installed ? { grok: ask('grok', true) } : {}),
+    ...(agy.check?.installed && !hidden.includes('antigravity') ? { antigravity: ask('antigravity', true) } : {}),
   }
   const commandsKey = JSON.stringify(commands)
   const [readings, setReadings] = useState<VendorUsage[]>([])
@@ -81,17 +83,16 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
   const [open, setOpen] = useState(false)
   const [show, setShowState] = useState<Show>(loadShow)
   const [display, setDisplayState] = useState<UsageDisplay>(loadDisplay)
-  const hidden = useHiddenUsageVendors()
   const [menuLeft, setMenuLeft] = useState<number | null>(null)
   const ref = useRef<HTMLElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const beforeMenu = useRef<HTMLElement | null>(null)
 
   const refresh = useCallback(
-    (force: boolean) => {
+    (force: boolean, refreshAgy = false) => {
       setBusy(true)
       void window.oyakata
-        .readUsage(JSON.parse(commandsKey) as Partial<Record<VendorId, string>>, force)
+        .readUsage(JSON.parse(commandsKey) as Partial<Record<VendorId, string>>, force, refreshAgy)
         .then(setReadings)
         .finally(() => {
           setBusy(false)
@@ -103,7 +104,17 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
   useEffect(() => {
     refresh(false)
     const timer = setInterval(() => refresh(false), REFRESH_MS)
-    return () => clearInterval(timer)
+    const onFocus = () => refresh(false)
+    const onVisibility = () => {
+      if (!document.hidden) refresh(false)
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [refresh])
   useEffect(() => window.oyakata.onUsage(setReadings), [])
   useEffect(() => {
@@ -174,6 +185,7 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
     // Grok only once it is known to be here, with a reading.
     if (vendor === 'grok' && (!check?.installed || !readings.some((r) => r.vendor === vendor))) return []
     const reading = readings.find((r) => r.vendor === vendor)
+    if (vendor === 'antigravity') return reading ? [reading] : []
     if (check?.signIn === 'signed-out') return [{ vendor, state: 'signed-out', windows: [], readAt: reading?.readAt ?? now }]
     return [reading ?? { vendor, state: vendor === 'claude' ? 'waiting' : 'unavailable', windows: [], readAt: now }]
   })
@@ -201,7 +213,10 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
           aria-haspopup="dialog"
           aria-expanded={open}
           title={t('Subscription usage. Click for details.')}
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => {
+            if (!open && commands.antigravity) refresh(false, true)
+            setOpen(!open)
+          }}
         >
           {shown.map((u) => (
             <VendorSummary key={u.vendor} usage={u} now={now} show={show} display={display} />
@@ -271,13 +286,15 @@ function Meter(props: { window: UsageWindow; show: Show; small?: boolean }) {
 
 /** The bar's part for one vendor: name, then each window as a small meter and a share. */
 function VendorSummary(props: { usage: VendorUsage; now: number; show: Show; display: UsageDisplay }) {
-  const { usage: u, now, show, display } = props
+  const { usage: u, now, display } = props
+  const agy = u.vendor === 'antigravity'
+  const show = agy ? 'left' : props.show
   const label = vendorById(u.vendor).label
   const all = currentWindows(u, now)
   const top = fullestWindow(u, now)
   // Many windows (Antigravity's groups of models): the bar shows the one with the least left;
   // the list shows them all.
-  const windows = top && (display === 'compact' || all.length > 2) ? [top] : all
+  const windows = top && (agy || display === 'compact' || all.length > 2) ? [top] : all
   const warn = top && usageLevel(top.usedPercent) !== 'normal'
   return (
     <span className={`usage-vendor ${warn ? 'warn' : ''}`} data-vendor={u.vendor}>
@@ -287,7 +304,7 @@ function VendorSummary(props: { usage: VendorUsage; now: number; show: Show; dis
         windows.length > 0 ? (
           windows.map((w) => (
             <span key={w.label} className={`usage-win ${w === top ? 'top' : ''} ${u.state !== 'ok' ? 'stale' : ''}`}>
-              <span className="usage-win-label">{windowName(w.label)}</span>
+              <span className="usage-win-label">{agy ? w.label.split(' · ')[0] : windowName(w.label)}</span>
               <Meter window={w} show={show} small />
               <span className={`usage-pct lv-${usageLevel(w.usedPercent)}`}>
                 {usageLevel(w.usedPercent) !== 'normal' && show === 'used' ? '! ' : ''}
@@ -307,9 +324,10 @@ function VendorSummary(props: { usage: VendorUsage; now: number; show: Show; dis
 
 /** One vendor in the list: plan, when read, and each window with its reset time. */
 function VendorDetail(props: { usage: VendorUsage; now: number; show: Show; display: UsageDisplay }) {
-  const { usage: u, now, show, display } = props
+  const { usage: u, now, display } = props
+  const show = u.vendor === 'antigravity' ? 'left' : props.show
   const all = currentWindows(u, now)
-  const top = display === 'compact' ? fullestWindow(u, now) : null
+  const top = display === 'compact' && u.vendor !== 'antigravity' ? fullestWindow(u, now) : null
   const windows = top ? [top] : all
   const gone = u.windows.length - all.length
   return (

@@ -34,9 +34,26 @@
 // Whatever a run with a turn starts runs within that turn.
 // On Windows these processes run at BelowNormal or lower, which their children inherit.
 
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { constants, cpus, freemem, getPriority, setPriority, tmpdir, totalmem } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
+
+/**
+ * At the entry to a heavy job, a machine may run it through a trusted Node script.
+ * OYAKATA_HEAVY_WRAP is its absolute path. It receives the job label, executable and
+ * arguments, runs the command and returns its exit status. The child still takes its turn.
+ */
+export function wrapHeavy(label) {
+  const wrapper = process.env.OYAKATA_HEAVY_WRAP
+  if (!wrapper) return
+  if (!isAbsolute(wrapper)) throw new Error('OYAKATA_HEAVY_WRAP needs an absolute path to a Node script')
+  const run = spawnSync(process.execPath, [wrapper, label, process.execPath, ...process.execArgv, ...process.argv.slice(1)], {
+    stdio: 'inherit', windowsHide: true, env: { ...process.env, OYAKATA_HEAVY_WRAP: '' },
+  })
+  if (run.error) throw run.error
+  process.exit(run.status ?? 1)
+}
 
 /** Where the tickets are: those of the checks, and those of commands. */
 const DIRS = { checks: join(tmpdir(), 'oyakata-e2e-turns'), command: join(tmpdir(), 'oyakata-command-turns') }
