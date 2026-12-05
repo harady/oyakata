@@ -2392,7 +2392,17 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   appWindows.set(page.id, me)
   if (workbenchId) tellWorkbenchesShown()
 
-  if (hiddenWindow) w.once('ready-to-show', () => w.showInactive())
+  if (hiddenWindow) {
+    // Windows makes a new window no larger than the screen. A computer that runs the tests with
+    // no one signed in has a 1024×768 screen, so the size asked for is set again once shown.
+    const width = beside?.width ?? WINDOW_DEFAULT_SIZE.width
+    const height = beside?.height ?? WINDOW_DEFAULT_SIZE.height
+    w.once('ready-to-show', () => {
+      w.showInactive()
+      const [shownWidth, shownHeight] = w.getSize()
+      if (shownWidth !== width || shownHeight !== height) w.setSize(width, height)
+    })
+  }
   if (place?.maximized) w.maximize()
   // Saved in test runs too (to their own data folder), so the saving can be checked.
   keepWindowPlace(w, () => me.workbenchId, again?.entry)
