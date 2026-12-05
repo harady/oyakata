@@ -157,6 +157,8 @@ export interface Session {
    * of its record when it was opened from the history. It is listed under that one while it is in the list.
    */
   launchedFrom?: string
+  /** The conversation IDs it had before the one it has now (/clear and compact make a new one), newest last: a conversation launched from one of those is still listed under it. */
+  earlierVendorSessionIds?: string[]
   /**
    * The session a person put this one under by hand (its ID), from the sidebar's menu. '' is the person
    * taking it out from under the one that started it. It beats who started it or launched it.
@@ -844,7 +846,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, titleSince, titleTracksCodex, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, startedById, launchedFrom, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, titleSince, titleTracksCodex, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -876,6 +878,10 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (typeof startedBy === 'string' && cleanName(startedBy)) out.startedBy = cleanName(startedBy)
     if (typeof startedById === 'string' && /^[\w-]{1,100}$/.test(startedById) && out.startedBy) out.startedById = startedById
     if (isValidVendorSessionId(launchedFrom)) out.launchedFrom = launchedFrom
+    if (Array.isArray(earlierVendorSessionIds)) {
+      const earlier = earlierVendorSessionIds.filter((v): v is string => isValidVendorSessionId(v)).slice(-20)
+      if (earlier.length) out.earlierVendorSessionIds = earlier
+    }
     if (typeof nestedUnder === 'string' && (nestedUnder === '' || /^[\w-]{1,100}$/.test(nestedUnder))) out.nestedUnder = nestedUnder
     if (launchChecked === true || out.launchedFrom) out.launchChecked = true
     if (typeof note === 'string' && cleanNote(note)) out.note = cleanNote(note)

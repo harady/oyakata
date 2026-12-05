@@ -123,6 +123,10 @@ export function setVendorSessionId(state: AppState, sessionId: string, vendorSes
     const next: Session = { ...s }
     delete next.forkOf
     if (s.vendor === 'codex') delete next.forkAt
+    // The conversation it leaves is remembered: another one may have been launched from it.
+    if (isValidVendorSessionId(s.vendorSessionId) && s.vendorSessionId !== vendorSessionId) {
+      next.earlierVendorSessionIds = [...(s.earlierVendorSessionIds ?? []).filter((v) => v !== s.vendorSessionId && v !== vendorSessionId), s.vendorSessionId].slice(-20)
+    }
     if (vendorSessionId === null) delete next.vendorSessionId
     else next.vendorSessionId = vendorSessionId
     return next

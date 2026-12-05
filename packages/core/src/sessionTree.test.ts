@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addSession, createInitialState, nestStartedSessions, parseState, savedState, setLaunchParent, setSessionsParent, parentsInList } from './index.ts'
+import { addSession, createInitialState, nestStartedSessions, parseState, savedState, setLaunchParent, setSessionsParent, setVendorSessionId, parentsInList } from './index.ts'
 
 const s = (id: string, startedById?: string) => ({ id, ...(startedById ? { startedById } : {}) })
 const order = (list: { session: { id: string }; depth: number }[]) => list.map((x) => `${'>'.repeat(x.depth)}${x.session.id}`).join(' ')
@@ -80,4 +80,25 @@ test('putting sessions under one is kept, never under themselves or their own, a
   assert.equal([...parentsInList(out.sessions)].map(([k, v]) => k + v).join(), c + a)
   assert.deepEqual(parseState(savedState(out))!.sessions.map((s) => s.nestedUnder), [undefined, '', a])
   assert.equal(parseState(savedState({ ...out, sessions: out.sessions.map((s) => ({ ...s, nestedUnder: '../x' })) }))!.sessions[0]?.nestedUnder, undefined)
+})
+
+test('a conversation launched from one its parent left (/clear, compact) is still listed under that parent', () => {
+  const A = '11111111-1111-4111-8111-111111111111'
+  const B = '22222222-2222-4222-8222-222222222222'
+  const made = addSession(createInitialState(), { vendor: 'claude', cwd: '/w' }).state
+  const id = made.sessions[0]!.id
+  const first = setVendorSessionId(made, id, A)
+  const moved = setVendorSessionId(first, id, B)
+  assert.equal(first.sessions[0]?.earlierVendorSessionIds, undefined)
+  assert.deepEqual(moved.sessions[0]?.earlierVendorSessionIds, [A])
+  // Setting the same one again changes nothing; going back to an earlier one does not list it twice.
+  assert.equal(setVendorSessionId(moved, id, B), moved)
+  assert.deepEqual(setVendorSessionId(moved, id, A).sessions[0]?.earlierVendorSessionIds, [B])
+  const child = { id: 'child', launchedFrom: A }
+  assert.equal(order(nestStartedSessions([child, moved.sessions[0]!])), `${id} >child`)
+  // The conversation a session has now beats one another session once had.
+  const other = { id: 'other', vendorSessionId: A }
+  assert.equal(parentsInList([child, moved.sessions[0]!, other]).get('child'), 'other')
+  assert.deepEqual(parseState(savedState(moved))!.sessions[0]?.earlierVendorSessionIds, [A])
+  assert.equal(parseState(savedState({ ...moved, sessions: [{ ...moved.sessions[0]!, earlierVendorSessionIds: ['../x'] }] }))!.sessions[0]?.earlierVendorSessionIds, undefined)
 })
