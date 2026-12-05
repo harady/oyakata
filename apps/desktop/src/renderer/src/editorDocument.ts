@@ -2,6 +2,7 @@
 // Only an unsaved buffer is kept when the last editor goes away.
 import type * as Monaco from 'monaco-editor/editor/editor.api'
 import type { TextFile } from '@oyakata/core'
+import type { FileContentMatch } from '../../shared/api'
 
 type Contents = Extract<TextFile, { text: string }>
 type Problem = 'changed' | 'failed' | 'unreadable' | null
@@ -76,6 +77,25 @@ export class EditorDocument {
 
   static find(path: string) {
     return documents.get(path)
+  }
+
+  /** Map a saved search result through edits before or after it without guessing between copies. */
+  searchPosition({ line, column, text }: FileContentMatch) {
+    if (!this.dirty) {
+      return line <= this.model.getLineCount() && this.model.getLineContent(line).startsWith(text, column - 1)
+        ? { lineNumber: line, column } : null
+    }
+    const eol = this.model.getEOL()
+    const savedLines = this.known.split(/\r\n|\r|\n/)
+    if (this.problem || !savedLines[line - 1]?.startsWith(text, column - 1)) return null
+    const saved = savedLines.join(eol)
+    const offset = savedLines.slice(0, line - 1).reduce((start, value) => start + value.length + eol.length, column - 1)
+    const draft = this.model.getValue()
+    const sameBefore = draft.startsWith(saved.slice(0, offset + text.length))
+    const sameAfter = draft.endsWith(saved.slice(offset))
+    const shifted = draft.length - saved.length + offset
+    if ((!sameBefore && !sameAfter) || (sameBefore && sameAfter && shifted !== offset)) return null
+    return this.model.getPositionAt(sameBefore ? offset : shifted)
   }
 
   private lineEnds: typeof Monaco.editor.EndOfLineSequence
@@ -183,10 +203,15 @@ export class EditorDocument {
     reportFileEdits()
   }
 
-  /** A saved line range is useful only while the editor still shows the text on disk. */
-  async matchesSavedFile(): Promise<boolean> {
+  /** Verify the disk contents, and the original snapshot when the range came from a search. */
+  async matchesSavedFile(revision?: string): Promise<boolean> {
     const read = await window.oyakata.readTextFile(this.path).catch(() => null)
-    return read !== null && 'text' in read && read.text === this.known
+    if (!read || !('text' in read) || read.text !== this.known) return false
+    if (!revision) return true
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(read.text)).catch(() => null)
+    if (!digest) return false
+    const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+    return read.text === this.known && hex === revision
   }
 
   /** Taking the disk is explicit. Typing again while the read is pending keeps those edits. */

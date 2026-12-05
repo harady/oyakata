@@ -115,14 +115,17 @@ import {
   type AboutFacts,
   type ScheduledTask,
   type ChatEntry,
+  WORKBENCH_COLOR_HEX,
+  isWorkbenchColor,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
+import { watchMainThread } from './mainThreadWatch'
 import type { AgentEvent, AppInfo, CodexSideQuestion, CodexWorktreeResult, SpawnReply, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
 import { TERMINAL_WINDOW_PREFIX } from '../shared/api'
 import { cleanAttachments, saveAttachment } from './attachments'
 import { WindowActs } from './windowActs'
 import { DraftAttachments } from './draftAttachments'
-import { discoveredCommands, folderFiles, imagePreview } from './composerSources'
+import { discoveredCommands, findFileContents, folderFiles, imagePreview } from './composerSources'
 import { projectTools } from './projectTools'
 import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { stopHiddenRuns } from './hiddenRun'
@@ -132,6 +135,7 @@ import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState, worktreeHasChanges } from './worktrees'
 import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, repoOf, setSessionFolders, stageChangeFile, stageDiffHunk, changeConflict, abortGitOperation, discardChangeFile, gitOperation } from './changes'
 import { cleanArchivedWorktree, cleanArchivedWorktreeHead } from './worktrees'
+import { changesPublishState, commitStagedChanges, previewChangesPullRequest, publishChangesPullRequest, pushChangesBranch } from './changePublish'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { projectPreviewLaunch, projectPreviews, reservePreviewPort } from './projectPreviews'
 import { clearBrowserCookies, clearBrowserSiteData, guardWebviews, picturePart } from './browser'
@@ -158,6 +162,7 @@ import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus,
 import { goOnTurn, readSystemRoom } from './goOnTurns'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from './files'
+import { withDot } from './windowMark'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
 import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
 import {
@@ -316,7 +321,10 @@ const LOGIN_SHELL_WAIT_MS = 3000
 if (!isFirstInstance) {
   if (uninstalling) app.exit(1)
   else app.quit()
-} else if (!uninstalling) startLog(app.getVersion())
+} else if (!uninstalling) {
+  startLog(app.getVersion())
+  watchMainThread()
+}
 
 const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
 // A test run never shows the system's error box for an error nothing caught (it would be on the
@@ -1024,7 +1032,8 @@ function registerIpc(): void {
     const send = (entries: ChatEntry[], reset: boolean, at: number, caughtUp = true) => !page.isDestroyed() && page.send('chat:entries', sessionId, entries, reset, at, caughtUp)
     if (isAcpSession(sessionId) || (typeof vendor === 'string' && acpAgentArgs(vendor as VendorId) !== null)) return acpWatch(sessionId, String(page.id), send)
     if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return false
-    return watchChat(chatKey(page.id, sessionId), vendor, vendorSessionId, send, typeof from === 'number' ? from : 0, () => sessionFolders.get(sessionId))
+    const name = () => `"${parseState(appState())?.sessions.find((s) => s.id === sessionId)?.title ?? sessionId}"`
+    return watchChat(chatKey(page.id, sessionId), vendor, vendorSessionId, send, typeof from === 'number' ? from : 0, () => sessionFolders.get(sessionId), name)
   })
   ipcMain.on('chat:unwatch', (e, sessionId: string) => {
     unwatchChat(chatKey(e.sender.id, sessionId))
@@ -1239,6 +1248,11 @@ function registerIpc(): void {
   ipcMain.handle('changes:list', (_e, folder, scope, comparison) => branchChanges(folder, scope, comparison))
   ipcMain.handle('changes:branches', (_e, folder) => comparisonBranches(folder))
   ipcMain.handle('changes:commits', (_e, folder) => comparisonCommits(folder))
+  ipcMain.handle('changes:publish-state', (_e, folder) => changesPublishState(folder))
+  ipcMain.handle('changes:commit', (_e, folder, revision, message) => commitStagedChanges(folder, revision, message))
+  ipcMain.handle('changes:push', (_e, folder, revision) => pushChangesBranch(folder, revision))
+  ipcMain.handle('changes:preview-pr', (_e, folder, revision) => previewChangesPullRequest(folder, revision))
+  ipcMain.handle('changes:create-pr', (_e, folder, revision, draft) => publishChangesPullRequest(folder, revision, draft))
   ipcMain.handle('changes:discard', (_e, folder, path, untracked) => discardChangeFile(folder, path, untracked))
   ipcMain.handle('changes:operation', (_e, folder) => gitOperation(folder))
   ipcMain.handle('changes:abort', (_e, folder, kind, token) => abortGitOperation(folder, kind, token))
@@ -1402,6 +1416,7 @@ function registerIpc(): void {
     typeof vendor === 'string' && typeof cwd === 'string' ? discoveredCommands(vendor, cwd) : [],
   )
   ipcMain.handle('composer:files', (_e, cwd: unknown) => (typeof cwd === 'string' ? folderFiles(cwd) : []))
+  ipcMain.handle('files:find-contents', (_e, folder: unknown, query: unknown) => findFileContents(folder, query))
   ipcMain.handle('agent:messageName', (_e, vendorSessionId: unknown) =>
     typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
   )
@@ -2635,6 +2650,27 @@ function shownElsewhere(w: AppWindow | undefined): string[] {
 
 /** Updates native window titles and tells each page which workbenches are shown elsewhere. */
 let workbenchesTold = new Map<number, string>()
+/**
+ * The window's icon (Alt+Tab, the taskbar), the app's own with a dot of the colour of the
+ * workbench it shows at the lower right. Made again only when the colour changes; a window that
+ * shows no coloured workbench keeps the app's icon. (macOS and Linux show the app's icon for all.)
+ */
+const markedWith = new WeakMap<BrowserWindow, string>()
+let baseIcon: Promise<Electron.NativeImage | null> | null = null
+function markWindowIcon(win: BrowserWindow, color: unknown): void {
+  if (process.platform !== 'win32' || hiddenWindow) return
+  const hex = isWorkbenchColor(color) ? WORKBENCH_COLOR_HEX[color] : ''
+  if ((markedWith.get(win) ?? '') === hex) return
+  markedWith.set(win, hex)
+  baseIcon ??= app.getFileIcon(process.execPath, { size: 'large' }).then((i) => (i.isEmpty() ? null : i), () => null)
+  void baseIcon.then((icon) => {
+    if (!icon || win.isDestroyed()) return
+    if (!hex) return void win.setIcon(icon)
+    const { width } = icon.getSize()
+    win.setIcon(nativeImage.createFromBitmap(withDot(icon.toBitmap(), width, hex), { width, height: width }))
+  })
+}
+
 let workbenchesShown = ''
 function tellWorkbenchesShown(): void {
   const windows = openWindows()
@@ -2647,6 +2683,8 @@ function tellWorkbenchesShown(): void {
   const workbenches = (appState() as { workbenches?: unknown } | null)?.workbenches
   const told = new Map<number, string>()
   for (const w of windows) {
+    const shown = w.workbenchId && Array.isArray(workbenches) ? workbenches.find((b) => b?.id === w.workbenchId) : undefined
+    markWindowIcon(w.win, shown?.color)
     const name = w.workbenchId && Array.isArray(workbenches) ? workbenches.find((b) => b?.id === w.workbenchId)?.name : undefined
     const title = typeof name === 'string' && name ? `${name} - ${baseWindowTitle}` : baseWindowTitle
     if (w.win.getTitle() !== title) w.win.setTitle(title)

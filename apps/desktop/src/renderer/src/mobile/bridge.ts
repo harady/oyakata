@@ -180,6 +180,7 @@ const known: Record<string, unknown> = {
   editors: async () => [],
   composerCommands: async () => [],
   composerFiles: async () => [],
+  findFileContents: async () => ({ matches: [], partial: false }),
   watchFolder: async () => undefined,
   unwatchFolder: () => undefined,
 }

@@ -51,6 +51,7 @@ export type ShortcutId =
   | 'toggleView'
   | 'cycleTranscriptView'
   | 'findInTerminal'
+  | 'findFileContents'
   | 'changes'
   | 'sideBar'
   | 'modelMenu'
@@ -111,6 +112,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Ctrl+Shift+C / Shift+Cmd+C', label: 'Copy page URL (browser)', group: 'Panes' },
   { id: 'annotateBrowser', keys: 'Ctrl+Shift+S / Shift+Cmd+S', label: 'Pick a part of the page (browser)', group: 'Panes' },
   { id: 'findInTerminal', keys: 'Ctrl+F', label: 'Find in the pane', group: 'Panes' },
+  { id: 'findFileContents', keys: 'Ctrl+Shift+F', label: 'Find text in project files', group: 'Panes' },
   { id: 'sideBar', keys: 'Ctrl+Shift+L', label: 'Show or hide the files, changes and history', group: 'Panes' },
   { id: 'copyTreeRelativePath', keys: 'Ctrl+Alt+Shift+C', label: 'Copy relative path from the file tree', group: 'Panes' },
   { id: 'changes', keys: 'Ctrl+Shift+D', label: 'Show the changes of the session', group: 'Panes' },
@@ -201,6 +203,7 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
   if (letter(e, 'n') && !shift) return 'newSession'
   if (letter(e, 't')) return shift ? 'reopenClosedPage' : 'newTerminalTab'
   if (letter(e, 'f') && !shift) return 'findInTerminal'
+  if (letter(e, 'f') && shift) return 'findFileContents'
   if (letter(e, 'w')) return shift ? 'closePane' : 'closeTab'
   if (letter(e, 'j')) return 'jump'
   if (!shift && letter(e, 'p')) return 'quickOpen'

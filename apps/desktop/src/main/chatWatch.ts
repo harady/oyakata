@@ -13,6 +13,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { codexRolloutInfo, isValidVendorSessionId, parseClaudeTranscriptLine, parseCodexRolloutLine, type AgentInfo, type ChatEntry } from '@oyakata/core'
 import { withImageAddresses } from './chatImages'
+import { StartsOverAndOver } from './startsOverAndOver'
 
 const POLL_MS = 600
 /** Read at most this much per poll, so a huge file is shown in steps instead of freezing the app. */
@@ -31,12 +32,20 @@ interface Watch {
   offset: number
   /** The end of the last read when it stopped in the middle of a line, as bytes (a character may be cut). */
   partial: Buffer
-  timer: ReturnType<typeof setInterval>
+  /** Unset until its first read (see RESTART_WAIT_MS). */
+  timer?: ReturnType<typeof setInterval>
   /** The session's folder, when known: where Claude Code will write its conversation. */
   folder?: () => string | undefined
 }
 
 const watches = new Map<string, Watch>()
+
+/**
+ * A reader starting to follow a conversation over and over (see StartsOverAndOver): its first read
+ * waits this long, and is not done if the reader lets go of it meanwhile, as such a page does.
+ */
+const RESTART_WAIT_MS = 1000
+const restarts = new StartsOverAndOver((line) => console.warn(line))
 
 function claudeConfigDir(): string {
   return process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
@@ -212,6 +221,8 @@ export function watchChat(
   send: (entries: ChatEntry[], reset: boolean, at: number, caughtUp: boolean) => void,
   from = 0,
   folder?: () => string | undefined,
+  /** How the log names the session, should the reader start over and over (see RESTART_WAIT_MS). */
+  label: () => string = () => 'a session',
 ): boolean {
   unwatchChat(key)
   if (!isValidVendorSessionId(vendorSessionId)) return false
@@ -222,7 +233,6 @@ export function watchChat(
     lookedAt: 0,
     offset: Number.isSafeInteger(from) && from > 0 ? from : 0,
     partial: Buffer.alloc(0),
-    timer: setInterval(() => tick(), POLL_MS),
     folder,
   }
   const at = () => w.offset - w.partial.length
@@ -235,11 +245,6 @@ export function watchChat(
     }
   }
   watches.set(key, w)
-  // Everything so far (or since `from`); from the start, it is marked as a fresh start. A file
-  // longer than one read goes on being read at once, a piece at a time, not a piece per poll: the
-  // chat knows where it was read only once it has the end.
-  const first = readNew(w)
-  send(first.entries, w.offset === 0 || first.reset || from === 0, at(), !first.more)
   const catchUp = () => {
     if (watches.get(key) !== w) return
     try {
@@ -250,7 +255,26 @@ export function watchChat(
       // The polls go on from where it got to.
     }
   }
-  if (first.more) setImmediate(catchUp)
+  // Everything so far (or since `from`); from the start, it is marked as a fresh start. A file
+  // longer than one read goes on being read at once, a piece at a time, not a piece per poll: the
+  // chat knows where it was read only once it has the end.
+  const begin = () => {
+    if (watches.get(key) !== w) return
+    w.timer = setInterval(() => tick(), POLL_MS)
+    const first = readNew(w)
+    send(first.entries, w.offset === 0 || first.reset || from === 0, at(), !first.more)
+    if (first.more) setImmediate(catchUp)
+  }
+  if (!restarts.note(key, label, RESTART_WAIT_MS)) begin()
+  else {
+    setTimeout(() => {
+      try {
+        begin()
+      } catch {
+        // The polls go on from where it got to.
+      }
+    }, RESTART_WAIT_MS)
+  }
   return true
 }
 

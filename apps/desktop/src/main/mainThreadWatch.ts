@@ -1,0 +1,90 @@
+// Tells the app's log when the main process is held up: by one long piece of work (always one of
+// three seconds or more; one of one to three seconds only when it ends past a look's due time by a
+// second or more, as looks are two seconds apart), or kept busy nearly all the time for a while by
+// many small ones (a page asking for the same thing over and over). Either way its windows stop
+// answering, and on Windows one cannot even be moved: Windows moves a window through the thread
+// that made it, which is this one, so the mouse is held with it. What the work was is not known
+// here; `oyakata debug profile` measures that.
+//
+// Looked at every few seconds, from the process's CPU time: Electron's main process runs its
+// Node event loop inside Chromium's, so Node's own measure of how busy the loop is reads nothing.
+
+/** How often it is looked at. */
+const EVERY_MS = 2000
+/**
+ * A look this much later than due: the thread was held up by one piece of work, of at least this
+ * long (it may have begun up to EVERY_MS before the look was due: up to that much longer).
+ */
+const HELD_MS = 1000
+/** The share of one core the process used for a look to count as busy. */
+const BUSY_SHARE = 0.8
+/** Busy for this long without a break is told. */
+const BUSY_FOR_MS = 10_000
+/** The log is told at most this often of each kind, so that something that keeps on does not fill it. */
+const TELL_GAP_MS = 60_000
+/** Still busy: told again this often. */
+const STILL_BUSY_MS = 5 * 60_000
+
+export class MainThreadWatch {
+  private readonly tell: (line: string) => void
+  private busySince: number | null = null
+  /** This time of being busy has been told. */
+  private busyTold = false
+  private toldBusyAt = -Infinity
+  private toldHeldAt = -Infinity
+  /** Times held up since the log was last told, and the longest of them. */
+  private heldUntold = 0
+  private heldLongest = 0
+
+  constructor(tell: (line: string) => void) {
+    this.tell = tell
+  }
+
+  /**
+   * One look, at `now`: it came `lateMs` later than due, and the process used `share` of one
+   * core since the last look.
+   */
+  look(now: number, lateMs: number, share: number): void {
+    if (lateMs >= HELD_MS) {
+      this.heldUntold++
+      this.heldLongest = Math.max(this.heldLongest, lateMs)
+      if (now - this.toldHeldAt >= TELL_GAP_MS) {
+        const more = this.heldUntold > 1 ? ` (${this.heldUntold} times since the log was last told, the longest ${seconds(this.heldLongest)})` : ''
+        this.tell(`The main process was held up for ${seconds(lateMs)}${more}`)
+        this.toldHeldAt = now
+        this.heldUntold = 0
+        this.heldLongest = 0
+      }
+    }
+    if (share < BUSY_SHARE) {
+      if (this.busySince !== null && this.busyTold) this.tell(`The main process is no longer busy, after ${seconds(now - this.busySince)}`)
+      this.busySince = null
+      this.busyTold = false
+      return
+    }
+    this.busySince ??= now - EVERY_MS
+    const due = this.busyTold ? this.toldBusyAt + STILL_BUSY_MS : Math.max(this.busySince + BUSY_FOR_MS, this.toldBusyAt + TELL_GAP_MS)
+    if (now < due) return
+    this.tell(`The main process has been busy for ${seconds(now - this.busySince)} (${Math.round(share * 100)}% of a core lately); its windows answer slowly`)
+    this.toldBusyAt = now
+    this.busyTold = true
+  }
+}
+
+const seconds = (ms: number): string => `${Math.round(ms / 100) / 10} s`
+
+/** Starts looking; returns how to stop. */
+export function watchMainThread(tell: (line: string) => void = (line) => console.warn(line)): () => void {
+  const watch = new MainThreadWatch(tell)
+  let at = performance.now()
+  let cpu = process.cpuUsage()
+  const timer = setInterval(() => {
+    const now = performance.now()
+    const used = process.cpuUsage(cpu)
+    cpu = process.cpuUsage()
+    watch.look(Date.now(), now - at - EVERY_MS, (used.user + used.system) / 1000 / Math.max(now - at, 1))
+    at = now
+  }, EVERY_MS)
+  timer.unref()
+  return () => clearInterval(timer)
+}

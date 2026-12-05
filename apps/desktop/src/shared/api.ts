@@ -139,6 +139,21 @@ export type RemoveWorktreeResult =
   | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' | 'kept' }
   | { ok: false; reason: 'changes' | 'error'; error?: string }
 
+export interface FileContentMatch {
+  path: string
+  line: number
+  column: number
+  text: string
+  /** SHA-256 of the decoded text, without a leading BOM. */
+  revision: string
+  excerpt: string
+}
+
+export interface FileContentSearch {
+  matches: FileContentMatch[]
+  partial: boolean
+}
+
 export interface TerminalSize {
   cols: number
   rows: number
@@ -347,6 +362,18 @@ export type ReviewCommentWrite = { id: number; login: string; url: string } & (
   { kind: 'reply'; body: string } | { kind: 'reaction'; reaction: typeof GITHUB_REACTIONS[number] }
 )
 
+export interface ChangesPublishState {
+  branch: string
+  revision: string
+  staged: string[]
+  commitRevision?: string
+  origin?: string
+  github?: string
+}
+export interface PullRequestDraft { login: string; base: string; title: string; body: string }
+export type PullRequestDraftResult = { ok: true; draft: PullRequestDraft } | { ok: false; error: string }
+export type PublishResult = { ok: true; url?: string } | { ok: false; error: string }
+
 export type OperationResult = 'ok' | 'failed' | 'filtered' | 'stale'
 export interface GitOperation { kind: 'merge' | 'rebase'; token: string; conflicts: string[] }
 export interface ProjectTools {
@@ -504,7 +531,17 @@ export interface OyakataApi {
   comparisonBranches(folder: string): Promise<string[]>
   /** The recent commits reachable from the checked-out commit. */
   comparisonCommits(folder: string): Promise<ComparisonCommit[]>
-  /** Stage or unstage a file listed under uncommitted changes. */
+  /** The branch, staged files and origin of a checkout, with the revisions its actions must match. */
+  changesPublishState(folder: string): Promise<ChangesPublishState | null>
+  /** Commit only what is staged, if the checkout still matches the reviewed revision. */
+  commitStagedChanges(folder: string, revision: string, message: string): Promise<PublishResult>
+  /** Push the checked-out branch to origin, if the checkout still matches the confirmed revision. */
+  pushChangesBranch(folder: string, revision: string): Promise<PublishResult>
+  /** The account, base and default title a new pull request would use. */
+  previewChangesPullRequest(folder: string, revision: string): Promise<PullRequestDraftResult>
+  /** Create the pull request shown in the draft, for the pushed branch. */
+  publishChangesPullRequest(folder: string, revision: string, draft: PullRequestDraft): Promise<PublishResult>
+  /** Discard a file's uncommitted changes. */
   discardChangeFile(folder: string, path: string, untracked: boolean): Promise<OperationResult>
   gitOperation(folder: string): Promise<GitOperation | null>
   abortGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>
@@ -597,6 +634,7 @@ export interface OyakataApi {
   composerCommands(vendor: string, cwd: string): Promise<CommandItem[]>
   /** A folder's files, relative to it. */
   composerFiles(cwd: string): Promise<string[]>
+  findFileContents(folder: string, query: string): Promise<FileContentSearch>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default
    * settings are read again each time. `cwd` adds that folder's own settings. `light`: for a list
