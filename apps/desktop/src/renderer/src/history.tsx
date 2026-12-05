@@ -3,7 +3,7 @@
 // the tab is shown and when refreshed; nothing of it runs while the tab is not shown (see
 // main/history.ts for how little of each file is read).
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { folderName, HISTORY_VENDORS, nestPastConversations, pastConversationIn, pastConversationMatches, planLaunch, vendorById, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript, type VendorId } from '@oyakata/core'
 import { AgentMark } from './agentMark'
@@ -94,11 +94,11 @@ export function HistoryView(props: {
   }, [shown, grouped])
   const [tasksOpen, setTasksOpen] = useState(false)
   const [taskOpen, setTaskOpen] = useState<string | null>(null)
-  const row = (c: PastConversation, child = false) => (
+  const row = (c: PastConversation, depth = 0) => (
     <HistoryRow
       key={c.file}
       c={c}
-      child={child}
+      depth={depth}
       now={now}
       time={c[sort]}
       open={open === c.file}
@@ -180,7 +180,7 @@ export function HistoryView(props: {
             )}
           </li>
         )}
-        {people.map(({ c, child }) => row(c, child))}
+        {people.map(({ c, depth }) => row(c, depth))}
       </ul>
       {list === null ? (
         <p className="changes-none">{t('Reading past conversations…')}</p>
@@ -207,7 +207,7 @@ export function HistoryView(props: {
 }
 
 function HistoryRow(props: {
-  c: PastConversation; child: boolean; now: number; time: number; open: boolean; inApp: boolean
+  c: PastConversation; depth: number; now: number; time: number; open: boolean; inApp: boolean
   onToggle: () => void; onResume: (view?: 'terminal') => void; commandFor: (vendor: VendorId) => string
 }) {
   const { c } = props
@@ -220,7 +220,7 @@ function HistoryRow(props: {
   }, [])
   const meta = [folderName(c.cwd), c.branch].filter(Boolean).join(' · ')
   return (
-    <li className={`history-row${props.open ? ' open' : ''}${props.child ? ' started-here' : ''}`}>
+    <li className={`history-row${props.open ? ' open' : ''}${props.depth ? ' started-here' : ''}`} style={props.depth ? ({ '--depth': props.depth } as CSSProperties) : undefined}>
       <button
         ref={row}
         type="button"

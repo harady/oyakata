@@ -559,7 +559,7 @@ export function resumePastConversation(
 }
 
 /** The conversations in the order given, each one another started right under that one (when it is in the list). */
-export function nestPastConversations<C extends Pick<PastConversation, 'vendor' | 'id' | 'parent'>>(list: readonly C[]): { c: C; child: boolean }[] {
+export function nestPastConversations<C extends Pick<PastConversation, 'vendor' | 'id' | 'parent'>>(list: readonly C[]): { c: C; child: boolean; depth: number }[] {
   const key = (vendor: string, id: string) => `${vendor}:${id}`
   const byKey = new Map(list.map((c) => [key(c.vendor, c.id), c]))
   const parentOf = (c: C) => (c.parent && c.parent !== c.id ? byKey.get(key(c.vendor, c.parent)) : undefined)
@@ -568,15 +568,15 @@ export function nestPastConversations<C extends Pick<PastConversation, 'vendor' 
     const parent = parentOf(c)
     if (parent) under.set(parent, [...(under.get(parent) ?? []), c])
   }
-  const out: { c: C; child: boolean }[] = []
+  const out: { c: C; child: boolean; depth: number }[] = []
   const placed = new Set<C>()
-  const place = (c: C, child: boolean) => {
+  const place = (c: C, depth: number) => {
     if (placed.has(c)) return
     placed.add(c)
-    out.push({ c, child })
-    for (const k of under.get(c) ?? []) place(k, true)
+    out.push({ c, child: depth > 0, depth })
+    for (const k of under.get(c) ?? []) place(k, depth + 1)
   }
-  for (const c of list) if (!parentOf(c)) place(c, false)
-  for (const c of list) place(c, false)
+  for (const c of list) if (!parentOf(c)) place(c, 0)
+  for (const c of list) place(c, 0)
   return out
 }

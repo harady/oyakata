@@ -352,6 +352,9 @@ test('a conversation another one started is told by the record at its head, and 
   const other = { vendor: 'claude' as const, id: 'x' }
   const kid = { vendor: 'claude' as const, id: 'k', parent: PARENT }
   assert.deepEqual(nestPastConversations([other, kid, p]).map((x) => `${x.child ? '>' : ''}${x.c.id}`), ['x', PARENT, '>k'])
+  // One it started in turn is a step further in.
+  const grand = { vendor: 'claude' as const, id: 'g', parent: 'k' }
+  assert.deepEqual(nestPastConversations([p, grand, kid]).map((x) => `${x.depth}${x.c.id}`), [`0${PARENT}`, '1k', '2g'])
   // Its parent is not in the list: it stays where it is.
   assert.deepEqual(nestPastConversations([other, kid]).map((x) => x.child), [false, false])
 })
