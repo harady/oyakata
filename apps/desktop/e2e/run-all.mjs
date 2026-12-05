@@ -1,6 +1,6 @@
 // Runs the end-to-end checks one after another: every `e2e/*.e2e.mjs`, in name order. A new
 // check needs only its file here; no list to add it to. One that fails does not stop the rest;
-// at the end, those that failed are listed and the run fails.
+// at the end, the checks are listed from slowest to fastest, and any failure fails the run.
 //
 //   pnpm build && pnpm e2e                 every check
 //   pnpm e2e chat files                    only these (a name, with or without .e2e.mjs)
@@ -46,12 +46,13 @@ const chosen = asked.length ? all.filter((n) => asked.includes(n.replace('.e2e.m
 takeTurn(asked.length ? `run-all ${asked.join(' ')}` : 'run-all', asked.length ? 'checks' : 'all')
 
 const failed = []
+const timings = []
 const windows = await watchConsoleWindows()
 const started = Date.now()
 let swept = endLeftovers() === 0
 for (const [i, name] of chosen.entries()) {
   console.log(`\n=== ${name} (${i + 1} of ${chosen.length})`)
-  const t0 = Date.now()
+  const t0 = performance.now()
   const uncaughtFile = join(tmpdir(), `oyakata-e2e-uncaught-${process.pid}-${i}.log`)
   const cleanupFile = join(tmpdir(), `oyakata-e2e-cleanup-${process.pid}-${i}.log`)
   rmSync(uncaughtFile, { force: true })
@@ -66,7 +67,6 @@ for (const [i, name] of chosen.entries()) {
       [SWEEP_PARENT]: swept ? String(process.pid) : '',
     },
   })
-  const seconds = Math.round((Date.now() - t0) / 1000)
   // A check ended by a signal could not sweep. One that ran its own cleanup can report
   // a clean sweep of both its folders and old checks without a second process snapshot.
   const sweptByChild = run.status === 0 && existsSync(cleanupFile) && readFileSync(cleanupFile, 'utf8') === String(run.pid)
@@ -81,11 +81,19 @@ for (const [i, name] of chosen.entries()) {
   if (uncaught) console.log(`FAIL the app had an error nothing caught:\n${uncaught.length > 6000 ? `${uncaught.slice(0, 6000)}\n…` : uncaught}`)
   const ok = run.status === 0 && !shown.length && !uncaught
   if (!ok) failed.push(name)
-  console.log(`=== ${name}: ${ok ? 'passed' : `failed (exit ${run.status ?? run.signal})`} in ${seconds}s`)
+  const seconds = (performance.now() - t0) / 1000
+  timings.push({ name, seconds, ok })
+  console.log(`=== ${name}: ${ok ? 'passed' : `failed (exit ${run.status ?? run.signal})`} in ${Math.round(seconds)}s`)
 }
 
 windows?.stop()
 const minutes = ((Date.now() - started) / 60000).toFixed(1)
+if (timings.length > 1) {
+  console.log('\nTime per check, including cleanup (slowest first):')
+  for (const { name, seconds, ok } of timings.sort((a, b) => b.seconds - a.seconds)) {
+    console.log(`  ${seconds.toFixed(1).padStart(6)}s  ${ok ? 'passed' : 'failed'}  ${name}`)
+  }
+}
 console.log(`\n${chosen.length - failed.length} of ${chosen.length} checks passed in ${minutes} min`)
 if (failed.length) {
   console.log(`Failed:\n${failed.map((n) => `  ${n}  (again: node e2e/${n})`).join('\n')}`)
