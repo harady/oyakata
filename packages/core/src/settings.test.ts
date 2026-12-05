@@ -280,7 +280,7 @@ test('the file editor wraps long lines unless turned off, and only off is kept',
 test('the Git Bash shell preset starts the path found, quoted, and falls back to the plain name', async () => {
   const { WINDOWS_SHELL_PRESETS, windowsShellCommand } = await import('./settings.ts')
   const gitBash = WINDOWS_SHELL_PRESETS.find((preset) => preset.id === 'git-bash')!
-  assert.equal(windowsShellCommand(gitBash, 'C:\Program Files\Git\bin\bash.exe'), '"C:\Program Files\Git\bin\bash.exe" --login -i')
+  assert.equal(windowsShellCommand(gitBash, 'C:\\Program Files\\Git\\bin\\bash.exe'), '"C:\\Program Files\\Git\\bin\\bash.exe" --login -i')
   assert.equal(windowsShellCommand(gitBash, null), 'bash.exe --login -i')
   const cmd = WINDOWS_SHELL_PRESETS.find((preset) => preset.id === 'cmd')!
   assert.equal(windowsShellCommand(cmd, 'C:\Git\bin\bash.exe'), 'cmd.exe')

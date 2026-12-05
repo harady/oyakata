@@ -551,7 +551,7 @@ function findGitBash(): string | null {
   for (const dir of (process.env.PATH ?? '').split(';')) {
     if (existsSync(join(dir, 'git.exe'))) candidates.push(join(dir, '..', 'bin', 'bash.exe'), join(dir, '..', '..', 'bin', 'bash.exe'))
   }
-  candidates.push(join(process.env.ProgramFiles ?? 'C:\Program Files', 'Git', 'bin', 'bash.exe'))
+  candidates.push(join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe'))
   const found = candidates.find((c) => c && existsSync(c))
   return found ? resolve(found) : null
 }
