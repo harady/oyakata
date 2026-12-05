@@ -40,7 +40,7 @@ export function startUsage(folder: string, changed: (list: VendorUsage[]) => voi
     if (Array.isArray(raw)) {
       for (const r of raw) {
         const u = parseVendorUsage(r)
-        if (u && u.vendor !== 'antigravity') readings.set(u.vendor, u)
+        if (u) readings.set(u.vendor, u)
       }
     }
   } catch {
@@ -55,7 +55,7 @@ function list(): VendorUsage[] {
 function save(): void {
   if (!file) return
   try {
-    writeFileSync(file, JSON.stringify(list().filter((reading) => reading.vendor !== 'antigravity')), 'utf8')
+    writeFileSync(file, JSON.stringify(list()), 'utf8')
   } catch (err) {
     console.error('Could not save usage:', err)
   }
@@ -63,7 +63,7 @@ function save(): void {
 
 function store(u: VendorUsage): void {
   readings.set(u.vendor, u)
-  if (u.vendor !== 'antigravity') save()
+  save()
   onChange(list())
 }
 

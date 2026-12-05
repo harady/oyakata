@@ -342,12 +342,16 @@ try {
   await live.getByText('88%').first().waitFor()
   for (let i = 0; i < 50 && callCount() < 3; i++) await live.waitForTimeout(100)
   check('a manual refresh after five minutes reuses the checked CLI version', callCount() === 3)
+  const savedUsage = JSON.parse(readFileSync(join(userData, 'usage.json'), 'utf8'))
+  check('the last Antigravity reading is saved like the others', savedUsage.some((r) => r.vendor === 'antigravity' && r.state === 'ok'), JSON.stringify(savedUsage.map((r) => r.vendor)))
   await app.close()
 
   app = await launch('', '1.1.10')
   const old = await app.firstWindow()
   for (let i = 0; i < 180 && callCount() < 4; i++) await old.waitForTimeout(100)
   await old.waitForTimeout(1000)
+  check('the saved Antigravity reading is on the bar right after a restart',
+    (await old.locator('.usage-vendor[data-vendor="antigravity"]').first().textContent().catch(() => '')).includes('12%'))
   check('a CLI older than 1.1.11 is never asked for quota', callCount() === 4 &&
     JSON.parse(readFileSync(agyRan, 'utf8').trim().split('\n').at(-1)).args[0] === '--version')
 
