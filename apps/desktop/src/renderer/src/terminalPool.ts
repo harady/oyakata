@@ -20,7 +20,6 @@ import {
   isTerminalYenKey,
   osc52Text,
   terminalClipboardWrites,
-  type VendorId,
   type KeyStep,
   conversationIdFromHook,
   claudeStreamPlan,
@@ -42,14 +41,12 @@ import {
   claudeInputTyped,
   vendorCommand,
   vendorEnv,
-  type AppSettings,
   type Session,
-  type SessionStatus,
   type SessionWorktree,
   childrenAfter,
   describeChild,
 } from '@oyakata/core'
-import type { StatusSource, TerminalSize } from '../../shared/api'
+import type { TerminalSize } from '../../shared/api'
 import { TERMINAL_WINDOW_PREFIX } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
@@ -58,7 +55,9 @@ import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 import { droppedFiles } from './files'
 
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, lastInputAt, composing, typedAfterMail, firstMessages, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt } from './terminalState'
-import type { Drawing, Entry, StatusListener, KnownVendorSession } from './terminalTypes'
+import type { Drawing, Entry } from './terminalTypes'
+import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus } from './terminalStatus'
+import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted } from './terminalGoOn'
 import { sendWhenReady } from './terminalFirstMessage'
 import { typeMail, mailNotTypedWhy, mailNotNow } from './terminalMail'
 import { sendMessage, SUBMIT_AFTER_MS, SUBMIT_CHECK_MS, unsentInBox, goOnWords, pasteFiles } from './terminalSend'
@@ -73,6 +72,8 @@ export { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink, openWebLin
 export { clearSearch, onSearchResults, type FindOptions } from './terminalFind'
 export { screenLines } from './terminalScreen'
 export { typedPath, pasteWithoutSending, sendMessage } from './terminalSend'
+export { statusOf, onStatus } from './terminalStatus'
+export { noteShownSessions } from './terminalGoOn'
 export { sendWhenReady } from './terminalFirstMessage'
 export { typeMail, mailNotTypedWhy } from './terminalMail'
 export { looksAfter, inputWithin } from './terminalState'
@@ -83,7 +84,6 @@ export function setAppearance(next: Appearance): void {
   applyAppearance(next, safeFit)
 }
 
-const statusListeners = new Set<StatusListener>()
 const screenListeners = new Map<string, Set<() => void>>()
 
 /** Tells a view when a session's parsed screen may have changed. */
@@ -119,7 +119,7 @@ function wireIpc(): void {
     setupEnded(id, code)
     const e = entries.get(id)
     if (!e) {
-      if (drawnElsewhere.has(id)) setStatusElsewhere(id, 'exited')
+      if (drawnElsewhereHas(id)) setStatusElsewhere(id, 'exited')
       return
     }
     if (e.stream) e.exitError = error
@@ -241,97 +241,11 @@ function readScreenSoon(id: string, e: Drawing): void {
   }, SCREEN_SETTLE_MS)
 }
 
-/** A Codex turn ended: its conversation file has the turn's model, effort, permissions and tokens. */
-function readCodexInfo(id: string): void {
-  const vendorSessionId = knownVendorSessions().find((k) => k.sessionId === id)?.vendorSessionId
-  if (!vendorSessionId) return
-  void window.oyakata.readCodexInfo(vendorSessionId).then((info) => info && entries.has(id) && mergeInfo(id, info))
-}
-
 /** The user answered a permission prompt from the chat. */
 export function approvalAnswered(id: string): void {
   window.oyakata.approvalAnswered(id)
 }
 
-/** A session that could not start: there is no process to keep its status. */
-function notStarted(id: string): void {
-  const e = entries.get(id)
-  if (!e || e.status === 'exited') return
-  setStatus(id, 'exited')
-}
-
-// Sessions whose agent was in the middle of a turn when the app went away (quit, update,
-// crash): each is asked once to continue when it is resumed. The main process keeps the list
-// from the statuses, and keeps the computer awake while agents work.
-let interruptedAtStart: Promise<Set<string>> | null = null
-/** Whether a session's turn was cut short when the app last went away; true once per session. */
-async function wasInterrupted(sessionId: string): Promise<boolean> {
-  interruptedAtStart ??= window.oyakata.workingAtStart().then((ids) => new Set(ids), () => new Set<string>())
-  return (await interruptedAtStart).delete(sessionId)
-}
-
-/** Sessions whose turn to be asked to go on is asked about now, and those given it, and when, to be asked when next ready. */
-const goOnAsking = new Set<string>()
-const goOnGiven = new Map<string, number>()
-/**
- * A turn given and not taken this soon (the session no longer ready by then) is asked for again:
- * another may have been given its own since.
- */
-const GO_ON_GIVEN_MS = 5000
-/** How often a chat-only one waiting looks whether its turn has come. */
-const GO_ON_LOOK_MS = 1000
-/** The sessions the window shows in the panes of its workbench (see App.tsx). */
-let shownSessions = new Set<string>()
-
-/** The sessions the window shows now: one of them waiting to be asked to go on is asked first. */
-export function noteShownSessions(ids: readonly string[]): void {
-  shownSessions = new Set(ids)
-}
-
-/**
- * Whether a session waiting to be asked to go on may be asked now, ready for it: the main process
- * says whose turn it is, for every window together (one at a time, a while apart, with room on the
- * computer, one a window shows first: see goOnTurns.ts). Asked again and again while it waits; true
- * once it has been given its turn, lately (GO_ON_GIVEN_MS).
- */
-function goOnNow(sessionId: string): boolean {
-  const givenAt = goOnGiven.get(sessionId)
-  goOnGiven.delete(sessionId)
-  if (givenAt !== undefined && Date.now() - givenAt <= GO_ON_GIVEN_MS) return true
-  if (goOnAsking.has(sessionId)) return false
-  goOnAsking.add(sessionId)
-  // Counted from the asking, given no sooner: an answer long on its way is given long ago.
-  const askedAt = Date.now()
-  void window.oyakata
-    .goOnTurn(sessionId, shownSessions.has(sessionId))
-    .then((given) => {
-      if (given && entries.has(sessionId)) goOnGiven.set(sessionId, askedAt)
-    }, () => {})
-    .finally(() => goOnAsking.delete(sessionId))
-  return false
-}
-
-/**
- * The status of a session we have never taken up in this window, as the main process tells it.
- */
-const drawnElsewhere = new Map<string, SessionStatus>()
-
-function setStatusElsewhere(id: string, status: SessionStatus): void {
-  if (entries.has(id) || drawnElsewhere.get(id) === status) return
-  drawnElsewhere.set(id, status)
-  for (const l of statusListeners) l(id, status)
-}
-
-function setStatus(id: string, status: SessionStatus): void {
-  const e = entries.get(id)
-  if (!e) return
-  if (status !== e.status) e.mailScreenReplayed = e.noInputBoxSince = e.noInputBoxTold = undefined
-  if (e.vendor === 'codex' && e.status === 'working' && (status === 'waiting' || status === 'quiet')) readCodexInfo(id)
-  e.status = status
-  if (status !== 'not-started') e.starting = false
-  e.changes++
-  for (const l of statusListeners) l(id, status)
-}
 
 function ensure(session: Session): Entry {
   wireIpc()
@@ -345,7 +259,7 @@ function ensure(session: Session): Entry {
     stream: runsChatOnly(session),
   }
   entries.set(session.id, entry)
-  drawnElsewhere.delete(session.id)
+  forgetDrawnElsewhere(session.id)
   return entry
 }
 
@@ -1184,15 +1098,14 @@ export function dispose(sessionId: string): void {
 /** Lets go of cached terminal state after a process has been told to stop. */
 function forgetTerminal(sessionId: string): void {
   const e = entries.get(sessionId)
-  const drewElsewhere = drawnElsewhere.delete(sessionId)
+  const drewElsewhere = forgetDrawnElsewhere(sessionId)
   forgetWorking(sessionId)
   // Gone (removed, archived): it does not start by itself when its folder comes back.
   refusedForFolder.delete(sessionId)
   startedIn.delete(sessionId)
   outputAt.delete(sessionId)
   inputFreeAt.delete(sessionId)
-  goOnAsking.delete(sessionId)
-  goOnGiven.delete(sessionId)
+  forgetGoOn(sessionId)
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (e) {
@@ -1202,7 +1115,7 @@ function forgetTerminal(sessionId: string): void {
     entries.delete(sessionId)
   }
   // It no longer runs: a session brought back (from the archive) starts from not started.
-  if (e || drewElsewhere) for (const l of statusListeners) l(sessionId, 'not-started')
+  if (e || drewElsewhere) tellStatus(sessionId, 'not-started')
 }
 
 function disposeDrawing(id: string, e: Entry): void {
@@ -1240,10 +1153,7 @@ export async function disposeWhenStopped(sessionId: string): Promise<void> {
  * not heard (its terminal is gone), so it is forgotten here.
  */
 function forgetWorking(id: string): void {
-  // Not continued from the last time the app went away, if it was working then. (The main
-  // process forgets it from its own list once the state no longer lists it.)
-  interruptedAtStart ??= window.oyakata.workingAtStart().then((ids) => new Set(ids), () => new Set<string>())
-  void interruptedAtStart.then((ids) => ids.delete(id))
+  forgetInterrupted(id)
 }
 
 /**
@@ -1300,15 +1210,6 @@ export function messagePending(sessionId: string): boolean {
 export function drawsHere(sessionId: string): boolean {
   const d = entries.get(sessionId)?.drawing
   return !!d?.opened && !replaying(d)
-}
-
-export function statusOf(sessionId: string): SessionStatus {
-  return entries.get(sessionId)?.status ?? drawnElsewhere.get(sessionId) ?? 'not-started'
-}
-
-export function onStatus(listener: StatusListener): () => void {
-  statusListeners.add(listener)
-  return () => statusListeners.delete(listener)
 }
 
 /**
