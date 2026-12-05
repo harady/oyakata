@@ -6,9 +6,9 @@ import { openLocalPath, openUrl, revealPath } from './outsideApp'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
-import { mkdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { createConnection } from 'node:net'
-import { homedir, release, type, freemem, totalmem } from 'node:os'
+import { homedir, freemem, totalmem } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import {
@@ -73,7 +73,6 @@ import {
   isOwnGrokHookFile,
   conversationIdFromHook,
   quoteShellArg,
-  powershellWords,
   CODEX_GUIDE_POINTER,
   codexGuideConfig,
   codexSetsDeveloperInstructions,
@@ -96,7 +95,6 @@ import {
   CLI_SESSION_VAR,
   CLI_URL_VAR,
   CLI_RUNTIME_VAR,
-  AGENT_ENDED_MARK,
   readAgentEndedMark,
   type ClaudePeer,
   type ApprovalAnswer,
@@ -106,11 +104,8 @@ import {
   WINDOW_MIN_SIZE,
   subagentDescription,
   subagentMetaPath,
-  aboutLines,
   problemReportDraft,
   problemReportUrl,
-  REPOSITORY_URL,
-  type AboutFacts,
   type ScheduledTask,
   type ChatEntry,
   WORKBENCH_COLOR_HEX,
@@ -130,7 +125,10 @@ import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { findInChat, outlineChat, readChatPart, readCodexInfo, readConversation, readNewerChat, readOlderChat, readToolDetail, refreshChatFolders, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState, worktreeHasChanges } from './worktrees'
-import { repoOf, setSessionFolders } from './changes'
+import { setSessionFolders } from './changes'
+import { sessionPath, previewProjectRoot } from './pathChecks'
+import { findGitBash, hasPosixShellForClaude, hasWindowsWslShell, shellFor, withoutShell } from './shellLaunch'
+import { aboutFacts, showAbout } from './about'
 import { cleanArchivedWorktree, cleanArchivedWorktreeHead } from './worktrees'
 import { registerAgentCheckIpc } from './ipc/agentCheckIpc'
 import { registerChangesIpc } from './ipc/changesIpc'
@@ -184,7 +182,6 @@ import {
   setHostHookHandlers,
   spawnPipe,
   spawnTerminal,
-  startsShellAfter,
   stopSessionHostAndWait,
   stopSessionHostForUninstall,
   type HookHandlers,
@@ -395,82 +392,6 @@ function savedSettings(): AppSettings {
   }
 }
 
-/**
- * A path a session names, made whole: `~/` from the home folder, a relative one from the
- * session's folder. Null for anything that is not a usable path.
- */
-function sessionPath(path: unknown, cwd: unknown): string | null {
-  if (typeof path !== 'string' || !path || path.length > 1024 || /[\0\r\n]/.test(path)) return null
-  // Another computer's files are never looked at: Windows would connect to it, possibly
-  // handing it the user's sign-in, and could hang for long when it does not answer.
-  if (isNetworkPath(path)) return null
-  const home = path.startsWith('~/') || path.startsWith('~\\') ? join(homedir(), path.slice(2)) : path
-  const full = isAbsolute(home) || typeof cwd !== 'string' ? home : join(cwd, home)
-  return isNetworkPath(full) ? null : full
-}
-
-/**
- * Starts the vendor CLI inside the user's shell, so PATH and shims resolve as in a terminal.
- * A plain shell session starts the shell chosen in the settings, when there is one.
- */
-function shellFor(command: string, chosen?: { file: string; args: string[] }): { file: string; args: string[] } {
-  if (!command && chosen?.file) return { file: chosen.file, args: chosen.args }
-  // The shell stays open when the agent ends, and prints that it has (AGENT_ENDED_MARK), however
-  // it ends (Ctrl+C included).
-  const mark = AGENT_ENDED_MARK.slice(1, -1)
-  if (process.platform === 'win32') {
-    const args = ['-NoLogo']
-    if (command) args.push('-NoExit', '-Command', `try { ${command} } finally { [Console]::Write([char]27 + '${mark}' + [char]7) }`)
-    return { file: 'powershell.exe', args }
-  }
-  const sh = process.env.SHELL || '/bin/bash'
-  return command ? { file: sh, args: ['-l', '-c', `${command}; printf '\\033${mark}\\007'; exec ${sh} -l`] } : { file: sh, args: ['-l'] }
-}
-
-/** Checks for an installed WSL distribution without starting a distribution. */
-function hasWindowsWslShell(): Promise<boolean> {
-  const root = process.platform === 'win32' ? process.env.SystemRoot : undefined
-  if (!root) return Promise.resolve(false)
-  return new Promise((done) => {
-    execFileHidden(join(root, 'System32', 'wsl.exe'), ['--list', '--quiet'], { timeout: 4_000, maxBuffer: 64 * 1024, encoding: 'base64' }, (error, out) => {
-      if (error) return done(false)
-      const bytes = Buffer.from(out, 'base64')
-      // Some Windows builds print the list as UTF-16 even when output is piped.
-      done(bytes.toString(bytes.includes(0) ? 'utf16le' : 'utf8').trim().length > 0)
-    })
-  })
-}
-
-/**
- * On Windows, an agent started with no PowerShell waiting behind it, and PowerShell started in its
- * terminal once it ends (see HostSpawn.then): the same shell left open as with shellFor, without
- * the 75 MB or so of a PowerShell for every agent while it runs. Found as PowerShell finds it (on
- * PATH, with PATHEXT's endings; npm's .cmd files read for what they start), from the command's
- * words as PowerShell passes them. Null, for shellFor to run it in PowerShell as written: a
- * command beyond plain words (see powershellWords), a program not found there or not startable
- * so, and a session host of an earlier version, which starts no shell after.
- */
-async function withoutShell(command: string, env: Record<string, string>): Promise<{ file: string; args: string[]; then: { file: string; args: string[] } } | null> {
-  if (process.platform !== 'win32' || !command) return null
-  const words = powershellWords(command)
-  if (!words) return null
-  let started: { file: string; args: string[] }
-  try {
-    started = wordsCommand(words, { ...process.env, ...env })
-  } catch {
-    return null
-  }
-  if (!(await startsShellAfter())) return null
-  return { ...started, then: { file: 'powershell.exe', args: ['-NoLogo'] } }
-}
-
-async function previewProjectRoot(folder: string): Promise<string> {
-  if (!isAbsolute(folder) || isNetworkPath(folder)) throw new Error('The preview folder must be a local folder.')
-  const local = await realpath(folder)
-  if (isNetworkPath(local)) throw new Error('The preview folder must be a local folder.')
-  return (await repoOf(local))?.top ?? local
-}
-
 /** Per-session settings files for agent hooks. Recreated on every launch. */
 function hooksDir(): string {
   return join(app.getPath('userData'), 'session-hooks')
@@ -555,29 +476,6 @@ function claudeMessageName(vendorSessionId: string): string | null {
     if (peer) peers.push(peer)
   }
   return peerNameFor(peers, vendorSessionId)
-}
-
-/**
- * The Git Bash on this computer, found the way Claude Code finds it: the path it is told, then the
- * bin folder of a git.exe on PATH, then the default install folder. Null when there is none.
- */
-function findGitBash(): string | null {
-  if (process.platform !== 'win32') return null
-  const candidates = [process.env.CLAUDE_CODE_GIT_BASH_PATH ?? '']
-  for (const dir of (process.env.PATH ?? '').split(';')) {
-    if (existsSync(join(dir, 'git.exe'))) candidates.push(join(dir, '..', 'bin', 'bash.exe'), join(dir, '..', '..', 'bin', 'bash.exe'))
-  }
-  candidates.push(join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe'))
-  const found = candidates.find((c) => c && existsSync(c))
-  return found ? resolve(found) : null
-}
-
-/**
- * Whether Claude Code can run a POSIX status line script here. On Windows it
- * runs status lines in Git Bash.
- */
-function hasPosixShellForClaude(): boolean {
-  return process.platform !== 'win32' || findGitBash() !== null
 }
 
 /**
@@ -2292,7 +2190,7 @@ function runMenuAction(action: unknown, w: BrowserWindow | null): void {
     case 'close': return w.close()
     case 'quit': return app.quit()
     case 'about':
-      void showAbout(w)
+      void showAbout(w, productName, hiddenWindow, uiLanguage)
       return
     case 'logs':
       void openLocalPath(logsFolder())
@@ -2307,54 +2205,6 @@ function runMenuAction(action: unknown, w: BrowserWindow | null): void {
       return
     }
   }
-}
-
-declare const __BUILD_COMMIT__: string
-declare const __BUILD_DATE__: string
-
-/** The facts of this build, for the About box. */
-function aboutFacts(): AboutFacts {
-  return {
-    version: app.getVersion(),
-    commit: __BUILD_COMMIT__,
-    built: __BUILD_DATE__,
-    electron: process.versions.electron ?? '',
-    chromium: process.versions.chrome ?? '',
-    node: process.versions.node,
-    v8: process.versions.v8,
-    os: `${type()} ${process.arch} ${release()}`,
-  }
-}
-
-function aboutText(): string {
-  return `${productName}\n${aboutLines(aboutFacts()).join('\n')}`
-}
-
-/**
- * The About box: the facts only, with Copy to put them in a bug report and a link to the
- * source. In a test run, what it would show is noted instead.
- */
-async function showAbout(w: BrowserWindow): Promise<void> {
-  const text = aboutText()
-  const [, ...facts] = text.split('\n')
-  if (hiddenWindow) {
-    ;(globalThis as { oyakataTestAbout?: unknown }).oyakataTestAbout = text
-    return
-  }
-  const ja = uiLanguage === 'ja'
-  const buttons = ja ? ['OK', 'コピー', 'GitHub'] : ['OK', 'Copy', 'GitHub']
-  const { response } = await dialog.showMessageBox(w, {
-    type: 'info',
-    title: ja ? `${productName} について` : `About ${productName}`,
-    message: productName,
-    detail: facts.join('\n'),
-    buttons,
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  })
-  if (response === 1) clipboard.writeText(text)
-  if (response === 2) void openUrl(REPOSITORY_URL)
 }
 
 /**
