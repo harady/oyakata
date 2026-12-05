@@ -3,7 +3,7 @@
 // are asked to go on as they resume: Enter is pressed again while the box still holds that message,
 // whatever is reported meanwhile and with its view behind another workbench, until it is sent; never
 // once someone has typed there (from the paste on), nor while they put words together with an IME.
-// A message from another session then goes in as usual.
+// A message from another session meanwhile does not go in over it, and goes in as its own message after.
 import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -169,9 +169,28 @@ try {
   // Let the hidden terminal take the next slot. The dropped Enters and view retention still use
   // the real renderer and stand-in clocks.
   await advanceMainTime(app, GAP_MS)
-  // Behind: Enter is pressed again until the stand-in, ready at last, takes it.
+  // Someone opens the sender's tab (its terminal starts, and writes where to send from).
+  await page.getByText('Sender', { exact: true }).first().click()
+  const cliFile = join(sender, 'cli-url')
+  assert(await until(() => existsSync(cliFile) && readFileSync(cliFile, 'utf8').startsWith('http')))
+  const send = async (message) => {
+    const sent = await fetch(readFileSync(cliFile, 'utf8'), {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ session: 's-sender', args: ['session', 'send', '--to', behind.title, '--message', message] }),
+    }).then((r) => r.json())
+    assert.equal(sent.ok, true, JSON.stringify(sent))
+  }
+  // Behind: the request to go on is pasted, its Enter not heard yet (the agent is not ready). A
+  // message from another session comes meanwhile: it does not go in over the request in the box.
+  assert(await until(() => given(behind).includes('paste'), GAP_MS + 20_000), 'the request to go on should be pasted behind')
+  const early = 'A word while the request waits in the box.'
+  await send(early)
+  await new Promise((done) => setTimeout(done, 3000))
+  assert.equal(read(behind.cwd, 'submitted').includes(early), false, 'the message should not go in over the request in the box')
+  assert.equal(given(behind).filter((x) => x === 'paste').length, 1, 'nothing more should be pasted over the request: ' + given(behind).join(', '))
+  // Enter is pressed again until the stand-in, ready at last, takes it.
   assert(await until(() => read(behind.cwd, 'submitted').includes(goOn), GAP_MS + READY_MS + 20_000),
-    `the request to go on should be sent once its agent is ready (Enters: ${read(behind.cwd, 'enters').split('\n').filter(Boolean).join(', ')})`)
+    `the request to go on should be sent once its agent is ready (Enters: ${given(behind).join(', ')})`)
   const enters = given(behind).filter((x) => x !== 'paste')
   const turns = readFileSync(`${roomFile}.turns`, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
   const order = turns.map(({ sessionId }) => sessionId)
@@ -182,17 +201,15 @@ try {
   assert(enters.filter((e) => e === 'dropped').length >= 3, `Enter should have been pressed again while it was getting ready: ${enters.join(', ')}`)
   console.log(`The request to go on was sent after ${enters.length - 1} Enters went unheard.`)
   // Then a message from another session goes in, as usual, nothing left in the box.
-  await page.getByText('Sender', { exact: true }).first().click()
-  const cliFile = join(sender, 'cli-url')
-  assert(await until(() => existsSync(cliFile) && readFileSync(cliFile, 'utf8').startsWith('http')))
   const message = 'A word after the restart.'
-  const sent = await fetch(readFileSync(cliFile, 'utf8'), {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ session: 's-sender', args: ['session', 'send', '--to', behind.title, '--message', message] }),
-  }).then((r) => r.json())
-  assert.equal(sent.ok, true, JSON.stringify(sent))
+  await send(message)
   assert(await until(() => read(behind.cwd, 'submitted').includes(message), 30_000), 'the message should go in: ' + read(behind.cwd, 'submitted'))
+  assert(await until(() => read(behind.cwd, 'submitted').includes(early), 30_000), 'the message that waited should go in too: ' + read(behind.cwd, 'submitted'))
   assert.equal(read(behind.cwd, 'submitted').split(goOn).length - 1, 1, 'the request to go on went in once')
+  // Each went in alone, as its own message (never one box holding both).
+  const messages = read(behind.cwd, 'submitted').split('---').map((m) => m.trim()).filter(Boolean)
+  assert.equal(messages.filter((m) => m.includes(goOn) || m.includes(early) || m.includes(message)).length, 3, 'three messages in all: ' + JSON.stringify(messages))
+  assert(messages.every((m) => [goOn, early, message].filter((x) => m.includes(x)).length <= 1), 'no message should hold two: ' + JSON.stringify(messages))
   // In front, its agent ready long since: nothing was entered after someone's key, nor while
   // someone put words together, so nothing was sent from either box.
   const typedIn = given(typed)
