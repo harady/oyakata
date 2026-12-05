@@ -14,6 +14,7 @@ import {
   setNewSessionDefaults,
   setShellCommand,
   WINDOWS_SHELL_PRESETS,
+  windowsShellCommand,
   setWorktreeFolder,
   setBranchPrefix,
   worktreeOptions,
@@ -1114,10 +1115,14 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
 function ShellRow(props: { settings: AppSettings | undefined; update: Update }) {
   const [draft, setDraft] = useState(props.settings?.shell ?? '')
   const [wsl, setWsl] = useState(false)
+  const [gitBash, setGitBash] = useState<string | null>(null)
   const windows = window.oyakata.platform === 'win32'
   useEffect(() => {
     if (!windows) return
     let live = true
+    void window.oyakata.findGitBash().then((found) => {
+      if (live) setGitBash(found)
+    })
     void window.oyakata.hasWindowsWslShell().then((available) => {
       if (live) setWsl(available)
     })
@@ -1125,7 +1130,8 @@ function ShellRow(props: { settings: AppSettings | undefined; update: Update }) 
   }, [windows])
   const presets = [
     { command: '', label: 'System default' },
-    ...WINDOWS_SHELL_PRESETS.filter((preset) => wsl || preset.id !== 'wsl'),
+    ...WINDOWS_SHELL_PRESETS.filter((preset) => (wsl || preset.id !== 'wsl') && (gitBash || preset.id !== 'git-bash'))
+      .map((preset) => ({ command: windowsShellCommand(preset, gitBash), label: preset.label })),
   ]
   const isPreset = presets.some((preset) => preset.command === draft)
   const save = (command: string) => props.update((s) => setShellCommand(s, command))

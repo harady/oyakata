@@ -294,6 +294,19 @@ try {
 
   await shot('attention-3-pinned.png')
 
+  // By hand: a session dropped on another's row goes under it; dropped on its folder's heading, out again.
+  await row('A shell').dragTo(row('Other work'))
+  check('it is kept under the one it was dropped on', await until(page, async () => sessionOf('s_shell').nestedUnder === 's_other'))
+  check('and listed right under it, a step in', await until(page, async () => { const o = await order(); return o.indexOf('A shell') === o.indexOf('Other work') + 1 }), (await order()).join(','))
+  menu = await openMenu('A shell')
+  check('a session under another can be taken out from its menu', (await menu.locator('.mi-label').allInnerTexts()).includes('Take out from under'))
+  await menu.locator('.menu-item', { hasText: 'Take out from under' }).click()
+  check('taking it out is kept', await until(page, async () => sessionOf('s_shell').nestedUnder === ''))
+  await row('A shell').dragTo(row('Other work'))
+  check('and it can go under again', await until(page, async () => sessionOf('s_shell').nestedUnder === 's_other'))
+  await row('A shell').dragTo(page.locator('.project-head').first())
+  check('dropped on a folder heading it comes out', await until(page, async () => sessionOf('s_shell').nestedUnder === ''))
+
   // Removing a session says what is left of its conversation.
   const removeItem = (m) => m.locator('.menu-item', { hasText: 'Remove…' })
   menu = await openMenu('A shell')

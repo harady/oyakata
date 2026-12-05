@@ -141,7 +141,7 @@ import { projectPreviewLaunch, projectPreviews, reservePreviewPort } from './pro
 import { clearBrowserCookies, clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
 import { pullRequestPage, pullRequestsOf, viewPullRequest, pullRequestChecks, fixChecksText, pullRequestActivity, githubBudget, changePullRequestState, githubIssues, pullRequestCheckLog, listPullRequestReviewComments, pullRequestReviewActor, writePullRequestReviewComment } from './pullRequests'
-import { findPastClaudeConversation, listPastConversations, pastConversationDetails, pastTranscript } from './history'
+import { findPastClaudeConversation, launchParentOf, listPastConversations, pastConversationDetails, pastTranscript } from './history'
 import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from './claudeResume'
 import { copyFileToClipboard } from './fileClipboard'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
@@ -327,6 +327,9 @@ if (!isFirstInstance) {
 }
 
 const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
+// A test run asked to (OYAKATA_NO_GPU=1, set by the gate while a person is at the computer) draws in
+// software, so the graphics card stays the person's. Otherwise it draws as the app does for real.
+if (hiddenWindow && process.env.OYAKATA_NO_GPU === '1') app.disableHardwareAcceleration()
 // A test run never shows the system's error box for an error nothing caught (it would be on the
 // screen of the person at the computer, and wait for them): it is written to the log, and to the
 // file a run of the checks names (OYAKATA_E2E_UNCAUGHT), which fails the check that caused it.
@@ -542,17 +545,26 @@ function claudeMessageName(vendorSessionId: string): string | null {
 }
 
 /**
- * Whether Claude Code can run a POSIX status line script here. On Windows it
- * runs status lines in Git Bash, found the way Claude Code finds it.
+ * The Git Bash on this computer, found the way Claude Code finds it: the path it is told, then the
+ * bin folder of a git.exe on PATH, then the default install folder. Null when there is none.
  */
-function hasPosixShellForClaude(): boolean {
-  if (process.platform !== 'win32') return true
+function findGitBash(): string | null {
+  if (process.platform !== 'win32') return null
   const candidates = [process.env.CLAUDE_CODE_GIT_BASH_PATH ?? '']
   for (const dir of (process.env.PATH ?? '').split(';')) {
     if (existsSync(join(dir, 'git.exe'))) candidates.push(join(dir, '..', 'bin', 'bash.exe'), join(dir, '..', '..', 'bin', 'bash.exe'))
   }
   candidates.push(join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe'))
-  return candidates.some((c) => c && existsSync(c))
+  const found = candidates.find((c) => c && existsSync(c))
+  return found ? resolve(found) : null
+}
+
+/**
+ * Whether Claude Code can run a POSIX status line script here. On Windows it
+ * runs status lines in Git Bash.
+ */
+function hasPosixShellForClaude(): boolean {
+  return process.platform !== 'win32' || findGitBash() !== null
 }
 
 /**
@@ -1309,6 +1321,7 @@ function registerIpc(): void {
   // Past conversations of the agents, from their own files (the History tab, the jump palette).
   ipcMain.handle('history:list', (_e, limit: unknown, fresh: unknown, vendors: unknown) => listPastConversations(limit, fresh, vendors))
   ipcMain.handle('history:details', (_e, file: unknown, vendor: unknown) => pastConversationDetails(file, vendor))
+  ipcMain.handle('history:launchParent', (_e, vendorSessionId: unknown) => launchParentOf(vendorSessionId))
   ipcMain.handle('history:transcript', (_e, file: unknown, vendor: unknown) => pastTranscript(file, vendor))
   ipcMain.handle('worktree:of', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? worktreeOf(folder) : null))
   ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) ? gitHead(folder) : null))
@@ -1436,6 +1449,7 @@ function registerIpc(): void {
   // Which of the other agents' programs are here, all looked for at once.
   ipcMain.handle('agent:find', (_e, commands: unknown, force: unknown) => findCommands(Array.isArray(commands) ? commands.slice(0, 64) : [], force === true))
   ipcMain.handle('shell:wsl-available', () => hasWindowsWslShell())
+  ipcMain.handle('shell:git-bash-path', () => findGitBash())
   ipcMain.handle('agent:check', (_e, vendor: VendorId, command: unknown, force: boolean, cwd: unknown, light: unknown) => {
     if (!hasLaunchOptions(vendor)) return { vendor, command: '', installed: null, signIn: 'unknown', models: [], defaults: {} }
     const folder = typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined
@@ -2392,7 +2406,17 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
   appWindows.set(page.id, me)
   if (workbenchId) tellWorkbenchesShown()
 
-  if (hiddenWindow) w.once('ready-to-show', () => w.showInactive())
+  if (hiddenWindow) {
+    // Windows makes a new window no larger than the screen. A computer that runs the tests with
+    // no one signed in has a 1024×768 screen, so the size asked for is set again once shown.
+    const width = beside?.width ?? WINDOW_DEFAULT_SIZE.width
+    const height = beside?.height ?? WINDOW_DEFAULT_SIZE.height
+    w.once('ready-to-show', () => {
+      w.showInactive()
+      const [shownWidth, shownHeight] = w.getSize()
+      if (shownWidth !== width || shownHeight !== height) w.setSize(width, height)
+    })
+  }
   if (place?.maximized) w.maximize()
   // Saved in test runs too (to their own data folder), so the saving can be checked.
   keepWindowPlace(w, () => me.workbenchId, again?.entry)
@@ -2655,6 +2679,7 @@ let workbenchesTold = new Map<number, string>()
  * workbench it shows at the lower right. Made again only when the colour changes; a window that
  * shows no coloured workbench keeps the app's icon. (macOS and Linux show the app's icon for all.)
  */
+const MARK_ICON_PX = 256
 const markedWith = new WeakMap<BrowserWindow, string>()
 let baseIcon: Promise<Electron.NativeImage | null> | null = null
 function markWindowIcon(win: BrowserWindow, color: unknown): void {
@@ -2666,8 +2691,10 @@ function markWindowIcon(win: BrowserWindow, color: unknown): void {
   void baseIcon.then((icon) => {
     if (!icon || win.isDestroyed()) return
     if (!hex) return void win.setIcon(icon)
-    const { width } = icon.getSize()
-    win.setIcon(nativeImage.createFromBitmap(withDot(icon.toBitmap(), width, hex), { width, height: width }))
+    // Alt+Tab asks for the large icon, bigger than 32 px on a high-density screen; a 32 px picture is
+    // stretched there. So the dot is drawn on a 256 px copy and the system scales that down to each size.
+    const big = icon.resize({ width: MARK_ICON_PX, height: MARK_ICON_PX, quality: 'best' })
+    win.setIcon(nativeImage.createFromBitmap(withDot(big.toBitmap(), MARK_ICON_PX, hex), { width: MARK_ICON_PX, height: MARK_ICON_PX }))
   })
 }
 

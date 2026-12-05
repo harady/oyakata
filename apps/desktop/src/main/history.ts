@@ -7,12 +7,13 @@ export interface PastConversationList {
   more: boolean
 }
 
-export type HistoryResponse = PastConversationList | PastConversationDetails | PastTranscript | PastConversation | null
+export type HistoryResponse = { launchParent: string | null } | PastConversationList | PastConversationDetails | PastTranscript | PastConversation | null
 export type HistoryRequest =
   | { kind: 'list'; limit: unknown; fresh: unknown; vendors?: unknown }
   | { kind: 'details'; file: unknown; vendor: unknown }
   | { kind: 'transcript'; file: unknown; vendor: unknown }
   | { kind: 'find-claude'; vendorSessionId: string }
+  | { kind: 'launch-parent'; vendorSessionId: unknown }
 
 let worker: Worker | null = null
 let nextId = 0
@@ -69,6 +70,12 @@ export async function pastConversationDetails(file: unknown, vendor: unknown): P
 export async function findPastClaudeConversation(vendorSessionId: string): Promise<PastConversation | null> {
   const result = await ask({ kind: 'find-claude', vendorSessionId })
   return result && 'vendor' in result ? result : null
+}
+
+/** Where a Claude Code conversation was launched from (a vendor session ID, '' when not), or null when its record is not found. */
+export async function launchParentOf(vendorSessionId: unknown): Promise<string | null> {
+  const result = await ask({ kind: 'launch-parent', vendorSessionId })
+  return result && 'launchParent' in result ? result.launchParent : null
 }
 
 export async function pastTranscript(file: unknown, vendor: unknown): Promise<PastTranscript | null> {

@@ -365,6 +365,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Shell preset': 'シェルの選択',
   'System default': 'システムの既定',
   'Windows PowerShell': 'Windows PowerShell',
+  'Git Bash': 'Git Bash',
   'Command Prompt': 'コマンド プロンプト',
   'Custom command': 'カスタム コマンド',
   'The shell Shell sessions start, with its arguments; a path with spaces goes in quotes. New Shell sessions use it; agents start in the default shell.':
@@ -448,6 +449,9 @@ export const ja: Readonly<Record<string, string>> = {
   'Mark all sessions as read': 'すべてのセッションを既読にする',
   Unpin: '固定を外す',
   'Pin to the top': '上に固定する',
+  'Take out from under': '下から外す',
+  'Put under {name}': '「{name}」の下に入れる',
+  'Take {count} selected sessions out from under': '選択中の {count} 件を下から外す',
   Unarchive: 'アーカイブから戻す',
   Archive: 'アーカイブする',
   'Archived "{title}"': '「{title}」をアーカイブしました',
