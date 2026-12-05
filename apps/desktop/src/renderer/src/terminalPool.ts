@@ -5,18 +5,15 @@
 // in the session host, so a later view can replay the output.
 
 import { FitAddon } from '@xterm/addon-fit'
-import { SearchAddon, type ISearchOptions } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
-import { Terminal, type IBufferLine, type ILink, type ITheme } from '@xterm/xterm'
+import { Terminal, type ITheme } from '@xterm/xterm'
 import { quietSelectionRedraws } from './xtermQuietSelection'
 import { muteReplayReplies } from './xtermReplayInput'
-import { LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
+import type { TerminalLink } from './chatTerminal'
 import { streamingReplyOf } from './streamingReplies'
 import {
   chatPastes,
   claudePermissionOnScreen,
-  findPathsInLine,
-  mergeAgentInfo,
   shellLaunch,
   windowsShellPreset,
   folderTrustedHere,
@@ -27,7 +24,6 @@ import {
   osc52Text,
   terminalClipboardWrites,
   terminalDropPastes,
-  type AgentInfo,
   type VendorId,
   type ChatAttachment,
   type KeyStep,
@@ -62,7 +58,6 @@ import {
   type SessionWorktree,
   childrenAfter,
   describeChild,
-  type AgentChild,
   type MailNotNow,
   screenShape,
 } from '@oyakata/core'
@@ -73,12 +68,19 @@ import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
 import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
-import { droppedFiles, openFile } from './files'
-import { openInBrowser } from './browserOpen'
+import { droppedFiles } from './files'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
 
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions } from './terminalState'
 import type { Drawing, Entry, StatusListener, KnownVendorSession } from './terminalTypes'
+import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo } from './terminalStores'
+import { hoveredLink, clearHoveredFor, showLinkMenu, openLink, pointAt, providePathLinks } from './terminalLinks'
+import { findMatch, type FindOptions } from './terminalFind'
+
+// What other files use of these lives with their owners now; the pool stays the one place they import from.
+export { childrenOf, childrenVersion, onChildren, infoOf, onInfo } from './terminalStores'
+export { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink, openWebLink, openTerminalLink } from './terminalLinks'
+export { clearSearch, onSearchResults, type FindOptions } from './terminalFind'
 
 /** The shell each Shell session's terminal was started with (changing the setting does not change a running one). One started before this was kept is not here: its shell is not known. */
 const STARTED_SHELL_KEY = 'oyakata:started-shell:'
@@ -326,68 +328,6 @@ export function looksAfter(sessionId: string): boolean {
   return owned.has(sessionId)
 }
 
-// --- Subagents ----------------------------------------------------------------------
-// The subagents each session's agent runs now (see core's subagents), for the sidebar.
-
-const NO_CHILDREN: readonly AgentChild[] = []
-const children = new Map<string, readonly AgentChild[]>()
-const childListeners = new Set<() => void>()
-let childrenChanges = 0
-
-function setChildren(id: string, list: readonly AgentChild[]): void {
-  if (list === (children.get(id) ?? NO_CHILDREN)) return
-  if (list.length) children.set(id, list)
-  else children.delete(id)
-  childrenChanges += 1
-  for (const l of childListeners) l()
-}
-
-export function childrenOf(sessionId: string): readonly AgentChild[] {
-  return children.get(sessionId) ?? NO_CHILDREN
-}
-
-/** Counts the changes, for useSyncExternalStore. */
-export function childrenVersion(): number {
-  return childrenChanges
-}
-
-/** Called whenever any session's subagents change. */
-export function onChildren(listener: () => void): () => void {
-  childListeners.add(listener)
-  return () => childListeners.delete(listener)
-}
-
-// --- What an agent says about itself -------------------------------------------
-// Its model, effort, permission mode, fast mode and context usage, as it reports them
-// (see core's agentInfo). Reset at each start, so the first reading is what it began with.
-
-type InfoListener = (sessionId: string, info: AgentInfo | undefined, before: AgentInfo | undefined) => void
-const infos = new Map<string, AgentInfo>()
-const infoListeners = new Set<InfoListener>()
-
-function setInfo(id: string, info: AgentInfo | undefined): void {
-  const before = infos.get(id)
-  if (info) infos.set(id, info)
-  else infos.delete(id)
-  for (const l of infoListeners) l(id, info, before)
-}
-
-function mergeInfo(id: string, next: AgentInfo): void {
-  const before = infos.get(id)
-  const merged = mergeAgentInfo(before, next)
-  if (JSON.stringify(merged) !== JSON.stringify(before)) setInfo(id, merged)
-}
-
-export function infoOf(sessionId: string): AgentInfo | undefined {
-  return infos.get(sessionId)
-}
-
-/** Called with what a session says about itself each time it changes, and what it said before. */
-export function onInfo(listener: InfoListener): () => void {
-  infoListeners.add(listener)
-  return () => infoListeners.delete(listener)
-}
-
 /** How long Claude Code's screen is left to settle before its bottom lines are read. */
 const SCREEN_SETTLE_MS = 300
 
@@ -572,7 +512,7 @@ function makeDrawing(session: Session, e: Entry): Drawing {
       leave: () => pointAt(host, null, null),
     }),
   )
-  term.registerLinkProvider({ provideLinks: (y, done) => providePathLinks(term, session, host, y, done) })
+  term.registerLinkProvider({ provideLinks: (y, done) => providePathLinks(term, session, host, y, done, () => startedIn.get(session.id) ?? session.cwd) })
   // A program in it (an editor, tmux, an agent's copy command) puts text on the clipboard with OSC
   // 52, unless that is turned off in the settings. It is never let read the clipboard back.
   term.parser.registerOscHandler(52, (data) => {
@@ -584,8 +524,9 @@ function makeDrawing(session: Session, e: Entry): Drawing {
   host.addEventListener('contextmenu', (ev) => {
     ev.preventDefault()
     const at = { x: ev.clientX, y: ev.clientY }
-    if (hovered?.sessionId === session.id) {
-      showLinkMenu(ev, hovered)
+    const hover = hoveredLink()
+    if (hover?.sessionId === session.id) {
+      showLinkMenu(ev, hover)
     } else {
       window.dispatchEvent(new CustomEvent(TERMINAL_MENU_EVENT, { detail: { sessionId: session.id, ...at } }))
     }
@@ -683,7 +624,7 @@ async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   startedIn.set(session.id, session.cwd)
   setChildren(session.id, NO_CHILDREN)
   // A new process: what it says about itself starts over.
-  if (infos.has(session.id)) setInfo(session.id, undefined)
+  clearInfo(session.id)
   // Running still in the session host the app left running when it last went: taken up as it
   // runs, drawn again from what it printed lately, not started again.
   e.exitError = undefined
@@ -2018,7 +1959,7 @@ function forgetTerminal(sessionId: string): void {
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (e) {
-    if (infos.has(sessionId)) setInfo(sessionId, undefined)
+    clearInfo(sessionId)
     disposeDrawing(sessionId, e)
     scheduleRelease()
     entries.delete(sessionId)
@@ -2038,7 +1979,7 @@ function disposeDrawing(id: string, e: Entry): void {
   d.term.dispose()
   d.host.remove()
   screenChanged(id)
-  if (hovered?.sessionId === id) hovered = null
+  clearHoveredFor(id)
 }
 
 /**
@@ -2152,6 +2093,11 @@ export function holdTerminalSizes(hold: boolean): void {
   if (!hold) for (const { drawing } of entries.values()) if (drawing) safeFit(drawing)
 }
 
+/** Finds the next (1) or previous (-1) match in a session's terminal, marking them all. False when there is none. */
+export function find(sessionId: string, query: string, options: FindOptions, direction: 1 | -1): boolean {
+  return findMatch(sessionId, query, options, direction, appearance)
+}
+
 function safeFit(e: Drawing): void {
   if (holdingSizes || !e.opened || replaying(e) || e.host.parentElement === currentPool()) return
   // A terminal behind the chat view is hidden: it keeps its last size, rather than being
@@ -2162,187 +2108,6 @@ function safeFit(e: Drawing): void {
   } catch {
     // Fitting fails while the element has no size; the next resize fixes it.
   }
-}
-
-// --- Search ---------------------------------------------------------------------
-
-/** How matches are marked, in each theme: all of them, and the current one more strongly. */
-const SEARCH_MARKS = {
-  light: { matchBackground: '#ffe9a8', activeMatchBackground: '#ffb84d', matchOverviewRuler: '#e0b000', activeMatchColorOverviewRuler: '#e07000' },
-  dark: { matchBackground: '#5c4a12', activeMatchBackground: '#9a5a00', matchOverviewRuler: '#b08800', activeMatchColorOverviewRuler: '#e07000' },
-} as const
-
-function searchMarks() {
-  const foreground = appearance.palette?.foreground
-  if (!foreground || appearance.forcedColors) return SEARCH_MARKS[appearance.theme === 'light' ? 'light' : 'dark']
-  const rgb = Number.parseInt(foreground.slice(1), 16)
-  const brightness = 0.299 * (rgb >> 16) + 0.587 * ((rgb >> 8) & 255) + 0.114 * (rgb & 255)
-  return SEARCH_MARKS[brightness < 128 ? 'light' : 'dark']
-}
-
-export interface FindOptions {
-  caseSensitive: boolean
-  regex: boolean
-  /** While typing: stay on the current match when it still matches. */
-  incremental?: boolean
-}
-
-function searchOf(e: Drawing): SearchAddon {
-  if (!e.search) {
-    e.search = new SearchAddon()
-    e.term.loadAddon(e.search)
-  }
-  return e.search
-}
-
-/** Finds the next (1) or previous (-1) match in a session's terminal, marking them all. False when there is none. */
-export function find(sessionId: string, query: string, options: FindOptions, direction: 1 | -1): boolean {
-  const e = entries.get(sessionId)?.drawing
-  if (!e || !query) return false
-  const search = searchOf(e)
-  const opts: ISearchOptions = {
-    caseSensitive: options.caseSensitive,
-    regex: options.regex,
-    incremental: options.incremental,
-    decorations: searchMarks(),
-  }
-  try {
-    return direction > 0 ? search.findNext(query, opts) : search.findPrevious(query, opts)
-  } catch {
-    // A regular expression still being typed may not be valid yet.
-    return false
-  }
-}
-
-/** Takes the marks of a search away. */
-export function clearSearch(sessionId: string): void {
-  const e = entries.get(sessionId)?.drawing
-  e?.search?.clearDecorations()
-  e?.term.clearSelection()
-}
-
-/** Called with the current match (from 0) and how many there are, each time a search changes them. */
-export function onSearchResults(sessionId: string, listener: (index: number, count: number) => void): () => void {
-  const e = entries.get(sessionId)?.drawing
-  if (!e) return () => {}
-  const sub = searchOf(e).onDidChangeResults(({ resultIndex, resultCount }) => listener(resultIndex, resultCount))
-  return () => sub.dispose()
-}
-
-// --- Links ----------------------------------------------------------------------
-
-// A link, and the event asking for its menu, are the chat view's too (see chatTerminal.ts).
-export { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink } from './chatTerminal'
-import { PREVIEW_HTML_LINK_EVENT } from './chatTerminal'
-
-/** The link under the pointer, for a right-click. */
-let hovered: TerminalLink | null = null
-
-/** The same actions are available from a web link's plain click and from a right-click. */
-function showLinkMenu(e: MouseEvent, link: TerminalLink): void {
-  const detail = { link, x: e.clientX, y: e.clientY, terminalSessionId: link.sessionId }
-  window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail }))
-}
-
-/** Modifier-click opens directly. The web-link setting only affects an unmodified click. */
-function openLink(e: MouseEvent, link: TerminalLink, term?: Terminal): void {
-  if (e.button !== 0) return
-  if (e.ctrlKey || e.metaKey) {
-    if (link.kind === 'url') openWebLink(link.target, e.shiftKey)
-    // An HTML file is shown beside the session when it is in its folder, as from the chat.
-    else if (/\.html?$/i.test(link.target)) window.dispatchEvent(new CustomEvent(PREVIEW_HTML_LINK_EVENT, { detail: link }))
-    else openTerminalLink(link)
-  } else if (link.kind === 'url' && /^https?:\/\//i.test(link.target) &&
-    term?.modes.mouseTrackingMode === 'none' && !term.hasSelection() && !e.altKey && !e.shiftKey) {
-    const action = settingsSource()?.terminalUrlClick
-    if (action === 'open') openWebLink(link.target, false)
-    else if (action !== 'modifier') showLinkMenu(e, link)
-  }
-}
-
-export function openWebLink(url: string, alternate: boolean): void {
-  if (!/^https?:\/\//i.test(url)) return
-  const inApp = settingsSource()?.browserLinksInApp === true
-  if (inApp !== alternate) openInBrowser(url)
-  else window.open(url)
-}
-
-/** Opens a web address in the browser, or a file the way the app opens files. */
-export function openTerminalLink(link: TerminalLink): void {
-  if (link.kind === 'url') {
-    // The main process sends http and https addresses to the browser and nothing else.
-    if (/^https?:\/\//i.test(link.target)) window.open(link.target)
-  } else {
-    void openFile(link.target, link.cwd)
-  }
-}
-
-/** The pointer is on a link (or left it): remember it for a right-click, and say how it opens. */
-function pointAt(host: HTMLElement, e: MouseEvent | null, link: TerminalLink | null): void {
-  hovered = e ? link : null
-  if (!e) host.title = ''
-  else if (link?.kind !== 'url' || !/^https?:\/\//i.test(link.target)) host.title = t('Ctrl+click to open')
-  else {
-    const action = settingsSource()?.terminalUrlClick
-    host.title = t(action === 'open' ? 'Click to open' : action === 'modifier' ? 'Ctrl+click to open' : 'Click for link actions')
-  }
-}
-
-/** Files on disk this session's output names, checked once each. */
-const fileChecks = new Map<string, Promise<boolean>>()
-
-function fileExists(path: string, cwd: string): Promise<boolean> {
-  const key = `${cwd}\0${path}`
-  let check = fileChecks.get(key)
-  if (!check) {
-    check = window.oyakata.fileExists(path, cwd)
-    fileChecks.set(key, check)
-    // A file made later gets its link once this answer is forgotten.
-    setTimeout(() => fileChecks.delete(key), 30_000)
-  }
-  return check
-}
-
-/** A line's text, and the cell each character starts in (wide characters take two cells). */
-function lineCells(line: IBufferLine, cols: number): { text: string; cells: number[] } {
-  let text = ''
-  const cells: number[] = []
-  for (let x = 0; x < cols; x++) {
-    const cell = line.getCell(x)
-    if (!cell || cell.getWidth() === 0) continue
-    const chars = cell.getChars() || ' '
-    for (let i = 0; i < chars.length; i++) cells.push(x)
-    text += chars
-  }
-  cells.push(cols)
-  return { text, cells }
-}
-
-/** Links for the file paths on a line of the terminal (1-based `y`) that are there on disk. */
-function providePathLinks(term: Terminal, session: Session, host: HTMLElement, y: number, done: (links: ILink[] | undefined) => void): void {
-  const line = term.buffer.active.getLine(y - 1)
-  if (!line) return done(undefined)
-  const { text, cells } = lineCells(line, term.cols)
-  const found = findPathsInLine(text)
-  if (!found.length) return done(undefined)
-  // The folder it runs in now: a session moved to another folder keeps its terminal.
-  const cwd = startedIn.get(session.id) ?? session.cwd
-  void Promise.all(found.map((f) => fileExists(f.path, cwd))).then((there) => {
-    const links = found.flatMap((f, i): ILink[] => {
-      if (!there[i]) return []
-      const link: TerminalLink = { kind: 'file', target: f.path, sessionId: session.id, cwd }
-      return [
-        {
-          range: { start: { x: (cells[f.start] ?? 0) + 1, y }, end: { x: cells[f.end - 1] !== undefined ? cells[f.end - 1]! + 1 : term.cols, y } },
-          text: text.slice(f.start, f.end),
-          activate: (e) => openLink(e, link),
-          hover: (e) => pointAt(host, e, link),
-          leave: () => pointAt(host, null, null),
-        },
-      ]
-    })
-    done(links.length ? links : undefined)
-  })
 }
 
 /** Chats that did not start because their folder is not trusted yet. */
