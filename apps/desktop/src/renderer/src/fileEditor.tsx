@@ -8,7 +8,7 @@ import type * as Monaco from 'monaco-editor/editor/editor.api'
 import type { FileContentMatch } from '../../shared/api'
 import { watchFolder } from './files'
 import { t } from './i18n'
-import { DiffView } from './chat'
+import { DiffView } from './chatDiff'
 import type { ChangePatch } from '../../shared/api'
 
 const DocumentPreview = lazy(() => import('./documentPreview'))

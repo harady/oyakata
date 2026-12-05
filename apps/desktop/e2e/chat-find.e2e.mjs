@@ -1,0 +1,92 @@
+// Ctrl+F finds in a Claude Code chat as it does in a Codex one (codex-chat.e2e.mjs): across the
+// whole chat, opening the folded turn a match is in and drawing the part of the chat it is in.
+// Here a chat-only Claude session's conversation has a match in an earlier reply of its first turn
+// (folded with its steps, and far enough back that the chat has not drawn it) and one in its last
+// question: found, the next and the previous, none, and closed with the keyboard back in the box.
+//
+//   pnpm build && node e2e/chat-find.e2e.mjs
+import assert from 'node:assert/strict'
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const userData = tempFolder('chat-find-')
+const config = join(userData, 'claude-config')
+const work = join(userData, 'work')
+const projects = join(config, 'projects', work.replace(/[^a-zA-Z0-9]/g, '-'))
+mkdirSync(work)
+mkdirSync(projects, { recursive: true })
+
+const oldMatch = 'Earlier 計画 [plan]'
+const newMatch = 'Latest 計画 [PLAN]'
+const lines = []
+const line = (o) => lines.push(JSON.stringify(o))
+const question = (id, content) => line({ type: 'user', uuid: id, message: { role: 'user', content } })
+const reply = (id, text) => line({ type: 'assistant', uuid: id, message: { content: [{ type: 'text', text }] } })
+question('u-first', 'An earlier question')
+reply('t-first-a', oldMatch)
+line({ type: 'assistant', uuid: 'a-first', message: { content: [{ type: 'tool_use', id: 'toolu_first', name: 'Bash', input: { command: 'echo hi', description: 'Say hi' } }] } })
+line({ type: 'user', uuid: 'r-first', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_first', content: 'hi' }] } })
+reply('t-first-b', 'The final answer to the earlier question')
+for (let i = 0; i < 90; i++) {
+  question(`u${i}`, `Following question ${i}`)
+  reply(`t${i}`, `Following answer ${i}`)
+}
+question('u-last', newMatch)
+const id = randomUUID()
+writeFileSync(join(projects, `${id}.jsonl`), lines.join('\n') + '\n')
+
+// A chat-only session's Claude Code: a stand-in that says nothing.
+const script = join(userData, 'stand-in.mjs')
+writeFileSync(script, `if (process.argv.includes('--version')) { console.log('2.1.337 (Claude Code)'); process.exit(0) }
+process.stdin.resume()
+`)
+writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  version: 2, chosenPermissions: true, activeWorkbenchId: 'wb',
+  workbenches: [{ id: 'wb', name: 'Bench', layout: { kind: 'pane', id: 'p', sessionId: 's' } }],
+  sessions: [{ id: 's', vendor: 'claude', cwd: work, title: 'Find', createdAt: 1, view: 'chat', chatOnly: true, vendorSessionId: id, launch: { permission: 'default' }, chosenPermission: 'default' }],
+  settings: { commands: { claude: "node '" + script + "'" } },
+}))
+
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: {
+  ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en',
+  OYAKATA_CLI_URL: '', OYAKATA_SESSION_ID: '', CLAUDE_CONFIG_DIR: config,
+} })
+
+try {
+  const page = await app.firstWindow()
+  const chat = page.locator('.pane .chat')
+  const box = chat.locator('.composer textarea')
+  await chat.getByText(newMatch, { exact: true }).waitFor({ timeout: 30_000 })
+  assert.equal(await chat.getByText(oldMatch, { exact: true }).count(), 0, 'the earlier match starts outside the drawn chat')
+
+  await box.press('Control+f')
+  const finder = chat.getByRole('textbox', { name: 'Find in chat' })
+  await finder.waitFor({ timeout: 5_000 })
+  const current = chat.locator('[data-chat-find-current]')
+  const count = () => chat.locator('.ts-count').innerText()
+  const found = (text) => page.waitForFunction((expected) => document.querySelector('[data-chat-find-current]')?.textContent.includes(expected), text, { timeout: 5_000 }).then(() => true, () => false)
+  await finder.fill('計画 [plan]')
+  assert.ok(await found(oldMatch), 'find goes to the earlier match')
+  assert.ok(await current.evaluate((el) => el.closest('details')?.open === true), 'the folded turn it is in is opened')
+  assert.equal(await count(), '1 / 2')
+  await finder.press('Control+g')
+  assert.ok(await found(newMatch), 'the next match is the latest question')
+  assert.equal(await count(), '2 / 2')
+  await finder.press('Shift+F3')
+  assert.ok(await found(oldMatch), 'the previous match is the earlier one again')
+  await finder.fill('no matching message')
+  await page.waitForFunction(() => document.querySelector('.pane .chat .ts-count')?.textContent === 'No results', null, { timeout: 5_000 })
+  await finder.press('Escape')
+  assert.equal(await finder.count(), 0, 'Escape closes find')
+  assert.ok(await box.evaluate((el) => document.activeElement === el), 'and the keyboard is back in the message box')
+  console.log('chat-find: ok')
+} finally {
+  await app.close()
+}
