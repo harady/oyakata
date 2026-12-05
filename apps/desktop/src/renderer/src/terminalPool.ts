@@ -1626,6 +1626,10 @@ function takeMailBack(sessionId: string, pasted: string): boolean | 'unsure' {
   const box = words(typed)
   const label = /^\[Pastedtext#\d+(?:\+\d+lines?)?\]/.exec(box)?.[0]
   if (box !== words(pasted) + words(theirs) && !(label && box === label + words(theirs))) return 'unsure'
+  // Claude Code may move and delete by a whole picture (a family, a skin tone) or by one code point.
+  // That is not checked against the real one, so a message or words with such pictures stay in the box.
+  const joined = (text: string) => [...new Intl.Segmenter().segment(text)].length !== [...text].length
+  if (joined(theirs) || joined(pasted)) return 'unsure'
   const theirLength = [...theirs].length
   d.term.input(LEFT_KEY.repeat(theirLength) + BACKSPACE_KEY.repeat([...pasted].length) + RIGHT_KEY.repeat(theirLength), true)
   mailNotTyped.set(sessionId, { why: 'typing', at: Date.now() })
