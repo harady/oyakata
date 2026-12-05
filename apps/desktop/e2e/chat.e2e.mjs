@@ -913,7 +913,9 @@ try {
   await page.evaluate(() => window.getSelection().removeAllRanges())
 
   // A command the agent runs itself shows as sent. What a reporting command prints is shown;
-  // what others print only says they took effect, and is left out.
+  // what others print only says they took effect, and is left out. By the keyboard alone: the
+  // pointer left on a reply could be where the list of commands opens above the box, and choose from it.
+  await page.mouse.move(0, 0)
   await box.fill('/rename docs review')
   await box.press('Enter')
   await chat.locator('.chat-user-text', { hasText: /^\/rename docs review$/ }).waitFor({ timeout: 10_000 })
