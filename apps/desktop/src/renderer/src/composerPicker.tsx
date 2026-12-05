@@ -186,7 +186,11 @@ export function PickerList(props: { picker: Picker }) {
             role="option"
             aria-selected={i === picker.index}
             className={i === picker.index ? 'on' : ''}
-            onMouseEnter={() => picker.setIndex(i)}
+            // Only a pointer that really moved chooses: a list opening or scrolling under a resting
+            // pointer sends mouse events too, and would take the choice from the keys.
+            onMouseMove={(e) => {
+              if ((e.movementX || e.movementY) && i !== picker.index) picker.setIndex(i)
+            }}
             // Keep the box focused, so the pick lands where the caret is.
             onMouseDown={(e) => {
               e.preventDefault()

@@ -1,6 +1,7 @@
 // Sessions cut off mid-turn when the app last went away are asked to go on as they resume, one at a
 // time across every window: one a window shows first, the next a while after the one before, and
-// only while the computer has room (memory free, processors not busy), so that agents taking up
+// only while the computer has room (memory free, processors not busy), or once one has waited long
+// enough for it, so that agents taking up
 // their work together do not freeze it. Two windows are restored, each showing a workbench, and a
 // third workbench no window shows. One shown waits on a choice of its own: it holds none back. The
 // computer's room is given by a file the check changes as it goes (OYAKATA_TEST_SYSTEM_ROOM).
@@ -21,6 +22,8 @@ const room = (busy) => writeFileSync(roomFile, JSON.stringify({ freeMB: 20_000, 
 room(0.1)
 // The least time between two asked (GO_ON_GAP_MS in packages/core/src/goOn.ts).
 const GAP_MS = 30_000
+// The longest a session waits for room (GO_ON_ROOM_WAIT_MAX_MS in the same file).
+const ROOM_WAIT_MAX_MS = 3 * 60_000
 const session = (id, title, conversation) => ({ id, title, cwd: join(userData, id), conversation })
 const sessions = [
   // Shown in the first window, waiting on a choice of its own (as Claude Code's choice of model).
@@ -133,12 +136,13 @@ try {
   await new Promise((done) => setTimeout(done, 5000))
   assert.equal(grantedAt(last), 0, 'the last should get no turn while the computer has no room')
   assert.equal(askedAt(last), 0, 'the last should wait while the computer has no room')
-  // Room again: it is asked.
-  room(0.1)
-  assert(await until(() => askedAt(last) > 0, 15_000), 'the last should be asked once the computer has room')
+  // Still no room, but it has waited as long as one may for it (ROOM_WAIT_MAX_MS in
+  // packages/core/src/goOn.ts): it is asked all the same.
+  await advanceMainTime(app, ROOM_WAIT_MAX_MS)
+  assert(await until(() => askedAt(last) > 0, 15_000), 'the last should be asked once it has waited long enough for room')
   const lastGap = grantedAt(last) - grantedAt(next)
   assert(lastGap >= GAP_MS, `the two turns should be granted a while apart (${lastGap} ms on the test clock)`)
-  console.log(`The last turn was granted ${Math.round(lastGap / 1000)} s later on the test clock, once the computer had room.`)
+  console.log(`The last turn was granted ${Math.round(lastGap / 1000)} s later on the test clock, with the computer still busy, once it had waited long enough.`)
   for (const s of [other, behind, beside]) assert.equal(asked(s).length, 1, `${s.title} should be asked once`)
   assert.equal(asked(picking).length, 0, 'the one waiting on a choice is not asked over it')
 } finally {

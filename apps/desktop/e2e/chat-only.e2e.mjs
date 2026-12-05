@@ -480,6 +480,19 @@ try {
   const listed = await picker.locator('.picker-label').allInnerTexts().catch(() => [])
   check('/ offers the commands that work in a chat', listed.includes('/compact'), listed.join(' '))
   check('and none that opens its own screen (the chips do those)', !listed.includes('/model') && !listed.includes('/config') && !listed.includes('/permissions'), listed.join(' '))
+  // A resting pointer under the list does not take the choice from the keys; a moving one does.
+  const options = picker.locator('[role="option"]')
+  if ((await options.count()) > 2) {
+    const third = await options.nth(2).boundingBox()
+    await page.mouse.move(third.x + 4, third.y + third.height / 2)
+    await page.mouse.move(third.x + 12, third.y + third.height / 2 + 2)
+    check('a pointer that moves over an entry chooses it', await until(async () => (await options.nth(2).getAttribute('aria-selected')) === 'true'))
+    await box.press('ArrowUp')
+    await box.press('ArrowUp')
+    await options.nth(2).dispatchEvent('mouseenter')
+    await options.nth(2).dispatchEvent('mousemove', { movementX: 0, movementY: 0 })
+    check('a pointer that did not move leaves the choice alone', (await options.nth(2).getAttribute('aria-selected')) === 'false')
+  }
   // Emptied, the box closes the picker (Esc would also stop the agent).
   await box.fill('')
 
