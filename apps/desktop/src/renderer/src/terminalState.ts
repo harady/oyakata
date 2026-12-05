@@ -130,3 +130,7 @@ export function looksAfter(sessionId: string): boolean {
 export function inputWithin(sessionId: string, ms: number): boolean {
   return Date.now() - (lastInputAt.get(sessionId) ?? 0) < ms
 }
+
+/** The folder each session was last started in: it may have been moved since its terminal was made. */
+export const startedIn = new Map<string, string>()
+
