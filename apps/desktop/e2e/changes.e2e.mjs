@@ -13,6 +13,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdir
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advancePageTime } from './testClock.mjs'
+import { captureWindow } from './captureWindow.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -147,13 +148,7 @@ const page = await app.firstWindow()
 const shot = async (name, region) => {
   const box = await region?.boundingBox()
   const area = box && { x: Math.floor(box.x), y: Math.floor(box.y), width: Math.ceil(box.width), height: Math.ceil(box.height) }
-  const b64 = await app.evaluate(async ({ BrowserWindow }, area) => {
-    const wc = BrowserWindow.getAllWindows()[0].webContents
-    wc.invalidate()
-    await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage(area)).toPNG().toString('base64')
-  }, area)
-  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+  await captureWindow(app, join(shotsDir, name), area)
 }
 
 try {

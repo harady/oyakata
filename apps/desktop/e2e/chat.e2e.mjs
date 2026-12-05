@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advancePageTime } from './testClock.mjs'
+import { captureWindow } from './captureWindow.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -470,15 +471,7 @@ const launch = (extra = {}) =>
 // The app is started again near the end, to check what happens to a turn cut off by a restart.
 let app = await launch()
 let page = await app.firstWindow()
-const shot = async (name) => {
-  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
-    const wc = BrowserWindow.getAllWindows()[0].webContents
-    wc.invalidate()
-    await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage()).toPNG().toString('base64')
-  })
-  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
-}
+const shot = (name) => captureWindow(app, join(shotsDir, name))
 
 /**
  * Whether a condition comes true within a few seconds. The page draws a change a moment after
@@ -541,13 +534,9 @@ try {
   const replyTable = replyWithTable.locator('.md-table')
   await replyTable.hover()
   const { x, y, width, height } = await replyWithTable.boundingBox()
-  const replyShot = await app.evaluate(async ({ BrowserWindow }, area) => {
-    const wc = BrowserWindow.getAllWindows()[0].webContents
-    wc.invalidate()
-    await new Promise((done) => setTimeout(done, 250))
-    return (await wc.capturePage(area)).toPNG().toString('base64')
-  }, { x: Math.floor(x), y: Math.floor(y), width: Math.ceil(width), height: Math.ceil(height) })
-  writeFileSync(join(shotsDir, 'chat-clipboard-actions.png'), Buffer.from(replyShot, 'base64'))
+  await captureWindow(app, join(shotsDir, 'chat-clipboard-actions.png'), {
+    x: Math.floor(x), y: Math.floor(y), width: Math.ceil(width), height: Math.ceil(height),
+  }, 250)
   await replyTable.getByRole('button', { name: 'Copy table as CSV' }).click()
   check('copying a table as CSV quotes commas and double quotes', await soon(async () =>
     (await copiedText()) === 'File,What\r\nrequirements.md,"The ""requirements"", draft"\r\nroadmap.md,What is next'))
@@ -1568,12 +1557,14 @@ try {
     return el.textContent === text && top.size > 2 && el.scrollHeight <= el.clientHeight
   }, questionText)
   check('a long question wraps without clipping in the card', await fullQuestion(question.locator('.question-text')))
+  // The live card can arrive before the conversation records the same question.
+  const pastQuestion = chat.locator('.chat-ask .ask-question', { hasText: 'Please pick one below.' })
+  await pastQuestion.waitFor({ timeout: 10_000 })
   await shot('chat-14-question.png')
   await question.locator('.question-option', { hasText: 'Blue' }).click()
   check('the answer reaches the agent as the option it picked', await chat.getByText('Answered: Blue').waitFor({ timeout: 10_000 }).then(() => true, () => false))
   check('and the card goes', await question.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
 
-  const pastQuestion = chat.locator('.chat-ask .ask-question', { hasText: 'Please pick one below.' })
   await pastQuestion.waitFor({ timeout: 10_000 })
   check('the question also wraps without clipping in the transcript', await fullQuestion(pastQuestion))
 
