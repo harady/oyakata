@@ -529,7 +529,7 @@ export function sessionOfConversation(state: AppState, vendor: HistoryVendor, id
  */
 export function resumePastConversation(
   state: AppState,
-  c: Pick<PastConversation, 'vendor' | 'id' | 'cwd' | 'title'> & { worktree?: SessionWorktree },
+  c: Pick<PastConversation, 'vendor' | 'id' | 'cwd' | 'title'> & Partial<Pick<PastConversation, 'parent'>> & { worktree?: SessionWorktree },
   id: string = newId('s'),
   view?: SessionView,
 ): { state: AppState; session: Session; existing: boolean } | null {
@@ -551,6 +551,7 @@ export function resumePastConversation(
     title: c.title.trim() || c.id.slice(0, 8),
     createdAt: Date.now(),
     vendorSessionId: c.id,
+    ...(c.parent && c.parent !== c.id && isValidVendorSessionId(c.parent) ? { launchedFrom: c.parent } : {}),
     ...(c.vendor === 'codex' ? { titleTracksCodex: true } : {}),
     ...newSessionViewFields(state.settings, c.vendor, view),
     ...(c.worktree ? { worktree: c.worktree } : {}),

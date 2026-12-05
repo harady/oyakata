@@ -13,6 +13,20 @@ test('a session started by another is listed right under it, the rest in their o
   assert.equal(order(nestStartedSessions([s('a', 'a'), s('b', 'c'), s('c', 'b')])), 'a b >c')
 })
 
+test('a session launched from another conversation is listed under it when that one is in the list', () => {
+  const v = (id: string, vendorSessionId?: string, launchedFrom?: string) => ({ id, ...(vendorSessionId ? { vendorSessionId } : {}), ...(launchedFrom ? { launchedFrom } : {}) })
+  assert.equal(order(nestStartedSessions([v('a', 'va'), v('b'), v('c', 'vc', 'va'), v('d', undefined, 'vc')])), 'a >c >>d b')
+  // Its parent conversation is not open here: it stays where it is.
+  assert.equal(order(nestStartedSessions([v('a', 'va'), v('c', 'vc', 'vx')])), 'a c')
+  // Started by one and launched from another: the one that started it wins.
+  assert.equal(order(nestStartedSessions([v('a', 'va'), v('b', 'vb'), { ...v('c', 'vc', 'va'), startedById: 'b' }])), 'a b >c')
+  const state = addSession(createInitialState(), { vendor: 'claude', cwd: '/w' }).state
+  const first = { ...state.sessions[0]!, vendorSessionId: '11111111-1111-4111-8111-111111111111' }
+  const kept = parseState(savedState({ ...state, sessions: [{ ...first, launchedFrom: '22222222-2222-4222-8222-222222222222' }] }))!
+  assert.equal(kept.sessions[0]?.launchedFrom, '22222222-2222-4222-8222-222222222222')
+  assert.equal(parseState(savedState({ ...state, sessions: [{ ...first, launchedFrom: '../x' }] }))!.sessions[0]?.launchedFrom, undefined)
+})
+
 test('who started a session is kept with it, and only a plain ID is', () => {
   const state = addSession(createInitialState(), { vendor: 'claude', cwd: '/w' }).state
   const first = state.sessions[0]!

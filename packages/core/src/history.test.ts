@@ -358,3 +358,12 @@ test('a conversation another one started is told by the record at its head, and 
   // Its parent is not in the list: it stays where it is.
   assert.deepEqual(nestPastConversations([other, kid]).map((x) => x.child), [false, false])
 })
+
+test('a conversation another one launched is resumed with a note of where it came from', () => {
+  const state = createInitialState()
+  const PARENT = '33333333-3333-4333-8333-333333333333'
+  const base = { vendor: 'claude' as const, id: ID, cwd: '/work/app', title: 'Child' }
+  assert.equal(resumePastConversation(state, { ...base, parent: PARENT }, 's_c')!.session.launchedFrom, PARENT)
+  assert.equal(resumePastConversation(state, base, 's_c')!.session.launchedFrom, undefined)
+  assert.equal(resumePastConversation(state, { ...base, parent: ID }, 's_c')!.session.launchedFrom, undefined)
+})
