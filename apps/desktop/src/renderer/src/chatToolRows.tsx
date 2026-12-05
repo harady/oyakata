@@ -1,0 +1,363 @@
+// The rows of a chat for the agent's work: its tool calls, alone or as a run, the images they gave,
+// its questions and plans, what it thought on the way, and the files a turn changed.
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { summarizeToolRun, type ChangedFile, type ChatAsk, type ChatTool, type ChatToolRun } from '@oyakata/core'
+import { ChatLocation, useWholeWhenOpen } from './chatContexts'
+import { DiffView } from './chatDiff'
+import { runSentence, SAFE_CHAT_IMAGE, shortPath } from './chatFormat'
+import { MessageText, showPathMenu } from './chatMarkdown'
+import { useRememberedOpen } from './chatOpenRows'
+import { openFile, showChatImage } from './files'
+import { t } from './i18n'
+
+/** Tools whose one line is the file they work on. */
+const FILE_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'NotebookRead', 'NotebookEdit', 'View image'])
+
+/** The file a tool call works on, when it is one file: for the menu on its row. */
+function toolFile(tool: ChatTool): string | null {
+  if (tool.edits?.length === 1) return tool.edits[0]!.path
+  return FILE_TOOLS.has(tool.name) && tool.summary ? tool.summary : null
+}
+
+/** A row shows at most this many images at its end; more, and the last place counts the rest ("+N"). */
+const ROW_IMAGES = 4
+/** The bounds of an image at the end of a row, in CSS pixels. */
+const THUMB_HEIGHT = 25
+const THUMB_MAX_WIDTH = 80
+
+/**
+ * Images a tool gave (an image made, a screenshot, an image file read), small at the end of its
+ * row, seen without opening it. Clicked, one opens over the app; "+N" opens the row, where each
+ * call shows its own.
+ */
+export function RowImages(props: { tools: readonly ChatTool[] }) {
+  const images = props.tools.flatMap((tool) => tool.images ?? []).filter((src) => SAFE_CHAT_IMAGE.test(src))
+  if (!images.length) return null
+  const shown = images.length > ROW_IMAGES ? images.slice(0, ROW_IMAGES - 1) : images
+  return (
+    <span className="row-images">
+      {shown.map((src, i) => (
+        <Thumb key={`${i}:${src}`} src={src} name={t('Image {n}', { n: i + 1 })} />
+      ))}
+      {images.length > shown.length && <span className="row-images-more">+{images.length - shown.length}</span>}
+    </span>
+  )
+}
+
+/**
+ * Small images made at the size they are shown, once, and kept: a row that comes back (its tab
+ * brought forward, scrolled back to) draws at once, and a large image is not decoded at its full
+ * size for a 25-pixel picture. The ones used longest ago go beyond the limit.
+ */
+const thumbsLoading = new Map<string, Promise<ImageBitmap | null>>()
+const thumbsReady = new Map<string, ImageBitmap | null>()
+const KEEP_THUMBS = 300
+
+function loadThumb(src: string): Promise<ImageBitmap | null> {
+  const known = thumbsLoading.get(src)
+  if (known) return known
+  const loading = (async () => {
+    const img = new Image()
+    // Read by the app's own address, which allows it: the picture can be drawn on a canvas.
+    img.crossOrigin = 'anonymous'
+    img.src = src
+    await img.decode()
+    const scale = Math.min(THUMB_MAX_WIDTH / img.naturalWidth, THUMB_HEIGHT / img.naturalHeight) * window.devicePixelRatio
+    const height = Math.max(1, Math.round(img.naturalHeight * scale))
+    const width = Math.max(1, Math.round(img.naturalWidth * scale))
+    return createImageBitmap(img, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' })
+  })()
+    .catch(() => null)
+    .then((bitmap) => {
+      thumbsReady.set(src, bitmap)
+      return bitmap
+    })
+  thumbsLoading.set(src, loading)
+  for (const old of [...thumbsLoading.keys()].slice(0, Math.max(0, thumbsLoading.size - KEEP_THUMBS))) {
+    thumbsLoading.delete(old)
+    thumbsReady.get(old)?.close()
+    thumbsReady.delete(old)
+  }
+  return loading
+}
+
+function Thumb(props: { src: string; name: string }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [bitmap, setBitmap] = useState(() => thumbsReady.get(props.src))
+  useEffect(() => {
+    if (bitmap !== undefined) return
+    let live = true
+    void loadThumb(props.src).then((b) => live && setBitmap(b))
+    return () => {
+      live = false
+    }
+  }, [props.src, bitmap])
+  useLayoutEffect(() => {
+    const c = canvas.current
+    if (!c || !bitmap) return
+    c.width = bitmap.width
+    c.height = bitmap.height
+    c.getContext('2d')?.drawImage(bitmap, 0, 0)
+  }, [bitmap])
+  // One that cannot be read is left out.
+  if (bitmap === null) return null
+  const width = bitmap ? Math.min(THUMB_MAX_WIDTH, (bitmap.width / bitmap.height) * THUMB_HEIGHT) : THUMB_HEIGHT
+  return (
+    <button
+      type="button"
+      className="row-image"
+      title={t('Click to enlarge')}
+      data-viewer-url={props.src}
+      data-viewer-name={props.name}
+      onClick={(e) => {
+        // In a row's heading: the row stays as it is.
+        e.preventDefault()
+        e.stopPropagation()
+        showChatImage(props.src, props.name, e.currentTarget)
+      }}
+    >
+      <canvas ref={canvas} role="img" aria-label={props.name} style={{ width, height: THUMB_HEIGHT }} />
+    </button>
+  )
+}
+
+/** One image the user attached, shown large above their message; opened over the app when clicked. */
+export function ChatImage(props: { src: string; name: string }) {
+  if (!SAFE_CHAT_IMAGE.test(props.src)) return null
+  return (
+    <button type="button" className="chat-image" title={t('Click to enlarge')} data-viewer-url={props.src} data-viewer-name={props.name} onClick={(e) => showChatImage(props.src, props.name, e.currentTarget)}>
+      <img src={props.src} alt={props.name} decoding="async" draggable={false} />
+    </button>
+  )
+}
+
+/** A tool row's state and the mark it shows. */
+function toolState(tool: ChatTool): { state: 'running' | 'error' | 'done'; icon: string; label: string } {
+  const state = tool.result === undefined ? 'running' : tool.isError ? 'error' : 'done'
+  return { state, icon: state === 'running' ? '◐' : state === 'error' ? '✕' : '✓', label: state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done') }
+}
+
+/**
+ * Questions put to the user: the first question and its answer on the row, in view; opened, every
+ * question with its answer.
+ */
+function AskRow(props: { tool: ChatTool; asks: readonly ChatAsk[] }) {
+  const { tool, asks } = props
+  const { state, icon, label } = toolState(tool)
+  const remembered = useRememberedOpen(`tool:${tool.id}`)
+  const first = asks[0]!
+  const unanswered = tool.result === undefined ? t('Waiting for an answer') : t('Not answered')
+  return (
+    <details className={`chat-tool chat-ask ${state}`} {...remembered}>
+      <summary>
+        <span className="tool-icon" aria-label={label}>
+          {icon}
+        </span>
+        <span className="ask-question" dir="auto">{first.question}</span>
+        {asks.length > 1 && <span className="ask-more">{t('and {n} more', { n: asks.length - 1 })}</span>}
+        {first.answer !== undefined ? <span className="ask-answer">{first.answer}</span> : tool.result !== undefined && <span className="ask-answer none">{unanswered}</span>}
+      </summary>
+      <div className="ask-list">
+        {asks.map((a, i) => (
+          <div key={i} className="ask-item">
+            <div className="ask-item-question" dir="auto">{a.question}</div>
+            <div className={`ask-item-answer${a.answer === undefined ? ' none' : ''}`}>{a.answer ?? unanswered}</div>
+          </div>
+        ))}
+        {tool.isError && tool.result && <pre className="tool-result">{tool.result}</pre>}
+      </div>
+    </details>
+  )
+}
+
+/** A plan longer than this (in characters or lines) shows its first lines until it is opened. */
+const PLAN_LONG_CHARS = 900
+const PLAN_LONG_LINES = 20
+const PLAN_PREVIEW_LINES = 10
+
+/** The plan the agent asked to go ahead with, in view, and whether it was approved. */
+function PlanRow(props: { tool: ChatTool; plan: string }) {
+  const { tool, plan } = props
+  const { state, icon, label } = toolState(tool)
+  const lines = plan.split('\n')
+  const long = plan.length > PLAN_LONG_CHARS || lines.length > PLAN_LONG_LINES
+  const [open, setOpen] = useState(false)
+  const verdict = tool.result === undefined ? null : tool.isError ? t('Not approved') : t('Approved')
+  const feedback = tool.isError ? planFeedback(tool.result) : ''
+  return (
+    <div className={`chat-plan ${state}`}>
+      <div className="chat-plan-head">
+        <span className="tool-icon" aria-label={label}>
+          {icon}
+        </span>
+        <span className="tool-name">{t('Plan')}</span>
+        {verdict && <span className="chat-plan-verdict">{verdict}</span>}
+      </div>
+      <MessageText text={long && !open ? lines.slice(0, PLAN_PREVIEW_LINES).join('\n') : plan} />
+      {long && (
+        <button className="mini chat-plan-more" onClick={() => setOpen(!open)}>
+          {open ? t('Show less') : t('Show more')}
+        </button>
+      )}
+      {feedback ? <div className="chat-plan-feedback">{t('What to change: {words}', { words: feedback })}</div> : tool.isError && tool.result && <pre className="tool-result">{tool.result}</pre>}
+    </div>
+  )
+}
+
+/** What the user asked to change in a plan, from the words its refusal sent the agent. */
+function planFeedback(result: string | undefined): string {
+  return /the user said:\s*([\s\S]+)$/i.exec(result ?? '')?.[1]?.trim() ?? ''
+}
+
+export function ToolRow(props: { tool: ChatTool }) {
+  const { tool } = props
+  if (tool.asks?.length) return <AskRow tool={tool} asks={tool.asks} />
+  if (tool.plan) return <PlanRow tool={tool} plan={tool.plan} />
+  return <PlainToolRow tool={tool} />
+}
+
+function PlainToolRow(props: { tool: ChatTool }) {
+  const { tool } = props
+  const { folder } = useContext(ChatLocation)
+  const file = toolFile(tool)
+  const state = tool.result === undefined ? 'running' : tool.isError ? 'error' : 'done'
+  const icon = state === 'running' ? '◐' : state === 'error' ? '✕' : '✓'
+  const remembered = useRememberedOpen(`tool:${tool.id}`)
+  useWholeWhenOpen(remembered.open, tool.cut ? [tool.id] : null)
+  return (
+    <>
+      <details className={`chat-tool ${state}`} {...remembered}>
+        <summary>
+          <span className="tool-icon" aria-label={state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done')}>
+            {icon}
+          </span>
+          <span className="tool-name">{tool.name}</span>
+          <span className="tool-summary" onContextMenu={file ? (e) => showPathMenu(e, file, folder) : undefined}>
+            {tool.summary}
+          </span>
+          {tool.edits && <LineCounts added={tool.edits.reduce((n, e) => n + e.added, 0)} removed={tool.edits.reduce((n, e) => n + e.removed, 0)} />}
+          <RowImages tools={[tool]} />
+        </summary>
+        {/* An edit shows what it changed; a failed one also says why. */}
+        {tool.edits && !tool.cut && tool.edits.map((e, i) => <DiffView key={i} lines={e.lines} />)}
+        {/* Kept short (an old call): read again from the file as it opens. */}
+        {tool.cut ? (
+          <p className="tool-loading">{t('Loading…')}</p>
+        ) : (
+          tool.result !== undefined && (!tool.edits || tool.isError) && (tool.result || !tool.images?.length) && <pre className="tool-result">{tool.result || t('(no output)')}</pre>
+        )}
+      </details>
+      </>
+  )
+}
+
+/** Lines added and removed, in their colors: "+3 −1". */
+export function LineCounts(props: { added: number; removed: number }) {
+  return (
+    <span className="line-counts">
+      <span className="added">+{props.added}</span> <span className="removed">−{props.removed}</span>
+    </span>
+  )
+}
+
+/**
+ * The files a finished turn changed, after its answer: how many and how many lines. It opens
+ * to list them; a file opens to its changes, and Open opens the file itself.
+ */
+export function TurnChangesCard(props: { id: string; files: readonly ChangedFile[]; toolIds: readonly string[]; cut?: boolean }) {
+  const { folder, origin } = useContext(ChatLocation)
+  const [shown, setShown] = useState<string | null>(null)
+  const [problem, setProblem] = useState('')
+  const added = props.files.reduce((n, f) => n + f.added, 0)
+  const removed = props.files.reduce((n, f) => n + f.removed, 0)
+  const open = (path: string) => void openFile(path, folder, origin).then((why) => setProblem(why ? `${shortPath(path, folder)}: ${t(why)}` : ''))
+  const remembered = useRememberedOpen(`turn-changes:${props.id}`)
+  useWholeWhenOpen(remembered.open, props.cut ? props.toolIds : null)
+  return (
+    <details className="turn-changes" {...remembered}>
+      <summary>
+        <span>{t(props.files.length === 1 ? 'Changed 1 file' : 'Changed {n} files', { n: props.files.length })}</span>
+        <LineCounts added={added} removed={removed} />
+      </summary>
+      <ul className="changed-files">
+        {props.files.map((f) => (
+          <li key={f.path} className={shown === f.path ? 'open' : ''}>
+            <div className="changed-file">
+              <button
+                type="button"
+                className="changed-file-name"
+                aria-expanded={shown === f.path}
+                onClick={() => setShown(shown === f.path ? null : f.path)}
+                onContextMenu={(e) => showPathMenu(e, f.path, folder)}
+              >
+                {shortPath(f.path, folder)}
+              </button>
+              <LineCounts added={f.added} removed={f.removed} />
+              <button type="button" className="mini" onClick={() => open(f.path)}>
+                {t('Open')}
+              </button>
+            </div>
+            {shown === f.path && f.edits.map((e, i) => <DiffView key={i} lines={e.lines} />)}
+          </li>
+        ))}
+      </ul>
+      {problem && <div className="composer-note ask">{problem}</div>}
+    </details>
+  )
+}
+
+/** What the agent thought on the way, as one faint row that opens to show it. */
+export function ThinkingRow(props: { id: string; text: string }) {
+  const remembered = useRememberedOpen(`thinking:${props.id}`)
+  return (
+    <details className="chat-thinking" {...remembered}>
+      <summary>
+        <span className="chat-thinking-mark" aria-hidden="true">
+          ∴
+        </span>
+        {t('Thought')}
+      </summary>
+      <div className="chat-thinking-body">
+        <MessageText text={props.text} />
+      </div>
+    </details>
+  )
+}
+
+/**
+ * Tool calls an agent made between two replies, as one row: what they did, or the call
+ * still going while it works. It opens to list the calls.
+ */
+export function ToolRunRow(props: { run: ChatToolRun }) {
+  const { tools } = props.run
+  const { kinds, failed, running } = summarizeToolRun(tools)
+  const state = running ? 'running' : failed ? 'error' : 'done'
+  const icon = state === 'running' ? '◐' : state === 'error' ? '✕' : '✓'
+  const remembered = useRememberedOpen(`tool-run:${props.run.id}`)
+  return (
+    <>
+      <details className={`chat-tool chat-tool-run ${state}`} {...remembered}>
+        <summary>
+          <span className="tool-icon" aria-label={state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done')}>
+            {icon}
+          </span>
+          {running ? (
+            <>
+              <span className="tool-name">{running.name}</span>
+              <span className="tool-summary">{running.summary}</span>
+            </>
+          ) : (
+            <span className="tool-run-sentence">{runSentence(kinds)}</span>
+          )}
+          {failed > 0 && <span className="tool-run-failed">· {t('{n} failed', { n: failed })}</span>}
+          <RowImages tools={tools} />
+        </summary>
+        <div className="tool-run-calls">
+          {tools.map((tool) => (
+            <ToolRow key={tool.id} tool={tool} />
+          ))}
+        </div>
+      </details>
+    </>
+  )
+}
