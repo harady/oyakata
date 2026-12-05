@@ -349,7 +349,11 @@ export function claudeStatusLineRelay(
   }
   // After the user's line is printed. The app answers at once, and the timeouts keep a stuck app from holding the line up.
   lines.push(
-    `printf '%s' "$payload" | curl -s --connect-timeout 1 -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' --data-binary @- '${endpoint}' >/dev/null 2>&1`,
+    // The body is read from a file, not a pipe: a pipe whose writer is gone can leave curl waiting on its input for ever, past -m.
+    `body=$(mktemp 2>/dev/null) || exit 0`,
+    `printf '%s' "$payload" > "$body"`,
+    `curl -s --connect-timeout 1 -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' --data-binary @- '${endpoint}' < "$body" >/dev/null 2>&1`,
+    `rm -f "$body"`,
     'exit 0',
     '',
   )
