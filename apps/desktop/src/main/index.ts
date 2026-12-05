@@ -12,20 +12,15 @@ import { homedir, release, type, freemem, totalmem } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import {
-  activeWorkbench,
-  activateTab,
   applyStatePatch,
   createInitialState,
   diffState,
   rememberModel,
   isStatePatch,
   paneHolding,
-  panesOf,
   resumePastConversation,
   savedState,
   sessionOfConversation,
-  setPaneSession,
-  updateLayout,
   type StatePatch,
   type WindowPlace,
   parseState,
@@ -1210,9 +1205,17 @@ function registerIpc(): void {
     foldedView = null
     return view
   })
-  // A notification clicked while the window was folded: its session, for the page that loads.
-  ipcMain.handle('notify:pending', () => {
-    const id = clickedWhileFolded
+  // A session to show, for a page that has loaded: a notification clicked while the window was
+  // folded, or a conversation opened from the command line as the page loaded (showSessionWhenUp).
+  // The page is up once it asks: a session to show from then on is sent to it.
+  ipcMain.handle('notify:pending', (e) => {
+    const w = windowOf(e.sender)
+    const opened = w ? showOnLoad.get(w) : undefined
+    if (w) {
+      showOnLoad.delete(w)
+      pagesUp.add(w)
+    }
+    const id = opened ?? clickedWhileFolded
     clickedWhileFolded = null
     return id
   })
@@ -2471,6 +2474,8 @@ function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?
     me.shown = new Set()
     me.chats = []
     me.owns = []
+    // Not told of sessions to show until it asks again, loaded (see notify:pending).
+    pagesUp.delete(me)
     for (const detached of terminalWindows.values()) {
       if (detached.opener === me.pageId && !detached.win.isDestroyed()) detached.win.destroy()
     }
@@ -3124,27 +3129,31 @@ async function resumeClaudeFromLaunch(id: string | null): Promise<void> {
   const resumed = resumePastConversation(state, { ...conversation, ...(tree ? { worktree: tree } : {}) })
   if (!resumed) return
   const sessionId = resumed.session.id
-  const current = openWindows().find((w) => w.win === leadWindow())
-  const active = state.workbenches.find((w) => w.id === current?.workbenchId) ?? activeWorkbench(state)
-  const holder = state.workbenches.find((w) => paneHolding(w.layout, sessionId))
-  const target = paneHolding(active.layout, sessionId) ? active : holder ?? active
-  const pane = paneHolding(target.layout, sessionId) ?? panesOf(target.layout)[0]
-  if (!pane) return
-  const next = updateLayout(resumed.state, target.id, (layout) => holder
-    ? activateTab(layout, pane.id, sessionId)
-    : setPaneSession(layout, pane.id, sessionId))
-  const patch = diffState(parsed ? savedState(parsed) : raw, savedState(next))
+  // Only the session is added here; which tab shows it is the page's, as for a notification
+  // clicked. A tab put in a workbench's layout here could cross the layout a page sends as it
+  // loads (a draft pruned), and the page's layout, taken whole, left the session in no tab.
+  const patch = diffState(parsed ? savedState(parsed) : raw, savedState(resumed.state))
   if (patch) {
     keepState(applyStatePatch(raw, patch))
     for (const w of openWindows()) w.win.webContents.send('state:patched', patch, w.applied)
   }
-  const destination = openWindows().find((w) => w.workbenchId === target.id) ?? current
-  if (destination) {
-    if (destination.workbenchId !== target.id) showWorkbenchIn(destination, target.id)
-    showWindow(destination.win)
-  } else {
-    openWorkbenchWindow(target.id)
-  }
+  // The window showing a workbench that holds it, else the leading one (made again when folded).
+  const holders = new Set(state.workbenches.filter((w) => paneHolding(w.layout, sessionId)).map((w) => w.id))
+  const holding = openWindows().find((w) => w.workbenchId !== null && holders.has(w.workbenchId))
+  showWindow(holding?.win)
+  const destination = holding ?? openWindows()[0]
+  if (destination) showSessionWhenUp(destination, sessionId)
+}
+
+/** The windows whose page has the state, and is told of sessions to show (see notify:pending). */
+const pagesUp = new WeakSet<AppWindow>()
+/** For a window whose page is still loading: the session to show once it is up. */
+const showOnLoad = new WeakMap<AppWindow, string>()
+
+/** Has a window's page show a session: at once when it is up, else as soon as it is. */
+function showSessionWhenUp(w: AppWindow, sessionId: string): void {
+  if (pagesUp.has(w)) w.win.webContents.send('notify:clicked', sessionId)
+  else showOnLoad.set(w, sessionId)
 }
 
 async function drainClaudeResumeRequests(): Promise<void> {
