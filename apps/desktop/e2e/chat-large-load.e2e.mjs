@@ -24,7 +24,8 @@ import { tempFolder } from './testData.mjs'
 const END_BYTES = 8 * 1024 * 1024
 /** The most room the parts not read take: UNREAD_MAX_PX in chat.tsx, and some for the blocks above the ones drawn. */
 const UNREAD_MAX_PX = 8_000_000
-const SLACK_PX = 400_000
+/** Rows read but not drawn also take room above and below (more of them with the height ledger), so the cap is only a bound on both together. */
+const SLACK_PX = 4_000_000
 const PAGE_MAX_PX = 16_000_000
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
