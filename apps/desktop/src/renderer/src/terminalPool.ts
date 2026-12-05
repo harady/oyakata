@@ -1272,7 +1272,7 @@ export function pasteWithoutSending(sessionId: string, text: string): boolean {
  * if it were pasted into the terminal and Enter pressed. Returns false when
  * the session's terminal is not running.
  */
-export function sendMessage(sessionId: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = []): boolean | Promise<boolean> {
+export function sendMessage(sessionId: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], after?: (outcome: 'sent' | 'held' | 'gone') => void): boolean | Promise<boolean> {
   const e = entries.get(sessionId)
   if (e?.stream) {
     if (e.status === 'not-started' || e.status === 'exited' || (!text.trim() && !attachments.length)) return false
@@ -1309,11 +1309,12 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   const freeAt = now + wait + SUBMIT_AFTER_MS
   inputFreeAt.set(sessionId, freeAt)
   setTimeout(() => {
-    if (e.drawing !== d) return
+    if (e.drawing !== d) return after?.('gone')
     // Someone has typed there since the first paste, or is putting words together with an IME:
     // Enter would send their words with it. The message is left in the box, where they see it.
-    if (typedBetween || typedSince(sessionId, pastedAt)) return
+    if (typedBetween || typedSince(sessionId, pastedAt)) return after?.('held')
     d.term.input('\r', true)
+    after?.('sent')
     entered.set(sessionId, { text: last, since: Date.now(), at: Date.now() })
     // A command is never entered again: it may start no turn, and Enter would then answer the
     // screen it opened (as the choice of how to sign in).
@@ -1558,7 +1559,54 @@ export function typeMail(sessionId: string, text: string, vendor: string, midTur
   }
   mailNotTyped.delete(sessionId)
   if (checkOnly) return true
-  return midTurn ? typeIntoTurn(sessionId, text, vendor) : sendMessage(sessionId, text, vendor)
+  if (midTurn) return typeIntoTurn(sessionId, text, vendor)
+  if (vendor !== 'claude' || entries.get(sessionId)?.stream) return sendMessage(sessionId, text, vendor)
+  return typeMailAtRest(sessionId, text, vendor)
+}
+
+/** Keys that take a message out of Claude Code's input box again (see typeMailAtRest). */
+const HOME_KEY = String.fromCharCode(1)
+const RIGHT_KEY = String.fromCharCode(27) + '[C'
+const BACKSPACE_KEY = String.fromCharCode(127)
+const END_KEY = String.fromCharCode(5)
+
+/**
+ * Types a message from another session into Claude Code's box at rest, and sends it. Should
+ * someone start typing in the box before Enter (a voice-input app pastes whole sentences), Enter is
+ * held back as always; and the message is taken out of the box again, leaving just their words, so
+ * that their own Enter sends only what they wrote. It then counts as not typed (why 'typing'):
+ * the app gives it again once they have stopped. 'unsure' if it may be left in the box.
+ */
+function typeMailAtRest(sessionId: string, text: string, vendor: string): Promise<boolean | 'unsure'> | boolean {
+  const paste = chatPastes(vendor, text, [])[0]
+  return new Promise<boolean | 'unsure'>((resolve) => {
+    const started = sendMessage(sessionId, text, vendor, [], (outcome) => {
+      if (outcome === 'sent') return resolve(true)
+      if (outcome === 'gone') return resolve('unsure')
+      resolve(takeMailBack(sessionId, paste ?? text))
+    })
+    if (started === false) resolve(false)
+  })
+}
+
+/**
+ * Takes the message just pasted out of Claude Code's box, where someone has typed since: it is at
+ * the start of the box (the box was empty), their words after it. Only a message of one line, whose
+ * words are all seen in the box: the cursor goes to the start, over the message, and its characters
+ * are deleted; the cursor goes back to the end. Anything else is left in the box ('unsure').
+ */
+function takeMailBack(sessionId: string, pasted: string): boolean | 'unsure' {
+  const e = entries.get(sessionId)
+  const d = e?.drawing
+  if (!e || !d?.opened || replaying(d) || pasted.includes(String.fromCharCode(10)) || composing.has(sessionId)) return 'unsure'
+  const lines = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
+  if (selectorOpen(lines) || e.status === 'needs-approval') return 'unsure'
+  const typed = claudeInputTyped(lines)
+  if (typed === null || !typed.replace(/\s+/g, '').startsWith(pasted.replace(/\s+/g, ''))) return 'unsure'
+  const length = [...pasted].length
+  d.term.input(HOME_KEY + RIGHT_KEY.repeat(length) + BACKSPACE_KEY.repeat(length) + END_KEY, true)
+  mailNotTyped.set(sessionId, { why: 'typing', at: Date.now() })
+  return false
 }
 
 /** How long a message typed into a turn may wait in the box for Enter, a screen of Claude Code's own over it (see typeIntoTurn). */
