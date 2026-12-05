@@ -1240,6 +1240,8 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   // A message from another session still waiting for its Enter in this box would be sent with this
   // one as a single message: it is taken out again, and given after this one.
   if (!hold) pullMailBack(sessionId, d)
+  // The app's own words (asking it to go on) left in the box, unsent, would go with this message as one.
+  if (!hold) takeOwnWordsBack(sessionId, d)
   const now = Date.now()
   let at = Math.max(0, (inputFreeAt.get(sessionId) ?? 0) - now)
   // When the app's own last paste went in: keys pressed after it are someone's. A paste is input in
@@ -1276,7 +1278,7 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
     if (hold) hold.entered = true
     d.term.input('\r', true)
     after?.('sent')
-    entered.set(sessionId, { text: last, since: Date.now(), at: Date.now() })
+    entered.set(sessionId, { text: last, since: Date.now(), at: Date.now(), own: text === goOnWords() })
     // A command is never entered again: it may start no turn, and Enter would then answer the
     // screen it opened (as the choice of how to sign in).
     if (!COMMAND.test(text.trimStart())) confirmSubmitted(sessionId, 2, freeAt)
@@ -1310,7 +1312,21 @@ function pullMailBack(sessionId: string, d: Drawing): void {
  * What was last pasted into each terminal for a message sent (see sendMessage), when Enter was
  * first pressed for it, and when last.
  */
-const entered = new Map<string, { text: string; since: number; at: number }>()
+const entered = new Map<string, { text: string; since: number; at: number; /** Words the app wrote itself (asking to go on), not a person's. */ own: boolean }>()
+
+/**
+ * Takes the app's own words (asking a session to go on) out of Claude Code's box when its Enter was
+ * dropped and a message of someone's is about to be pasted: the box holds just those words, and
+ * nothing has been typed there since. Left in, the two would be sent as one message. The words are
+ * not given again: what the person says now goes in their place.
+ */
+function takeOwnWordsBack(sessionId: string, d: Drawing): void {
+  const last = entered.get(sessionId)
+  if (!last?.own || !unsentInBox(sessionId)) return
+  entered.delete(sessionId)
+  d.term.input(BACKSPACE_KEY.repeat([...last.text].length), true)
+  inputFreeAt.set(sessionId, Date.now())
+}
 
 /** How long Enter is pressed again while Claude Code's box still holds the message sent (see confirmSubmitted). */
 const UNSENT_ENTER_MS = 5 * 60_000

@@ -2946,11 +2946,11 @@ function showNotification(note: AttentionNote): void {
 }
 
 function isWorkingStatus(status: SessionStatus | undefined): boolean {
-  return status === 'working' || status === 'needs-approval' || status === 'background'
+  return status === 'working' || status === 'needs-approval'
 }
 
 // Sessions whose agent is in the middle of a turn (working, waiting for an answer, or working in
-// the background: its work ends with the app, and it is asked to go on again), written at
+// the background alone does not count: its turn is over, and it is not asked to go on), written at
 // once on every change, so the list outlives a quit or a crash: each is asked to continue when it
 // is resumed. One whose agent exits as the app closes stays on it; one put away or removed goes.
 const workingNow = new Set<string>()

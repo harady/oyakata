@@ -1,7 +1,7 @@
 // End-to-end check of working in the background: a turn that ends while work the agent started
 // in the background goes on (a command run with run_in_background, as its record of the
 // conversation says) shows as working in the background, not done: nothing says it finished, the
-// computer is kept awake, and it is asked to go on after a restart. Once that work ends, the agent
+// computer is kept awake, and it is not asked to go on after a restart (its turn is over). Once that work ends, the agent
 // carries on, and its turn's end is done as ever. Drives a build of the app with Playwright.
 //
 //   pnpm build && node e2e/background.e2e.mjs
@@ -141,7 +141,7 @@ try {
   check('it is not said to have finished', !(await notifications()).some((n) => n.sessionId === 's_agent'), JSON.stringify(await notifications()))
   check('nor made unread', !(await page.locator('.sidebar .session.unread', { hasText: 'Agent' }).count()))
   check('the computer is kept awake meanwhile', (await awake()).active === true, JSON.stringify(await awake()))
-  check('and it is asked to go on if the app restarts meanwhile', working().includes('s_agent'), JSON.stringify(working()))
+  check('and it is not asked to go on if the app restarts meanwhile: its turn is over', !working().includes('s_agent'), JSON.stringify(working()))
 
   // The command ends: the agent is told and carries on by itself.
   cue('background-done')
