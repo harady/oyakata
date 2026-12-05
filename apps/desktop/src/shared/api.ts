@@ -647,6 +647,8 @@ export interface OyakataApi {
   findAgents(commands: string[], force?: boolean): Promise<string[]>
   /** Whether Windows has a Linux distribution available to start as a shell. */
   hasWindowsWslShell(): Promise<boolean>
+  /** The Git Bash on this computer (Windows), or null. */
+  findGitBash(): Promise<string | null>
   /**
    * Subscription usage for the usage bar. Vendors are asked with the given
    * commands; `force` asks again now instead of using a recent reading.

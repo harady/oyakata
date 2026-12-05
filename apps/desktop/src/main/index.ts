@@ -542,17 +542,26 @@ function claudeMessageName(vendorSessionId: string): string | null {
 }
 
 /**
- * Whether Claude Code can run a POSIX status line script here. On Windows it
- * runs status lines in Git Bash, found the way Claude Code finds it.
+ * The Git Bash on this computer, found the way Claude Code finds it: the path it is told, then the
+ * bin folder of a git.exe on PATH, then the default install folder. Null when there is none.
  */
-function hasPosixShellForClaude(): boolean {
-  if (process.platform !== 'win32') return true
+function findGitBash(): string | null {
+  if (process.platform !== 'win32') return null
   const candidates = [process.env.CLAUDE_CODE_GIT_BASH_PATH ?? '']
   for (const dir of (process.env.PATH ?? '').split(';')) {
     if (existsSync(join(dir, 'git.exe'))) candidates.push(join(dir, '..', 'bin', 'bash.exe'), join(dir, '..', '..', 'bin', 'bash.exe'))
   }
-  candidates.push(join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe'))
-  return candidates.some((c) => c && existsSync(c))
+  candidates.push(join(process.env.ProgramFiles ?? 'C:\Program Files', 'Git', 'bin', 'bash.exe'))
+  const found = candidates.find((c) => c && existsSync(c))
+  return found ? resolve(found) : null
+}
+
+/**
+ * Whether Claude Code can run a POSIX status line script here. On Windows it
+ * runs status lines in Git Bash.
+ */
+function hasPosixShellForClaude(): boolean {
+  return process.platform !== 'win32' || findGitBash() !== null
 }
 
 /**
@@ -1436,6 +1445,7 @@ function registerIpc(): void {
   // Which of the other agents' programs are here, all looked for at once.
   ipcMain.handle('agent:find', (_e, commands: unknown, force: unknown) => findCommands(Array.isArray(commands) ? commands.slice(0, 64) : [], force === true))
   ipcMain.handle('shell:wsl-available', () => hasWindowsWslShell())
+  ipcMain.handle('shell:git-bash-path', () => findGitBash())
   ipcMain.handle('agent:check', (_e, vendor: VendorId, command: unknown, force: boolean, cwd: unknown, light: unknown) => {
     if (!hasLaunchOptions(vendor)) return { vendor, command: '', installed: null, signIn: 'unknown', models: [], defaults: {} }
     const folder = typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined

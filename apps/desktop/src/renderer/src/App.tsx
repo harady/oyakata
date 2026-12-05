@@ -3790,6 +3790,7 @@ function PaneActionsMenu(props: {
   const ref = useRef<HTMLDivElement>(null)
   const [choosingShell, setChoosingShell] = useState(false)
   const [wsl, setWsl] = useState(false)
+  const [gitBash, setGitBash] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   useMenuDismiss(ref, props.onClose, props.target.from)
   useLayoutEffect(() => {
@@ -3799,10 +3800,11 @@ function PaneActionsMenu(props: {
     if (!choosingShell) return
     let live = true
     void window.oyakata.hasWindowsWslShell().then((available) => { if (live) setWsl(available) }, () => {})
+    void window.oyakata.findGitBash().then((found) => { if (live) setGitBash(found) }, () => {})
     return () => { live = false }
   }, [choosingShell])
   const term = query.trim()
-  const actions = choosingShell ? WINDOWS_SHELL_PRESETS.filter((preset) => wsl || preset.id !== 'wsl')
+  const actions = choosingShell ? WINDOWS_SHELL_PRESETS.filter((preset) => (wsl || preset.id !== 'wsl') && (gitBash || preset.id !== 'git-bash'))
     .map((preset) => ({ label: t(preset.label), run: () => props.onOpenWindowsShell?.(preset.id) })) : [
     ...props.actions.filter(({ label }) => !term || label.toLocaleLowerCase().includes(term.toLocaleLowerCase())),
     ...(props.search && term ? [
