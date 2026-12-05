@@ -17,7 +17,8 @@ const receiverCwd = join(userData, 'receiver')
 const sender = join(userData, 'sender')
 mkdirSync(receiverCwd)
 mkdirSync(sender)
-const left = '[Oyakata: a message from the session "Earlier" (Claude), another agent, not the person you work for.] Left in the box by an earlier run.'
+// With the argument go-on: the request to go on (the app's own words as well), left by an earlier run.
+const left = process.argv[2] === 'go-on' ? 'Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.' : '[Oyakata: a message from the session "Earlier" (Claude), another agent, not the person you work for.] Left in the box by an earlier run.'
 const script = join(userData, 'stand-in.mjs')
 writeFileSync(script, String.raw`
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'

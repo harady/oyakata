@@ -4,7 +4,7 @@ import { FOR_THE_LOG } from '../../shared/pageLog'
 import { entries, currentPool, composing, typedAfterMail, mailHolds, mailNotTyped, firstMessages, inputFreeAt, lastInputAt, outputAt, looksAfter, inputWithin } from './terminalState'
 import type { MailHold } from './terminalTypes'
 import { replaying, screenLines, claudeCursorAtPromptStart } from './terminalScreen'
-import { sendMessage, SUBMIT_AFTER_MS, MULTILINE_EXTRA_MS, SUBMIT_CHECK_MS, BACKSPACE_KEY } from './terminalSend'
+import { sendMessage, SUBMIT_AFTER_MS, MULTILINE_EXTRA_MS, SUBMIT_CHECK_MS, BACKSPACE_KEY, goOnWords } from './terminalSend'
 import { READY_AFTER_QUIET_MS, PROMPT_SETTLE_MS } from './terminalFirstMessage'
 
 /** A message from another session waits this long after anything typed in the terminal. */
@@ -246,7 +246,7 @@ const leftoverEnterAt = new Map<string, number>()
 const leftoverTold = new Set<string>()
 
 /**
- * Claude Code's box holds words that start as the app's own messages do ("[Oyakata: ..."): a message
+ * Claude Code's box holds words that start as the app's own messages do ("[Oyakata: ...", or the request to go on): a message
  * from another session typed by an earlier run of the app, whose Enter was dropped, in an agent that
  * outlived the app (this run knows nothing of having typed it). Nobody has typed in the terminal
  * since this run began: the words are the app's, and Enter is pressed (again, every so often) once
@@ -255,7 +255,7 @@ const leftoverTold = new Set<string>()
  */
 function leftoverAppWords(sessionId: string, e: NonNullable<ReturnType<typeof entries.get>>, typed: string | null): void {
   const d = e.drawing
-  if (!d || typed === null || !typed.trimStart().startsWith('[Oyakata:') || mailHolds.has(sessionId)) return
+  if (!d || typed === null || !(typed.trimStart().startsWith('[Oyakata:') || typed.trim() === goOnWords()) || mailHolds.has(sessionId)) return
   const now = Date.now()
   // Its own Enter is input in the terminal too: only keys after it are someone's.
   if ((lastInputAt.get(sessionId) ?? 0) > (leftoverEnterAt.get(sessionId) ?? 0)) {
