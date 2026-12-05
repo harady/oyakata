@@ -11,12 +11,15 @@ export interface NestedSession<S> {
   depth: number
 }
 
-type Nestable = Pick<Session, 'id' | 'startedById' | 'vendorSessionId' | 'launchedFrom' | 'nestedUnder'>
+type Nestable = Pick<Session, 'id' | 'startedById' | 'vendorSessionId' | 'earlierVendorSessionIds' | 'launchedFrom' | 'nestedUnder'>
 
 /** Each session's parent in the list: the one a person chose (or none, when they took it out), else the one that started or launched it. */
 export function parentsInList(sessions: readonly Nestable[]): Map<string, string> {
   const ids = new Set(sessions.map((s) => s.id))
-  const byVendorId = new Map(sessions.filter((s) => s.vendorSessionId).map((s) => [s.vendorSessionId!, s.id]))
+  // The conversation a session has now wins over one that another session once had.
+  const byVendorId = new Map<string, string>()
+  for (const s of sessions) for (const v of s.earlierVendorSessionIds ?? []) byVendorId.set(v, s.id)
+  for (const s of sessions) if (s.vendorSessionId) byVendorId.set(s.vendorSessionId, s.id)
   const out = new Map<string, string>()
   for (const s of sessions) {
     if (s.nestedUnder !== undefined) {
