@@ -52,7 +52,7 @@ export const GO_ON_ROOM_FRESH_MS = 5000
  * apart): a computer kept busy by the agents' own builds would otherwise never have room, and no
  * session would ever be asked to go on.
  */
-export const GO_ON_ROOM_WAIT_MAX_MS = 10 * 60_000
+export const GO_ON_ROOM_WAIT_MAX_MS = 3 * 60_000
 
 /**
  * Whether a session ready to be asked to go on may be asked now: GO_ON_GAP_MS after the one before,
