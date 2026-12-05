@@ -1,0 +1,152 @@
+// The chat worker: reads and parses conversation files off the main process's thread (see
+// chatWatch.ts, which asks it). A long conversation is read in pieces of a few megabytes, each
+// parsed here and handed to the main process to pass on; the next piece is read only once the main
+// process has taken the last one, so it never has more than one to pass on for a reader at a time.
+
+import { parentPort } from 'node:worker_threads'
+import type { ChatEntry } from '@oyakata/core'
+import { imagesWritten, setChatImageFolder } from './chatImages'
+import { newReading, readConversation, readingAt, readNew, readToolDetail, type ChatVendor, type Reading } from './chatRead'
+
+export type ChatWorkerRequest =
+  | { kind: 'images'; folder: string }
+  | { kind: 'watch'; key: string; gen: number; vendor: ChatVendor; vendorSessionId: string; from: number; folder?: string }
+  | { kind: 'unwatch'; key: string }
+  | { kind: 'folder'; key: string; folder: string }
+  /** The main process has passed on the last piece sent for a reader. */
+  | { kind: 'taken'; key: string; gen: number }
+  | { kind: 'detail'; id: number; vendor: ChatVendor; vendorSessionId: string; toolIds: string[] }
+  | { kind: 'read'; id: number; vendor: ChatVendor; vendorSessionId: string }
+
+export type ChatWorkerMessage =
+  | { kind: 'entries'; key: string; gen: number; entries: ChatEntry[]; reset: boolean; at: number; caughtUp: boolean }
+  | { kind: 'reply'; id: number; result: unknown }
+
+const POLL_MS = 600
+
+interface Follow {
+  gen: number
+  reading: Reading
+  /** Where the first read starts: from the start, its piece is marked as a fresh start. */
+  from: number
+  timer: ReturnType<typeof setInterval>
+  /** Not read yet: its first piece is sent even with nothing in it. */
+  first: boolean
+  /** A piece sent and not taken yet; reading again waits for it. */
+  sent: boolean
+  /** The last read stopped before the end: the next piece is read as soon as the last is taken. */
+  more: boolean
+  /** The last piece sent was not the end: the reader has not been told it has all of it. */
+  behind: boolean
+  /** Reading now (a read waits for its images to be written). */
+  busy: boolean
+}
+
+const follows = new Map<string, Follow>()
+
+function post(message: ChatWorkerMessage): void {
+  parentPort!.postMessage(message)
+}
+
+/** Reads the next piece for a reader and sends it, unless one sent is not taken yet. */
+async function step(key: string, f: Follow): Promise<void> {
+  if (f.sent || f.busy || follows.get(key) !== f) return
+  f.busy = true
+  try {
+    let read: ReturnType<typeof readNew>
+    try {
+      read = readNew(f.reading)
+    } catch {
+      // A file being written can fail to read for a moment; the next poll tries again.
+      return
+    }
+    const { entries, reset, more } = read
+    f.more = !!more
+    if (!f.first && !entries.length && !reset) {
+      // A piece with no whole line in it (one long line, an image's): the reading goes straight on;
+      // at the end, the reader is told it has the end, which it waits for to show the chat.
+      if (more) setImmediate(() => void step(key, f))
+      if (more || !f.behind) return
+    }
+    // The images in it are in their files before the page is given their addresses.
+    if (entries.length) await imagesWritten()
+    if (follows.get(key) !== f) return
+    const fresh = f.first && (f.reading.offset === 0 || reset || f.from === 0)
+    f.first = false
+    f.sent = true
+    f.behind = !!more
+    post({ kind: 'entries', key, gen: f.gen, entries, reset: fresh || reset, at: readingAt(f.reading), caughtUp: !more })
+  } finally {
+    f.busy = false
+  }
+}
+
+function unwatch(key: string): void {
+  const f = follows.get(key)
+  if (!f) return
+  clearInterval(f.timer)
+  follows.delete(key)
+}
+
+async function answer(id: number, work: () => unknown): Promise<void> {
+  let result: unknown = null
+  try {
+    result = await work()
+  } catch {
+    // Answered with nothing: the main process gives its caller what it gives when nothing is found.
+  }
+  try {
+    await imagesWritten()
+  } catch {
+    // As above.
+  }
+  post({ kind: 'reply', id, result })
+}
+
+parentPort?.on('message', (m: ChatWorkerRequest) => {
+  switch (m.kind) {
+    case 'images':
+      setChatImageFolder(m.folder)
+      return
+    case 'watch': {
+      unwatch(m.key)
+      const f: Follow = {
+        gen: m.gen,
+        reading: newReading(m.vendor, m.vendorSessionId, m.from, m.folder),
+        from: m.from,
+        timer: setInterval(() => void step(m.key, f), POLL_MS),
+        first: true,
+        sent: false,
+        more: false,
+        behind: false,
+        busy: false,
+      }
+      follows.set(m.key, f)
+      void step(m.key, f)
+      return
+    }
+    case 'unwatch':
+      unwatch(m.key)
+      return
+    case 'folder': {
+      const f = follows.get(m.key)
+      if (f) f.reading.folder = m.folder
+      return
+    }
+    case 'taken': {
+      const f = follows.get(m.key)
+      if (!f || f.gen !== m.gen) return
+      f.sent = false
+      // A long file goes on being read at once, a piece at a time: the chat knows where it was
+      // read only once it has the end.
+      if (f.more) void step(m.key, f)
+      return
+    }
+    case 'detail':
+      void answer(m.id, () => readToolDetail(m.vendor, m.vendorSessionId, m.toolIds))
+      return
+    case 'read':
+      void answer(m.id, () => readConversation(m.vendor, m.vendorSessionId))
+      return
+  }
+})

@@ -130,7 +130,7 @@ import { projectTools } from './projectTools'
 import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { stopHiddenRuns } from './hiddenRun'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
-import { readCodexInfo, readConversation, readToolDetail, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
+import { readCodexInfo, readConversation, readToolDetail, refreshChatFolders, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState, worktreeHasChanges } from './worktrees'
 import { branchChanges, changeDiff, changeImages, comparisonBranches, comparisonCommits, repoOf, setSessionFolders, stageChangeFile, stageDiffHunk, changeConflict, abortGitOperation, discardChangeFile, gitOperation } from './changes'
@@ -1062,10 +1062,10 @@ function registerIpc(): void {
       return []
     }
   })
-  ipcMain.handle('chat:read', (_e, vendor: unknown, vendorSessionId: unknown) => {
+  ipcMain.handle('chat:read', async (_e, vendor: unknown, vendorSessionId: unknown) => {
     if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return { entries: [], path: null }
     try {
-      return readConversation(vendor, vendorSessionId)
+      return await readConversation(vendor, vendorSessionId)
     } catch {
       return { entries: [], path: null }
     }
@@ -1941,6 +1941,7 @@ function registerIpc(): void {
       else terminalSizes.set(req.sessionId, { cols: Math.max(req.cols, 2), rows: Math.max(req.rows, 2) })
       statusSources.set(req.sessionId, statusSource)
       sessionFolders.set(req.sessionId, req.cwd)
+      refreshChatFolders()
       endedAgents.delete(req.sessionId)
       markTails.delete(req.sessionId)
       let replayClaudeTasks = req.adopt && req.vendor === 'claude'
