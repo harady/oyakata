@@ -94,11 +94,17 @@ const atComputer = () => {
   return s !== null && s < AT_COMPUTER_S
 }
 
+/** The limits the brake is told, when OYAKATA_BRAKE_HIGH / _HIGH_SECONDS / _CALM / _MAX_PAUSE name others (for trying it). */
+function brakeLimits() {
+  const named = { OYAKATA_BRAKE_HIGH: '-HighPercent', OYAKATA_BRAKE_HIGH_SECONDS: '-HighSeconds', OYAKATA_BRAKE_CALM: '-CalmPercent', OYAKATA_BRAKE_MAX_PAUSE: '-MaxPauseSeconds' }
+  return Object.entries(named).flatMap(([env, flag]) => (process.env[env] ? [flag, String(Math.floor(number(env, 0)))] : []))
+}
+
 /** Starts the brake (e2e/brake.ps1) on this run's processes; it ends with the run. OYAKATA_BRAKE=0 turns it off. */
 function startBrake() {
   if (process.platform !== 'win32' || process.env.OYAKATA_BRAKE === '0') return
   const script = join(dirname(fileURLToPath(import.meta.url)), 'brake.ps1')
-  const brake = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-RootPid', String(process.pid)], {
+  const brake = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-RootPid', String(process.pid), ...brakeLimits()], {
     stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true,
   })
   brake.on('error', () => {})
