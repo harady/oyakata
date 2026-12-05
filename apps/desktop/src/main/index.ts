@@ -94,7 +94,6 @@ import {
   keepAwakeMode,
   type AppSettings,
   type ContextUsage,
-  hasLaunchOptions,
   parseClaudePeer,
   peerNameFor,
   sessionEnv,
@@ -131,7 +130,6 @@ import { WindowActs } from './windowActs'
 import { DraftAttachments } from './draftAttachments'
 import { discoveredCommands, findFileContents, folderFiles, imagePreview } from './composerSources'
 import { projectTools } from './projectTools'
-import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { stopHiddenRuns } from './hiddenRun'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { findInChat, outlineChat, readChatPart, readCodexInfo, readConversation, readNewerChat, readOlderChat, readToolDetail, refreshChatFolders, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
@@ -139,14 +137,18 @@ import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState, worktreeHasChanges } from './worktrees'
 import { repoOf, setSessionFolders } from './changes'
 import { cleanArchivedWorktree, cleanArchivedWorktreeHead } from './worktrees'
+import { registerAgentCheckIpc } from './ipc/agentCheckIpc'
 import { registerChangesIpc } from './ipc/changesIpc'
+import { registerHistoryIpc } from './ipc/historyIpc'
+import { registerMobileIpc } from './ipc/mobileIpc'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { projectPreviewLaunch, projectPreviews, reservePreviewPort } from './projectPreviews'
 import { clearBrowserCookies, clearBrowserSiteData, guardWebviews, picturePart } from './browser'
 import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
 import { viewPullRequest } from './pullRequests'
 import { registerPullRequestsIpc } from './ipc/pullRequestsIpc'
-import { findPastClaudeConversation, launchParentOf, listPastConversations, pastConversationDetails, pastTranscript } from './history'
+import { registerScheduledIpc } from './ipc/scheduledIpc'
+import { findPastClaudeConversation } from './history'
 import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from './claudeResume'
 import { copyFileToClipboard } from './fileClipboard'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
@@ -162,8 +164,8 @@ import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from '.
 import { currentCodexNames, stopWatchingCodexNames, watchCodexNames } from './codexNames'
 import { claudeVersion } from './claudeVersion'
 import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
-import { lookNow as lookAtScheduledTasks, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
-import { initMobile, mobileApproval, mobileChanged, mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from './mobile'
+import { lookNow as lookAtScheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
+import { initMobile, mobileApproval, mobileChanged, startMobile, stopMobile } from './mobile'
 import { goOnTurn, readSystemRoom } from './goOnTurns'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from './files'
@@ -1157,23 +1159,11 @@ function registerIpc(): void {
     if (typeof n !== 'number') return
     scheduledDone.get(n)?.(r?.ok === true && typeof r.sessionId === 'string' ? { ok: true, sessionId: r.sessionId } : { ok: false, error: typeof r?.error === 'string' ? r.error : 'It could not be started' })
   })
-  ipcMain.handle('scheduled:list', () => scheduledTasks())
-  ipcMain.handle('scheduled:save', (_e, task: unknown, editing?: unknown) => saveScheduledTask(task, editing === true))
-  ipcMain.handle('scheduled:remove', (_e, id: unknown) => removeScheduledTask(id))
-  ipcMain.handle('scheduled:run-now', (_e, id: unknown) => runScheduledTaskNow(id))
+  registerScheduledIpc(ipcMain)
   // A test run looks at the tasks when it says, as if that much time had gone by (from the main
   // process, so it can while the window is folded).
   if (hiddenWindow) (globalThis as { oyakataLookAtScheduled?: (at: number) => Promise<void> }).oyakataLookAtScheduled = lookAtScheduledTasks
-  // The phone's page (see mobile.ts): opened only when asked, on this computer only.
-  ipcMain.handle('mobile:open', (_e, open: unknown) => (open === true ? startMobile(mobilePort()) : (stopMobile(), mobileStatus())))
-  ipcMain.handle('mobile:status', () => mobileStatus())
-  ipcMain.handle('mobile:tailscale', () => tailscaleState())
-  ipcMain.handle('mobile:serve', (_e, on: unknown) => tailscaleServe(on === true))
-  ipcMain.handle('mobile:pair', () => newPairing())
-  ipcMain.handle('mobile:devices', () => mobileDevices())
-  ipcMain.handle('mobile:remove-device', (_e, id: unknown) => {
-    if (typeof id === 'string') removeMobileDevice(id)
-  })
+  registerMobileIpc(ipcMain, mobilePort)
   // Every running session's status, for a page loading: those other windows draw show in its sidebar too.
   ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status]))
   ipcMain.handle('session:resources', async () => {
@@ -1341,11 +1331,7 @@ function registerIpc(): void {
   )
   // A pull request named by a number, its page or `gh pr checkout`: as GitHub has it, to show before a worktree is made on it.
   ipcMain.handle('worktree:pull-request', (_e, folder: unknown, text: unknown) => viewPullRequest(folder, text))
-  // Past conversations of the agents, from their own files (the History tab, the jump palette).
-  ipcMain.handle('history:list', (_e, limit: unknown, fresh: unknown, vendors: unknown) => listPastConversations(limit, fresh, vendors))
-  ipcMain.handle('history:details', (_e, file: unknown, vendor: unknown) => pastConversationDetails(file, vendor))
-  ipcMain.handle('history:launchParent', (_e, vendorSessionId: unknown) => launchParentOf(vendorSessionId))
-  ipcMain.handle('history:transcript', (_e, file: unknown, vendor: unknown) => pastTranscript(file, vendor))
+  registerHistoryIpc(ipcMain)
   ipcMain.handle('worktree:of', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? worktreeOf(folder) : null))
   ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) ? gitHead(folder) : null))
   ipcMain.handle('folder:missing', (_e, folders: unknown) =>
@@ -1469,18 +1455,9 @@ function registerIpc(): void {
     return readUsage(clean, force === true, () => !!window && inFront(window.win), refreshAgy === true)
   })
 
-  // Which of the other agents' programs are here, all looked for at once.
-  ipcMain.handle('agent:find', (_e, commands: unknown, force: unknown) => findCommands(Array.isArray(commands) ? commands.slice(0, 64) : [], force === true))
+  registerAgentCheckIpc(ipcMain)
   ipcMain.handle('shell:wsl-available', () => hasWindowsWslShell())
   ipcMain.handle('shell:git-bash-path', () => findGitBash())
-  ipcMain.handle('agent:check', (_e, vendor: VendorId, command: unknown, force: boolean, cwd: unknown, light: unknown) => {
-    if (!hasLaunchOptions(vendor)) return { vendor, command: '', installed: null, signIn: 'unknown', models: [], defaults: {} }
-    const folder = typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined
-    return checkAgent(vendor, cleanCommand(command) ?? '', force, folder, light === true)
-  })
-  ipcMain.handle('agent:default-permission', (_e, vendor: VendorId, cwd: unknown) =>
-    hasLaunchOptions(vendor) && typeof cwd === 'string' && isAbsolute(cwd) ? defaultPermission(vendor, cwd) : {},
-  )
 
   ipcMain.handle('codex:worktree-plan', (_e, id: unknown, target: unknown) => {
     if (typeof id !== 'string' || typeof target !== 'string' || !isAbsolute(target) || isNetworkPath(target)) return null
