@@ -8,8 +8,10 @@
 // exact command line.
 
 import { _electron as electron } from 'playwright-core'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { createRequire } from 'node:module'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -186,11 +188,10 @@ const until = async (page, fn, timeout = 15000) => {
   return false
 }
 
-const electronApp = await electron.launch({
-  executablePath: electronPath,
-  args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome, GROK_HOME: grokHome, OYAKATA_ANTIGRAVITY_HOME: agyHome },
-})
+const testEnv = { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome, GROK_HOME: grokHome, OYAKATA_ANTIGRAVITY_HOME: agyHome }
+const launch = (args = []) => electron.launch({ executablePath: electronPath, args: [appDir, ...args], env: testEnv })
+const electronApp = await launch()
+let runningApp = electronApp
 const page = await electronApp.firstWindow()
 const shot = async (name) => {
   const b64 = await electronApp.evaluate(async ({ BrowserWindow }) => {
@@ -388,8 +389,50 @@ try {
   check('the history menu resumes in a terminal even with chat as the default', await until(page, async () =>
     saved().sessions.some((session) => session.vendorSessionId === olderId && session.cwd === other && !session.chatOnly) &&
     launches().some((args) => Array.isArray(args) && !args.includes('-p') && args[args.indexOf('--resume') + 1] === olderId)))
+
+  const outsideId = 'dca8ae18-6bf7-48d6-a9a8-38bf62fd076b'
+  claudeFile(outsideId, app, [user(outsideId, app, 'Resume me from the shell', 'resume1')])
+  const records = join(claudeHome, 'sessions')
+  mkdirSync(records, { recursive: true })
+  const liveRecord = join(records, process.pid + '.json')
+  writeFileSync(liveRecord, JSON.stringify({ sessionId: outsideId, pid: process.pid }))
+  const askDesktop = () => promisify(execFile)(electronPath, [appDir, '--resume-claude', outsideId], {
+    windowsHide: true,
+    env: testEnv,
+  })
+  await askDesktop()
+  check('a shell launch refuses a conversation still open outside the app', await until(page, async () =>
+    (await electronApp.evaluate(() => globalThis.oyakataTestResumeProblems ?? [])).some((message) => message.includes('other terminal'))) &&
+    !saved().sessions.some((session) => session.vendorSessionId === outsideId))
+  rmSync(liveRecord)
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  check('a new session draft has reached the running app', await until(page, () => page.evaluate(async () =>
+    (await window.oyakata.loadState())?.sessions.some((session) => session.draft))))
+  await askDesktop()
+  const launchesOf = (id) => launches().filter((args) => Array.isArray(args) && args.includes('--resume') && args[args.indexOf('--resume') + 1] === id)
+  check('a shell launch opens the same local conversation, using its existing ID', await until(page, async () =>
+    saved().sessions.some((session) => session.vendorSessionId === outsideId) && launchesOf(outsideId).length === 1 &&
+    (await page.locator('.pane .tab.on').innerText()).includes('Resume me from the shell')))
+  check('opening a conversation from the shell leaves the other draft in its tab', await page.evaluate(async () =>
+    (await window.oyakata.loadState())?.sessions.some((session) => session.draft)))
+  const otherTab = page.locator('.pane .tab', { hasText: 'Held already' })
+  await otherTab.click()
+  await askDesktop()
+  check('opening the same conversation again switches back to its only tab', await until(page, async () =>
+    (await page.locator('.pane .tab.on').innerText()).includes('Resume me from the shell')) &&
+    saved().sessions.filter((session) => session.vendorSessionId === outsideId).length === 1 && launchesOf(outsideId).length === 1)
+
+  const coldId = 'f8625e5d-c7b0-4a88-b617-51e1a07ffcd2'
+  claudeFile(coldId, app, [user(coldId, app, 'Resume as the app opens', 'resume2')])
+  await runningApp.close()
+  runningApp = null
+  runningApp = await launch(['--resume-claude', coldId])
+  const started = await runningApp.firstWindow()
+  check('a shell launch also resumes the conversation when the app is closed', await until(started, async () =>
+    (await started.locator('.pane .tab.on').innerText()).includes('Resume as the app opens') &&
+    launchesOf(coldId).length === 1))
 } finally {
-  await electronApp.close().catch(() => {})
+  await runningApp?.close().catch(() => {})
 }
 if (failed) {
   console.log(`${failed} failed`)
