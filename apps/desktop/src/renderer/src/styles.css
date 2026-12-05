@@ -212,6 +212,7 @@ button { cursor: pointer; }
 .sessions { list-style: none; padding: 0; margin: 2px 0 0; display: flex; flex-direction: column; gap: 1px; }
 .sessions li { display: flex; align-items: stretch; gap: 2px; border-radius: 8px; }
 .sessions li:hover { background: var(--panel); }
+.sessions li.started-here { margin-left: calc(var(--depth, 1) * 14px); }
 .session { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; border-radius: 8px; padding: 5px 6px; display: flex; align-items: center; gap: 6px; }
 .session[data-file-drop] { background: var(--accent-soft); outline: 1px dashed var(--focus); outline-offset: -1px; }
 .session[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--focus); }
@@ -220,7 +221,23 @@ button { cursor: pointer; }
 .sessions li.subagent:hover { background: transparent; }
 .sessions .subagent-toggle { visibility: visible; flex: none; }
 .subagent-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.s-mark { flex: 0 0 3px; align-self: stretch; border-radius: 2px; background: var(--agent, var(--muted)); }
+.session .agent-icon { flex: none; }
+.session.open { background: var(--off-soft); }
+.session.open.focused { background: var(--line); }
+.wb-dots { display: inline-flex; gap: 3px; flex: none; }
+.wb-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; background: var(--wb-color, var(--muted)); }
+.wb-dot[data-color='orange'] { --wb-color: #f59e0b; }
+.wb-dot[data-color='violet'] { --wb-color: #8b5cf6; }
+.wb-dot[data-color='green'] { --wb-color: #10b981; }
+.wb-dot[data-color='blue'] { --wb-color: #3b82f6; }
+.wb-dot[data-color='pink'] { --wb-color: #ec4899; }
+.wb-dot[data-color='teal'] { --wb-color: #14b8a6; }
+.wb-dot[data-color='red'] { --wb-color: #ef4444; }
+.wb-dot[data-color='yellow'] { --wb-color: #eab308; }
+.wb-colors { display: flex; gap: 6px; padding: 6px 10px; }
+.wb-swatch { width: 14px; height: 14px; border: 0; padding: 0; cursor: pointer; }
+.wb-swatch[aria-checked='true'] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--ink); }
+.workbench .wb-dot { margin-right: 6px; }
 .s-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .s-worktree-link { align-self: center; padding: 1px 4px; border-radius: 4px; color: var(--muted); font-size: 11px; text-decoration: none; }
 .s-worktree-link:hover, .s-worktree-link:focus-visible { color: var(--ink); background: var(--accent-soft); text-decoration: underline; }
