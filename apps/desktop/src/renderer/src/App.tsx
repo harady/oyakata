@@ -2231,7 +2231,7 @@ export function App() {
           }}
           onNew={(cwd) => openNew({ cwd })}
           onScheduled={openScheduled}
-          shownSessionIds={new Set(sessionsInLayout(wb.layout))}
+          shownSessionIds={new Set(panesOf(wb.layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))}
           focusedSessionId={findPane(wb.layout, focusedId)?.sessionId ?? null}
           selectedScheduledTask={panesOf(wb.layout).some((p) => p.sessionId === SCHEDULED_TAB) ? scheduledChosen : null}
           onShow={(id, split) => {

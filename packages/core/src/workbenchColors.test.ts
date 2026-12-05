@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addWorkbench, createInitialState, nextWorkbenchColor, parseState, savedState, setWorkbenchColor, WORKBENCH_COLORS, withWorkbenchColors } from './index.ts'
+import { addWorkbench, createInitialState, nextWorkbenchColor, parseState, savedState, setWorkbenchColor, WORKBENCH_COLORS, withWorkbenchColors, type WorkbenchColor } from './index.ts'
 
 test('a workbench takes the first colour no other has, and goes round after all are taken', () => {
   let state = createInitialState()
@@ -19,11 +19,11 @@ test('the menu changes it, and an older save without colours gets them in order'
   assert.equal(changed.workbenches[1]?.color, 'teal')
   assert.equal(setWorkbenchColor(state, 'nope', 'teal'), state)
   const plain = state.workbenches.map(({ color: _c, ...w }) => w)
-  assert.deepEqual(withWorkbenchColors(plain).map((w) => w.color), ['orange', 'violet'])
+  assert.deepEqual(withWorkbenchColors(plain as { color?: WorkbenchColor }[]).map((w) => w.color), ['orange', 'violet'])
   // Saved and read back; a colour that is not one of ours is replaced by a free one.
-  const back = parseState(savedState(changed))
+  const back = parseState(savedState(changed))!
   assert.deepEqual(back.workbenches.map((w) => w.color), ['orange', 'teal'])
   const odd = savedState(changed) as unknown as { workbenches: { color?: unknown }[] }
   odd.workbenches[1]!.color = '#ff0000'
-  assert.equal(parseState(odd).workbenches[1]?.color, 'violet')
+  assert.equal(parseState(odd)!.workbenches[1]?.color, 'violet')
 })

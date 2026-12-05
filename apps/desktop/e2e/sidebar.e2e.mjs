@@ -37,7 +37,7 @@ writeFileSync(
       shell('s_beta', 'Beta', repo, now - 3 * HOUR),
     ],
     workbenches: [
-      { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_alpha' } },
+      { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_alpha', tabs: ['s_alpha', 's_zulu'] } },
       { id: 'wb_review', name: 'Review', layout: { kind: 'pane', id: 'p_2', sessionId: 's_beta' } },
     ],
     activeWorkbenchId: 'wb_main',
@@ -115,6 +115,7 @@ try {
   check('each workbench has its own colour, in the order they were made', wbColors.join(',') === 'orange,violet', wbColors.join(','))
   const listedRow = (title) => page.locator('.sidebar .sessions .session', { hasText: title })
   check('the session on screen in the pane in use is grey, one on screen only in another workbench is not', (await listedRow('Alpha').first().getAttribute('class')).includes('open focused') && !(await listedRow('Beta').first().getAttribute('class')).includes('open'))
+  check('a tab behind another in the pane is not grey, but still shows its workbench dot', !(await listedRow('Zulu').first().getAttribute('class')).includes('open') && (await listedRow('Zulu').first().locator('.wb-dot').getAttribute('data-color')) === 'orange')
   check('a session shows the workbench it is open in as a dot of its colour', (await listedRow('Alpha').first().locator('.wb-dot').getAttribute('data-color')) === 'orange' && (await listedRow('Beta').first().locator('.wb-dot').getAttribute('data-color')) === 'violet')
   await workbenchSection.getByRole('button', { name: /Review/ }).click({ button: 'right' })
   await page.getByRole('radio', { name: '青緑' }).or(page.getByRole('radio', { name: 'teal' })).first().click()
