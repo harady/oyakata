@@ -1,0 +1,89 @@
+// What a window's page is asked to do in a session's terminal (for a phone, or a message from another
+// session) or to start (a scheduled task's run), through the window that looks after it.
+import { app } from 'electron'
+import type { MailNotNow, MobileAct, ScheduledTask, SessionCommandAct, SessionMailAct } from '@oyakata/core'
+import { type AppWindow, openWindows, PHONE_ACT_MS, phoneActs, windowOf } from './mainContext'
+import type { ScheduledStart } from './scheduledTasks'
+import { createWindow, foldLater, stopFolding } from './windowManager'
+import { keptWindowsAway } from './windowPlace'
+
+/**
+ * How long a message given into Claude Code's turn under way may take: its window waits to see it
+ * sent, a screen of Claude Code's own over its input box meanwhile, up to ten minutes (see
+ * typeIntoTurn in the window's terminalMail.ts).
+ */
+export const INTO_TURN_ACT_MS = 11 * 60_000
+
+/**
+ * The window whose page does a phone's act in a session's terminal: the one looking after it, else
+ * the first open. With none (folded), one is made again, unseen.
+ */
+function windowForPhone(sessionId: string): AppWindow | null {
+  const open = openWindows()
+  const owner = open.find((w) => w.owns.includes(sessionId))
+  if (owner ?? open[0]) return owner ?? open[0]!
+  if (!app.isReady()) return null
+  stopFolding()
+  const away = keptWindowsAway()
+  const made = away.length ? away.map((k) => createWindow(k.lastWorkbench ?? undefined, { place: k.place, entry: k }, true)) : [createWindow(undefined, undefined, true)]
+  return windowOf(made[0]!.webContents) ?? null
+}
+
+/**
+ * Does what a phone asked in a session's terminal, through a window's page; whether it was done.
+ * A message from another session not typed in: `notTyped` hears why, as the page says.
+ */
+export function phoneAct(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, notTyped?: (why: MailNotNow) => void): Promise<boolean> {
+  return actInWindow(sessionId, act, PHONE_ACT_MS, notTyped).then((ok) => ok === true)
+}
+
+/**
+ * The same, done, not done, or 'unsure': maybe done, never said so (a message typed into Claude
+ * Code's input box as it works, never seen sent from there). Not taken by its page within the
+ * usual time: not done (it is taken back, never to be done later). Taken, not answered within
+ * `ms`: 'unsure'. Its page gone first: the same, at once.
+ */
+export function actInWindow(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, ms: number, notTyped?: (why: MailNotNow) => void): Promise<boolean | 'unsure'> {
+  const w = windowForPhone(sessionId)
+  if (!w) return Promise.resolve(false)
+  // A window not shown (closed to its icon, or made for this) is not folded while it does it, and
+  // folds a while after.
+  const unseen = !w.win.isVisible()
+  if (unseen) stopFolding()
+  const asked = phoneActs.ask(w.pageId, sessionId, act, ms).then(({ ok, why }) => {
+    if (ok === false && why) notTyped?.(why)
+    if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && !phoneActs.size) foldLater()
+    return ok
+  })
+  if (!w.win.webContents.isLoading()) w.win.webContents.send('phone:acts-waiting')
+  return asked
+}
+
+// Scheduled tasks' runs, started by a window's page (see scheduledTasks.ts): queued for it to take
+// (scheduled:starts), as a phone's acts are, with what to call once it has started the session.
+export const scheduledQueue = new Map<number, { n: number; task: ScheduledTask }[]>()
+export const scheduledDone = new Map<number, (result: ScheduledStart) => void>()
+let scheduledStarts = 0
+/** How long a page may take to start a run's session (a new worktree included). */
+const SCHEDULED_START_MS = 90_000
+
+/** Starts a scheduled task's run, through a window's page: one made again, unseen, if folded. */
+export function startScheduledRun(task: ScheduledTask): Promise<ScheduledStart> {
+  const w = windowForPhone('')
+  if (!w) return Promise.resolve({ ok: false, error: 'The app has no window to start it from yet' })
+  const unseen = !w.win.isVisible()
+  if (unseen) stopFolding()
+  return new Promise((resolve) => {
+    const n = ++scheduledStarts
+    const done = (result: ScheduledStart) => {
+      clearTimeout(timer)
+      scheduledDone.delete(n)
+      if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && !scheduledDone.size && !phoneActs.size) foldLater()
+      resolve(result)
+    }
+    const timer = setTimeout(() => done({ ok: false, error: 'The window did not start it in time' }), SCHEDULED_START_MS)
+    scheduledDone.set(n, done)
+    scheduledQueue.set(w.pageId, [...(scheduledQueue.get(w.pageId) ?? []), { n, task }])
+    if (!w.win.webContents.isLoading()) w.win.webContents.send('scheduled:waiting')
+  })
+}

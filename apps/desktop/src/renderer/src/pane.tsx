@@ -17,7 +17,6 @@ import {
   fileTabPath,
   isFileTab,
   tabsOf,
-  matchShortcut,
   hasChatView,
   hasLaunchOptions,
   FILE_PATH_DRAG,
@@ -47,6 +46,7 @@ import { handOffTargets } from './handoff'
 import { HtmlPreview } from './htmlPreview'
 import { FileEditor } from './fileEditor'
 import { ScheduledPage } from './scheduled'
+import { matchAppShortcut } from './shortcutChoices'
 import { SignInBar } from './signIn'
 import { WorktreeSetupBar } from './worktreeSetupBar'
 import { ClockIcon, TabStatus } from './badges'
@@ -950,7 +950,7 @@ export function Pane(props: {
               onKeyDown={chat && !isDraft ? (event) => {
                 const target = event.target
                 if (event.defaultPrevented || !(target instanceof Element) || !event.currentTarget.contains(target)) return
-                const id = matchShortcut(event.nativeEvent)
+                const id = matchAppShortcut(event.nativeEvent)
                 if (id === 'pinChat' || id === 'renameChat') {
                   event.preventDefault()
                   event.stopPropagation()

@@ -396,6 +396,12 @@ process.stdin.on('data', (d) => {
       say(${JSON.stringify(rtlReply)})
       continue
     }
+    // '/clear' ends the conversation as Claude Code does: its hook says so, and nothing is written until the next message.
+    if (text === '/clear') {
+      void post('SessionEnd', { reason: 'clear' })
+      box('')
+      continue
+    }
     if (text === 'ask color' || text === 'make a plan') {
       openSelector(text === 'ask color' ? 'ask' : 'plan', text)
       continue
@@ -1973,6 +1979,13 @@ try {
   check('the name is sent again to a conversation resumed after a restart', renames().slice(renamesBeforeSecondRestart).join('|') === 'Asked', renames().join('|'))
   check('only the tab\'s name, never another', renames().slice(renamesBeforeRestart).every((r) => r === 'Asked'), renames().join('|'))
   check('the tab keeps its name through the restarts', saved().sessions[0].title === 'Asked', saved().sessions[0].title)
+  // /clear: the chat shows nothing at once, not the old conversation until the next message.
+  const shownNow = () => page.locator('.chat .chat-list .md, .chat .chat-user-text').count()
+  check('the conversation is shown before /clear', (await shownNow()) > 0)
+  const clearBox = page.locator('.chat').getByRole('textbox')
+  await clearBox.fill('/clear')
+  await clearBox.press('Enter')
+  check('/clear empties the chat at once', await page.waitForFunction(() => document.querySelectorAll('.chat .chat-list .md, .chat .chat-user-text').length === 0, null, { timeout: 10_000 }).then(() => true, () => false), String(await shownNow()))
   await app.close()
   const unhookedFrom = renames().length
   app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })

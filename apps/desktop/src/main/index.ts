@@ -6,7 +6,6 @@ import { openLocalPath, openUrl, revealPath } from './outsideApp'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, type Stats } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
-import { createConnection } from 'node:net'
 import { freemem, totalmem } from 'node:os'
 import { dirname, isAbsolute, join, relative } from 'node:path'
 import {
@@ -21,16 +20,11 @@ import {
   sessionOfConversation,
   type StatePatch,
   parseState,
-  projectKey,
-  sessionsInLayout,
   MOBILE_PORT,
   mobileSnapshot,
   type MobileSnapshot,
-  type MobileAct,
-  type SessionMailAct,
   isMailNotNow,
   type MailNotNow,
-  type SessionCommandAct,
   type AppState,
   claudeRewindFilesArgs,
   CLAUDE_FILE_CHECKPOINTS_ENV,
@@ -48,7 +42,6 @@ import {
   type VendorId,
   subagentDescription,
   subagentMetaPath,
-  type ScheduledTask,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
@@ -56,11 +49,11 @@ import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest, TailscaleState } fr
 import { cleanAttachments, saveAttachment } from './attachments'
 import { DraftAttachments } from './draftAttachments'
 import { discoveredCommands, findFileContents, folderFiles, imagePreview } from './composerSources'
+import { actInWindow, INTO_TURN_ACT_MS, phoneAct, scheduledDone, scheduledQueue, startScheduledRun } from './pageActs'
 import { projectTools } from './projectTools'
-import { stopHiddenRuns } from './hiddenRun'
-import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
-import { readCodexInfo, unwatchAllChats, unwatchChat, watchChat } from './chatWatch'
-import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS } from './approvals'
+import { watchGrokConversation } from './grokWatch'
+import { readCodexInfo, unwatchChat, watchChat } from './chatWatch'
+import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
 import { startMadeWorktrees, gitHead, missingFolders, worktreeOf } from './worktrees'
 import { sessionPath, previewProjectRoot } from './pathChecks'
 import { findGitBash, hasWindowsWslShell } from './shellLaunch'
@@ -72,8 +65,8 @@ import { hasDraftSession, registerDraftAttachmentsIpc } from './ipc/draftAttachm
 import { registerHistoryIpc } from './ipc/historyIpc'
 import { registerMobileIpc } from './ipc/mobileIpc'
 import { registerPtyIpc } from './ipc/ptyIpc'
-import { createSessionRuntime } from './sessionRuntime'
-import { claudeMessageName, contextOf, grokRecordSaid, hookSetup, hooksDir, lastContext, onStatusLine, removeHookSettings, removeOldGrokHooks, removeQuietly, sessionHooksDir, userEnv } from './sessionHooks'
+import { agentEndedHere, createSessionRuntime, killSession, runsHere, sleepHiddenWorktree } from './sessionRuntime'
+import { claudeMessageName, contextOf, grokRecordSaid, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir, userEnv } from './sessionHooks'
 import { registerCodexHandoffIpc } from './codexHandoff'
 import { registerStreamIpc } from './ipc/streamIpc'
 import { registerUpdateIpc } from './ipc/updateIpc'
@@ -85,40 +78,35 @@ import { registerScheduledIpc } from './ipc/scheduledIpc'
 import { findPastClaudeConversation } from './history'
 import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from './claudeResume'
 import { copyFileToClipboard } from './fileClipboard'
-import { stopAllCodexWatches, stopWatchingCodexSession } from './codexSessions'
+import { stopWatchingCodexSession } from './codexSessions'
 import { startHookServer } from '../host/hookServer'
-import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, startKeepAwake, stopKeepAwake } from './keepAwake'
+import { keepAwakeStatus, setKeepAwakeMode, startKeepAwake } from './keepAwake'
 import { clearUnread, delegated, noteStatus, setUnread, startAttention } from './attention'
 import { countAgentStart, startTelemetry } from './telemetry'
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
-import { keepMailForNextStart, mailNotTaken, mailSessionStopped, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
-import { stopAsks } from './ask'
+import { mailNotTaken, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { firstRunSeen, isFirstRun } from './firstRun'
-import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
-import { currentCodexNames, stopWatchingCodexNames, watchCodexNames } from './codexNames'
+import { currentClaudeNames, watchClaudeNames } from './claudeNames'
+import { currentCodexNames, watchCodexNames } from './codexNames'
 import { codexTurnEnded, readUsage, startUsage } from './usage'
-import { lookNow as lookAtScheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
-import { initMobile, mobileApproval, startMobile, stopMobile } from './mobile'
+import { lookNow as lookAtScheduledTasks, startScheduledTasks } from './scheduledTasks'
+import { initMobile, mobileApproval, startMobile } from './mobile'
 import { goOnTurn, readSystemRoom } from './goOnTurns'
-import { keptWindowsAway, windowsToOpen } from './windowPlace'
+import { windowsToOpen } from './windowPlace'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from './files'
-import { setTrayWords, startTray, stopTray } from './tray'
-import { builtInUpdateFolder, startUpdater, stopUpdater } from './updater'
+import { setTrayWords, startTray } from './tray'
+import { builtInUpdateFolder, startUpdater } from './updater'
 import {
   adoptable,
   hostHookKeys,
   initSessionHost,
   keepOnlySessions,
-  leaveSessionHost,
   prepareSessionHost,
-  sessionHostRunning,
-  endFound,
   foundTerminal,
   foundTerminalPids,
   onFoundStatus,
   setHostHookHandlers,
-  stopSessionHostAndWait,
   stopSessionHostForUninstall,
   type HookHandlers,
 } from './sessionHost'
@@ -126,7 +114,6 @@ import { electronRuntime } from './hostFiles'
 import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamSend } from './claudeStreamSessions'
 import { pipeCommand } from './pipeCommand'
-import { cancelCodexSideQuestion } from './codexSideQuestion'
 import { isAcpSession } from './acpSessions'
 import {
   codexServerStartMail,
@@ -139,11 +126,8 @@ import {
   appWindows,
   claudeSessions,
   codexSessions,
-  endedAgents,
   ending,
-  lastAgentInfo,
   leadWindow,
-  markTails,
   movingCodex,
   openWindows,
   ptys,
@@ -153,7 +137,6 @@ import {
   statuses,
   statusSources,
   stops,
-  terminalSizes,
   terminalWindows,
   unconfirmedCodex,
   windowOf,
@@ -168,20 +151,16 @@ import {
   ui,
 } from './mainContext'
 import { addViewer, inFront, workbenchShowsSession, readWorkbench, chatsShownChanged, phoneChats } from './viewers'
-import { copyToClipboard, runMenuAction, badge, createWindow, stateFor, shownElsewhere, showWorkbenchIn, settleWindows, showNotification, foldState, foldLater, stopFolding, showWindow, openWorkbenchWindow, trayWords, pagesUp } from './windowManager'
-import { quitState, finishFileSaves, quitAfterFileSaves, askToQuit } from './quit'
+import { copyToClipboard, runMenuAction, badge, createWindow, stateFor, shownElsewhere, showWorkbenchIn, settleWindows, showNotification, foldState, foldLater, showWindow, openWorkbenchWindow, trayWords, pagesUp } from './windowManager'
+import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, registerQuitCleanup } from './quit'
 import {
-  agentsWorkingChanged,
   appState,
   attentionChanged,
-  isWorkingStatus,
   keepState,
   noteWorking,
   savedSettings,
   statePath,
-  stateWriteOnItsWay,
   workingNow,
-  writeStateNow,
 } from './appState'
 
 // Development and test hooks:
@@ -264,87 +243,6 @@ function phoneSnapshot(): MobileSnapshot {
 }
 
 /**
- * How long a message given into Claude Code's turn under way may take: its window waits to see it
- * sent, a screen of Claude Code's own over its input box meanwhile, up to ten minutes (see
- * typeIntoTurn in the window's terminalMail.ts).
- */
-const INTO_TURN_ACT_MS = 11 * 60_000
-
-/**
- * The window whose page does a phone's act in a session's terminal: the one looking after it, else
- * the first open. With none (folded), one is made again, unseen.
- */
-function windowForPhone(sessionId: string): AppWindow | null {
-  const open = openWindows()
-  const owner = open.find((w) => w.owns.includes(sessionId))
-  if (owner ?? open[0]) return owner ?? open[0]!
-  if (!app.isReady()) return null
-  stopFolding()
-  const away = keptWindowsAway()
-  const made = away.length ? away.map((k) => createWindow(k.lastWorkbench ?? undefined, { place: k.place, entry: k }, true)) : [createWindow(undefined, undefined, true)]
-  return windowOf(made[0]!.webContents) ?? null
-}
-
-/**
- * Does what a phone asked in a session's terminal, through a window's page; whether it was done.
- * A message from another session not typed in: `notTyped` hears why, as the page says.
- */
-function phoneAct(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, notTyped?: (why: MailNotNow) => void): Promise<boolean> {
-  return actInWindow(sessionId, act, PHONE_ACT_MS, notTyped).then((ok) => ok === true)
-}
-
-/**
- * The same, done, not done, or 'unsure': maybe done, never said so (a message typed into Claude
- * Code's input box as it works, never seen sent from there). Not taken by its page within the
- * usual time: not done (it is taken back, never to be done later). Taken, not answered within
- * `ms`: 'unsure'. Its page gone first: the same, at once.
- */
-function actInWindow(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, ms: number, notTyped?: (why: MailNotNow) => void): Promise<boolean | 'unsure'> {
-  const w = windowForPhone(sessionId)
-  if (!w) return Promise.resolve(false)
-  // A window not shown (closed to its icon, or made for this) is not folded while it does it, and
-  // folds a while after.
-  const unseen = !w.win.isVisible()
-  if (unseen) stopFolding()
-  const asked = phoneActs.ask(w.pageId, sessionId, act, ms).then(({ ok, why }) => {
-    if (ok === false && why) notTyped?.(why)
-    if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && !phoneActs.size) foldLater()
-    return ok
-  })
-  if (!w.win.webContents.isLoading()) w.win.webContents.send('phone:acts-waiting')
-  return asked
-}
-
-// Scheduled tasks' runs, started by a window's page (see scheduledTasks.ts): queued for it to take
-// (scheduled:starts), as a phone's acts are, with what to call once it has started the session.
-const scheduledQueue = new Map<number, { n: number; task: ScheduledTask }[]>()
-const scheduledDone = new Map<number, (result: ScheduledStart) => void>()
-let scheduledStarts = 0
-/** How long a page may take to start a run's session (a new worktree included). */
-const SCHEDULED_START_MS = 90_000
-
-/** Starts a scheduled task's run, through a window's page: one made again, unseen, if folded. */
-function startScheduledRun(task: ScheduledTask): Promise<ScheduledStart> {
-  const w = windowForPhone('')
-  if (!w) return Promise.resolve({ ok: false, error: 'The app has no window to start it from yet' })
-  const unseen = !w.win.isVisible()
-  if (unseen) stopFolding()
-  return new Promise((resolve) => {
-    const n = ++scheduledStarts
-    const done = (result: ScheduledStart) => {
-      clearTimeout(timer)
-      scheduledDone.delete(n)
-      if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && !scheduledDone.size && !phoneActs.size) foldLater()
-      resolve(result)
-    }
-    const timer = setTimeout(() => done({ ok: false, error: 'The window did not start it in time' }), SCHEDULED_START_MS)
-    scheduledDone.set(n, done)
-    scheduledQueue.set(w.pageId, [...(scheduledQueue.get(w.pageId) ?? []), { n, task }])
-    if (!w.win.webContents.isLoading()) w.win.webContents.send('scheduled:waiting')
-  })
-}
-
-/**
  * What a subagent that just started was asked to do, from its record beside the conversation.
  * The record may be written a moment after the start, so it is looked for a few times.
  */
@@ -374,7 +272,7 @@ function registerIpc(): void {
     return { freeBytes: freemem(), totalBytes: totalmem(),
       appWorkingSetBytes: workingSets.length ? workingSets.reduce((total, size) => total + size, 0) * 1024 : null }
   })
-  registerUpdateIpc(ipcMain, { quitAfterFileSaves, hostStays: () => { hostLeft = true }, HOST_END_WAIT_MS })
+  registerUpdateIpc(ipcMain, { quitAfterFileSaves, hostStays: () => { hostState.left = true }, HOST_END_WAIT_MS })
   // The page asked first whether to stop working agents (see askToQuit).
   // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
   ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)
@@ -780,75 +678,6 @@ function registerIpc(): void {
     })
   })
 }
-
-/**
- * Whether a session runs, for the oyakata command and the messages it sends: its terminal taken up
- * here, or one the session host left running that no window has taken up yet (a tab behind
- * another, a workbench not shown, after the app started again).
- */
-function runsHere(sessionId: string): boolean {
-  return ptys.has(sessionId) || !!foundTerminal(sessionId)
-}
-
-/** Whether a session's agent has ended, its shell left open: as its output said, or as the host said when the app found it. */
-function agentEndedHere(sessionId: string): boolean {
-  return endedAgents.has(sessionId) || foundTerminal(sessionId)?.agentEnded === true
-}
-
-/** Check the entire worktree in the process that dispatches the stops, with no wait between them. */
-function sleepHiddenWorktree(sessionId: string, path: string): string[] {
-  const state = parseState(appState())
-  const selected = state?.sessions.find((s) => s.id === sessionId && !s.archived)
-  const key = projectKey(path, process.platform)
-  if (!state || !selected?.worktree || projectKey(selected.worktree.path, process.platform) !== key) return []
-
-  const members = state.sessions.filter((s) => !s.archived && s.worktree && projectKey(s.worktree.path, process.platform) === key)
-  const openWorkbenches = new Set(openWindows().map((w) => w.workbenchId))
-  const openTabs = new Set(state.workbenches.filter((w) => openWorkbenches.has(w.id)).flatMap((w) => sessionsInLayout(w.layout)))
-  const approvals = new Set(pendingApprovals().map((p) => p.sessionId))
-  if (members.some(({ id }) => {
-    if (openTabs.has(id) || terminalWindows.has(id) || starting.has(id)) return true
-    // An exited agent may still have a shell and an interrupted turn saved for recovery.
-    const status = statuses.get(id)?.status
-    return runsHere(id) && status !== 'exited' && (isWorkingStatus(status) || approvals.has(id))
-  })) return []
-
-  const stopped = members.map((s) => s.id).filter(runsHere)
-  for (const id of stopped) {
-    killSession(id)
-    statuses.delete(id)
-  }
-  if (stopped.length) send('pty:worktree-slept', stopped)
-  return stopped
-}
-
-/** Stops a session's process and forgets what was kept for it. */
-function killSession(sessionId: string): void {
-  cancelCodexSideQuestion(sessionId)
-  stops.set(sessionId, (stops.get(sessionId) ?? 0) + 1)
-  ptys.get(sessionId)?.kill()
-  ptys.delete(sessionId)
-  // One a host left running runs, that no window took up: ended there.
-  endFound(sessionId)
-  statusSources.delete(sessionId)
-  endedAgents.delete(sessionId)
-  markTails.delete(sessionId)
-  claudeSessions.delete(sessionId)
-  // Its exit, once ptys no longer holds it, cleans up nothing (see runTerminal): forgotten here,
-  // as that cleanup would have done.
-  terminalSizes.delete(sessionId)
-  lastAgentInfo.delete(sessionId)
-  lastContext.delete(sessionId)
-  if (statuses.delete(sessionId)) agentsWorkingChanged()
-  // What was held for it is not delivered, and the senders are told so.
-  mailSessionStopped(sessionId)
-  codexSessions.delete(sessionId)
-  releaseSession(sessionId)
-  removeHookSettings(sessionId)
-  stopWatchingCodexSession(sessionId)
-  stopWatchingGrok(sessionId)
-  sessionEndedForKeepAwake()
-}
 /**
  * Where the session host's copies go (see hostFiles.ts): for the installed app, beside its other
  * folders in the user's local app data, outside the installation folder; else (a development
@@ -1237,120 +1066,4 @@ app.whenReady().then(async () => {
   void drainClaudeResumeRequests()
 })
 
-/** How long quitting waits for the session host to end (an update may be installed next). */
-const HOST_END_WAIT_MS = 5_000
-/** Tests: quitting leaves the session host and its terminals running, to be found again. */
-let keepSessionsOnQuit = process.env.OYAKATA_KEEP_SESSIONS === '1'
-/** The session host has been told it stays (see keepSessionsOnQuit and update:restart). */
-let hostLeft = false
-
-// A hidden check can be killed before it closes Electron. Losing its private
-// connection also catches an owner that exited before this app finished starting.
-const ownerPort = Number(process.env.OYAKATA_E2E_OWNER_PORT)
-const ownerId = process.env.OYAKATA_E2E_OWNER_ID
-if (isFirstInstance && hiddenWindow && process.env.OYAKATA_USER_DATA && ownerId && Number.isInteger(ownerPort) && ownerPort > 0 && ownerPort <= 65535) {
-  const owner = createConnection({ host: '127.0.0.1', port: ownerPort })
-  // The OS may already have given the port to another listener, including one
-  // that never answers. Only the original check can identify this connection.
-  const deadline = setTimeout(() => owner.destroy(), 10_000).unref()
-  let received = ''
-  owner.setEncoding('utf8')
-  const identify = (part: string): void => {
-    received += part
-    if (received === ownerId) {
-      clearTimeout(deadline)
-      owner.off('data', identify)
-    } else if (!ownerId.startsWith(received)) owner.destroy()
-  }
-  owner.on('data', identify)
-  owner.on('error', () => {}) // A failed connection also emits close.
-  owner.once('close', () => {
-    clearTimeout(deadline)
-    keepSessionsOnQuit = false
-    quitState.agreed = true
-    setTimeout(() => app.exit(1), HOST_END_WAIT_MS + 5_000).unref()
-    app.quit()
-  })
-  owner.unref()
-}
-
-app.on('before-quit', (e) => {
-  if (!isFirstInstance) return
-  if (!quitState.agreed) {
-    e.preventDefault()
-    askToQuit()
-    return
-  }
-  // Before the sessions stop, or are left to the host: what is held for them waits for the next start.
-  keepMailForNextStart()
-  // A write of the state still on its way finishes first, so the one made as the app quits is
-  // the last (an earlier one put in place after it would undo what came since). What is not
-  // written yet is written then.
-  const stateWriting = stateWriteOnItsWay()
-  if (stateWriting) {
-    e.preventDefault()
-    void stateWriting.then(() => app.quit())
-    return
-  }
-  const draftWrites = draftAttachments.flushing()
-  if (draftWrites) {
-    e.preventDefault()
-    void draftWrites.then(() => app.quit())
-    return
-  }
-  // Left running for the next start (only in tests for now): its terminals, and their settings
-  // files, stay. Quitting goes on once the host has been told.
-  if (keepSessionsOnQuit && !hostLeft) {
-    e.preventDefault()
-    hostLeft = true
-    void leaveSessionHost(null).then(() => app.quit())
-    return
-  }
-  if (hostLeft) {
-    // The host's endpoint stays with it: the Grok relay's note of it too.
-    writeStateNow()
-    stopTray()
-    ptys.clear()
-    releaseAll()
-    hookSetup.ownHookServer?.close()
-    stopAllCodexWatches()
-    stopWatchingClaudeNames()
-    stopWatchingCodexNames()
-    unwatchAllChats()
-    stopUpdater()
-    stopKeepAwake()
-    stopAsks()
-    stopHiddenRuns()
-    return
-  }
-  // The session host ends first: an update installed on quitting must not find the app's
-  // files held by it. Quitting goes on once it has ended (or after a few seconds).
-  if (sessionHostRunning()) {
-    e.preventDefault()
-    void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => app.quit())
-    return
-  }
-  writeStateNow()
-  stopTray()
-  for (const p of ptys.values()) p.kill()
-  ptys.clear()
-  releaseAll()
-  hookSetup.ownHookServer?.close()
-  stopAllCodexWatches()
-  stopWatchingClaudeNames()
-  stopWatchingCodexNames()
-  unwatchAllChats()
-  stopUpdater()
-  stopKeepAwake()
-  stopAsks()
-  stopHiddenRuns()
-  stopMobile()
-  stopScheduledTasks()
-  removeQuietly(hooksDir())
-})
-
-app.on('window-all-closed', () => {
-  // A window folded by its icon: the app runs on with none.
-  if (closesToTray) return
-  if (process.platform !== 'darwin') app.quit()
-})
+registerQuitCleanup(isFirstInstance, draftAttachments)
