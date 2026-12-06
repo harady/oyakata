@@ -1,0 +1,438 @@
+import { app } from 'electron'
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, join, resolve } from 'node:path'
+import { stripVTControlCharacters } from 'node:util'
+import { acpAgentArgs, acpSessionConfig, acpSessionMode,CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, type ContextUsage, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, readAgentEndedMark, suggestsPrompts, terminalEnv, vendorById } from '@oyakata/core'
+import type { SpawnReply, SpawnRequest, StatusSource, TerminalSize } from '../shared/api'
+import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
+import { releaseSession } from './approvals'
+import { agentsWorkingChanged, appState, noteWorking, savedSettings } from './appState'
+import { delegated, noteStatus } from './attention'
+import { refreshChatFolders } from './chatWatch'
+import { streamEnded, streamStarted } from './claudeStreamSessions'
+import { claudeVersion } from './claudeVersion'
+import { codexServerEnded, type CodexServerStart, codexServerStarted } from './codexAppServerSessions'
+import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
+import { stopWatchingGrok } from './grokWatch'
+import { sessionEndedForKeepAwake } from './keepAwake'
+import { claudeSessions, codexSessions, endedAgents, lastAgentInfo, markTails, openWindows, ptys, send, sessionFolders, statuses, statusSources, stops, terminalSizes, unconfirmedCodex, viewers } from './mainContext'
+import { mobileChanged } from './mobile'
+import { previewProjectRoot } from './pathChecks'
+import { pipeCommand, wordsCommand } from './pipeCommand'
+import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
+import { adoptTerminal, hostHookKeys, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
+import { mailSessionStopped, mailStatusChanged } from './sessionMail'
+import { shellFor, withoutShell } from './shellLaunch'
+import { recordCodexRateLimits } from './usage'
+import { sameFolder, worktreeForSetup } from './worktrees'
+
+/** What starting sessions needs of index.ts: its hooks, environment and guide, and where output goes. */
+export interface SessionRuntimeDeps {
+  /** Settles once the settings files of an earlier run have been cleared away. */
+  oldSettingsCleared: () => Promise<void>
+  withStatusHooks: (req: SpawnRequest) => { command: string; statusSource: StatusSource; settingsFile?: string }
+  withAgentGuide: (command: string, req: SpawnRequest) => string
+  userEnv: (env: unknown) => Record<string, string>
+  sessionEnvWithCli: (sessionId: string) => Record<string, string>
+  readText: (file: string) => string | null
+  guidePluginDir: () => string | null
+  cliBinDir: () => string | null
+  removeHookSettings: (sessionId: string) => void
+  codexGuidePointer: (cwd: string) => string | null
+  onStatusLine: (payload: unknown, sessionId: string) => void
+  terminalOutput: (sessionId: string, data: string, again: boolean, size?: TerminalSize) => void
+  lastContext: Map<string, ContextUsage>
+  AGENT_VENDORS: Set<string>
+}
+
+export function stopCodexProcess(p: Terminal): Promise<boolean> {
+  return new Promise((done) => {
+    const timer = setTimeout(() => done(false), 5000)
+    p.onExit(() => {
+      clearTimeout(timer)
+      done(true)
+    })
+    p.kill()
+  })
+}
+
+/** Starts sessions, or takes them up from the session host, and follows them to their end. */
+export function createSessionRuntime(deps: SessionRuntimeDeps) {
+  const { oldSettingsCleared, withStatusHooks, withAgentGuide, userEnv, sessionEnvWithCli, readText, guidePluginDir, cliBinDir,
+    removeHookSettings, codexGuidePointer, onStatusLine, terminalOutput, lastContext, AGENT_VENDORS } = deps
+
+  /** Takes up the terminal a session host left running for the session, as it runs. */
+  async function adoptSession(req: SpawnRequest): Promise<SpawnReply> {
+    const stopped = stops.get(req.sessionId) ?? 0
+    // Its hooks post to the session host's endpoint, which outlived the app: they reach it still.
+    const viaHost = !!hostHookKeys() && process.env.OYAKATA_STATUS_SOURCE !== 'activity'
+    const fallbackSource: StatusSource = !AGENT_VENDORS.has(req.vendor) ? 'none' : viaHost && (req.vendor === 'claude' || req.vendor === 'codex') ? 'hooks' : 'activity'
+    const got = await adoptTerminal(req.sessionId, fallbackSource)
+    if (!got) return { ok: false, error: 'The session is not running any more' }
+    const statusSource = got.source
+    if (req.stream && req.vendor === 'codex' && (!got.cwd || !sameFolder(got.cwd, req.cwd))) {
+      await stopCodexProcess(got.terminal)
+      return { ok: false, error: 'The saved conversation is in a different folder' }
+    }
+    if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+      got.terminal.kill()
+      return { ok: false, error: 'Stopped before it started' }
+    }
+    // An ACP agent is not taken up halfway (what was asked and said before is not known here):
+    // it is ended, and the session starts again, loading its conversation, which replays it.
+    if (req.stream && acpAgentArgs(req.vendor)) {
+      await new Promise<void>((done) => {
+        const timer = setTimeout(done, 5000)
+        got.terminal.onExit(() => {
+          clearTimeout(timer)
+          done()
+        })
+        got.terminal.kill()
+      })
+      return { ok: false, error: 'Started again' }
+    }
+    if (viaHost && req.vendor === 'claude') claudeSessions.add(req.sessionId)
+    if (viaHost && req.vendor === 'codex') codexSessions.add(req.sessionId)
+    runTerminal(req, got.terminal, statusSource)
+    if (got.agentEnded && !req.stream) endedAgents.add(req.sessionId)
+    return { ok: true, statusSource }
+  }
+
+  /** Starts a session's terminal (see sessionHost.ts). */
+  async function startTerminal(req: SpawnRequest): Promise<SpawnReply> {
+    // A session runs in its folder or not at all: never in another one (the home folder), where
+    // its agent would work on other files. Its pane says why, and offers to choose the folder.
+    if (!req.cwd || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
+    const cwd = req.cwd
+    // Its settings files are written once the old ones have been cleared away, with the addresses
+    // of the hooks' endpoint (the session host's, or the app's own).
+    await oldSettingsCleared()
+    const { command: hooked, statusSource } = withStatusHooks(req)
+    const command = withAgentGuide(hooked, req)
+    // The user's own variables for this agent, under the app's (its command, the terminal's).
+    const env = { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...terminalEnv(app.getVersion()) }
+    const stopped = stops.get(req.sessionId) ?? 0
+    if (req.vendor === 'shell' && req.worktreeSetup) {
+      const made = await worktreeForSetup(cwd, req.worktreeSetup)
+      if (made) {
+        env.OYAKATA_ROOT_PATH = made.root
+        env.OYAKATA_WORKTREE_PATH = made.path
+        env.OYAKATA_WORKTREE_NAME = basename(made.path)
+      }
+    }
+    let reservation: Awaited<ReturnType<typeof reservePreviewPort>> | undefined
+    try {
+      let launchCwd = cwd
+      let launch: { file: string; args: string[] } | undefined
+      if (req.vendor === 'shell' && typeof req.projectPreview === 'string') {
+        const preview = await projectPreviewLaunch(await previewProjectRoot(cwd), req.projectPreview)
+        launchCwd = preview.cwd
+        Object.assign(env, preview.env)
+        const executable = /[\\/]/.test(preview.executable) ? resolve(launchCwd, preview.executable) : preview.executable
+        launch = wordsCommand([executable, ...preview.args], { ...process.env, ...env })
+        reservation = await reservePreviewPort(preview.port, preview.autoPort)
+        env.PORT = String(reservation.port)
+        if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+          reservation.release()
+          return { ok: false, error: 'Stopped before it started' }
+        }
+      }
+      const direct = req.vendor === 'shell' ? null : await withoutShell(command, env)
+      const { file, args } = launch ?? direct ?? shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
+      const p = await spawnTerminal(req.sessionId, {
+        file,
+        args,
+        cols: Math.max(req.cols, 2),
+        rows: Math.max(req.rows, 2),
+        cwd: launchCwd,
+        env,
+        statusSource,
+        ...(direct ? { then: direct.then } : {}),
+      })
+      if (reservation) p.onExit(reservation.release)
+      // Stopped while it started: it does not run.
+      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+        p.kill()
+        return { ok: false, error: 'Stopped before it started' }
+      }
+      runTerminal(req, p, statusSource)
+      if (req.vendor === 'codex' && req.findVendorSession) {
+        watchCodexSession(
+          req.sessionId,
+          { cwd, startedAt: Date.now(), taken: req.takenVendorSessionIds ?? [] },
+          (vendorSessionId) => send('agent:vendor-session', req.sessionId, vendorSessionId),
+        )
+      }
+      return { ok: true, statusSource, ...(reservation ? { previewUrl: `http://localhost:${reservation.port}` } : {}) }
+    } catch (err) {
+      reservation?.release()
+      removeHookSettings(req.sessionId)
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /**
+   * Starts a Claude Code session in its stream mode (see claudeStreamSessions.ts): `claude -p` as
+   * a pipe in the session host, with the same hooks as in a terminal, and no shell in between.
+   */
+  async function startStream(req: SpawnRequest): Promise<SpawnReply> {
+    if (!req.cwd || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
+    if (!req.stream) return { ok: false, error: 'Not started as a chat' }
+    if (req.vendor === 'codex') return startCodexServer(req)
+    if (acpAgentArgs(req.vendor)) return startAcp(req)
+    if (req.vendor !== 'claude') return { ok: false, error: 'This agent does not run as a chat' }
+    // Run as `claude -p`, Claude Code asks nothing before the folder's hooks and MCP servers run.
+    // So the folder is asked about first: it starts once Claude Code's own record (only read) or
+    // the user here says it is trusted.
+    // Checks start chats in folders they just made: they set OYAKATA_TRUST_ALL_FOLDERS (testData.mjs).
+    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !claudeTrustsFolder(readText(join(process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json')) ?? undefined, req.cwd)) {
+      return { ok: false, error: FOLDER_NOT_TRUSTED }
+    }
+    await oldSettingsCleared()
+    const base = req.command.trim() || 'claude'
+    const { statusSource, settingsFile } = withStatusHooks({ ...req, command: base })
+    const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
+    const stopped = stops.get(req.sessionId) ?? 0
+    try {
+      const { file, args } = pipeCommand(base, env)
+      // Its thoughts written out where it can (an older Claude Code refuses the option). Only
+      // Claude Code itself is asked: a command of the user's own runs only as the session.
+      const version = isClaudeProgram(base) ? await claudeVersion(file, args, env, req.cwd) : null
+      const showThinking = claudeShowsThinking(version)
+      // The next message it predicts, unless turned off in Settings (an older one refuses the option).
+      const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
+      const p = await spawnPipe(req.sessionId, {
+        file,
+        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(guidePluginDir() && cliBinDir() ? { pluginDir: guidePluginDir()! } : {}), showThinking, promptSuggestions })],
+        cols: 0,
+        rows: 0,
+        cwd: req.cwd,
+        // Its edits kept to be put back (Rewind to here), for this session only.
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...CLAUDE_FILE_CHECKPOINTS_ENV },
+        statusSource,
+      })
+      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+        p.kill()
+        return { ok: false, error: 'Stopped before it started' }
+      }
+      runTerminal(req, p, statusSource)
+      return { ok: true, statusSource }
+    } catch (err) {
+      removeHookSettings(req.sessionId)
+      claudeSessions.delete(req.sessionId)
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /**
+   * Starts a Codex session through `codex app-server` (see codexAppServerSessions.ts): a pipe in
+   * the session host, its status read from the protocol itself, and no shell in between.
+   */
+  async function startCodexServer(req: SpawnRequest, ready?: (error?: string) => void): Promise<SpawnReply> {
+    const base = req.command.trim() || 'codex'
+    const fork = req.stream?.fork
+    if (fork !== undefined && !isValidVendorSessionId(fork)) {
+      return { ok: false, error: 'Invalid conversation to fork' }
+    }
+    const beforeTurn = req.stream?.beforeTurn
+    if (beforeTurn !== undefined && (!fork || req.stream?.resume || !isValidVendorSessionId(beforeTurn))) {
+      return { ok: false, error: 'Invalid turn to rewind to' }
+    }
+    const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
+    const stopped = stops.get(req.sessionId) ?? 0
+    try {
+      const { file, args } = pipeCommand(base, env)
+      const p = await spawnPipe(req.sessionId, {
+        file,
+        args: [...args, 'app-server'],
+        cols: 0,
+        rows: 0,
+        cwd: req.cwd,
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) },
+        statusSource: 'hooks',
+        protocol: 'codex-app-server',
+      })
+      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+        p.kill()
+        return { ok: false, error: 'Stopped before it started' }
+      }
+      if (!ready) unconfirmedCodex.delete(req.sessionId)
+      const pointer = codexGuidePointer(req.cwd)
+      runTerminal(req, p, 'hooks', {
+        cwd: req.cwd,
+        ...(req.stream?.options ? { options: req.stream.options } : {}),
+        ...(req.stream?.resume ? { resume: req.stream.resume } : {}),
+        ...(ready ? { verifyResume: true } : {}),
+        ...(fork ? { fork } : {}),
+        ...(beforeTurn ? { beforeTurn } : {}),
+        version: app.getVersion(),
+        ...(pointer ? { developerInstructions: pointer } : {}),
+      }, null, ready)
+      return { ok: true, statusSource: 'hooks' }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /**
+   * Starts a session over the Agent Client Protocol (see acpSessions.ts): the agent's own ACP
+   * command as a pipe in the session host, with no shell in between.
+   */
+  async function startAcp(req: SpawnRequest): Promise<SpawnReply> {
+    const base = req.command.trim() || vendorById(req.vendor).command
+    const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
+    const stopped = stops.get(req.sessionId) ?? 0
+    try {
+      const { file, args } = pipeCommand(base, env)
+      const p = await spawnPipe(req.sessionId, {
+        file,
+        args: [...args, ...(acpAgentArgs(req.vendor, req.stream?.options) ?? [])],
+        cols: 0,
+        rows: 0,
+        cwd: req.cwd,
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) },
+        statusSource: 'hooks',
+        protocol: 'acp',
+      })
+      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+        p.kill()
+        return { ok: false, error: 'Stopped before it started' }
+      }
+      const mode = acpSessionMode(req.vendor, req.stream?.options?.permission)
+      const config = acpSessionConfig(req.vendor, req.stream?.options)
+      runTerminal(req, p, 'hooks', null, { cwd: req.cwd, ...(req.stream?.resume ? { resume: req.stream.resume } : {}), ...(mode ? { mode } : {}), ...(config.length ? { config } : {}), version: app.getVersion() })
+      return { ok: true, statusSource: 'hooks' }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  /** Why a Codex session's app-server was let go of, to say with its end. */
+  const codexFailures = new Map<string, string>()
+
+  function retainedCodexThread(req: SpawnRequest): { id: string; cwd: string } | undefined {
+    if (!req.adopt) return undefined
+    const saved = parseState(appState())?.sessions.find((s) => s.id === req.sessionId)
+    if (!saved || !sameFolder(saved.cwd, req.cwd) || !isValidVendorSessionId(saved.vendorSessionId)) return undefined
+    return { id: saved.vendorSessionId, cwd: req.cwd }
+  }
+
+  /**
+   * A session's process, started or taken up: what it prints goes to the page, and its end too.
+   * A chat-only session's output is read here instead (see claudeStreamSessions.ts and
+   * codexAppServerSessions.ts); `codexStart` opens a Codex session's conversation.
+   */
+  function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource, codexStart: CodexServerStart | null = null, acpStart: AcpStart | null = null, codexReady?: (error?: string) => void): void {
+      const streamed = !req.stream
+        ? null
+        : acpStart
+          ? acpStarted(req.sessionId, p, acpStart, {
+              onSession: (id) => send('agent:vendor-session', req.sessionId, id),
+              onStatus: (event) => p.statusHook({ ...event, sessionId: '' }),
+              onInfo: (info) => send('agent:info', req.sessionId, info),
+              onFailed: (message) => {
+                codexFailures.set(req.sessionId, message)
+                p.kill()
+              },
+            })
+        : req.vendor === 'codex'
+          ? codexServerStarted(
+              req.sessionId,
+              p,
+              send,
+              codexStart,
+              (threadId) => {
+                send('agent:vendor-session', req.sessionId, threadId)
+                codexReady?.()
+              },
+              (rateLimits) => recordCodexRateLimits(rateLimits),
+              (message) => {
+                codexFailures.set(req.sessionId, message)
+                if (codexReady) codexReady(message)
+                else p.kill()
+              },
+              // The person's words, as what they send from the message box (see stream:send).
+              () => delegated.personPrompted(req.sessionId),
+              retainedCodexThread(req),
+            )
+          : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)
+      ptys.set(req.sessionId, p)
+      // Started at the page's size; one taken up from the session host is at the size it had.
+      if (req.adopt) terminalSizes.delete(req.sessionId)
+      else terminalSizes.set(req.sessionId, { cols: Math.max(req.cols, 2), rows: Math.max(req.rows, 2) })
+      statusSources.set(req.sessionId, statusSource)
+      sessionFolders.set(req.sessionId, req.cwd)
+      refreshChatFolders()
+      endedAgents.delete(req.sessionId)
+      markTails.delete(req.sessionId)
+      let replayClaudeTasks = req.adopt && req.vendor === 'claude'
+      p.onData((data, again, size) => {
+        if (streamed) {
+          if (!again) streamed(data)
+          // When taking over a live Claude process, recover its task rows from the host's recent
+          // output without replaying approvals or old replies into the chat.
+          else if (replayClaudeTasks) {
+            replayClaudeTasks = false
+            streamed(data, true)
+          }
+          return
+        }
+        // The agent's shell says it has ended: kept here until the agent is started again.
+        if (!again && req.vendor !== 'shell' && ptys.get(req.sessionId) === p && !endedAgents.has(req.sessionId)) {
+          const read = readAgentEndedMark(markTails.get(req.sessionId) ?? '', data)
+          if (read.seen) {
+            endedAgents.add(req.sessionId)
+            mailSessionStopped(req.sessionId)
+            markTails.delete(req.sessionId)
+          } else markTails.set(req.sessionId, read.tail)
+        }
+        terminalOutput(req.sessionId, data, again, size)
+      })
+      p.onStatus((status) => {
+        if (ptys.get(req.sessionId) !== p) return
+        const before = statuses.get(req.sessionId)?.status ?? 'not-started'
+        statuses.set(req.sessionId, status)
+        send('agent:status', req.sessionId, status.status, status.source)
+        mobileChanged()
+        noteWorking(req.sessionId, status.status)
+        noteStatus(req.sessionId, before, status.status)
+        mailStatusChanged(req.sessionId, status.status)
+      })
+      p.onExit(({ exitCode, error: printed, tail }) => {
+        const error = stripVTControlCharacters(printed ?? codexFailures.get(req.sessionId) ?? '').trim() || undefined
+        codexReady?.(error ?? 'Codex exited before reopening the conversation.')
+        codexFailures.delete(req.sessionId)
+        if (streamed && acpStart) acpEnded(req.sessionId, p)
+        else if (streamed && req.vendor === 'codex') codexServerEnded(req.sessionId, p)
+        else if (streamed) streamEnded(req.sessionId, p)
+        // A restart may already have replaced this process; only clean up our own.
+        if (ptys.get(req.sessionId) !== p) return
+        ptys.delete(req.sessionId)
+        terminalSizes.delete(req.sessionId)
+        statusSources.delete(req.sessionId)
+        statuses.delete(req.sessionId)
+        mailSessionStopped(req.sessionId)
+        agentsWorkingChanged()
+        endedAgents.delete(req.sessionId)
+        markTails.delete(req.sessionId)
+        claudeSessions.delete(req.sessionId)
+        lastAgentInfo.delete(req.sessionId)
+        lastContext.delete(req.sessionId)
+        codexSessions.delete(req.sessionId)
+        releaseSession(req.sessionId)
+        removeHookSettings(req.sessionId)
+        stopWatchingCodexSession(req.sessionId)
+        stopWatchingGrok(req.sessionId)
+        for (const { win, pageId } of openWindows()) {
+          // An attached page may just have released its view while the terminal ended.
+          win.webContents.send('pty:exit', req.sessionId, exitCode, error, viewers.get(req.sessionId)?.has(pageId) ? tail : undefined)
+        }
+        sessionEndedForKeepAwake()
+      })
+  }
+
+  return { adoptSession, startTerminal, startStream, startCodexServer }
+}
+
+export type SessionRuntime = ReturnType<typeof createSessionRuntime>

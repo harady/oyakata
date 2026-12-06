@@ -363,6 +363,7 @@ export function NewSessionPage(props: {
           <span className="new-chips">
             {/* Its own folder and branch, so agents working on one repository do not step on each other. */}
             <ChipMenu
+              scrolls
               className={`worktree-chip ${worktree || inTree ? 'on' : ''}`}
               disabled={!repository || starting}
               title={repository === null ? t('A worktree needs a folder in a git repository') : t('Worktree')}

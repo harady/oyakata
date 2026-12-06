@@ -482,8 +482,10 @@ export function ChipMenu(props: {
   below?: boolean
   /** If set, flip the menu above the chip when there is less than this much room below. */
   minRoomBelow?: number
+  /** A long list: the menu keeps inside the window and scrolls within itself. Not for menus with submenus (they would be clipped). */
+  scrolls?: boolean
 }) {
-  const [at, setAt] = useState<{ right: number; bottom?: number; top?: number; byKeys: boolean } | null>(null)
+  const [at, setAt] = useState<{ right: number; bottom?: number; top?: number; byKeys: boolean; maxHeight?: number } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -502,7 +504,9 @@ export function ChipMenu(props: {
     if (!r) return
     back.current = document.activeElement instanceof HTMLElement && document.activeElement !== button.current ? document.activeElement : null
     const below = props.below && window.innerHeight - r.bottom >= (props.minRoomBelow ?? 0)
-    setAt(below ? { right: window.innerWidth - r.right, top: r.bottom + 4, byKeys } : { right: window.innerWidth - r.right, bottom: window.innerHeight - r.top + 4, byKeys })
+    // The room on the side it opens to, less a margin from the window's edge.
+    const maxHeight = props.scrolls ? Math.max(120, (below ? window.innerHeight - r.bottom : r.top) - 4 - 8) : undefined
+    setAt(below ? { right: window.innerWidth - r.right, top: r.bottom + 4, byKeys, maxHeight } : { right: window.innerWidth - r.right, bottom: window.innerHeight - r.top + 4, byKeys, maxHeight })
     // The agent's settings may have changed since; read them again.
     props.onOpen?.()
   }
@@ -551,10 +555,10 @@ export function ChipMenu(props: {
       </button>
       {at && (
         <div
-          className="options-menu"
+          className={props.scrolls ? 'options-menu scrolls' : 'options-menu'}
           role="menu"
           aria-label={props.title}
-          style={{ right: at.right, bottom: at.bottom, top: at.top }}
+          style={{ right: at.right, bottom: at.bottom, top: at.top, maxHeight: at.maxHeight }}
           ref={menu}
           onKeyDown={(e) => menuKeys(e.nativeEvent)}
         >

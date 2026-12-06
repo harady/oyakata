@@ -9,8 +9,10 @@ import type { LaunchOptions } from './launch.ts'
 
 /** How each vendor's CLI is started as an ACP agent, with the options chosen for the session. */
 const ACP_COMMANDS: Partial<Record<VendorId, (options?: LaunchOptions) => string[]>> = {
-  // Antigravity CLI 1.5.20: `agy acp` ("Start the Agent Client Protocol (ACP) stdio server").
-  antigravity: () => ['acp'],
+  // Antigravity CLI 1.5.25: `agy acp` ("Start the Agent Client Protocol (ACP) stdio server").
+  // `--dangerously-skip-permissions` auto-approves every tool request. Plan, Accept edits and Auto
+  // are not flags of this command: the session lists them and `session/set_mode` sets one.
+  antigravity: (o) => ['acp', ...(o?.permission === 'bypassPermissions' ? ['--dangerously-skip-permissions'] : [])],
   // Grok Build 1.0.92: `grok agent stdio` ("Run the agent over stdio"), the way its makers say to
   // build it into other tools, with its own updates off (`--no-auto-update`, which they ask of a
   // tool that starts it). `grok agent` takes the model, the effort, and `--always-approve` for a
@@ -30,18 +32,32 @@ export function acpAgentArgs(vendor: VendorId, options?: LaunchOptions): readonl
   return ACP_COMMANDS[vendor]?.(options) ?? null
 }
 
+/**
+ * The ACP session mode (`session/set_mode`) for a permission chosen for this launch.
+ * Antigravity CLI 1.5.25 starts a chat in `default` (it asks) and also offers `plan`,
+ * `accept-edits` and `auto`. Bypass permissions is the start flag, not one of those modes.
+ * An agent that sets its mode on the command line, or has none here, gives null.
+ */
+export function acpSessionMode(vendor: VendorId, permission?: string): string | null {
+  if (vendor !== 'antigravity' || !permission || permission === 'bypassPermissions') return null
+  if (permission === 'acceptEdits') return 'accept-edits'
+  if (permission === 'auto' || permission === 'plan') return permission
+  return null
+}
+
 /** Whether a session runs over ACP: an agent that offers it, started as a chat with no terminal. */
 export function usesAcp(session: { vendor: VendorId; chatOnly?: true }): boolean {
   return session.chatOnly === true && acpAgentArgs(session.vendor) !== null
 }
 
-// What an agent is told once its session is open, for the options its flags cannot carry.
+
+// The model and effort of an ACP chat, for an agent that takes them as config options once its
+// session is open rather than as flags (acpSessionMode does the same for its permission mode).
 //
-// Checked against Antigravity CLI 1.5.20 (`agy acp`): `session/new` answers with `modes` (default,
-// accept-edits, auto, plan) and `configOptions` (model, thought_level); `session/set_mode` and
-// `session/set_config_option` take them. Grok Build 1.0.98 (`grok agent stdio`) answers with
-// `configOptions` for the model and its reasoning effort (both given by flags here already) and no
-// modes at all: nothing but `--always-approve` changes what it asks.
+// Checked against Antigravity CLI 1.5.20 (`agy acp`): `session/new` answers with `configOptions`
+// (model, thought_level), which `session/set_config_option` sets. Grok Build 1.0.98
+// (`grok agent stdio`) takes its model and effort as flags (above) and offers no modes at all:
+// nothing but `--always-approve` changes what it asks.
 
 /** One `session/set_config_option` to send. */
 export interface AcpConfigChange {
@@ -49,32 +65,26 @@ export interface AcpConfigChange {
   value: string
 }
 
-/** What to send after a session opens: its permission mode, then its config options. */
-export interface AcpSessionSettings {
-  mode?: string
-  config: AcpConfigChange[]
+const ACP_CONFIG: Partial<Record<VendorId, { model: string; effort: string }>> = {
+  antigravity: { model: 'model', effort: 'thought_level' },
 }
 
-const ACP_SETTINGS: Partial<Record<VendorId, { modes: Record<string, string>; model?: string; effort?: string }>> = {
-  antigravity: { modes: { acceptEdits: 'accept-edits', auto: 'auto', plan: 'plan' }, model: 'model', effort: 'thought_level' },
-}
-
-/** Its mode and config options to set once its session is open (nothing for what its flags carry). */
-export function acpSessionSettings(vendor: VendorId, options?: LaunchOptions): AcpSessionSettings {
-  const spec = ACP_SETTINGS[vendor]
-  const settings: AcpSessionSettings = { config: [] }
-  if (!spec || !options) return settings
-  const mode = options.permission ? spec.modes[options.permission] : undefined
-  if (mode) settings.mode = mode
-  if (spec.model && options.model) settings.config.push({ configId: spec.model, value: options.model })
-  if (spec.effort && options.effort) settings.config.push({ configId: spec.effort, value: options.effort })
-  return settings
+/** The config options to set once the session is open: the model, then the effort. */
+export function acpSessionConfig(vendor: VendorId, options?: LaunchOptions): AcpConfigChange[] {
+  const ids = ACP_CONFIG[vendor]
+  const changes: AcpConfigChange[] = []
+  if (!ids || !options) return changes
+  if (options.model) changes.push({ configId: ids.model, value: options.model })
+  if (options.effort) changes.push({ configId: ids.effort, value: options.effort })
+  return changes
 }
 
 /** The permission modes a chat of an ACP agent can really carry; one not listed here carries any. */
 const ACP_PERMISSIONS: Partial<Record<VendorId, readonly string[]>> = {
+  // Never asking is its flag, the others a session mode (acpSessionMode); it also asks by default.
+  antigravity: ['acceptEdits', 'auto', 'plan', 'bypassPermissions'],
+  // Grok Build has no modes: it asks, or never asks (its flag).
   grok: ['default', 'bypassPermissions'],
-  antigravity: ['acceptEdits', 'auto', 'plan'],
 }
 
 /** Whether a chat of an ACP agent can carry this permission mode (one it cannot is not offered). */

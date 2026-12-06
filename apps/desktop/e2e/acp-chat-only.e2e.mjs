@@ -65,6 +65,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
     appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
     if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
     else if (m.method === 'session/new') out({ id: m.id, result: { sessionId: '${SESSION}' } })
+    else if (m.method === 'session/set_mode' || m.method === 'session/set_config_option') out({ id: m.id, result: {} })
     else if (m.method === 'session/load') {
       for (const h of history) update({ sessionUpdate: h.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk', content: { type: 'text', text: h.text } })
       out({ id: m.id, result: null })
@@ -153,7 +154,7 @@ try {
     const effort = asked.findIndex((m) => m.method === 'session/set_config_option' && m.params.configId === 'thought_level' && m.params.value === 'low')
     return open >= 0 && open < mode && mode < model && model < effort
   }), JSON.stringify(sent().map((m) => m.method)))
-  check('whose ID is kept',await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].vendorSessionId === SESSION))
+  check('whose ID is kept', await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].vendorSessionId === SESSION))
   check('it shows as a chat, with no terminal', (await page.locator('.pane .xterm:visible').count()) === 0)
 
   const box = page.locator('.composer textarea')

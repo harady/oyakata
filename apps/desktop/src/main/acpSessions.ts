@@ -37,7 +37,7 @@ import {
   parseAcpLine,
   reduceAcpChat,
   type AcpChat,
-  type AcpSessionSettings,
+  type AcpConfigChange,
   type AgentInfo,
   type ChatAttachment,
   type ChatEntry,
@@ -88,8 +88,10 @@ export interface AcpStart {
   cwd: string
   /** The session's own, to load; unset opens a new one. */
   resume?: string
-  /** What the agent is told once the session is open: the options its flags do not carry. */
-  settings?: AcpSessionSettings
+  /** Set with `session/set_mode` once the session is open, before any prompt. */
+  mode?: string
+  /** Set with `session/set_config_option` once the session is open, before any prompt: the model and effort. */
+  config?: AcpConfigChange[]
   version: string
 }
 
@@ -132,14 +134,22 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     write(line(id))
   }
   const opened = (acpSessionId: string) => {
-    s.acpSessionId = acpSessionId
-    on.onSession(acpSessionId)
-    // Told before any prompt (the agent reads its lines in order). An answer that refuses one is
-    // let be: the session goes on with what the agent has.
-    const { mode, config } = start.settings ?? { config: [] }
-    if (mode) request((id) => acpSetModeLine(id, acpSessionId, mode), () => {})
-    for (const c of config) request((id) => acpSetConfigLine(id, acpSessionId, c.configId, c.value), () => {})
-    for (const m of s.queued.splice(0)) prompt(sessionId, m.text, m.images)
+    const go = () => {
+      s.acpSessionId = acpSessionId
+      on.onSession(acpSessionId)
+      // The model and effort, told before any prompt (the agent reads its lines in order). An
+      // answer that refuses one is let be: the session goes on with what the agent has.
+      for (const c of start.config ?? []) request((id) => acpSetConfigLine(id, acpSessionId, c.configId, c.value), () => {})
+      for (const m of s.queued.splice(0)) prompt(sessionId, m.text, m.images)
+    }
+    // Until the mode is set, prompts stay queued: the first message must not run in the
+    // agent's own default (Antigravity's chat starts by asking).
+    const mode = start.mode
+    if (!mode) return go()
+    request(
+      (id) => acpSetModeLine(id, acpSessionId, mode),
+      (_res, err) => (err ? on.onFailed(err) : go()),
+    )
   }
   request(
     (id) => acpInitializeLine(id, start.version),

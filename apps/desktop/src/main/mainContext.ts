@@ -1,5 +1,5 @@
 import type { BrowserWindow } from 'electron'
-import type { CodexWorktreeResult, SpawnReply, StatusSource } from '../shared/api'
+import type { CodexWorktreeResult, SpawnReply, StatusSource, TerminalSize } from '../shared/api'
 import type { TrackedStatus } from '../shared/statusTracker'
 import type { Terminal } from './sessionHost'
 
@@ -79,3 +79,13 @@ export function send(channel: string, ...args: unknown[]): void {
  */
 export const endedAgents = new Set<string>()
 export const markTails = new Map<string, string>()
+
+/**
+ * The pages attached to each terminal, in the order they came. A page can stop drawing output
+ * without losing its place as owner, then request a replay before receiving live output again.
+ */
+export type ViewerState = 'live' | 'replay' | 'parked'
+export const viewers = new Map<string, Map<number, ViewerState>>()
+
+/** Each running terminal's size, as last set (see pty:resize). */
+export const terminalSizes = new Map<string, TerminalSize>()

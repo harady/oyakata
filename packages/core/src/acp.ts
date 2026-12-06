@@ -214,6 +214,11 @@ export function acpNewSessionLine(id: RpcId, cwd: string): string {
   return request(id, 'session/new', { cwd, mcpServers: [] })
 }
 
+/** Sets the session's mode, once it is open and before its first prompt. */
+export function acpSetModeLine(id: RpcId, sessionId: string, modeId: string): string {
+  return request(id, 'session/set_mode', { sessionId, modeId })
+}
+
 /** Loads a session the agent keeps: its history comes back as updates, then the answer. */
 export function acpLoadSessionLine(id: RpcId, sessionId: string, cwd: string): string {
   return request(id, 'session/load', { sessionId, cwd, mcpServers: [] })
@@ -286,11 +291,6 @@ export function acpApprovalAnswerLine(ask: Permission, answer: ApprovalAnswer | 
     return acpPermissionAnswerLine(ask.rpcId, picked?.optionId ?? null)
   }
   return acpPermissionAnswerLine(ask.rpcId, find('reject_once', 'reject_always')?.optionId ?? null)
-}
-
-/** Sets the permission mode of a session the agent offers modes for (see `modes` of its `session/new` answer). */
-export function acpSetModeLine(id: RpcId, sessionId: string, modeId: string): string {
-  return request(id, 'session/set_mode', { sessionId, modeId })
 }
 
 /** Sets one of the agent's config options for a session, such as its model or its thinking level. */
