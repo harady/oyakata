@@ -85,7 +85,7 @@ import { clearUnread, delegated, noteStatus, setUnread, startAttention } from '.
 import { countAgentStart, startTelemetry } from './telemetry'
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
-import { mailNotTaken, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
+import { mailCompacting, mailNotTaken, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { firstRunSeen, isFirstRun } from './firstRun'
 import { currentClaudeNames, watchClaudeNames } from './claudeNames'
 import { currentCodexNames, watchCodexNames } from './codexNames'
@@ -858,6 +858,7 @@ app.whenReady().then(async () => {
       // A prompt of the person's own: what the session does from here is theirs to hear of.
       if (event.byPerson && event.sessionId) delegated.personPrompted(event.sessionId)
       send('agent:event', event)
+      if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
       if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
       if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath) {
         void describeSubagent(event.sessionId, event.agentId, event.transcriptPath)
