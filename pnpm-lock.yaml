@@ -64,6 +64,9 @@ importers:
       '@xterm/xterm':
         specifier: 6.0.0
         version: 6.0.0
+      dompurify:
+        specifier: 3.5.0
+        version: 3.5.0
       electron:
         specifier: 45.2.3
         version: 45.2.3
