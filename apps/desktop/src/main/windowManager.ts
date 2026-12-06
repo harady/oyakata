@@ -609,3 +609,12 @@ function closeToTray(w: BrowserWindow): void {
 
 /** The windows whose page has the state, and is told of sessions to show (see notify:pending). */
 export const pagesUp = new WeakSet<AppWindow>()
+
+/** For a window whose page is still loading: the session to show once it is up. */
+export const showOnLoad = new WeakMap<AppWindow, string>()
+
+/** Has a window's page show a session: at once when it is up, else as soon as it is. */
+export function showSessionWhenUp(w: AppWindow, sessionId: string): void {
+  if (pagesUp.has(w)) w.win.webContents.send('notify:clicked', sessionId)
+  else showOnLoad.set(w, sessionId)
+}

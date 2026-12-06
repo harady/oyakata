@@ -1,0 +1,518 @@
+// The rest of what the pages ask the main process for, registered as the app gets ready: the state,
+// windows and workbenches, sessions and their terminals, the oyakata command, phones and more.
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme } from 'electron'
+import { existsSync, readFileSync, type Stats } from 'node:fs'
+import { stat } from 'node:fs/promises'
+import { freemem, totalmem } from 'node:os'
+import { isAbsolute, join } from 'node:path'
+import { applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, isNetworkPath, isStatePatch, keepAwakeMode, parseSettings, rememberModel, type StatePatch, type VendorId, VENDORS } from '@oyakata/core'
+import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
+import { execFileHidden } from '../../shared/hiddenChild'
+import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
+import { appState, keepState, savedSettings, statePath } from '../appState'
+import { saveAttachment } from '../attachments'
+import { clearUnread, setUnread } from '../attention'
+import { chatImageFile } from '../chatImages'
+import { readCodexInfo } from '../chatWatch'
+import { currentClaudeNames } from '../claudeNames'
+import { cliAnswered } from '../cli'
+import { registerCodexHandoffIpc } from '../codexHandoff'
+import { currentCodexNames } from '../codexNames'
+import { discoveredCommands, findFileContents, folderFiles, imagePreview } from '../composerSources'
+import type { DraftAttachments } from '../draftAttachments'
+import { editorById, editorUrl, installedEditors } from '../editors'
+import { copyFileToClipboard } from '../fileClipboard'
+import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from '../files'
+import { firstRunSeen, isFirstRun } from '../firstRun'
+import { goOnTurn, readSystemRoom } from '../goOnTurns'
+import { watchGrokConversation } from '../grokWatch'
+import { registerHtmlPreview } from '../htmlPreview'
+import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
+import { type AppWindow, appWindows, closesToTray, ending, hiddenWindow, isDevBuild, mobilePort, movingCodex, openWindows, phoneActs, ptys, send, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf } from '../mainContext'
+import { openLocalPath, openUrl, revealPath } from '../outsideApp'
+import { scheduledDone, scheduledQueue } from '../pageActs'
+import { previewProjectRoot, sessionPath } from '../pathChecks'
+import { pipeCommand } from '../pipeCommand'
+import { projectPreviews } from '../projectPreviews'
+import { projectTools } from '../projectTools'
+import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves } from '../quit'
+import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
+import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
+import { adoptable, foundTerminalPids, keepOnlySessions } from '../sessionHost'
+import { createSessionRuntime, killSession, sleepHiddenWorktree } from '../sessionRuntime'
+import { findGitBash, hasWindowsWslShell } from '../shellLaunch'
+import { setTrayWords } from '../tray'
+import { builtInUpdateFolder } from '../updater'
+import { readUsage } from '../usage'
+import { addViewer, chatsShownChanged, inFront, readWorkbench } from '../viewers'
+import { badge, copyToClipboard, foldLater, foldState, openWorkbenchWindow, pagesUp, runMenuAction, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, trayWords } from '../windowManager'
+import { gitHead, missingFolders } from '../worktrees'
+import { registerAgentCheckIpc } from './agentCheckIpc'
+import { registerBrowserIpc } from './browserIpc'
+import { registerChangesIpc } from './changesIpc'
+import { registerChatIpc } from './chatIpc'
+import { hasDraftSession, registerDraftAttachmentsIpc } from './draftAttachmentsIpc'
+import { registerHistoryIpc } from './historyIpc'
+import { registerMobileIpc } from './mobileIpc'
+import { registerPtyIpc } from './ptyIpc'
+import { registerPullRequestsIpc } from './pullRequestsIpc'
+import { registerScheduledIpc } from './scheduledIpc'
+import { registerStreamIpc } from './streamIpc'
+import { registerUpdateIpc } from './updateIpc'
+import { registerWorktreeIpc } from './worktreeIpc'
+
+export function registerIpc(draftAttachments: DraftAttachments): void {
+  /**
+   * A window's change to the state: applied, written a moment later, and passed on to the other
+   * windows, each told how many of its own patches came before it. The workbench a window shows is
+   * its own: kept as the state's (the one the app opens with next), but not passed on.
+   */
+  function takePatch(from: AppWindow, n: number, patch: StatePatch): void {
+    const now = appState()
+    const { activeWorkbenchId: own, ...set } = patch.set ?? {}
+    // Only the main process records model choices. A pending settings edit from another window
+    // can still carry an older copy of that history.
+    const incoming = set.settings as AppSettings | undefined
+    const recentModels = (now as AppState | null)?.settings?.recentModels
+    const oldHistory = incoming && typeof incoming === 'object' &&
+      JSON.stringify(incoming.recentModels) !== JSON.stringify(recentModels)
+    if (oldHistory) set.settings = { ...incoming, recentModels }
+    // Switching to a workbench another window shows: that window comes to the front, and this one
+    // stays as it was (whatever the change did to the workbench itself stands).
+    const showing = typeof own === 'string' ? openWindows().find((w) => w !== from && w.workbenchId === own) : undefined
+    const applied: StatePatch = showing ? { ...patch, set } :
+      oldHistory ? { ...patch, set: { ...patch.set, settings: set.settings } } : patch
+    keepState(applyStatePatch(now && typeof now === 'object' ? now : {}, applied))
+    for (const id of applied.sessions?.remove ?? []) {
+      if (hasDraftSession(id)) continue
+      void draftAttachments.remove(id).catch(() => {})
+      send('draft-attachments:changed', id, true)
+    }
+    from.applied = n
+    if (typeof own === 'string' && !showing) from.workbenchId = own
+    from.win.webContents.send('state:applied', n)
+    if (oldHistory) from.win.webContents.send('state:patched', { set: { settings: set.settings } }, n)
+    if (showing && from.workbenchId) showWorkbenchIn(from, from.workbenchId)
+    if (showing) showWindow(showing.win)
+    const passed: StatePatch = { ...patch }
+    if (Object.keys(set).length) passed.set = set
+    else delete passed.set
+    // Only what the other windows have to take (a switch of workbench is this window's own).
+    if (Object.keys(passed).length) for (const w of openWindows()) if (w !== from) w.win.webContents.send('state:patched', passed, w.applied)
+    settleWindows()
+  }
+
+  registerFileIpc(ipcMain)
+  registerHtmlPreview(ipcMain)
+  ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), isDevBuild, defaultUpdateFolder: builtInUpdateFolder() }))
+  ipcMain.handle('project:tools', (_e, folder: unknown) => projectTools(folder))
+  ipcMain.handle('app:memory', () => {
+    const workingSets = app.getAppMetrics().flatMap((metric) => metric.memory ? [metric.memory.workingSetSize] : [])
+    return { freeBytes: freemem(), totalBytes: totalmem(),
+      appWorkingSetBytes: workingSets.length ? workingSets.reduce((total, size) => total + size, 0) * 1024 : null }
+  })
+  registerUpdateIpc(ipcMain, { quitAfterFileSaves, hostStays: () => { hostState.left = true }, HOST_END_WAIT_MS })
+  // The page asked first whether to stop working agents (see askToQuit).
+  // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
+  ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)
+  ipcMain.on('editor:dirty', (e, dirty: boolean, saving: boolean) => {
+    const entry = appWindows.get(e.sender.id)
+    if (!entry) return
+    entry.hasFileEdits = dirty === true
+    if (saving === true) {
+      if (!entry.fileSaves) {
+        let finish!: () => void
+        const done = new Promise<void>((resolve) => { finish = resolve })
+        entry.fileSaves = { done, finish }
+      }
+      return
+    }
+    finishFileSaves(entry)
+    if (!entry.hasFileEdits && !entry.win.isVisible() && closesToTray) foldLater()
+  })
+  ipcMain.on('awake:mode', (_e, mode: unknown) => setKeepAwakeMode(keepAwakeMode(parseSettings({ keepAwake: mode }))))
+  ipcMain.handle('awake:status', () => keepAwakeStatus())
+  // The guide to a first session: shown on the first run only, until seen (see firstRun.ts).
+  ipcMain.handle('first-run:get', () => isFirstRun(app.getPath('userData'), statePath()))
+  ipcMain.handle('first-run:seen', () => firstRunSeen(app.getPath('userData')))
+
+  // The app's state is the main process's: read from its file once, kept here, and given to each
+  // page as it loads (a page loaded again, or after its window was folded, gets it as it is now,
+  // though it may not be written yet).
+  ipcMain.handle('state:load', (e) => {
+    const w = windowOf(e.sender)
+    if (w) w.applied = 0
+    return stateFor(w)
+  })
+  // A page changed it: its patch is applied, written a moment later, and passed on to the other pages.
+  ipcMain.on('state:patch', (e, n: unknown, patch: unknown) => {
+    const w = windowOf(e.sender)
+    if (w && typeof n === 'number' && isStatePatch(patch)) takePatch(w, n, patch)
+  })
+
+  ipcMain.on('settings:remember-model', (e, vendor: unknown, model: unknown) => {
+    if (!windowOf(e.sender) || typeof model !== 'string') return
+    const agent = VENDORS.find((v) => v.id === vendor)
+    const before = appState() as AppState | null
+    if (!agent || !before) return
+    const current = { ...before, settings: { ...before.settings, recentModels: savedSettings().recentModels } }
+    const next = rememberModel(current, agent.id, model)
+    if (next === current) return
+    keepState(next)
+    const patch: StatePatch = { set: { settings: next.settings } }
+    for (const w of openWindows()) w.win.webContents.send('state:patched', patch, w.applied)
+  })
+
+  ipcMain.handle('dialog:pickFolder', async (e) => {
+    const w = BrowserWindow.fromWebContents(e.sender)
+    if (!w) return null
+    const result = await dialog.showOpenDialog(w, { properties: ['openDirectory'] })
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+
+  registerChatIpc(ipcMain)
+  // A whole conversation, once, for handing it to another vendor.
+  ipcMain.handle('agent:codex-info', (_e, vendorSessionId: unknown) => (typeof vendorSessionId === 'string' ? readCodexInfo(vendorSessionId) : null))
+
+  // The window frame, scroll bars and native menus follow the Theme setting.
+  ipcMain.on('theme:set', (_e, theme: unknown) => {
+    nativeTheme.themeSource = theme === 'light' || theme === 'dark' ? theme : 'system'
+  })
+
+  // The app's own menu (the ☰ in the top bar) and its shortcuts.
+  ipcMain.on('menu:action', (e, action: unknown) => runMenuAction(action, BrowserWindow.fromWebContents(e.sender)))
+  // A workbench in a window of its own; one shown in a window already brings that window to the front.
+  ipcMain.on('window:open', (_e, workbenchId: unknown) => {
+    if (typeof workbenchId === 'string') openWorkbenchWindow(workbenchId)
+  })
+  ipcMain.handle('window:elsewhere', (e) => shownElsewhere(windowOf(e.sender)))
+  // A phone's acts this page is to do (see phoneAct), taken once; and each done.
+  ipcMain.handle('phone:acts', (e) => phoneActs.take(e.sender.id))
+  ipcMain.on('phone:act-done', (_e, n: unknown, ok: unknown, why: unknown) => {
+    if (typeof n === 'number') phoneActs.answer(n, ok === true || ok === 'unsure' ? ok : false, isMailNotNow(why) ? why : undefined)
+  })
+  // Scheduled tasks: their runs this page is to start, taken once; each started; and the tasks.
+  ipcMain.handle('scheduled:starts', (e) => {
+    const starts = scheduledQueue.get(e.sender.id) ?? []
+    scheduledQueue.delete(e.sender.id)
+    return starts
+  })
+  ipcMain.on('scheduled:started', (_e, n: unknown, result: unknown) => {
+    const r = result as Partial<{ ok: boolean; sessionId: string; error: string }> | null
+    if (typeof n !== 'number') return
+    scheduledDone.get(n)?.(r?.ok === true && typeof r.sessionId === 'string' ? { ok: true, sessionId: r.sessionId } : { ok: false, error: typeof r?.error === 'string' ? r.error : 'It could not be started' })
+  })
+  registerScheduledIpc(ipcMain)
+  // A test run looks at the tasks when it says, as if that much time had gone by (from the main
+  // process, so it can while the window is folded).
+  if (hiddenWindow) (globalThis as { oyakataLookAtScheduled?: (at: number) => Promise<void> }).oyakataLookAtScheduled = lookAtScheduledTasks
+  registerMobileIpc(ipcMain, mobilePort)
+  // Every running session's status, for a page loading: those other windows draw show in its sidebar too.
+  ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status]))
+  ipcMain.handle('session:resources', async () => {
+    const room = await readSystemRoom()
+    return { room, processes: [...foundTerminalPids(), ...[...ptys].map(([id, terminal]) => ({ id, pid: terminal.pid }))] }
+  })
+  // A session to show where another window shows its workbench: that window comes to the front, and shows it.
+  ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown) => {
+    const w = openWindows().find((o) => o.workbenchId === workbenchId)
+    if (!w || typeof sessionId !== 'string') return
+    showWindow(w.win)
+    w.win.webContents.send('notify:clicked', sessionId, highlight === true)
+  })
+  // The page's language, for the few words the main process shows itself.
+  ipcMain.on('language:set', (_e, language: unknown) => {
+    ui.language = language === 'ja' ? 'ja' : 'en'
+    setTrayWords(trayWords())
+  })
+  // The sessions whose agent is in the middle of a turn, written at once on every change, so
+  // the list outlives a quit or a crash. The list found at start is what the window asks for.
+  const workingFile = join(app.getPath('userData'), 'working-sessions.json')
+  const workingAtStart = ((): string[] => {
+    try {
+      const list: unknown = JSON.parse(readFileSync(workingFile, 'utf8'))
+      return Array.isArray(list) ? list.filter((s): s is string => typeof s === 'string') : []
+    } catch {
+      return []
+    }
+  })()
+  ipcMain.handle('working:atStart', () => workingAtStart)
+  // Whose turn it is to be asked to go on, for every window together (see goOnTurns.ts).
+  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown): boolean =>
+    typeof sessionId === 'string' && goOnTurn(sessionId, shown === true, Date.now(), typeof since === 'number' ? since : undefined))
+  // What the page shows (the sessions in its panes): those the person can see are read.
+  ipcMain.on('attention:shown', (e, ids: unknown) => {
+    const w = windowOf(e.sender)
+    if (!w || !Array.isArray(ids) || !ids.every((s) => typeof s === 'string')) return
+    w.shown = new Set(ids.slice(0, 256))
+    readWorkbench(w)
+  })
+  // What a folded page kept of its view, for the page that loads next (once).
+  ipcMain.handle('app:folded-view', () => {
+    const view = foldState.view
+    foldState.view = null
+    return view
+  })
+  // A session to show, for a page that has loaded: a notification clicked while the window was
+  // folded, or a conversation opened from the command line as the page loaded (showSessionWhenUp).
+  // The page is up once it asks: a session to show from then on is sent to it.
+  ipcMain.handle('notify:pending', (e) => {
+    const w = windowOf(e.sender)
+    const opened = w ? showOnLoad.get(w) : undefined
+    if (w) {
+      showOnLoad.delete(w)
+      pagesUp.add(w)
+    }
+    const id = opened ?? foldState.clicked
+    foldState.clicked = null
+    return id
+  })
+  ipcMain.on('attention:set-unread', (_e, sessionId: unknown, on: unknown) => {
+    if (typeof sessionId === 'string') setUnread(sessionId, on === true)
+  })
+  ipcMain.on('attention:clear-unread', (e) => {
+    if (windowOf(e.sender)) clearUnread()
+  })
+  // A session finished or needs the user: the computer's own notification. Clicking it shows
+  // the window and the session. A test run keeps them in the app instead.
+  ipcMain.on('notify:show', (_e, note: unknown) => {
+    const n = (note ?? {}) as { sessionId?: unknown; title?: unknown; body?: unknown }
+    if (typeof n.sessionId !== 'string' || typeof n.title !== 'string') return
+    showNotification({ sessionId: n.sessionId, title: n.title, body: typeof n.body === 'string' ? n.body : '' })
+  })
+  // How many sessions are unread: a number on the taskbar button (Windows), the Dock (macOS) or the launcher.
+  ipcMain.on('badge:set', (_e, count: unknown, overlay: unknown, description: unknown) => {
+    const n = typeof count === 'number' && Number.isFinite(count) && count > 0 ? Math.min(Math.floor(count), 999) : 0
+    if (hiddenWindow) {
+      ;(globalThis as { oyakataTestBadge?: number }).oyakataTestBadge = n
+      return
+    }
+    if (process.platform === 'darwin') app.dock?.setBadge(n ? String(n) : '')
+    else if (process.platform === 'win32') {
+      const image = n && typeof overlay === 'string' && overlay.startsWith('data:image/png;base64,') ? nativeImage.createFromDataURL(overlay) : null
+      badge.overlay = { image, description: n && typeof description === 'string' ? description.slice(0, 100) : '' }
+      for (const w of openWindows()) w.win.setOverlayIcon(badge.overlay.image, badge.overlay.description)
+    } else app.setBadgeCount(n)
+  })
+  ipcMain.on('clipboard:write', (_e, text: unknown) => {
+    if (typeof text === 'string') copyToClipboard(text)
+  })
+  // A file itself, to paste in the file manager (a test run leaves the clipboard as it is).
+  ipcMain.handle('clipboard:file', async (_e, path: unknown) => {
+    const r = await copyFileToClipboard(path, hiddenWindow)
+    if (r.ok) return ''
+    return r.reason === 'not-a-file' ? 'Only a file can be copied, not a folder.' : r.reason === 'unsupported' ? 'Copying a file needs wl-copy or xclip.' : 'The file could not be put on the clipboard.'
+  })
+  ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
+  registerDraftAttachmentsIpc(ipcMain, draftAttachments)
+  registerBrowserIpc(ipcMain)
+  ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
+  // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
+  ipcMain.handle('file:exists', async (_e, path: unknown, cwd: unknown) => {
+    const full = sessionPath(path, cwd)
+    if (!full) return false
+    try {
+      // Not the waiting kind: a slow disk must not stop the app.
+      return (await stat(full)).isFile()
+    } catch {
+      return false
+    }
+  })
+  // An image the chat names, to show in the app: a data URL, or null when it is not there,
+  // not an image the app shows, or too large (it is then opened as any other file).
+  ipcMain.handle('file:image', (_e, path: unknown, cwd: unknown) => {
+    const full = sessionPath(path, cwd)
+    return full ? imagePreview(full) : null
+  })
+  registerChangesIpc(ipcMain)
+  registerPullRequestsIpc(ipcMain)
+  registerWorktreeIpc(ipcMain)
+  ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
+    if (typeof folder !== 'string') return { entries: [] }
+    try {
+      return { entries: await projectPreviews(await previewProjectRoot(folder)) }
+    } catch {
+      return { entries: [], invalid: true }
+    }
+  })
+  registerHistoryIpc(ipcMain)
+  ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) ? gitHead(folder) : null))
+  ipcMain.handle('folder:missing', (_e, folders: unknown) =>
+    Array.isArray(folders) ? missingFolders(folders.filter((f): f is string => typeof f === 'string' && isAbsolute(f)).slice(0, 500)) : [],
+  )
+  // Opens a file a session names (a file the chat lists, a link in a terminal) in the app the
+  // system has for it. A file that would run when opened (a program, a script, a shortcut) is
+  // only shown in its folder: a link in a program's output must never start a program.
+  // Returns why it could not, or '' when it did.
+  // An image a tool gave, in the program the system picks (to save it, edit it, zoom in).
+  ipcMain.handle('chat-image:open', async (_e, address: unknown) => {
+    const file = chatImageFile(address)
+    return file ? openLocalPath(file, { path: file, how: 'opened' }) : 'Not an image of the chat'
+  })
+  // The code editors installed here, to open a file or a session's folder in.
+  ipcMain.handle('editors:list', () => installedEditors(hiddenWindow).map(({ id, label }) => ({ id, label })))
+  ipcMain.handle('file:pdf', (_e, path: unknown, cwd: unknown) => sessionPdfUrl(sessionPath(path, cwd)))
+  ipcMain.handle('file:chat-editor-path', (_e, path: unknown, cwd: unknown) => chatEditorPath(sessionPath(path, cwd), cwd))
+  ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown) => {
+    const full = sessionPath(path, cwd)
+    if (!full) return 'No file'
+    let found: Stats
+    try {
+      found = await stat(full)
+    } catch {
+      return 'The file is not there'
+    }
+    // An editor: `editor` is VS Code, `editor:<id>` one of the others (see editors.ts).
+    const editor = how === 'editor' ? editorById('vscode') : typeof how === 'string' && how.startsWith('editor:') ? editorById(how.slice(7)) : undefined
+    if (how === 'reveal' || editor) {
+      if (!editor) {
+        revealPath(full)
+        return ''
+      }
+      return openUrl(editorUrl(editor, full), { path: full, how: `opened in ${editor.label}` }).then(
+        () => '',
+        () => `${editor.label} could not be opened`,
+      )
+    }
+    const onlyShow = found.isFile() && localFileRunsWhenOpened(full, found.mode)
+    if (onlyShow) {
+      revealPath(full)
+      return ''
+    }
+    return openLocalPath(full, { path: full, how: 'opened' })
+  })
+  ipcMain.handle('dialog:pickFiles', async (e) => {
+    const w = BrowserWindow.fromWebContents(e.sender)
+    if (!w) return []
+    const result = await dialog.showOpenDialog(w, { properties: ['openFile', 'multiSelections'] })
+    return result.canceled ? [] : result.filePaths
+  })
+  // The chat box's pickers: an agent's commands and skills on disk, and a folder's files.
+  ipcMain.handle('composer:commands', (_e, vendor: unknown, cwd: unknown) =>
+    typeof vendor === 'string' && typeof cwd === 'string' ? discoveredCommands(vendor, cwd) : [],
+  )
+  ipcMain.handle('composer:files', (_e, cwd: unknown) => (typeof cwd === 'string' ? folderFiles(cwd) : []))
+  ipcMain.handle('files:find-contents', (_e, folder: unknown, query: unknown) => findFileContents(folder, query))
+  ipcMain.handle('agent:messageName', (_e, vendorSessionId: unknown) =>
+    typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
+  )
+
+  ipcMain.handle('usage:read', (e, commands: unknown, force: unknown, refreshAgy: unknown) => {
+    const clean: Partial<Record<VendorId, string>> = {}
+    if (commands && typeof commands === 'object') {
+      for (const [vendor, command] of Object.entries(commands)) {
+        const c = cleanCommand(command)
+        if (c) clean[vendor as VendorId] = c
+      }
+    }
+    const window = appWindows.get(e.sender.id)
+    return readUsage(clean, force === true, () => !!window && inFront(window.win), refreshAgy === true)
+  })
+
+  registerAgentCheckIpc(ipcMain)
+  ipcMain.handle('shell:wsl-available', () => hasWindowsWslShell())
+  ipcMain.handle('shell:git-bash-path', () => findGitBash())
+
+  const { adoptSession, startTerminal, startStream, startCodexServer } = createSessionRuntime()
+  registerCodexHandoffIpc(ipcMain, { startCodexServer })
+
+  ipcMain.handle('pty:spawn', (e, req: SpawnRequest): SpawnReply | Promise<SpawnReply> => {
+    const moving = movingCodex.get(req.sessionId)
+    if (moving) {
+      addViewer(req.sessionId, e.sender.id, false)
+      return moving.then(() => ptys.has(req.sessionId) && !unconfirmedCodex.has(req.sessionId) ? { ok: true, statusSource: 'hooks' } : { ok: false, error: 'The conversation is not running.' })
+    }
+    const running = ptys.get(req.sessionId)
+    if (running) {
+      if (unconfirmedCodex.has(req.sessionId)) return { ok: false, error: 'Restart the conversation from its original tab.' }
+      // A page that draws it anew (loaded again, a window opened again after it was folded, or
+      // another window): what it printed lately comes again to that page alone, and its status.
+      addViewer(req.sessionId, e.sender.id, running.replay())
+      const status = statuses.get(req.sessionId)
+      if (status) send('agent:status', req.sessionId, status.status, status.source)
+      return { ok: true, statusSource: statusSources.get(req.sessionId) ?? 'none' }
+    }
+    // Asked again while it starts (by this page, or another): the same start.
+    const pending = starting.get(req.sessionId)
+    if (pending) {
+      addViewer(req.sessionId, e.sender.id, false)
+      return pending
+    }
+    // Taken up from the session host, it is drawn from what it printed lately.
+    addViewer(req.sessionId, e.sender.id, !!req.adopt)
+    const start = (): Promise<SpawnReply> => (req.adopt ? adoptSession(req) : req.stream ? startStream(req) : startTerminal(req))
+    // Its last run told to stop and not ended yet: started once that has, never beside it (its
+    // files may be being put back meanwhile).
+    const last = req.adopt ? undefined : ending.get(req.sessionId)
+    // Stopped while it waits: not started at all.
+    const stopsAt = stops.get(req.sessionId) ?? 0
+    const ended = last && Promise.race([last.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), 10_000))])
+    const afterWait = (ok: boolean): Promise<SpawnReply> | SpawnReply =>
+      (stops.get(req.sessionId) ?? 0) !== stopsAt
+        ? { ok: false, error: 'Stopped before it started.' }
+        : ok
+          ? start()
+          : { ok: false, error: 'Its last run has not ended yet. Try again in a moment.' }
+    const started = (ended ? ended.then(afterWait) : start()).finally(() => starting.delete(req.sessionId))
+    // Grok Build in a terminal: its status from its record of the conversation, as it grows.
+    if (req.vendor === 'grok' && !req.stream && req.conversationId) {
+      const conversation = req.conversationId
+      void started.then((r) => {
+        if (r.ok && ptys.has(req.sessionId)) watchGrokConversation(req.sessionId, conversation, (hook) => grokRecordSaid(req.sessionId, hook))
+      })
+    }
+    starting.set(req.sessionId, started)
+    return started
+  })
+  registerPtyIpc(ipcMain, { hiddenWindow, killSession, sleepHiddenWorktree })
+  // Running already (in the session host since the app last ran, or started by another window):
+  // taken up as it runs.
+  ipcMain.handle('host:adoptable', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? ptys.has(sessionId) || starting.has(sessionId) || adoptable(sessionId) : false))
+  // For a session's status: a shared hook the page matched to the session (Grok Build's names
+  // none), and a permission prompt answered from the page.
+  ipcMain.on('agent:status-hook', (_e, sessionId: unknown, event: unknown) => {
+    const e = event as Partial<AgentEvent> | null
+    if (typeof sessionId !== 'string' || !e || typeof e !== 'object' || typeof e.name !== 'string') return
+    ptys.get(sessionId)?.statusHook({ ...(e as AgentEvent), sessionId: '' })
+  })
+  ipcMain.on('agent:approval-answered', (_e, sessionId: unknown) => {
+    if (typeof sessionId === 'string') ptys.get(sessionId)?.approvalAnswered()
+  })
+  ipcMain.on('host:keep-only', (_e, ids: unknown) => {
+    if (Array.isArray(ids) && ids.every((id) => typeof id === 'string')) void keepOnlySessions(ids)
+  })
+
+  ipcMain.on('cli:reply', (_e, id: unknown, reply: unknown) => cliAnswered(id, reply))
+  ipcMain.handle('claude:names', () => currentClaudeNames())
+  ipcMain.handle('codex:names', () => currentCodexNames())
+  ipcMain.handle('approval:pending', () => pendingApprovals())
+  ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
+  // Escape or Ctrl+C in the terminal declined the prompt there.
+  ipcMain.on('approval:release', (_e, sessionId: string) => releaseSession(sessionId))
+  ipcMain.on('approval:chats', (e, ids: unknown) => {
+    const w = windowOf(e.sender)
+    if (!w || !Array.isArray(ids) || !ids.every((s) => typeof s === 'string')) return
+    w.chats = ids
+    chatsShownChanged()
+    if (terminalWindows.size) readWorkbench(w)
+  })
+  registerStreamIpc(ipcMain)
+  // A chat's files put back as they were before one of its messages, by Claude Code itself (its
+  // session stopped first: see the renderer's onRewind). What it said is returned.
+  ipcMain.handle('claude:rewind-files', (_e, req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }) => {
+    const rewind = claudeRewindFilesArgs(req.conversation, req.messageId)
+    if (!rewind || !req.cwd || !existsSync(req.cwd)) return { ok: false, output: 'Nothing to put back.' }
+    const env = { ...process.env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }
+    let program: { file: string; args: string[] }
+    try {
+      program = pipeCommand(req.command.trim() || 'claude', env)
+    } catch (err) {
+      return { ok: false, output: err instanceof Error ? err.message : String(err) }
+    }
+    return new Promise<{ ok: boolean; output: string }>((resolve) => {
+      execFileHidden(program.file, [...program.args, ...rewind], { cwd: req.cwd, env, timeout: 120_000 }, (error, stdout, stderr) =>
+        resolve({ ok: !error, output: `${stdout}${stderr}`.trim().slice(0, 2000) }),
+      )
+    })
+  })
+}
