@@ -232,6 +232,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     vendor: session.vendor,
     cwd: session.cwd,
     command: plan.command,
+    freshStart: !plan.resumed,
     cols: d.term.cols,
     rows: d.term.rows,
     findVendorSession: session.vendor === 'codex' && !plan.resumed,
@@ -295,6 +296,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     fastMode: session.launch?.fast,
     env: vendorEnv(settingsSource(), session.vendor),
     stream: plan.start,
+    freshStart: !plan.resumed,
     folderTrusted: folderTrustedHere(settingsSource(), session.cwd) || trustedNow.has(session.cwd),
   })
   if (res.ok) {

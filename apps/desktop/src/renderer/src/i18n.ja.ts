@@ -4,6 +4,11 @@
 // (新しいセッション, 設定, 権限をバイパス, …).
 
 export const ja: Readonly<Record<string, string>> = {
+  'Privacy': 'プライバシー',
+  'Share usage counts': '使い方のデータを送る',
+  'An environment variable has turned off collection.': '環境変数の指定により、使い方のデータの収集は停止しています。',
+  'This build or test run does not send usage counts.': 'この版または試験環境では、使い方のデータは送信されません。',
+  'Sends daily feature and failure counts with a random installation ID to PostHog in the EU. No conversation content is included.': '機能の利用・失敗の日別回数を、乱数のインストール番号とともに EU の PostHog へ送ります。会話の内容は含まれません。',
   'Resource manager…': 'リソース マネージャー…',
   'Resource manager': 'リソース マネージャー',
   'System CPU': 'システム全体の CPU 使用率',

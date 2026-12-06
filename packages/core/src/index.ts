@@ -301,6 +301,8 @@ export interface Workbench {
 }
 
 export interface AppState {
+  /** Patched separately so a concurrent edit of other settings cannot undo an opt-out. */
+  shareUsageCounts?: boolean
   version: 2
   sessions: Session[]
   workbenches: Workbench[]
@@ -841,7 +843,7 @@ export function withoutDrafts(raw: unknown): unknown {
  */
 export function parseState(raw: unknown, options: { drafts?: boolean } = {}): AppState | null {
   if (!raw || typeof raw !== 'object') return null
-  const s = raw as { version?: unknown; sessions?: unknown; workbenches?: unknown; activeWorkbenchId?: unknown; chosenPermissions?: unknown }
+  const s = raw as { version?: unknown; sessions?: unknown; workbenches?: unknown; activeWorkbenchId?: unknown; chosenPermissions?: unknown; shareUsageCounts?: unknown }
   if ((s.version !== 1 && s.version !== 2) || !Array.isArray(s.sessions) || !Array.isArray(s.workbenches)) return null
   if (s.workbenches.length === 0) return null
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
@@ -924,6 +926,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   const pageNotes = parsePageNotes((raw as { pageNotes?: unknown }).pageNotes).filter((n) => browserPages.some((p) => p.id === n.pageId))
   const state: AppState = {
     version: 2,
+    ...(s.shareUsageCounts !== undefined ? { shareUsageCounts: s.shareUsageCounts === true } : {}),
     sessions,
     workbenches,
     activeWorkbenchId,
