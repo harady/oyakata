@@ -75,6 +75,7 @@ try {
   assert.equal(await source.getAttribute('aria-selected'), 'false')
   assert.equal(await pane.locator('.tab[aria-selected="true"] .tab-title').textContent(), 'notes.txt')
   await source.click({ button: 'right' })
+  await page.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
   const open = page.getByRole('menuitemradio', { name: 'Open terminal here', exact: true })
   await open.waitFor()
   await shot('open-shell-tab.png')
@@ -109,6 +110,9 @@ try {
   const openTabMenu = async (name) => {
     await pane.getByRole('tab', { name }).click({ button: 'right' })
     await tabMenu.waitFor()
+    // The branch name is in the list beside Copy.
+    const copy = tabMenu.getByRole('menuitem', { name: 'Copy', exact: true })
+    if (await copy.count()) await copy.hover()
   }
   const copyBranchItem = tabMenu.locator('.menu-item', { hasText: 'Copy branch name' })
   git('-C', checkout, 'switch', '-q', '-c', 'current-topic')
@@ -176,6 +180,7 @@ try {
   for (const [direction, axis] of [['right', 'x'], ['down', 'y']]) {
     const ids = new Set(saved().sessions.map((s) => s.id))
     await pane.getByRole('tab', { name: 'Shell · frontend' }).last().click({ button: 'right' })
+    await page.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
     await page.getByRole('menuitemradio', { name: 'Split terminal ' + direction, exact: true }).click()
     const target = page.locator('.pane.focused')
     await target.getByRole('tab', { name: 'Shell · frontend' }).waitFor()

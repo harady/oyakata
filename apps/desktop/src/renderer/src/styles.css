@@ -896,6 +896,9 @@ button.p-branch:hover { text-decoration: underline; }
 .options-menu.scrolls { overflow-y: auto; }
 .options-menu.submenu { position: absolute; right: calc(100% + 6px); bottom: -4px; width: 220px; }
 .submenu-anchor { position: relative; }
+/* A list beside its item (right-click menus): to the right, or to the left when the screen's edge is near. */
+.options-menu.submenu.side { left: 100%; right: auto; top: -4px; bottom: auto; }
+.options-menu.submenu.side.flip { left: auto; right: 100%; }
 .menu-list { display: flex; flex-direction: column; }
 .tab-menu.quick-commands-menu { width: 360px; max-height: calc(100vh - 16px); overflow: auto; }
 .quick-commands-head { padding: 6px 8px; font-size: 12px; font-weight: 600; }

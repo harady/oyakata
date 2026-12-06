@@ -242,7 +242,17 @@ const shot = async (name) => {
 const tabMenuItems = async () => {
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   await page.locator('.tab-menu').waitFor()
-  const items = await page.locator('.tab-menu .menu-item .mi-label').allInnerTexts()
+  // The menu's own items in order; an item that opens a list is written as `Name[first|second]`.
+  const rows = page.locator('.tab-menu > .menu-list > :is(.menu-item, .submenu-anchor)')
+  const items = []
+  for (let i = 0; i < (await rows.count()); i++) {
+    const row = rows.nth(i)
+    if (await row.evaluate((e) => e.classList.contains('submenu-anchor'))) {
+      const opener = row.locator(':scope > .menu-item')
+      await opener.hover()
+      items.push(`${await opener.locator('.mi-label').innerText()}[${(await row.locator('.submenu .mi-label').allInnerTexts()).join('|')}]`)
+    } else items.push(await row.locator('.mi-label').innerText())
+  }
   await page.keyboard.press('Escape')
   return items
 }
@@ -266,7 +276,7 @@ try {
   const declinedFirst = await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('approval: declined'), null, { timeout: 5_000 }).then(() => true, () => false)
   check('Esc in the terminal answers it there', declinedFirst, await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.slice(-300)))
   const menuItems = (await tabMenuItems()).join(',')
-  check('a Codex tab offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy session ID,Open terminal in new window,Quick commands…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Split terminal right,Split terminal down,New conversation,(?:Hand off to [^,]+,)+Close tab$/.test(menuItems), menuItems)
+  check('a Codex tab offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy\[Copy session ID(\|Copy branch name)?\],(File Explorer|Finder|File manager),Open in\[VS Code[^\]]*\],Terminal\[Open terminal in new window\|Open terminal here\|Split terminal right\|Split terminal down\|Quick commands…\],New conversation in this session,(?:Hand off to [^,]+,)+Close tab$/.test(menuItems), menuItems)
   check('the pane header has no Terminal | Chat switch', (await page.locator('.view-switch').count()) === 0)
 
   await showAs('Chat')

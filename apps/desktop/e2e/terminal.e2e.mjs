@@ -268,6 +268,7 @@ try {
   check('direct mode opens the URL on a plain click',
     await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestOpened)) === 'https://example.com/docs'))
   await page.locator('.pane .tab.on', { hasText: 'A shell' }).click({ button: 'right' })
+  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Copy', exact: true }).hover()
   await page.locator('.tab-menu').getByRole('menuitemradio', { name: 'Copy session ID', exact: true }).click()
   check('the terminal tab copies the session identifier used by the app',
     await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 's_shell'))
