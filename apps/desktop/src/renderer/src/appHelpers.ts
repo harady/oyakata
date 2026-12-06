@@ -144,11 +144,12 @@ export function canStopCommandPreview(preview: CommandPreview): boolean {
   return preview.stop !== 'stopping' && terminals.statusOf(preview.shellId) !== 'not-started'
 }
 
-/** The folder a session runs in: its worktree's, or the one it was started in. */
+/** Whether a session is shown as a chat: chosen so for an agent that has one, or run as a chat only. */
 export function showsChat(session: Session | null | undefined): boolean {
   return !!session && ((session.view === 'chat' && hasChatView(session.vendor)) || runsChatOnly(session))
 }
 
+/** The folder a session runs in: its worktree's, or the one it was started in. */
 export function sessionFolder(session: Session): string {
   return session.worktree?.path ?? session.cwd
 }
