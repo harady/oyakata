@@ -3,8 +3,8 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { acpAgentArgs, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, type ContextUsage, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, readAgentEndedMark, suggestsPrompts, terminalEnv, vendorById } from '@oyakata/core'
-import type { SpawnReply, SpawnRequest, StatusSource, TerminalSize } from '../shared/api'
+import { acpAgentArgs, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, readAgentEndedMark, suggestsPrompts, terminalEnv, vendorById } from '@oyakata/core'
+import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { releaseSession } from './approvals'
 import { agentsWorkingChanged, appState, noteWorking, savedSettings } from './appState'
@@ -23,28 +23,11 @@ import { pipeCommand, wordsCommand } from './pipeCommand'
 import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
 import { adoptTerminal, hostHookKeys, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { mailSessionStopped, mailStatusChanged } from './sessionMail'
+import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, onStatusLine, readText, removeHookSettings, sessionEnvWithCli, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
+import { terminalOutput } from './viewers'
 import { sameFolder, worktreeForSetup } from './worktrees'
-
-/** What starting sessions needs of index.ts: its hooks, environment and guide, and where output goes. */
-export interface SessionRuntimeDeps {
-  /** Settles once the settings files of an earlier run have been cleared away. */
-  oldSettingsCleared: () => Promise<void>
-  withStatusHooks: (req: SpawnRequest) => { command: string; statusSource: StatusSource; settingsFile?: string }
-  withAgentGuide: (command: string, req: SpawnRequest) => string
-  userEnv: (env: unknown) => Record<string, string>
-  sessionEnvWithCli: (sessionId: string) => Record<string, string>
-  readText: (file: string) => string | null
-  guidePluginDir: () => string | null
-  cliBinDir: () => string | null
-  removeHookSettings: (sessionId: string) => void
-  codexGuidePointer: (cwd: string) => string | null
-  onStatusLine: (payload: unknown, sessionId: string) => void
-  terminalOutput: (sessionId: string, data: string, again: boolean, size?: TerminalSize) => void
-  lastContext: Map<string, ContextUsage>
-  AGENT_VENDORS: Set<string>
-}
 
 export function stopCodexProcess(p: Terminal): Promise<boolean> {
   return new Promise((done) => {
@@ -58,10 +41,7 @@ export function stopCodexProcess(p: Terminal): Promise<boolean> {
 }
 
 /** Starts sessions, or takes them up from the session host, and follows them to their end. */
-export function createSessionRuntime(deps: SessionRuntimeDeps) {
-  const { oldSettingsCleared, withStatusHooks, withAgentGuide, userEnv, sessionEnvWithCli, readText, guidePluginDir, cliBinDir,
-    removeHookSettings, codexGuidePointer, onStatusLine, terminalOutput, lastContext, AGENT_VENDORS } = deps
-
+export function createSessionRuntime() {
   /** Takes up the terminal a session host left running for the session, as it runs. */
   async function adoptSession(req: SpawnRequest): Promise<SpawnReply> {
     const stopped = stops.get(req.sessionId) ?? 0
@@ -107,7 +87,7 @@ export function createSessionRuntime(deps: SessionRuntimeDeps) {
     const cwd = req.cwd
     // Its settings files are written once the old ones have been cleared away, with the addresses
     // of the hooks' endpoint (the session host's, or the app's own).
-    await oldSettingsCleared()
+    await hookSetup.oldSettingsCleared
     const { command: hooked, statusSource } = withStatusHooks(req)
     const command = withAgentGuide(hooked, req)
     // The user's own variables for this agent, under the app's (its command, the terminal's).
@@ -189,7 +169,7 @@ export function createSessionRuntime(deps: SessionRuntimeDeps) {
     if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !claudeTrustsFolder(readText(join(process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json')) ?? undefined, req.cwd)) {
       return { ok: false, error: FOLDER_NOT_TRUSTED }
     }
-    await oldSettingsCleared()
+    await hookSetup.oldSettingsCleared
     const base = req.command.trim() || 'claude'
     const { statusSource, settingsFile } = withStatusHooks({ ...req, command: base })
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
@@ -204,7 +184,7 @@ export function createSessionRuntime(deps: SessionRuntimeDeps) {
       const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
       const p = await spawnPipe(req.sessionId, {
         file,
-        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(guidePluginDir() && cliBinDir() ? { pluginDir: guidePluginDir()! } : {}), showThinking, promptSuggestions })],
+        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions })],
         cols: 0,
         rows: 0,
         cwd: req.cwd,

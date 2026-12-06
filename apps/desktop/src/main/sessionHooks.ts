@@ -1,0 +1,291 @@
+// What the sessions the app starts are given: the settings files of their hooks, their status line
+// and the guide to the `oyakata` command, each for that session alone, and their environment.
+import { app } from 'electron'
+import { createHash } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { delimiter, dirname, join } from 'node:path'
+import { type AgentHookEvent, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_RUNTIME_VAR, CLI_SESSION_VAR, CLI_URL_VAR, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, parseState, peerNameFor, pickClaudeStatusLine, quoteShellArg, sessionEnv, VENDORS, withCliEnv } from '@oyakata/core'
+import { hookEndpoints, type HookServer } from '../host/hookServer'
+import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
+import { appState, savedSettings } from './appState'
+import { readCodexInfo } from './chatWatch'
+import { claudeSessions, codexSessions, hiddenWindow, lastAgentInfo, ptys, send } from './mainContext'
+import { hostHookKeys } from './sessionHost'
+import { hasPosixShellForClaude } from './shellLaunch'
+import { recordClaudeStatusLine } from './usage'
+
+/**
+ * What the app sets as it gets ready (see whenReady):
+ * - `oldSettingsCleared`: settles once the settings files left behind are cleared, the session host found or started;
+ * - `ownHookServer`: the app's own endpoint for the agents' hooks, run only when there is no session host to run it;
+ * - `cliBinDir`: the folder with the `oyakata` command, put first on each session's PATH;
+ * - `guidePluginDir`: the app's Claude Code plugin with the guide to the `oyakata` command (see agentGuide.ts),
+ *   null until written, or if it cannot be;
+ * - `grokHook`: where what Grok Build's record says goes, where its hooks' events went.
+ */
+export const hookSetup: {
+  oldSettingsCleared: Promise<void>
+  ownHookServer: HookServer | null
+  cliBinDir: string | null
+  guidePluginDir: string | null
+  grokHook: ((event: AgentEvent) => void) | null
+} = { oldSettingsCleared: Promise.resolve(), ownHookServer: null, cliBinDir: null, guidePluginDir: null, grokHook: null }
+
+/** The session host's, made from the keys it gave (kept while they are the same). */
+let hostHooks: { keys: object; endpoints: HookServer } | null = null
+
+/** The sessions' hook addresses: the session host's endpoint (it keeps them while the app is away), or the app's own. */
+export function hooks(): HookServer | null {
+  const keys = hostHookKeys()
+  if (!keys) return hookSetup.ownHookServer
+  if (hostHooks?.keys !== keys) hostHooks = { keys, endpoints: hookEndpoints(keys) }
+  return hostHooks.endpoints
+}
+
+/** Per-session settings files for agent hooks. Recreated on every launch. */
+export function hooksDir(): string {
+  return join(app.getPath('userData'), 'session-hooks')
+}
+
+/** Each session's hook files live in a folder of their own. */
+export function sessionHooksDir(sessionId: string): string {
+  return join(hooksDir(), sessionId.replace(/[^\w-]/g, '_'))
+}
+
+/**
+ * Removes a file or folder of the app's own, if it can. A folder an agent still has a file
+ * open in cannot always be removed at once on Windows (EBUSY, ENOTEMPTY): it is tried a few
+ * more times, then left for the next start, which clears it again. It never throws, so
+ * starting or quitting the app does not fail over a leftover file.
+ */
+export function removeQuietly(path: string): void {
+  try {
+    rmSync(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+  } catch (err) {
+    console.warn(`Oyakata could not remove ${path}:`, err)
+  }
+}
+
+const sha256Hex = (text: string): string => createHash('sha256').update(text).digest('hex')
+
+/** How full each Claude Code session last said its context window was: when to compact it (see sessionMail.ts). */
+export const lastContext = new Map<string, ContextUsage>()
+
+/** How full a session's context window is now, as its agent last said; undefined when it has not said. */
+export function contextOf(sessionId: string): ContextUsage | undefined {
+  const said = lastContext.get(sessionId)
+  if (said) return said
+  const session = parseState(appState())?.sessions.find((s) => s.id === sessionId)
+  return session?.vendor === 'codex' && session.vendorSessionId ? readCodexInfo(session.vendorSessionId)?.context : undefined
+}
+
+/**
+ * A Claude Code status line payload: the plan's usage, and what the session says about
+ * itself (model, effort, fast mode, context), sent to the renderer when it changed.
+ */
+export function onStatusLine(payload: unknown, sessionId: string): void {
+  recordClaudeStatusLine(payload)
+  if (!sessionId || !ptys.has(sessionId)) return
+  const info = parseClaudeStatusLineInfo(payload)
+  if (!info) return
+  if (info.context) lastContext.set(sessionId, info.context)
+  const key = JSON.stringify(info)
+  if (lastAgentInfo.get(sessionId) === key) return
+  lastAgentInfo.set(sessionId, key)
+  send('agent:info', sessionId, info)
+}
+
+export const readText = (file: string): string | null => {
+  try {
+    return readFileSync(file, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+/** The name other Claude Code sessions send messages to for this conversation, from Claude Code's session files. */
+export function claudeMessageName(vendorSessionId: string): string | null {
+  const dir = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'sessions')
+  let files: string[]
+  try {
+    files = readdirSync(dir).filter((f) => f.endsWith('.json'))
+  } catch {
+    return null
+  }
+  const peers: ClaudePeer[] = []
+  for (const f of files) {
+    const text = readText(join(dir, f))
+    // Cheap check first: most files are other conversations.
+    const peer = text?.includes(vendorSessionId) ? parseClaudePeer(text) : null
+    if (peer) peers.push(peer)
+  }
+  return peerNameFor(peers, vendorSessionId)
+}
+
+/**
+ * Adds the usage relay as the session's status line (see
+ * `claudeStatusLineRelay`). It runs the user's own status line, read from the
+ * same settings files Claude Code reads, so the terminal shows what it did.
+ */
+function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd: string, sessionId: string): void {
+  const hookServer = hooks()
+  if (!hookServer || !hasPosixShellForClaude()) return
+  const configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+  const user = pickClaudeStatusLine([
+    readText(join(configDir, 'settings.json')),
+    readText(join(cwd, '.claude', 'settings.json')),
+    readText(join(cwd, '.claude', 'settings.local.json')),
+  ])
+  const files = { script: join(dir, 'statusline.sh'), userScript: join(dir, 'user-statusline.sh') }
+  const relay = claudeStatusLineRelay(hookServer.usageEndpoint(sessionId), user, files)
+  if (!relay) return
+  writeFileSync(files.script, relay.script, 'utf8')
+  if (relay.userScript) writeFileSync(files.userScript, relay.userScript, 'utf8')
+  settings.statusLine = relay.statusLine
+}
+
+
+/**
+ * The pointer to the `oyakata` command's guide for a Codex session, or null when it is not given:
+ * the session has no `oyakata` command, or Codex's own settings (the user's, or the folder's) set
+ * developer instructions, which the app's would take the place of.
+ */
+export function codexGuidePointer(cwd: string): string | null {
+  if (!hookSetup.cliBinDir) return null
+  const home = process.env.CODEX_HOME || join(homedir(), '.codex')
+  const files = [join(home, 'config.toml')]
+  for (let dir = cwd, up = dirname(cwd); ; dir = up, up = dirname(up)) {
+    files.push(join(dir, '.codex', 'config.toml'))
+    if (up === dir) break
+  }
+  return files.some((f) => codexSetsDeveloperInstructions(readText(f) ?? '')) ? null : CODEX_GUIDE_POINTER
+}
+
+/**
+ * A terminal agent's command, with the guide to the `oyakata` command for this session alone:
+ * Claude Code loads the app's plugin with `--plugin-dir`; Codex gets the pointer with `-c`.
+ * Nothing is written to their settings.
+ */
+export function withAgentGuide(command: string, req: SpawnRequest): string {
+  if (!command || !hookSetup.cliBinDir) return command
+  if (req.vendor === 'claude' && hookSetup.guidePluginDir) return `${command} --plugin-dir ${quoteShellArg(hookSetup.guidePluginDir, process.platform)}`
+  if (req.vendor === 'codex' && codexGuidePointer(req.cwd)) return `${command} -c ${quoteShellArg(codexGuideConfig(), process.platform)}`
+  return command
+}
+
+/** Vendors whose status is estimated from terminal activity when there are no hooks. */
+// Every agent but a plain shell: the ones known well get hooks, the others are told from the terminal.
+export const AGENT_VENDORS = new Set(VENDORS.filter((v) => v.id !== 'shell').map((v) => v.id as string))
+
+/**
+ * Adds status hooks to a vendor command and says where the status will come
+ * from. Nothing is written to Claude Code's or Codex's config files:
+ * - Claude Code: a settings file for this session, passed with `--settings`.
+ * - Codex: `-c` overrides that point at a relay script for this session.
+ * - Grok Build: none; its status is read from its record of the conversation (see grokWatch.ts).
+ * Other vendors, and these two when their hooks cannot be set up, fall back
+ * to activity-based status.
+ */
+export function withStatusHooks(req: SpawnRequest): { command: string; statusSource: StatusSource; settingsFile?: string } {
+  if (!req.command || !AGENT_VENDORS.has(req.vendor)) return { command: req.command, statusSource: 'none' }
+  const fallback = { command: req.command, statusSource: 'activity' as const }
+  const hookServer = hooks()
+  if (!hookServer || process.env.OYAKATA_STATUS_SOURCE === 'activity') {
+    // Without hooks, Claude Code still gets a settings file when fast mode is chosen.
+    if (req.vendor === 'claude' && req.fastMode !== undefined) {
+      const file = join(sessionHooksDir(req.sessionId), 'claude-settings.json')
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, JSON.stringify({ fastMode: req.fastMode }, null, 2), 'utf8')
+      return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource: 'activity', settingsFile: file }
+    }
+    return fallback
+  }
+  const dir = sessionHooksDir(req.sessionId)
+  const endpoint = hookServer.endpointFor(req.sessionId)
+  const statusHooks = Boolean(req.stream) || savedSettings().agentStatusHooks !== false
+  const statusSource = statusHooks ? 'hooks' : 'activity'
+  if (req.vendor === 'claude') {
+    const file = join(dir, 'claude-settings.json')
+    mkdirSync(dir, { recursive: true })
+    const settings: Record<string, unknown> = claudeHookSettings(endpoint, statusHooks)
+    addUsageStatusLine(settings, dir, existsSync(req.cwd) ? req.cwd : homedir(), req.sessionId)
+    // Settings passed with --settings hold for this session only; the user's own file is not touched.
+    if (req.fastMode !== undefined) settings.fastMode = req.fastMode
+    writeFileSync(file, JSON.stringify(settings, null, 2), 'utf8')
+    claudeSessions.add(req.sessionId)
+    return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource, settingsFile: file }
+  }
+  if (req.vendor === 'codex') {
+    const relay = codexHookRelay(endpoint, process.platform)
+    const permission = codexPermissionRelay(endpoint, process.platform)
+    const file = relay ? join(dir, relay.fileName) : null
+    const permissionFile = permission ? join(dir, permission.fileName) : null
+    const args = file && permissionFile ? codexHookArgs(file, process.platform, sha256Hex, permissionFile, statusHooks) : null
+    if (!relay || !permission || !file || !permissionFile || !args) return fallback
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(file, relay.content, 'utf8')
+    writeFileSync(permissionFile, permission.content, 'utf8')
+    if (process.platform !== 'win32') {
+      chmodSync(file, 0o755)
+      chmodSync(permissionFile, 0o755)
+    }
+    codexSessions.add(req.sessionId)
+    const quoted = args.map((a) => (a === '-c' ? a : quoteShellArg(a, process.platform)))
+    return { command: [req.command, ...quoted].join(' '), statusSource }
+  }
+  // Grok Build: the activity estimate until its record says more (see grokWatch.ts).
+  return fallback
+}
+
+/**
+ * Takes away the Grok Build status hook files earlier versions placed in Grok's own settings
+ * (`<GROK_HOME>/hooks`), and only those (see isOwnGrokHookFile): nothing of the app's goes there
+ * any more. Only by an installed app, so a development build or a test leaves an installed one's
+ * as they are until it is updated.
+ */
+
+/**
+ * What Grok Build's record of a session's conversation said: told as its hooks' events were (the
+ * windows hear it), and to the terminal's status, as a hook naming no session is (one naming its
+ * session is taken to have reached the session host first).
+ */
+export function grokRecordSaid(sessionId: string, hook: AgentHookEvent): void {
+  hookSetup.grokHook?.({ ...hook, sessionId })
+  ptys.get(sessionId)?.statusHook({ ...hook, sessionId: '' })
+}
+
+export function removeOldGrokHooks(): void {
+  if (!app.isPackaged || hiddenWindow) return
+  const dir = join(process.env.GROK_HOME || join(homedir(), '.grok'), 'hooks')
+  let names: string[]
+  try {
+    names = readdirSync(dir)
+  } catch {
+    return
+  }
+  for (const name of names) if (isOwnGrokHookFile(name)) removeQuietly(join(dir, name))
+}
+
+export function removeHookSettings(sessionId: string): void {
+  removeQuietly(sessionHooksDir(sessionId))
+}
+
+/** The variables the user set for an agent, checked again here: the page could send anything. */
+export function userEnv(env: unknown): Record<string, string> {
+  if (!env || typeof env !== 'object') return {}
+  const lines = Object.entries(env as Record<string, unknown>).flatMap(([k, v]) => (typeof v === 'string' && !/[\r\n]/.test(v) ? [`${k}=${v}`] : []))
+  return parseEnvLines(lines.join('\n'))
+}
+
+/** The environment a session starts with: the app's own, plus the `oyakata` command when it is ready. */
+export function sessionEnvWithCli(sessionId: string): Record<string, string> {
+  const env = sessionEnv(process.env)
+  // Started from a session of another copy of the app: its command must not reach that copy.
+  delete env[CLI_SESSION_VAR]
+  delete env[CLI_URL_VAR]
+  delete env[CLI_RUNTIME_VAR]
+  const hookServer = hooks()
+  if (!hookServer || !hookSetup.cliBinDir) return env
+  return withCliEnv(env, { sessionId, url: hookServer.cliEndpoint(sessionId), runtime: process.execPath, binDir: hookSetup.cliBinDir, delimiter })
+}
