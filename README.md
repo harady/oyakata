@@ -61,12 +61,15 @@ Oyakata starts each agent's official CLI in the session's folder, unmodified. Yo
 
 To know what an agent is doing, Oyakata gives each Claude Code and Codex session hooks of its own on the command line, so your settings files are not changed. Grok Build reads hooks only from files, so Oyakata adds its own hook files to Grok's hooks folder. [How agents are run](docs/how-agents-run.md) has the details, and how to resume conversations from your shell.
 
+Release builds share a few anonymous daily counts, such as how many agents started and how many failed, by default. They never include your prompts, replies, files, paths or names. Turn them off in **Settings → General → Privacy**; [Usage counts](docs/telemetry.md) lists exactly what is sent.
+
 ## Documentation
 
 - [Features](docs/features.md): everything Oyakata does today
 - [How agents are run](docs/how-agents-run.md): status hooks and resuming conversations
 - [Install and update](docs/install-and-update.md): updates, and installing builds of your own
 - [Troubleshooting on Windows](docs/troubleshooting.md): memory, logs and problem reports
+- [Usage counts](docs/telemetry.md): what the app counts, and how to turn it off
 - [Requirements](docs/requirements.md) and [Roadmap](docs/roadmap.md): what Oyakata aims to be
 - [Development](docs/development.md): building, testing and releasing
 
