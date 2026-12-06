@@ -4,7 +4,6 @@ import {
   defaultSessionView,
   handOffSession,
   shellBeside,
-  githubWorkItem,
   setupLaunch,
   shellLaunch,
   windowsShellPreset,
@@ -60,7 +59,6 @@ import {
   addWorkbench,
   closePane,
   evenLayout,
-  createInitialState,
   dropSession,
   dropSessionAtEdge,
   findPane,
@@ -89,7 +87,6 @@ import {
   paneHolding,
   tabsOf,
   type JumpItem,
-  type SessionWorktree,
   type ShortcutId,
   defaultVendor,
   hasChatView,
@@ -104,9 +101,7 @@ import {
   editorWordWrap,
   updateSettings,
   vendorCommand,
-  vendorEnv,
   agentShown,
-  worktreeOptions,
   type LaunchOptions,
   panesOf,
   removeSession,
@@ -114,7 +109,6 @@ import {
   removeWorkbench,
   renameSession,
   allowsSkippingPermissions,
-  launchToStartAfterReading,
   applyChosenNames,
   resizeSplit,
   setActiveWorkbench,
@@ -122,15 +116,12 @@ import {
   setPaneSession,
   setVendorSessionId,
   setLaunchParent,
-  rewindConversation,
   splitPane,
   updateLayout,
   openDraft,
   pruneDrafts,
   recentFolders,
-  startDraft,
   updateDraft,
-  pullRequestAsked,
   vendorById,
   sessionsInLayout,
   type AppState,
@@ -147,9 +138,7 @@ import { insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/cor
 import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
-import { isCompacting } from './compacting'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
-import type { WorktreeChoiceValue } from './newSession'
 import { useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
@@ -162,7 +151,6 @@ import { pathsOf, TerminalLinkMenu } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
 import { openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
-import type { RewindRequest } from './chat'
 import { cycleTranscriptView, keptChatViews } from './chatViewState'
 import { addToChatDraft, insertChatReference } from './chatDraft'
 import { attachDroppedFiles } from './draftAttachments'
@@ -190,6 +178,8 @@ import { useCliRequests } from './appHooks/useCliRequests'
 import { useAgentNames } from './appHooks/useAgentNames'
 import { useStateSync } from './appHooks/useStateSync'
 import { createSessionRemoval } from './appHooks/sessionRemoval'
+import { createDraftStart } from './appHooks/draftStart'
+import { createRewind } from './appHooks/rewind'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
@@ -938,65 +928,7 @@ export function App() {
     onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
-    onDraftStart: async (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue): Promise<string | null> => {
-      if (!session.cwd) return null
-      // In a worktree of its own: made first, and the session runs there. A failure is said on the page.
-      let worktree: (SessionWorktree & { cwd: string }) | undefined
-      if (useWorktree) {
-        const typedLink = choice?.githubLink?.trim()
-        const pullRequest = choice?.mode === 'pullRequest' ? pullRequestAsked(choice.pullRequest) : null
-        const pullRequestUrl = pullRequest?.repo ? `https://github.com/${pullRequest.repo}/pull/${pullRequest.number}` : undefined
-        const link = githubWorkItem(typedLink || pullRequestUrl)
-        if (typedLink && !link) return t('Enter a GitHub issue or PR URL.')
-        // On a branch that is there (worked on as it is), or on a new one.
-        if (choice?.mode === 'branch' && !choice.branch) return t('Choose the branch to work on.')
-        if (choice?.mode === 'pullRequest' && !pullRequest) return t('Enter a pull request number (#42) or URL.')
-        const chosen = choice?.mode === 'branch'
-          ? { branch: choice.branch }
-          : choice?.mode === 'pullRequest'
-            ? { pullRequest: choice.pullRequest }
-            : { name: choice?.name, from: choice?.from, commit: choice?.commit }
-        if (worktreeAttempts.get(session.id)?.creating) return null
-        const attempt = { message, view, attachments, choice, creating: true }
-        keepWorktreeAttempt(session.id, attempt)
-        const made = await window.oyakata.createWorktree(session.cwd, { ...worktreeOptions(stateRef.current?.settings), ...chosen })
-          .catch(() => ({ ok: false, error: 'Could not create the worktree.' } as const))
-        // Closing the draft cancels the launch, even if Git has already begun making the checkout.
-        if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
-          if (made.ok) void window.oyakata.removeWorktree(made.root, made.path, made.branch, { dropBranch: true })
-          return null
-        }
-        if (!made.ok) {
-          const error = t(made.error)
-          keepWorktreeAttempt(session.id, { ...attempt, creating: false, error })
-          return error
-        }
-        keepWorktreeAttempt(session.id)
-        worktree = { cwd: made.cwd, root: made.root, path: made.path, branch: made.branch, ...(made.keepsBranch ? { keepsBranch: true as const } : {}) }
-        if (link) worktree.githubLink = link.url
-      } else {
-        // A folder in a worktree there already: the session keeps which repository and branch it is
-        // (it never deletes that worktree).
-        const found = await window.oyakata.worktreeOf(session.cwd)
-        if (found) worktree = { ...found, cwd: session.cwd }
-      }
-      // With running without asking forbidden, an agent that starts in that mode by itself is told one.
-
-      const pinned = await launchToStartAfterReading(
-        session.vendor,
-        () => window.oyakata.defaultPermission(session.vendor, worktree?.cwd ?? session.cwd),
-        () => ({ settings: stateRef.current?.settings, launch: stateRef.current?.sessions.find((s) => s.id === session.id)?.launch }),
-      )
-      if (pinned !== stateRef.current?.sessions.find((s) => s.id === session.id)?.launch) update((s) => updateDraft(s, session.id, { launch: pinned }))
-      update((s) => startDraft(s, session.id, { message, view, worktree }))
-      if (session.launch?.model) window.oyakata.rememberModel(session.vendor, session.launch.model)
-      // Before the pane draws the session, so one that waits for it does not start first.
-      if (useWorktree && worktree) setUpWorktree(stateRef, update, session.id, worktree, session.cwd)
-      // The first message, with its attached files, goes in once the agent has started and gone quiet.
-      if (message.trim() || attachments.length) terminals.sendWhenReady(session.id, message, undefined, { vendor: session.vendor, attachments })
-      else setTimeout(() => terminals.focusSession(session.id), 0)
-      return null
-    },
+    onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
     onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
     folderGone,
     onRemove: (session: Session) => {
@@ -1097,57 +1029,7 @@ export function App() {
       if (!found) return null
       return () => goTo(found.id, state.workbenches.find((w) => paneHolding(w.layout, found.id))?.id ?? null)
     },
-    onRewind: async (session: Session, req: RewindRequest): Promise<string | null> => {
-      // As things are now, not as when the menu opened: a turn begun since is never stopped by a
-      // rewind. And one rewind at a time for a session.
-      const now = terminals.statusOf(session.id)
-      if (now === 'working' || now === 'needs-approval' || now === 'background' || rewinding.current.has(session.id)) return t('Available when the chat is idle')
-        if (req.vendor === 'codex') {
-          if (isCompacting(session.id)) return t('Available when the chat is idle')
-          const current = stateRef.current
-          if (!current || current.sessions.find((s) => s.id === session.id)?.vendorSessionId !== session.vendorSessionId) return null
-          const id = newId('s')
-          const title = t('{title} (fork)', { title: session.title })
-          if (req.text.trim()) addToChatDraft(id, req.text)
-          update((s) => forkCodexChat(s, session.id, title, id, req.beforeTurn)?.state ?? s)
-          return null
-        }
-        const moved = rewindConversation({ ...createInitialState(), sessions: [session] }, session.id, req.after).sessions[0]
-        if (!moved || moved === session || !session.vendorSessionId) return null
-      const conversation = session.vendorSessionId
-      rewinding.current.add(session.id)
-      try {
-        if (req.mode !== 'conversation') {
-          // Its files are put back only once it has really stopped: never under a running agent.
-          // Nor is it started again while the old one may still run: Restart, in the pane's header, does.
-          if (!(await window.oyakata.stopProcess(session.id))) {
-            return t('The session did not stop in time, so its files were not put back. Once it has, restart it from the pane header.')
-          }
-          const settings = stateRef.current?.settings
-          const res = await window.oyakata.rewindClaudeFiles({
-            command: vendorCommand(settings, session.vendor),
-            cwd: session.cwd,
-            env: vendorEnv(settings, session.vendor),
-            conversation,
-            messageId: req.messageId,
-          })
-          if (!res.ok) {
-            void terminals.continueInChat(session)
-            return res.output || t('The files could not be put back.')
-          }
-          if (req.mode === 'code') {
-            void terminals.continueInChat(session)
-            return null
-          }
-        }
-        update((s) => rewindConversation(s, session.id, req.after))
-        if (req.text.trim()) addToChatDraft(session.id, req.text)
-        void terminals.continueInChat(moved)
-        return null
-      } finally {
-        rewinding.current.delete(session.id)
-      }
-    },
+    onRewind: createRewind({ stateRef, update, rewinding }),
     onStartFresh: (session: Session) => {
       update((s) => setVendorSessionId(s, session.id, null))
       terminals.restart(session, { fresh: true })
