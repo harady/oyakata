@@ -36,4 +36,4 @@ You may use coding agents to write your change; Oyakata itself is built with the
 
 Oyakata is under the [MIT license](LICENSE). By opening a pull request, you agree that your contribution is licensed the same way. Code you bring from another MIT-licensed project keeps its copyright notice, and its source is recorded in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-If you want Oyakata to go a way we will not take it, you are welcome to fork it under the same license.
+If you want Oyakata to go a way we will not take it, you are welcome to fork the code and release your own version, under a different name and logo. The Oyakata name and logo belong to harady and are not covered by the MIT license.
