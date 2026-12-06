@@ -1,6 +1,25 @@
-// Quitting: asked first while agents work, and after the file edits a window holds.
+// Quitting: asked first while agents work, and after the file edits a window holds; and what is
+// stopped, written or left to the session host once it was agreed to.
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
-import { type AppWindow, hiddenWindow, openWindows, statuses, ui } from './mainContext'
+import { createConnection } from 'node:net'
+import { releaseAll } from './approvals'
+import { stateWriteOnItsWay, writeStateNow } from './appState'
+import { stopAsks } from './ask'
+import { unwatchAllChats } from './chatWatch'
+import { stopWatchingClaudeNames } from './claudeNames'
+import { stopWatchingCodexNames } from './codexNames'
+import { stopAllCodexWatches } from './codexSessions'
+import type { DraftAttachments } from './draftAttachments'
+import { stopHiddenRuns } from './hiddenRun'
+import { stopKeepAwake } from './keepAwake'
+import { type AppWindow, closesToTray, hiddenWindow, openWindows, ptys, statuses, ui } from './mainContext'
+import { stopMobile } from './mobile'
+import { stopScheduledTasks } from './scheduledTasks'
+import { hooksDir, hookSetup, removeQuietly } from './sessionHooks'
+import { leaveSessionHost, sessionHostRunning, stopSessionHostAndWait } from './sessionHost'
+import { keepMailForNextStart } from './sessionMail'
+import { stopTray } from './tray'
+import { stopUpdater } from './updater'
 import { showWindow } from './windowManager'
 
 /**
@@ -132,3 +151,129 @@ ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
   quitState.asked = false
   if (answer === true) quitNow()
 })
+
+/** How long quitting waits for the session host to end (an update may be installed next). */
+export const HOST_END_WAIT_MS = 5_000
+/**
+ * The session host on quitting: tests leave it running with its terminals, to be found again
+ * (`keepSessionsOnQuit`); `left` once it has been told it stays (see keepSessionsOnQuit and update:restart).
+ */
+export const hostState = { keepSessionsOnQuit: process.env.OYAKATA_KEEP_SESSIONS === '1', left: false }
+
+/**
+ * What quitting does once it was agreed to: what is held and written goes first, then the sessions
+ * stop (or are left to the session host) and what the app runs is stopped. Set up as the app starts,
+ * once it knows whether it is the first instance; a hidden check's owner is watched from then on.
+ */
+export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: DraftAttachments): void {
+  // A hidden check can be killed before it closes Electron. Losing its private
+  // connection also catches an owner that exited before this app finished starting.
+  const ownerPort = Number(process.env.OYAKATA_E2E_OWNER_PORT)
+  const ownerId = process.env.OYAKATA_E2E_OWNER_ID
+  if (isFirstInstance && hiddenWindow && process.env.OYAKATA_USER_DATA && ownerId && Number.isInteger(ownerPort) && ownerPort > 0 && ownerPort <= 65535) {
+    const owner = createConnection({ host: '127.0.0.1', port: ownerPort })
+    // The OS may already have given the port to another listener, including one
+    // that never answers. Only the original check can identify this connection.
+    const deadline = setTimeout(() => owner.destroy(), 10_000).unref()
+    let received = ''
+    owner.setEncoding('utf8')
+    const identify = (part: string): void => {
+      received += part
+      if (received === ownerId) {
+        clearTimeout(deadline)
+        owner.off('data', identify)
+      } else if (!ownerId.startsWith(received)) owner.destroy()
+    }
+    owner.on('data', identify)
+    owner.on('error', () => {}) // A failed connection also emits close.
+    owner.once('close', () => {
+      clearTimeout(deadline)
+      hostState.keepSessionsOnQuit = false
+      quitState.agreed = true
+      setTimeout(() => app.exit(1), HOST_END_WAIT_MS + 5_000).unref()
+      app.quit()
+    })
+    owner.unref()
+  }
+
+  app.on('before-quit', (e) => {
+    if (!isFirstInstance) return
+    if (!quitState.agreed) {
+      e.preventDefault()
+      askToQuit()
+      return
+    }
+    // Before the sessions stop, or are left to the host: what is held for them waits for the next start.
+    keepMailForNextStart()
+    // A write of the state still on its way finishes first, so the one made as the app quits is
+    // the last (an earlier one put in place after it would undo what came since). What is not
+    // written yet is written then.
+    const stateWriting = stateWriteOnItsWay()
+    if (stateWriting) {
+      e.preventDefault()
+      void stateWriting.then(() => app.quit())
+      return
+    }
+    const draftWrites = draftAttachments.flushing()
+    if (draftWrites) {
+      e.preventDefault()
+      void draftWrites.then(() => app.quit())
+      return
+    }
+    // Left running for the next start (only in tests for now): its terminals, and their settings
+    // files, stay. Quitting goes on once the host has been told.
+    if (hostState.keepSessionsOnQuit && !hostState.left) {
+      e.preventDefault()
+      hostState.left = true
+      void leaveSessionHost(null).then(() => app.quit())
+      return
+    }
+    if (hostState.left) {
+      // The host's endpoint stays with it: the Grok relay's note of it too.
+      writeStateNow()
+      stopTray()
+      ptys.clear()
+      releaseAll()
+      hookSetup.ownHookServer?.close()
+      stopAllCodexWatches()
+      stopWatchingClaudeNames()
+      stopWatchingCodexNames()
+      unwatchAllChats()
+      stopUpdater()
+      stopKeepAwake()
+      stopAsks()
+      stopHiddenRuns()
+      return
+    }
+    // The session host ends first: an update installed on quitting must not find the app's
+    // files held by it. Quitting goes on once it has ended (or after a few seconds).
+    if (sessionHostRunning()) {
+      e.preventDefault()
+      void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => app.quit())
+      return
+    }
+    writeStateNow()
+    stopTray()
+    for (const p of ptys.values()) p.kill()
+    ptys.clear()
+    releaseAll()
+    hookSetup.ownHookServer?.close()
+    stopAllCodexWatches()
+    stopWatchingClaudeNames()
+    stopWatchingCodexNames()
+    unwatchAllChats()
+    stopUpdater()
+    stopKeepAwake()
+    stopAsks()
+    stopHiddenRuns()
+    stopMobile()
+    stopScheduledTasks()
+    removeQuietly(hooksDir())
+  })
+
+  app.on('window-all-closed', () => {
+    // A window folded by its icon: the app runs on with none.
+    if (closesToTray) return
+    if (process.platform !== 'darwin') app.quit()
+  })
+}
