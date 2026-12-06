@@ -32,6 +32,7 @@ import {
 import { TERMINAL_WINDOW_PREFIX } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
+import { clearConversation } from './chatConversation'
 import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
@@ -120,6 +121,8 @@ function wireIpc(): void {
     // The conversation ID, once a prompt has created it (and again after /clear).
     const conversationId = conversationIdFromHook(event)
     if (conversationId) emitVendorSession(id, conversationId)
+    // `/clear`: the chat shows nothing at once; the new conversation is known with the next message.
+    if (session && event.name === 'SessionEnd' && event.reason === 'clear' && session.vendor === 'claude') clearConversation(session)
   })
   window.oyakata.onAgentChildDescribed((id, agentId, description) => setChildren(id, describeChild(childrenOf(id), agentId, description)))
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
