@@ -30,6 +30,7 @@ import {
   acpLoadSessionLine,
   acpNewSessionLine,
   acpPromptLine,
+  acpSetModeLine,
   acpTurnEndStatus,
   chatInput,
   parseAcpLine,
@@ -85,6 +86,8 @@ export interface AcpStart {
   cwd: string
   /** The session's own, to load; unset opens a new one. */
   resume?: string
+  /** Set with `session/set_mode` once the session is open, before any prompt. */
+  mode?: string
   version: string
 }
 
@@ -127,9 +130,19 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     write(line(id))
   }
   const opened = (acpSessionId: string) => {
-    s.acpSessionId = acpSessionId
-    on.onSession(acpSessionId)
-    for (const m of s.queued.splice(0)) prompt(sessionId, m.text, m.images)
+    const go = () => {
+      s.acpSessionId = acpSessionId
+      on.onSession(acpSessionId)
+      for (const m of s.queued.splice(0)) prompt(sessionId, m.text, m.images)
+    }
+    // Until the mode is set, prompts stay queued: the first message must not run in the
+    // agent's own default (Antigravity's chat starts by asking).
+    const mode = start.mode
+    if (!mode) return go()
+    request(
+      (id) => acpSetModeLine(id, acpSessionId, mode),
+      (_res, err) => (err ? on.onFailed(err) : go()),
+    )
   }
   request(
     (id) => acpInitializeLine(id, start.version),

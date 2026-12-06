@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { acpAgentArgs, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, type ContextUsage, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, readAgentEndedMark, suggestsPrompts, terminalEnv, vendorById } from '@oyakata/core'
+import { acpAgentArgs, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, type ContextUsage, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, readAgentEndedMark, suggestsPrompts, terminalEnv, vendorById } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource, TerminalSize } from '../shared/api'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { releaseSession } from './approvals'
@@ -299,7 +299,8 @@ export function createSessionRuntime(deps: SessionRuntimeDeps) {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }
       }
-      runTerminal(req, p, 'hooks', null, { cwd: req.cwd, ...(req.stream?.resume ? { resume: req.stream.resume } : {}), version: app.getVersion() })
+      const mode = acpSessionMode(req.vendor, req.stream?.options?.permission)
+      runTerminal(req, p, 'hooks', null, { cwd: req.cwd, ...(req.stream?.resume ? { resume: req.stream.resume } : {}), ...(mode ? { mode } : {}), version: app.getVersion() })
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }

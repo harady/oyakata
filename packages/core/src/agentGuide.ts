@@ -13,6 +13,11 @@
 //   take their place.
 // - Other agents: none yet; `oyakata help` is there for them.
 
+import { VENDORS } from './vendors.ts'
+
+/** The `--agent` list, the same agents and the same order as the new session page. */
+const SESSION_NEW_AGENT_LIST = VENDORS.map((vendor) => vendor.id).join('|')
+
 /** The plugin's name; its skill is called as `/oyakata:sessions`. */
 export const GUIDE_PLUGIN_NAME = 'oyakata'
 export const GUIDE_SKILL_NAME = 'sessions'
@@ -73,11 +78,14 @@ over (one at work, or with little in it, gets the message as usual).
 
 ## Start another session
 
-    oyakata session new --agent <claude|codex|grok|shell> [--cwd <folder>] [--name <name>]
-        [--message <text>] [--worktree <new|name>] [--permission <mode>] [--report]
+    oyakata session new --agent <${SESSION_NEW_AGENT_LIST}> [--cwd <folder>] [--name <name>]
+        [--message <text>] [--view <chat|terminal>] [--worktree <new|name>] [--permission <mode>] [--report]
 
-A tab beside this session. With --report, it tells this session each time it finishes a turn,
-with its answer. Never looser than this session's own permission mode.
+A tab beside this session, for any agent the new session page offers. With --report, it tells
+this session each time it finishes a turn, with its answer. Never looser than this session's own
+permission mode. --permission is one of that agent's own modes; an agent with none takes no
+--permission, and a first message for one, as for a shell, is only from a session that never
+asks (the app does not know the mode it would run in). \`oyakata agent installed\` names the ones found on this computer.
 
 ## Run one task on several agents
 
