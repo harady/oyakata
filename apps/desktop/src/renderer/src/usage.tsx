@@ -11,6 +11,7 @@ import {
   orderVendorsByUse,
   usageLevel,
   vendorById,
+  windowElapsedPercent,
   vendorCommand,
   type AppState,
   type UsageWindow,
@@ -285,11 +286,15 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
 
 const shownPercent = (w: UsageWindow, show: Show) => Math.round(show === 'used' ? w.usedPercent : 100 - w.usedPercent)
 
-function Meter(props: { window: UsageWindow; show: Show; small?: boolean }) {
+function Meter(props: { window: UsageWindow; show: Show; now: number; small?: boolean }) {
   const { window: w, show } = props
+  // A tick where the window's time has got to: a bar past it is being used faster than time passes. Shown
+  // as time left when the bar shows what is left. Not for a window whose length is not known.
+  const elapsed = windowElapsedPercent(w, props.now)
   return (
     <span className={`usage-meter ${props.small ? 'small' : ''} lv-${usageLevel(w.usedPercent)}`} aria-hidden="true">
-      <span style={{ width: `${show === 'used' ? w.usedPercent : 100 - w.usedPercent}%` }} />
+      <span className="usage-fill" style={{ width: `${show === 'used' ? w.usedPercent : 100 - w.usedPercent}%` }} />
+      {elapsed !== null && <span className="usage-tick" style={{ left: `${show === 'used' ? elapsed : 100 - elapsed}%` }} />}
     </span>
   )
 }
@@ -312,9 +317,9 @@ function VendorSummary(props: { usage: VendorUsage; now: number; show: Show; dis
       {u.state === 'ok' || (u.state === 'unavailable' && windows.length > 0) ? (
         windows.length > 0 ? (
           windows.map((w) => (
-            <span key={w.label} className={`usage-win ${w === top ? 'top' : ''} ${u.state !== 'ok' ? 'stale' : ''}`}>
+            <span key={w.label} className={`usage-win ${w === top ? 'top' : ''} ${u.state !== 'ok' ? 'stale' : ''}`} title={windowPaceText(w, now, show)}>
               <span className="usage-win-label">{agy ? w.label.split(' · ')[0] : windowName(w.label)}</span>
-              <Meter window={w} show={show} small />
+              <Meter window={w} show={show} now={now} small />
               <span className={`usage-pct lv-${usageLevel(w.usedPercent)}`}>
                 {usageLevel(w.usedPercent) !== 'normal' && show === 'used' ? '! ' : ''}
                 {show === 'left' ? t('{percent}% left', { percent: shownPercent(w, show) }) : `${shownPercent(w, show)}%`}
@@ -356,16 +361,33 @@ function VendorDetail(props: { usage: VendorUsage; now: number; show: Show; disp
       {windows.map((w) => (
         <div key={w.label} className={`usage-row ${u.state !== 'ok' ? 'stale' : ''}`}>
           <span className="usage-row-label">{windowName(w.label)}</span>
-          <Meter window={w} show={show} />
+          <Meter window={w} show={show} now={now} />
           <span className={`usage-pct lv-${usageLevel(w.usedPercent)}`}>
             {show === 'used' ? t('{percent}% used', { percent: shownPercent(w, show) }) : t('{percent}% left', { percent: shownPercent(w, show) })}
           </span>
-          <span className="usage-reset">{w.resetsAt ? t('Resets {when} (in {time})', { when: resetWhen(w.resetsAt, now), time: resetText(w.resetsAt, now) }) : ''}</span>
+          <span className="usage-reset">
+            {w.resetsAt ? t('Resets {when} (in {time})', { when: resetWhen(w.resetsAt, now), time: resetText(w.resetsAt, now) }) : ''}
+            {elapsedOf(w, now) !== null && `${w.resetsAt ? ' · ' : ''}${t('{percent}% elapsed', { percent: elapsedOf(w, now)! })}`}
+          </span>
         </div>
       ))}
       {gone > 0 && u.state === 'ok' && <p className="usage-state">{gone === 1 ? t('A window has reset since this reading.') : t('Some windows have reset since this reading.')}</p>}
     </section>
   )
+}
+
+/** How much of a window has passed, in whole percent; null when its length is not known. */
+function elapsedOf(w: UsageWindow, now: number): number | null {
+  const elapsed = windowElapsedPercent(w, now)
+  return elapsed === null ? null : Math.round(elapsed)
+}
+
+/** What the pointer on a window says: its share, and how much of its time has passed. */
+function windowPaceText(w: UsageWindow, now: number, show: Show): string | undefined {
+  const elapsed = elapsedOf(w, now)
+  if (elapsed === null) return undefined
+  const share = show === 'used' ? t('{percent}% used', { percent: shownPercent(w, show) }) : t('{percent}% left', { percent: shownPercent(w, show) })
+  return `${share} · ${t('{window}: {percent}% elapsed', { window: windowName(w.label), percent: elapsed })}`
 }
 
 /** "5 min ago" from core's formatAgo, in the app's language. */

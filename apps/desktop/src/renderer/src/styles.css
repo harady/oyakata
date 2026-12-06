@@ -1025,11 +1025,14 @@ button.p-branch:hover { text-decoration: underline; }
 .usage-bar > .chip-wrap { margin-left: auto; }
 .options-chip.keep-awake { font-size: 11px; padding: 1px 6px; }
 .options-chip.keep-awake.active { color: var(--ink); }
-.usage-meter { position: relative; display: inline-block; width: 120px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.usage-meter { position: relative; display: inline-block; width: 120px; height: 6px; border-radius: 3px; background: var(--line); }
 .usage-meter.small { width: 34px; height: 5px; }
-.usage-meter > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--agent, var(--accent)); }
-.usage-meter.lv-warn > span { background: var(--warn); }
-.usage-meter.lv-high > span { background: var(--ask); }
+.usage-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--agent, var(--accent)); }
+.usage-meter.lv-warn > .usage-fill { background: var(--warn); }
+.usage-meter.lv-high > .usage-fill { background: var(--ask); }
+/* Where the window's time has got to: a thin tick over the bar, the bar cut either side of it. */
+.usage-tick { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); box-shadow: 0 0 0 1px var(--usage-gap, var(--side)); }
+.usage-panel { --usage-gap: var(--panel); }
 .usage-pct { font-variant-numeric: tabular-nums; color: var(--ink); }
 .usage-pct.lv-warn { color: var(--warn); font-weight: 700; }
 .usage-pct.lv-high { color: var(--ask); font-weight: 700; }
