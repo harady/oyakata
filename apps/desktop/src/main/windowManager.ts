@@ -148,7 +148,8 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
     ...(hiddenWindow ? { x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : unseen ? { show: false } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
+      // Sandboxed: the preload uses only the electron module (see preload/index.ts), so nothing of Node reaches the page.
+      sandbox: true,
       contextIsolation: true,
       // A hidden window must keep rendering and running timers at full speed.
       backgroundThrottling: !hiddenWindow,
@@ -246,8 +247,8 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
           minWidth: 360,
           minHeight: 220,
           backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#f7f7f7',
-          // Match the opener's process. This window holds only its blank, same-origin document.
-          webPreferences: { sandbox: false, contextIsolation: true, nodeIntegration: false },
+          // Match the opener's process (sandboxed, as it is). This window holds only its blank, same-origin document.
+          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
           ...(hiddenWindow ? { x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : {}),
         },
       }
