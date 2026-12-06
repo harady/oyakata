@@ -1,0 +1,83 @@
+import { app, type IpcMain } from 'electron'
+import { isAbsolute } from 'node:path'
+import { type ChatAttachment, cleanCodexTurnOverrides, cleanStartingPoint, isPersonsPrompt, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
+import type { CodexSideQuestion } from '../../shared/api'
+import { acpCancel, acpSend, isAcpSession } from '../acpSessions'
+import { appState } from '../appState'
+import { delegated } from '../attention'
+import { streamInterrupt, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
+import { codexFollowUps, codexPlanMode, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexTurnDiff, editCodexFollowUp, isCodexServerSession } from '../codexAppServerSessions'
+import { askCodexSideQuestion, cancelCodexSideQuestion } from '../codexSideQuestion'
+import { movingCodex, unconfirmedCodex } from '../mainContext'
+
+export function registerStreamIpc(ipcMain: IpcMain): void {
+  const cleanChatAttachments = (attachments: unknown): ChatAttachment[] => {
+    const files = Array.isArray(attachments)
+      ? attachments.filter((a): a is ChatAttachment => !!a && typeof a === 'object' && typeof a.path === 'string' && isAbsolute(a.path)).slice(0, 32)
+      : []
+    return files.map((a) => ({ path: a.path, image: a.image === true }))
+  }
+  ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown) => {
+    if (typeof sessionId !== 'string' || typeof text !== 'string' || movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
+    const clean = cleanChatAttachments(attachments)
+    const acp = isAcpSession(sessionId)
+    const codex = !acp && isCodexServerSession(sessionId)
+    const sent = acp ? acpSend(sessionId, text, clean) : codex ? codexServerSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
+    // Files with no words are the person's (another agent sends words). Words say whose they are
+    // where no hook does (Claude Code's does).
+    if (sent && (text.trim() ? (acp || codex) && isPersonsPrompt(text) : clean.length > 0)) delegated.personPrompted(sessionId)
+    return sent
+  })
+  ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => typeof sessionId === 'string' && (isAcpSession(sessionId) ? acpCancel(sessionId) : isCodexServerSession(sessionId) ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)))
+  ipcMain.handle('stream:tasks', (_e, sessionId: unknown) => typeof sessionId === 'string' ? streamTasks(sessionId) : [])
+  ipcMain.handle('stream:task-output', (_e, sessionId: unknown, taskId: unknown) =>
+    typeof sessionId === 'string' && typeof taskId === 'string' ? streamTaskOutput(sessionId, taskId) : null)
+  ipcMain.handle('stream:stop-task', (_e, sessionId: unknown, taskId: unknown) =>
+    typeof sessionId === 'string' && typeof taskId === 'string' && streamStopTask(sessionId, taskId))
+  ipcMain.handle('stream:set-options', (_e, sessionId: unknown, change: unknown) => {
+    if (typeof sessionId !== 'string' || !change || typeof change !== 'object') return false
+    const c = change as { model?: unknown; permission?: unknown }
+    const model = c.model === null ? null : isValidOptionValue(c.model) ? c.model : undefined
+    const permission = typeof c.permission === 'string' && /^[A-Za-z]{1,40}$/.test(c.permission) ? c.permission : undefined
+    return streamSetOptions(sessionId, { ...(model !== undefined ? { model } : {}), ...(permission ? { permission } : {}) })
+  })
+  ipcMain.handle('codex:set-turn-options', (_e, sessionId: unknown, overrides: unknown) => typeof sessionId === 'string' && codexServerSetTurnOptions(sessionId, cleanCodexTurnOverrides(overrides)))
+  ipcMain.handle('codex:side-question', async (event, req: CodexSideQuestion) => {
+    if (!req || [req.id, req.sessionId, req.threadId, req.model, req.question].some(value => typeof value !== 'string') ||
+        !req.id || !req.sessionId || req.model.length > 200) return { ok: false, error: 'not-ready' }
+    const state = parseState(appState())
+    const session = state?.sessions.find(s => s.id === req.sessionId)
+    if (!session || session.vendor !== 'codex' || session.draft || session.archived || !session.cwd ||
+        session.vendorSessionId !== req.threadId) return { ok: false, error: 'not-ready' }
+    const command = vendorCommand(state?.settings, 'codex')
+    const env = { ...process.env, ...vendorEnv(state?.settings, 'codex') }
+    const cancel = () => cancelCodexSideQuestion(req.sessionId, req.id)
+    event.sender.once('destroyed', cancel)
+    try {
+      return await askCodexSideQuestion(req, { cwd: session.cwd, command, env, version: app.getVersion() })
+    } finally {
+      event.sender.removeListener('destroyed', cancel)
+    }
+  })
+  ipcMain.on('codex:side-question:cancel', (_event, sessionId: unknown, id: unknown) => {
+    if (typeof sessionId === 'string' && typeof id === 'string') cancelCodexSideQuestion(sessionId, id)
+  })
+  ipcMain.handle('codex:plan-mode', (_e, sessionId: unknown, toggle: unknown) => typeof sessionId === 'string' ? codexPlanMode(sessionId, toggle === true) : { enabled: false })
+  ipcMain.handle('codex:follow-ups', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexFollowUps(sessionId) : [])
+  ipcMain.handle('codex:turn-diff', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexTurnDiff(sessionId) : null)
+  ipcMain.handle('codex:follow-up-edit', (_e, sessionId: unknown, edit: unknown) => {
+    if (typeof sessionId !== 'string' || !edit || typeof edit !== 'object') return false
+    if (movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
+    const { kind, text, attachments, id, by } = edit as Record<string, unknown>
+    if (kind === 'add' && typeof text === 'string') return editCodexFollowUp(sessionId, { kind, text, attachments: cleanChatAttachments(attachments) })
+    if (typeof id !== 'number' || !Number.isSafeInteger(id)) return false
+    if (kind === 'delete' || kind === 'send') return editCodexFollowUp(sessionId, { kind, id })
+    if (kind === 'edit' && typeof text === 'string') return editCodexFollowUp(sessionId, { kind, id, text })
+    if (kind === 'move' && (by === -1 || by === 1)) return editCodexFollowUp(sessionId, { kind, id, by })
+    return false
+  })
+  ipcMain.handle('codex:review', (_e, sessionId: unknown, branch: unknown) => {
+    const base = branch === null ? null : cleanStartingPoint(branch)
+    return typeof sessionId === 'string' && base !== undefined ? codexServerReview(sessionId, base) : 'failed'
+  })
+}
