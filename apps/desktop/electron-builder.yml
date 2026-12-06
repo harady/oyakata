@@ -31,6 +31,25 @@ extraResources:
       - trayTemplate*.png
 asarUnpack:
   - node_modules/node-pty/**
+# Switches built into the packaged program (Electron's fuses), set as it is packed and before it
+# is signed. Development builds run from node_modules and keep Electron's defaults.
+electronFuses:
+  # Kept on: the session host, the `oyakata` command and the reading of the login shell's
+  # environment run the app's own program as Node (ELECTRON_RUN_AS_NODE).
+  runAsNode: true
+  # NODE_OPTIONS and NODE_EXTRA_CA_CERTS are not read by the program (the agents still get them).
+  enableNodeOptionsEnvironmentVariable: false
+  # --inspect and its kin open no debugger. Tools that drive the app through one (the
+  # performance comparison of unpacked builds) need a build packed with this on.
+  enableNodeCliInspectArguments: false
+  # app.asar is checked against what it was when packed, and the app is loaded from nowhere else.
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  # Kept on: the app's pages are file:// pages inside app.asar, and with this off the window's
+  # page is not found there. Turning it off means serving them from a scheme of the app's own.
+  grantFileProtocolExtraPrivileges: true
+  # On a Mac with no certificate, the signature broken by setting the switches is made again.
+  resetAdHocDarwinSignature: true
 win:
   target: nsis
   artifactName: Oyakata-Setup-${version}.${ext}

@@ -36,7 +36,8 @@ const usage = `Compare two Oyakata builds using the same performance fixtures.
   pnpm perf:compare --previous-exe <unpacked.exe> --candidate-exe <unpacked.exe> [--runs <count>]
 
 Git refs are built with their locked dependencies in temporary working trees; the candidate
-defaults to HEAD. The executable form uses two unpacked Windows distributions.
+defaults to HEAD. The executable form uses two unpacked Windows distributions, both packed
+with -c.electronFuses.enableNodeCliInspectArguments=true (a release build opens no debugger).
 The default is two runs per build, alternating previous and candidate. Before each run
 the turn gate waits for at least 30 seconds below 35% CPU with enough free memory.
 Changes of more than 20% are marked in the table. Baseline files are left as they are.`
