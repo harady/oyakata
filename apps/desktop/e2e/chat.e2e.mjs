@@ -128,6 +128,8 @@ async function ask(name) {
   const how = d ? d.behavior + (d.updatedPermissions ? ' with ' + d.updatedPermissions[0].mode : '') : 'none'
   say('Decision for ' + name + ': ' + how)
   process.stdout.write('decision: ' + how + '\\r\\n')
+  // The turn ends once it is answered, as a real one does: what is typed next goes to an idle agent.
+  void post('Stop', {})
 }
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
@@ -200,7 +202,7 @@ process.stdin.on('data', (d) => {
   if (asking && d === '1') {
     asking = false
     say('Decision: answered in the terminal')
-    void post('PostToolUse', { tool_name: 'Write' })
+    void post('PostToolUse', { tool_name: 'Write' }).then(() => post('Stop', {}))
     return
   }
   if (selector === 'ask' && /^[1-3]$/.test(d)) return closeSelector('Answered: ' + (COLORS[Number(d) - 1] ?? 'something'))
@@ -705,14 +707,22 @@ try {
   const cardText = [await sentCard.locator('.chat-sent-state').innerText(), await sentCard.locator('.chat-sent-text').innerText()].join(' ')
   check('a message sent while working shows as queued above the box', cardText === 'Queued Also check the tests', cardText)
   await shot('chat-5-queued.png')
-  // The card appears as soon as the app queues the text. Keep the turn working until the
-  // stand-in has taken the terminal input, even if its process was slow to read it.
-  const queuedInput = join(claudeConfig, 'queued-input')
-  if (!(await soon(() => readFileSync(queuedInput, 'utf8') === 'Also check the tests', 15_000))) {
-    throw new Error('The stand-in did not receive the queued text while working')
-  }
+  // The chat leaves the page (the terminal is shown) and comes back: the message is still kept,
+  // with its cancel button, and has not been handed to the agent meanwhile.
+  await showAs('Terminal')
+  await page.waitForTimeout(500)
+  await showAs('Chat')
+  check('a kept message stays kept while the chat is not on the page', (await sentCard.count()) === 1 && (await sentCard.getByRole('button', { name: 'Cancel queued message' }).count()) === 1 && !existsSync(join(claudeConfig, 'queued-input')))
+  // Claude Code cannot give a queued message back, so the app keeps it itself while the turn
+  // goes on: the agent has not been given it yet.
+  await page.waitForTimeout(1_500)
+  check('a message typed while the agent works is kept by the app, not handed over yet', !existsSync(join(claudeConfig, 'queued-input')))
+  // The turn ends while the terminal is shown: the kept message is handed over all the same, once.
+  await showAs('Terminal')
   writeFileSync(join(claudeConfig, 'busy-done'), '')
-  await chat.getByText('Took in: Also check the tests').waitFor({ timeout: 15_000 })
+  await page.waitForTimeout(3_000)
+  await showAs('Chat')
+  await chat.getByText('Echo: Also check the tests').waitFor({ timeout: 15_000 })
   const shown = await chat.locator('.chat-user-text').allInnerTexts()
   check('once taken in, it is shown in the conversation', shown.includes('Also check the tests'), shown.join(' | '))
   check('and the queued card goes', await sentCard.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
@@ -733,6 +743,13 @@ try {
   const copyQueued = chat.locator('.chat-sent-card').getByRole('button', { name: 'Copy message' })
   await copyQueued.click()
   check('a queued message can be copied, and the button shows it was', await chat.locator('.chat-sent-card').getByRole('button', { name: 'Copied' }).waitFor({ timeout: 3_000 }).then(() => true, () => false))
+  // A held message can be cancelled: it is not handed over, so it never reaches the agent.
+  await box.fill('Cancel me')
+  await box.press('Enter')
+  const cancelCard = chat.locator('.chat-sent-card', { hasText: 'Cancel me' })
+  await cancelCard.waitFor({ timeout: 5_000 })
+  await cancelCard.getByRole('button', { name: 'Cancel queued message' }).click()
+  check('a queued message can be cancelled', await cancelCard.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false) && (await chat.locator('.chat-sent-card').count()) === 1)
   // Pressed at once, before the message can have reached the agent: the stop waits for it.
   await sendNow.click()
   await shot('chat-10-send-now.png')
@@ -744,6 +761,7 @@ try {
   check('Send now’s interruption is not shown', (await interruptions()) === 0, String(await interruptions()))
   const sentNowMessage = chat.locator('.chat-user.sent-now', { hasText: 'Change of plan' })
   check('the message it brought in is marked as sent now', (await sentNowMessage.locator('.chat-sent-now-label').innerText().catch(() => '')) === 'Sent now')
+  check('the cancelled message never reached the agent', (await chat.getByText('Cancel me').count()) === 0)
   await shot('chat-26-sent-now.png')
 
   // A compaction asked for: the /compact shows as sent while it goes on (the conversation gets
@@ -765,7 +783,7 @@ try {
   check('nor does Ctrl+Shift+Enter stop it', !existsSync(join(claudeConfig, 'compact-escaped')))
   await shot('chat-27-compacting.png')
   writeFileSync(join(claudeConfig, 'compact-done'), '')
-  await chat.getByText('Took in: And then this').waitFor({ timeout: 15_000 }).catch(() => {})
+  await chat.getByText('Echo: And then this').waitFor({ timeout: 15_000 }).catch(() => {})
   check('once done and recorded, the /compact shows once and nothing waits', await soon(async () => (await compactAsked.count()) === 1 && (await chat.locator('.chat-compaction').count()) === 1 && (await cards.count()) === 0), await compactShown())
   // While one begun some other way goes on, a /compact sent here has not begun: it waits.
   await page.locator('.pane .tab-status.ts-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
@@ -780,8 +798,16 @@ try {
   // Longer than the chat takes to move one that has begun.
   await page.waitForTimeout(1_000)
   check('a /compact sent while one goes on waits for its turn', (await compactingRow.count()) === 1 && (await compactWaiting.count()) === 1 && (await compactAsked.count()) === 1, await compactShown())
-  writeFileSync(join(claudeConfig, 'compact-done'), '')
-  await chat.getByText('Took in: /compact').waitFor({ timeout: 15_000 }).catch(() => {})
+  // The first compaction ends; the /compact the app kept back then goes and compacts again.
+  let quiet = 0
+  for (let i = 0; i < 60 && quiet < 8; i++) {
+    if (await compactingRow.count()) {
+      writeFileSync(join(claudeConfig, 'compact-done'), '')
+      quiet = 0
+    } else if (await page.locator('.pane .tab-status.ts-working').count()) quiet = 0
+    else quiet++
+    await page.waitForTimeout(250)
+  }
   check('and goes once the conversation shows it', await soon(async () => (await cards.count()) === 0), await compactShown())
 
   // Esc in the chat stops the agent while it works (its turn goes on until stopped).
@@ -1499,6 +1525,7 @@ try {
   check('Yes with the suggestion reaches the agent', true)
   check('the prompt goes away once answered', (await card.count()) === 0)
 
+  await page.locator('.pane .tab-status.ts-working').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {})
   await box.fill('write draft.md')
   await box.press('Enter')
   await card.waitFor({ timeout: 15_000 })
@@ -1851,11 +1878,18 @@ try {
   await checkRenamePastes('not typed while the agent works', 'Release prep')
   const settledAt = Date.now()
   await send('settle')
+  // Typed while the agent works, it is kept by the app: Send now hands it over.
+  await box.press('Control+Shift+Enter')
   check('typed once the box is empty again and the turn is over', await renamedTo('Held back', 40), renames().join('|'))
   check('but not within 15 seconds of something typed there', Date.now() - settledAt >= 14_000, String(Date.now() - settledAt))
   await startRenameCase('run-ask: oyakata session rename "Asked"', 'ask')
   await checkRenamePastes('not typed while the agent waits for an approval', 'Release prep|Held back')
-  await startRenameCase('settle', 'settled')
+  // Typed while the approval waits, it is kept by the app: the approval is answered, then Send now hands it over.
+  await box.fill('settle')
+  await box.press('Enter')
+  await chat.locator('.approval').getByRole('button', { name: 'No', exact: true }).click()
+  await box.press('Control+Shift+Enter')
+  if (!(await soon(() => readFileSync(join(claudeConfig, 'rename-case'), 'utf8') === 'settled', 15_000))) throw new Error('The rename fixture did not reach settled')
   check('typed once the approval is settled', await renamedTo('Asked', 40), renames().join('|'))
   check('each name was typed once', renames().slice(before).join('|') === 'Release prep|Held back|Asked', renames().join('|'))
 

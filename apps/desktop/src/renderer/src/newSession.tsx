@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import {
+  folderKey,
   folderName,
   canStartAsChat,
   cleanCommitId,
@@ -150,7 +151,21 @@ export function NewSessionPage(props: {
   // A worktree's folder is listed as its repository's main folder (the worktree itself is chosen
   // in the worktree menu below).
   const shownFolder = inTree && trees ? trees.root : session.cwd
-  const folders = shownFolder && !props.folders.includes(shownFolder) ? [shownFolder, ...props.folders] : props.folders
+  // Where this app's own history has few folders, those the agents' recent conversations began in
+  // (still there, read only) follow, up to RECENT_FOLDERS in all, so a first session is not left
+  // with an empty list.
+  const [agentFolders, setAgentFolders] = useState<readonly string[]>([])
+  const haveFew = props.folders.length < RECENT_FOLDERS
+  useEffect(() => {
+    if (!haveFew) return
+    let live = true
+    void window.oyakata.recentAgentFolders().then((list) => live && setAgentFolders(list)).catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [haveFew])
+  const ownFolders = haveFew ? withAgentFolders(props.folders, agentFolders, RECENT_FOLDERS) : props.folders
+  const folders = shownFolder && !ownFolders.includes(shownFolder) ? [shownFolder, ...ownFolders] : ownFolders
   // Chosen from the list, by click or by Enter in the search: the folder already chosen through
   // its worktree stays on that worktree.
   const pickListedFolder = (f: string | undefined) => {
@@ -663,6 +678,42 @@ function DefaultAgentMenu(props: { anchor: HTMLButtonElement; onClose: () => voi
   )
 }
 
+/** How many folders the list offers at most when the agents' own history fills it (as Claude Code's desktop app offers). */
+const RECENT_FOLDERS = 8
+
+/** The app's own folders, then the agents' that are not among them, up to `limit` in all. */
+function withAgentFolders(own: readonly string[], agents: readonly string[], limit: number): string[] {
+  const seen = new Set(own.map(folderKey))
+  const out = [...own]
+  for (const folder of agents) {
+    if (out.length >= limit) break
+    if (seen.has(folderKey(folder))) continue
+    seen.add(folderKey(folder))
+    out.push(folder)
+  }
+  return out
+}
+
+/**
+ * An agent whose own CLI is run only once chosen (Antigravity) is looked at for its program alone
+ * while listed (`notRun`). Chosen, it is asked in full (the chips of the page ask the same, once,
+ * by the same answer) and `reread` reads what it said, so its row and next step never stay at
+ * "could not check" until a button is pressed.
+ */
+function useAskedOnceChosen(vendor: VendorId, command: string, notRun: boolean, chosen: boolean, reread: () => void) {
+  useEffect(() => {
+    if (!notRun || !chosen) return
+    let live = true
+    void window.oyakata
+      .checkAgent(vendor, command, false, undefined, false)
+      .catch(() => undefined)
+      .then(() => live && reread())
+    return () => {
+      live = false
+    }
+  }, [vendor, command, notRun, chosen, reread])
+}
+
 /** Whether an agent can be started now, in words beside it (nothing when it can). */
 const READINESS_NOTE: Record<AgentReadiness, () => string> = {
   ready: () => '',
@@ -680,10 +731,26 @@ const READINESS_NOTE: Record<AgentReadiness, () => string> = {
  */
 function AgentNextStep(props: { vendor: VendorId; command: string; checking: boolean; onCheckAgain: () => void }) {
   // Asked again, it is made anew once answered (see checkAgain), reading the new answer.
-  const { check } = useAgentCheck(props.vendor, props.command, undefined, true)
+  const { check, reread } = useAgentCheck(props.vendor, props.command, undefined, true)
+  useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, true, reread)
   const v = vendorById(props.vendor)
   const readiness = check?.readiness
-  if (!hasLaunchOptions(props.vendor) || !readiness) return null
+  // Back in the window after signing in in a terminal: asked again, at most every 10 seconds.
+  const lastAsked = useRef(0)
+  const { checking, onCheckAgain } = props
+  const askable = !check?.notRun && (readiness === 'needs-sign-in' || readiness === 'unknown')
+  useEffect(() => {
+    if (!askable) return
+    const onFocus = () => {
+      if (checking || Date.now() - lastAsked.current < 10_000) return
+      lastAsked.current = Date.now()
+      onCheckAgain()
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [askable, checking, onCheckAgain])
+  // Only its program was looked at so far: nothing is said until it is asked (see the effect that does).
+  if (!hasLaunchOptions(props.vendor) || !readiness || check?.notRun) return null
   const page = v.setupUrl ? (
     <a href={v.setupUrl} target="_blank" rel="noreferrer">
       {t('Setup guide')}
@@ -706,7 +773,7 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
   if (readiness === 'unknown') {
     return (
       <p className="agent-next" role="note">
-        {t('Could not check {program}.', { program: vendorProgram(props.vendor) })}{' '}
+        {check?.timedOut ? t('{program} did not answer in time.', { program: vendorProgram(props.vendor) }) : t('Could not check {program}.', { program: vendorProgram(props.vendor) })}{' '}
         <button type="button" className="link-button" disabled={props.checking} onClick={props.onCheckAgain}>
           {props.checking ? t('Checking…') : t('Check again')}
         </button>{' '}
@@ -719,14 +786,18 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
 
 /** One agent in the list, with whether it can be started now, in words. */
 function AgentOption(props: { vendor: VendorId; command: string; checked: boolean; isDefault: boolean; onPick: () => void; onMenu: (anchor: HTMLButtonElement) => void }) {
-  const { check } = useAgentCheck(props.vendor, props.command, undefined, true)
+  const { check, reread } = useAgentCheck(props.vendor, props.command, undefined, true)
+  useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, props.checked, reread)
   const v = vendorById(props.vendor)
   const note =
     props.vendor === 'shell'
       ? t('A plain terminal')
       : !hasLaunchOptions(props.vendor)
         ? ''
-        : READINESS_NOTE[check?.readiness ?? 'checking']()
+        : check?.notRun
+          ? // Its program is here and nothing more was asked yet: said only once chosen, while it is asked.
+            props.checked ? t('Checking…') : ''
+          : READINESS_NOTE[check?.readiness ?? 'checking']()
   return (
     <button
       className={`pick-item agent ${check?.installed === false && props.vendor !== 'shell' && hasLaunchOptions(props.vendor) ? 'missing' : ''}`}

@@ -1,0 +1,76 @@
+# Workbenches
+
+A workbench is a named view for one piece of work: the sessions you want in front of you, and how their panes are laid out. Keep one for a release, one for bug triage, one for documentation, and move between them in a click.
+
+A workbench only decides **what you see**. The sessions themselves keep their own process, folder and conversation, so switching workbenches never stops or restarts anything.
+
+![The workbenches list in the sidebar, with the Release workbench shown](images/workbenches-sidebar.png)
+
+## What a workbench is made of
+
+- A **name** and a **color**.
+- A **layout**: how the window is split into panes, which sessions each pane holds as tabs, and which tab each pane shows.
+- Nothing else. The session's agent, folder, conversation and status belong to the session.
+
+Because of that, one session can be in several workbenches at once, and removing a workbench never removes a session.
+
+## The workbenches list
+
+The **Workbenches** section at the top of the sidebar lists them. The one on screen is in bold. Each row shows:
+
+- a colored dot (its color);
+- its name;
+- how many sessions it holds. Click the arrow at the left to list them, and click a session there to bring it into view;
+- a badge when a session in it is working, needs your approval or is waiting for you, so you can tell from another workbench that something wants you.
+
+The name of the workbench on screen is also shown in the top bar.
+
+In the **Projects** list, a colored dot beside each session says which workbenches show it. Hover a session to read their names; a session in none of them says so.
+
+## Create one
+
+Click **+** beside **Workbenches**, or press **Ctrl+Alt+1** to **Ctrl+Alt+9** (or **Ctrl+Alt+0**) for a place in the list that has no workbench yet. A new workbench is named "Workbench 2", "Workbench 3" and so on, takes the next unused color, and opens with two empty panes side by side.
+
+## Fill it
+
+- Click a session in the **Projects** list to show it in the pane you last used.
+- Or drag a session onto a pane. Dropping it on a pane's edge opens a new pane there.
+- **New session** adds the new session to the workbench you are in.
+
+You can split, resize and re-arrange the panes freely. The layout is saved as you change it.
+
+## Switch
+
+Click a workbench in the sidebar, or press **Ctrl+Alt+1** to **Ctrl+Alt+9** to go to the one in that place of the list. Each workbench comes back as you left it, with the same panes and the same tab in each. Sessions in the workbench you left keep running, and keep reporting their status in the list.
+
+![Bug triage on screen after a click in the list](images/workbenches-switched.png)
+
+## Rename, color
+
+Double-click a workbench to rename it, or right-click it and choose **Rename…**. The same menu has a row of colors; the color is the dot you see in the list, in the top bar and beside the sessions in **Projects**.
+
+![A workbench's right-click menu](images/workbenches-menu.png)
+
+## Open in its own window
+
+Right-click a workbench and choose **Open in new window** to see two workbenches side by side on screen, for example on two monitors. A workbench shown in another window is marked in the list, and clicking it goes to that window. The windows you leave open when you quit open again at the next start, each with its workbench.
+
+## Sleep
+
+A workbench you are not looking at still runs its sessions. When you are done with one for a while, right-click it and choose **Sleep**. This stops its sessions to free memory and CPU. Their conversations are kept, and they do not start when the app opens.
+
+- A session that another awake workbench also shows keeps running.
+- A sleeping workbench is marked **Sleeping** in the list. Opening it wakes it, and its sessions start again where they left off.
+- **Sleep** is offered only for a workbench that is not on screen in any window.
+
+## Remove
+
+Click **×** on a workbench's row, or right-click it and choose **Remove…**, then confirm. **Ctrl+Shift+Backspace** asks the same about the workbench under the pointer. Its sessions keep running; they are only no longer shown there, and they stay in the **Projects** list. The last workbench cannot be removed.
+
+## From a session's terminal
+
+An agent can list and rename workbenches with the `oyakata` command: see [`oyakata workbench`](cli.md#workbenches).
+
+## See also
+
+- [Keyboard shortcuts](keyboard-shortcuts.md)

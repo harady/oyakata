@@ -174,6 +174,7 @@ import { LayoutView, markPanesShown, Pane } from './pane'
 import { setUpWorktree } from './appHooks/setUpWorktree'
 import { useGoneFolders } from './appHooks/useGoneFolders'
 import { usePullRequests } from './appHooks/usePullRequests'
+import { useHeldRelease } from './appHooks/useHeldRelease'
 import { useScheduledStarts } from './appHooks/useScheduledStarts'
 import { usePhoneActs } from './appHooks/usePhoneActs'
 import { useCliRequests } from './appHooks/useCliRequests'
@@ -503,6 +504,7 @@ export function App() {
     [update],
   )
   useScheduledStarts(stateRef, update)
+  useHeldRelease()
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
   const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
   const openChatEditorRef = useRef<(file: OpenChatEditor) => void>(() => {})

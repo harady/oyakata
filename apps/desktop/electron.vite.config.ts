@@ -43,6 +43,23 @@ const notices = thirdPartyNotices({
   out: resolve(__dirname, 'out/THIRD-PARTY-NOTICES.txt'),
 })
 
+/**
+ * monaco-editor 0.57 imports its own copy of DOMPurify 3.4.15 (vs/base/browser/dompurify), which
+ * has known advisories fixed in 3.5.0, instead of the dompurify package. Point that import at the
+ * package (3.5.0). Remove this once monaco-editor itself bundles 3.5.0 or later.
+ */
+function monacoCurrentDompurify() {
+  return {
+    name: 'oyakata-monaco-current-dompurify',
+    enforce: 'pre' as const,
+    resolveId(source: string, importer?: string) {
+      const own = importer?.replace(/\\/g, '/').includes('/monaco-editor/esm/vs/base/browser/')
+      if (own && /(^|\/)dompurify\/dompurify\.js$/.test(source)) return resolve(__dirname, 'node_modules/dompurify/dist/purify.es.mjs')
+      return null
+    },
+  }
+}
+
 export default defineConfig({
   main: {
     plugins: [windowsLauncher(), notices()],
@@ -85,6 +102,6 @@ export default defineConfig({
         },
       },
     },
-    plugins: [react(), notices()],
+    plugins: [react(), monacoCurrentDompurify(), notices()],
   },
 })

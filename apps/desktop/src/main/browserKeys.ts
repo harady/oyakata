@@ -36,7 +36,7 @@ export function browserKeyFor(input: BrowserInput, choices: ShortcutKeyChoices |
   if (choices) {
     const id = matchShortcutWith({
       key: input.key, code: input.code, ctrlKey: input.control, shiftKey: input.shift, altKey: input.alt, metaKey: input.meta,
-    }, choices)
+    }, choices, platform === 'darwin')
     const asked = id && choices[id] ? CHOSEN[id] : undefined
     if (asked) return asked
   }

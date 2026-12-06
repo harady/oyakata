@@ -12,7 +12,7 @@ Every shortcut of the app, as the app lists them. The same list drives the key h
 - A shortcut is the app's even while a terminal has the keyboard, except where noted.
 - While a dialog or palette is open, keys act on it, not on the sessions behind it.
 - Holding a key down repeats only the shortcuts that move between tabs or zoom. The others act once per press.
-- You can give some shortcuts other keys in **Settings**. A moved shortcut no longer answers to its first keys, and a key already in use is refused. A shortcut you choose must hold Ctrl or Alt (or be a function key), so it never takes the keys typed into a box.
+- You can give some shortcuts other keys in the shortcut sheet (**Ctrl+/**): press **Change** beside a shortcut, then press the new keys; **Reset** puts the first keys back. A moved shortcut no longer answers to its first keys, and a key already in use is refused. A shortcut you choose must hold Ctrl or Alt (or be a function key), so it never takes the keys typed into a box.
 
 ## Sessions and tabs
 

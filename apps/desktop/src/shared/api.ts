@@ -89,10 +89,14 @@ export interface AgentCheck {
   signIn: SignInState
   /** What these come to: whether it can be started now (see agentReadiness). */
   readiness: AgentReadiness
+  /** Set when only whether its program is here was looked at and its own CLI was not run (see RUN_WHEN_CHOSEN): `readiness` then says nothing of sign-in. */
+  notRun?: true
   models: ModelChoice[]
   /** The model, effort and permission mode it starts with when Oyakata passes none, as far as its files tell. */
   defaults: AgentDefaults
   detail?: string
+  /** The check gave no answer in time (as against one that could not be read). */
+  timedOut?: true
 }
 
 /** A repository's worktrees other than its main folder, each with its branch ('' on none). */
@@ -646,6 +650,8 @@ export interface OyakataApi {
    * whether there are older ones. A list found lately is given again unless `fresh`.
    */
   pastConversations(limit: number, fresh?: boolean, vendors?: readonly HistoryVendor[]): Promise<{ conversations: PastConversation[]; more: boolean }>
+  /** The folders the agents' recent conversations began in that are still there, newest first (up to 8; read only). */
+  recentAgentFolders(): Promise<string[]>
   /** A listed conversation's first prompt in full and its latest turns, and whether its folder is there (null: not listed, or unreadable). */
   pastConversationDetails(file: string, vendor: HistoryVendor): Promise<PastConversationDetails | null>
   /** Where a Claude Code conversation was launched from (a vendor session ID; '' when not), or null when its record is not found. */

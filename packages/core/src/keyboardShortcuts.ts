@@ -164,8 +164,39 @@ export function repeatsWhileHeld(id: ShortcutId): boolean {
   return REPEATING.has(id)
 }
 
-/** The shortcut a key press is, or null. */
-export function matchShortcut(e: KeyPress): ShortcutId | null {
+/** Whether this runs on a Mac, where Cmd takes the place Ctrl has elsewhere. */
+export function isMac(): boolean {
+  const nav = (globalThis as { navigator?: { platform?: string } }).navigator
+  return /^Mac/i.test(nav?.platform ?? '')
+}
+
+/**
+ * On a Mac a shortcut's Ctrl is the Command key, and the Control key itself is left to the
+ * terminal and the text box (Ctrl+A, Ctrl+E and so on). Reads a Cmd press as the Ctrl one the list
+ * is written in, and a plain Ctrl press as none. Elsewhere the press stays as it is.
+ */
+function forPlatform(e: KeyPress, mac: boolean): KeyPress | null {
+  if (!mac || (!e.ctrlKey && !e.metaKey)) return e
+  // Shift+Cmd+S and Shift+Ctrl+S are both the page picker, on any platform.
+  if (e.shiftKey && !e.altKey && e.ctrlKey !== e.metaKey && ascii(e) && e.key.toLowerCase() === 's') return e
+  if (e.ctrlKey || !e.metaKey) return null
+  return {
+    key: e.key,
+    code: e.code,
+    ctrlKey: true,
+    shiftKey: e.shiftKey,
+    altKey: e.altKey,
+    metaKey: false,
+    isComposing: e.isComposing,
+    keyCode: e.keyCode,
+    getModifierState: e.getModifierState?.bind(e),
+  }
+}
+
+/** The shortcut a key press is, or null. `mac` says whether Cmd stands for Ctrl (this computer's by default). */
+export function matchShortcut(press: KeyPress, mac: boolean = isMac()): ShortcutId | null {
+  const e = forPlatform(press, mac)
+  if (!e) return null
   if (e.isComposing || e.keyCode === 229) return null
   if (e.shiftKey && !e.altKey && e.ctrlKey !== e.metaKey && letter(e, 's')) return 'annotateBrowser'
   if (e.metaKey) return null
@@ -289,14 +320,16 @@ function comboMatches(c: KeyCombo, e: KeyPress): boolean {
 }
 
 /** The shortcut a key press is, with the keys a person chose for some of them; null when none. */
-export function matchShortcutWith(e: KeyPress, choices?: ShortcutKeyChoices): ShortcutId | null {
+export function matchShortcutWith(press: KeyPress, choices?: ShortcutKeyChoices, mac: boolean = isMac()): ShortcutId | null {
+  const e = forPlatform(press, mac)
+  if (!e) return null
   if (choices && !e.isComposing && e.keyCode !== 229) {
     for (const [id, keys] of Object.entries(choices) as [ShortcutId, string][]) {
       const combo = parseKeyCombo(keys)
       if (combo && comboMatches(combo, e)) return id
     }
   }
-  const id = matchShortcut(e)
+  const id = matchShortcut(e, false)
   // A shortcut moved to other keys no longer answers to its first ones.
   return id && choices?.[id] ? null : id
 }

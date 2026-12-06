@@ -1081,6 +1081,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Remove {name}': '{name} を外す',
   '{count} attached': '添付 {count} 件',
   'Send now': '今すぐ送る',
+  'Cancel queued message': '送信待ちを取り消す',
   'Changed 1 file': '1 件のファイルを変更',
   Diff: '差分',
   Changes: '変更',
@@ -1313,6 +1314,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Sign in to {program} in a terminal.': 'ターミナルで {program} にサインインしてください。',
   '{program} is not installed here.': 'この PC には {program} が入っていません。',
   'Could not check {program}.': '{program} が使えるか確かめられませんでした。',
+  '{program} did not answer in time.': '{program} が時間内に答えませんでした。',
   'Runs {command}': '{command} を実行します',
 
   // Settings
@@ -1754,4 +1756,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Notes on the page': 'ページへのメモ',
   'No agent session to send to.': '送れるエージェントのセッションがありません。',
   'What to change here': 'ここをどう変えるか',
+  'Attachments': '添付',
+  'Dev': '開発版',
+  'Local': 'ローカル',
+  'Unread': '未読',
 }
