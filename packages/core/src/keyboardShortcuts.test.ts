@@ -170,3 +170,30 @@ test('stored choices keep only what is valid; settings without them read as befo
   const state = { settings: parseSettings({ shortcutKeys: { closeTab: 'Ctrl+Shift+K' } }) } as Parameters<typeof updateSettings>[0]
   assert.equal(updateSettings(state, { shortcutKeys: {} }).settings?.shortcutKeys, undefined)
 })
+
+test('on a Mac the Command key does what Ctrl does elsewhere, and Control itself is left alone', () => {
+  const cmd = (key: string, code: string, mods: Partial<KeyPress> = {}) => press(key, code, { ctrlKey: false, metaKey: true, ...mods })
+  const mac = (e: KeyPress) => matchShortcut(e, true)
+  assert.equal(mac(cmd('n', 'KeyN')), 'newSession')
+  assert.equal(mac(cmd('w', 'KeyW')), 'closeTab')
+  assert.equal(mac(cmd('W', 'KeyW', { shiftKey: true })), 'closePane')
+  assert.equal(mac(cmd('\\', 'Backslash')), 'splitRight')
+  assert.equal(mac(cmd('}', 'BracketRight', { shiftKey: true })), 'nextTab')
+  assert.equal(mac(cmd('/', 'Slash')), 'shortcuts')
+  assert.equal(mac(cmd(',', 'Comma')), 'settings')
+  assert.equal(mac(cmd('p', 'KeyP', { altKey: true })), 'pinChat')
+  assert.equal(mac(cmd('S', 'KeyS', { shiftKey: true })), 'annotateBrowser')
+  // Control keeps its job in the terminal and the text box.
+  assert.equal(mac(press('n', 'KeyN')), null)
+  assert.equal(mac(press('w', 'KeyW')), null)
+  assert.equal(mac(cmd('n', 'KeyN', { ctrlKey: true })), null)
+  assert.equal(mac(press('S', 'KeyS', { shiftKey: true })), 'annotateBrowser')
+  assert.equal(mac(cmd('n', 'KeyN', { isComposing: true })), null)
+  // Elsewhere the Windows or Super key is not Ctrl.
+  assert.equal(matchShortcut(cmd('n', 'KeyN'), false), null)
+  assert.equal(matchShortcut(press('n', 'KeyN'), false), 'newSession')
+  // A chosen key follows the same rule.
+  assert.equal(matchShortcutWith(cmd('K', 'KeyK', { shiftKey: true }), { closeTab: 'Ctrl+Shift+K' }, true), 'closeTab')
+  assert.equal(matchShortcutWith(cmd('w', 'KeyW'), { closeTab: 'Ctrl+Shift+K' }, true), null)
+  assert.equal(matchShortcutWith(press('K', 'KeyK', { shiftKey: true }), { closeTab: 'Ctrl+Shift+K' }, true), null)
+})
