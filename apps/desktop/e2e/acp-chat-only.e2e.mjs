@@ -65,6 +65,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
     appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
     if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
     else if (m.method === 'session/new') out({ id: m.id, result: { sessionId: '${SESSION}' } })
+    else if (m.method === 'session/set_mode' || m.method === 'session/set_config_option') out({ id: m.id, result: {} })
     else if (m.method === 'session/load') {
       for (const h of history) update({ sessionUpdate: h.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk', content: { type: 'text', text: h.text } })
       out({ id: m.id, result: null })
@@ -111,7 +112,7 @@ const writeState = (extra = {}) =>
       settings: { commands: { antigravity: `node '${fake}'` } },
     }),
   )
-writeState()
+writeState({ launch: { model: 'm-low', effort: 'low', permission: 'plan' } })
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -144,6 +145,15 @@ try {
   check('it starts the agent’s ACP command, with no shell', await until(() => runs().some((a) => a[0] === 'acp')), JSON.stringify(runs()))
   check('says hello, offering no file system or terminal of its own', await until(() => sent().some((m) => m.method === 'initialize' && m.params.clientCapabilities.terminal === false)))
   check('and opens a session in the session’s folder', await until(() => sent().some((m) => m.method === 'session/new' && m.params.cwd === work)))
+  // The options chosen reach the agent as its session opens: its mode, then its model and effort.
+  check('its permission mode, model and effort are set once it is open', await until(() => {
+    const asked = sent()
+    const open = asked.findIndex((m) => m.method === 'session/new')
+    const mode = asked.findIndex((m) => m.method === 'session/set_mode' && m.params.sessionId === SESSION && m.params.modeId === 'plan')
+    const model = asked.findIndex((m) => m.method === 'session/set_config_option' && m.params.configId === 'model' && m.params.value === 'm-low')
+    const effort = asked.findIndex((m) => m.method === 'session/set_config_option' && m.params.configId === 'thought_level' && m.params.value === 'low')
+    return open >= 0 && open < mode && mode < model && model < effort
+  }), JSON.stringify(sent().map((m) => m.method)))
   check('whose ID is kept', await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].vendorSessionId === SESSION))
   check('it shows as a chat, with no terminal', (await page.locator('.pane .xterm:visible').count()) === 0)
 
@@ -182,6 +192,15 @@ try {
   await page.getByRole('button', { name: '＋ New session', exact: true }).click()
   const draft = page.locator('.new-page')
   await draft.waitFor()
+  // Grok Build's chat carries no mode but never asking: the page offers no other.
+  await draft.getByRole('radio', { name: /Grok/ }).click()
+  await draft.locator('[aria-label="Folder"] .pick-item').first().click()
+  await draft.locator('.permission-chip').click()
+  const modes = page.getByRole('menu').last()
+  await modes.waitFor()
+  const offered = await modes.innerText()
+  check('a Grok chat is offered only the modes it can carry', offered.includes('Bypass permissions') && !/Accept edits|Plan mode|Auto/.test(offered), offered)
+  await page.keyboard.press('Escape')
   await draft.getByRole('radio', { name: /Antigravity/ }).click()
   await draft.locator('[aria-label="Folder"] .pick-item').first().click()
   check('the New session page offers Antigravity as a chat, and in the terminal', (await draft.getByRole('button', { name: /Start chat/ }).count()) === 1 && (await draft.getByRole('button', { name: /Start in the terminal/ }).count()) === 1)

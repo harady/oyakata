@@ -1,7 +1,11 @@
+import { createInitialState, startDraft } from './index.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   acpAgentArgs,
+  acpCarriesPermission,
+  acpSessionConfig,
+  acpSetConfigLine,
   acpApproval,
   acpApprovalAnswerLine,
   acpCancelLine,
@@ -132,4 +136,43 @@ test('which agents run over ACP, and how they start', () => {
   assert.deepEqual(acpAgentArgs('grok', { model: 'grok-4.7', effort: 'high', permission: 'bypassPermissions' }), ['--no-auto-update', 'agent', '-m', 'grok-4.7', '--reasoning-effort', 'high', '--always-approve', 'stdio'])
   assert.deepEqual(acpAgentArgs('grok', { permission: 'acceptEdits' }), ['--no-auto-update', 'agent', 'stdio'])
   assert.equal(usesAcp({ vendor: 'grok', chatOnly: true }), true)
+})
+
+
+test('which permission modes a chat run over ACP can carry', () => {
+  assert.equal(acpCarriesPermission('grok', 'default'), true)
+  assert.equal(acpCarriesPermission('grok', 'bypassPermissions'), true)
+  for (const p of ['acceptEdits', 'plan', 'auto']) assert.equal(acpCarriesPermission('grok', p), false)
+  for (const p of ['acceptEdits', 'plan', 'auto', 'bypassPermissions']) assert.equal(acpCarriesPermission('antigravity', p), true)
+  // Agents not run over ACP are not limited here.
+  assert.equal(acpCarriesPermission('claude', 'plan'), true)
+})
+
+test('the model and effort an ACP chat sets once its session is open', () => {
+  // Antigravity CLI 1.5.20: the config options model and thought_level, set by session/set_config_option.
+  assert.deepEqual(acpSessionConfig('antigravity'), [])
+  assert.deepEqual(acpSessionConfig('antigravity', { permission: 'plan' }), [])
+  assert.deepEqual(acpSessionConfig('antigravity', { model: 'gemini-4-hydrogen', effort: 'low', permission: 'acceptEdits' }), [
+    { configId: 'model', value: 'gemini-4-hydrogen' },
+    { configId: 'thought_level', value: 'low' },
+  ])
+  assert.deepEqual(acpSessionConfig('antigravity', { effort: 'xhigh' }), [{ configId: 'thought_level', value: 'xhigh' }])
+  // Grok Build's model and effort are flags already.
+  assert.deepEqual(acpSessionConfig('grok', { model: 'grok-4.7', effort: 'high' }), [])
+  assert.deepEqual(JSON.parse(acpSetConfigLine(4, 's-1', 'thought_level', 'low')), { jsonrpc: '2.0', id: 4, method: 'session/set_config_option', params: { sessionId: 's-1', configId: 'thought_level', value: 'low' } })
+})
+
+test('a chat that cannot carry a permission mode starts without it; a terminal keeps it', () => {
+  const draft = (launch: { model?: string; permission: string }) => ({
+    ...createInitialState(),
+    sessions: [{ id: 'd', vendor: 'grok' as const, cwd: '/w', title: 'New', createdAt: 0, draft: true as const, launch }],
+  })
+  const started = (launch: { model?: string; permission: string }, view: 'chat' | 'terminal') => {
+    const s = startDraft(draft(launch), 'd', { view }).sessions[0]!
+    return [s.launch, s.chosenPermission]
+  }
+  assert.deepEqual(started({ permission: 'plan' }, 'chat'), [undefined, undefined])
+  assert.deepEqual(started({ model: 'grok-4.7', permission: 'acceptEdits' }, 'chat'), [{ model: 'grok-4.7' }, undefined])
+  assert.deepEqual(started({ permission: 'bypassPermissions' }, 'chat'), [{ permission: 'bypassPermissions' }, 'bypassPermissions'])
+  assert.deepEqual(started({ permission: 'plan' }, 'terminal'), [{ permission: 'plan' }, 'plan'])
 })
