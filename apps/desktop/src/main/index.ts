@@ -43,6 +43,7 @@ import {
   vendorEnv,
   claudeHookSettings,
   acpAgentArgs,
+  acpSessionSettings,
   vendorById,
   isPersonsPrompt,
   isValidOptionValue,
@@ -1547,7 +1548,7 @@ function registerIpc(): void {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }
       }
-      runTerminal(req, p, 'hooks', null, { cwd: req.cwd, ...(req.stream?.resume ? { resume: req.stream.resume } : {}), version: app.getVersion() })
+      runTerminal(req, p, 'hooks', null, { cwd: req.cwd, ...(req.stream?.resume ? { resume: req.stream.resume } : {}), settings: acpSessionSettings(req.vendor, req.stream?.options), version: app.getVersion() })
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }

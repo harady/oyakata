@@ -30,11 +30,14 @@ import {
   acpLoadSessionLine,
   acpNewSessionLine,
   acpPromptLine,
+  acpSetConfigLine,
+  acpSetModeLine,
   acpTurnEndStatus,
   chatInput,
   parseAcpLine,
   reduceAcpChat,
   type AcpChat,
+  type AcpSessionSettings,
   type AgentInfo,
   type ChatAttachment,
   type ChatEntry,
@@ -85,6 +88,8 @@ export interface AcpStart {
   cwd: string
   /** The session's own, to load; unset opens a new one. */
   resume?: string
+  /** What the agent is told once the session is open: the options its flags do not carry. */
+  settings?: AcpSessionSettings
   version: string
 }
 
@@ -129,6 +134,11 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
   const opened = (acpSessionId: string) => {
     s.acpSessionId = acpSessionId
     on.onSession(acpSessionId)
+    // Told before any prompt (the agent reads its lines in order). An answer that refuses one is
+    // let be: the session goes on with what the agent has.
+    const { mode, config } = start.settings ?? { config: [] }
+    if (mode) request((id) => acpSetModeLine(id, acpSessionId, mode), () => {})
+    for (const c of config) request((id) => acpSetConfigLine(id, acpSessionId, c.configId, c.value), () => {})
     for (const m of s.queued.splice(0)) prompt(sessionId, m.text, m.images)
   }
   request(

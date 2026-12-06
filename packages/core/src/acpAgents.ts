@@ -34,3 +34,51 @@ export function acpAgentArgs(vendor: VendorId, options?: LaunchOptions): readonl
 export function usesAcp(session: { vendor: VendorId; chatOnly?: true }): boolean {
   return session.chatOnly === true && acpAgentArgs(session.vendor) !== null
 }
+
+// What an agent is told once its session is open, for the options its flags cannot carry.
+//
+// Checked against Antigravity CLI 1.5.20 (`agy acp`): `session/new` answers with `modes` (default,
+// accept-edits, auto, plan) and `configOptions` (model, thought_level); `session/set_mode` and
+// `session/set_config_option` take them. Grok Build 1.0.98 (`grok agent stdio`) answers with
+// `configOptions` for the model and its reasoning effort (both given by flags here already) and no
+// modes at all: nothing but `--always-approve` changes what it asks.
+
+/** One `session/set_config_option` to send. */
+export interface AcpConfigChange {
+  configId: string
+  value: string
+}
+
+/** What to send after a session opens: its permission mode, then its config options. */
+export interface AcpSessionSettings {
+  mode?: string
+  config: AcpConfigChange[]
+}
+
+const ACP_SETTINGS: Partial<Record<VendorId, { modes: Record<string, string>; model?: string; effort?: string }>> = {
+  antigravity: { modes: { acceptEdits: 'accept-edits', auto: 'auto', plan: 'plan' }, model: 'model', effort: 'thought_level' },
+}
+
+/** Its mode and config options to set once its session is open (nothing for what its flags carry). */
+export function acpSessionSettings(vendor: VendorId, options?: LaunchOptions): AcpSessionSettings {
+  const spec = ACP_SETTINGS[vendor]
+  const settings: AcpSessionSettings = { config: [] }
+  if (!spec || !options) return settings
+  const mode = options.permission ? spec.modes[options.permission] : undefined
+  if (mode) settings.mode = mode
+  if (spec.model && options.model) settings.config.push({ configId: spec.model, value: options.model })
+  if (spec.effort && options.effort) settings.config.push({ configId: spec.effort, value: options.effort })
+  return settings
+}
+
+/** The permission modes a chat of an ACP agent can really carry; one not listed here carries any. */
+const ACP_PERMISSIONS: Partial<Record<VendorId, readonly string[]>> = {
+  grok: ['default', 'bypassPermissions'],
+  antigravity: ['acceptEdits', 'auto', 'plan'],
+}
+
+/** Whether a chat of an ACP agent can carry this permission mode (one it cannot is not offered). */
+export function acpCarriesPermission(vendor: VendorId, permission: string): boolean {
+  const carried = ACP_PERMISSIONS[vendor]
+  return !carried || carried.includes(permission)
+}

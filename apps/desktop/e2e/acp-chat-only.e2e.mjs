@@ -111,7 +111,7 @@ const writeState = (extra = {}) =>
       settings: { commands: { antigravity: `node '${fake}'` } },
     }),
   )
-writeState()
+writeState({ launch: { model: 'm-low', effort: 'low', permission: 'plan' } })
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -144,7 +144,16 @@ try {
   check('it starts the agent’s ACP command, with no shell', await until(() => runs().some((a) => a[0] === 'acp')), JSON.stringify(runs()))
   check('says hello, offering no file system or terminal of its own', await until(() => sent().some((m) => m.method === 'initialize' && m.params.clientCapabilities.terminal === false)))
   check('and opens a session in the session’s folder', await until(() => sent().some((m) => m.method === 'session/new' && m.params.cwd === work)))
-  check('whose ID is kept', await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].vendorSessionId === SESSION))
+  // The options chosen reach the agent as its session opens: its mode, then its model and effort.
+  check('its permission mode, model and effort are set once it is open', await until(() => {
+    const asked = sent()
+    const open = asked.findIndex((m) => m.method === 'session/new')
+    const mode = asked.findIndex((m) => m.method === 'session/set_mode' && m.params.sessionId === SESSION && m.params.modeId === 'plan')
+    const model = asked.findIndex((m) => m.method === 'session/set_config_option' && m.params.configId === 'model' && m.params.value === 'm-low')
+    const effort = asked.findIndex((m) => m.method === 'session/set_config_option' && m.params.configId === 'thought_level' && m.params.value === 'low')
+    return open >= 0 && open < mode && mode < model && model < effort
+  }), JSON.stringify(sent().map((m) => m.method)))
+  check('whose ID is kept',await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].vendorSessionId === SESSION))
   check('it shows as a chat, with no terminal', (await page.locator('.pane .xterm:visible').count()) === 0)
 
   const box = page.locator('.composer textarea')

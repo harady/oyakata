@@ -2,6 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   acpAgentArgs,
+  acpCarriesPermission,
+  acpSessionSettings,
+  acpSetConfigLine,
+  acpSetModeLine,
   acpApproval,
   acpApprovalAnswerLine,
   acpCancelLine,
@@ -119,4 +123,33 @@ test('which agents run over ACP, and how they start', () => {
   assert.deepEqual(acpAgentArgs('grok', { model: 'grok-4.7', effort: 'high', permission: 'bypassPermissions' }), ['--no-auto-update', 'agent', '-m', 'grok-4.7', '--reasoning-effort', 'high', '--always-approve', 'stdio'])
   assert.deepEqual(acpAgentArgs('grok', { permission: 'acceptEdits' }), ['--no-auto-update', 'agent', 'stdio'])
   assert.equal(usesAcp({ vendor: 'grok', chatOnly: true }), true)
+})
+
+test('what an ACP agent is told once its session is open', () => {
+  // Antigravity CLI 1.5.20 offers modes default, accept-edits, auto, plan and the config options model and thought_level.
+  assert.deepEqual(acpSessionSettings('antigravity'), { config: [] })
+  assert.deepEqual(acpSessionSettings('antigravity', { model: 'gemini-4-hydrogen', effort: 'low', permission: 'acceptEdits' }), {
+    mode: 'accept-edits',
+    config: [
+      { configId: 'model', value: 'gemini-4-hydrogen' },
+      { configId: 'thought_level', value: 'low' },
+    ],
+  })
+  assert.equal(acpSessionSettings('antigravity', { permission: 'plan' }).mode, 'plan')
+  assert.equal(acpSessionSettings('antigravity', { permission: 'auto' }).mode, 'auto')
+  // Never asking is a flag at start, not a mode; a mode it does not have passes nothing.
+  assert.equal(acpSessionSettings('antigravity', { permission: 'bypassPermissions' }).mode, undefined)
+  // Grok Build's model and effort are flags already, and it has no modes.
+  assert.deepEqual(acpSessionSettings('grok', { model: 'grok-4.7', effort: 'high', permission: 'plan' }), { config: [] })
+  assert.deepEqual(JSON.parse(acpSetModeLine(3, 's-1', 'plan')), { jsonrpc: '2.0', id: 3, method: 'session/set_mode', params: { sessionId: 's-1', modeId: 'plan' } })
+  assert.deepEqual(JSON.parse(acpSetConfigLine(4, 's-1', 'thought_level', 'low')), { jsonrpc: '2.0', id: 4, method: 'session/set_config_option', params: { sessionId: 's-1', configId: 'thought_level', value: 'low' } })
+})
+
+test('which permission modes a chat run over ACP can carry', () => {
+  assert.equal(acpCarriesPermission('grok', 'default'), true)
+  assert.equal(acpCarriesPermission('grok', 'bypassPermissions'), true)
+  for (const p of ['acceptEdits', 'plan', 'auto']) assert.equal(acpCarriesPermission('grok', p), false)
+  for (const p of ['acceptEdits', 'plan', 'auto']) assert.equal(acpCarriesPermission('antigravity', p), true)
+  // Agents not run over ACP are not limited here.
+  assert.equal(acpCarriesPermission('claude', 'plan'), true)
 })
