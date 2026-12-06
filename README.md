@@ -29,6 +29,8 @@ See [docs/requirements.md](docs/requirements.md) for the full list.
 
 For high memory usage, logs, and problem reports, see [Troubleshooting on Windows](docs/troubleshooting.md).
 
+For running agents in WSL, see [Using Oyakata with WSL](docs/wsl.md).
+
 ## How agents are run
 
 Your agents, your subscriptions. Oyakata starts the official CLIs you installed and signed in to (Claude Code, Codex and others), as they are. Your sign-in stays with each CLI, and Oyakata never asks for an API key.
