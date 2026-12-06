@@ -313,6 +313,8 @@ export function shortcutKeysNow(shortcut: Shortcut, choices?: ShortcutKeyChoices
 export function shortcutKeysTakenBy(id: ShortcutId, keys: string, choices?: ShortcutKeyChoices): string | null {
   const wanted = normalizeKeyCombo(keys)
   if (!wanted) return null
+  // Copy, paste, cut, undo, redo and select all belong to the text box and the terminal.
+  if (/^Ctrl\+[CVXZYA]$/i.test(wanted)) return 'Copy, paste and other editing keys'
   for (const shortcut of SHORTCUTS) {
     if (shortcut.id === id) continue
     const now = shortcutKeysNow(shortcut, choices)

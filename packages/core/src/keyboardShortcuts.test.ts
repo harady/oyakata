@@ -154,6 +154,8 @@ test('chosen keys must hold Ctrl or Alt, and must be free', () => {
   assert.equal(shortcutKeysTakenBy('closeTab', 'Ctrl+Shift+I'), 'Choose the model')
   // A shortcut's own keys are free for it, and keys it gave up are free for another.
   assert.equal(shortcutKeysTakenBy('newSession', 'Ctrl+N'), null)
+  for (const key of ['Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+Z', 'Ctrl+Y', 'Ctrl+A']) assert.equal(shortcutKeysTakenBy('closeTab', key), 'Copy, paste and other editing keys')
+  assert.equal(shortcutKeysTakenBy('closeTab', 'Ctrl+Alt+C'), null)
   assert.equal(shortcutKeysTakenBy('jump', 'Ctrl+W', { closeTab: 'Ctrl+Shift+K' }), null)
   assert.equal(shortcutKeysTakenBy('jump', 'Ctrl+Shift+K', { closeTab: 'Ctrl+Shift+K' }), 'Close tab (the session keeps running)')
 })

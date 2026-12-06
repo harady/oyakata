@@ -220,6 +220,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Update {version} ready · Restart': 'バージョンアップがあります（{version}）· 再起動して更新',
   Settings: '設定',
   'New session': '新しいセッション',
+  'Copy, paste and other editing keys': 'コピー・貼り付けなどの編集のキー',
   Workbenches: 'ワークベンチ',
   'New workbench': '新しいワークベンチ',
   'Workbench {n}': 'ワークベンチ {n}',
