@@ -45,45 +45,30 @@ import type { DraftWorktreeAttempt } from './newSession'
 import { removeQuestion, showsChat } from './appHelpers'
 import { DRAG_TYPE, type PullFilter } from './appTypes'
 import { ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchRowMenu } from './menus'
+import { loadJson, saveJson } from './storage'
 
 // Which projects are folded in the sidebar. A view preference of this window only, so it is not part of the saved state.
 const COLLAPSED_KEY = 'oyakata.collapsedProjects'
 const PROJECT_ORDER_KEY = 'oyakata.projectOrder'
 
 function loadSidebarKeys(key: string): string[] {
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
-    return Array.isArray(raw) ? raw.filter((k): k is string => typeof k === 'string') : []
-  } catch {
-    return []
-  }
+  const raw = loadJson(key)
+  return Array.isArray(raw) ? raw.filter((k): k is string => typeof k === 'string') : []
 }
 
 function saveSidebarKeys(key: string, keys: string[]): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(keys))
-  } catch {
-    // View preferences are conveniences; it is fine to forget them.
-  }
+  saveJson(key, keys)
 }
 
 // How the sidebar groups, sorts and filters sessions, also a view preference of this window.
 const LIST_VIEW_KEY = 'oyakata.listView'
 
 function loadListView(): ListView {
-  try {
-    return parseListView(JSON.parse(localStorage.getItem(LIST_VIEW_KEY) ?? 'null'))
-  } catch {
-    return DEFAULT_LIST_VIEW
-  }
+  return parseListView(loadJson(LIST_VIEW_KEY) ?? null)
 }
 
 function saveListView(view: ListView): void {
-  try {
-    localStorage.setItem(LIST_VIEW_KEY, JSON.stringify(view))
-  } catch {
-    // A convenience only.
-  }
+  saveJson(LIST_VIEW_KEY, view)
 }
 
 export function Sidebar(props: {

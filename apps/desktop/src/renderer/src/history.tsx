@@ -10,6 +10,7 @@ import { AgentMark } from './agentMark'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
 import { agoText } from './usage'
+import { loadItem, saveItem } from './storage'
 import { useMenuDismiss } from './popup'
 
 export type HistoryScope = 'workbench' | 'project' | 'all'
@@ -20,12 +21,8 @@ const HISTORY_FIRST_PAGE = 32
 export const HISTORY_STEP = 250
 
 function loadScope(): HistoryScope {
-  try {
-    const v = localStorage.getItem(SCOPE_KEY)
-    return v === 'project' || v === 'all' ? v : 'workbench'
-  } catch {
-    return 'workbench'
-  }
+  const v = loadItem(SCOPE_KEY)
+  return v === 'project' || v === 'all' ? v : 'workbench'
 }
 
 /** A conversation held by a session of the app, as the History tab keys it. */
@@ -49,11 +46,7 @@ export function HistoryView(props: {
   const [scope, setScopeState] = useState<HistoryScope>(loadScope)
   const setScope = (s: HistoryScope) => {
     setScopeState(s)
-    try {
-      localStorage.setItem(SCOPE_KEY, s)
-    } catch {
-      // Only a convenience.
-    }
+    saveItem(SCOPE_KEY, s)
   }
   const [query, setQuery] = useState('')
   const [vendors, setVendors] = useState<readonly HistoryVendor[]>(HISTORY_VENDORS)
