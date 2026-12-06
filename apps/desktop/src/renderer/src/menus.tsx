@@ -31,7 +31,7 @@ import { useTranscriptViewOptions } from './chatViewState'
 import { handOffTargets } from './handoff'
 import { PULL_REQUEST_STATE_LABEL } from './badges'
 import { removeDetail } from './appHelpers'
-import { placeInWindow, useMenuDismiss } from './popup'
+import { useInWindow, useMenuDismiss } from './popup'
 import type { ContinueIn, NewTabSearch, PaneMenuTarget, PullFilter } from './appTypes'
 
 /**
@@ -72,6 +72,7 @@ export function PaneActionsMenu(props: {
   const [gitBash, setGitBash] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   useMenuDismiss(ref, props.onClose, props.target.from)
+  const place = useInWindow(ref, props.target.x, props.target.y)
   useLayoutEffect(() => {
     ref.current?.querySelector<HTMLElement>('input, .menu-item')?.focus()
   }, [props.target, choosingShell])
@@ -94,7 +95,7 @@ export function PaneActionsMenu(props: {
   ]
   return (
     <div ref={ref} className="options-menu tab-menu" role="menu" aria-label={choosingShell ? t('Open terminal with…') : props.label}
-      style={placeInWindow(props.target.x, props.target.y, { width: 268, height: 170 })}
+      style={place}
       onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => menuKeys(e.nativeEvent)}>
       {!choosingShell && props.search && <input type="search" className="palette-input pane-actions-query" value={query} data-shortcut-capture
@@ -143,6 +144,7 @@ export function WorkbenchRowMenu(props: {
 }) {
   const ref = useRef<HTMLDivElement>(null)
   useMenuDismiss(ref, props.onClose)
+  const place = useInWindow(ref, props.at.x, props.at.y)
   const pick = (fn: () => void) => () => {
     props.onClose()
     fn()
@@ -153,7 +155,7 @@ export function WorkbenchRowMenu(props: {
       className="options-menu tab-menu workbench-menu"
       role="menu"
       aria-label={t('Workbench')}
-      style={placeInWindow(props.at.x, props.at.y, { width: 268, height: 140 })}
+      style={place}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
@@ -217,6 +219,7 @@ export function SessionRowMenu(props: {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
   useMenuDismiss(ref, onClose, props.keyboardFrom)
+  const place = useInWindow(ref, props.at.x, props.at.y, 8)
   useLayoutEffect(() => {
     if (props.keyboardFrom) ref.current?.querySelector<HTMLElement>('.menu-item')?.focus()
   }, [props.keyboardFrom])
@@ -232,7 +235,7 @@ export function SessionRowMenu(props: {
       className="options-menu tab-menu session-menu"
       role="menu"
       aria-label={t('Session')}
-      style={placeInWindow(props.at.x, props.at.y, { width: 248, height: 320 }, 8)}
+      style={place}
       onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => menuKeys(e.nativeEvent)}
     >
@@ -515,6 +518,7 @@ export function TabMenu(props: {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
   useMenuDismiss(ref, onClose)
+  const place = useInWindow(ref, props.at.x, props.at.y)
   const view = props.session.view ?? 'terminal'
   // A terminal session's own ID; a chat has none to show.
   const showsSessionId = !props.session.draft && view === 'terminal' && !runsChatOnly(props.session)
@@ -550,7 +554,7 @@ export function TabMenu(props: {
       className="options-menu tab-menu"
       role="menu"
       aria-label={t('Tab')}
-      style={placeInWindow(props.at.x, props.at.y, { width: 268, height: 230 })}
+      style={place}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>

@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { actionsJobOf, checksMark, failingChecks, type CheckState, type PullRequest, type PullRequestActivityRow, type PullRequestCheck } from '@oyakata/core'
 import { GITHUB_REACTIONS, type PullRequestReviewComment } from '../../shared/api'
 import { t } from './i18n'
-import { placeInWindow, useMenuDismiss } from './popup'
+import { useInWindow, useMenuDismiss } from './popup'
 
 const STATE_LABEL: Record<CheckState, string> = { pass: 'Passed', fail: 'Failed', pending: 'Running', skipped: 'Skipped', cancelled: 'Cancelled' }
 const STATE_ICON: Record<CheckState, string> = { pass: '✓', fail: '✕', pending: '●', skipped: '–', cancelled: '✕' }
@@ -216,7 +216,7 @@ export function ChecksMark(props: { root?: string; pr: PullRequest; checks: read
         onClick={(e) => {
           e.stopPropagation()
           const r = e.currentTarget.getBoundingClientRect()
-          setAt(at ? null : placeInWindow(r.left, r.bottom + 4, { width: 340, height: 280 }))
+          setAt(at ? null : { left: r.left, top: r.bottom + 4 })
         }}
       >
         {mark === 'pass' ? '✓' : mark === 'fail' ? '✕' : '●'}
@@ -244,6 +244,7 @@ function ChecksList(props: { root?: string; pr: PullRequest; checks: readonly Pu
   const [fixing, setFixing] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
   useMenuDismiss(ref, onClose)
+  const place = useInWindow(ref, props.at.left, props.at.top)
   const failing = failingChecks(checks).length
   const fix = () => {
     setFixing(true)
@@ -260,7 +261,7 @@ function ChecksList(props: { root?: string; pr: PullRequest; checks: readonly Pu
       className="options-menu checks-list"
       role="dialog"
       aria-label={t('Checks of pull request #{number}', { number: String(pr.number) })}
-      style={{ left: props.at.left, top: props.at.top }}
+      style={place}
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >

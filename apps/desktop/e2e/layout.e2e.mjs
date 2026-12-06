@@ -391,15 +391,17 @@ try {
   await newTabMenu.getByRole('menuitem', { name: 'New browser tab' }).click()
   await alpha2.locator('.web-tab').nth(1).waitFor()
   check('the new-tab menu also opens with the keyboard', await alpha2.locator('.web-tab').count() === 2)
-  // Opened at the window's bottom-right corner, a tab's menu still shows whole.
-  const corner = await page.evaluate(() => ({ x: window.innerWidth - 2, y: window.innerHeight - 2 }))
-  await alpha2.locator('.tab', { hasText: 'Shell alpha' }).dispatchEvent('contextmenu', { clientX: corner.x, clientY: corner.y, button: 2 })
+  // Opened at the window's bottom-right corner, a tab's menu moves back just enough to show whole.
+  const win = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+  await alpha2.locator('.tab', { hasText: 'Shell alpha' }).evaluate((tab, at) => tab.dispatchEvent(new MouseEvent('contextmenu',
+    { bubbles: true, cancelable: true, button: 2, clientX: at.width - 2, clientY: at.height - 2 })), win)
   const cornerMenu = page.locator('.tab-menu[aria-label="Tab"]')
   await cornerMenu.waitFor()
   const cornerBox = await cornerMenu.boundingBox()
-  check('a menu opened at the window corner stays inside the window', !!cornerBox && cornerBox.x >= 0 && cornerBox.y >= 0 &&
-    cornerBox.x + cornerBox.width <= corner.x + 2 && cornerBox.y + cornerBox.height <= corner.y + 2,
-    JSON.stringify({ cornerBox, corner }))
+  check('a menu opened at the window corner shows whole, by the corner', !!cornerBox &&
+    cornerBox.x + cornerBox.width <= win.width && cornerBox.y + cornerBox.height <= win.height &&
+    cornerBox.x + cornerBox.width >= win.width - 8 && cornerBox.y + cornerBox.height >= win.height - 8,
+    JSON.stringify({ cornerBox, win }))
   await page.keyboard.press('Escape')
   await cornerMenu.waitFor({ state: 'detached' })
   await alpha2.locator('.web-tab').first().click({ button: 'right' })
