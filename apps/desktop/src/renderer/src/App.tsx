@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import {
   activeWorkbench,
   defaultSessionView,
-  newSessionView,
   handOffSession,
   shellBeside,
   githubWorkItem,
@@ -65,7 +64,6 @@ import {
   dropSession,
   dropSessionAtEdge,
   findPane,
-  folderName,
   activateTab,
   htmlPreviewPath,
   htmlPreviewTabId,
@@ -112,30 +110,14 @@ import {
   worktreeOptions,
   type LaunchOptions,
   panesOf,
-  parseState,
   removeSession,
   moveSession,
-  savedState,
-  StateFollower,
   worktreeToDelete,
   removeWorkbench,
   renameSession,
   allowsSkippingPermissions,
   launchToStartAfterReading,
-  addFileTab,
-  workbenchForSession,
-  applyCliRequest,
-  addStartedSession,
-  isFolderIn,
-  permissionChoices,
-  sessionNewPermission,
-  sessionNewRefusal,
-  type CliReply,
-  type SessionNewRequest,
-  type ScheduledTask,
   applyChosenNames,
-  applyCodexThreadNames,
-  type ClaudeNames,
   resizeSplit,
   setActiveWorkbench,
   wakeWorkbench,
@@ -160,9 +142,6 @@ import {
   type PullRequest,
   type Session,
   type Workbench,
-  type MobileAct,
-  type SessionMailAct,
-  type SessionCommandAct,
   type SessionStatus,
   type VendorId,
 } from '@oyakata/core'
@@ -186,7 +165,7 @@ import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu
 import { openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import type { RewindRequest } from './chat'
-import { cycleTranscriptView, keptChatViews, restoreChatViews } from './chatViewState'
+import { cycleTranscriptView, keptChatViews } from './chatViewState'
 import { addToChatDraft, insertChatReference } from './chatDraft'
 import { attachDroppedFiles } from './draftAttachments'
 import { UsageBar } from './usage'
@@ -199,7 +178,7 @@ import { hasFileEdits, setEditorFinalNewline } from './editorDocument'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { useAppearance } from './appearance'
-import { canStopCommandPreview, closeFileTabs, countBadge, fileList, removeQuestion, sessionFolder, showsChat, STATE_SEND_MS, wakesOnOpen, type CommandPreview } from './appHelpers'
+import { canStopCommandPreview, closeFileTabs, countBadge, fileList, removeQuestion, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
 import type { ContinueIn, DragSource, NewTabSearch } from './appTypes'
 import { Sidebar } from './sidebar'
@@ -207,6 +186,11 @@ import { LayoutView, markPanesShown, Pane } from './pane'
 import { setUpWorktree } from './appHooks/setUpWorktree'
 import { useGoneFolders } from './appHooks/useGoneFolders'
 import { usePullRequests } from './appHooks/usePullRequests'
+import { useScheduledStarts } from './appHooks/useScheduledStarts'
+import { usePhoneActs } from './appHooks/usePhoneActs'
+import { useCliRequests } from './appHooks/useCliRequests'
+import { useAgentNames } from './appHooks/useAgentNames'
+import { useStateSync } from './appHooks/useStateSync'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
@@ -355,63 +339,7 @@ export function App() {
   }, [beforeBrowser, workbenchesForBrowser])
   useAppShortcuts(shortcutActions)
 
-  // The state is the main process's, and each window shows it: loaded once, then each change
-  // made here goes to it as a patch at once (a burst of changes once), and the changes other
-  // windows make come from it (see core's StateFollower). A page loaded after one was folded (its
-  // window closed to its icon a while) first takes back where each chat was being read.
-  const follower = useRef<StateFollower<unknown> | null>(null)
-  // The workbenches other windows show: choosing one brings that window to the front.
-  const [elsewhere, setElsewhere] = useState<ReadonlySet<string>>(new Set())
-  useEffect(() => {
-    void window.oyakata.workbenchesElsewhere().then((ids) => setElsewhere(new Set(ids)))
-    return window.oyakata.onWorkbenchesElsewhere((ids) => setElsewhere(new Set(ids)))
-  }, [])
-  useEffect(() => {
-    const kept = window.oyakata.foldedView().catch(() => null)
-    void Promise.all([window.oyakata.loadState(), kept]).then(([raw, value]) => {
-      const read = parseState(raw, { drafts: true })
-      const view = value as { chats?: unknown; visits?: unknown; focusedPaneId?: unknown } | null
-      if (view) {
-        restoreChatViews(view.chats)
-        visits.restore(view.visits)
-        const paneId = view.focusedPaneId
-        // Restore focus before recording what is shown, so the first pane does not make a new visit.
-        if (read && typeof paneId === 'string' && findPane(activeWorkbench(read).layout, paneId)) setFocusedPaneId(paneId)
-      }
-      // A session host left running ends the terminals of sessions this state does not have; a
-      // state that could not be read says nothing about them.
-      if (read) window.oyakata.keepOnlySessions(read.sessions.map((s) => s.id))
-      follower.current = new StateFollower<unknown>(read ? raw : null)
-      setState(read ?? createInitialState())
-    })
-  }, [visits])
-  useEffect(() => {
-    const offApplied = window.oyakata.onStateApplied((n) => follower.current?.applied(n))
-    const offPatched = window.oyakata.onStatePatched((patch, n) => {
-      // Worked out once, though React may ask again for the same state.
-      let done: { from: AppState; to: AppState } | null = null
-      setState((s) => {
-        const f = follower.current
-        if (!s || !f) return s
-        if (done?.from === s) return done.to
-        const to = parseState(f.received(patch, n, savedState(s)), { drafts: true }) ?? s
-        done = { from: s, to }
-        return to
-      })
-    })
-    return () => {
-      offApplied()
-      offPatched()
-    }
-  }, [])
-  useEffect(() => {
-    if (!state) return
-    const timer = setTimeout(() => {
-      const out = follower.current?.sending(savedState(state))
-      if (out) window.oyakata.sendStatePatch(out.n, out.patch)
-    }, STATE_SEND_MS)
-    return () => clearTimeout(timer)
-  }, [state])
+  const { elsewhere } = useStateSync(state, setState, visits, setFocusedPaneId)
   // Once the first panes are up, a pane not seen before is a new one (see Pane).
   const loaded = state !== null
   useEffect(() => {
@@ -583,72 +511,7 @@ export function App() {
       }),
     [update],
   )
-  // A scheduled task's runs the main process asked this window to start (see scheduledTasks.ts).
-  useEffect(() => {
-    let taking = false
-    const take = async () => {
-      if (taking) return
-      taking = true
-      try {
-        for (;;) {
-          const starts = await window.oyakata.scheduledStarts()
-          if (!starts.length) break
-          for (const s of starts) {
-            const result = await startScheduledRef.current(s.task).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
-            window.oyakata.scheduledStarted(s.n, result)
-          }
-        }
-      } finally {
-        taking = false
-      }
-    }
-    void take()
-    return window.oyakata.onScheduledWaiting(() => void take())
-  }, [])
-  const startScheduledRef = useRef<(task: ScheduledTask) => Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>>(async () => ({ ok: false, error: 'The app is still loading' }))
-  /**
-   * A scheduled task's run: a new session in its folder (in a new worktree if it asks for one),
-   * with the task's options, listed (in no pane, so nothing shown changes), unread, and started at
-   * once with the task's prompt. Said by the computer too when the window is not in front.
-   */
-  startScheduledRef.current = async (task) => {
-    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-    for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
-    const current = stateRef.current
-    if (!current) return { ok: false, error: 'The app is still loading' }
-    if ((await window.oyakata.missingFolders([task.cwd])).length) return { ok: false, error: `The folder is not there: ${task.cwd}` }
-    let cwd = task.cwd
-    let worktree: SessionWorktree | undefined
-    if (task.worktree) {
-      const made = await window.oyakata.createWorktree(cwd, worktreeOptions(stateRef.current?.settings))
-      if (!made.ok) return { ok: false, error: `Could not create the worktree: ${made.error}` }
-      worktree = { root: made.root, path: made.path, branch: made.branch }
-      cwd = made.cwd
-    } else {
-      worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
-    }
-    const wantedWith = (settings: AppState['settings']) => ({ ...newSessionDefaults(settings, task.vendor), ...task.launch })
-    const launch =
-      task.vendor === 'shell'
-        ? undefined
-        : await launchToStartAfterReading(
-            task.vendor,
-            () => window.oyakata.defaultPermission(task.vendor, cwd),
-            () => ({ settings: (stateRef.current ?? current).settings, launch: wantedWith((stateRef.current ?? current).settings) }),
-          )
-    const view = newSessionView(current.settings, task.vendor)
-    const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now(), view }
-    const { session } = addStartedSession(stateRef.current ?? current, '', input)
-    update((s) => addStartedSession(s, '', input).state)
-    window.oyakata.setUnread(session.id, true)
-    if (task.worktree && worktree) setUpWorktree(stateRef, update, session.id, worktree, task.cwd)
-    terminals.startHidden(session)
-    terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [] })
-    if (!document.hasFocus()) {
-      window.oyakata.notify({ sessionId: session.id, title: t('Scheduled: {name}', { name: task.name }), body: t('Started in {folder}', { folder: folderName(cwd) }) })
-    }
-    return { ok: true, sessionId: session.id }
-  }
+  useScheduledStarts(stateRef, update)
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
   const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
   const openChatEditorRef = useRef<(file: OpenChatEditor) => void>(() => {})
@@ -675,239 +538,9 @@ export function App() {
       offReopen()
     }
   }, [])
-  // What a phone asked this window to do in a session's terminal: send a message, type keys, or
-  // stop (Esc), as the chat here does. A session not drawn here is taken up first, unseen.
-  useEffect(() => {
-    let taking = false
-    const take = async () => {
-      if (taking) return
-      taking = true
-      try {
-        for (;;) {
-          const acts = await window.oyakata.phoneActs()
-          if (!acts.length) break
-          for (const a of acts) {
-            const since = Date.now()
-            // A message from another session not typed in: the main process is told why (see typeMail).
-            const report = (done: boolean | 'unsure') => {
-              const why = done === false && a.act.kind === 'mail' ? (terminals.mailNotTypedWhy(a.sessionId, since) ?? 'drawing') : undefined
-              window.oyakata.phoneActDone(a.n, done, why)
-            }
-            const doing = doPhoneAct(a.sessionId, a.act).catch(() => false as const)
-            // One typed into Claude Code's turn under way is done once seen sent, which may take
-            // minutes (a screen of its own over its input box): the acts after it go meanwhile.
-            if (a.act.kind === 'mail' && a.act.midTurn) void doing.then(report)
-            else report(await doing)
-          }
-        }
-      } finally {
-        taking = false
-      }
-    }
-    void take()
-    return window.oyakata.onPhoneActsWaiting(() => void take())
-  }, [])
-  const doPhoneAct = async (sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct): Promise<boolean | 'unsure'> => {
-    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-    for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
-    const session = stateRef.current?.sessions.find((s) => s.id === sessionId)
-    if (!session) return false
-    // Drawn here or not, it may only now be taking the terminal up (a window just made again).
-    if (!terminals.drawsHere(sessionId)) terminals.startHidden(session)
-    for (let i = 0; i < 100 && (!terminals.drawsHere(sessionId) || terminals.statusOf(sessionId) === 'not-started'); i++) await wait(100)
-    if (!terminals.drawsHere(sessionId)) return false
-    if (act.kind === 'escape') {
-      terminals.sendEscape(sessionId)
-      return true
-    }
-    if (act.kind === 'keys') return terminals.typeKeys(sessionId, act.steps)
-    // A message from another session (`oyakata session send`): only if the agent is at rest now, or
-    // (Claude Code at work) into the turn under way, its input box free.
-    if (act.kind === 'mail') return terminals.typeMail(sessionId, act.text, session.vendor, act.midTurn === true, act.checkOnly === true)
-    // Its /compact, asked from another session (`oyakata session compact`): only if the agent is at rest now.
-    if (act.kind === 'command') return terminals.typeAgentCommand(sessionId, act.text, session.vendor)
-    return terminals.sendMessage(sessionId, act.text, session.vendor)
-  }
-  // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
-  useEffect(
-    () =>
-      window.oyakata.onCliRequest((id, sessionId, request) => {
-        if (request.kind === 'session-new') {
-          void startFromCliRef.current(request, sessionId).then(
-            (reply) => window.oyakata.answerCli(id, reply),
-            (e: unknown) => window.oyakata.answerCli(id, { ok: false, message: `oyakata: the session could not be started (${e instanceof Error ? e.message : String(e)})` }),
-          )
-          return
-        }
-        const current = stateRef.current
-        if (!current) return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: the app is still loading' })
-        if (request.kind === 'open') {
-          const { reply } = addFileTab(current, sessionId, request.file)
-          if (reply.ok) update((s) => addFileTab(s, sessionId, request.file).state)
-          return window.oyakata.answerCli(id, reply)
-        }
-        if (request.kind === 'open-change' || request.kind === 'open-changed-files') {
-          const session = current.sessions.find((s) => s.id === sessionId && s.cwd === request.folder)
-          if (!session || !workbenchForSession(current, sessionId)) {
-            return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: no workbench shows this session in that folder' })
-          }
-          if (request.kind === 'open-change') {
-            setCliChanges((pending) => new Map(pending).set(sessionId, request))
-            const result = { path: request.file.path, scope: request.scope }
-            const message = request.json ? JSON.stringify(result) : `Prepared the ${request.scope} diff for ${request.file.path} in Changes`
-            return window.oyakata.answerCli(id, { ok: true, message })
-          }
-          if (request.files.length > 0) {
-            update((s) => request.files.reduceRight((next, file) => addFileTab(next, sessionId, file).state, s))
-          }
-          const result = { files: request.files, more: request.more }
-          const message = request.json ? JSON.stringify(result) : request.files.length === 0
-            ? 'No changed files to open'
-            : `${request.files.length} changed file(s) available as tabs${request.more ? ' (more files remain)' : ''}`
-          return window.oyakata.answerCli(id, { ok: true, message })
-        }
-        const now = Date.now()
-        const { reply } = applyCliRequest(current, sessionId, request, now)
-        if (reply.ok) update((s) => applyCliRequest(s, sessionId, request, now).state)
-        window.oyakata.answerCli(id, reply)
-      }),
-    [update],
-  )
-  // `oyakata session new`: who started a session lately (for the limit on how many), and the handler.
-  const recentStarts = useRef<{ at: number; by: string }[]>([]).current
-  const startFromCliRef = useRef<(request: SessionNewRequest, callerId: string) => Promise<CliReply>>(async () => ({ ok: false, message: 'oyakata: the app is still loading' }))
-  /**
-   * A session started from another (`oyakata session new`): checked against the rules (how many
-   * lately, how loose), made in its folder (in a new worktree, or one there already), added as a
-   * tab beside its caller without changing what is shown, unread, and started at once.
-   */
-  startFromCliRef.current = async (request, callerId) => {
-    const current = stateRef.current
-    if (!current) return { ok: false, message: 'oyakata: the app is still loading' }
-    const caller = current.sessions.find((s) => s.id === callerId)
-    if (!caller) return { ok: false, message: 'oyakata: this session is no longer in the app' }
-    const at = Date.now()
-    const refusal = sessionNewRefusal(recentStarts, callerId, at)
-    if (refusal) return { ok: false, message: refusal }
-    // Counted at once, before anything is waited for, so requests sent together each see the
-    // others; taken back when no session comes of it.
-    const mark = { at, by: callerId }
-    recentStarts.splice(0, recentStarts.length, ...recentStarts.filter((r) => at - r.at < 60_000), mark)
-    let started = false
-    try {
-      // An agent read as ended leaves the shell it ran in: whatever runs the command there now
-      // is not the agent (the shell itself also says so; see CLI_AGENT_ENDED_VAR).
-      const asked = terminals.statusOf(callerId) === 'exited' ? { ...request, callerEnded: true as const } : request
-      const reply = await startFromCli(asked, caller, current)
-      started = reply.ok
-      return reply
-    } finally {
-      const counted = recentStarts.indexOf(mark)
-      if (!started && counted >= 0) recentStarts.splice(counted, 1)
-    }
-  }
-  /** Makes and starts the session `oyakata session new` asked for, once it may (see startFromCliRef). */
-  const startFromCli = async (request: SessionNewRequest, caller: Session, current: AppState): Promise<CliReply> => {
-    const callerId = caller.id
-    const vendor = request.agent
-    // A report is typed into the caller: in a shell, it would run as a command.
-    if (request.report && caller.vendor === 'shell') return { ok: false, message: 'oyakata: --report tells an agent; this session is a shell' }
-    const defaults = newSessionDefaults(current.settings, vendor)
-    // Each agent's own default, as its settings set it: the caller's runs in it when none was
-    // chosen, and the new one starts in it when the app passes none.
-    const [callerDefault, startedDefault] = await Promise.all([
-      window.oyakata.defaultPermission(caller.vendor, caller.cwd),
-      window.oyakata.defaultPermission(vendor, request.cwd ?? caller.cwd),
-    ])
-    const permission = sessionNewPermission(caller, request, defaults, { caller: callerDefault, started: startedDefault }, allowsSkippingPermissions(current.settings))
-    if ('error' in permission) return { ok: false, message: permission.error }
-    let cwd = request.cwd ?? caller.cwd
-    // One given with --cwd was found there already; the caller's own may have gone since.
-    if ((await window.oyakata.missingFolders([cwd])).length) return { ok: false, message: `oyakata: the folder is not there: ${cwd}` }
-    let worktree: SessionWorktree | undefined
-    if (request.worktree === 'new') {
-      const made = await window.oyakata.createWorktree(cwd, worktreeOptions(stateRef.current?.settings))
-      if (!made.ok) return { ok: false, message: `oyakata: the worktree could not be made: ${made.error}` }
-      worktree = { root: made.root, path: made.path, branch: made.branch }
-      cwd = made.cwd
-    } else if (request.worktree) {
-      const want = request.worktree
-      const list = await window.oyakata.listWorktrees(cwd)
-      const found = list?.worktrees.find((w) => folderName(w.path) === want || (isFolderIn(want, w.path) && isFolderIn(w.path, want)))
-      if (!list || !found) {
-        const there = list?.worktrees.map((w) => folderName(w.path)).join(', ')
-        return { ok: false, message: `oyakata: no worktree "${want}" in the repository of ${cwd}${there ? ` (there are: ${there})` : ''}` }
-      }
-      worktree = { root: list.root, path: found.path, branch: found.branch, existing: true }
-      cwd = found.path
-    } else {
-      // A folder in a worktree there already: kept as such, never deleted with the session.
-      worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
-    }
-    // Decided again on the settings as they are now and the agent's own default where it runs: a worktree
-    // is another folder, and the settings may have changed while all this was read.
-    const ranIn = vendor === 'shell' ? {} : await window.oyakata.defaultPermission(vendor, cwd)
-    // Everything else is taken now, after the last wait, from one state.
-    const latest = stateRef.current ?? current
-    const latestDefaults = newSessionDefaults(latest.settings, vendor)
-    const finalPermission = sessionNewPermission(caller, request, latestDefaults, { caller: callerDefault, started: ranIn }, allowsSkippingPermissions(latest.settings))
-    if ('error' in finalPermission) {
-      // A worktree made for this request is not left behind. Taken away without discarding anything: work
-      // written in it since stays (and says so); the branch goes only if git finds it merged, so commits made on it stay.
-      if (request.worktree === 'new' && worktree) {
-        const removed = await window.oyakata.removeWorktree(worktree.root, worktree.path, worktree.branch)
-        if (!removed.ok) return { ok: false, message: `${finalPermission.error} (the worktree made for it is still there: ${worktree.path})` }
-        // Only the branch stays: git did not find it merged, so it holds commits (or something else is on it).
-        if (removed.branch === 'kept-unmerged') return { ok: false, message: `${finalPermission.error} (its branch ${worktree.branch} was kept: it is not merged)` }
-      }
-      return { ok: false, message: finalPermission.error }
-    }
-    const launch = vendor === 'shell' ? undefined : { ...latestDefaults, ...(finalPermission.permission ? { permission: finalPermission.permission } : {}) }
-    const view = newSessionView(latest.settings, vendor, request.view)
-    const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now(), view }
-    const { session } = addStartedSession(stateRef.current ?? current, callerId, input)
-    update((s) => addStartedSession(s, callerId, input).state)
-    // Unread until it is looked at: the main process keeps the mark.
-    window.oyakata.setUnread(session.id, true)
-    if (request.worktree === 'new' && worktree) setUpWorktree(stateRef, update, session.id, worktree, request.cwd ?? caller.cwd)
-    terminals.startHidden(session)
-    if (request.message) terminals.sendWhenReady(session.id, request.message, undefined, { vendor, attachments: [] })
-    // Seen at once in the window (an unread tab and row); from elsewhere, said by the computer too.
-    if (!document.hasFocus()) {
-      window.oyakata.notify({ sessionId: session.id, title: t('{caller} started {title}', { caller: caller.title, title: session.title }), body: t('In {folder}', { folder: folderName(cwd) }) })
-    }
-    const mode = launch?.permission ? permissionChoices(vendor).find((c) => c.id === launch.permission)?.label : undefined
-    const where = worktree ? (worktree.existing ? `, in the worktree ${folderName(worktree.path)}` : `, in a new worktree ${folderName(worktree.path)} (branch ${worktree.branch})`) : ''
-    const how = [vendorById(vendor).label, mode].filter(Boolean).join(', ')
-    const reports = request.report ? '; it tells this session each time it finishes a turn or waits for a person' : ''
-    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${finalPermission.note ? `; ${finalPermission.note}` : ''}${reports}`, started: session.id }
-  }
-  // Names given with Claude Code's `/rename` show on the tab (the later of that and the command wins).
-  const [claudeNames, setClaudeNames] = useState<ClaudeNames>({ chosen: [], current: [] })
-  const claudeNamesRef = useRef(claudeNames)
-  claudeNamesRef.current = claudeNames
-  useEffect(() => {
-    void window.oyakata.claudeNames().then(setClaudeNames)
-    return window.oyakata.onClaudeNames(setClaudeNames)
-  }, [])
-  // Also when a session learns its conversation ID, after the names arrived.
-  const conversationKey = state?.sessions.map((s) => s.vendorSessionId ?? '').join(',')
-  useEffect(() => {
-    if (conversationKey !== undefined) update((s) => applyChosenNames(s, claudeNames.chosen))
-  }, [claudeNames, conversationKey, update])
-  const [codexNames, setCodexNames] = useState<[string, string][]>([])
-  useEffect(() => {
-    let received = false
-    const off = window.oyakata.onCodexNames((names) => {
-      received = true
-      setCodexNames(names)
-    })
-    void window.oyakata.codexNames().then((names) => { if (!received) setCodexNames(names) })
-    return () => { received = true; off() }
-  }, [])
-  useEffect(() => {
-    if (conversationKey !== undefined) update((s) => applyCodexThreadNames(s, codexNames))
-  }, [codexNames, conversationKey, update])
+  usePhoneActs(stateRef)
+  useCliRequests(stateRef, update, setCliChanges)
+  const { claudeNamesRef } = useAgentNames(state, update)
 
   // Esc in a chat stops that chat's agent while it works, whichever pane has the focus. It
   // comes after the chat's own uses of Esc (closing a picker), which mark the key as taken, and
