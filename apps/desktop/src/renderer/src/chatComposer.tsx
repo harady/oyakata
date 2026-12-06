@@ -414,7 +414,7 @@ export function Composer(props: {
       setText(suggestion)
       return
     }
-    if (e.key === 'ArrowUp' && session.vendor === 'codex' && !chatTerminal().remote &&
+    if (e.key === 'ArrowUp' && !chatTerminal().remote &&
         !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey &&
         e.currentTarget.value === '' && !attachments.length && !props.attachmentsLoading) {
       const prompt = props.previousPrompt()
