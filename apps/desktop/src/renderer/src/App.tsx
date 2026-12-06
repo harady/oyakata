@@ -5,7 +5,6 @@ import {
   newSessionView,
   handOffSession,
   shellBeside,
-  worktreeSetup,
   githubWorkItem,
   setupLaunch,
   shellLaunch,
@@ -159,7 +158,6 @@ import {
   type LayoutNode,
   type ChatAttachment,
   type PullRequest,
-  type PullRequestCheck,
   type Session,
   type Workbench,
   type MobileAct,
@@ -201,11 +199,14 @@ import { hasFileEdits, setEditorFinalNewline } from './editorDocument'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { useAppearance } from './appearance'
-import { canStopCommandPreview, CHECKS_RUNNING_LOOK_MS, closeFileTabs, countBadge, fileList, openPullRequests, PULL_REQUEST_LOOK_MS, removeQuestion, sessionFolder, showsChat, STATE_SEND_MS, wakesOnOpen, WORKTREE_LOOK_MS, type CommandPreview } from './appHelpers'
+import { canStopCommandPreview, closeFileTabs, countBadge, fileList, removeQuestion, sessionFolder, showsChat, STATE_SEND_MS, wakesOnOpen, type CommandPreview } from './appHelpers'
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
 import type { ContinueIn, DragSource, NewTabSearch } from './appTypes'
 import { Sidebar } from './sidebar'
 import { LayoutView, markPanesShown, Pane } from './pane'
+import { setUpWorktree } from './appHooks/setUpWorktree'
+import { useGoneFolders } from './appHooks/useGoneFolders'
+import { usePullRequests } from './appHooks/usePullRequests'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
@@ -428,17 +429,9 @@ export function App() {
   }, [toShow, state])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
-  // A new worktree's setup command, when its project has one: run in a shell beside the session
-  // that works there (see terminals.runSetup).
-  const setUpWorktree = (sessionId: string, tree: SessionWorktree, from?: string) => {
-    const settings = stateRef.current?.settings
-    const setup = worktreeSetup(settings, from ? [tree.root, from] : [tree.root], window.oyakata.platform)
-    if (!setup) return
-    const shellId = newId('s')
-    const launch = setupLaunch(setup.command, window.oyakata.platform, shellLaunch(settings))
-    terminals.runSetup(sessionId, shellId, { ...launch, worktree: tree }, setup.wait === true)
-    update((s) => shellBeside(s, sessionId, { title: t('Setup: {branch}', { branch: tree.branch }), id: shellId })?.state ?? s)
-  }
+  // Remember each session's vendor conversation so the next launch resumes it.
+  const stateRef = useRef<AppState | null>(null)
+  stateRef.current = state
   // Succeeded: its shell has nothing more to show.
   useEffect(
     () =>
@@ -448,113 +441,8 @@ export function App() {
       }),
     [update],
   )
-  // Sessions' folders that are not there: a worktree taken away outside the app (`git worktree
-  // remove`), a folder moved or renamed, a drive not connected. Looked for at the start,
-  // whenever the window comes back to the front, and every few seconds.
-  const [goneFolders, setGoneFolders] = useState<ReadonlySet<string>>(new Set())
-  const folderPaths = state ? [...new Set(state.sessions.flatMap((s) => (s.draft || s.archived ? [] : [sessionFolder(s)])))].sort().join('\n') : ''
-  useEffect(() => {
-    const paths = folderPaths ? folderPaths.split('\n') : []
-    let live = true
-    // One look at a time; none while the window is hidden (it looks again when it comes back).
-    let looking = false
-    const look = () => {
-      if (looking || document.hidden) return
-      looking = true
-      void window.oyakata.missingFolders(paths).then((gone) => {
-        looking = false
-        if (!live) return
-        setGoneFolders((before) => (before.size === gone.length && gone.every((g) => before.has(g)) ? before : new Set(gone)))
-      })
-    }
-    look()
-    if (!paths.length) return
-    const timer = setInterval(look, WORKTREE_LOOK_MS)
-    window.addEventListener('focus', look)
-    document.addEventListener('visibilitychange', look)
-    const stop = terminals.onStatus((_id, status) => status === 'exited' && look())
-    return () => {
-      live = false
-      clearInterval(timer)
-      window.removeEventListener('focus', look)
-      document.removeEventListener('visibilitychange', look)
-      stop()
-    }
-  }, [folderPaths])
-  const folderGone = useCallback((s: Session) => !s.draft && goneFolders.has(sessionFolder(s)), [goneFolders])
-  // A session whose folder comes back (a drive connected again, a folder put back) starts
-  // again, as it would have: its start was refused while the folder was not there.
-  const wasGone = useRef<ReadonlySet<string>>(new Set())
-  useEffect(() => {
-    const before = wasGone.current
-    wasGone.current = goneFolders
-    if (!state) return
-    for (const s of state.sessions) {
-      if (!s.draft && !s.archived && before.has(sessionFolder(s)) && !goneFolders.has(sessionFolder(s)) && terminals.refusedForMissingFolder(s.id) && terminals.looksAfter(s.id)) terminals.restart(s)
-    }
-    // Only when the folders found missing change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [goneFolders])
-  // The pull requests of the sessions' branches (sessions in a worktree, which know their branch):
-  // looked up at the start, every two minutes and when the window comes back, never while hidden.
-  const [pulls, setPulls] = useState<Record<string, Record<string, PullRequest>>>({})
-  const readChecksRef = useRef<(items: { root: string; number: number }[]) => void>(() => {})
-  const pullRoots = state ? [...new Set(state.sessions.flatMap((s) => (s.worktree?.branch && !s.draft ? [s.worktree.root] : [])))].sort().join('\n') : ''
-  useEffect(() => {
-    if (!pullRoots) return
-    const roots = pullRoots.split('\n')
-    let live = true
-    let last = 0
-    const look = (force: boolean) => {
-      if (document.hidden || (!force && Date.now() - last < PULL_REQUEST_LOOK_MS)) return
-      last = Date.now()
-      void window.oyakata.pullRequests(roots).then((found) => {
-        if (!live) return
-        setPulls(found)
-        // With them, the checks of the open ones (only those of sessions' branches).
-        readChecksRef.current(openPullRequests(stateRef.current?.sessions ?? [], found))
-      })
-    }
-    look(true)
-    const timer = setInterval(() => look(false), PULL_REQUEST_LOOK_MS)
-    const onBack = () => look(false)
-    window.addEventListener('focus', onBack)
-    document.addEventListener('visibilitychange', onBack)
-    return () => {
-      live = false
-      clearInterval(timer)
-      window.removeEventListener('focus', onBack)
-      document.removeEventListener('visibilitychange', onBack)
-    }
-  }, [pullRoots])
-  const pullRequestOf = useCallback((s: Session) => (s.worktree?.branch ? pulls[s.worktree.root]?.[s.worktree.branch] : undefined), [pulls])
-  // The checks (CI) of the open ones, read with them; while some run and the session is shown in a
-  // pane here, every minute too. Never while the window is hidden.
-  const [checks, setChecks] = useState<Record<string, PullRequestCheck[]>>({})
-  const readChecks = useCallback((items: { root: string; number: number }[]) => {
-    if (items.length) void window.oyakata.pullRequestChecks(items).then((found) => setChecks((before) => ({ ...before, ...found })))
-  }, [])
-  const checksOf = useCallback((s: Session) => {
-    const pr = pullRequestOf(s)
-    return pr && s.worktree ? checks[`${s.worktree.root}\n${pr.number}`] : undefined
-  }, [pullRequestOf, checks])
-  const shownHereIds = state ? new Set(panesOf(activeWorkbench(state).layout).flatMap((pane) => (pane.sessionId ? [pane.sessionId] : []))) : new Set<string>()
-  const runningChecks = state
-    ? openPullRequests(state.sessions, pulls, shownHereIds)
-        .map((i) => `${i.root}\n${i.number}`)
-        .filter((key) => checks[key]?.some((c) => c.state === 'pending'))
-        .sort()
-        .join('\t')
-    : ''
-  readChecksRef.current = readChecks
-  useEffect(() => {
-    if (!runningChecks) return
-    const items = runningChecks.split('\t').map((key) => ({ root: key.slice(0, key.lastIndexOf('\n')), number: Number(key.slice(key.lastIndexOf('\n') + 1)) }))
-    const timer = setInterval(() => {
-      if (!document.hidden) readChecks(items)
-    }, CHECKS_RUNNING_LOOK_MS)
-    return () => clearInterval(timer)
-  }, [runningChecks, readChecks])
+  const { folderGone, setGoneFolders } = useGoneFolders(state)
+  const { setPulls, pullRequestOf, checksOf, readChecks } = usePullRequests(state, stateRef)
   // Each session's status, as where it runs keeps it. What a change calls for (unread, the
   // computer's notification, "Last updated") is decided by the main process (see main/attention.ts).
   useEffect(() => terminals.onStatus((id, status) => setStatuses((prev) => ({ ...prev, [id]: status }))), [])
@@ -587,9 +475,6 @@ export function App() {
     window.oyakata.setBadge(unread, unread ? countBadge(unread) : null, t('{n} unread', { n: unread }))
   }, [unread])
 
-  // Remember each session's vendor conversation so the next launch resumes it.
-  const stateRef = useRef<AppState | null>(null)
-  stateRef.current = state
   // The browser pages whose tab was closed, to open again (Ctrl+Shift+T). Kept in memory only: not saved.
   const closedPages = useRef<{ seen: BrowserPage[] | undefined; list: string[] }>({ seen: undefined, list: [] })
   const browserPagesNow = state?.browserPages
@@ -756,7 +641,7 @@ export function App() {
     const { session } = addStartedSession(stateRef.current ?? current, '', input)
     update((s) => addStartedSession(s, '', input).state)
     window.oyakata.setUnread(session.id, true)
-    if (task.worktree && worktree) setUpWorktree(session.id, worktree, task.cwd)
+    if (task.worktree && worktree) setUpWorktree(stateRef, update, session.id, worktree, task.cwd)
     terminals.startHidden(session)
     terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [] })
     if (!document.hasFocus()) {
@@ -984,7 +869,7 @@ export function App() {
     update((s) => addStartedSession(s, callerId, input).state)
     // Unread until it is looked at: the main process keeps the mark.
     window.oyakata.setUnread(session.id, true)
-    if (request.worktree === 'new' && worktree) setUpWorktree(session.id, worktree, request.cwd ?? caller.cwd)
+    if (request.worktree === 'new' && worktree) setUpWorktree(stateRef, update, session.id, worktree, request.cwd ?? caller.cwd)
     terminals.startHidden(session)
     if (request.message) terminals.sendWhenReady(session.id, request.message, undefined, { vendor, attachments: [] })
     // Seen at once in the window (an unread tab and row); from elsewhere, said by the computer too.
@@ -1474,7 +1359,7 @@ export function App() {
       update((s) => startDraft(s, session.id, { message, view, worktree }))
       if (session.launch?.model) window.oyakata.rememberModel(session.vendor, session.launch.model)
       // Before the pane draws the session, so one that waits for it does not start first.
-      if (useWorktree && worktree) setUpWorktree(session.id, worktree, session.cwd)
+      if (useWorktree && worktree) setUpWorktree(stateRef, update, session.id, worktree, session.cwd)
       // The first message, with its attached files, goes in once the agent has started and gone quiet.
       if (message.trim() || attachments.length) terminals.sendWhenReady(session.id, message, undefined, { vendor: session.vendor, attachments })
       else setTimeout(() => terminals.focusSession(session.id), 0)
@@ -1490,7 +1375,7 @@ export function App() {
       if (!tree) return null
       const made = await window.oyakata.makeWorktreeAgain(tree.root, tree.path, tree.branch)
       if (!made.ok) return made.error
-      setUpWorktree(session.id, tree)
+      setUpWorktree(stateRef, update, session.id, tree)
       // Its folder is back: the session starts again, as for any folder that comes back.
       setGoneFolders((before) => {
         const next = new Set(before)
