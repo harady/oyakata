@@ -1,0 +1,60 @@
+# Changelog
+
+All notable changes to Oyakata are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - Unreleased
+
+The first release: a desktop workbench for running coding agents from several vendors side by side. Windows first; macOS and Linux are planned.
+
+### Added
+
+**Sessions and agents**
+- Run Claude Code, Codex, Grok Build and Antigravity sessions, or a plain shell, each as a tab marked with its agent. Other well-known agent CLIs found on the computer are offered too, and each agent can be given environment variables in Settings.
+- **New session** opens a page in a pane to choose the agent and the folder, optionally type a first message with images or files attached, and start it as a chat or in the terminal. The page shows whether each agent is installed and signed in, and says what to do next when it is not.
+- Start a session in a new git worktree of its repository, or in one that already exists. A worktree made for a session is removed with it, after asking about changes not yet committed.
+- A session whose folder is gone (moved, renamed, on a drive that is not connected) does not start somewhere else: it starts by itself when the folder is back, or you point it at the folder's new place and its conversation goes on.
+- Choose the model, effort and permission mode per session, and change them later from the chips at the bottom right of the pane. The chips name what the agent will actually run with, and follow changes made inside the agent.
+- Resume: Claude Code and Codex sessions pick their conversation up again after a restart, and one cut short mid-turn is asked to carry on.
+- Hand off a conversation to another vendor's agent, opened beside it in the same folder with the conversation so far as its first message.
+- Agents can use the `oyakata` command from any session's terminal to rename their session, start a new session beside their own, or ask another vendor's agent a question and read its answer.
+
+**Status at a glance**
+- Each session shows whether it is working, needs your approval or is waiting for you, in words as well as color, on its tab, in its message box and per workbench.
+- When an agent finishes or waits for you while you look elsewhere, you get a system notification, the session turns bold as unread, and the taskbar button counts the unread ones.
+- A bar along the bottom shows how much of each subscription limit has been used and when it resets, where the vendor provides a way to read it. It can keep the computer awake while agents work (off by default).
+- Subagents an agent runs are listed under its session while they work.
+
+**Chat view**
+- Show Claude Code and Codex sessions as a chat next to their terminal, with Markdown tables, images and Mermaid diagrams.
+- Answer permission prompts, questions and plan approvals in the chat.
+- Attach images and files, pick commands, skills and files with `/` and `@`, send a queued message right away, quote part of a reply, and open a file path or image from a reply in the app.
+- A run of tool calls folds into one row, a finished turn keeps just its answer, the agent's to-do list sits above the message box, and the files a turn changed are listed with line counts and diffs you can step through.
+
+**Workbench**
+- Split the window freely (drag borders, drop sessions on pane edges), make the panes the same size at once, and switch between workbenches without stopping anything.
+- Sessions run in a separate host process, so an update can be installed while they keep going.
+- Closing the window leaves the app running in the notification area; **Quit completely** ends it. Quitting while an agent works asks first.
+- A jump palette (Ctrl+Shift+J) goes to any session, those waiting for you first, and keyboard shortcuts cover the common actions (Ctrl+/ lists them).
+- Pin sessions to the top of the list, rename them from their tab, and archive them (stopped and put away, conversation kept).
+
+**Git and GitHub**
+- A pane shows the branch its folder has checked out. A pane working in a worktree shows its changes as `+N −M` in its header, and opens a Changes panel beside it with what is not committed and what the branch has committed since the main line, each file's diff in place.
+- A session on a branch with a GitHub pull request shows its number in the color of its state. Its menu opens the pull request or changes its open or closed state after confirmation, and lists the repository's issues. These actions use the GitHub CLI.
+
+**Terminal**
+- Search the output with Ctrl+F, and Ctrl+click a web address or a file name (a file that could run is only shown in its folder).
+
+**Settings, language and updates**
+- A short, grouped settings screen: light or dark theme, terminal text size, defaults for new sessions. English and Japanese, following the system by default.
+- Installs for your user only, with no administrator rights, and updates itself: new versions download in the background, and nothing restarts until you choose to.
+- Opening, closing and resizing keep the window where you left it.
+
+### Security and privacy
+- Agents are run as the vendor's own, unmodified CLIs, signed in the way the vendor provides. Oyakata never handles their sign-in and never edits their user-wide settings; hooks and status lines go only to the sessions it starts.
+- Usage counts are optional and limited to documented, allowlisted daily totals with a random installation ID (see `docs/telemetry.md`).
+
+### Known limitations
+- The Windows installer is not code-signed yet, so SmartScreen asks the first time.
+- Antigravity status is estimated from terminal activity rather than reported by the agent.
