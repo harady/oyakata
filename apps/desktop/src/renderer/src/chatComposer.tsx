@@ -546,6 +546,17 @@ export function Composer(props: {
                   </button>
                 </>
               )}
+              {!m.lost && (
+                <button
+                  type="button"
+                  className="mini chat-sent-copy"
+                  aria-label={t('Copy message')}
+                  title={t('Copy message')}
+                  onClick={() => void window.oyakata.copyText(m.text)}
+                >
+                  ⧉
+                </button>
+              )}
               {m === firstQueued && working && !compacting && (
                 <button
                   type="button"
