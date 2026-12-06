@@ -11,6 +11,7 @@ import { ChipMenu, MenuItem } from './agents'
 import type { NoteTarget } from './diffNotes'
 import { t } from './i18n'
 import { useForAWhile } from './forAWhile'
+import { createListeners } from './listeners'
 
 /** What a pane is given to keep notes on its pages and send them (see App.tsx). */
 export interface PageNotesActions {
@@ -30,15 +31,11 @@ export interface PageNotesActions {
 const picking = new Set<string>()
 /** The note whose box takes the keyboard when it shows (the one just picked). */
 let fresh: string | null = null
-const listeners = new Set<() => void>()
+const { subscribe, tell } = createListeners()
 let version = 0
 const changed = () => {
   version++
-  for (const l of listeners) l()
-}
-const subscribe = (l: () => void) => {
-  listeners.add(l)
-  return () => listeners.delete(l)
+  tell()
 }
 
 /** Picks a part of the page and makes a note of it, with its picture; again stops the pick. */

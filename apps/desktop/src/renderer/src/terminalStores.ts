@@ -1,11 +1,12 @@
 import { mergeAgentInfo, type AgentChild, type AgentInfo } from '@oyakata/core'
+import { createListeners } from './listeners'
 
 // --- Subagents ----------------------------------------------------------------------
 // The subagents each session's agent runs now (see core's subagents), for the sidebar.
 
 export const NO_CHILDREN: readonly AgentChild[] = []
 const children = new Map<string, readonly AgentChild[]>()
-const childListeners = new Set<() => void>()
+const childListeners = createListeners()
 let childrenChanges = 0
 
 export function setChildren(id: string, list: readonly AgentChild[]): void {
@@ -13,7 +14,7 @@ export function setChildren(id: string, list: readonly AgentChild[]): void {
   if (list.length) children.set(id, list)
   else children.delete(id)
   childrenChanges += 1
-  for (const l of childListeners) l()
+  childListeners.tell()
 }
 
 export function childrenOf(sessionId: string): readonly AgentChild[] {
@@ -27,8 +28,7 @@ export function childrenVersion(): number {
 
 /** Called whenever any session's subagents change. */
 export function onChildren(listener: () => void): () => void {
-  childListeners.add(listener)
-  return () => childListeners.delete(listener)
+  return childListeners.subscribe(listener)
 }
 
 // --- What an agent says about itself -------------------------------------------
