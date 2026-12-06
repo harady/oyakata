@@ -14,6 +14,7 @@ import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
 import { parseRepositoryPreferences, type RepositoryPreference } from './repositoryPreferences.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
 import { parseQuickCommands, type QuickCommand } from './quickCommands.ts'
+import { validShortcutKeyChoices, type ShortcutKeyChoices } from './keyboardShortcuts.ts'
 import { cleanTerminalPalette, type TerminalPalette } from './terminalPalette.ts'
 
 export type ThemeSetting = 'system' | 'light' | 'dark'
@@ -251,6 +252,8 @@ export interface AppSettings {
   notifyFinished?: false | 'sound'
   /** When an agent needs the user: absent means the OS notification, false means the unread mark only. */
   notifyNeedsYou?: false | 'sound'
+  /** Keys chosen for shortcuts in place of the ones the list gives. Missing means none were changed. */
+  shortcutKeys?: ShortcutKeyChoices
   /** Serve the phone's page (see mobile.ts). Missing means no: it is opened only when asked. */
   mobile?: true
 }
@@ -495,6 +498,8 @@ export function updateSettings(
     notifyFinished?: boolean | 'sound'
     terminalClipboardWrites?: boolean
     terminalYenBackslash?: boolean
+    /** Replaces all the chosen keys; empty or missing removes them. */
+    shortcutKeys?: ShortcutKeyChoices
     browserLinksInApp?: boolean
     terminalUrlClick?: 'menu' | NonNullable<AppSettings['terminalUrlClick']>
     cleanBrowserUserAgent?: boolean
@@ -625,6 +630,11 @@ export function updateSettings(
   if ('terminalClipboardWrites' in patch) {
     if (patch.terminalClipboardWrites === false) next.terminalClipboardWrites = false
     else delete next.terminalClipboardWrites
+  }
+  if ('shortcutKeys' in patch) {
+    const shortcutKeys = validShortcutKeyChoices(patch.shortcutKeys)
+    if (shortcutKeys) next.shortcutKeys = shortcutKeys
+    else delete next.shortcutKeys
   }
   if ('terminalYenBackslash' in patch) {
     if (patch.terminalYenBackslash === true) next.terminalYenBackslash = true
@@ -901,6 +911,8 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.notifyFinished === false || r.notifyFinished === 'sound') settings.notifyFinished = r.notifyFinished
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
   if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
+  const shortcutKeys = validShortcutKeyChoices(r.shortcutKeys)
+  if (shortcutKeys) settings.shortcutKeys = shortcutKeys
   if (r.browserLinksInApp === true) settings.browserLinksInApp = true
   if (r.terminalUrlClick === 'open' || r.terminalUrlClick === 'modifier') settings.terminalUrlClick = r.terminalUrlClick
   if (r.cleanBrowserUserAgent === true) settings.cleanBrowserUserAgent = true

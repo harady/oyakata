@@ -98,7 +98,6 @@ import {
   moveTab,
   paneHolding,
   tabsOf,
-  matchShortcut,
   type JumpItem,
   type SessionWorktree,
   type ShortcutId,
@@ -217,6 +216,7 @@ import { MenuSub } from './menuSub'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
+import { matchAppShortcut, setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { ConversationVisits } from './conversationVisits'
@@ -1306,6 +1306,7 @@ export function App() {
   if (!state || !active || !activePane) return <div className="loading">{t('Loading…')}</div>
   // Every text below is drawn in this language (see i18n.ts).
   setLanguage(resolvedLanguage(state.settings, systemLanguage()))
+  setShortcutChoices(state.settings?.shortcutKeys)
 
   const wb = active
   const sessionsById = new Map(state.sessions.map((s) => [s.id, s]))
@@ -2444,7 +2445,7 @@ export function App() {
       <UsageBar state={state} update={update} />
       <ImageViewer />
       {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
-      {overlay === 'shortcuts' && <ShortcutSheet onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}
+      {overlay === 'shortcuts' && <ShortcutSheet choices={state.settings?.shortcutKeys} onChoose={(shortcutKeys) => update((s) => updateSettings(s, { shortcutKeys }))} onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}
       {overlay === 'resources' && (
         <SessionResources
           sessions={state.sessions}
@@ -5241,7 +5242,7 @@ function Pane(props: {
               onKeyDown={chat && !isDraft ? (event) => {
                 const target = event.target
                 if (event.defaultPrevented || !(target instanceof Element) || !event.currentTarget.contains(target)) return
-                const id = matchShortcut(event.nativeEvent)
+                const id = matchAppShortcut(event.nativeEvent)
                 if (id === 'pinChat' || id === 'renameChat') {
                   event.preventDefault()
                   event.stopPropagation()

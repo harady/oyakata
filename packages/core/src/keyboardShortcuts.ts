@@ -221,3 +221,116 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
   if (!shift && e.key === '0') return 'resetZoom'
   return null
 }
+
+/** The keys a person chose for some shortcuts, by shortcut, as the sheet shows them (`Ctrl+Shift+K`). */
+export type ShortcutKeyChoices = Partial<Record<ShortcutId, string>>
+
+interface KeyCombo {
+  ctrl: boolean
+  alt: boolean
+  shift: boolean
+  key: string
+}
+
+const NAMED_KEYS = ['Esc', 'Enter', 'Tab', 'Space', 'Backspace', 'Delete', 'Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'] as const
+const FUNCTION_KEY = /^F([1-9]|1[0-2])$/
+
+/**
+ * Reads `Ctrl+Alt+Shift+Key`. A chosen shortcut must hold Ctrl or Alt (or be a function key), so
+ * it never takes the keys typed into a box. Null when it is anything else.
+ */
+export function parseKeyCombo(text: string): KeyCombo | null {
+  const parts = text.split('+')
+  let key = parts.pop() ?? ''
+  if (key === '' && parts.length && parts[parts.length - 1] === '') {
+    parts.pop()
+    key = '+'
+  }
+  if (new Set(parts).size !== parts.length) return null
+  const combo: KeyCombo = { ctrl: false, alt: false, shift: false, key }
+  for (const part of parts) {
+    const word = part.toLowerCase()
+    if (word === 'ctrl') combo.ctrl = true
+    else if (word === 'alt') combo.alt = true
+    else if (word === 'shift') combo.shift = true
+    else return null
+  }
+  const named = (NAMED_KEYS as readonly string[]).includes(key) || FUNCTION_KEY.test(key)
+  if (!named && !/^[!-~]$/.test(key)) return null
+  if (key.length === 1) combo.key = key.toUpperCase()
+  if (!combo.ctrl && !combo.alt && !FUNCTION_KEY.test(key)) return null
+  return combo
+}
+
+/** The text a combination is stored and shown as, or null when it is not a usable shortcut. */
+export function normalizeKeyCombo(text: string): string | null {
+  const c = parseKeyCombo(text)
+  if (!c) return null
+  return [c.ctrl && 'Ctrl', c.alt && 'Alt', c.shift && 'Shift', c.key].filter(Boolean).join('+')
+}
+
+function eventKeyName(e: KeyPress): string {
+  if (e.key === 'Escape') return 'Esc'
+  if (e.key === ' ') return 'Space'
+  return e.key.length === 1 ? e.key.toUpperCase() : e.key
+}
+
+function comboMatches(c: KeyCombo, e: KeyPress): boolean {
+  if (e.metaKey || e.ctrlKey !== c.ctrl || e.altKey !== c.alt || e.getModifierState?.('AltGraph')) return false
+  if (c.key.length === 1) {
+    // Letters and digits go by the character typed (the key's place when it typed none of these).
+    if (/^[A-Z0-9]$/.test(c.key)) {
+      const place = /^[0-9]$/.test(c.key) ? `Digit${c.key}` : `Key${c.key}`
+      return e.shiftKey === c.shift && (ascii(e) ? e.key.toUpperCase() === c.key : e.code === place)
+    }
+    return e.shiftKey === c.shift && e.key === c.key
+  }
+  return e.shiftKey === c.shift && eventKeyName(e) === c.key
+}
+
+/** The shortcut a key press is, with the keys a person chose for some of them; null when none. */
+export function matchShortcutWith(e: KeyPress, choices?: ShortcutKeyChoices): ShortcutId | null {
+  if (choices && !e.isComposing && e.keyCode !== 229) {
+    for (const [id, keys] of Object.entries(choices) as [ShortcutId, string][]) {
+      const combo = parseKeyCombo(keys)
+      if (combo && comboMatches(combo, e)) return id
+    }
+  }
+  const id = matchShortcut(e)
+  // A shortcut moved to other keys no longer answers to its first ones.
+  return id && choices?.[id] ? null : id
+}
+
+/** The keys a shortcut answers to now. */
+export function shortcutKeysNow(shortcut: Shortcut, choices?: ShortcutKeyChoices): string {
+  return (shortcut.id && choices?.[shortcut.id]) || shortcut.keys
+}
+
+/**
+ * What already takes these keys, as its label, or null when they are free for `id`. Every row of the
+ * list counts, also those the app only lists (a key the chat box or the editor handles itself).
+ */
+export function shortcutKeysTakenBy(id: ShortcutId, keys: string, choices?: ShortcutKeyChoices): string | null {
+  const wanted = normalizeKeyCombo(keys)
+  if (!wanted) return null
+  for (const shortcut of SHORTCUTS) {
+    if (shortcut.id === id) continue
+    const now = shortcutKeysNow(shortcut, choices)
+    if (now.split(' / ').some((one) => normalizeKeyCombo(one) === wanted)) return shortcut.label
+  }
+  return null
+}
+
+/** The stored choices that can be kept: a known shortcut, usable keys, nothing else on them. */
+export function validShortcutKeyChoices(raw: unknown): ShortcutKeyChoices | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const ids = new Set(SHORTCUTS.flatMap((s) => (s.id ? [s.id] : [])))
+  const result: ShortcutKeyChoices = {}
+  for (const [id, keys] of Object.entries(raw as Record<string, unknown>)) {
+    if (!ids.has(id as ShortcutId) || typeof keys !== 'string') continue
+    const normalized = normalizeKeyCombo(keys)
+    if (!normalized || shortcutKeysTakenBy(id as ShortcutId, normalized, result)) continue
+    result[id as ShortcutId] = normalized
+  }
+  return Object.keys(result).length ? result : undefined
+}
