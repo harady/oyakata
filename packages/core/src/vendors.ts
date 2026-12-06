@@ -56,16 +56,19 @@ export const VENDORS: readonly Vendor[] = [
   // stream mode, whose branding guidelines keep the name Claude Code for Anthropic's own product).
   { id: 'claude', label: 'Claude', program: 'Claude Code', command: 'claude', setupUrl: 'https://code.claude.com/docs/en/setup', signIn: 'claude' },
   { id: 'codex', label: 'Codex', command: 'codex', setupUrl: 'https://developers.openai.com/codex/cli/', signIn: 'codex login' },
-  { id: 'grok', label: 'Grok Build', command: 'grok', setupUrl: 'https://docs.x.ai/build/overview', signIn: 'grok' },
+  { id: 'grok', label: 'Grok Build', command: 'grok', setupUrl: 'https://docs.grok.com/build/overview', signIn: 'grok' },
   { id: 'antigravity', label: 'Antigravity', command: 'agy', setupUrl: 'https://antigravity.google/docs/cli/install', signIn: 'agy' },
   { id: 'copilot', label: 'GitHub Copilot', command: 'copilot', extra: true },
   { id: 'opencode', label: 'OpenCode', command: 'opencode', extra: true },
+  // Its free sign-in moved to Antigravity (listed before the other CLIs); it keeps working with an API key.
   { id: 'gemini', label: 'Gemini CLI', command: 'gemini', extra: true },
-  { id: 'cursor', label: 'Cursor', command: 'cursor-agent', extra: true },
+  // The editor's agent is now a product of its own, so the name says it is the command-line one.
+  { id: 'cursor', label: 'Cursor CLI', command: 'cursor-agent', extra: true },
   { id: 'goose', label: 'Goose', command: 'goose', extra: true },
   { id: 'kilo', label: 'Kilo Code', command: 'kilo', extra: true },
   { id: 'qwen', label: 'Qwen Code', command: 'qwen', extra: true },
-  { id: 'kimi', label: 'Kimi', command: 'kimi', extra: true },
+  // Kimi Code CLI replaces the earlier kimi-cli; both start with `kimi`.
+  { id: 'kimi', label: 'Kimi Code', command: 'kimi', extra: true },
   { id: 'amp', label: 'Amp', command: 'amp', extra: true },
   { id: 'aider', label: 'Aider', command: 'aider', extra: true },
   { id: 'crush', label: 'Crush', command: 'crush', extra: true },
