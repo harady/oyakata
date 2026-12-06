@@ -5,6 +5,7 @@
 // then the app holds it. This file decides what is asked and what is typed; the app does the rest.
 
 import { allVendors, vendorById, type AppState, type Session, type VendorId } from './index.ts'
+import { vendorsWith } from './vendorAbilities.ts'
 import { STATUS_LABEL, type SessionStatus } from './status.ts'
 import type { PastTurn } from './history.ts'
 import { sessionsInLayout } from './layout.ts'
@@ -72,7 +73,7 @@ export const SESSION_READ_MAX_TURNS = 40
 /** The longest a turn is printed; the rest is cut. */
 export const SESSION_READ_TURN_CHARS = 4000
 /** The agents whose conversations can be read: those that keep them in files the app reads. */
-export const SESSION_READ_VENDORS = ['claude', 'codex', 'grok', 'antigravity'] as const
+export const SESSION_READ_VENDORS = vendorsWith('read')
 
 /** `oyakata session watch`: be told once when another session finishes its turn or waits for a person. */
 export interface SessionWatchRequest {

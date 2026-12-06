@@ -7,6 +7,7 @@
 
 export { VENDORS, allVendors, isCustomAgentId, newCustomAgentId, setCustomAgents, validCustomAgents, vendorById, vendorProgram, type CustomAgent, type CustomAgentId, type Vendor, type VendorId } from './vendors.ts'
 import { vendorById, type VendorId } from './vendors.ts'
+import { vendorSupports } from './vendorAbilities.ts'
 
 export interface Session {
   id: string
@@ -123,6 +124,7 @@ export * from './codexHooks.ts'
 export * from './grokHooks.ts'
 export * from './grokEvents.ts'
 export * from './resume.ts'
+export * from './vendorAbilities.ts'
 export * from './claudePeers.ts'
 export * from './branchChanges.ts'
 export * from './pullRequests.ts'
@@ -451,7 +453,7 @@ function copyConversationToTab(state: AppState, from: Session, id: string, chatT
 export function continueInChat(state: AppState, sessionId: string): AppState {
   return {
     ...state,
-    sessions: state.sessions.map((s) => (s.id === sessionId && (s.vendor === 'claude' || s.vendor === 'codex') && !s.draft ? { ...s, chatOnly: true, view: 'chat' } : s)),
+    sessions: state.sessions.map((s) => (s.id === sessionId && hasChatView(s.vendor) && !s.draft ? { ...s, chatOnly: true, view: 'chat' } : s)),
   }
 }
 
@@ -655,7 +657,7 @@ export function moveSession(state: AppState, id: string, cwd: string): AppState 
 
 /** Vendors whose conversation can be shown as a chat. Claude Code and Codex; the others follow. */
 export function hasChatView(vendor: VendorId): boolean {
-  return vendor === 'claude' || vendor === 'codex'
+  return vendorSupports(vendor, 'chat')
 }
 
 /** Shows a session as a chat or as its terminal. Both are views of the same running agent. */
@@ -816,8 +818,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     // Saved before the chosen mode was kept apart: the one it starts with stands for it, as it did.
     if (s.chosenPermissions !== true && !out.chosenPermission && cleanLaunch?.permission) out.chosenPermission = cleanLaunch.permission
     if (view === 'chat' && hasChatView(out.vendor)) out.view = 'chat'
-    if (chatOnly === true && (out.vendor === 'claude' || out.vendor === 'codex' || acpAgentArgs(out.vendor))) out.chatOnly = true
-    if ((out.vendor === 'claude' || out.vendor === 'codex') && !out.vendorSessionId && isValidVendorSessionId(forkOf)) {
+    if (chatOnly === true && (hasChatView(out.vendor) || acpAgentArgs(out.vendor))) out.chatOnly = true
+    if (hasChatView(out.vendor) && !out.vendorSessionId && isValidVendorSessionId(forkOf)) {
       out.forkOf = forkOf
       if ((out.vendor === 'claude' || out.chatOnly) && isValidVendorSessionId(forkAt)) out.forkAt = forkAt
     }

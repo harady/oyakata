@@ -19,11 +19,12 @@ import { defaultTitle, type AppState, type Session, type SessionView, type Vendo
 import { newId } from './ids.ts'
 import { cleanName } from './names.ts'
 import { isValidVendorSessionId } from './resume.ts'
+import { vendorsWith } from './vendorAbilities.ts'
 import { unarchiveSession } from './sessionFlags.ts'
 import { newSessionViewFields } from './settings.ts'
 import { isFolderIn, type SessionWorktree } from './worktrees.ts'
 
-export const HISTORY_VENDORS = ['claude', 'codex', 'grok', 'antigravity'] as const
+export const HISTORY_VENDORS = vendorsWith('history')
 export type HistoryVendor = (typeof HISTORY_VENDORS)[number]
 
 /** Whether the History tab lists this agent's conversations. */
