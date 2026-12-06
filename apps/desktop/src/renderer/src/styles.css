@@ -1396,6 +1396,9 @@ button.p-branch:hover { text-decoration: underline; }
 .s-pr.pr-draft { color: var(--muted); }
 .s-pr.pr-merged { color: var(--work); }
 .s-pr.pr-closed { color: var(--ask); }
+/* What the reviewers decided: a mark after the number (the words are in its tooltip). */
+.s-pr .pr-review-approved { color: var(--done); }
+.s-pr .pr-review-changes { color: var(--ask); }
 /* Renaming a session in place, as a workbench is renamed. */
 .session-edit { width: 100%; }
 /* Archived sessions, folded at the end of the list. */
