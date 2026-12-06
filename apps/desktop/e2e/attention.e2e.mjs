@@ -212,7 +212,7 @@ try {
   await markElsewhere()
   await until(page, async () => (await badge()) === 2)
   await page.keyboard.press('Control+Slash')
-  await page.getByRole('dialog', { name: 'Keyboard shortcuts' }).getByRole('button', { name: 'Mark all sessions as read' }).click()
+  await page.getByRole('dialog', { name: 'Keyboard shortcuts' }).getByRole('button', { name: 'Mark all sessions as read', exact: true }).click()
   check('the shortcut sheet can mark all sessions read too', await until(page, allRead))
   await page.keyboard.press('Escape')
 
