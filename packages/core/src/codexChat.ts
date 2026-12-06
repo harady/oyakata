@@ -218,7 +218,9 @@ export function parseCodexRolloutLine(line: string, fallbackId = 'line'): ChatEn
           .map((c) => str(c.image_url))
           .filter((u) => IMAGE_URL.test(u))
         if (!texts.length && !images.length) return []
-        return [{ kind: 'user', id, text: texts.join('\n\n'), images }]
+        // When it was recorded, as a Claude Code message keeps it (see ChatUser's `at`).
+        const at = Date.parse(str(entry.timestamp))
+        return [{ kind: 'user', id, text: texts.join('\n\n'), images, ...(Number.isNaN(at) ? {} : { at }) }]
       }
       if (payload.role === 'assistant') {
         const text = content.filter((c) => c.type === 'output_text').map((c) => str(c.text)).join('\n\n')

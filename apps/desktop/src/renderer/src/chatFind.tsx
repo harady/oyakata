@@ -77,7 +77,7 @@ export function rangeOfChatMatch(root: HTMLElement, match: ChatFindMatch): Range
   while (walker.nextNode()) {
     const node = walker.currentNode as Text
     if (!node.length || node.parentElement?.closest(
-      'button:not(.file-link), .chat-sent-now-label, .chat-rewind, .file-link-problem, .code-lang, .diagram, .language-mermaid',
+      'button:not(.file-link), .chat-sent-now-label, .chat-sent-at, .chat-rewind, .file-link-problem, .code-lang, .diagram, .language-mermaid',
     )) continue
     parts.push({ node, offset: text.length })
     text += node.data

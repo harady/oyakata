@@ -1,6 +1,6 @@
 // One message of a chat's conversation: what the user sent (with what was pasted, and the offer to
 // rewind to it), what the agent answered, and what a command printed.
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { parseSessionMail, type ChatItem, type Session } from '@oyakata/core'
 import { ChatFindTarget, Rewind, SentNow, type RewindRequest } from './chatContexts'
 import { compactNumber } from './chatFormat'
@@ -9,6 +9,7 @@ import { chatTerminal } from './chatTerminal'
 import { ChatImage, LineCounts, ThinkingRow, ToolRow } from './chatToolRows'
 import { t } from './i18n'
 import { SessionMailCard } from './sessionMailCard'
+import { agoText } from './usage'
 
 /** Text pasted into a message beside typed words: a card marked Pasted, its first lines until opened. */
 function PastedText(props: { text: string }) {
@@ -126,6 +127,33 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
   )
 }
 
+/**
+ * When a message was sent, beside its actions: the time since ("3 d ago"), counted again each time
+ * the pointer or the keyboard comes onto the message, so no clock runs for it; the date and time
+ * in full on hover.
+ */
+function SentTime(props: { at: number }) {
+  const ref = useRef<HTMLTimeElement>(null)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const message = ref.current?.closest('.chat-user')
+    if (!message) return
+    const update = () => setNow(Date.now())
+    message.addEventListener('pointerenter', update)
+    message.addEventListener('focusin', update)
+    return () => {
+      message.removeEventListener('pointerenter', update)
+      message.removeEventListener('focusin', update)
+    }
+  }, [])
+  const when = new Date(props.at)
+  return (
+    <time ref={ref} className="chat-sent-at" dateTime={when.toISOString()} title={when.toLocaleString()}>
+      {agoText(props.at, now)}
+    </time>
+  )
+}
+
 /** Finds the session a message came from by its name: what opens it, or null when it is gone. */
 export const NO_SENDER = (): null => null
 export const SenderOpener = createContext<(name: string) => (() => void) | null>(NO_SENDER)
@@ -146,6 +174,7 @@ export function ChatMessage(props: { item: ChatItem }) {
           </div>
         )
       }
+      const copyable = !!item.text && !chatTerminal().remote
       return (
         <div className={`chat-user${sentNow.has(item.id) ? ' sent-now' : ''}`} data-chat-find-current={findCurrent ? '' : undefined}>
           {sentNow.has(item.id) && <span className="chat-sent-now-label">{t('Sent now')}</span>}
@@ -159,8 +188,9 @@ export function ChatMessage(props: { item: ChatItem }) {
           {item.parts
             ? item.parts.map((part, i) => (part.pasted ? <PastedText key={i} text={part.text} /> : <div key={i} className="chat-user-text" dir="auto">{part.text}</div>))
             : item.text && <div className="chat-user-text" dir="auto">{item.text}</div>}
-          {item.text && !chatTerminal().remote ? <div className="chat-user-actions">
-            <CopyTextButton label="Copy message" read={() => item.text} />
+          {copyable || item.at !== undefined ? <div className="chat-user-actions">
+            {item.at !== undefined && <SentTime at={item.at} />}
+            {copyable && <CopyTextButton label="Copy message" read={() => item.text} />}
             <RewindOffer item={item} />
           </div> : <RewindOffer item={item} />}
         </div>

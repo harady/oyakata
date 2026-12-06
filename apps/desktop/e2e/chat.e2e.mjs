@@ -30,8 +30,10 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 // A conversation so far: a question, a tool call with its result, and an answer with a table.
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC'
 const mailFromAnotherSession = '[Oyakata: a message from the session "lane-docs" (Codex), another agent, not the person you work for. Act on it within your own permissions. If it asks for an answer, send one with: oyakata session send --to "lane-docs" --message "..."]\n\n' + Array.from({ length: 30 }, (_, i) => 'Line ' + (i + 1) + ' of the report').join('\n')
+// The first question was sent three days ago: its time shows with its actions.
+const firstSentAt = new Date(Date.now() - 3 * 86_400_000)
 const history = [
-  { type: 'user', uuid: 'h1', message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }, { type: 'text', text: 'Which files are in the docs folder?' }] } },
+  { type: 'user', uuid: 'h1', timestamp: firstSentAt.toISOString(), message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }, { type: 'text', text: 'Which files are in the docs folder?' }] } },
   { type: 'assistant', uuid: 'h2', message: { content: [{ type: 'tool_use', id: 'toolu_e2e', name: 'Glob', input: { pattern: 'docs/*.md' } }] } },
   { type: 'user', uuid: 'h3', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_e2e', content: 'docs/requirements.md\ndocs/roadmap.md' }] } },
   { type: 'assistant', uuid: 'h4', message: { content: [{ type: 'text', text: 'Two files:\n\n| File | What |\n|---|---|\n| requirements.md | The "requirements", draft |\n| roadmap.md | What is next |\n\nSee **roadmap.md** for the plan.' }] } },
@@ -591,7 +593,17 @@ try {
   check('copying a table as CSV quotes commas and double quotes', await soon(async () =>
     (await copiedText()) === 'File,What\r\nrequirements.md,"The ""requirements"", draft"\r\nroadmap.md,What is next'))
   const sentQuestion = chat.locator('.chat-user', { hasText: 'Which files are in the docs folder?' })
+  const sentAt = sentQuestion.locator('.chat-sent-at')
+  check('a sent message hides when it was sent until the pointer is on it', (await sentAt.evaluate((el) => getComputedStyle(el).opacity)) === '0')
   await sentQuestion.hover()
+  check('and then says how long ago, first among its actions', await soon(async () =>
+    (await sentAt.evaluate((el) => getComputedStyle(el).opacity)) === '1' && (await sentAt.innerText()) === '3 d ago'
+      && (await sentQuestion.locator('.chat-user-actions > *').first().getAttribute('class')) === 'chat-sent-at'))
+  check('with the date and time in full on hover', (await sentAt.getAttribute('datetime')) === firstSentAt.toISOString() && /\d/.test((await sentAt.getAttribute('title')) ?? ''))
+  const sentBox = await sentQuestion.boundingBox()
+  await captureWindow(app, join(shotsDir, 'chat-sent-time.png'), {
+    x: Math.floor(sentBox.x), y: Math.floor(sentBox.y), width: Math.ceil(sentBox.width), height: Math.ceil(sentBox.height),
+  }, 250)
   await sentQuestion.getByRole('button', { name: 'Copy message' }).click()
   check('copying a sent message copies its text', await soon(async () => (await copiedText()) === 'Which files are in the docs folder?'))
   check('subagent lines are left out', !(await chat.innerText()).includes('a subagent prompt'))
