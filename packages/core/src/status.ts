@@ -130,8 +130,12 @@ export function nextStatus(prev: SessionStatus, event: StatusEvent): SessionStat
     case 'PostToolUse':
     case 'PostToolUseFailure':
     case 'SubagentStart':
-    case 'PreCompact':
       return 'working'
+    // Asked for with /compact, the agent is busy till it is done. One that begins by itself is
+    // not a turn: while the agent waits at its input box it ends with no Stop to follow, so the
+    // status stays as it was (a turn that goes on is working already).
+    case 'PreCompact':
+      return event.hook.trigger === 'auto' ? prev : 'working'
     // Asked for with /compact, it was all there was to do; else the turn goes on.
     case 'PostCompact':
       return event.hook.trigger === 'manual' ? 'waiting' : prev

@@ -23,3 +23,10 @@ test('a compaction asked for ends back at the input box; one by itself leaves th
   assert.equal(after('manual'), 'waiting')
   assert.equal(after('auto'), 'working')
 })
+
+test('a compaction that begins by itself while the agent waits does not turn it to working', () => {
+  const pre = (prev: Parameters<typeof nextStatus>[0]) => nextStatus(prev, { kind: 'hook', hook: { name: 'PreCompact', trigger: 'auto' } })
+  assert.equal(pre('waiting'), 'waiting')
+  assert.equal(pre('working'), 'working')
+  assert.equal(nextStatus('waiting', { kind: 'hook', hook: { name: 'PostCompact', trigger: 'auto' } }), 'waiting')
+})
