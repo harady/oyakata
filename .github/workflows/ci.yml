@@ -1,0 +1,43 @@
+# Checks every change on Windows and Linux: types, unit tests and a build. The screen tests
+# (`pnpm e2e`) need a display and the installed Electron, and are run by hand before a release.
+#
+# Run by hand (Actions > CI > Run workflow) to try it on a branch.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch or pull request makes the older run pointless.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      # The runner runs nothing else: the queue for heavy commands (see apps/desktop/e2e/turn.mjs)
+      # is for a computer shared by several working copies.
+      OYAKATA_E2E_TURN: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
