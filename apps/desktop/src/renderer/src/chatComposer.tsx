@@ -19,7 +19,7 @@ import * as approvals from './approvals'
 import { AttachmentList, type PendingAttachment } from './attachments'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { CHAT_DRAFT_EVENT, draftCaret, draftText, isDraftQueueing, saveDraftText, setDraftCaret, setDraftQueueing, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
-import { MessageText } from './chatMarkdown'
+import { CopyTextButton, MessageText } from './chatMarkdown'
 import { chatTerminal, OPEN_CHIP_EVENT } from './chatTerminal'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import { isCompacting, useCompacting } from './compacting'
@@ -546,17 +546,7 @@ export function Composer(props: {
                   </button>
                 </>
               )}
-              {!m.lost && (
-                <button
-                  type="button"
-                  className="mini chat-sent-copy"
-                  aria-label={t('Copy message')}
-                  title={t('Copy message')}
-                  onClick={() => void window.oyakata.copyText(m.text)}
-                >
-                  ⧉
-                </button>
-              )}
+              {!m.lost && !chatTerminal().remote && m.text && <CopyTextButton label="Copy message" read={() => m.text} />}
               {m === firstQueued && working && !compacting && (
                 <button
                   type="button"

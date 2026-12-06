@@ -717,6 +717,10 @@ try {
   await box.press('Enter')
   const sendNow = chat.locator('.chat-sent-card').getByRole('button', { name: 'Send now' })
   check('a queued message offers Send now while the agent works', await sendNow.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  // The same copy button as under a reply, which shows it was pressed.
+  const copyQueued = chat.locator('.chat-sent-card').getByRole('button', { name: 'Copy message' })
+  await copyQueued.click()
+  check('a queued message can be copied, and the button shows it was', await chat.locator('.chat-sent-card').getByRole('button', { name: 'Copied' }).waitFor({ timeout: 3_000 }).then(() => true, () => false))
   // Pressed at once, before the message can have reached the agent: the stop waits for it.
   await sendNow.click()
   await shot('chat-10-send-now.png')
