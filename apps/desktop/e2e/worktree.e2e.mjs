@@ -787,7 +787,7 @@ try {
   await worktreeMenu.locator('.menu-item', { hasText: 'New worktree' }).click()
   const onBranch = worktreeMenu.locator('.worktree-choice')
   await onBranch.getByRole('radio', { name: 'Existing branch' }).click()
-  check('a branch that is there can be chosen in place of a new one, with no name to give', (await onBranch.getByRole('textbox', { name: 'Worktree name' }).count()) === 0 && (await onBranch.locator('.wc-hint').first().innerText()).includes('It stays when the session is removed'))
+  check('a branch that is there can be chosen in place of a new one, with no name to give', (await onBranch.getByRole('textbox', { name: 'Worktree name' }).count()) === 0 && (await onBranch.locator('.wc-hint').first().innerText()).includes('The branch stays when the session is removed'))
   await until(page, async () => (await onBranch.getByRole('option').count()) > 0, 10000)
   check('nothing is picked until one is', (await onBranch.locator('[role="option"][aria-selected="true"]').count()) === 0)
   await shot('worktree-8-existing-branch.png')
