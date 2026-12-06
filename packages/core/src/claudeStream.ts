@@ -47,6 +47,8 @@ export type ClaudeStreamEvent =
   | { kind: 'compaction'; startedAt: number }
   | { kind: 'compaction-failed'; message: string }
   | { kind: 'codex-plan-mode'; enabled: boolean; error?: string }
+  /** The next message Claude Code predicts the person will send, offered after a turn. */
+  | { kind: 'prompt-suggestion'; text: string }
   /** A new reply message started: drop the text shown while the previous one was written. */
   | { kind: 'message-start'; messageId?: string }
   | { kind: 'text-delta'; index: number; text: string }
@@ -123,6 +125,8 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
       return [turnEnd(o)]
     case 'rate_limit_event':
       return rateLimit(o.rate_limit_info)
+    case 'prompt_suggestion':
+      return typeof o.suggestion === 'string' && o.suggestion.trim() ? [{ kind: 'prompt-suggestion', text: o.suggestion.trim().slice(0, 500) }] : []
     case 'assistant':
       // Claude Code's own message saying a request failed names why.
       if (o.error === 'authentication_failed' && !o.parent_tool_use_id) return [{ kind: 'sign-in-failed' }]
@@ -323,6 +327,8 @@ export interface ClaudeStreamStart {
   options?: LaunchOptions
   /** Has it write what it thinks as a summary, which its conversation file keeps (see claudeShowsThinking). */
   showThinking?: boolean
+  /** Has it say what it predicts the person sends next (see claudeOffersSuggestions). */
+  promptSuggestions?: boolean
 }
 
 /** The first Claude Code to take `--thinking-display`. */
@@ -334,10 +340,22 @@ const THINKING_DISPLAY_SINCE = [2, 1, 94] as const
  * the option and not start, so one whose version is not known is not given it.
  */
 export function claudeShowsThinking(versionOutput: string | null | undefined): boolean {
+  return claudeAtLeast(versionOutput, THINKING_DISPLAY_SINCE)
+}
+
+/** The first Claude Code to take `--prompt-suggestions`. */
+const PROMPT_SUGGESTIONS_SINCE = [2, 1, 248] as const
+
+/** Whether this Claude Code (as above) can predict the next message; one whose version is not known is not asked. */
+export function claudeOffersSuggestions(versionOutput: string | null | undefined): boolean {
+  return claudeAtLeast(versionOutput, PROMPT_SUGGESTIONS_SINCE)
+}
+
+function claudeAtLeast(versionOutput: string | null | undefined, since: readonly [number, number, number]): boolean {
   const m = /(\d+)\.(\d+)\.(\d+)/.exec(versionOutput ?? '')
   if (!m) return false
   const have = [Number(m[1]), Number(m[2]), Number(m[3])]
-  for (let i = 0; i < 3; i++) if (have[i] !== THINKING_DISPLAY_SINCE[i]) return have[i]! > THINKING_DISPLAY_SINCE[i]!
+  for (let i = 0; i < 3; i++) if (have[i] !== since[i]) return have[i]! > since[i]!
   return true
 }
 
@@ -370,6 +388,8 @@ export function claudeStreamArgs(start: ClaudeStreamStart): string[] {
   ]
   if (start.settingsFile) args.push('--settings', start.settingsFile)
   if (start.showThinking) args.push('--thinking-display', 'summarized')
+  // After a turn it predicts the next message and says it (`prompt_suggestion`).
+  if (start.promptSuggestions) args.push('--prompt-suggestions')
   if (start.pluginDir) args.push('--plugin-dir', start.pluginDir)
   if (start.resume) {
     args.push('--resume', start.resume)

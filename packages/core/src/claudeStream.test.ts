@@ -29,6 +29,7 @@ import {
   usesClaudeStream,
   claudeQuestionAnswerLine,
   claudeStreamArgs,
+  claudeOffersSuggestions,
   claudeShowsThinking,
   isClaudeProgram,
   claudeStreamStatusEvent,
@@ -238,6 +239,11 @@ test('splits output into lines across chunks', () => {
   assert.deepEqual(split.push(''), [])
 })
 
+test('reads the next message Claude Code predicts', () => {
+  assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'prompt_suggestion', suggestion: ' add tests too ', uuid: 'u', session_id: 's' })), [{ kind: 'prompt-suggestion', text: 'add tests too' }])
+  assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'prompt_suggestion', suggestion: '  ' })), [])
+})
+
 test('starts Claude Code in its stream mode, with the session’s options', () => {
   assert.deepEqual(claudeStreamArgs({ settingsFile: '/data/hooks.json', resume: 's-1', options: { model: 'opus', permission: 'acceptEdits' } }), [
     '-p',
@@ -258,6 +264,11 @@ test('starts Claude Code in its stream mode, with the session’s options', () =
     '--permission-mode',
     'acceptEdits',
   ])
+  assert.ok(claudeStreamArgs({ promptSuggestions: true }).includes('--prompt-suggestions'))
+  assert.ok(!claudeStreamArgs({}).includes('--prompt-suggestions'))
+  assert.equal(claudeOffersSuggestions('2.1.337 (Claude Code)'), true)
+  assert.equal(claudeOffersSuggestions('2.1.100 (Claude Code)'), false)
+  assert.equal(claudeOffersSuggestions(null), false)
   const fresh = claudeStreamArgs({ sessionId: 'new-id' })
   assert.deepEqual(fresh.slice(-2), ['--session-id', 'new-id'])
   // Values are not quoted: there is no shell in between.

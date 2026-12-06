@@ -2323,6 +2323,7 @@ export function App() {
 
   const view = (
     <div className={`app ${drag ? 'dragging' : ''} own-title-bar ${window.oyakata.platform === 'darwin' ? 'mac' : window.oyakata.platform === 'linux' ? 'linux' : ''}`}>
+      {wb.color && <div className="window-band" data-color={wb.color} aria-hidden="true" />}
       <TopBar
         state={state}
         update={update}
@@ -3680,7 +3681,7 @@ function Sidebar(props: {
                               </button>
                             )}
                             <button
-                              className={`session ${s.unread ? 'unread' : ''}${props.shownSessionIds.has(s.id) ? ' open' : ''}${props.focusedSessionId === s.id ? ' focused' : ''}`}
+                              className={`session ${s.unread ? 'unread' : ''}${s.note ? ' has-note' : ''}${props.shownSessionIds.has(s.id) ? ' open' : ''}${props.focusedSessionId === s.id ? ' focused' : ''}`}
                               data-session-id={s.id}
                               data-vendor={s.vendor}
                               aria-pressed={s.worktree ? selectedHere.includes(s.id) : undefined}
@@ -3711,13 +3712,6 @@ function Sidebar(props: {
                               <span className="s-title">{s.title}</span>
                               <PullRequestBadge pr={props.pullRequestOf(s)} />
                               {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
-                              {/* What its agent says it is doing now (oyakata session note): a mark, the words in the row's tooltip. */}
-                              {s.note && (
-                                <svg className="s-note" width="11" height="11" viewBox="0 0 16 16" role="img" aria-label={t('Note: {note}', { note: s.note })}>
-                                  <title>{t('Note: {note}', { note: s.note })}</title>
-                                  <path d="M3 2h10a1 1 0 0 1 1 1v6.6L9.6 14H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Zm6 11.2L13.2 9H9v4.2ZM4.5 5h7v1.2h-7V5Zm0 2.6h4.5v1.2H4.5V7.6Z" fill="currentColor" fillRule="evenodd" />
-                                </svg>
-                              )}
                               {s.pinned && (
                                 <svg className="s-pin" width="11" height="11" viewBox="0 0 16 16" role="img" aria-label={t('Pinned')}>
                                   <title>{t('Pinned')}</title>
@@ -3744,6 +3738,8 @@ function Sidebar(props: {
                               ) : (
                                 <StatusBadge status={status} short />
                               )}
+                              {/* What its agent says it is doing now (oyakata session note), a line under the name. */}
+                              {s.note && <span className="s-note">{s.note}</span>}
                             </button>
                             {workItem && (
                               <a className="s-worktree-link" href={workItem.url} target="_blank" rel="noreferrer"

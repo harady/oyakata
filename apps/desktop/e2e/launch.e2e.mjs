@@ -26,8 +26,15 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 // Prints each argument on its own line, and runs on as an agent does (an agent that has ended
 // reads as exited, and is not started again when its options change).
 const printArgs = join(userData, 'print-args.mjs')
-writeFileSync(printArgs, "process.stdout.write(process.argv.slice(2).join('\\r\\n') + '\\r\\n')\nprocess.stdin.resume()\n")
-const echo = `node '${printArgs}'`
+writeFileSync(printArgs, `
+if (process.argv.length === 3 && process.argv[2] === '--version') {
+  console.log('stand-in 1.2.3')
+} else {
+  console.log(process.argv.slice(2).join('\\r\\n'))
+  process.stdin.resume()
+}
+`)
+const echo = `node "${printArgs}"`
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -368,7 +375,14 @@ try {
   await page.locator('.app-menu-button').click()
   await page.getByRole('menuitem', { name: 'Help' }).click()
   await page.locator('.app-menu-sub').getByRole('menuitem', { name: 'Save diagnostic bundle…' }).click()
-  const bundle = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestDiagnostics ?? []))
+  const bundle = await app.evaluate(async () => {
+    const deadline = Date.now() + 30_000
+    while (!globalThis.oyakataTestDiagnostics && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100))
+    return globalThis.oyakataTestDiagnostics ?? []
+  })
+  const summary = bundle.find((f) => f.name === 'about.txt')?.data ?? ''
+  check('the bundle reports the configured agent version', /^Claude: stand-in 1\.2\.3$/m.test(summary))
+  check('the bundle includes the shell session only in the session list', /^session \d+: shell,/m.test(summary) && !/^Shell:/m.test(summary))
   const bundleText = bundle.map((f) => f.data).join(' ')
   check('the diagnostic bundle holds the facts, with the data folder and the user name hidden', bundle.some((f) => f.name === 'about.txt') && bundleText.includes('Version:') && !bundleText.includes(userData) && !bundleText.includes(userInfo().username), bundle.map((f) => f.name).join(','))
   const log = existsSync(join(userData, 'logs', 'main.log')) ? readFileSync(join(userData, 'logs', 'main.log'), 'utf8') : ''

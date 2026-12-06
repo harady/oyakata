@@ -26,6 +26,7 @@ import { isCompacting, useCompacting } from './compacting'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { t } from './i18n'
+import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
 import { recordSteer } from './steers'
 
 export const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
@@ -222,6 +223,9 @@ export function Composer(props: {
   const choosing = selector !== false
 
   const attachments = props.attachments
+  // What Claude Code predicts is sent next: shown faintly in the empty box, taken with Tab or →.
+  const predicted = usePromptSuggestion(session.id)
+  const suggestion = predicted && !text && running && status !== 'working' && !attachments.length ? predicted : ''
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
   const chooseWorkingFolder = running && session.vendor === 'claude' && !runsChatOnly(session) && !hasMessage
     ? async () => {
@@ -341,6 +345,7 @@ export function Composer(props: {
     if (accepted) {
       setPlanError(undefined)
       lastSentAt.current = Date.now()
+      dropPromptSuggestion(session.id)
       // Codex's compaction is an operation on the conversation, not a message it will record.
       if (!claudeSideDraft && (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length))) {
         props.onSent(text.trim(), attachments.length)
@@ -403,6 +408,12 @@ export function Composer(props: {
     // Leave conversion keys with the input method, including Enter and the arrow keys.
     if (e.nativeEvent.isComposing || e.keyCode === 229) return
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v') keepPasteInline.current = e.shiftKey
+    if (suggestion && (e.key === 'Tab' || e.key === 'ArrowRight') && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.currentTarget.value === '') {
+      e.preventDefault()
+      dropPromptSuggestion(session.id)
+      setText(suggestion)
+      return
+    }
     if (e.key === 'ArrowUp' && session.vendor === 'codex' && !chatTerminal().remote &&
         !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey &&
         e.currentTarget.value === '' && !attachments.length && !props.attachmentsLoading) {
@@ -610,7 +621,7 @@ export function Composer(props: {
           dir="auto"
           rows={1}
           value={text}
-          placeholder={!running ? t('{agent} is not running', { agent: label }) : working ? t('Add a message to the queue…') : t('Message {agent}…', { agent: label })}
+          placeholder={suggestion || (!running ? t('{agent} is not running', { agent: label }) : working ? t('Add a message to the queue…') : t('Message {agent}…', { agent: label }))}
           disabled={!running}
           aria-label={t('Message {agent}', { agent: label })}
           onChange={(e) => {

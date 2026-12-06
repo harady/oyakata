@@ -340,6 +340,9 @@ export const ja: Readonly<Record<string, string>> = {
   'Compact idle Claude conversations': '手が空いた Claude の会話をコンパクトする',
   'A Claude Code conversation over 200,000 tokens that has waited nearly an hour is compacted before its cache expires, so the next turn does not read it all again.':
     '20 万トークンを超える Claude Code の会話が 1 時間近く待っていると、キャッシュが切れる前にコンパクトします。次のターンで会話を全部読み直さずに済みます。',
+  'Suggest the next message in Claude Code chats': 'Claude Code のチャットで次のメッセージの候補を出す',
+  'Claude Code predicts what you may send next and shows it faintly in the empty message box; Tab or → puts it in the box. It asks for a short extra request after each reply, which counts toward your plan. Applies when a chat starts.':
+    'Claude Code が次に送りそうなメッセージを予想し、空のメッセージ欄に薄く出します。Tab か → で欄に入ります。返事のたびに短い追加の依頼が 1 回増え、プランの使用量に数えられます。チャットを始めたときに適用されます。',
   'Clear status filter ({status})': '状態の絞り込みを解除（{status}）',
   'Group by': 'グループ化',
   'Sort by': '並び替え',
