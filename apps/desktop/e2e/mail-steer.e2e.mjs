@@ -263,7 +263,10 @@ const waitForLateRefusals = async (mainClockOffset, ...messages) => {
   if (!(await until(() => {
     const { messages: mail = [], savedAt } = keptSnapshot()
     return savedAt >= lastReplyAt + mainClockOffset && messages.every((text) => hasMail(mail, text, false))
-  }, 30_000))) throw new Error(`The refused mail was not held again: ${messages.join(', ')}`)
+  }, 30_000))) {
+    const { messages: mail = [], savedAt } = keptSnapshot()
+    throw new Error(`The refused mail was not held again: ${messages.join(', ')} (last reply ${lastReplyAt}, clock offset ${mainClockOffset}, saved ${savedAt}, now ${Date.now()}, held ${JSON.stringify(mail.map((m) => [m.unsure, m.text.slice(-24)]))})`)
+  }
 }
 
 /** The app, started (again, on the same data folder: the sessions start anew). */
