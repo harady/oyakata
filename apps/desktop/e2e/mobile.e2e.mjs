@@ -11,6 +11,7 @@
 // with no bridge to the app, which opens the page over HTTP, as a phone's browser does.
 
 import { _electron as electron } from 'playwright-core'
+import { get } from 'node:http'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -154,6 +155,10 @@ try {
     check('it says how to open as an app from the home screen', manifest.status === 200 && JSON.parse(manifest.body || '{}').display === 'standalone', manifest.body.slice(0, 80))
   }
   check('the sessions are refused without a phone’s token', (await ask('/api/sessions')).status === 401)
+  // fetch sets Host itself, so these are sent with node:http.
+  const asHost = (host) => new Promise((done) => get(`${base}/`, { headers: { host } }, (res) => done(res.resume().statusCode)).on('error', () => done(0)))
+  check('asked for under another site’s name, even the page is refused', (await asHost(`attacker.example:${port}`)) === 403)
+  check('asked for by the name Tailscale serves, it is answered', (await asHost('desk.example.ts.net')) === 200)
   await modal.getByRole('button', { name: 'Serve over Tailscale' }).click()
   check('served over Tailscale, it says where', await until(async () => (await modal.locator('.mobile-url').innerText()) === 'https://desk.example.ts.net/'))
   await modal.getByRole('button', { name: 'Show a pairing code' }).click()
