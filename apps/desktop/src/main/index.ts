@@ -6,7 +6,7 @@ import { openLocalPath, openUrl, revealPath } from './outsideApp'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { createConnection } from 'node:net'
 import { homedir, freemem, totalmem } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path'
@@ -26,7 +26,6 @@ import {
   parseState,
   projectKey,
   sessionsInLayout,
-  withoutDrafts,
   MOBILE_PORT,
   mobileSnapshot,
   type MobileSnapshot,
@@ -62,7 +61,6 @@ import {
   claudeShowsThinking,
   isClaudeProgram,
   VENDORS,
-  type SessionStatus,
   type AgentHookEvent,
   terminalEnv,
   parseEnvLines,
@@ -127,7 +125,6 @@ import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
 import { findInChat, outlineChat, readChatPart, readCodexInfo, readConversation, readNewerChat, readOlderChat, readToolDetail, refreshChatFolders, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
 import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState, worktreeHasChanges } from './worktrees'
-import { setSessionFolders } from './changes'
 import { sessionPath, previewProjectRoot } from './pathChecks'
 import { findGitBash, hasPosixShellForClaude, hasWindowsWslShell, shellFor, withoutShell } from './shellLaunch'
 import { aboutFacts, showAbout } from './about'
@@ -149,14 +146,14 @@ import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from 
 import { copyFileToClipboard } from './fileClipboard'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
-import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
-import { attentionMarks, clearUnread, delegated, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
+import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, startKeepAwake, stopKeepAwake } from './keepAwake'
+import { clearUnread, delegated, noteStatus, seen, setUnread, startAttention, type AttentionNote } from './attention'
 import { countAgentStart, startTelemetry } from './telemetry'
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { keepMailForNextStart, mailNotTaken, mailSessionStopped, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
-import { firstRunSeen, isFirstRun, noteFirstRun } from './firstRun'
+import { firstRunSeen, isFirstRun } from './firstRun'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { currentCodexNames, stopWatchingCodexNames, watchCodexNames } from './codexNames'
 import { claudeVersion } from './claudeVersion'
@@ -215,66 +212,46 @@ import {
   isCodexServerSession,
   type CodexServerStart,
 } from './codexAppServerSessions'
-import { renameInTime, renameSyncInTime } from './fileInPlace'
-import type { TrackedStatus } from '../shared/statusTracker'
 import { execFileHidden } from '../shared/hiddenChild'
+import {
+  appWindows,
+  claudeSessions,
+  codexSessions,
+  endedAgents,
+  ending,
+  lastAgentInfo,
+  leadWindow,
+  markTails,
+  movingCodex,
+  openWindows,
+  ptys,
+  send,
+  sessionFolders,
+  starting,
+  statuses,
+  statusSources,
+  stops,
+  terminalWindows,
+  unconfirmedCodex,
+  windowOf,
+  type AppWindow,
+} from './mainContext'
+import {
+  agentsWorkingChanged,
+  appState,
+  attentionChanged,
+  isWorkingStatus,
+  keepState,
+  noteWorking,
+  savedSettings,
+  statePath,
+  stateWriteOnItsWay,
+  workingNow,
+  writeStateNow,
+} from './appState'
 
-const ptys = new Map<string, Terminal>()
-/** Sessions' programs told to stop and not ended yet (see pty:stop), by session. */
-const ending = new Map<string, Promise<void>>()
-/** Sessions whose terminal is being started, and how many times each was stopped (see startTerminal). */
-const starting = new Map<string, Promise<SpawnReply>>()
-const stops = new Map<string, number>()
-const movingCodex = new Map<string, Promise<CodexWorktreeResult>>()
-/** A destination process cannot receive messages until the move is committed or reverted. */
-const unconfirmedCodex = new Set<string>()
 /** Settings files left behind cleared, once the session host is found or started (see whenReady). */
 let oldSettingsCleared: Promise<void> = Promise.resolve()
-/** Where each running session's status comes from, for a renderer that reconnects. */
-const statusSources = new Map<string, StatusSource>()
-/** Each running session's status, as where its process runs keeps it (see statusTracker.ts). */
-const statuses = new Map<string, TrackedStatus>()
-/** The folder each session was started in (for `oyakata ask`, which asks only there). */
-const sessionFolders = new Map<string, string>()
-/**
- * A window of the app, by its page: the workbench it shows, and what its page shows of the
- * sessions. The first one still open leads: the requests that change the state (the oyakata
- * command) go to its page, and it is the one closed to the icon, folded and shown again.
- */
-interface AppWindow {
-  win: BrowserWindow
-  /** Its page (kept, as the window's is gone once it is destroyed). */
-  pageId: number
-  /** The workbench it shows; null until its page has the state. */
-  workbenchId: string | null
-  /** The sessions in its panes (see attention:shown), and those shown as chats (approval:chats). */
-  shown: Set<string>
-  chats: string[]
-  hasFileEdits?: boolean
-  fileSaves?: { done: Promise<void>; finish: () => void }
-  closeAfterFileSaves?: boolean
-  /** Its page's state patches applied here, up to this one (see state:patch). */
-  applied: number
-  /** The sessions whose terminal its page looks after (see owners). */
-  owns: string[]
-}
-const appWindows = new Map<number, AppWindow>()
-/** A detached terminal stays in its original renderer. Its auxiliary window owns no workbench. */
-const terminalWindows = new Map<string, { win: BrowserWindow; opener: number }>()
-
-/** The windows still open, the first made first. */
-function openWindows(): AppWindow[] {
-  return [...appWindows.values()].filter((w) => !w.win.isDestroyed())
-}
-
-/** The window that leads (see AppWindow); null when none is open (folded, or not made yet). */
-function leadWindow(): BrowserWindow | null {
-  return openWindows()[0]?.win ?? null
-}
-
-function windowOf(page: Electron.WebContents): AppWindow | undefined {
-  return appWindows.get(page.id)
-}
 /** The app's own endpoint for the agents' hooks, run only when there is no session host to run it. */
 let ownHookServer: HookServer | null = null
 /** The session host's, made from the keys it gave (kept while they are the same). */
@@ -383,19 +360,6 @@ function phoneSnapshot(): MobileSnapshot {
   return mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', uiLanguage)
 }
 
-function statePath(): string {
-  return join(app.getPath('userData'), 'state.json')
-}
-
-/** The update settings as saved, read before the window loads so the first check uses them. */
-function savedSettings(): AppSettings {
-  try {
-    return parseSettings((appState() as { settings?: unknown } | null)?.settings)
-  } catch {
-    return {}
-  }
-}
-
 /** Per-session settings files for agent hooks. Recreated on every launch. */
 function hooksDir(): string {
   return join(app.getPath('userData'), 'session-hooks')
@@ -422,10 +386,6 @@ function removeQuietly(path: string): void {
 
 const sha256Hex = (text: string): string => createHash('sha256').update(text).digest('hex')
 
-/** Claude Code sessions, whose permission prompts the chat view can answer. */
-const claudeSessions = new Set<string>()
-/** What each Claude Code session last said about itself, so only a change is sent. */
-const lastAgentInfo = new Map<string, string>()
 /** How full each Claude Code session last said its context window was: when to compact it (see sessionMail.ts). */
 const lastContext = new Map<string, ContextUsage>()
 
@@ -452,8 +412,6 @@ function onStatusLine(payload: unknown, sessionId: string): void {
   lastAgentInfo.set(sessionId, key)
   send('agent:info', sessionId, info)
 }
-/** Codex sessions, whose finished turns move the usage bar. */
-const codexSessions = new Set<string>()
 
 const readText = (file: string): string | null => {
   try {
@@ -636,11 +594,6 @@ function removeHookSettings(sessionId: string): void {
 
 /** Who follows a session's chat: a window's page, by its id. */
 const chatKey = (pageId: number, sessionId: string): string => `${pageId}\n${sessionId}`
-
-/** To every window's page. */
-function send(channel: string, ...args: unknown[]): void {
-  for (const w of openWindows()) w.win.webContents.send(channel, ...args)
-}
 
 /**
  * The pages attached to each terminal, in the order they came. A page can stop drawing output
@@ -2081,13 +2034,6 @@ function registerIpc(): void {
 }
 
 /**
- * Sessions whose agent has ended, its shell left open (see AGENT_ENDED_MARK), and the end of each
- * agent's last output, where a mark may have been cut in two.
- */
-const endedAgents = new Set<string>()
-const markTails = new Map<string, string>()
-
-/**
  * Whether a session runs, for the oyakata command and the messages it sends: its terminal taken up
  * here, or one the session host left running that no window has taken up yet (a tab behind
  * another, a workbench not shown, after the app started again).
@@ -2495,41 +2441,6 @@ function ptyFolder(): string {
 protocol.registerSchemesAsPrivileged([{ scheme: HTML_SCHEME, privileges: { standard: true, secure: true } }, { scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } }])
 
 
-/** The sessions' folders, the only ones whose changes are read (see changes.ts). */
-function noteSessionFolders(state: unknown): void {
-  const sessions = (state as { sessions?: unknown } | null)?.sessions
-  if (Array.isArray(sessions)) setSessionFolders(sessions.flatMap((s) => (s && typeof s.cwd === 'string' ? [s.cwd] : [])))
-}
-
-/**
- * The app's state as the main process keeps it (as saved: see core's savedState), with the marks
- * it keeps (see attention.ts); undefined until it is first read from its file.
- */
-let stateNow: unknown = undefined
-/** How long a change waits before it is written, so a burst of changes is written once. */
-const STATE_WRITE_MS = 300
-let stateTimer: ReturnType<typeof setTimeout> | null = null
-
-/** The state, read from its file the first time. */
-function appState(): unknown {
-  if (stateNow === undefined) {
-    // Before anything is written: whether this is the first run (see firstRun.ts).
-    noteFirstRun(app.getPath('userData'), statePath())
-    let read: unknown = null
-    try {
-      // New session pages written before are not opened again: nothing was started on them.
-      read = withoutDrafts(existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null)
-    } catch {
-      // Not readable: none (the page starts afresh, and does not end the host's sessions).
-    }
-    noteSessionFolders(read)
-    noteState(read)
-    noteWorkingState(read)
-    stateNow = withAttention(read)
-  }
-  return stateNow
-}
-
 /**
  * The state as a window's page gets it: showing the window's workbench. A window that shows none
  * yet (the first, as the app starts) takes the one the state was left on.
@@ -2689,77 +2600,6 @@ function draftAttachmentsChanged(id: string, from: number): void {
   }
 }
 
-/** A change to the state: kept with the marks, written a moment later. */
-function keepState(state: unknown): void {
-  noteSessionFolders(state)
-  noteState(state)
-  noteWorkingState(state)
-  stateNow = withAttention(state)
-  writeStateSoon()
-  mobileChanged()
-}
-
-function writeStateSoon(): void {
-  if (stateTimer) return
-  stateTimer = setTimeout(() => {
-    const writing = writeStateInTime().finally(() => {
-      if (stateWriting === writing) stateWriting = null
-    })
-    stateWriting = writing
-  }, STATE_WRITE_MS)
-}
-
-/** A write of the state on its way (see writeStateInTime); quitting lets it finish first. */
-let stateWriting: Promise<void> | null = null
-
-/** Each write's number: a write that a later one has overtaken does not put its file in place. */
-let stateWrites = 0
-
-/** Writes the state as it is now, without holding up the main process. */
-async function writeStateInTime(): Promise<void> {
-  stateTimer = null
-  if (stateNow === undefined || stateNow === null) return
-  const n = ++stateWrites
-  const file = statePath()
-  const tmp = `${file}.${n}.tmp`
-  try {
-    await mkdir(dirname(file), { recursive: true })
-    await writeFile(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
-    if (n === stateWrites) await renameInTime(tmp, file, () => n === stateWrites)
-    else await unlink(tmp)
-  } catch (err) {
-    console.warn('Oyakata could not write its state:', err)
-    await unlink(tmp).catch(() => {})
-  }
-}
-
-/** Writes the state at once, as the app quits with a change not written yet. */
-function writeStateNow(): void {
-  if (stateTimer) clearTimeout(stateTimer)
-  stateTimer = null
-  if (stateNow === undefined || stateNow === null) return
-  stateWrites++
-  try {
-    const file = statePath()
-    mkdirSync(dirname(file), { recursive: true })
-    const tmp = `${file}.tmp`
-    writeFileSync(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
-    // No later write comes after this one: a busy file is waited for.
-    renameSyncInTime(tmp, file)
-  } catch (err) {
-    console.warn('Oyakata could not write its state:', err)
-  }
-}
-
-/** The marks changed: kept in the state, written a moment later, and told to the pages. */
-function attentionChanged(): void {
-  if (stateNow !== undefined) {
-    stateNow = withAttention(stateNow)
-    writeStateSoon()
-  }
-  send('attention:changed', attentionMarks())
-}
-
 /** The computer's notification for a session. Clicking it shows the window and the session. A test run keeps them in the app instead. */
 function showNotification(note: AttentionNote): void {
   const sessionId = note.sessionId
@@ -2787,46 +2627,6 @@ function showNotification(note: AttentionNote): void {
     else (showing ?? leadWindow())?.webContents.send('notify:clicked', sessionId)
   })
   notification.show()
-}
-
-function isWorkingStatus(status: SessionStatus | undefined): boolean {
-  return status === 'working' || status === 'needs-approval'
-}
-
-// Sessions whose agent is in the middle of a turn (working, waiting for an answer, or working in
-// the background alone does not count: its turn is over, and it is not asked to go on), written at
-// once on every change, so the list outlives a quit or a crash: each is asked to continue when it
-// is resumed. One whose agent exits as the app closes stays on it; one put away or removed goes.
-const workingNow = new Set<string>()
-function noteWorking(sessionId: string, status: SessionStatus): void {
-  if (isWorkingStatus(status)) workingNow.add(sessionId)
-  else if (status !== 'exited') workingNow.delete(sessionId)
-  else return agentsWorkingChanged()
-  saveWorking()
-  agentsWorkingChanged()
-}
-function noteWorkingState(state: unknown): void {
-  const sessions = (state as { sessions?: unknown } | null)?.sessions
-  if (!Array.isArray(sessions)) return
-  const listed = new Set(sessions.flatMap((s) => (s && typeof s.id === 'string' && s.archived !== true ? [s.id as string] : [])))
-  let changed = false
-  for (const id of [...workingNow]) {
-    if (listed.has(id)) continue
-    workingNow.delete(id)
-    changed = true
-  }
-  if (changed) saveWorking()
-}
-function saveWorking(): void {
-  try {
-    writeFileSync(join(app.getPath('userData'), 'working-sessions.json'), JSON.stringify([...workingNow]))
-  } catch {
-    // Without the file, a turn cut off by a restart is simply not continued.
-  }
-}
-/** Sessions whose agent is working now, in the background too, keep the computer awake (one waiting for an answer does not). */
-function agentsWorkingChanged(): void {
-  setWorkingForKeepAwake([...statuses].flatMap(([id, s]) => (s.status === 'working' || s.status === 'background' ? [id] : [])))
 }
 
 /**
@@ -3465,10 +3265,9 @@ app.on('before-quit', (e) => {
   // A write of the state still on its way finishes first, so the one made as the app quits is
   // the last (an earlier one put in place after it would undo what came since). What is not
   // written yet is written then.
+  const stateWriting = stateWriteOnItsWay()
   if (stateWriting) {
     e.preventDefault()
-    if (stateTimer) clearTimeout(stateTimer)
-    stateTimer = null
     void stateWriting.then(() => app.quit())
     return
   }
