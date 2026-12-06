@@ -7,8 +7,9 @@
 // written over (see copyIntoFolder).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { FILE_PATH_DRAG, markFor, matchShortcut, parseFileMarks, type FileLinkPosition, type FileMark, type FileMarks, type FolderListing } from '@oyakata/core'
+import { FILE_PATH_DRAG, markFor, parseFileMarks, type FileLinkPosition, type FileMark, type FileMarks, type FolderListing } from '@oyakata/core'
 import { openFile, watchFolder } from './files'
+import { matchAppShortcut } from './shortcutChoices'
 import { FileTreeDialog, type FileTreeAction } from './fileTreeDialog'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
@@ -223,7 +224,7 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
   const onKey = (e: KeyboardEvent) => {
     const at = Math.max(0, rows.findIndex((r) => r.path === focused))
     const row = rows[at]
-    if (matchShortcut(e.nativeEvent) === 'copyTreeRelativePath') {
+    if (matchAppShortcut(e.nativeEvent) === 'copyTreeRelativePath') {
       if (row && !row.more) {
         e.preventDefault()
         const { relative } = pathsOf(joinPath(folder, row.path), folder)

@@ -1,0 +1,677 @@
+// The right-click and ⋯ menus of the app's window: a pane's actions, a workbench's and a session's
+// row in the sidebar, how the sidebar lists sessions, and a tab's.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  WINDOWS_SHELL_PRESETS,
+  type WindowsShellPreset,
+  usesCodexAppServer,
+  runsChatOnly,
+  folderName,
+  DEFAULT_LIST_VIEW,
+  isDefaultListView,
+  type GroupBy,
+  type ListView,
+  type SessionGroup,
+  type SortBy,
+  hasChatView,
+  type SessionView,
+  STATUS_FILTERS,
+  WORKBENCH_COLORS,
+  type WorkbenchColor,
+  type PullRequest,
+  type Session,
+  type Workbench,
+  type VendorId,
+} from '@oyakata/core'
+import { MenuItem, MenuList, menuKeys } from './agents'
+import { MenuSub } from './menuSub'
+import { fileManagerName, openFileWith, useEditors } from './files'
+import { t } from './i18n'
+import { useTranscriptViewOptions } from './chatViewState'
+import { handOffTargets } from './handoff'
+import { PULL_REQUEST_STATE_LABEL } from './badges'
+import { removeDetail } from './appHelpers'
+import type { ContinueIn, NewTabSearch, PaneMenuTarget, PullFilter } from './appTypes'
+
+/**
+ * Opens a session's folder (its worktree's, for one in a worktree) in an editor installed here or
+ * in the system's file manager. Any session has them; failing (the folder has gone), it says why.
+ */
+function OpenInItems(props: { folder: string; pick: (fn: () => void) => () => void }) {
+  const editors = useEditors()
+  const say = (why: string) => why && alert(t(why))
+  return (
+    <>
+      <hr />
+      <MenuItem label={fileManagerName()} onPick={props.pick(() => void window.oyakata.openFile(props.folder).then(say))} />
+      {editors.length > 0 && (
+        <MenuSub label={t('Open in')}>
+          {editors.map((e) => (
+            <MenuItem key={e.id} label={e.label} onPick={props.pick(() => void openFileWith(props.folder, undefined, `editor:${e.id}`).then(say))} />
+          ))}
+        </MenuSub>
+      )}
+      <hr />
+    </>
+  )
+}
+
+/** Closes a menu on Esc (taken first: it must not reach a terminal, where it would stop the agent) or a click outside it. */
+function useMenuDismiss(ref: React.RefObject<HTMLDivElement | null>, onClose: () => void, keyboardFrom?: HTMLElement): void {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
+      e.preventDefault()
+      e.stopPropagation()
+      onClose()
+      keyboardFrom?.focus()
+    }
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('mousedown', onDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('mousedown', onDown, true)
+    }
+  }, [ref, onClose, keyboardFrom])
+}
+
+export function PaneActionsMenu(props: {
+  target: PaneMenuTarget
+  label: string
+  actions: readonly { label: string; run: () => void }[]
+  search?: (mode: NewTabSearch, query: string) => void
+  canFindFiles?: boolean
+  onOpenWindowsShell?: (preset: WindowsShellPreset) => void
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [choosingShell, setChoosingShell] = useState(false)
+  const [wsl, setWsl] = useState(false)
+  const [gitBash, setGitBash] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  useMenuDismiss(ref, props.onClose, props.target.from)
+  useLayoutEffect(() => {
+    ref.current?.querySelector<HTMLElement>('input, .menu-item')?.focus()
+  }, [props.target, choosingShell])
+  useEffect(() => {
+    if (!choosingShell) return
+    let live = true
+    void window.oyakata.hasWindowsWslShell().then((available) => { if (live) setWsl(available) }, () => {})
+    void window.oyakata.findGitBash().then((found) => { if (live) setGitBash(found) }, () => {})
+    return () => { live = false }
+  }, [choosingShell])
+  const term = query.trim()
+  const actions = choosingShell ? WINDOWS_SHELL_PRESETS.filter((preset) => (wsl || preset.id !== 'wsl') && (gitBash || preset.id !== 'git-bash'))
+    .map((preset) => ({ label: t(preset.label), run: () => props.onOpenWindowsShell?.(preset.id) })) : [
+    ...props.actions.filter(({ label }) => !term || label.toLocaleLowerCase().includes(term.toLocaleLowerCase())),
+    ...(props.search && term ? [
+      { label: t('Find sessions and tabs'), run: () => props.search?.('jump', term) },
+      ...(props.canFindFiles ? [{ label: t('Find files by name'), run: () => props.search?.('files', term) }] : []),
+      { label: t('Open address or search the web'), run: () => props.search?.('browser', term) },
+    ] : []),
+  ]
+  return (
+    <div ref={ref} className="options-menu tab-menu" role="menu" aria-label={choosingShell ? t('Open terminal with…') : props.label}
+      style={{ left: Math.max(4, Math.min(props.target.x, window.innerWidth - 268)), top: Math.max(4, Math.min(props.target.y, window.innerHeight - 170)) }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => menuKeys(e.nativeEvent)}>
+      {!choosingShell && props.search && <input type="search" className="palette-input pane-actions-query" value={query} data-shortcut-capture
+        aria-label={t('Search new tab options')} placeholder={t('Search new tab options')}
+        onChange={(event) => setQuery(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229 || event.ctrlKey || event.altKey || event.metaKey) return
+          const first = ref.current?.querySelector<HTMLElement>('.menu-item')
+          if (event.key === 'ArrowDown') { event.preventDefault(); first?.focus() }
+          if (event.key === 'Enter') { event.preventDefault(); first?.click() }
+        }} />}
+      <MenuList>
+        {choosingShell && (
+          <button type="button" className="menu-item" role="menuitem" onClick={() => setChoosingShell(false)}>
+            <span className="mi-text"><span className="mi-label">‹ {t('Back to new tab options')}</span></span>
+          </button>
+        )}
+        {actions.map(({ label, run }) => (
+          <button key={label} type="button" className="menu-item" role="menuitem" onClick={() => { props.onClose(); run() }}>
+            <span className="mi-text"><span className="mi-label">{label}</span></span>
+          </button>
+        ))}
+        {!choosingShell && !term && props.onOpenWindowsShell && <MenuItem label={t('Open terminal with…')} arrow onPick={() => setChoosingShell(true)} />}
+      </MenuList>
+    </div>
+  )
+}
+
+/** A workbench's menu in the sidebar (right-click on its row). */
+export function WorkbenchRowMenu(props: {
+  at: { x: number; y: number }
+  /** The one this window shows. */
+  here: boolean
+  /** Shown in another window. */
+  elsewhere: boolean
+  canRemove: boolean
+  /** Put to sleep already. */
+  asleep: boolean
+  onSleep: () => void
+  onOpen: () => void
+  onRename: () => void
+  color: WorkbenchColor | undefined
+  onColor: (color: WorkbenchColor) => void
+  onRemove: () => void
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useMenuDismiss(ref, props.onClose)
+  const pick = (fn: () => void) => () => {
+    props.onClose()
+    fn()
+  }
+  return (
+    <div
+      ref={ref}
+      className="options-menu tab-menu workbench-menu"
+      role="menu"
+      aria-label={t('Workbench')}
+      style={{ left: Math.min(props.at.x, window.innerWidth - 268), top: Math.min(props.at.y, window.innerHeight - 140) }}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <MenuList>
+        {props.elsewhere ? (
+          <MenuItem label={t('Go to its window')} onPick={pick(props.onOpen)} />
+        ) : (
+          !props.here && <MenuItem label={t('Open in new window')} onPick={pick(props.onOpen)} />
+        )}
+        <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />
+        <div className="wb-colors" role="radiogroup" aria-label={t('Color')}>
+          {WORKBENCH_COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              role="radio"
+              aria-checked={props.color === c}
+              aria-label={t(c)}
+              className="wb-dot wb-swatch"
+              data-color={c}
+              onClick={() => {
+                props.onColor(c)
+                props.onClose()
+              }}
+            />
+          ))}
+        </div>
+        {/* Not one a window shows: shown, it wakes. Opening it wakes it. */}
+        {!props.here && !props.elsewhere && !props.asleep && (
+          <MenuItem label={t('Sleep')} detail={t('Stops its sessions to free memory and CPU. Opening it wakes it.')} onPick={pick(props.onSleep)} />
+        )}
+        {props.canRemove && (
+          <>
+            <hr />
+            <MenuItem label={t('Remove…')} detail={t('Its sessions keep running')} onPick={pick(props.onRemove)} />
+          </>
+        )}
+      </MenuList>
+    </div>
+  )
+}
+
+/** A session's menu in the sidebar (right-click on its row). */
+export function SessionRowMenu(props: {
+  at: { x: number; y: number }
+  keyboardFrom?: HTMLButtonElement
+  session: Session
+  pullRequest?: PullRequest
+  onPullRequestActivity: (root: string, pr: PullRequest) => void
+  onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
+  onGitHubIssues: () => void
+  onSplit: () => void
+  onRename: () => void
+  onToggleRead: () => void
+  onTakeOut?: () => void
+  onTogglePin: () => void
+  onSleepWorktree?: () => void
+  onArchive: () => void
+  onRemove: () => void
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const { onClose } = props
+  useMenuDismiss(ref, onClose, props.keyboardFrom)
+  useLayoutEffect(() => {
+    if (props.keyboardFrom) ref.current?.querySelector<HTMLElement>('.menu-item')?.focus()
+  }, [props.keyboardFrom])
+  const pick = (fn: () => void) => () => {
+    onClose()
+    fn()
+  }
+  const { session, pullRequest } = props
+  const { worktree } = session
+  const top = Math.max(8, Math.min(props.at.y, window.innerHeight - 320))
+  return (
+    <div
+      ref={ref}
+      className="options-menu tab-menu session-menu"
+      role="menu"
+      aria-label={t('Session')}
+      style={{ left: Math.max(8, Math.min(props.at.x, window.innerWidth - 248)), top }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => menuKeys(e.nativeEvent)}
+    >
+      <MenuList>
+        {!session.archived && <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />}
+        {!session.archived && <MenuItem label={session.unread ? t('Mark as read') : t('Mark as unread')} onPick={pick(props.onToggleRead)} />}
+        {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
+        {props.onTakeOut && <MenuItem label={t('Take out from under')} onPick={pick(props.onTakeOut)} />}
+        {!session.archived && <MenuItem label={t('Open in split view')} hint={t(window.oyakata.platform === 'darwin' ? 'Option+click' : 'Alt+click')} onPick={pick(props.onSplit)} />}
+        {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}
+        {props.onSleepWorktree && <MenuItem label={t('Sleep worktree')} onPick={pick(props.onSleepWorktree)} />}
+        {pullRequest && worktree && (
+          <>
+            <MenuItem
+              label={t('Open pull request #{number}', { number: String(pullRequest.number) })}
+              detail={t(PULL_REQUEST_STATE_LABEL[pullRequest.state])}
+              onPick={pick(() => void window.oyakata.openPullRequest(worktree.root, worktree.branch))}
+            />
+            <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
+            <MenuItem label={t('Copy pull request number')} onPick={pick(() => window.oyakata.copyText('#' + pullRequest.number))} />
+            <MenuItem label={t('Show pull request activity')} onPick={pick(() => props.onPullRequestActivity(worktree.root, pullRequest))} />
+            {pullRequest.state !== 'merged' && <MenuItem
+              label={t(pullRequest.state === 'closed' ? 'Reopen pull request…' : 'Close pull request…')}
+              onPick={pick(() => void props.onPullRequestState(worktree.root, worktree.branch, pullRequest))}
+            />}
+          </>
+        )}
+        {!session.archived && <MenuItem label={t('GitHub issues…')} onPick={pick(props.onGitHubIssues)} />}
+        <MenuItem
+          label={session.archived ? t('Unarchive') : t('Archive')}
+          detail={session.archived ? t('Back to the list') : t('Out of the list and every workbench; it stops')}
+          onPick={pick(props.onArchive)}
+        />
+        <hr />
+        <MenuItem label={t('Remove…')} detail={removeDetail(session)} onPick={pick(props.onRemove)} />
+      </MenuList>
+    </div>
+  )
+}
+
+const GROUP_BY_LABEL: Record<GroupBy, () => string> = {
+  folder: () => t('Folder'),
+  status: () => t('Status'),
+  date: () => t('Date'),
+  none: () => t('None'),
+}
+const SORT_BY_LABEL: Record<SortBy, () => string> = { updated: () => t('Last updated'), created: () => t('Created'), name: () => t('Name') }
+
+const PULL_FILTERS: readonly PullFilter[] = ['open', 'draft', 'merged', 'closed', 'none']
+const pullFilterLabel = (state: PullFilter) => t(state === 'none' ? 'No pull request' : PULL_REQUEST_STATE_LABEL[state])
+
+/** The ⚙ on the sessions heading: how they are grouped, sorted and filtered. */
+export function ListViewMenu(props: {
+  view: ListView; onChange: (view: ListView) => void; projectChoices: () => SessionGroup[]; resetProjectOrder?: () => void
+  pullFilter?: PullFilter; onPullFilterChange: (value?: PullFilter) => void
+}) {
+  const { view } = props
+  const [choosingProject, setChoosingProject] = useState(false)
+  const choices = choosingProject || view.projectFilter ? props.projectChoices() : []
+  const projectLabel = view.projectFilter && (choices.find((group) => group.key === view.projectFilter)?.label ?? folderName(view.projectFilter))
+  const [at, setAt] = useState<{ left: number; offset: number; above: boolean } | null>(null)
+  const close = useCallback(() => {
+    setChoosingProject(false)
+    setAt(null)
+  }, [])
+  const ref = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!at) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
+      e.stopPropagation()
+      if (choosingProject) setChoosingProject(false)
+      else {
+        close()
+        trigger.current?.focus()
+      }
+    }
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && close()
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('mousedown', onDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('mousedown', onDown, true)
+    }
+  }, [at, choosingProject, close])
+  useLayoutEffect(() => {
+    if (!at) return
+    const selector = choosingProject ? '.project-filter-back' : '.list-view-menu button'
+    ref.current?.querySelector<HTMLButtonElement>(selector)?.focus()
+  }, [at, choosingProject])
+  const set = (patch: Partial<ListView>) => props.onChange({ ...view, ...patch })
+  const pickProject = (projectFilter?: string) => {
+    set({ projectFilter })
+    close()
+    trigger.current?.focus()
+  }
+  const byName = view.sortBy === 'name'
+  const filter = STATUS_FILTERS.find((g) => g.key === view.statusFilter)
+  return (
+    <div className="list-view-tools" ref={ref}>
+      {projectLabel && (
+        <button
+          className="session-filter"
+          aria-label={t('Clear project filter ({project})', { project: projectLabel })}
+          title={t('Clear project filter ({project})', { project: projectLabel })}
+          onClick={() => {
+            set({ projectFilter: undefined })
+            trigger.current?.focus()
+          }}
+        >
+          <span>{projectLabel}</span>
+          <span aria-hidden="true">×</span>
+        </button>
+      )}
+      {filter && (
+        <button
+          className="session-filter"
+          aria-label={t('Clear status filter ({status})', { status: t(filter.label) })}
+          title={t('Clear status filter ({status})', { status: t(filter.label) })}
+          onClick={() => {
+            set({ statusFilter: undefined })
+            trigger.current?.focus()
+          }}
+        >
+          <span>{t(filter.label)}</span>
+          <span aria-hidden="true">×</span>
+        </button>
+      )}
+      {props.pullFilter && (
+        <button type="button" className="session-filter" aria-label={t('Clear pull request filter')}
+          onClick={() => { props.onPullFilterChange(); trigger.current?.focus() }}>
+          <span>{pullFilterLabel(props.pullFilter)}</span><span aria-hidden="true">×</span>
+        </button>
+      )}
+      <button
+        ref={trigger}
+        className="head-action"
+        title={t('Group, sort and filter')}
+        aria-label={t('Group, sort and filter')}
+        aria-haspopup="menu"
+        aria-expanded={at !== null}
+        onClick={(e) => {
+          if (at) return close()
+          const r = e.currentTarget.getBoundingClientRect()
+          const below = window.innerHeight - r.bottom
+          const above = below < 520 && r.top > below
+          setAt({
+            left: Math.max(8, Math.min(r.left, window.innerWidth - 268)),
+            offset: (above ? window.innerHeight - r.top : r.bottom) + 4,
+            above,
+          })
+        }}
+      >
+        ⚙
+      </button>
+      {at && (
+        <div
+          className="options-menu list-view-menu"
+          role="menu"
+          aria-label={t(choosingProject ? 'Filter by project' : 'Group, sort and filter')}
+          onKeyDown={(event) => menuKeys(event.nativeEvent)}
+          style={{ left: at.left, [at.above ? 'bottom' : 'top']: at.offset, maxHeight: `calc(100vh - ${at.offset + 8}px)` }}
+        >
+          {choosingProject ? (
+            <MenuList>
+              <button className="menu-item project-filter-back" role="menuitem" onClick={() => setChoosingProject(false)}>
+                ‹ {t('Back to filters')}
+              </button>
+              <MenuItem label={t('All projects')} checked={view.projectFilter === undefined} onPick={() => pickProject()} />
+              {choices.map((group) => (
+                <MenuItem
+                  key={group.key}
+                  label={group.label}
+                  detail={group.detail}
+                  checked={view.projectFilter === group.key}
+                  onPick={() => pickProject(group.key)}
+                />
+              ))}
+            </MenuList>
+          ) : <MenuList>
+            <MenuItem label={t('Filter by project')} hint={projectLabel || undefined} arrow onPick={() => setChoosingProject(true)} />
+            <hr />
+            <p className="menu-heading">{t('Filter by status')}</p>
+            <MenuItem label={t('All sessions')} checked={view.statusFilter === undefined} onPick={() => set({ statusFilter: undefined })} />
+            {STATUS_FILTERS.map((g) => (
+              <MenuItem key={g.key} label={t(g.label)} checked={view.statusFilter === g.key} onPick={() => set({ statusFilter: g.key })} />
+            ))}
+            <MenuItem label={t('Hide detached worktrees')} toggle checked={!!view.hideDetached}
+              onPick={() => { set({ hideDetached: view.hideDetached ? undefined : true }); close(); trigger.current?.focus() }} />
+            <hr />
+            <p className="menu-heading">{t('Filter by pull request')}</p>
+            <MenuItem label={t('Any pull request status')} checked={props.pullFilter === undefined} onPick={() => props.onPullFilterChange()} />
+            {PULL_FILTERS.map((state) => (
+              <MenuItem key={state} label={pullFilterLabel(state)} checked={props.pullFilter === state} onPick={() => props.onPullFilterChange(state)} />
+            ))}
+            <hr />
+            <p className="menu-heading">{t('Group by')}</p>
+            {(Object.keys(GROUP_BY_LABEL) as GroupBy[]).map((g) => (
+              <MenuItem key={g} label={GROUP_BY_LABEL[g]()} checked={view.groupBy === g} onPick={() => set({ groupBy: g })} />
+            ))}
+            <hr />
+            <p className="menu-heading">{t('Sort by')}</p>
+            {(Object.keys(SORT_BY_LABEL) as SortBy[]).map((s) => (
+              <MenuItem key={s} label={SORT_BY_LABEL[s]()} checked={view.sortBy === s} onPick={() => set({ sortBy: s })} />
+            ))}
+            <hr />
+            <MenuItem label={byName ? t('Z to A') : t('Newest first')} checked={!view.ascending} onPick={() => set({ ascending: false })} />
+            <MenuItem label={byName ? t('A to Z') : t('Oldest first')} checked={view.ascending} onPick={() => set({ ascending: true })} />
+            <hr />
+            <button
+              className="menu-item"
+              role="menuitem"
+              disabled={isDefaultListView(view) && !props.resetProjectOrder && !props.pullFilter}
+              onClick={() => {
+                if (props.pullFilter) props.onPullFilterChange()
+                props.onChange(DEFAULT_LIST_VIEW)
+                props.resetProjectOrder?.()
+                close()
+                trigger.current?.focus()
+              }}
+            >
+              <span className="mi-text">
+                <span className="mi-label">{t('Reset to default')}</span>
+              </span>
+            </button>
+          </MenuList>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+const TRANSCRIPT_VIEW_LABEL = { normal: 'Normal', thinking: 'Thinking summaries', verbose: 'Verbose' } as const
+
+function TranscriptViewItems(props: { session: Session; onClose: () => void }) {
+  const { view, choices, select } = useTranscriptViewOptions(props.session)
+  return (
+    <>
+      <p className="menu-note">{t('Transcript view')} · Ctrl+O</p>
+      {choices.map((choice) => (
+        <MenuItem key={choice} label={t(TRANSCRIPT_VIEW_LABEL[choice])} checked={view === choice} onPick={() => {
+          select(choice)
+          props.onClose()
+        }} />
+      ))}
+      <hr />
+    </>
+  )
+}
+
+/**
+ * A tab's right-click menu: whether the session is shown as a chat
+ * or as its terminal (two views of the same running agent), and closing the tab.
+ */
+export function TabMenu(props: {
+  at: { x: number; y: number }
+  session: Session
+  onView: (view: SessionView) => void
+  /** Continues the conversation the other way: in a terminal (as a copy) or as a chat with no terminal. */
+  onContinueIn: (form: ContinueIn) => void
+  /** Edits the session's name in place on its tab; unset for a new session not yet started. */
+  onRename?: () => void
+  onOpenTerminalWindow?: () => void
+  onOpenShell?: (side?: 'right' | 'bottom') => void
+  onCloseTab: () => void
+  /** Closes the pane's other tabs; unset when the pane has no others. */
+  onCloseOthers?: () => void
+  /** Close the tabs to the left or right of this one; unset when there are none there. */
+  onCloseLeft?: () => void
+  onCloseRight?: () => void
+  /** Stops this conversation and starts a new one in the same folder; unset when there is none to leave. */
+  onNewConversation?: () => void
+  /** The agents the conversation can be handed to; unset when it cannot be. */
+  handOffTargets?: readonly { id: VendorId; label: string }[]
+  onHandOff?: (vendor: VendorId) => void
+  onQuickCommands?: () => void
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const { onClose } = props
+  useEffect(() => {
+    // Taken first: Esc closes the menu and must not reach a terminal, where it would stop the agent.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
+      e.preventDefault()
+      e.stopPropagation()
+      onClose()
+    }
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('mousedown', onDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('mousedown', onDown, true)
+    }
+  }, [onClose])
+  const view = props.session.view ?? 'terminal'
+  // A terminal session's own ID; a chat has none to show.
+  const showsSessionId = !props.session.draft && view === 'terminal' && !runsChatOnly(props.session)
+  const top = Math.max(4, Math.min(props.at.y, window.innerHeight - 230))
+  const pick = (fn: () => void) => () => {
+    fn()
+    onClose()
+  }
+  // The branch its folder is on as the menu opens (none for a folder that is not a repository, or on a detached HEAD).
+  const [branch, setBranch] = useState<string | null>(null)
+  const folder = props.session.draft ? undefined : props.session.cwd
+  useEffect(() => {
+    if (!folder) return
+    let live = true
+    void window.oyakata.gitHead(folder).then((head) => live && setBranch(head && 'branch' in head ? head.branch : null), () => {})
+    return () => {
+      live = false
+    }
+  }, [folder])
+  // The name other Claude Code sessions send messages to.
+  const [messageName, setMessageName] = useState<string | null>(null)
+  const { vendor, vendorSessionId } = props.session
+  useEffect(() => {
+    if (vendor !== 'claude' || !vendorSessionId) return
+    let live = true
+    void window.oyakata.messageName(vendorSessionId).then((name) => live && setMessageName(name))
+    return () => {
+      live = false
+    }
+  }, [vendor, vendorSessionId])
+  return (
+    <div
+      ref={ref}
+      className="options-menu tab-menu"
+      role="menu"
+      aria-label={t('Tab')}
+      style={{ left: Math.max(4, Math.min(props.at.x, window.innerWidth - 268)), top }}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <MenuList>
+        {!props.session.draft && hasChatView(props.session.vendor) && !runsChatOnly(props.session) && (
+          <>
+            <p className="menu-note">{t('Show as')}</p>
+            <MenuItem label={t('Chat')} checked={view === 'chat'} onPick={pick(() => props.onView('chat'))} />
+            <MenuItem label={t('Terminal')} checked={view === 'terminal'} onPick={pick(() => props.onView('terminal'))} />
+            <hr />
+          </>
+        )}
+        {!props.session.draft && vendor === 'claude' && (view === 'chat' || runsChatOnly(props.session)) && (
+          <TranscriptViewItems session={props.session} onClose={onClose} />
+        )}
+        {!props.session.draft && runsChatOnly(props.session) && !!props.session.vendorSessionId && (
+          <>
+            {usesCodexAppServer(props.session) && (
+              <>
+                <MenuItem
+                  label={t('Fork conversation')}
+                  detail={t('Copy the conversation to a new chat tab. Both chats use the same files.')}
+                  onPick={pick(() => props.onContinueIn('fork-chat'))}
+                />
+                <MenuItem label={t('Change working location…')} onPick={pick(() => props.onContinueIn('change-worktree'))} />
+              </>
+            )}
+            <MenuItem
+              label={t('Continue in terminal')}
+              detail={t('A new terminal tab with a copy of this conversation. This chat stays.')}
+              onPick={pick(() => props.onContinueIn('terminal'))}
+            />
+            <hr />
+          </>
+        )}
+        {!props.session.draft && (props.session.vendor === 'claude' || props.session.vendor === 'codex') && !runsChatOnly(props.session) && (
+          <>
+            <MenuItem
+              label={t('Continue in chat')}
+              detail={t('Stops this terminal and continues the conversation as a chat.')}
+              onPick={pick(() => props.onContinueIn('chat'))}
+            />
+            <hr />
+          </>
+        )}
+        {props.onRename && (
+          <>
+            <MenuItem label={t('Rename…')} detail={t('Or double-click the tab')} onPick={pick(props.onRename)} />
+            <hr />
+          </>
+        )}
+        {/* The rarer entries sit in lists beside their item, so the menu stays short. */}
+        {(messageName || showsSessionId || (branch && folder)) && (
+          <MenuSub label={t('Copy')}>
+            {messageName && <MenuItem label={t('Copy message name')} detail={messageName} onPick={pick(() => window.oyakata.copyText(messageName))} />}
+            {showsSessionId && <MenuItem label={t('Copy session ID')} onPick={pick(() => window.oyakata.copyText(props.session.id))} />}
+            {branch && folder && (
+              /* Read again as it is picked: an agent may have switched branches since the menu opened. */
+              <MenuItem label={t('Copy branch name')} detail={branch} onPick={pick(() => void window.oyakata.gitHead(folder).then((head) => {
+                if (head && 'branch' in head) window.oyakata.copyText(head.branch)
+              }, () => {}))} />
+            )}
+          </MenuSub>
+        )}
+        {!props.session.draft && <OpenInItems folder={props.session.cwd} pick={pick} />}
+        {(props.onOpenTerminalWindow || props.onOpenShell || props.onQuickCommands) && (
+          <MenuSub label={t('Terminal')}>
+            {props.onOpenTerminalWindow && <MenuItem label={t('Open terminal in new window')} onPick={pick(props.onOpenTerminalWindow)} />}
+            {props.onOpenShell && <MenuItem label={t('Open terminal here')} onPick={pick(() => props.onOpenShell?.())} />}
+            {props.onOpenShell && view === 'terminal' && !runsChatOnly(props.session) && (
+              <>
+                <MenuItem label={t('Split terminal right')} onPick={pick(() => props.onOpenShell?.('right'))} />
+                <MenuItem label={t('Split terminal down')} onPick={pick(() => props.onOpenShell?.('bottom'))} />
+              </>
+            )}
+            {props.onQuickCommands && <MenuItem label={t('Quick commands…')} onPick={pick(props.onQuickCommands)} />}
+          </MenuSub>
+        )}
+        <hr />
+        {props.onNewConversation && <MenuItem label={t('New conversation in this session')} onPick={pick(props.onNewConversation)} />}
+        {props.handOffTargets?.map((v) => <MenuItem key={v.id} label={t('Hand off to {agent}', { agent: v.label })} onPick={pick(() => props.onHandOff?.(v.id))} />)}
+        <MenuItem label={t('Close tab')} detail={`Ctrl+W · ${t('The session keeps running')}`} onPick={pick(props.onCloseTab)} />
+        {props.onCloseOthers && <MenuItem label={t('Close other tabs')} onPick={pick(props.onCloseOthers)} />}
+        {props.onCloseLeft && <MenuItem label={t('Close tabs to the left')} onPick={pick(props.onCloseLeft)} />}
+        {props.onCloseRight && <MenuItem label={t('Close tabs to the right')} onPick={pick(props.onCloseRight)} />}
+      </MenuList>
+    </div>
+  )
+}

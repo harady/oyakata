@@ -1,0 +1,160 @@
+// Small helpers of the app's window that keep no state: the words of questions it asks, how often
+// it looks things up again, and what a session or workbench shows.
+import {
+  conversationOf,
+  fileTabPath,
+  hasChatView,
+  isFileTab,
+  isHistoryVendor,
+  paneHolding,
+  panesOf,
+  runsChatOnly,
+  tabsOf,
+  worktreeToDelete,
+  type AppState,
+  type LayoutNode,
+  type PullRequest,
+  type Session,
+  type Workbench,
+} from '@oyakata/core'
+import { forgetFileEdits, hasFileEdits, needsFileChoice, pendingFileSaves } from './editorDocument'
+import { t } from './i18n'
+import * as terminals from './terminalPool'
+
+/** The unread count as a picture for the taskbar button: a red disc with the number (9+ above nine). */
+export function countBadge(count: number): string | null {
+  const size = 32
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  const g = canvas.getContext('2d')
+  if (!g) return null
+  g.fillStyle = '#d92d20'
+  g.beginPath()
+  g.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2)
+  g.fill()
+  const text = count > 9 ? '9+' : String(count)
+  g.fillStyle = '#ffffff'
+  g.font = `bold ${text.length > 1 ? 17 : 21}px "Segoe UI", system-ui, sans-serif`
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.fillText(text, size / 2, size / 2 + 1)
+  return canvas.toDataURL('image/png')
+}
+
+/**
+ * What removing a session asks: saying so when its worktree and branch go with it, or why they
+ * stay, and that its conversation is not removed with it.
+ */
+export function removeQuestion(state: AppState, session: Session): string {
+  const tree = worktreeToDelete(state.sessions, session)
+  const question = removeWorktreeQuestion(session, tree)
+  const note = conversationNote(session, tree !== null)
+  return note ? `${question}\n\n${note}` : question
+}
+
+/** What is left of a session's conversation once it is removed; null when it has none. */
+function conversationNote(session: Session, folderGoes: boolean): string | null {
+  const has = conversationOf(session)
+  if (!has) return null
+  // The History tab resumes one it lists while its folder is there.
+  const resumable = !folderGoes && isHistoryVendor(session.vendor)
+  if (has === 'maybe') return resumable ? t('Any conversation record is kept: you can resume it from the History tab.') : t('Any conversation record is kept.')
+  return resumable ? t('Its conversation is kept: you can resume it from the History tab.') : t('Its conversation is kept.')
+}
+
+/** What the session menu says removing does. */
+export function removeDetail(session: Session): string {
+  const has = conversationOf(session)
+  if (has === 'one') return t('Stops it; its conversation is kept')
+  return has === 'maybe' ? t('Stops it; any conversation record is kept') : t('Stops it and takes it off the list')
+}
+
+function removeWorktreeQuestion(session: Session, tree: ReturnType<typeof worktreeToDelete>): string {
+  if (tree?.keepsBranch) return t('Stop and remove "{title}"? Its worktree is deleted too; the branch {branch} stays.', { title: session.title, branch: tree.branch })
+  if (tree) return t('Stop and remove "{title}"? Its worktree and the branch {branch} are deleted too.', { title: session.title, branch: tree.branch })
+  // One there already is left as it is.
+  if (session.worktree && !session.worktree.existing) return t('Stop and remove "{title}"? Its worktree stays: another session works in it.', { title: session.title })
+  return t('Stop and remove "{title}"?', { title: session.title })
+}
+
+/** A few file names for a question, and how many more. */
+export function fileList(files: readonly string[]): string {
+  const shown = files.slice(0, 3).join(', ')
+  return files.length > 3 ? t('{files} and {count} more', { files: shown, count: files.length - 3 }) : shown
+}
+
+/** How often the worktrees of sessions are looked for, to notice one taken away outside the app. */
+export const WORKTREE_LOOK_MS = 5000
+/** How long a change to the state waits before it goes to the main process, so a burst goes once. */
+export const STATE_SEND_MS = 50
+
+/** How often the pull requests of the sessions' branches are looked up again (also when the window comes back). */
+export const PULL_REQUEST_LOOK_MS = 2 * 60_000
+/** While a pull request's checks run and its session is shown, they are read this often (else with the pull requests). */
+export const CHECKS_RUNNING_LOOK_MS = 60_000
+
+/** The open pull requests of the sessions' branches (each its repository and number), of the sessions given when `only`. */
+export function openPullRequests(sessions: readonly Session[], pulls: Record<string, Record<string, PullRequest>>, only?: ReadonlySet<string>): { root: string; number: number }[] {
+  const found = new Map<string, { root: string; number: number }>()
+  for (const s of sessions) {
+    if (s.draft || s.archived || !s.worktree?.branch || (only && !only.has(s.id))) continue
+    const pr = pulls[s.worktree.root]?.[s.worktree.branch]
+    if (pr && (pr.state === 'open' || pr.state === 'draft')) found.set(`${s.worktree.root}\n${pr.number}`, { root: s.worktree.root, number: pr.number })
+  }
+  return [...found.values()]
+}
+/** Ask once about drafts whose last tab the user is closing, including a whole pane or workbench. */
+export function closeFileTabs(
+  currentState: () => AppState | null,
+  workbenchId: string,
+  close: () => void,
+  remainingLayout?: (layout: LayoutNode) => LayoutNode,
+): void {
+  const state = currentState()
+  const wb = state?.workbenches.find((w) => w.id === workbenchId)
+  if (!state || !wb) return
+  if (hasFileEdits()) {
+    const remaining = remainingLayout?.(wb.layout)
+    const tabs = new Set(panesOf(wb.layout).flatMap(tabsOf).filter(isFileTab))
+    const closing = [...tabs]
+      .filter((id) => !(remaining && paneHolding(remaining, id)) && !state.workbenches.some((w) => w !== wb && paneHolding(w.layout, id)))
+      .map(fileTabPath)
+    const saving = pendingFileSaves(closing)
+    if (saving) {
+      void saving.then(() => closeFileTabs(currentState, workbenchId, close, remainingLayout))
+      return
+    }
+    const drafts = closing.filter(needsFileChoice)
+    if (drafts.length && !confirm(t('Discard unsaved changes to {files}?', { files: drafts.join(', ') }))) return
+    for (const path of drafts) forgetFileEdits(path)
+  }
+  close()
+}
+
+export type CommandPreview = {
+  sessionId: string
+  shellId: string
+  workbenchId: string
+  name: string
+  url: string
+  stop?: 'stopping' | 'failed'
+}
+
+export function canStopCommandPreview(preview: CommandPreview): boolean {
+  return preview.stop !== 'stopping' && terminals.statusOf(preview.shellId) !== 'not-started'
+}
+
+/** Whether a session is shown as a chat: chosen so for an agent that has one, or run as a chat only. */
+export function showsChat(session: Session | null | undefined): boolean {
+  return !!session && ((session.view === 'chat' && hasChatView(session.vendor)) || runsChatOnly(session))
+}
+
+/** The folder a session runs in: its worktree's, or the one it was started in. */
+export function sessionFolder(session: Session): string {
+  return session.worktree?.path ?? session.cwd
+}
+
+/** Whether a workbench's sessions start when the app opens (see startInTurn): not one put to sleep. */
+export function wakesOnOpen(workbench: Workbench): boolean {
+  return !workbench.asleep
+}

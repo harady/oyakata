@@ -8,6 +8,7 @@ const api: OyakataApi = {
   // Tests set OYAKATA_LANGUAGE=en so they read the same words on any system.
   languageOverride: process.env.OYAKATA_LANGUAGE ?? '',
   appInfo: () => ipcRenderer.invoke('app:info'),
+  telemetryBlock: () => ipcRenderer.invoke('telemetry:block'),
   projectTools: (folder) => ipcRenderer.invoke('project:tools', folder),
   memorySnapshot: () => ipcRenderer.invoke('app:memory'),
   updateStatus: () => ipcRenderer.invoke('update:status'),

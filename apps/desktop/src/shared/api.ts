@@ -188,6 +188,8 @@ export interface ProjectPreview {
 export type SpawnReply = { ok: true; statusSource: StatusSource; previewUrl?: string } | { ok: false; error: string }
 
 export interface SpawnRequest {
+  /** Starting a fresh agent conversation, as opposed to restoring one. */
+  freshStart?: boolean
   sessionId: string
   vendor: VendorId
   cwd: string
@@ -420,6 +422,7 @@ export interface OyakataApi {
   /** OYAKATA_LANGUAGE, when set: the language to use as the system's (tests use English). Empty otherwise. */
   languageOverride: string
   appInfo(): Promise<AppInfo>
+  telemetryBlock(): Promise<'environment' | 'build' | null>
   updateStatus(): Promise<UpdateStatus>
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
   /** Whether the window is maximized, and when that changes (for the maximize button Linux's top bar draws). */

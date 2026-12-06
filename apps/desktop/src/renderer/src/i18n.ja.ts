@@ -4,6 +4,11 @@
 // (新しいセッション, 設定, 権限をバイパス, …).
 
 export const ja: Readonly<Record<string, string>> = {
+  'Privacy': 'プライバシー',
+  'Share usage counts': '使い方のデータを送る',
+  'An environment variable has turned off collection.': '環境変数の指定により、使い方のデータの収集は停止しています。',
+  'This build or test run does not send usage counts.': 'この版または試験環境では、使い方のデータは送信されません。',
+  'Sends daily feature and failure counts with a random installation ID to PostHog in the EU. No conversation content is included.': '機能の利用・失敗の日別回数を、乱数のインストール番号とともに EU の PostHog へ送ります。会話の内容は含まれません。',
   'Resource manager…': 'リソース マネージャー…',
   'Resource manager': 'リソース マネージャー',
   'System CPU': 'システム全体の CPU 使用率',
@@ -220,6 +225,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Update {version} ready · Restart': 'バージョンアップがあります（{version}）· 再起動して更新',
   Settings: '設定',
   'New session': '新しいセッション',
+  'Copy, paste and other editing keys': 'コピー・貼り付けなどの編集のキー',
   Workbenches: 'ワークベンチ',
   'New workbench': '新しいワークベンチ',
   'Workbench {n}': 'ワークベンチ {n}',
@@ -512,6 +518,11 @@ export const ja: Readonly<Record<string, string>> = {
   'Search keyboard shortcuts': 'キーボードショートカットを検索',
   'Press a shortcut': 'ショートカットキーを押す',
   'Search by keystroke': '押したキーで検索',
+  'Press the new keys': '新しいキーを押す',
+  'Use Ctrl or Alt with another key.': 'Ctrl か Alt を押しながら、ほかのキーを押してください。',
+  '{keys} is already used for "{what}".': '{keys} は「{what}」で使っています。',
+  'Change keys for {what}': '{what} のキーを変える',
+  'Change': '変える',
   'No keyboard shortcuts found': '該当するキーボードショートカットが見つかりません',
   'Jump to a session': 'セッションへ移動',
   'Needs attention': '確認待ち',

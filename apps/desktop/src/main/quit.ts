@@ -1,0 +1,279 @@
+// Quitting: asked first while agents work, and after the file edits a window holds; and what is
+// stopped, written or left to the session host once it was agreed to.
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { createConnection } from 'node:net'
+import { releaseAll } from './approvals'
+import { stateWriteOnItsWay, writeStateNow } from './appState'
+import { stopAsks } from './ask'
+import { unwatchAllChats } from './chatWatch'
+import { stopWatchingClaudeNames } from './claudeNames'
+import { stopWatchingCodexNames } from './codexNames'
+import { stopAllCodexWatches } from './codexSessions'
+import type { DraftAttachments } from './draftAttachments'
+import { stopHiddenRuns } from './hiddenRun'
+import { stopKeepAwake } from './keepAwake'
+import { type AppWindow, closesToTray, hiddenWindow, openWindows, ptys, statuses, ui } from './mainContext'
+import { stopMobile } from './mobile'
+import { stopScheduledTasks } from './scheduledTasks'
+import { hooksDir, hookSetup, removeQuietly } from './sessionHooks'
+import { leaveSessionHost, sessionHostRunning, stopSessionHostAndWait } from './sessionHost'
+import { keepMailForNextStart } from './sessionMail'
+import { stopTray } from './tray'
+import { stopUpdater } from './updater'
+import { showWindow } from './windowManager'
+
+/**
+ * Quitting stops every agent. When one is working (as its hooks say), the page asks once
+ * whether to stop it; it says it is asking, or a page that does not answer (stuck, gone)
+ * would keep the app from quitting, so without that word in a few seconds the app quits.
+ */
+export const quitState = { agreed: false, asked: false }
+const QUIT_ASK_WAIT_MS = 3_000
+let quitAskTimer: ReturnType<typeof setTimeout> | null = null
+
+export function confirmDiscardFileEdits(w: BrowserWindow): boolean {
+  if (hiddenWindow) {
+    const test = globalThis as { oyakataTestMainQuestions?: string[]; oyakataTestMainSayNo?: boolean }
+    test.oyakataTestMainQuestions = [...(test.oyakataTestMainQuestions ?? []), 'Discard unsaved file edits?']
+    return !test.oyakataTestMainSayNo
+  }
+  const ja = ui.language === 'ja'
+  return dialog.showMessageBoxSync(w, {
+    type: 'question',
+    message: ja ? '未保存のファイルの変更を破棄しますか？' : 'Discard unsaved file edits?',
+    buttons: ja ? ['キャンセル', '破棄'] : ['Cancel', 'Discard'],
+    defaultId: 0,
+    cancelId: 0,
+  }) === 1
+}
+
+/** Ask before stopping the host or starting an update, while cancelling still keeps everything running. */
+function allowDiscardOnQuit(): boolean {
+  const draft = openWindows().find((entry) => entry.hasFileEdits)
+  if (!draft) return true
+  showWindow(draft.win)
+  return confirmDiscardFileEdits(draft.win)
+}
+
+export function finishFileSaves(entry: AppWindow): void {
+  const saves = entry.fileSaves
+  entry.fileSaves = undefined
+  saves?.finish()
+}
+
+let quitWaitingForFileSaves = false
+
+/** Wait for the renderer to report the final draft state before offering to discard it. */
+export function quitAfterFileSaves(quit: () => void): void {
+  if (quitState.agreed || quitWaitingForFileSaves) return
+  const saves = openWindows().flatMap((entry) => entry.fileSaves ? [entry.fileSaves.done] : [])
+  if (saves.length) {
+    quitWaitingForFileSaves = true
+    void Promise.all(saves).then(() => {
+      quitWaitingForFileSaves = false
+      quitAfterFileSaves(quit)
+    })
+    return
+  }
+  if (!allowDiscardOnQuit()) {
+    forgetQuitQuestion()
+    return
+  }
+  quitState.agreed = true
+  quit()
+}
+
+export function quitNow(): void {
+  quitAfterFileSaves(() => app.quit())
+}
+
+export function askToQuit(): void {
+  // No page to ask (the window folded, or its page gone), or several windows (each page knows
+  // the sessions it draws, the main process all of them): asked here, from the statuses.
+  const open = openWindows()
+  const w = open.length === 1 ? open[0]!.win : null
+  if (!w || w.webContents.isCrashed()) return askHere()
+  if (quitState.asked) return
+  quitState.asked = true
+  quitAskTimer = setTimeout(quitNow, QUIT_ASK_WAIT_MS)
+  // A minimized window would hide the question.
+  if (w.isMinimized()) w.restore()
+  w.webContents.send('app:quit-asked')
+}
+
+/**
+ * Quitting with no page to ask: when agents work (as their hooks say), the app asks itself, in
+ * the page's words. A test run keeps the question in the app (globalThis.oyakataTestMainQuestions)
+ * and is answered no while globalThis.oyakataTestMainSayNo is set.
+ */
+function askHere(): void {
+  const n = [...statuses.values()].filter((s) => s.source === 'hooks' && (s.status === 'working' || s.status === 'needs-approval' || s.status === 'background')).length
+  if (!n) return quitNow()
+  if (quitState.asked) return
+  quitState.asked = true
+  const ja = ui.language === 'ja'
+  const message = ja
+    ? `${n} 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に親方を起動したときに、続きを頼みます。`
+    : n === 1
+      ? '1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.'
+      : `${n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.`
+  const answered = (yes: boolean) => {
+    quitState.asked = false
+    if (yes) quitNow()
+  }
+  if (hiddenWindow) {
+    const test = globalThis as { oyakataTestMainQuestions?: string[]; oyakataTestMainSayNo?: boolean }
+    test.oyakataTestMainQuestions = [...(test.oyakataTestMainQuestions ?? []), message]
+    return answered(!test.oyakataTestMainSayNo)
+  }
+  void dialog
+    .showMessageBox({ type: 'question', message, buttons: ja ? ['終了', 'キャンセル'] : ['Quit', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true })
+    .then((r) => answered(r.response === 0), () => answered(false))
+}
+
+/** The page went away or loaded again while it asked: its answer will not come. */
+export function forgetQuitQuestion(): void {
+  if (quitAskTimer) clearTimeout(quitAskTimer)
+  quitAskTimer = null
+  quitState.asked = false
+}
+
+// The page is about to ask: the app waits for the answer, and the window, which may be closed
+// to its icon, comes back to show the question.
+ipcMain.handle('app:quit-asking', () => {
+  if (quitAskTimer) clearTimeout(quitAskTimer)
+  quitAskTimer = null
+  showWindow()
+})
+ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
+  if (quitAskTimer) clearTimeout(quitAskTimer)
+  quitAskTimer = null
+  quitState.asked = false
+  if (answer === true) quitNow()
+})
+
+/** How long quitting waits for the session host to end (an update may be installed next). */
+export const HOST_END_WAIT_MS = 5_000
+/**
+ * The session host on quitting: tests leave it running with its terminals, to be found again
+ * (`keepSessionsOnQuit`); `left` once it has been told it stays (see keepSessionsOnQuit and update:restart).
+ */
+export const hostState = { keepSessionsOnQuit: process.env.OYAKATA_KEEP_SESSIONS === '1', left: false }
+
+/**
+ * What quitting does once it was agreed to: what is held and written goes first, then the sessions
+ * stop (or are left to the session host) and what the app runs is stopped. Set up as the app starts,
+ * once it knows whether it is the first instance; a hidden check's owner is watched from then on.
+ */
+export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: DraftAttachments): void {
+  // A hidden check can be killed before it closes Electron. Losing its private
+  // connection also catches an owner that exited before this app finished starting.
+  const ownerPort = Number(process.env.OYAKATA_E2E_OWNER_PORT)
+  const ownerId = process.env.OYAKATA_E2E_OWNER_ID
+  if (isFirstInstance && hiddenWindow && process.env.OYAKATA_USER_DATA && ownerId && Number.isInteger(ownerPort) && ownerPort > 0 && ownerPort <= 65535) {
+    const owner = createConnection({ host: '127.0.0.1', port: ownerPort })
+    // The OS may already have given the port to another listener, including one
+    // that never answers. Only the original check can identify this connection.
+    const deadline = setTimeout(() => owner.destroy(), 10_000).unref()
+    let received = ''
+    owner.setEncoding('utf8')
+    const identify = (part: string): void => {
+      received += part
+      if (received === ownerId) {
+        clearTimeout(deadline)
+        owner.off('data', identify)
+      } else if (!ownerId.startsWith(received)) owner.destroy()
+    }
+    owner.on('data', identify)
+    owner.on('error', () => {}) // A failed connection also emits close.
+    owner.once('close', () => {
+      clearTimeout(deadline)
+      hostState.keepSessionsOnQuit = false
+      quitState.agreed = true
+      setTimeout(() => app.exit(1), HOST_END_WAIT_MS + 5_000).unref()
+      app.quit()
+    })
+    owner.unref()
+  }
+
+  app.on('before-quit', (e) => {
+    if (!isFirstInstance) return
+    if (!quitState.agreed) {
+      e.preventDefault()
+      askToQuit()
+      return
+    }
+    // Before the sessions stop, or are left to the host: what is held for them waits for the next start.
+    keepMailForNextStart()
+    // A write of the state still on its way finishes first, so the one made as the app quits is
+    // the last (an earlier one put in place after it would undo what came since). What is not
+    // written yet is written then.
+    const stateWriting = stateWriteOnItsWay()
+    if (stateWriting) {
+      e.preventDefault()
+      void stateWriting.then(() => app.quit())
+      return
+    }
+    const draftWrites = draftAttachments.flushing()
+    if (draftWrites) {
+      e.preventDefault()
+      void draftWrites.then(() => app.quit())
+      return
+    }
+    // Left running for the next start (only in tests for now): its terminals, and their settings
+    // files, stay. Quitting goes on once the host has been told.
+    if (hostState.keepSessionsOnQuit && !hostState.left) {
+      e.preventDefault()
+      hostState.left = true
+      void leaveSessionHost(null).then(() => app.quit())
+      return
+    }
+    if (hostState.left) {
+      // The host's endpoint stays with it: the Grok relay's note of it too.
+      writeStateNow()
+      stopTray()
+      ptys.clear()
+      releaseAll()
+      hookSetup.ownHookServer?.close()
+      stopAllCodexWatches()
+      stopWatchingClaudeNames()
+      stopWatchingCodexNames()
+      unwatchAllChats()
+      stopUpdater()
+      stopKeepAwake()
+      stopAsks()
+      stopHiddenRuns()
+      return
+    }
+    // The session host ends first: an update installed on quitting must not find the app's
+    // files held by it. Quitting goes on once it has ended (or after a few seconds).
+    if (sessionHostRunning()) {
+      e.preventDefault()
+      void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => app.quit())
+      return
+    }
+    writeStateNow()
+    stopTray()
+    for (const p of ptys.values()) p.kill()
+    ptys.clear()
+    releaseAll()
+    hookSetup.ownHookServer?.close()
+    stopAllCodexWatches()
+    stopWatchingClaudeNames()
+    stopWatchingCodexNames()
+    unwatchAllChats()
+    stopUpdater()
+    stopKeepAwake()
+    stopAsks()
+    stopHiddenRuns()
+    stopMobile()
+    stopScheduledTasks()
+    removeQuietly(hooksDir())
+  })
+
+  app.on('window-all-closed', () => {
+    // A window folded by its icon: the app runs on with none.
+    if (closesToTray) return
+    if (process.platform !== 'darwin') app.quit()
+  })
+}
