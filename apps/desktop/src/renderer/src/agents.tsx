@@ -836,7 +836,7 @@ function ModelMenu(props: {
       {hasFastMode(session.vendor) && (
         <MenuItem
           label={t('Fast mode')}
-          detail={t('Faster replies, on the models that offer it')}
+          detail={t('Faster replies on models that support it')}
           checked={fast}
           toggle
           onPick={() => apply({ ...launch, fast: !fast }) && close()}

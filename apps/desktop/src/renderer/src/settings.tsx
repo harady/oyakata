@@ -142,7 +142,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     worktrees: 'Worktrees',
     'worktree-location': 'Location',
     'branch-prefix': 'Branch prefix',
-    'repository-preferences': ['Repository preferences', 'Default worktree starting branch', 'Sidebar badge'],
+    'repository-preferences': ['Repository preferences', 'Create worktrees from', 'Sidebar badge'],
     'worktree-setup': 'Setup command for new worktrees',
   },
   agents: {
@@ -444,7 +444,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
           </label>
         </div>
       </div>
-      <p className="hint setting-note">{t('Editors, tmux and agents copy this way. They are never let read the clipboard.')}</p>
+      <p className="hint setting-note">{t('Editors, tmux and agents copy this way. They can never read the clipboard.')}</p>
       {window.oyakata.platform === 'darwin' && (
         <div className="setting" {...settingTarget('terminal-yen-key')}>
           <span className="setting-name">{t('Japanese yen key')}</span>
@@ -500,8 +500,8 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
       </div>
       <p className="hint setting-note">
         {window.oyakata.platform === 'darwin'
-          ? t('Not for the session you are looking at while Oyakata is in front. Unread sessions are bold and counted on the Dock.')
-          : t('Not for the session you are looking at while Oyakata is in front. Unread sessions are bold and counted on the taskbar.')}
+          ? t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the Dock.')
+          : t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.')}
       </p>
       <KeepAwakeSetting settings={props.settings} update={props.update} />
       <MemorySettings />
@@ -556,7 +556,7 @@ function MemorySettings() {
         <p>{t('Computer memory: {free} GiB free of {total} GiB', { free: gib(sample.freeBytes), total: gib(sample.totalBytes) })}</p>
         {sample.appWorkingSetBytes !== null && <>
           <p>{t('Oyakata windows and services: {amount} MiB', { amount: Math.round(sample.appWorkingSetBytes / 1024 ** 2) })}</p>
-          <p className="hint">{t('Sum of Electron working sets. Shared memory can be counted more than once. Agent and session host processes are outside this total.')}</p>
+          <p className="hint">{t('The sum of Electron’s working sets; shared memory can be counted more than once. Agents and the session host are not included.')}</p>
         </>}
       </div>}
     </section>
@@ -818,7 +818,7 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
         />
       </div>
       <p className="hint setting-note">
-        {t('A new worktree’s branch is named {example}. Worktrees already made stay where they are.', { example: `${branchPrefix}<${t('name')}>` })}
+        {t('A new worktree’s branch is named {example}. Existing worktrees stay as they are.', { example: `${branchPrefix}<${t('name')}>` })}
       </p>
     </>
   )
@@ -860,7 +860,7 @@ function RepositoryPreferencesSettings(props: { state: AppState; update: Update 
       </div>
       {branches && (
         <div className="setting">
-          <label className="setting-name" htmlFor="repository-worktree-base">{t('Default worktree starting branch')}</label>
+          <label className="setting-name" htmlFor="repository-worktree-base">{t('Create worktrees from')}</label>
           <select id="repository-worktree-base" value={base ?? ''} onChange={(event) => {
             const ref = event.currentTarget.value || undefined
             props.update((state) => setRepositoryPreference(state, branches.root, { base: ref }, platform))
@@ -903,14 +903,14 @@ function WorktreeSetupSettings(props: { state: AppState; update: Update }) {
   return (
     <>
       <h3 className="setting-group" {...settingTarget('worktree-setup')}>{t('Setup command for new worktrees')}</h3>
-      <p className="hint">{t('Runs in a terminal in each new worktree of the project, such as installing what it needs.')}</p>
+      <p className="hint">{t('Runs in a terminal in each new worktree of the project, for example to install dependencies.')}</p>
       <p className="hint">{t('The command receives OYAKATA_ROOT_PATH (main checkout), OYAKATA_WORKTREE_PATH (new checkout), and OYAKATA_WORKTREE_NAME (folder name).')}</p>
       {sorted.length === 0 && <p className="hint">{t('Projects show here once they have a session, or one being set up on the New session page.')}</p>}
       {sorted.map((folder) => (
         <SetupRow key={projectKey(folder, platform)} folder={folder} settings={props.state.settings} update={props.update} />
       ))}
       {sorted.length > 0 && (
-        <p className="hint setting-note">{t('Unless the box is on, the agent starts at once, and may run tests before the setup has finished.')}</p>
+        <p className="hint setting-note">{t('If the box is off, the agent starts right away and may run tests before the setup has finished.')}</p>
       )}
     </>
   )
@@ -940,7 +940,7 @@ function SetupRow(props: { folder: string; settings: AppSettings | undefined; up
         />
         <label className="check">
           <input type="checkbox" checked={setup?.wait === true} disabled={!draft.trim()} onChange={(e) => save(draft, e.target.checked)} />
-          {t('Start the agent once it has finished')}
+          {t('Start the agent after setup')}
         </label>
       </div>
     </div>
@@ -988,7 +988,7 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
         </label>
       </div>
       <p className="hint setting-note">
-        {t('Turned off, the mode that never asks (Bypass permissions, Full access) is not offered, and a session started by another session cannot use it. Sessions already running in it keep their mode.')}
+        {t('When off, the modes that never ask (Bypass permissions, Full access) are not offered, and a session started by another session cannot use them. Sessions already running in one keep their mode.')}
       </p>
       <div className="setting" {...settingTarget('agent-status-hooks')}>
         <label className="check">
@@ -997,7 +997,7 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
           {t('Agent status hooks')}
         </label>
       </div>
-      <p className="hint setting-note">{t('Estimate status from terminal activity when turned off. Applies when a Claude Code or Codex terminal starts.')}</p>
+      <p className="hint setting-note">{t('When off, status is estimated from terminal activity. Applies to Claude Code and Codex terminals started after the change.')}</p>
       <div className="setting" {...settingTarget('compact-idle-claude')}>
         <label className="check">
           <input type="checkbox" checked={compactsIdleClaude(props.settings)}
@@ -1048,7 +1048,7 @@ function ProjectToolsSettings({ state }: { state: AppState }) {
             {folders.map((path) => <option key={path} value={path} title={path}>{folderName(path)}</option>)}
           </select>
         </div>
-        <p><button type="button" className="mini" disabled={busy} onClick={() => void read()}>{t('Read project tools')}</button></p>
+        <p><button type="button" className="mini" disabled={busy} onClick={() => void read()}>{t('Show project tools')}</button></p>
         {tools === null && <p className="hint" role="status">{t('Project tools could not be read.')}</p>}
         {tools && <>
           <p className="hint">{t('Read-only project declarations. The agent determines which entries it loads.')}</p>
@@ -1085,7 +1085,7 @@ function OtherAgentRows(props: { settings: AppSettings | undefined; update: Upda
   return (
     <details className="other-agents">
       <summary data-setting="other-agents">{t('Other agents')}</summary>
-      <p className="hint">{t('Started in a terminal; their status is told from it. They show in the New session page once found.')}</p>
+      <p className="hint">{t('They run in a terminal, and their status is read from it. Once found, they appear on the New session page.')}</p>
       <ul className="agent-rows">
         {extras.map((v, i) => (
           <ExtraAgentRow
@@ -1127,7 +1127,7 @@ function ShownInList(props: { vendor: VendorId; settings: AppSettings | undefine
   return (
     <label className="agent-shown">
       <input type="checkbox" checked={agentShown(props.settings, props.vendor)} onChange={(e) => props.update((s) => setAgentShown(s, props.vendor, e.target.checked))} />
-      {t('In the new session list')}
+      {t('Show on the New session page')}
     </label>
   )
 }
@@ -1250,7 +1250,7 @@ function ShellRow(props: { settings: AppSettings | undefined; update: Update }) 
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
       </label>
-      <p className="hint">{t('The shell Shell sessions start, with its arguments; a path with spaces goes in quotes. New Shell sessions use it; agents start in the default shell.')}</p>
+      <p className="hint">{t('The shell that Shell sessions run, with its arguments. Put a path with spaces in quotes. New Shell sessions use it; agents start in the default shell.')}</p>
     </li>
   )
 }

@@ -833,7 +833,7 @@ try {
     await worktreeChip.click()
     await worktreeMenu.locator('.menu-item', { hasText: 'New worktree' }).click()
     await onBranch.getByRole('radio', { name: 'Pull request' }).click()
-    return onBranch.getByRole('textbox', { name: 'Pull request number or address' })
+    return onBranch.getByRole('textbox', { name: 'Pull request number or URL' })
   }
   const prBox = await pullRequestIn()
   await prBox.fill('#99')
@@ -870,7 +870,7 @@ try {
   await settings.getByRole('searchbox', { name: 'Search settings' }).fill('Sidebar badge')
   await settings.getByRole('button', { name: /Repository preferences/ }).click()
   await settings.getByRole('combobox', { name: 'Project', exact: true }).selectOption({ label: 'app' })
-  const base = settings.getByRole('combobox', { name: 'Default worktree starting branch' })
+  const base = settings.getByRole('combobox', { name: 'Create worktrees from' })
   await base.selectOption('topic/docs')
   await settings.getByRole('combobox', { name: 'Sidebar badge' }).selectOption('diamond')
   const color = settings.getByLabel('Sidebar badge color')
