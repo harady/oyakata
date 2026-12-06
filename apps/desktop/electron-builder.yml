@@ -37,10 +37,13 @@ electronFuses:
   # Kept on: the session host, the `oyakata` command and the reading of the login shell's
   # environment run the app's own program as Node (ELECTRON_RUN_AS_NODE).
   runAsNode: true
-  # NODE_OPTIONS and NODE_EXTRA_CA_CERTS are not read by the program (the agents still get them).
-  enableNodeOptionsEnvironmentVariable: false
-  # --inspect and its kin open no debugger. Tools that drive the app through one (the
-  # performance comparison of unpacked builds) need a build packed with this on.
+  # Kept on: with it off, Electron removes NODE_EXTRA_CA_CERTS (and NODE_OPTIONS) from the app's
+  # own environment as it starts, so the agents it starts would not get the certificates a person
+  # added that way. A packaged app already refuses nearly all of NODE_OPTIONS.
+  enableNodeOptionsEnvironmentVariable: true
+  # Started as the app, --inspect and its kin open no debugger (run as Node, they still do). Tools
+  # that drive the app through one (the performance comparison of unpacked builds) need a build
+  # packed with this on.
   enableNodeCliInspectArguments: false
   # app.asar is checked against what it was when packed, and the app is loaded from nowhere else.
   enableEmbeddedAsarIntegrityValidation: true
