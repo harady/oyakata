@@ -1,8 +1,9 @@
 // A chat's conversation as read from the agent's own conversation file: followed while the chat
 // is shown, kept a while after it is hidden, and read from its end, in parts, or whole.
-import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { reduceChat, shedToolDetail, shownConversation, type ChatItem, type CodexChatTurn, type Session } from '@oyakata/core'
 import type { ChatOutline } from '../../shared/chatOutline'
+import { createListeners, type Listeners } from './listeners'
 
 /**
  * A session's conversation as read so far, and where in its file the reading got to. Kept while
@@ -36,7 +37,7 @@ interface Conversation {
   partAt: number | null
   /** An outline of the file is being asked for (see askOutline). */
   outlining: boolean
-  listeners: Set<() => void>
+  listeners: Listeners
   /** Chats showing it now. */
   shown: number
   hiddenSince: number
@@ -116,7 +117,7 @@ export async function readWhole(c: Conversation, toolIds: readonly string[]): Pr
   })
   if (!changed) return
   c.view = { ...c.view, items }
-  for (const l of c.listeners) l()
+  c.listeners.tell()
 }
 
 /** Conversations kept while no chat shows them. */
@@ -192,7 +193,7 @@ export function conversationFor(session: Session): Conversation {
     after: null,
     partAt: null,
     outlining: false,
-    listeners: new Set(),
+    listeners: createListeners(),
     shown: 0,
     hiddenSince: 0,
     stop: null,
@@ -208,7 +209,7 @@ export function conversationFor(session: Session): Conversation {
 }
 
 function changed(c: Conversation): void {
-  for (const l of c.listeners) l()
+  c.listeners.tell()
 }
 
 /**
@@ -400,14 +401,5 @@ export function useConversation(session: Session): ConversationView {
       trimConversations()
     }
   }, [c])
-  return useSyncExternalStore(
-    useCallback(
-      (on: () => void) => {
-        c.listeners.add(on)
-        return () => c.listeners.delete(on)
-      },
-      [c],
-    ),
-    () => c.view,
-  )
+  return useSyncExternalStore(c.listeners.subscribe, () => c.view)
 }

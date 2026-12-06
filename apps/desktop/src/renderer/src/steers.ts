@@ -5,11 +5,12 @@
 
 import { useEffect, useState } from 'react'
 import { loadJson, saveJson } from './storage'
+import { createListeners } from './listeners'
 
 const KEY = 'oyakata.steeredAt'
 /** The latest times kept for each session. */
 const KEEP = 50
-const listeners = new Set<() => void>()
+const listeners = createListeners()
 
 function read(): Record<string, number[]> {
   const parsed = loadJson(KEY)
@@ -36,7 +37,7 @@ export function recordSteer(sessionId: string): void {
   // Storage can be full or unavailable: the time is then not kept, and that interruption
   // shows as recorded once the app has restarted.
   saveJson(KEY, all)
-  for (const listener of listeners) listener()
+  listeners.tell()
 }
 
 function timesFor(sessionId: string): number[] {
@@ -50,10 +51,7 @@ export function useSteerTimes(sessionId: string): number[] {
   useEffect(() => {
     setTimes(timesFor(sessionId))
     const update = () => setTimes(timesFor(sessionId))
-    listeners.add(update)
-    return () => {
-      listeners.delete(update)
-    }
+    return listeners.subscribe(update)
   }, [sessionId])
   return times
 }
