@@ -240,9 +240,9 @@ try {
   // The panes made the same size, once: from a tab's right-click menu, and with Ctrl+Shift+B.
   const sizesOf = (n) => (n.kind === 'pane' ? [] : [n.sizes.map((s) => Math.round(s * 100) / 100), ...n.children.flatMap(sizesOf)])
   const uneven = JSON.stringify(sizesOf(saved()))
-  await page.locator('.tab-title', { hasText: 'Shell alpha' }).click({ button: 'right' })
-  const evenItem = page.locator('.tab-menu .menu-item', { hasText: 'Make the panes the same size' })
-  check('a tab’s menu offers to make the panes the same size', (await evenItem.count()) === 1)
+  await page.locator('.pane', { has: page.locator('.tab-title', { hasText: 'Shell alpha' }) }).locator('button[aria-label="Pane options"]').click()
+  const evenItem = page.getByRole('menuitem', { name: 'Make the panes the same size' })
+  check('the pane’s options offer to make the panes the same size', (await evenItem.count()) === 1)
   await evenItem.click()
   await settle(page)
   check('it does (two rows half and half, the two panes in the first half and half)', JSON.stringify(sizesOf(saved())) === '[[0.5,0.5],[0.5,0.5]]', `${uneven} → ${JSON.stringify(sizesOf(saved()))}`)
@@ -291,7 +291,66 @@ try {
   await settle(page)
   check('closing it leaves the panes as they were', (await savedShape('col(row(alpha beta) gamma)')) === 'col(row(alpha beta) gamma)', shape(saved()))
 
-  const plus = alpha2.getByRole('button', { name: 'New session in this pane', exact: true })
+  // A session dragged from the sidebar to a point found once the drag is on (the bands show only then).
+  const dragSessionTo = async (title, where) => {
+    const from = await page.locator('.session', { hasText: title }).boundingBox()
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(from.x + from.width / 2 + 40, from.y + from.height / 2 + 10, { steps: 4 })
+    await page.locator('.edge-drop-top').waitFor({ timeout: 5000 })
+    const { x, y } = await where()
+    await page.mouse.move(x, y, { steps: 8 })
+    await page.mouse.move(x + 1, y)
+    await page.mouse.up()
+    await settle(page)
+  }
+  // The top panes' tab rows run along the layout's top, so its top band is above them, over the foot of the top bar.
+  let topBand = null
+  let tabRowsTop = 0
+  let barFoot = 0
+  await dragSessionTo('Shell delta', async () => {
+    topBand = await page.locator('.edge-drop-top').boundingBox()
+    tabRowsTop = await page.locator('.pane-head.tabbed').evaluateAll((heads) => Math.min(...heads.map((h) => h.getBoundingClientRect().top)))
+    const bar = await page.locator('.topbar').boundingBox()
+    barFoot = bar.y + bar.height
+    await shot('layout-top-band.png')
+    return { x: topBand.x + topBand.width / 2, y: topBand.y + topBand.height / 2 }
+  })
+  check(
+    'the top band is above the tab rows, over the foot of the top bar',
+    topBand.y + topBand.height <= tabRowsTop + 0.5 && topBand.y < barFoot,
+    `band ${Math.round(topBand.y)}–${Math.round(topBand.y + topBand.height)}, tab rows from ${Math.round(tabRowsTop)}, top bar to ${Math.round(barFoot)}`,
+  )
+  check('dropped there, it is a pane the whole width on top', (await savedShape('col(delta row(alpha beta) gamma)')) === 'col(delta row(alpha beta) gamma)', shape(saved()))
+  await page.getByRole('button', { name: 'Close tab Shell delta' }).click()
+  await settle(page)
+  // A tab row takes a tab into its pane even at its ends, where the outer bands run.
+  const paneOf = (title) => page.locator('.pane', { has: page.locator('.tab-title', { hasText: title }) })
+  await dragSessionTo('Shell delta', async () => {
+    const head = await paneOf('Shell alpha').locator('.pane-head.tabbed').boundingBox()
+    return { x: head.x + 6, y: head.y + 3 }
+  })
+  check(
+    'a tab dropped at the top-left corner of a tab row goes into that pane',
+    (await paneOf('Shell alpha').locator('.tab-title', { hasText: 'Shell delta' }).count()) === 1 && (await page.locator('.pane').count()) === 3,
+    shape(saved()),
+  )
+  await page.getByRole('button', { name: 'Close tab Shell delta' }).click()
+  await settle(page)
+  await dragSessionTo('Shell delta', async () => {
+    const head = await paneOf('Shell beta').locator('.pane-head.tabbed').boundingBox()
+    return { x: head.x + head.width - 9, y: head.y + 3 }
+  })
+  check(
+    'and at the top-right corner of one',
+    (await paneOf('Shell beta').locator('.tab-title', { hasText: 'Shell delta' }).count()) === 1 && (await page.locator('.pane').count()) === 3,
+    shape(saved()),
+  )
+  await page.getByRole('button', { name: 'Close tab Shell delta' }).click()
+  await settle(page)
+  check('the panes are as they were again', (await savedShape('col(row(alpha beta) gamma)')) === 'col(row(alpha beta) gamma)', shape(saved()))
+
+  const plus =alpha2.getByRole('button', { name: 'New session in this pane', exact: true })
   await plus.click({ button: 'right' })
   const newTabMenu = page.getByRole('menu', { name: 'New tab options' })
   const newTabActions = await newTabMenu.getByRole('menuitem').allTextContents()

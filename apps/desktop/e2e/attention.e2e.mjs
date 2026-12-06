@@ -290,7 +290,7 @@ try {
     return page.locator('.session-menu')
   }
   let menu = await openMenu('A shell')
-  check('a session’s menu offers rename, read, pin, open in, GitHub issues, archive and remove', /^Rename…,Mark as unread,Pin to the top,Open in split view,VS Code,.*(File Explorer|Finder|File manager),GitHub issues…,Archive,Remove…$/.test((await menu.locator('.mi-label').allInnerTexts()).join(',')), (await menu.locator('.mi-label').allInnerTexts()).join(','))
+  check('a session’s menu offers rename, read, pin, open in, GitHub issues, archive and remove', /^Rename…,Mark as unread,Pin to the top,Open in split view,(File Explorer|Finder|File manager),Open in,GitHub issues…,Archive,Remove…$/.test((await menu.locator('.mi-label').allInnerTexts()).join(',')), (await menu.locator('.mi-label').allInnerTexts()).join(','))
   await menu.locator('.menu-item', { hasText: 'Pin to the top' }).click()
   const order = async () => page.locator('.sidebar .sessions .s-title').allInnerTexts()
   check('a pinned session goes to the top of its group', await until(page, async () => (await order())[0] === 'A shell'), (await order()).join(','))
@@ -516,6 +516,7 @@ try {
   await tab('Main work').click()
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'))
   await tab('Main work').click({ button: 'right' })
+  await page.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
   const popOut = page.getByRole('menu', { name: 'Tab', exact: true }).getByText('Open terminal in new window', { exact: true })
   const [popup] = await Promise.all([app.waitForEvent('window', { timeout: 15_000 }), popOut.click()])
   await popup.locator('.terminal-window .xterm').waitFor()
