@@ -31,6 +31,16 @@ function readLog(name: string): string {
   }
 }
 
+/** The agents the sessions use, each asked its version (at the same time: they are few), one line each. */
+export async function agentVersionLines(savedState: unknown): Promise<string[]> {
+  const state = parseState(savedState)
+  const vendors = [...new Set((state?.sessions ?? []).map((s) => s.vendor))].filter((v) => v !== 'shell')
+  return Promise.all(vendors.map(async (v) => {
+    const version = await agentVersion(v, vendorCommand(state?.settings, v)).catch(() => '')
+    return `${vendorById(v).label}: ${version || 'not known'}`
+  }))
+}
+
 /** The files of the bundle, with the names and places hidden. */
 export async function diagnosticFiles(from: DiagnosticSources): Promise<ZipEntry[]> {
   const state = parseState(from.state)
@@ -43,12 +53,7 @@ export async function diagnosticFiles(from: DiagnosticSources): Promise<ZipEntry
     user: userInfo().username,
     places: [app.getPath('userData'), homedir()],
   })
-  // The agents the sessions use, each asked its version (at the same time: they are few).
-  const vendors = [...new Set(sessions.map((s) => s.vendor))].filter((v) => v !== 'shell')
-  const versions = await Promise.all(vendors.map(async (v) => {
-    const version = await agentVersion(v, vendorCommand(state?.settings, v)).catch(() => '')
-    return `${vendorById(v).label}: ${version || 'not known'}`
-  }))
+  const versions = await agentVersionLines(from.state)
   const lines = sessions.map((s, i) => {
     const bits = [s.vendor, from.statusOf(s.id) ?? 'not-started', s.chatOnly ? 'chat' : s.view === 'chat' ? 'chat view' : 'terminal', s.launch?.model ? `model ${s.launch.model}` : '', s.vendorSessionId ? 'has a conversation' : '']
     return `session ${i + 1}: ${bits.filter(Boolean).join(', ')}`
@@ -84,14 +89,14 @@ export async function saveDiagnosticBundle(w: BrowserWindow, from: DiagnosticSou
   }
   const preview = files.find((f) => f.name === 'about.txt')?.data ?? ''
   const detail = [...files.map((f) => `${f.name}  (${bytes(f.data.length)})`), '', preview].join('\n')
-  const buttons = ja ? ['保存…', 'ファイルを見る', 'やめる'] : ['Save…', 'Look at the files', 'Cancel']
+  const buttons = ja ? ['保存…', 'ファイルを見る', 'やめる'] : ['Save…', 'View files', 'Cancel']
   let folder = ''
   for (;;) {
     const { response } = await dialog.showMessageBox(w, {
       type: 'info',
       title: ja ? '診断の束' : 'Diagnostic bundle',
-      message: ja ? '次の中身を 1 つの zip にして保存します' : 'This is what goes into the zip',
-      detail: `${ja ? 'セッションなどの名前・フォルダの場所・ユーザー名・メール・鍵らしい文字は伏せてあります。どこにも送りません。' : 'Names, folder places, the user name, mail addresses and anything like a key are hidden. Nothing is sent.'}\n\n${detail}`,
+      message: ja ? '次の中身を 1 つの zip にして保存します' : 'This is what the zip will contain',
+      detail: `${ja ? 'セッションなどの名前・フォルダの場所・ユーザー名・メール・鍵らしい文字は伏せてあります。どこにも送りません。' : 'Names, folder paths, the user name, mail addresses and anything like a key are hidden. Nothing is sent.'}\n\n${detail}`,
       buttons,
       defaultId: 0,
       cancelId: 2,

@@ -608,7 +608,7 @@ try {
   check('its pane says so instead of a terminal', await until(page, async () => (await doomedPane.locator('.pane-gone').count()) === 1 && (await doomedPane.locator('.pane-body').count()) === 0))
   await shot('worktree-4-gone.png')
   // Made again from its pane, where it was, on its branch: the mark goes.
-  await doomedPane.locator('.pane-gone .mini', { hasText: 'Make it again' }).click()
+  await doomedPane.locator('.pane-gone .mini', { hasText: 'Recreate it' }).click()
   check('Make it again makes it again where it was, on its branch', await until(page, async () => existsSync(doomed.worktree.path) && git(doomed.worktree.path, 'rev-parse', '--abbrev-ref', 'HEAD') === doomed.worktree.branch, GIT_CHAIN_MS))
   check('its folder back, the mark goes', await until(page, async () => !(await doomedRow.innerText()).includes('Worktree gone') && (await doomedPane.locator('.pane-gone').count()) === 0), await doomedRow.innerText())
   await takeAway(doomed.worktree.path)
@@ -616,7 +616,7 @@ try {
   await until(page, async () => (await doomedRow.innerText()).includes('Worktree gone'))
   // Its branch gone too: it cannot be made again, and says why.
   git(repo, 'branch', '-D', doomed.worktree.branch)
-  await doomedPane.locator('.pane-gone .mini', { hasText: 'Make it again' }).click()
+  await doomedPane.locator('.pane-gone .mini', { hasText: 'Recreate it' }).click()
   check('with its branch gone too, it says it cannot be made again, and why', await until(page, async () => (await doomedPane.locator('.pane-gone-why').innerText().catch(() => '')).includes(`Its branch ${doomed.worktree.branch} is not there either`), GIT_CHAIN_MS), await doomedPane.locator('.pane-gone').innerText().catch(() => ''))
   await shot('worktree-4b-cannot.png')
   await questions.clear()

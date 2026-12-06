@@ -2,6 +2,8 @@ import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type 
 import type { DiffLine } from '@oyakata/core'
 import type { DiffHit } from './changesFind'
 import { t } from './i18n'
+import { createListeners } from './listeners'
+import { loadJson, saveJson } from './storage'
 
 // How diffs are shown, the same for every diff and kept for this viewer: line numbers and wrapping.
 interface DiffPrefs {
@@ -10,31 +12,17 @@ interface DiffPrefs {
 }
 const DIFF_PREFS_KEY = 'oyakata.diffView'
 let diffPrefs: DiffPrefs = (() => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(DIFF_PREFS_KEY) ?? '{}') as Partial<DiffPrefs>
-    return { numbers: saved.numbers !== false, wrap: saved.wrap !== false }
-  } catch {
-    return { numbers: true, wrap: true }
-  }
+  const saved = (loadJson(DIFF_PREFS_KEY) ?? {}) as Partial<DiffPrefs>
+  return { numbers: saved.numbers !== false, wrap: saved.wrap !== false }
 })()
-const diffPrefListeners = new Set<() => void>()
+const diffPrefListeners = createListeners()
 function setDiffPrefs(next: DiffPrefs): void {
   diffPrefs = next
-  try {
-    localStorage.setItem(DIFF_PREFS_KEY, JSON.stringify(next))
-  } catch {
-    // Kept for this window only.
-  }
-  for (const l of diffPrefListeners) l()
+  saveJson(DIFF_PREFS_KEY, next)
+  diffPrefListeners.tell()
 }
 function useDiffPrefs(): DiffPrefs {
-  return useSyncExternalStore(
-    (l) => {
-      diffPrefListeners.add(l)
-      return () => diffPrefListeners.delete(l)
-    },
-    () => diffPrefs,
-  )
+  return useSyncExternalStore(diffPrefListeners.subscribe, () => diffPrefs)
 }
 
 /** Where each change (a run of added and removed lines) starts, and the line after it ends. */

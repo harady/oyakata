@@ -833,7 +833,7 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
         </label>
       </div>
       <p className="hint setting-note">
-        {t('A session waiting for a prompt is archived once the pull request of its branch is merged or closed. One whose worktree has changes that are not committed stays. The files are kept.')}
+        {t('A session waiting for a prompt is archived once the pull request of its branch is merged or closed. One whose worktree has changes that are not committed stays. The files are kept. A finished pull request left on a branch of the same name counts too.')}
       </p>
     </>
   )

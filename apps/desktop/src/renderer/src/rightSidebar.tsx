@@ -11,6 +11,8 @@ import type { FileLinkPosition, PastConversation, VendorId } from '@oyakata/core
 import type { ChangesNotes } from './diffNotes'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
+import { loadJson, saveJson } from './storage'
+import { createListeners } from './listeners'
 
 export type SideTab = 'files' | 'changes' | 'history'
 
@@ -26,40 +28,26 @@ interface Side {
 }
 
 function load(): Side {
-  try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Side>
-    return {
-      open: raw.open === true,
-      tab: raw.tab === 'changes' || raw.tab === 'history' ? raw.tab : 'files',
-      width: typeof raw.width === 'number' && raw.width > 0 ? raw.width : WIDTH_DEFAULT,
-    }
-  } catch {
-    return { open: false, tab: 'files', width: WIDTH_DEFAULT }
+  const raw = (loadJson(KEY) ?? {}) as Partial<Side>
+  return {
+    open: raw.open === true,
+    tab: raw.tab === 'changes' || raw.tab === 'history' ? raw.tab : 'files',
+    width: typeof raw.width === 'number' && raw.width > 0 ? raw.width : WIDTH_DEFAULT,
   }
 }
 
 let side = load()
-const listeners = new Set<() => void>()
+const { subscribe, tell } = createListeners()
 
 function set(next: Partial<Side>, keep = true): void {
   side = { ...side, ...next }
-  for (const l of listeners) l()
+  tell()
   if (!keep) return
-  try {
-    localStorage.setItem(KEY, JSON.stringify(side))
-  } catch {
-    // Only a convenience.
-  }
+  saveJson(KEY, side)
 }
 
 export function useSide(): Side {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l)
-      return () => listeners.delete(l)
-    },
-    () => side,
-  )
+  return useSyncExternalStore(subscribe, () => side)
 }
 
 /** Opens or closes the sidebar, on the tab it had. */

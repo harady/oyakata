@@ -121,7 +121,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Ctrl+Enter', label: 'Send the notes to the agent working in the folder (with the changes in focus)', group: 'Panes' },
   { id: 'toggleView', keys: 'Ctrl+Shift+F11', label: 'Show as chat or terminal', group: 'Chat' },
   { id: 'cycleTranscriptView', keys: 'Ctrl+O', label: 'Cycle the conversation view', group: 'Chat' },
-  { id: 'copyChatWorkingDirectory', keys: 'Ctrl+Shift+C', label: 'Copy working directory (Codex chat)', group: 'Chat' },
+  { id: 'copyChatWorkingDirectory', keys: 'Ctrl+Shift+C', label: 'Copy working folder (Codex chat)', group: 'Chat' },
   { id: 'pinChat', keys: 'Ctrl+Alt+P', label: 'Pin or unpin the focused chat', group: 'Chat' },
   { id: 'renameChat', keys: 'Ctrl+Alt+R', label: 'Rename the focused chat', group: 'Chat' },
   { id: 'modelMenu', keys: 'Alt+M / Ctrl+Shift+I', label: 'Choose the model', group: 'Chat' },

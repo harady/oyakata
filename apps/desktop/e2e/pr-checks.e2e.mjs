@@ -181,6 +181,11 @@ try {
   const names = await list.locator('.check-name').allInnerTexts()
   check('failing and running ones first, each with its state', names.join(',') === 'build,e2e,lint' && (await list.locator('.check-state').allInnerTexts()).join(',') === 'Failed,Running,Passed', names.join(','))
   await shot('pr-checks-1-list.png')
+  // Esc closes it, as it does the other menus; opened again for what follows.
+  await page.keyboard.press('Escape')
+  check('Esc closes the list of checks', await until(page, async () => (await list.count()) === 0))
+  await mark.click()
+  await until(page, async () => (await list.count()) === 1)
   await list.getByRole('button', { name: 'View failed log for build' }).click()
   const failedLog = list.getByRole('region', { name: 'Failed log for build' })
   check('a failed GitHub Actions job opens its log from the repository in its link', await until(page, async () =>

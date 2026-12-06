@@ -8,6 +8,7 @@ import { t } from './i18n'
 import { SideToggle } from './rightSidebar'
 import { SettingsDialog } from './settings'
 import * as terminals from './terminalPool'
+import { loadItem, saveItem } from './storage'
 
 // The sidebar's width, a view preference of this window, like the folded projects.
 const SIDEBAR_WIDTH_KEY = 'oyakata.sidebarWidth'
@@ -22,20 +23,12 @@ function clampSidebar(width: number): number {
 }
 
 export function loadSidebarWidth(): number {
-  try {
-    const n = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY))
-    return Number.isFinite(n) && n > 0 ? clampSidebar(n) : SIDEBAR_DEFAULT
-  } catch {
-    return SIDEBAR_DEFAULT
-  }
+  const n = Number(loadItem(SIDEBAR_WIDTH_KEY))
+  return Number.isFinite(n) && n > 0 ? clampSidebar(n) : SIDEBAR_DEFAULT
 }
 
 function saveSidebarWidth(width: number): void {
-  try {
-    localStorage.setItem(SIDEBAR_WIDTH_KEY, String(width))
-  } catch {
-    // Only a convenience.
-  }
+  saveItem(SIDEBAR_WIDTH_KEY, String(width))
 }
 
 /** The sidebar's right edge: drag to resize, double-click for the default width. */

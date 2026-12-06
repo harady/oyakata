@@ -319,13 +319,13 @@ function WorktreeGone(props: { session: Session; onRemove: () => void; onMakeAga
   return (
     <div className="pane-gone" role="status">
       <h3>{t('This session’s worktree is gone')}</h3>
-      <p>{t('{path} was taken away outside Oyakata, so the session does not start: in another folder it would work on other files.', { path: tree.path })}</p>
-      {tree.branch && <p>{t('Its branch {branch} may still be there, in {repo}: made again on it, the session goes on (what was not committed went with the folder).', { branch: tree.branch, repo: folderName(tree.root) })}</p>}
-      {refused && <p className="pane-gone-why">{t('It could not be made again: {why}', { why: whyInWords(refused) })}</p>}
+      <p>{t('{path} was removed outside Oyakata, so the session does not start: in another folder it would work on other files.', { path: tree.path })}</p>
+      {tree.branch && <p>{t('Its branch {branch} may still exist in {repo}. Recreate the worktree on it and the session goes on (changes that were not committed went with the folder).', { branch: tree.branch, repo: folderName(tree.root) })}</p>}
+      {refused && <p className="pane-gone-why">{t('It could not be recreated: {why}', { why: whyInWords(refused) })}</p>}
       <div className="pane-gone-actions">
         {tree.branch && (
           <button className="mini" disabled={making} onClick={again}>
-            {making ? t('Making it again…') : t('Make it again')}
+            {making ? t('Recreating…') : t('Recreate it')}
           </button>
         )}
         <button className="mini" onClick={props.onRemove}>
@@ -589,7 +589,7 @@ export function Pane(props: {
         aria-selected={on}
         tabIndex={on ? 0 : -1}
         className={`tab file-tab ${on ? 'on' : ''} ${preview ? 'preview' : ''} ${tabDropAt === i ? 'drop-before' : ''}`}
-        title={preview ? `${path}\n${t('Only looked at: the next file opened takes its place. Double-click to keep it open.')}` : path}
+        title={preview ? `${path}\n${t('Preview only: the next file you open replaces it. Double-click to keep it open.')}` : path}
         onClick={() => props.onActivate(id)}
         onDoubleClick={() => props.onKeepFile(id)}
         {...paneMenuEvents(id)}

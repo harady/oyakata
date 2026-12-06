@@ -242,7 +242,7 @@ try {
   await page.keyboard.type(' Again.')
   writeFileSync(notes, '# Notes\n\nThe agent once more.\n')
   await until(page, async () => (await bar.count()) === 1, 8000)
-  await bar.getByRole('button', { name: 'Take the file on disk' }).click()
+  await bar.getByRole('button', { name: 'Use the file on disk' }).click()
   check('taking the file on disk shows it, and drops the edits', await until(page, async () => (await editorText()).includes('The agent once more.') && !(await editorText()).includes('Again.') && (await bar.count()) === 0))
   check('and leaves the file as the agent wrote it', disk(notes) === '# Notes\n\nThe agent once more.\n', JSON.stringify(disk(notes)))
 
@@ -304,7 +304,7 @@ try {
   await page.locator('.pane .tab.file-tab.on', { hasText: 'other.txt' }).waitFor()
   writeFileSync(notes, 'Edited elsewhere.\n')
   await page.locator('.pane .tab.file-tab', { hasText: 'notes.md' }).click()
-  const takeDisk = bar.getByRole('button', { name: 'Take the file on disk' })
+  const takeDisk = bar.getByRole('button', { name: 'Use the file on disk' })
   await takeDisk.waitFor()
   // The conflict bar can paint before Monaco lays out the lines of the restored buffer.
   const bothKept = await until(page, async () => (await editorText()).includes('Unpublished.') && disk(notes) === 'Edited elsewhere.\n')

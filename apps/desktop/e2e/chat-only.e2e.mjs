@@ -449,6 +449,16 @@ try {
   check('Tab takes it into the box, and nothing is sent', await until(async () => (await box.inputValue()) === 'Now say it in one line') && (await page.locator('.chat-user', { hasText: 'Now say it' }).count()) === 0)
   await box.fill('')
   check('once taken it is not offered again', (await box.getAttribute('placeholder')) !== 'Now say it in one line')
+  // Up in the empty box brings back the previous prompt, as it does for every agent; a draft or
+  // an input method in the middle of composing is left alone.
+  await box.press('ArrowUp')
+  check('Up recalls the previous prompt into an empty box', (await box.inputValue()) === 'hello', await box.inputValue())
+  await box.fill('draft in progress')
+  await box.press('ArrowUp')
+  check('Up leaves a draft already in the box alone', (await box.inputValue()) === 'draft in progress')
+  await box.fill('')
+  await box.dispatchEvent('keydown', { key: 'ArrowUp', isComposing: true })
+  check('Up does not recall a prompt while an input method is composing', (await box.inputValue()) === '')
   // What it thought: asked for, as its version takes it, and shown as one folded row that opens to it.
   check('it was asked to write what it thinks, its version taking it', first.includes('--thinking-display') && first[first.indexOf('--thinking-display') + 1] === 'summarized', JSON.stringify(first))
   check('nothing but its launch was asked of it: its version, once, is not a session', launches().filter((a) => a.includes('--version')).length === 0, JSON.stringify(launches()))
