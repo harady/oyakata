@@ -707,11 +707,21 @@ try {
   const cardText = [await sentCard.locator('.chat-sent-state').innerText(), await sentCard.locator('.chat-sent-text').innerText()].join(' ')
   check('a message sent while working shows as queued above the box', cardText === 'Queued Also check the tests', cardText)
   await shot('chat-5-queued.png')
+  // The chat leaves the page (the terminal is shown) and comes back: the message is still kept,
+  // with its cancel button, and has not been handed to the agent meanwhile.
+  await showAs('Terminal')
+  await page.waitForTimeout(500)
+  await showAs('Chat')
+  check('a kept message stays kept while the chat is not on the page', (await sentCard.count()) === 1 && (await sentCard.getByRole('button', { name: 'Cancel queued message' }).count()) === 1 && !existsSync(join(claudeConfig, 'queued-input')))
   // Claude Code cannot give a queued message back, so the app keeps it itself while the turn
   // goes on: the agent has not been given it yet.
   await page.waitForTimeout(1_500)
   check('a message typed while the agent works is kept by the app, not handed over yet', !existsSync(join(claudeConfig, 'queued-input')))
+  // The turn ends while the terminal is shown: the kept message is handed over all the same, once.
+  await showAs('Terminal')
   writeFileSync(join(claudeConfig, 'busy-done'), '')
+  await page.waitForTimeout(3_000)
+  await showAs('Chat')
   await chat.getByText('Echo: Also check the tests').waitFor({ timeout: 15_000 })
   const shown = await chat.locator('.chat-user-text').allInnerTexts()
   check('once taken in, it is shown in the conversation', shown.includes('Also check the tests'), shown.join(' | '))

@@ -36,7 +36,8 @@ import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWh
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { WorkingRow } from './chatWorking'
-import { Composer, RUNNING, type HeldMessage } from './chatComposer'
+import { Composer, RUNNING } from './chatComposer'
+import { dropHeld, holdMessage, releaseHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
 import { conversationFor, readWhole, useConversation } from './chatConversation'
 import { NO_SENDER, SenderOpener } from './chatMessage'
 import { ShownBlock } from './chatBlocks'
@@ -125,22 +126,8 @@ export function ChatView(props: {
     else sentCards.delete(session.id)
   }, [session.id, sent])
   const nextSent = useRef(Math.max(0, ...sent.map((m) => m.id)) + 1)
-  // Messages typed while the agent works, kept here and handed over when its turn ends (or on Send now).
-  const [held, setHeld] = useState<HeldMessage[]>([])
-  const heldRef = useRef(held)
-  heldRef.current = held
-  // The chat leaves the page (the terminal is shown instead): nothing here would hand them over
-  // when the turn ends, so they go now, as they would have without being kept back.
-  useEffect(() => {
-    const id = session.id
-    const vendor = session.vendor
-    return () => {
-      const rest = heldRef.current
-      heldRef.current = []
-      for (const m of rest) void Promise.resolve(chatTerminal().sendMessage(id, m.text, vendor, [])).catch(() => {})
-    }
-  }, [session.id, session.vendor])
-  const releasing = useRef(false)
+  // Messages typed while the agent works, kept back by the app (heldMessages.ts) until its turn ends.
+  const held = useHeld(session.id)
   const waiting = useMemo(() => unshownMessages(sent, items), [sent, items])
   const previousPrompt = () => {
     const pending = waiting.findLast((message) => !message.begun && !message.text.startsWith('[Oyakata:'))
@@ -233,32 +220,27 @@ export function ChatView(props: {
     const order = nextNoted()
     setSent((list) => [...list, { id: nextSent.current++, text, files, before, order }])
   }
-  /** Hands every held message to the agent, in the order typed. One that does not go shows as not delivered. */
-  const releaseHeld = async () => {
-    if (releasing.current || !heldRef.current.length) return
-    releasing.current = true
-    const batch = heldRef.current
-    setHeld([])
-    try {
-      for (const m of batch) {
-        let accepted = false
-        try {
-          accepted = await chatTerminal().sendMessage(session.id, m.text, session.vendor, [])
-        } catch {
-          // The session ended before the message arrived.
-        }
-        const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
-        const order = nextNoted()
-        setSent((list) => [...list, { id: nextSent.current++, text: m.text, files: 0, before, order, ...(accepted ? {} : { lost: true }) }])
+  /** Shows each kept message as sent, in the order typed, once it is handed to the agent; one that does not go shows as not delivered. */
+  const showReleased = async (batch: readonly HeldMessage[]) => {
+    for (const m of batch) {
+      let accepted = false
+      try {
+        accepted = await chatTerminal().sendMessage(session.id, m.text, m.vendor, [])
+      } catch {
+        // The session ended before the message arrived.
       }
-    } finally {
-      releasing.current = false
+      const before = latestItems.current.filter((i) => i.kind === 'user').map((i) => i.id)
+      const order = nextNoted()
+      setSent((list) => [...list, { id: nextSent.current++, text: m.text, files: 0, before, order, ...(accepted ? {} : { lost: true }) }])
     }
   }
-  // The turn ended: what was held goes now.
+  const showReleasedRef = useRef(showReleased)
+  showReleasedRef.current = showReleased
+  useEffect(() => setReleaser(session.id, (batch) => showReleasedRef.current(batch)), [session.id])
+  // The turn ended (the app also watches this where no chat is on the page).
   const running = RUNNING.includes(status)
   useEffect(() => {
-    if (!busy && running && held.length) void releaseHeld()
+    if (!busy && running && held.length) void releaseHeld(session.id)
   })
   const spaceHeight = (px: number, unreadPx = 0) => `calc(${px + unreadPx}px - var(--chat-row-gap))`
 
@@ -361,9 +343,9 @@ export function ChatView(props: {
         onSent={onSent}
         onDropSent={(id) => setSent((list) => list.filter((m) => m.id !== id))}
         held={held}
-        onHold={(text) => setHeld((list) => [...list, { id: nextSent.current++, text }])}
-        onDropHeld={(id) => setHeld((list) => list.filter((m) => m.id !== id))}
-        onReleaseHeld={releaseHeld}
+        onHold={(text) => holdMessage(session.id, text, session.vendor)}
+        onDropHeld={(id) => dropHeld(session.id, id)}
+        onReleaseHeld={() => releaseHeld(session.id)}
         attachments={attachments}
         onAddFiles={addFiles}
         onAddPaths={addPaths}

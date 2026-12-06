@@ -27,6 +27,7 @@ import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { t } from './i18n'
 import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
+import { heldOf, type HeldMessage } from './heldMessages'
 import { recordSteer } from './steers'
 
 export const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
@@ -36,12 +37,6 @@ const LARGE_PASTE_BYTES = 32 * 1024
 
 /** After Ctrl+Enter, time for the message to reach the agent's queue before Esc steers it in. */
 const STEER_AFTER_MS = 1500
-
-/** A message typed while the agent works, kept by the app until the turn ends. */
-export interface HeldMessage {
-  id: number
-  text: string
-}
 
 /** The message box. Enter sends, Shift+Enter starts a new line. */
 export function Composer(props: {
@@ -427,7 +422,7 @@ export function Composer(props: {
   }
   // Held messages go to the agent first, then the step is stopped so it reads them.
   const steerNow = () => {
-    if (props.held.length) {
+    if (heldOf(session.id).length) {
       void props.onReleaseHeld()
       lastSentAt.current = Date.now()
     }
@@ -459,13 +454,13 @@ export function Composer(props: {
     if (chord && e.shiftKey) {
       // Ctrl+Shift+Enter: the queued messages go now, whatever the box holds.
       e.preventDefault()
-      if (working && (props.held.length || props.sent.some((m) => !m.lost))) steerNow()
+      if (working && (heldOf(session.id).length || props.sent.some((m) => !m.lost))) steerNow()
       return
     }
     if (e.shiftKey) return
     e.preventDefault()
     // Codex already steers a running turn on send. Other agents can need an explicit steer.
-    void send().then((sent) => { if (sent && chord && working && !codex) setTimeout(steerNow, 0) })
+    void send().then((sent) => { if (sent && chord && working && !codex) steerNow() })
   }
 
   // A message that did not arrive goes back into the box, after anything typed since.
