@@ -13,11 +13,13 @@ This is a plain terminal. Oyakata does not see inside the distribution, so:
 - The session's status (working, waiting, needs approval) is not read from the agent. Hooks cannot reach Oyakata from inside a WSL 2 distribution that uses the default NAT networking, because the app listens on `127.0.0.1` on Windows only.
 - The `oyakata` command is not available inside the distribution, so that agent cannot list, message or read the other sessions.
 - The chat view, conversation history, usage and sign-in checks read files under your Windows home folder. An agent in WSL keeps its own sign-in, settings and conversations inside the distribution, so none of these show up.
-- Folders reached as `\wsl.localhost\...` are not opened by Oyakata (network paths are refused on purpose), so use a folder on a Windows drive as the session's folder. Inside WSL it is available as `/mnt/c/...`, which is slower than the distribution's own disk for large repositories.
+- Folders reached as `\\wsl.localhost\...` are not opened by Oyakata (network paths are refused on purpose), so use a folder on a Windows drive as the session's folder. Inside WSL it is available as `/mnt/c/...`, which is slower than the distribution's own disk for large repositories.
 
 ### The Linux build, inside WSL
 
 The Linux build of Oyakata can be run from source inside WSL 2 with WSLg (the Linux window support that comes with WSL on current Windows 11). The app, its agents and your repository all live inside the distribution, so hooks, the `oyakata` command, chat and history work as they do on Linux. Keep the repository on the distribution's own disk (for example `~/code/project`), not under `/mnt/c`.
+
+Building it needs the usual tools (`make`, `g++`, `python3`) for the native parts, and the libraries Electron needs on Linux (for example GTK 3, NSS and ALSA; on Ubuntu, install what `pnpm dev` reports missing).
 
 ```bash
 # inside the WSL distribution (Node.js 22 or later and pnpm 10)
