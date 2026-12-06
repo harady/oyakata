@@ -150,6 +150,30 @@ export function clearConversation(session: Session): void {
   changed(c)
 }
 
+/**
+ * A cleared session came back to the conversation it cleared (`/resume` after `/clear`): the chat
+ * reads that conversation again. Nothing was written under a new ID, so nothing else tells it.
+ * Returns false when the session was not cleared, or is now in another conversation.
+ */
+export function restoreConversation(session: Session, vendorSessionId: string | null = session.vendorSessionId ?? null): boolean {
+  if (!vendorSessionId || cleared.get(session.id) !== vendorSessionId) return false
+  cleared.delete(session.id)
+  const c = conversations.get(session.id)
+  if (!c || c.vendorSessionId !== vendorSessionId) return true
+  c.stop?.()
+  c.stop = null
+  c.at = 0
+  c.before = 0
+  c.after = null
+  c.partAt = null
+  c.shortUpTo = 0
+  c.codexTurn.firstUserIn = null
+  c.view = { items: [], loaded: false, before: 0, after: null }
+  changed(c)
+  if (c.shown > 0) follow(c)
+  return true
+}
+
 export function conversationFor(session: Session): Conversation {
   const vendorSessionId = session.vendorSessionId
   const key = `${session.id}\n${session.vendor}\n${vendorSessionId ?? ''}`
