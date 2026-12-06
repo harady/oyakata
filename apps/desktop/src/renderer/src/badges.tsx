@@ -40,11 +40,15 @@ export function StatusBadge(props: { status: SessionStatus; short?: boolean }) {
 
 export const PULL_REQUEST_STATE_LABEL: Record<PullRequest['state'], string> = { open: 'Open for review', draft: 'Draft', merged: 'Merged', closed: 'Closed' }
 
+const PULL_REQUEST_REVIEW_LABEL: Record<NonNullable<PullRequest['review']>, string> = { approved: 'Approved', changes: 'Changes requested' }
+
 /** The pull request of a session's branch, by its number, in the color of its state. */
 export function PullRequestBadge(props: { pr: PullRequest | undefined }) {
   const { pr } = props
   if (!pr) return null
-  const label = t('Pull request #{number}: {state}', { number: String(pr.number), state: t(PULL_REQUEST_STATE_LABEL[pr.state]) })
+  const review = pr.review ? PULL_REQUEST_REVIEW_LABEL[pr.review] : undefined
+  const state = t(PULL_REQUEST_STATE_LABEL[pr.state])
+  const label = t('Pull request #{number}: {state}', { number: String(pr.number), state: review ? `${state}, ${t(review)}` : state })
   return (
     <span className={`s-pr pr-${pr.state}`} title={label} aria-label={label}>
       {/* Two branches: one coming back to the other (a pull request), or joined into it (merged). */}
@@ -64,6 +68,11 @@ export function PullRequestBadge(props: { pr: PullRequest | undefined }) {
         )}
       </svg>
       #{pr.number}
+      {pr.review && (
+        <span className={`pr-review pr-review-${pr.review}`} aria-hidden="true">
+          {pr.review === 'approved' ? '✓' : '±'}
+        </span>
+      )}
     </span>
   )
 }
