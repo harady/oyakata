@@ -88,3 +88,7 @@ pnpm test         # unit tests
 ## License
 
 [MIT](LICENSE). The agent icons are their vendors' trademarks and are not covered by it; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+## Name and logo
+
+The Oyakata name and logo belong to harady and are not covered by the MIT license. You are welcome to fork the code and release your own version, under a different name and logo.
