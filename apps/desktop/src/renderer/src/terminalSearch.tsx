@@ -108,7 +108,7 @@ export function pathsOf(absolute: string, folder: string | undefined): { full: s
 /** Showing a file in its folder, in the words of the system's own file manager. */
 export function revealLabel(): string {
   const platform = window.oyakata.platform
-  return platform === 'win32' ? t('Reveal in File Explorer') : platform === 'darwin' ? t('Reveal in Finder') : t('Open Containing Folder')
+  return platform === 'win32' ? t('Reveal in File Explorer') : platform === 'darwin' ? t('Reveal in Finder') : t('Open containing folder')
 }
 
 /** Open or copy a link a terminal shows (a web address or a file), at the pointer. */

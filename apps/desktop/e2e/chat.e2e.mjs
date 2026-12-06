@@ -1167,7 +1167,7 @@ try {
   await pathMenu.waitFor({ timeout: 4000 }).catch(() => {})
   await pathMenu.getByText('Open in VS Code', { exact: true }).waitFor({ timeout: 4000 })
   const pathItems = await pathMenu.locator('.mi-label').allInnerTexts()
-  const revealFile = process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder'
+  const revealFile = process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open containing folder'
   const editorActions = fileEditors.map((editor) => `Open in ${editor.label}`)
   const expectedPathItems = ['Open file', ...editorActions, revealFile, 'Attach to chat', 'Copy', 'Copy path', 'Copy relative path', 'Copy file name']
   check('right-click on a path offers each available editor with the other file actions', pathItems.join(',') === expectedPathItems.join(','), pathItems.join(','))
