@@ -17,6 +17,9 @@
 // OYAKATA_E2E_WINDOWS=0 does not watch). A window the person opens meanwhile is counted too: run
 // that check again.
 //
+// OYAKATA_E2E_CHECK_MINUTES=<n> ends a check that runs longer than n minutes and counts it as failed, so one that
+// hangs cannot hold the run (the nightly run on the test machine sets it; unset, a check may take as long as it likes).
+//
 // An error nothing caught in the app's main process fails the check that caused it, with the
 // error shown: a test run writes it to the file named by OYAKATA_E2E_UNCAUGHT instead of showing
 // the system's error box (see main/index.ts), and the check itself might not notice.
@@ -47,6 +50,7 @@ const label = asked.length ? `run-all ${asked.join(' ')}` : 'run-all'
 wrapHeavy(label)
 takeTurn(label, asked.length ? 'checks' : 'all')
 
+const limitMinutes = Number(process.env.OYAKATA_E2E_CHECK_MINUTES) || 0
 const failed = []
 const timings = []
 const windows = await watchConsoleWindows()
@@ -62,6 +66,7 @@ for (const [i, name] of chosen.entries()) {
   const run = spawnSync(process.execPath, [join(here, name)], {
     stdio: 'inherit',
     cwd: join(here, '..'),
+    ...(limitMinutes ? { timeout: limitMinutes * 60_000, killSignal: 'SIGKILL' } : {}),
     env: {
       ...process.env,
       OYAKATA_E2E_UNCAUGHT: uncaughtFile,
@@ -81,7 +86,9 @@ for (const [i, name] of chosen.entries()) {
   const uncaught = existsSync(uncaughtFile) ? readFileSync(uncaughtFile, 'utf8').trim() : ''
   rmSync(uncaughtFile, { force: true })
   if (uncaught) console.log(`FAIL the app had an error nothing caught:\n${uncaught.length > 6000 ? `${uncaught.slice(0, 6000)}\n…` : uncaught}`)
-  const ok = run.status === 0 && !shown.length && !uncaught
+  const timedOut = run.error?.code === 'ETIMEDOUT'
+  if (timedOut) console.log(`FAIL ${name} was still running after ${limitMinutes} minutes and was ended`)
+  const ok = run.status === 0 && !shown.length && !uncaught && !timedOut
   if (!ok) failed.push(name)
   const seconds = (performance.now() - t0) / 1000
   timings.push({ name, seconds, ok })

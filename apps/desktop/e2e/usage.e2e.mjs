@@ -132,8 +132,14 @@ try {
   check('Claude shows both windows', (await text(claudePart)) === 'Claude 5h 34% Week ! 85%', await text(claudePart))
   check('Codex shows both windows', (await text(codexPart)) === 'Codex Week 27% 5h 3%', await text(codexPart))
   check('a window at 80% or more is marked', (await claudePart.evaluate((el) => el.classList.contains('warn'))) && (await claudePart.locator('.usage-pct.lv-warn').count()) === 1)
-  const meterWidth = await claudePart.locator('.usage-meter.lv-warn > span').evaluate((el) => el.style.width)
+  const meterWidth = await claudePart.locator('.usage-meter.lv-warn > .usage-fill').evaluate((el) => el.style.width)
   check('the meter is as full as the share', meterWidth === '85%', meterWidth)
+  // A tick where the window's time has got to (a week that resets in 2d 4h has run 69% of it), and the pointer says so.
+  const tickAt = await claudePart.locator('.usage-meter.lv-warn > .usage-tick').evaluate((el) => parseFloat(el.style.left))
+  check('the week has a tick at the share of its time gone', Math.abs(tickAt - 68.5) < 1, String(tickAt))
+  check('every window of a known length has one', (await claudePart.locator('.usage-tick').count()) === 2)
+  const paceTitle = await claudePart.locator('.usage-win').nth(1).getAttribute('title')
+  check('the pointer says the share and the time gone', paceTitle === '85% used · Week: 69% elapsed', String(paceTitle))
   check('the bar sits at the bottom of the window', await bar.evaluate((el) => Math.abs(el.getBoundingClientRect().bottom - window.innerHeight) < 2))
   await shot('usage-1-bar.png')
 
@@ -146,12 +152,13 @@ try {
   check('a card says when it was read', (await text(claudeCard.locator('.usage-read'))) === 'Read 3 min ago', await text(claudeCard.locator('.usage-read')))
   const rows = await claudeCard.locator('.usage-row').evaluateAll((rs) => rs.map((r) => r.textContent.replace(/\s+/g, ' ').trim()))
   // When it resets: the day and time, and how long until then.
-  check('each window has its share and reset time', /^5h34% usedResets \w{3} \d\d:\d\d \(in 2h 10m\) \| Week85% usedResets \w{3} \d\d:\d\d \(in 2d 4h\)$/.test(rows.join(' | ')), rows.join(' | '))
+  check('each window has its share and reset time', /^5h34% usedResets \w{3} \d\d:\d\d \(in 2h 10m\) · 57% elapsed \| Week85% usedResets \w{3} \d\d:\d\d \(in 2d 4h\) · 69% elapsed$/.test(rows.join(' | ')), rows.join(' | '))
   check('the reset time is on one line', await claudeCard.locator('.usage-reset').first().evaluate((el) => el.getClientRects().length === 1 && getComputedStyle(el).whiteSpace === 'nowrap'))
   check('the plan is shown', (await text(panel.locator('.usage-card[data-vendor="codex"] .usage-plan'))) === 'Plus')
   await shot('usage-2-panel.png')
 
   await panel.getByRole('button', { name: 'Left' }).click()
+  check('Left puts the tick at the time left', Math.abs((await claudeCard.locator('.usage-row').nth(1).locator('.usage-tick').evaluate((el) => parseFloat(el.style.left))) - 31.5) < 1)
   check('Left shows what remains', (await text(claudeCard.locator('.usage-row').nth(1).locator('.usage-pct'))) === '15% left')
   check('the bar follows', (await text(claudePart)) === 'Claude 5h 66% left Week 15% left', await text(claudePart))
   await panel.getByRole('button', { name: 'Compact', exact: true }).click()

@@ -6,6 +6,8 @@ import {
   currentWindows,
   formatAgo,
   formatResetIn,
+  windowElapsedPercent,
+  windowLengthMs,
   fullestWindow,
   parseClaudeStatusLineUsage,
   parseCodexRateLimits,
@@ -170,4 +172,21 @@ test("Grok's billing gives the week's credits and the month's spending, and the 
   assert.deepEqual(fresh.windows, [{ label: 'Week', usedPercent: 0, resetsAt: Date.parse(end) }])
   // Spent with no share given: not known, so nothing is said.
   assert.equal(parseGrokBilling({ config: { currentPeriod: { end }, onDemandUsed: { val: 3 } } }, NOW).windows.length, 0)
+})
+
+test('a window with a known length says how much of it has passed', () => {
+  const day = 24 * 3600_000
+  assert.equal(windowLengthMs('Week'), 7 * day)
+  assert.equal(windowLengthMs('5h'), 5 * 3600_000)
+  assert.equal(windowLengthMs('90m'), 90 * 60_000)
+  assert.equal(windowLengthMs('Limit'), null)
+  assert.equal(windowLengthMs('Month'), null)
+  assert.equal(windowLengthMs('Gemini · Week'), null)
+  const now = 1_000_000_000_000
+  // A week that resets in 6 days has run 1 of its 7 days.
+  assert.equal(Math.round(windowElapsedPercent({ label: 'Week', resetsAt: now + 6 * day }, now)!), 14)
+  assert.equal(windowElapsedPercent({ label: 'Week', resetsAt: null }, now), null)
+  assert.equal(windowElapsedPercent({ label: 'Limit', resetsAt: now + day }, now), null)
+  assert.equal(windowElapsedPercent({ label: '5h', resetsAt: now - 1000 }, now), 100)
+  assert.equal(windowElapsedPercent({ label: '5h', resetsAt: now + 6 * 3600_000 }, now), 0)
 })

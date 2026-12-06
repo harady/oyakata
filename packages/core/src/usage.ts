@@ -225,6 +225,29 @@ export function usageLevel(percent: number): UsageLevel {
   return 'normal'
 }
 
+/**
+ * How long a window lasts, from its short name (`5h`, `Week`, `Day`, `3d`, `90m`); null when the name says
+ * none (`Limit`, `Month`, a vendor's own group): the share of it gone is not known then.
+ */
+export function windowLengthMs(label: string): number | null {
+  if (label === 'Week') return 7 * 24 * 3600_000
+  if (label === 'Day') return 24 * 3600_000
+  const m = /^(\d+)([dhm])$/.exec(label)
+  if (!m) return null
+  const n = Number(m[1])
+  return n > 0 ? n * { d: 24 * 3600_000, h: 3600_000, m: 60_000 }[m[2] as 'd' | 'h' | 'm'] : null
+}
+
+/**
+ * How much of a window has passed, 0 to 100 (a window began its length before it resets); null when its
+ * length or its reset time is not known.
+ */
+export function windowElapsedPercent(window: Pick<UsageWindow, 'label' | 'resetsAt'>, now: number): number | null {
+  const length = windowLengthMs(window.label)
+  if (length === null || window.resetsAt === null) return null
+  return Math.max(0, Math.min(100, ((now - (window.resetsAt - length)) / length) * 100))
+}
+
 /** "2d 4h", "3h 10m", "12m", "now". */
 export function formatResetIn(resetsAt: number | null, now: number): string {
   if (resetsAt === null) return ''

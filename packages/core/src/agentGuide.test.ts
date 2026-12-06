@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   CLI_HELP,
+  SESSION_NEW_AGENTS,
   CODEX_GUIDE_POINTER,
   claudeGuidePluginFiles,
   claudeStreamArgs,
@@ -21,6 +22,9 @@ test('oyakata guide prints the guide, and help points to it', () => {
   }
   // Running one task on several agents: each in a worktree of its own, reporting back.
   assert.match(guide.message, /## Run one task on several agents\n[\s\S]*--agent codex --worktree new [^\n]*--report\n/)
+  const agents = `<${SESSION_NEW_AGENTS.join('|')}>`
+  assert.ok(guide.message.includes(`session new --agent ${agents}`), 'guide lists the new-session agents')
+  assert.ok(CLI_HELP.includes(`session new --agent ${agents}`))
   assert.match(CLI_HELP, /\n {2}guide {21}How to work with the other sessions/)
 })
 

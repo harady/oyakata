@@ -9,8 +9,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFile
 import { readFile, stat } from 'node:fs/promises'
 import { createConnection } from 'node:net'
 import { homedir, freemem, totalmem } from 'node:os'
-import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { stripVTControlCharacters } from 'node:util'
+import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import {
   applyStatePatch,
   createInitialState,
@@ -35,31 +34,11 @@ import {
   type MailNotNow,
   type SessionCommandAct,
   type AppState,
-  type Session,
-  usesCodexAppServer,
-  startLaunchOptions,
-  sameLaunchOptions,
-  vendorCommand,
-  vendorEnv,
   claudeHookSettings,
-  acpAgentArgs,
-  vendorById,
-  isPersonsPrompt,
-  isValidOptionValue,
-  isValidVendorSessionId,
-  cleanCodexTurnOverrides,
-  cleanStartingPoint,
-  claudeStreamArgs,
-  claudeTrustsFolder,
-  FOLDER_NOT_TRUSTED,
   claudeRewindFilesArgs,
   CLAUDE_FILE_CHECKPOINTS_ENV,
-  claudeOffersSuggestions,
-  claudeShowsThinking,
-  isClaudeProgram,
   VENDORS,
   type AgentHookEvent,
-  terminalEnv,
   parseEnvLines,
   claudeStatusLineRelay,
   pickClaudeStatusLine,
@@ -76,7 +55,6 @@ import {
   devDataFolderName,
   installsUpdatesOnQuit,
   compactsIdleClaude,
-  suggestsPrompts,
   parseSettings,
   themeSetting,
   parseClaudeStatusLineInfo,
@@ -91,10 +69,8 @@ import {
   CLI_SESSION_VAR,
   CLI_URL_VAR,
   CLI_RUNTIME_VAR,
-  readAgentEndedMark,
   type ClaudePeer,
   type ApprovalAnswer,
-  type ChatAttachment,
   type VendorId,
   WINDOW_DEFAULT_SIZE,
   WINDOW_MIN_SIZE,
@@ -108,7 +84,7 @@ import {
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
-import type { AgentEvent, AppInfo, CodexSideQuestion, CodexWorktreeResult, SpawnReply, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
+import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
 import { TERMINAL_WINDOW_PREFIX } from '../shared/api'
 import { cleanAttachments, saveAttachment } from './attachments'
 import { WindowActs } from './windowActs'
@@ -117,11 +93,11 @@ import { discoveredCommands, findFileContents, folderFiles, imagePreview } from 
 import { projectTools } from './projectTools'
 import { stopHiddenRuns } from './hiddenRun'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
-import { readCodexInfo, refreshChatFolders, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
+import { readCodexInfo, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { codexWorktreePlan, sameFolder, startMadeWorktrees, worktreeForSetup, gitHead, missingFolders, worktreeOf } from './worktrees'
+import { startMadeWorktrees, gitHead, missingFolders, worktreeOf } from './worktrees'
 import { sessionPath, previewProjectRoot } from './pathChecks'
-import { findGitBash, hasPosixShellForClaude, hasWindowsWslShell, shellFor, withoutShell } from './shellLaunch'
+import { findGitBash, hasPosixShellForClaude, hasWindowsWslShell } from './shellLaunch'
 import { aboutFacts, showAbout } from './about'
 import { saveDiagnosticBundle } from './diagnostics'
 import { registerAgentCheckIpc } from './ipc/agentCheckIpc'
@@ -131,17 +107,21 @@ import { registerChatIpc } from './ipc/chatIpc'
 import { hasDraftSession, registerDraftAttachmentsIpc } from './ipc/draftAttachmentsIpc'
 import { registerHistoryIpc } from './ipc/historyIpc'
 import { registerMobileIpc } from './ipc/mobileIpc'
+import { registerPtyIpc } from './ipc/ptyIpc'
+import { createSessionRuntime } from './sessionRuntime'
+import { registerCodexHandoffIpc } from './codexHandoff'
+import { registerStreamIpc } from './ipc/streamIpc'
 import { registerUpdateIpc } from './ipc/updateIpc'
 import { registerWorktreeIpc } from './ipc/worktreeIpc'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
-import { projectPreviewLaunch, projectPreviews, reservePreviewPort } from './projectPreviews'
+import { projectPreviews } from './projectPreviews'
 import { guardWebviews } from './browser'
 import { registerPullRequestsIpc } from './ipc/pullRequestsIpc'
 import { registerScheduledIpc } from './ipc/scheduledIpc'
 import { findPastClaudeConversation } from './history'
 import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from './claudeResume'
 import { copyFileToClipboard } from './fileClipboard'
-import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
+import { stopAllCodexWatches, stopWatchingCodexSession } from './codexSessions'
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { clearUnread, delegated, noteStatus, seen, setUnread, startAttention, type AttentionNote } from './attention'
@@ -153,10 +133,9 @@ import { stopAsks } from './ask'
 import { firstRunSeen, isFirstRun } from './firstRun'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { currentCodexNames, stopWatchingCodexNames, watchCodexNames } from './codexNames'
-import { claudeVersion } from './claudeVersion'
-import { codexTurnEnded, readUsage, recordClaudeStatusLine, recordCodexRateLimits, startUsage } from './usage'
+import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
 import { lookNow as lookAtScheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
-import { initMobile, mobileApproval, mobileChanged, startMobile, stopMobile } from './mobile'
+import { initMobile, mobileApproval, startMobile, stopMobile } from './mobile'
 import { goOnTurn, readSystemRoom } from './goOnTurns'
 import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from './files'
@@ -165,7 +144,6 @@ import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from 
 import { builtInUpdateFolder, startUpdater, stopUpdater } from './updater'
 import {
   adoptable,
-  adoptTerminal,
   hostHookKeys,
   initSessionHost,
   keepOnlySessions,
@@ -177,36 +155,21 @@ import {
   foundTerminalPids,
   onFoundStatus,
   setHostHookHandlers,
-  spawnPipe,
-  spawnTerminal,
   stopSessionHostAndWait,
   stopSessionHostForUninstall,
   type HookHandlers,
-  type Terminal,
 } from './sessionHost'
 import { electronRuntime } from './hostFiles'
 import { takeLoginShellEnv } from './loginShellEnv'
-import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted, streamStopTask, streamTaskOutput, streamTasks } from './claudeStreamSessions'
-import { pipeCommand, wordsCommand } from './pipeCommand'
-import { askCodexSideQuestion, cancelCodexSideQuestion } from './codexSideQuestion'
-import { acpCancel, acpEnded, acpSend, acpStarted, isAcpSession, type AcpStart } from './acpSessions'
+import { isStreamSession, streamSend } from './claudeStreamSessions'
+import { pipeCommand } from './pipeCommand'
+import { cancelCodexSideQuestion } from './codexSideQuestion'
+import { isAcpSession } from './acpSessions'
 import {
-  codexFollowUps,
-  codexTurnDiff,
-  codexPlanMode,
-  codexServerEnded,
-  codexServerIdle,
-  codexServerInterrupt,
-  codexServerReview,
-  codexServerSend,
-  codexServerSetTurnOptions,
-  codexServerStarted,
   codexServerStartMail,
   codexServerSteer,
   codexServerTurnUnderWay,
-  editCodexFollowUp,
   isCodexServerSession,
-  type CodexServerStart,
 } from './codexAppServerSessions'
 import { execFileHidden } from '../shared/hiddenChild'
 import {
@@ -227,8 +190,10 @@ import {
   statuses,
   statusSources,
   stops,
+  terminalSizes,
   terminalWindows,
   unconfirmedCodex,
+  viewers,
   windowOf,
   type AppWindow,
 } from './mainContext'
@@ -587,16 +552,6 @@ function removeOldGrokHooks(): void {
 function removeHookSettings(sessionId: string): void {
   removeQuietly(sessionHooksDir(sessionId))
 }
-
-/**
- * The pages attached to each terminal, in the order they came. A page can stop drawing output
- * without losing its place as owner, then request a replay before receiving live output again.
- */
-type ViewerState = 'live' | 'replay' | 'parked'
-const viewers = new Map<string, Map<number, ViewerState>>()
-
-/** Each running terminal's size, as last set (see pty:resize). */
-const terminalSizes = new Map<string, TerminalSize>()
 
 /** A page draws a session's terminal: from now on (live), or anew from what it printed lately. */
 function addViewer(sessionId: string, pageId: number, waiting: boolean): void {
@@ -1118,117 +1073,23 @@ function registerIpc(): void {
   ipcMain.handle('shell:wsl-available', () => hasWindowsWslShell())
   ipcMain.handle('shell:git-bash-path', () => findGitBash())
 
-  ipcMain.handle('codex:worktree-plan', (_e, id: unknown, target: unknown) => {
-    if (typeof id !== 'string' || typeof target !== 'string' || !isAbsolute(target) || isNetworkPath(target)) return null
-    const session = handoffSession(id)
-    return session ? codexWorktreePlan(session.cwd, target) : null
+  const { adoptSession, startTerminal, startStream, startCodexServer } = createSessionRuntime({
+    oldSettingsCleared: () => oldSettingsCleared,
+    withStatusHooks,
+    withAgentGuide,
+    userEnv,
+    sessionEnvWithCli,
+    readText,
+    guidePluginDir: () => guidePluginDir,
+    cliBinDir: () => cliBinDir,
+    removeHookSettings,
+    codexGuidePointer,
+    onStatusLine,
+    terminalOutput,
+    lastContext,
+    AGENT_VENDORS,
   })
-
-  ipcMain.handle('codex:move-worktree', (_e, id: unknown, target: unknown, revision: unknown): CodexWorktreeResult | Promise<CodexWorktreeResult> => {
-    if (typeof id !== 'string' || typeof target !== 'string' || !isAbsolute(target) || isNetworkPath(target) || typeof revision !== 'string') {
-      return { ok: false, error: 'The worktree could not be verified.' }
-    }
-    if (movingCodex.has(id)) return { ok: false, error: 'This conversation is already moving.' }
-    const moving = moveCodexWorktree(id, target, revision).finally(() => movingCodex.delete(id))
-    movingCodex.set(id, moving)
-    return moving
-  })
-
-  function handoffSession(id: string): (Session & { vendorSessionId: string }) | null {
-    const session = parseState(appState())?.sessions.find((s) => s.id === id)
-    if (!session || !usesCodexAppServer(session) || session.draft || session.archived || !isValidVendorSessionId(session.vendorSessionId)) return null
-    return { ...session, vendorSessionId: session.vendorSessionId! }
-  }
-
-  async function moveCodexWorktree(id: string, target: string, revision: string): Promise<CodexWorktreeResult> {
-    const original = handoffSession(id)
-    if (!original) return { ok: false, error: 'This conversation is no longer available.' }
-    const stopCount = stops.get(id)
-    const stillThere = () => {
-      const current = handoffSession(id)
-      return current?.vendorSessionId === original.vendorSessionId && current.cwd === original.cwd && stops.get(id) === stopCount ? current : null
-    }
-    const plan = await codexWorktreePlan(original.cwd, target)
-    if (!plan || plan.blocked || plan.revision !== revision || !stillThere()) return { ok: false, error: 'The work areas changed. Review them again before moving.' }
-    const oldProcess = ptys.get(id)
-    const runningIn = sessionFolders.get(id)
-    const busy = () => {
-      const status = statuses.get(id)?.status
-      return status === 'working' || status === 'needs-approval' || pendingApprovals().some((p) => p.sessionId === id)
-    }
-    if (!oldProcess || !runningIn || !sameFolder(runningIn, original.cwd) || busy() ||
-        !(await codexServerIdle(id, original.vendorSessionId, original.cwd)) || ptys.get(id) !== oldProcess || !stillThere() || busy()) {
-      return { ok: false, error: 'Wait for Codex to finish and try again.' }
-    }
-    const session = stillThere()!
-    if (!(await stopCodexProcess(oldProcess))) return { ok: false, error: 'Codex did not stop in the original folder.' }
-    if (!stillThere()) return { ok: false, error: 'This conversation is no longer available.' }
-
-    unconfirmedCodex.add(id)
-    const resumed = await resumeForHandoff(session, plan.to.cwd)
-    const checked = resumed.ok ? await codexWorktreePlan(original.cwd, target) : null
-    const current = stillThere()
-    if (resumed.ok && checked?.revision === revision && current && ptys.has(id) &&
-        sameLaunchOptions(startLaunchOptions(current), startLaunchOptions(session))) {
-      const toLocal = sameFolder(plan.root, plan.to.path)
-      const patch: StatePatch = { sessions: { change: [{
-        id,
-        set: { cwd: plan.to.cwd, ...(!toLocal ? { existingWorktree: { root: plan.root, path: plan.to.path, branch: plan.to.branch ?? '' } } : {}) },
-        unset: ['worktree', 'worktreeOnBranch', ...(toLocal ? ['existingWorktree'] : [])],
-      }] } }
-      keepState(applyStatePatch(appState(), patch))
-      for (const w of openWindows()) w.win.webContents.send('state:patched', patch, w.applied)
-      unconfirmedCodex.delete(id)
-      return { ok: true }
-    }
-
-    const failedProcess = ptys.get(id)
-    if (failedProcess && !(await stopCodexProcess(failedProcess))) {
-      return { ok: false, error: 'Codex did not stop in the destination folder.' }
-    }
-    const restore = stillThere()
-    if (!restore) return { ok: false, error: 'This conversation is no longer available.' }
-    const restored = await resumeForHandoff(restore, restore.cwd)
-    if (!restored.ok) {
-      const failed = ptys.get(id)
-      if (failed) await stopCodexProcess(failed)
-      return { ok: false, error: 'Could not reopen the original conversation. Start it again from the same tab.' }
-    }
-    unconfirmedCodex.delete(id)
-    return { ok: false, error: 'The move failed. The conversation reopened in its original folder.' }
-  }
-
-  function stopCodexProcess(p: Terminal): Promise<boolean> {
-    return new Promise((done) => {
-      const timer = setTimeout(() => done(false), 5000)
-      p.onExit(() => {
-        clearTimeout(timer)
-        done(true)
-      })
-      p.kill()
-    })
-  }
-
-  async function resumeForHandoff(session: Session, cwd: string): Promise<SpawnReply> {
-    let finish!: (error?: string) => void
-    const ready = new Promise<string | undefined>((resolve) => { finish = resolve })
-    const settings = savedSettings()
-    const started = await startCodexServer({
-      sessionId: session.id,
-      vendor: 'codex',
-      cwd,
-      cols: 0,
-      rows: 0,
-      command: vendorCommand(settings, 'codex'),
-      env: vendorEnv(settings, 'codex'),
-      stream: { resume: session.vendorSessionId, options: startLaunchOptions(session) },
-    }, finish)
-    if (!started.ok) return started
-    const timer = setTimeout(() => finish('Codex did not reopen the conversation.'), 15_000)
-    const error = await ready
-    clearTimeout(timer)
-    return error ? { ok: false, error } : started
-  }
+  registerCodexHandoffIpc(ipcMain, { startCodexServer })
 
   ipcMain.handle('pty:spawn', (e, req: SpawnRequest): SpawnReply | Promise<SpawnReply> => {
     const moving = movingCodex.get(req.sessionId)
@@ -1279,22 +1140,7 @@ function registerIpc(): void {
     countAgentStart(req.vendor, !!req.stream, req.freshStart, started)
     return started
   })
-  ipcMain.on('pty:release-view', (e, sessionId: unknown) => {
-    if (typeof sessionId !== 'string') return
-    const pages = viewers.get(sessionId)
-    if (pages?.has(e.sender.id)) pages.set(e.sender.id, 'parked')
-  })
-  ipcMain.on('pty:restore-view', (e, sessionId: unknown) => {
-    if (typeof sessionId !== 'string') return
-    const pages = viewers.get(sessionId)
-    if (pages?.get(e.sender.id) !== 'parked') return
-    pages.set(e.sender.id, 'replay')
-    if (!ptys.get(sessionId)?.replay(true)) {
-      // An exit and its last output may already be on the way to the page.
-      pages.set(e.sender.id, 'live')
-      e.sender.send('pty:data', sessionId, '', true)
-    }
-  })
+  registerPtyIpc(ipcMain, { hiddenWindow, killSession, sleepHiddenWorktree })
   // Running already (in the session host since the app last ran, or started by another window):
   // taken up as it runs.
   ipcMain.handle('host:adoptable', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? ptys.has(sessionId) || starting.has(sessionId) || adoptable(sessionId) : false))
@@ -1312,374 +1158,6 @@ function registerIpc(): void {
     if (Array.isArray(ids) && ids.every((id) => typeof id === 'string')) void keepOnlySessions(ids)
   })
 
-  /** Takes up the terminal a session host left running for the session, as it runs. */
-  async function adoptSession(req: SpawnRequest): Promise<SpawnReply> {
-    const stopped = stops.get(req.sessionId) ?? 0
-    // Its hooks post to the session host's endpoint, which outlived the app: they reach it still.
-    const viaHost = !!hostHookKeys() && process.env.OYAKATA_STATUS_SOURCE !== 'activity'
-    const fallbackSource: StatusSource = !AGENT_VENDORS.has(req.vendor) ? 'none' : viaHost && (req.vendor === 'claude' || req.vendor === 'codex') ? 'hooks' : 'activity'
-    const got = await adoptTerminal(req.sessionId, fallbackSource)
-    if (!got) return { ok: false, error: 'The session is not running any more' }
-    const statusSource = got.source
-    if (req.stream && req.vendor === 'codex' && (!got.cwd || !sameFolder(got.cwd, req.cwd))) {
-      await stopCodexProcess(got.terminal)
-      return { ok: false, error: 'The saved conversation is in a different folder' }
-    }
-    if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-      got.terminal.kill()
-      return { ok: false, error: 'Stopped before it started' }
-    }
-    // An ACP agent is not taken up halfway (what was asked and said before is not known here):
-    // it is ended, and the session starts again, loading its conversation, which replays it.
-    if (req.stream && acpAgentArgs(req.vendor)) {
-      await new Promise<void>((done) => {
-        const timer = setTimeout(done, 5000)
-        got.terminal.onExit(() => {
-          clearTimeout(timer)
-          done()
-        })
-        got.terminal.kill()
-      })
-      return { ok: false, error: 'Started again' }
-    }
-    if (viaHost && req.vendor === 'claude') claudeSessions.add(req.sessionId)
-    if (viaHost && req.vendor === 'codex') codexSessions.add(req.sessionId)
-    runTerminal(req, got.terminal, statusSource)
-    if (got.agentEnded && !req.stream) endedAgents.add(req.sessionId)
-    return { ok: true, statusSource }
-  }
-
-  /** Starts a session's terminal (see sessionHost.ts). */
-  async function startTerminal(req: SpawnRequest): Promise<SpawnReply> {
-    // A session runs in its folder or not at all: never in another one (the home folder), where
-    // its agent would work on other files. Its pane says why, and offers to choose the folder.
-    if (!req.cwd || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
-    const cwd = req.cwd
-    // Its settings files are written once the old ones have been cleared away, with the addresses
-    // of the hooks' endpoint (the session host's, or the app's own).
-    await oldSettingsCleared
-    const { command: hooked, statusSource } = withStatusHooks(req)
-    const command = withAgentGuide(hooked, req)
-    // The user's own variables for this agent, under the app's (its command, the terminal's).
-    const env = { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...terminalEnv(app.getVersion()) }
-    const stopped = stops.get(req.sessionId) ?? 0
-    if (req.vendor === 'shell' && req.worktreeSetup) {
-      const made = await worktreeForSetup(cwd, req.worktreeSetup)
-      if (made) {
-        env.OYAKATA_ROOT_PATH = made.root
-        env.OYAKATA_WORKTREE_PATH = made.path
-        env.OYAKATA_WORKTREE_NAME = basename(made.path)
-      }
-    }
-    let reservation: Awaited<ReturnType<typeof reservePreviewPort>> | undefined
-    try {
-      let launchCwd = cwd
-      let launch: { file: string; args: string[] } | undefined
-      if (req.vendor === 'shell' && typeof req.projectPreview === 'string') {
-        const preview = await projectPreviewLaunch(await previewProjectRoot(cwd), req.projectPreview)
-        launchCwd = preview.cwd
-        Object.assign(env, preview.env)
-        const executable = /[\\/]/.test(preview.executable) ? resolve(launchCwd, preview.executable) : preview.executable
-        launch = wordsCommand([executable, ...preview.args], { ...process.env, ...env })
-        reservation = await reservePreviewPort(preview.port, preview.autoPort)
-        env.PORT = String(reservation.port)
-        if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-          reservation.release()
-          return { ok: false, error: 'Stopped before it started' }
-        }
-      }
-      const direct = req.vendor === 'shell' ? null : await withoutShell(command, env)
-      const { file, args } = launch ?? direct ?? shellFor(command, req.vendor === 'shell' ? req.shell : undefined)
-      const p = await spawnTerminal(req.sessionId, {
-        file,
-        args,
-        cols: Math.max(req.cols, 2),
-        rows: Math.max(req.rows, 2),
-        cwd: launchCwd,
-        env,
-        statusSource,
-        ...(direct ? { then: direct.then } : {}),
-      })
-      if (reservation) p.onExit(reservation.release)
-      // Stopped while it started: it does not run.
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-        p.kill()
-        return { ok: false, error: 'Stopped before it started' }
-      }
-      runTerminal(req, p, statusSource)
-      if (req.vendor === 'codex' && req.findVendorSession) {
-        watchCodexSession(
-          req.sessionId,
-          { cwd, startedAt: Date.now(), taken: req.takenVendorSessionIds ?? [] },
-          (vendorSessionId) => send('agent:vendor-session', req.sessionId, vendorSessionId),
-        )
-      }
-      return { ok: true, statusSource, ...(reservation ? { previewUrl: `http://localhost:${reservation.port}` } : {}) }
-    } catch (err) {
-      reservation?.release()
-      removeHookSettings(req.sessionId)
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
-    }
-  }
-
-  /**
-   * Starts a Claude Code session in its stream mode (see claudeStreamSessions.ts): `claude -p` as
-   * a pipe in the session host, with the same hooks as in a terminal, and no shell in between.
-   */
-  async function startStream(req: SpawnRequest): Promise<SpawnReply> {
-    if (!req.cwd || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
-    if (!req.stream) return { ok: false, error: 'Not started as a chat' }
-    if (req.vendor === 'codex') return startCodexServer(req)
-    if (acpAgentArgs(req.vendor)) return startAcp(req)
-    if (req.vendor !== 'claude') return { ok: false, error: 'This agent does not run as a chat' }
-    // Run as `claude -p`, Claude Code asks nothing before the folder's hooks and MCP servers run.
-    // So the folder is asked about first: it starts once Claude Code's own record (only read) or
-    // the user here says it is trusted.
-    // Checks start chats in folders they just made: they set OYAKATA_TRUST_ALL_FOLDERS (testData.mjs).
-    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !claudeTrustsFolder(readText(join(process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json')) ?? undefined, req.cwd)) {
-      return { ok: false, error: FOLDER_NOT_TRUSTED }
-    }
-    await oldSettingsCleared
-    const base = req.command.trim() || 'claude'
-    const { statusSource, settingsFile } = withStatusHooks({ ...req, command: base })
-    const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
-    const stopped = stops.get(req.sessionId) ?? 0
-    try {
-      const { file, args } = pipeCommand(base, env)
-      // Its thoughts written out where it can (an older Claude Code refuses the option). Only
-      // Claude Code itself is asked: a command of the user's own runs only as the session.
-      const version = isClaudeProgram(base) ? await claudeVersion(file, args, env, req.cwd) : null
-      const showThinking = claudeShowsThinking(version)
-      // The next message it predicts, unless turned off in Settings (an older one refuses the option).
-      const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
-      const p = await spawnPipe(req.sessionId, {
-        file,
-        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(guidePluginDir && cliBinDir ? { pluginDir: guidePluginDir } : {}), showThinking, promptSuggestions })],
-        cols: 0,
-        rows: 0,
-        cwd: req.cwd,
-        // Its edits kept to be put back (Rewind to here), for this session only.
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...CLAUDE_FILE_CHECKPOINTS_ENV },
-        statusSource,
-      })
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-        p.kill()
-        return { ok: false, error: 'Stopped before it started' }
-      }
-      runTerminal(req, p, statusSource)
-      return { ok: true, statusSource }
-    } catch (err) {
-      removeHookSettings(req.sessionId)
-      claudeSessions.delete(req.sessionId)
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
-    }
-  }
-
-  /**
-   * Starts a Codex session through `codex app-server` (see codexAppServerSessions.ts): a pipe in
-   * the session host, its status read from the protocol itself, and no shell in between.
-   */
-  async function startCodexServer(req: SpawnRequest, ready?: (error?: string) => void): Promise<SpawnReply> {
-    const base = req.command.trim() || 'codex'
-    const fork = req.stream?.fork
-    if (fork !== undefined && !isValidVendorSessionId(fork)) {
-      return { ok: false, error: 'Invalid conversation to fork' }
-    }
-    const beforeTurn = req.stream?.beforeTurn
-    if (beforeTurn !== undefined && (!fork || req.stream?.resume || !isValidVendorSessionId(beforeTurn))) {
-      return { ok: false, error: 'Invalid turn to rewind to' }
-    }
-    const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
-    const stopped = stops.get(req.sessionId) ?? 0
-    try {
-      const { file, args } = pipeCommand(base, env)
-      const p = await spawnPipe(req.sessionId, {
-        file,
-        args: [...args, 'app-server'],
-        cols: 0,
-        rows: 0,
-        cwd: req.cwd,
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) },
-        statusSource: 'hooks',
-        protocol: 'codex-app-server',
-      })
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-        p.kill()
-        return { ok: false, error: 'Stopped before it started' }
-      }
-      if (!ready) unconfirmedCodex.delete(req.sessionId)
-      const pointer = codexGuidePointer(req.cwd)
-      runTerminal(req, p, 'hooks', {
-        cwd: req.cwd,
-        ...(req.stream?.options ? { options: req.stream.options } : {}),
-        ...(req.stream?.resume ? { resume: req.stream.resume } : {}),
-        ...(ready ? { verifyResume: true } : {}),
-        ...(fork ? { fork } : {}),
-        ...(beforeTurn ? { beforeTurn } : {}),
-        version: app.getVersion(),
-        ...(pointer ? { developerInstructions: pointer } : {}),
-      }, null, ready)
-      return { ok: true, statusSource: 'hooks' }
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
-    }
-  }
-
-  /**
-   * Starts a session over the Agent Client Protocol (see acpSessions.ts): the agent's own ACP
-   * command as a pipe in the session host, with no shell in between.
-   */
-  async function startAcp(req: SpawnRequest): Promise<SpawnReply> {
-    const base = req.command.trim() || vendorById(req.vendor).command
-    const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
-    const stopped = stops.get(req.sessionId) ?? 0
-    try {
-      const { file, args } = pipeCommand(base, env)
-      const p = await spawnPipe(req.sessionId, {
-        file,
-        args: [...args, ...(acpAgentArgs(req.vendor, req.stream?.options) ?? [])],
-        cols: 0,
-        rows: 0,
-        cwd: req.cwd,
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) },
-        statusSource: 'hooks',
-        protocol: 'acp',
-      })
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-        p.kill()
-        return { ok: false, error: 'Stopped before it started' }
-      }
-      runTerminal(req, p, 'hooks', null, { cwd: req.cwd, ...(req.stream?.resume ? { resume: req.stream.resume } : {}), version: app.getVersion() })
-      return { ok: true, statusSource: 'hooks' }
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
-    }
-  }
-
-  /** Why a Codex session's app-server was let go of, to say with its end. */
-  const codexFailures = new Map<string, string>()
-
-  function retainedCodexThread(req: SpawnRequest): { id: string; cwd: string } | undefined {
-    if (!req.adopt) return undefined
-    const saved = parseState(appState())?.sessions.find((s) => s.id === req.sessionId)
-    if (!saved || !sameFolder(saved.cwd, req.cwd) || !isValidVendorSessionId(saved.vendorSessionId)) return undefined
-    return { id: saved.vendorSessionId, cwd: req.cwd }
-  }
-
-  /**
-   * A session's process, started or taken up: what it prints goes to the page, and its end too.
-   * A chat-only session's output is read here instead (see claudeStreamSessions.ts and
-   * codexAppServerSessions.ts); `codexStart` opens a Codex session's conversation.
-   */
-  function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource, codexStart: CodexServerStart | null = null, acpStart: AcpStart | null = null, codexReady?: (error?: string) => void): void {
-      const streamed = !req.stream
-        ? null
-        : acpStart
-          ? acpStarted(req.sessionId, p, acpStart, {
-              onSession: (id) => send('agent:vendor-session', req.sessionId, id),
-              onStatus: (event) => p.statusHook({ ...event, sessionId: '' }),
-              onInfo: (info) => send('agent:info', req.sessionId, info),
-              onFailed: (message) => {
-                codexFailures.set(req.sessionId, message)
-                p.kill()
-              },
-            })
-        : req.vendor === 'codex'
-          ? codexServerStarted(
-              req.sessionId,
-              p,
-              send,
-              codexStart,
-              (threadId) => {
-                send('agent:vendor-session', req.sessionId, threadId)
-                codexReady?.()
-              },
-              (rateLimits) => recordCodexRateLimits(rateLimits),
-              (message) => {
-                codexFailures.set(req.sessionId, message)
-                if (codexReady) codexReady(message)
-                else p.kill()
-              },
-              // The person's words, as what they send from the message box (see stream:send).
-              () => delegated.personPrompted(req.sessionId),
-              retainedCodexThread(req),
-            )
-          : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)
-      ptys.set(req.sessionId, p)
-      // Started at the page's size; one taken up from the session host is at the size it had.
-      if (req.adopt) terminalSizes.delete(req.sessionId)
-      else terminalSizes.set(req.sessionId, { cols: Math.max(req.cols, 2), rows: Math.max(req.rows, 2) })
-      statusSources.set(req.sessionId, statusSource)
-      sessionFolders.set(req.sessionId, req.cwd)
-      refreshChatFolders()
-      endedAgents.delete(req.sessionId)
-      markTails.delete(req.sessionId)
-      let replayClaudeTasks = req.adopt && req.vendor === 'claude'
-      p.onData((data, again, size) => {
-        if (streamed) {
-          if (!again) streamed(data)
-          // When taking over a live Claude process, recover its task rows from the host's recent
-          // output without replaying approvals or old replies into the chat.
-          else if (replayClaudeTasks) {
-            replayClaudeTasks = false
-            streamed(data, true)
-          }
-          return
-        }
-        // The agent's shell says it has ended: kept here until the agent is started again.
-        if (!again && req.vendor !== 'shell' && ptys.get(req.sessionId) === p && !endedAgents.has(req.sessionId)) {
-          const read = readAgentEndedMark(markTails.get(req.sessionId) ?? '', data)
-          if (read.seen) {
-            endedAgents.add(req.sessionId)
-            mailSessionStopped(req.sessionId)
-            markTails.delete(req.sessionId)
-          } else markTails.set(req.sessionId, read.tail)
-        }
-        terminalOutput(req.sessionId, data, again, size)
-      })
-      p.onStatus((status) => {
-        if (ptys.get(req.sessionId) !== p) return
-        const before = statuses.get(req.sessionId)?.status ?? 'not-started'
-        statuses.set(req.sessionId, status)
-        send('agent:status', req.sessionId, status.status, status.source)
-        mobileChanged()
-        noteWorking(req.sessionId, status.status)
-        noteStatus(req.sessionId, before, status.status)
-        mailStatusChanged(req.sessionId, status.status)
-      })
-      p.onExit(({ exitCode, error: printed, tail }) => {
-        const error = stripVTControlCharacters(printed ?? codexFailures.get(req.sessionId) ?? '').trim() || undefined
-        codexReady?.(error ?? 'Codex exited before reopening the conversation.')
-        codexFailures.delete(req.sessionId)
-        if (streamed && acpStart) acpEnded(req.sessionId, p)
-        else if (streamed && req.vendor === 'codex') codexServerEnded(req.sessionId, p)
-        else if (streamed) streamEnded(req.sessionId, p)
-        // A restart may already have replaced this process; only clean up our own.
-        if (ptys.get(req.sessionId) !== p) return
-        ptys.delete(req.sessionId)
-        terminalSizes.delete(req.sessionId)
-        statusSources.delete(req.sessionId)
-        statuses.delete(req.sessionId)
-        mailSessionStopped(req.sessionId)
-        agentsWorkingChanged()
-        endedAgents.delete(req.sessionId)
-        markTails.delete(req.sessionId)
-        claudeSessions.delete(req.sessionId)
-        lastAgentInfo.delete(req.sessionId)
-        lastContext.delete(req.sessionId)
-        codexSessions.delete(req.sessionId)
-        releaseSession(req.sessionId)
-        removeHookSettings(req.sessionId)
-        stopWatchingCodexSession(req.sessionId)
-        stopWatchingGrok(req.sessionId)
-        for (const { win, pageId } of openWindows()) {
-          // An attached page may just have released its view while the terminal ended.
-          win.webContents.send('pty:exit', req.sessionId, exitCode, error, viewers.get(req.sessionId)?.has(pageId) ? tail : undefined)
-        }
-        sessionEndedForKeepAwake()
-      })
-  }
-
   ipcMain.on('cli:reply', (_e, id: unknown, reply: unknown) => cliAnswered(id, reply))
   ipcMain.handle('claude:names', () => currentClaudeNames())
   ipcMain.handle('codex:names', () => currentCodexNames())
@@ -1694,125 +1172,7 @@ function registerIpc(): void {
     chatsShownChanged()
     if (terminalWindows.size) readWorkbench(w)
   })
-  ipcMain.on('pty:write', (_e, sessionId: string, data: string) => {
-    // A stream-mode session takes lines only from the app itself, never keys from the page.
-    if (!isStreamSession(sessionId) && !isCodexServerSession(sessionId) && !isAcpSession(sessionId)) ptys.get(sessionId)?.write(data)
-  })
-  const cleanChatAttachments = (attachments: unknown): ChatAttachment[] => {
-    const files = Array.isArray(attachments)
-      ? attachments.filter((a): a is ChatAttachment => !!a && typeof a === 'object' && typeof a.path === 'string' && isAbsolute(a.path)).slice(0, 32)
-      : []
-    return files.map((a) => ({ path: a.path, image: a.image === true }))
-  }
-  ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown) => {
-    if (typeof sessionId !== 'string' || typeof text !== 'string' || movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
-    const clean = cleanChatAttachments(attachments)
-    const acp = isAcpSession(sessionId)
-    const codex = !acp && isCodexServerSession(sessionId)
-    const sent = acp ? acpSend(sessionId, text, clean) : codex ? codexServerSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
-    // Files with no words are the person's (another agent sends words). Words say whose they are
-    // where no hook does (Claude Code's does).
-    if (sent && (text.trim() ? (acp || codex) && isPersonsPrompt(text) : clean.length > 0)) delegated.personPrompted(sessionId)
-    return sent
-  })
-  ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => typeof sessionId === 'string' && (isAcpSession(sessionId) ? acpCancel(sessionId) : isCodexServerSession(sessionId) ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)))
-  ipcMain.handle('stream:tasks', (_e, sessionId: unknown) => typeof sessionId === 'string' ? streamTasks(sessionId) : [])
-  ipcMain.handle('stream:task-output', (_e, sessionId: unknown, taskId: unknown) =>
-    typeof sessionId === 'string' && typeof taskId === 'string' ? streamTaskOutput(sessionId, taskId) : null)
-  ipcMain.handle('stream:stop-task', (_e, sessionId: unknown, taskId: unknown) =>
-    typeof sessionId === 'string' && typeof taskId === 'string' && streamStopTask(sessionId, taskId))
-  ipcMain.handle('stream:set-options', (_e, sessionId: unknown, change: unknown) => {
-    if (typeof sessionId !== 'string' || !change || typeof change !== 'object') return false
-    const c = change as { model?: unknown; permission?: unknown }
-    const model = c.model === null ? null : isValidOptionValue(c.model) ? c.model : undefined
-    const permission = typeof c.permission === 'string' && /^[A-Za-z]{1,40}$/.test(c.permission) ? c.permission : undefined
-    return streamSetOptions(sessionId, { ...(model !== undefined ? { model } : {}), ...(permission ? { permission } : {}) })
-  })
-  ipcMain.handle('codex:set-turn-options', (_e, sessionId: unknown, overrides: unknown) => typeof sessionId === 'string' && codexServerSetTurnOptions(sessionId, cleanCodexTurnOverrides(overrides)))
-  ipcMain.handle('codex:side-question', async (event, req: CodexSideQuestion) => {
-    if (!req || [req.id, req.sessionId, req.threadId, req.model, req.question].some(value => typeof value !== 'string') ||
-        !req.id || !req.sessionId || req.model.length > 200) return { ok: false, error: 'not-ready' }
-    const state = parseState(appState())
-    const session = state?.sessions.find(s => s.id === req.sessionId)
-    if (!session || session.vendor !== 'codex' || session.draft || session.archived || !session.cwd ||
-        session.vendorSessionId !== req.threadId) return { ok: false, error: 'not-ready' }
-    const command = vendorCommand(state?.settings, 'codex')
-    const env = { ...process.env, ...vendorEnv(state?.settings, 'codex') }
-    const cancel = () => cancelCodexSideQuestion(req.sessionId, req.id)
-    event.sender.once('destroyed', cancel)
-    try {
-      return await askCodexSideQuestion(req, { cwd: session.cwd, command, env, version: app.getVersion() })
-    } finally {
-      event.sender.removeListener('destroyed', cancel)
-    }
-  })
-  ipcMain.on('codex:side-question:cancel', (_event, sessionId: unknown, id: unknown) => {
-    if (typeof sessionId === 'string' && typeof id === 'string') cancelCodexSideQuestion(sessionId, id)
-  })
-  ipcMain.handle('codex:plan-mode', (_e, sessionId: unknown, toggle: unknown) => typeof sessionId === 'string' ? codexPlanMode(sessionId, toggle === true) : { enabled: false })
-  ipcMain.handle('codex:follow-ups', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexFollowUps(sessionId) : [])
-  ipcMain.handle('codex:turn-diff', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexTurnDiff(sessionId) : null)
-  ipcMain.handle('codex:follow-up-edit', (_e, sessionId: unknown, edit: unknown) => {
-    if (typeof sessionId !== 'string' || !edit || typeof edit !== 'object') return false
-    if (movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
-    const { kind, text, attachments, id, by } = edit as Record<string, unknown>
-    if (kind === 'add' && typeof text === 'string') return editCodexFollowUp(sessionId, { kind, text, attachments: cleanChatAttachments(attachments) })
-    if (typeof id !== 'number' || !Number.isSafeInteger(id)) return false
-    if (kind === 'delete' || kind === 'send') return editCodexFollowUp(sessionId, { kind, id })
-    if (kind === 'edit' && typeof text === 'string') return editCodexFollowUp(sessionId, { kind, id, text })
-    if (kind === 'move' && (by === -1 || by === 1)) return editCodexFollowUp(sessionId, { kind, id, by })
-    return false
-  })
-  ipcMain.handle('codex:review', (_e, sessionId: unknown, branch: unknown) => {
-    const base = branch === null ? null : cleanStartingPoint(branch)
-    return typeof sessionId === 'string' && base !== undefined ? codexServerReview(sessionId, base) : 'failed'
-  })
-  // Windows drawing a terminal at different sizes: the last to say (the one in front) sets it,
-  // and the size it has already is not set again (a terminal set to its size redraws).
-  ipcMain.on('pty:resize', (e, sessionId: string, cols: number, rows: number) => {
-    const detached = terminalWindows.get(sessionId)
-    if (detached && detached.opener !== e.sender.id) return
-    const size = { cols: Math.max(cols, 2), rows: Math.max(rows, 2) }
-    const before = terminalSizes.get(sessionId)
-    if ((before?.cols === size.cols && before.rows === size.rows) || !ptys.has(sessionId)) return
-    terminalSizes.set(sessionId, size)
-    // A test run keeps each size set (globalThis.oyakataTestTerminalSizes).
-    if (hiddenWindow) {
-      const test = globalThis as { oyakataTestTerminalSizes?: Record<string, string[]> }
-      test.oyakataTestTerminalSizes = { ...test.oyakataTestTerminalSizes, [sessionId]: [...(test.oyakataTestTerminalSizes?.[sessionId] ?? []), `${size.cols}x${size.rows}`] }
-    }
-    try {
-      ptys.get(sessionId)?.resize(size.cols, size.rows)
-    } catch {
-      // The process may have exited between the resize and this call.
-    }
-  })
-  ipcMain.handle('pty:detached-terminals', () => [...terminalWindows.keys()])
-  ipcMain.handle('pty:sleep-worktree', (e, sessionId: unknown, path: unknown) =>
-    windowOf(e.sender) && typeof sessionId === 'string' && typeof path === 'string' ? sleepHiddenWorktree(sessionId, path) : [])
-  ipcMain.on('pty:kill', (_e, sessionId: string) => killSession(sessionId))
-  // Stopped, and the process waited for: its folder is let go of (Windows will not delete a folder in use).
-  ipcMain.handle('pty:stop', (_e, sessionId: string) => {
-    const p = ptys.get(sessionId)
-    // Kept until it has really ended, though it leaves the list now: asked again meanwhile, it is
-    // still waited for, not taken as gone.
-    if (p && !ending.has(sessionId)) {
-      ending.set(
-        sessionId,
-        new Promise<void>((done) =>
-          p.onExit(() => {
-            ending.delete(sessionId)
-            done()
-          }),
-        ),
-      )
-    }
-    const exit = ending.get(sessionId)
-    killSession(sessionId)
-    // True once it has ended (or there was none); false if it had not after 5 s.
-    if (!exit) return true
-    return Promise.race([exit.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), 5000))])
-  })
+  registerStreamIpc(ipcMain)
   // A chat's files put back as they were before one of its messages, by Claude Code itself (its
   // session stopped first: see the renderer's onRewind). What it said is returned.
   ipcMain.handle('claude:rewind-files', (_e, req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }) => {

@@ -7,6 +7,7 @@
 // answers with the text to print.
 
 import { defaultTitle, renameSession, renameWorkbench, setSessionNote, updateLayout, type AppState, type Session, type SessionView, type VendorId, type Workbench } from './index.ts'
+import { VENDORS } from './vendors.ts'
 import { cleanName, cleanNote, NAME_MAX, NOTE_MAX } from './names.ts'
 import { activateTab, fileTabId, paneHolding, sessionsInLayout, setPaneSession, tabsOf } from './layout.ts'
 import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
@@ -40,9 +41,18 @@ export function readAgentEndedMark(tail: string, data: string): { seen: boolean;
   return { seen: joined.includes(AGENT_ENDED_MARK), tail: joined.slice(1 - AGENT_ENDED_MARK.length) }
 }
 
-/** The agents `oyakata session new` starts. */
-export const SESSION_NEW_AGENTS = ['claude', 'codex', 'grok', 'shell'] as const
+/**
+ * The agents `oyakata session new` starts: every agent the new session page offers, in that
+ * page's order (the well-known ones, then a shell). Which of them are installed is a separate
+ * question (`oyakata agent installed`).
+ */
+export const SESSION_NEW_AGENTS: readonly VendorId[] = VENDORS.map((vendor) => vendor.id)
 export type SessionNewAgent = (typeof SESSION_NEW_AGENTS)[number]
+
+/** Whether `oyakata session new --agent` accepts this id. */
+export function isSessionNewAgent(value: string): value is SessionNewAgent {
+  return (SESSION_NEW_AGENTS as readonly string[]).includes(value)
+}
 
 /** `oyakata session new`: a session started from another one, as a tab beside it. */
 export interface SessionNewRequest {
@@ -170,11 +180,13 @@ export const CLI_HELP = [
   '                            --clear takes it away)',
   '  workbench rename <name>   Rename the workbench that shows this session',
   '                            (the one on screen, if it shows the session)',
-  '  session new --agent <claude|codex|grok|shell> [options]',
+  `  session new --agent <${SESSION_NEW_AGENTS.join('|')}> [options]`,
   '                            Start another session, as a tab beside this one',
   '      --cwd <folder>        Its folder (default: this session\'s); it must be there',
   '      --name <name>         Its name',
-  '      --message <text>      Its first message (for a shell, a command it runs)',
+  '      --message <text>      Its first message (for a shell, a command it runs).',
+  '                            An agent with no permission mode takes one only from',
+  '                            a session that never asks, as a shell does',
   '      --view <chat|terminal> How to start it (default: the app setting; shell is terminal only)',
   '      --worktree <new|name> A new worktree of the folder\'s repository, or one there already',
   '      --permission <mode>   Its permission mode; never looser than this session\'s',
@@ -428,8 +440,8 @@ function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply 
     if (given[flag] !== undefined) return { ok: false, message: `oyakata: give --${flag} once` }
     given[flag] = value
   }
-  const agent = given.agent as SessionNewAgent | undefined
-  if (!agent || !SESSION_NEW_AGENTS.includes(agent)) return { ok: false, message: `oyakata: give the agent with --agent (${SESSION_NEW_AGENTS.join(', ')}), ${usage}` }
+  const agent = given.agent
+  if (!agent || !isSessionNewAgent(agent)) return { ok: false, message: `oyakata: give the agent with --agent (${SESSION_NEW_AGENTS.join(', ')}), ${usage}` }
   const request: SessionNewRequest = { kind: 'session-new', agent }
   if (report) {
     if (agent === 'shell') return { ok: false, message: 'oyakata: --report is for an agent; a shell has no turns to report' }
@@ -505,7 +517,9 @@ function choiceLevel(id: string): number {
  * The permission mode a session started by `oyakata session new` runs in: never looser than
  * the caller's. One asked for that is looser is refused; the default, when looser, is brought
  * down to the loosest choice the caller's allows, and said so. A shell given a command runs it
- * unasked, so only a caller that may do anything starts one. `defaults`: the options the app
+ * unasked, so only a caller that may do anything starts one. An agent with no known modes, given
+ * a first message, is the same: that message would run in a mode the app does not know.
+ * `defaults`: the options the app
  * starts the agent with; `agentDefaults`: the permission defaults of the caller's agent and of the
  * one to start, in their folders (see DefaultPermission).
  */
@@ -534,6 +548,16 @@ export function sessionNewPermission(
     return { error: 'oyakata: a first message starting with ! would run as a shell command without asking; start it without the !' }
   }
   const choices = permissionChoices(request.agent)
+  // A terminal-only agent has no modes of its own: it starts as its CLI does, and takes no --permission.
+  // With a first message it acts at once in that unknown mode, so only a session that never asks
+  // may give one (the same rule as a shell's command). With none, it waits for a person to type.
+  if (choices.length === 0) {
+    if (request.permission) return { error: `oyakata: ${request.agent} takes no --permission` }
+    if (request.message && limit < 4) {
+      return { error: `oyakata: ${request.agent} runs in its own default mode, which the app does not know, so only a session that never asks can start one with --message (start it without one)` }
+    }
+    return {}
+  }
   const label = (id: string) => choices.find((c) => c.id === id)?.label ?? id
   if (request.permission) {
     if (!choices.some((c) => c.id === request.permission)) return { error: `oyakata: --permission for ${request.agent} is one of: ${choices.map((c) => c.id).join(', ')}` }
