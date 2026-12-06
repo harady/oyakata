@@ -49,9 +49,6 @@ import {
   isValidVendorSessionId,
   cleanCodexTurnOverrides,
   cleanStartingPoint,
-  repositoryPreference,
-  archivedWorktreesToRemove,
-  worktreeToDelete,
   claudeStreamArgs,
   claudeTrustsFolder,
   FOLDER_NOT_TRUSTED,
@@ -75,7 +72,6 @@ import {
   codexGuideConfig,
   codexSetsDeveloperInstructions,
   cleanCommand,
-  cleanFolder,
   devDataFolderName,
   installsUpdatesOnQuit,
   compactsIdleClaude,
@@ -105,7 +101,6 @@ import {
   problemReportDraft,
   problemReportUrl,
   type ScheduledTask,
-  type ChatEntry,
   WORKBENCH_COLOR_HEX,
   isWorkbenchColor,
 } from '@oyakata/core'
@@ -120,23 +115,25 @@ import { discoveredCommands, findFileContents, folderFiles, imagePreview } from 
 import { projectTools } from './projectTools'
 import { stopHiddenRuns } from './hiddenRun'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
-import { findInChat, outlineChat, readChatPart, readCodexInfo, readConversation, readNewerChat, readOlderChat, readToolDetail, refreshChatFolders, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
+import { readCodexInfo, refreshChatFolders, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState, worktreeHasChanges } from './worktrees'
+import { codexWorktreePlan, sameFolder, startMadeWorktrees, worktreeForSetup, gitHead, missingFolders, worktreeOf } from './worktrees'
 import { sessionPath, previewProjectRoot } from './pathChecks'
 import { findGitBash, hasPosixShellForClaude, hasWindowsWslShell, shellFor, withoutShell } from './shellLaunch'
 import { aboutFacts, showAbout } from './about'
 import { saveDiagnosticBundle } from './diagnostics'
-import { cleanArchivedWorktree, cleanArchivedWorktreeHead } from './worktrees'
 import { registerAgentCheckIpc } from './ipc/agentCheckIpc'
+import { registerBrowserIpc } from './ipc/browserIpc'
 import { registerChangesIpc } from './ipc/changesIpc'
+import { registerChatIpc } from './ipc/chatIpc'
+import { hasDraftSession, registerDraftAttachmentsIpc } from './ipc/draftAttachmentsIpc'
 import { registerHistoryIpc } from './ipc/historyIpc'
 import { registerMobileIpc } from './ipc/mobileIpc'
+import { registerUpdateIpc } from './ipc/updateIpc'
+import { registerWorktreeIpc } from './ipc/worktreeIpc'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { projectPreviewLaunch, projectPreviews, reservePreviewPort } from './projectPreviews'
-import { clearBrowserCookies, clearBrowserSiteData, guardWebviews, picturePart } from './browser'
-import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
-import { viewPullRequest } from './pullRequests'
+import { guardWebviews } from './browser'
 import { registerPullRequestsIpc } from './ipc/pullRequestsIpc'
 import { registerScheduledIpc } from './ipc/scheduledIpc'
 import { findPastClaudeConversation } from './history'
@@ -162,7 +159,7 @@ import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, wind
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from './files'
 import { withDot } from './windowMark'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
-import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
+import { builtInUpdateFolder, startUpdater, stopUpdater } from './updater'
 import {
   adoptable,
   adoptTerminal,
@@ -171,7 +168,6 @@ import {
   keepOnlySessions,
   leaveSessionHost,
   prepareSessionHost,
-  sessionHostOutlivesUpdate,
   sessionHostRunning,
   endFound,
   foundTerminal,
@@ -190,7 +186,7 @@ import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted, streamStopTask, streamTaskOutput, streamTasks } from './claudeStreamSessions'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { askCodexSideQuestion, cancelCodexSideQuestion } from './codexSideQuestion'
-import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
+import { acpCancel, acpEnded, acpSend, acpStarted, isAcpSession, type AcpStart } from './acpSessions'
 import {
   codexFollowUps,
   codexTurnDiff,
@@ -589,9 +585,6 @@ function removeHookSettings(sessionId: string): void {
   removeQuietly(sessionHooksDir(sessionId))
 }
 
-/** Who follows a session's chat: a window's page, by its id. */
-const chatKey = (pageId: number, sessionId: string): string => `${pageId}\n${sessionId}`
-
 /**
  * The pages attached to each terminal, in the order they came. A page can stop drawing output
  * without losing its place as owner, then request a replay before receiving live output again.
@@ -820,10 +813,8 @@ function registerIpc(): void {
     return { freeBytes: freemem(), totalBytes: totalmem(),
       appWorkingSetBytes: workingSets.length ? workingSets.reduce((total, size) => total + size, 0) * 1024 : null }
   })
-  ipcMain.handle('update:status', () => updateStatus())
+  registerUpdateIpc(ipcMain, { quitAfterFileSaves, hostStays: () => { hostLeft = true }, HOST_END_WAIT_MS })
   // The page asked first whether to stop working agents (see askToQuit).
-  // Whether restarting to update cuts no session off: the session host runs apart from the app's files.
-  ipcMain.handle('update:keepsSessions', () => sessionHostOutlivesUpdate())
   // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
   ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)
   ipcMain.on('editor:dirty', (e, dirty: boolean, saving: boolean) => {
@@ -841,25 +832,6 @@ function registerIpc(): void {
     finishFileSaves(entry)
     if (!entry.hasFileEdits && !entry.win.isVisible() && closesToTray) foldLater()
   })
-  ipcMain.on('update:restart', () => {
-    if (!updateReady()) return
-    quitAfterFileSaves(() => {
-      // Before the sessions are let go: what is held for them waits for the new version.
-      keepMailForNextStart()
-      // The session host runs apart from the app's files: it stays, with its sessions, and the
-      // new version takes them up. Otherwise it runs from the app's files, and ends before the
-      // installer starts.
-      if (sessionHostOutlivesUpdate()) {
-        hostLeft = true
-        void leaveSessionHost(UPDATE_HOST_WAIT_MS).then(() => restartToUpdate())
-        return
-      }
-      void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => restartToUpdate())
-    })
-  })
-  ipcMain.on('update:check', () => void checkForUpdates())
-  ipcMain.on('update:folder', (_e, folder: unknown) => setUpdateFolder(cleanFolder(folder)))
-  ipcMain.on('update:installOnQuit', (_e, on: unknown) => setInstallOnQuit(on !== false))
   ipcMain.on('awake:mode', (_e, mode: unknown) => setKeepAwakeMode(keepAwakeMode(parseSettings({ keepAwake: mode }))))
   ipcMain.handle('awake:status', () => keepAwakeStatus())
   // The guide to a first session: shown on the first run only, until seen (see firstRun.ts).
@@ -900,83 +872,9 @@ function registerIpc(): void {
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
 
-  // The chat view follows the vendor's own conversation file, read only (an agent run over ACP: the
-  // chat its messages make). Each window's page follows on its own, from where it got to: two
-  // windows showing one chat each get all of it.
-  ipcMain.handle('chat:watch', (e, sessionId: string, vendor: unknown, vendorSessionId: unknown, from: unknown, fromEnd: unknown) => {
-    if (typeof sessionId !== 'string') return false
-    const page = e.sender
-    const send = (entries: ChatEntry[], reset: boolean, at: number, caughtUp = true, before?: number) => !page.isDestroyed() && page.send('chat:entries', sessionId, entries, reset, at, caughtUp, before)
-    if (isAcpSession(sessionId) || (typeof vendor === 'string' && acpAgentArgs(vendor as VendorId) !== null)) return acpWatch(sessionId, String(page.id), send)
-    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return false
-    const name = () => `"${parseState(appState())?.sessions.find((s) => s.id === sessionId)?.title ?? sessionId}"`
-    return watchChat(chatKey(page.id, sessionId), vendor, vendorSessionId, send, typeof from === 'number' ? from : 0, () => sessionFolders.get(sessionId), name, fromEnd === true)
-  })
-  // What comes before the end of a long conversation a page was given (see watchChat's fromEnd).
-  ipcMain.handle('chat:older', async (_e, vendor: unknown, vendorSessionId: unknown, before: unknown) => {
-    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' || typeof before !== 'number') return { entries: [], from: 0 }
-    try {
-      return await readOlderChat(vendor, vendorSessionId, before)
-    } catch {
-      return { entries: [], from: 0 }
-    }
-  })
-  // A part of a conversation elsewhere than the chat has read (a match its find found there), and
-  // what comes after the part read, towards its end.
-  ipcMain.handle('chat:part', async (_e, vendor: unknown, vendorSessionId: unknown, at: unknown, newer: unknown) => {
-    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' || !Number.isSafeInteger(at) || (at as number) < 0) return null
-    try {
-      return await (newer === true ? readNewerChat(vendor, vendorSessionId, at as number) : readChatPart(vendor, vendorSessionId, at as number))
-    } catch {
-      return null
-    }
-  })
-  // How long a long conversation's chat would be, turn by turn, for the parts it has not read.
-  ipcMain.handle('chat:outline', async (_e, vendor: unknown, vendorSessionId: unknown) => {
-    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return null
-    try {
-      return await outlineChat(vendor, vendorSessionId)
-    } catch {
-      return null
-    }
-  })
-  // The chat's find, in the parts of a long conversation the chat has not read.
-  ipcMain.handle('chat:find', async (e, sessionId: unknown, vendor: unknown, vendorSessionId: unknown, query: unknown, ranges: unknown) => {
-    const range = (r: unknown): r is [number, number | null] =>
-      Array.isArray(r) && r.length === 2 && Number.isSafeInteger(r[0]) && r[0] >= 0 && (r[1] === null || (Number.isSafeInteger(r[1]) && r[1] >= r[0]))
-    if (
-      typeof sessionId !== 'string' || (vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' ||
-      typeof query !== 'string' || query.length > 1000 || !Array.isArray(ranges) || ranges.length > 64 || !ranges.every(range)
-    ) return null
-    try {
-      return await findInChat(chatKey(e.sender.id, sessionId), vendor, vendorSessionId, query, ranges)
-    } catch {
-      return null
-    }
-  })
-  ipcMain.on('chat:unwatch', (e, sessionId: string) => {
-    unwatchChat(chatKey(e.sender.id, sessionId))
-    acpUnwatch(sessionId, String(e.sender.id))
-  })
+  registerChatIpc(ipcMain)
   // A whole conversation, once, for handing it to another vendor.
   ipcMain.handle('agent:codex-info', (_e, vendorSessionId: unknown) => (typeof vendorSessionId === 'string' ? readCodexInfo(vendorSessionId) : null))
-  // Old tool calls read again in full when the chat opens one (the page keeps them short).
-  ipcMain.handle('chat:toolDetail', async (_e, vendor: unknown, vendorSessionId: unknown, toolIds: unknown) => {
-    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' || !Array.isArray(toolIds)) return []
-    try {
-      return await readToolDetail(vendor, vendorSessionId, toolIds.filter((id): id is string => typeof id === 'string'))
-    } catch {
-      return []
-    }
-  })
-  ipcMain.handle('chat:read', async (_e, vendor: unknown, vendorSessionId: unknown) => {
-    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return { entries: [], path: null }
-    try {
-      return await readConversation(vendor, vendorSessionId)
-    } catch {
-      return { entries: [], path: null }
-    }
-  })
 
   // The window frame, scroll bars and native menus follow the Theme setting.
   ipcMain.on('theme:set', (_e, theme: unknown) => {
@@ -1108,40 +1006,8 @@ function registerIpc(): void {
     return r.reason === 'not-a-file' ? 'Only a file can be copied, not a folder.' : r.reason === 'unsupported' ? 'Copying a file needs wl-copy or xclip.' : 'The file could not be put on the clipboard.'
   })
   ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
-  ipcMain.handle('draft-attachments:list', (_e, id: unknown) => hasDraftSession(id) ? draftAttachments.list(id) : [])
-  ipcMain.handle('draft-attachments:add', async (e, id: unknown, source: unknown) => {
-    if (!hasDraftSession(id)) return null
-    const attachment = await draftAttachments.add(id, source)
-    if (attachment) draftAttachmentsChanged(id, e.sender.id)
-    return attachment
-  })
-  ipcMain.handle('draft-attachments:remove', async (e, id: unknown, files: unknown) => {
-    if (!hasDraftSession(id) || !Array.isArray(files) || files.length > 32 || files.some((file) => typeof file !== 'string')) return false
-    try {
-      await draftAttachments.remove(id, files)
-      return true
-    } finally {
-      // Even after a partial removal, the remaining files are what all windows should show.
-      draftAttachmentsChanged(id, e.sender.id)
-    }
-  })
-  ipcMain.handle('draft-attachments:prepare', (_e, id: unknown, file: unknown) =>
-    hasDraftSession(id) && typeof file === 'string' ? draftAttachments.prepare(id, file) : null)
-  ipcMain.handle('draft-attachments:finish-send', (_e, id: unknown, files: unknown, sent: unknown) => {
-    if (typeof id === 'string' && Array.isArray(files) && files.length <= 32 && files.every((file) => typeof file === 'string')) {
-      // The session can have closed while its composer was sending.
-      return draftAttachments.finishSend(id, files, sent === true)
-    }
-  })
-  // A picture of a part of a page of the app's browser, saved as a pasted image is: where, or null.
-  ipcMain.handle('browser:picture-part', async (_e, webContentsId: unknown, rect: unknown) => {
-    const png = await picturePart(webContentsId, rect)
-    return png ? saveAttachment(app.getPath('userData'), new Uint8Array(png), 'image/png') : null
-  })
-  ipcMain.handle('browser:downloads', (e, guestId: unknown) => browserDownloads(e.sender, guestId))
-  ipcMain.handle('browser:download-action', (e, guestId: unknown, id: unknown, action: unknown) => actOnBrowserDownload(e.sender, guestId, id, action))
-  ipcMain.handle('browser:clear-site-data', (e, guestId: unknown, origin: unknown, cookies: unknown) => clearBrowserSiteData(e.sender, guestId, origin, cookies))
-  ipcMain.handle('browser:clear-cookies', (e) => e.senderFrame === e.sender.mainFrame && windowOf(e.sender) ? clearBrowserCookies() : 'failed')
+  registerDraftAttachmentsIpc(ipcMain, draftAttachments)
+  registerBrowserIpc(ipcMain)
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
   // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
   ipcMain.handle('file:exists', async (_e, path: unknown, cwd: unknown) => {
@@ -1162,8 +1028,7 @@ function registerIpc(): void {
   })
   registerChangesIpc(ipcMain)
   registerPullRequestsIpc(ipcMain)
-  // Worktrees for sessions (see worktrees.ts).
-  ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
+  registerWorktreeIpc(ipcMain)
   ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
     if (typeof folder !== 'string') return { entries: [] }
     try {
@@ -1172,76 +1037,11 @@ function registerIpc(): void {
       return { entries: [], invalid: true }
     }
   })
-  const preferredWorktreeBase = (root: string) => repositoryPreference(parseState(appState())?.settings, root, process.platform)?.base
-  ipcMain.handle('worktree:create', async (_e, folder: unknown, options: unknown) => {
-    if (typeof folder !== 'string' || !isAbsolute(folder)) return { ok: false, error: 'No folder' }
-    const chosen = worktreeOptionsFrom(options)
-    if (chosen.pullRequest === undefined) return createWorktree(folder, chosen, preferredWorktreeBase)
-    // On a pull request's branch: looked up here again, as GitHub has it now (the page's copy is not trusted).
-    const found = await viewPullRequest(folder, chosen.pullRequest)
-    return found.ok ? createWorktreeForPullRequest(folder, found.pullRequest, chosen) : found
-  })
-  ipcMain.handle('worktree:list', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? listWorktrees(folder) : null))
-  ipcMain.handle('worktree:from', (_e, folder: unknown) =>
-    typeof folder === 'string' && isAbsolute(folder) ? startingPoints(folder, preferredWorktreeBase) : null,
-  )
-  // A pull request named by a number, its page or `gh pr checkout`: as GitHub has it, to show before a worktree is made on it.
-  ipcMain.handle('worktree:pull-request', (_e, folder: unknown, text: unknown) => viewPullRequest(folder, text))
   registerHistoryIpc(ipcMain)
-  ipcMain.handle('worktree:of', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? worktreeOf(folder) : null))
   ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) ? gitHead(folder) : null))
   ipcMain.handle('folder:missing', (_e, folders: unknown) =>
     Array.isArray(folders) ? missingFolders(folders.filter((f): f is string => typeof f === 'string' && isAbsolute(f)).slice(0, 500)) : [],
   )
-  // Only a worktree of the app's own, in the repository's worktree folder, on a branch of the app's own.
-  const sessionWorktree = madeWorktree
-  const cleanupCandidates = () => {
-    const state = parseState(appState(), { drafts: true })
-    if (!state) return []
-    const byId = new Map(state.sessions.map((s) => [s.id, s]))
-    return archivedWorktreesToRemove(state, Date.now()).flatMap(({ sessionId, root, path, branch }) => {
-      const session = byId.get(sessionId)
-      if (!session || ptys.has(sessionId) || starting.has(sessionId) || ending.has(sessionId) || foundTerminal(sessionId) ||
-          !worktreeToDelete(state.sessions, session) || !sessionWorktree(root, path, branch)) return []
-      return [{ id: sessionId, title: session.title, root, path, branch }]
-    })
-  }
-  ipcMain.handle('worktree:cleanup-preview', async () => {
-    const found = []
-    for (const tree of cleanupCandidates()) {
-      const head = await cleanArchivedWorktreeHead(tree)
-      if (head) found.push({ id: tree.id, title: tree.title, branch: tree.branch, path: tree.path, head })
-    }
-    return found
-  })
-  ipcMain.handle('worktree:cleanup', async (_e, id: unknown, head: unknown) => {
-    if (typeof id !== 'string' || typeof head !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) return false
-    const tree = cleanupCandidates().find((candidate) => candidate.id === id)
-    return tree ? cleanArchivedWorktree(tree, head, () => cleanupCandidates().some((candidate) =>
-      candidate.id === id && candidate.root === tree.root && candidate.path === tree.path && candidate.branch === tree.branch,
-    )) : false
-  })
-  ipcMain.handle('worktree:has-changes', (_e, root: unknown, path: unknown) => {
-    if (typeof root !== 'string' || typeof path !== 'string' || !isAbsolute(root) || !isAbsolute(path) ||
-      isNetworkPath(root) || isNetworkPath(path)) return false
-    return worktreeHasChanges(root, path)
-  })
-  ipcMain.handle('worktree:state', (_e, root: unknown, path: unknown, branch: unknown) => {
-    const tree = sessionWorktree(root, path, branch)
-    return tree ? worktreeState(tree.root, tree.path, tree.branch) : { changes: [], ignored: [], unmerged: null }
-  })
-  // A session's worktree taken away outside the app, made again where it was: only one a session has.
-  ipcMain.handle('worktree:again', (_e, root: unknown, path: unknown, branch: unknown) => {
-    const tree = parseState(appState())?.sessions.find((s) => s.worktree && s.worktree.root === root && s.worktree.path === path && s.worktree.branch === branch)?.worktree
-    return tree ? makeWorktreeAgain(tree.root, tree.path, tree.branch) : { ok: false, error: 'Not a worktree of a session.' }
-  })
-  ipcMain.handle('worktree:remove', (_e, root: unknown, path: unknown, branch: unknown, options: unknown) => {
-    const tree = sessionWorktree(root, path, branch)
-    if (!tree) return { ok: false, reason: 'error', error: 'Not a worktree of a session' }
-    const o = (options ?? {}) as { discardChanges?: unknown; dropBranch?: unknown }
-    // A branch that was there before its worktree is never deleted, whatever the page asks.
-    return removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: o.discardChanges === true, dropBranch: o.dropBranch === true, keepBranch: tree.keepBranch === true })
-  })
   // Opens a file a session names (a file the chat lists, a link in a terminal) in the app the
   // system has for it. A file that would run when opened (a program, a script, a shortcut) is
   // only shown in its folder: a link in a program's output must never start a program.
@@ -2581,18 +2381,6 @@ function takePatch(from: AppWindow, n: number, patch: StatePatch): void {
   settleWindows()
 }
 
-function hasDraftSession(id: unknown): id is string {
-  if (typeof id !== 'string') return false
-  const sessions = (appState() as { sessions?: unknown } | null)?.sessions
-  return Array.isArray(sessions) && sessions.some((session) => session?.id === id && !session.draft)
-}
-
-function draftAttachmentsChanged(id: string, from: number): void {
-  for (const w of openWindows()) {
-    if (w.win.webContents.id !== from) w.win.webContents.send('draft-attachments:changed', id, false)
-  }
-}
-
 /** The computer's notification for a session. Clicking it shows the window and the session. A test run keeps them in the app instead. */
 function showNotification(note: AttentionNote): void {
   const sessionId = note.sessionId
@@ -3205,11 +2993,6 @@ ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
 
 /** How long quitting waits for the session host to end (an update may be installed next). */
 const HOST_END_WAIT_MS = 5_000
-/**
- * Restarting to update leaves the session host running (see update:restart) for this long, for the
- * new version to take its sessions up; if none comes (the update failed), it ends with them.
- */
-const UPDATE_HOST_WAIT_MS = 15 * 60_000
 /** Tests: quitting leaves the session host and its terminals running, to be found again. */
 let keepSessionsOnQuit = process.env.OYAKATA_KEEP_SESSIONS === '1'
 /** The session host has been told it stays (see keepSessionsOnQuit and update:restart). */
