@@ -560,7 +560,7 @@ try {
   check('and never that it went in', noNewDeliveryNotices(toldInBeforeStop),
     `${senders.map(codexDeliveryNotices)} vs ${toldInBeforeStop}`)
 } finally {
-  await closeApp(app, 'mail-steer end')
+  check('the app closes at the end', await closeApp(app, 'mail-steer end'))
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

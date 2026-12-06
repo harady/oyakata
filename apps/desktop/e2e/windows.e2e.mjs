@@ -353,7 +353,7 @@ try {
   await workbenchName.press('Enter')
   check('renaming from another window updates the right native title', await until(async () => (await nativeTitle(main)) === workbenchTitle('設計メモ') && (await nativeTitle(other)) === workbenchTitle('Main')))
 } finally {
-  await closeApp(app, 'windows end')
+  check('the app closes at the end', await closeApp(app, 'windows end'))
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')
