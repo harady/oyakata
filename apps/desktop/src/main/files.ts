@@ -13,6 +13,7 @@ import { shell, type IpcMain, type WebContents } from 'electron'
 import { copyName, insidePath, isNetworkPath, isPdfFile, isProtectedFile, runsWhenOpened, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
 import { changeDiff, folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { readBoundedFile } from './readBoundedFile'
+import { isSameEntry } from './sameFile'
 import type { CreateFolderEntryReply, FolderTextSearch, RenameFolderEntryReply } from '../shared/api'
 
 /** A local file that could execute when opened is only shown in its folder. */
@@ -232,7 +233,9 @@ async function renameFolderEntry(folder: unknown, path: unknown, name: unknown):
     // Only the case of the letters differing: the same entry on a file system that ignores case.
     const sameEntry = name !== entry.name && name.toLowerCase() === entry.name.toLowerCase()
     if (name === entry.name) return { path: entry.full }
-    if (!sameEntry && await lstat(to).then(() => true, () => false)) return { error: 'exists' }
+    const there = await lstat(to, { bigint: true }).catch(() => null)
+    // Another entry on that name (a file system that tells the letters' case apart can hold both) is never replaced.
+    if (there && !(sameEntry && isSameEntry(there, await lstat(entry.full, { bigint: true })))) return { error: 'exists' }
     await rename(entry.full, to)
     return { path: to }
   } catch {
