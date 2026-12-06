@@ -89,6 +89,8 @@ export interface AgentCheck {
   signIn: SignInState
   /** What these come to: whether it can be started now (see agentReadiness). */
   readiness: AgentReadiness
+  /** Set when only whether its program is here was looked at and its own CLI was not run (see RUN_WHEN_CHOSEN): `readiness` then says nothing of sign-in. */
+  notRun?: true
   models: ModelChoice[]
   /** The model, effort and permission mode it starts with when Oyakata passes none, as far as its files tell. */
   defaults: AgentDefaults

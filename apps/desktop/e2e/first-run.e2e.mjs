@@ -165,6 +165,37 @@ try {
   await agents.getByRole('radio', { name: /Grok/ }).click()
   const left = await next.count()
   check('chosen again, its next step reads the new answer', left === 0, left ? await next.innerText() : '')
+
+  // An agent whose own CLI is run only once chosen (Antigravity): listed, only its program was
+  // looked at, so its row says nothing yet (not "could not check"); chosen, it is asked, and the
+  // row and the next step say what the CLI answered, with no button pressed.
+  await app.close()
+  const agyOut = standIn('agy-signed-out', `if (process.argv[2] === 'models') { console.log('Not logged in'); process.exit(1) }\nelse console.log('1.0.0')\n`)
+  const lazy = join(root, 'lazy')
+  mkdirSync(lazy)
+  writeFileSync(
+    join(lazy, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      chosenPermissions: true,
+      sessions: [{ id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 }],
+      workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_one' } }],
+      activeWorkbenchId: 'wb',
+      settings: { commands: { claude: signedIn, antigravity: agyOut } },
+    }),
+  )
+  app = await launch(lazy)
+  page = await app.firstWindow()
+  await page.waitForSelector('.pane .xterm')
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  const lazyAgents = page.locator('.new-page').getByRole('radiogroup', { name: 'Agent' })
+  const lazyHint = () => lazyAgents.getByRole('radio', { name: /Antigravity/ }).locator('.pi-hint').allTextContents()
+  await page.waitForTimeout(1500)
+  check('one run only when chosen says nothing while listed, not that it could not be checked', !(await lazyHint()).some((h) => /check|sign|install/i.test(h)), (await lazyHint()).join(','))
+  await lazyAgents.getByRole('radio', { name: /Antigravity/ }).click()
+  const toldOut = await lazyAgents.getByRole('radio', { name: /Antigravity/ }).filter({ hasText: 'Not signed in' }).waitFor({ timeout: 40000 }).then(() => true, () => false)
+  check('chosen, it is asked by itself, and its row says it needs signing in', toldOut, (await lazyHint()).join(','))
+  check('and its next step says how, with no "could not check"', (await page.locator('.new-page .agent-next').innerText().catch(() => '')).includes('sign in'), await page.locator('.new-page .agent-next').innerText().catch(() => ''))
 } finally {
   // Its folders go when it ends (see testData.mjs), as far as they can: removed here, a file
   // still held would fail the check after all it checked.

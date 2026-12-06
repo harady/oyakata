@@ -1314,6 +1314,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Sign in to {program} in a terminal.': 'ターミナルで {program} にサインインしてください。',
   '{program} is not installed here.': 'この PC には {program} が入っていません。',
   'Could not check {program}.': '{program} が使えるか確かめられませんでした。',
+  '{program} did not answer in time.': '{program} が時間内に答えませんでした。',
   'Runs {command}': '{command} を実行します',
 
   // Settings
