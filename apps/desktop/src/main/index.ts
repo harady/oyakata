@@ -43,6 +43,7 @@ import {
   vendorEnv,
   claudeHookSettings,
   acpAgentArgs,
+  acpSessionMode,
   vendorById,
   isValidVendorSessionId,
   claudeStreamArgs,
@@ -1513,7 +1514,8 @@ function registerIpc(): void {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }
       }
-      runTerminal(req, p, 'hooks', null, { cwd: req.cwd, ...(req.stream?.resume ? { resume: req.stream.resume } : {}), version: app.getVersion() })
+      const mode = acpSessionMode(req.vendor, req.stream?.options?.permission)
+      runTerminal(req, p, 'hooks', null, { cwd: req.cwd, ...(req.stream?.resume ? { resume: req.stream.resume } : {}), ...(mode ? { mode } : {}), version: app.getVersion() })
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
