@@ -130,6 +130,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'keep-awake': 'Keep computer awake',
     resources: ['Memory usage', 'Resources'],
     updates: 'Updates',
+    'usage-data': ['Share usage counts', 'Privacy'],
     version: 'Version',
     'update-source': 'Update from',
     'install-update': [INSTALL_ON_QUIT.name, INSTALL_ON_QUIT.option],
@@ -255,7 +256,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
               </ul>
             ) : <p className="hint" role="status">{t('No settings found')}</p>)}
             <div hidden={searching}>
-              {group === 'general' && <GeneralGroup settings={settings} update={props.update} />}
+              {group === 'general' && <GeneralGroup settings={settings} shareUsageCounts={props.state.shareUsageCounts} update={props.update} />}
               {group === 'new-sessions' && <NewSessionsGroup state={props.state} settings={settings} update={props.update} />}
               {group === 'agents' && <AgentsGroup state={props.state} settings={settings} update={props.update} />}
               {group === 'phone' && <PhoneGroup settings={settings} update={props.update} />}
@@ -267,7 +268,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
   )
 }
 
-function GeneralGroup(props: { settings: AppSettings | undefined; update: Update }) {
+function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCounts?: boolean; update: Update }) {
   const hiddenUsage = useHiddenUsageVendors()
   const theme = themeSetting(props.settings)
   const language = languageSetting(props.settings)
@@ -506,7 +507,29 @@ function GeneralGroup(props: { settings: AppSettings | undefined; update: Update
       <MemorySettings />
       <BrowserSettings settings={props.settings} update={props.update} />
       <UpdateSettings settings={props.settings} update={props.update} />
+      <UsageDataSetting enabled={props.shareUsageCounts !== false} update={props.update} />
     </>
+  )
+}
+
+function UsageDataSetting({ enabled, update }: { enabled: boolean; update: Update }) {
+  const [block, setBlock] = useState<'environment' | 'build' | null>(null)
+  useEffect(() => { void window.oyakata.telemetryBlock().then(setBlock) }, [])
+  return (
+    <section>
+      <h3 className="setting-group">{t('Privacy')}</h3>
+      <label className="setting" {...settingTarget('usage-data')}>
+        <span className="setting-name">{t('Share usage counts')}</span>
+        <input type="checkbox" checked={enabled}
+          onChange={(e) => {
+            const shareUsageCounts = e.target.checked
+            update((s) => ({ ...s, shareUsageCounts }))
+          }} />
+      </label>
+      <p className="hint setting-note">{block === 'environment' ? t('An environment variable has turned off collection.')
+        : block === 'build' ? t('This build or test run does not send usage counts.')
+        : t('Sends daily feature and failure counts with a random installation ID to PostHog in the EU. No conversation content is included.')}</p>
+    </section>
   )
 }
 

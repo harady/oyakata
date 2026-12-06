@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -174,6 +174,12 @@ try {
   check('settings have four groups', groups.join(',') === 'General,New sessions,Agents,Phone', groups.join(','))
   check('General opens first', (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'General')
   const search = modal.getByRole('searchbox', { name: 'Search settings' })
+  await search.fill('privacy')
+  await modal.getByRole('button', { name: 'Share usage counts General' }).click()
+  const usageCounts = modal.getByRole('checkbox', { name: 'Share usage counts' })
+  check('sharing defaults on while a test run never collects', await usageCounts.isChecked()
+    && !existsSync(join(userData, 'telemetry-counts.json')))
+  await usageCounts.uncheck()
   await search.fill('MCP servers')
   await modal.getByRole('button', { name: 'Project tools Agents', exact: true }).click()
   const tools = modal.getByRole('region', { name: 'Project tools' })
@@ -213,6 +219,7 @@ try {
     }
     return false
   }
+  check('the opt-out is saved', await waitUntil(() => saved().shareUsageCounts === false))
   // Running without asking is allowed (nothing stored) until the Agents setting is turned off.
   await modal.getByRole('button', { name: 'Agents', exact: true }).click()
   const allowSkipping = modal.getByRole('checkbox', { name: 'Allow agents to run without asking' })
@@ -462,6 +469,7 @@ try {
     check('and the page is given the theme and draws dark from the start', start.asked === 'dark' && start.theme === 'dark' && brightness(start.background) < 48, JSON.stringify(start))
     // Reloading from the ☰ menu tells the page the theme in use then, not the one it started with.
     await first.getByRole('button', { name: 'Settings' }).click()
+    check('the opt-out survives a restart', !await first.getByRole('checkbox', { name: 'Share usage counts' }).isChecked())
     check('both font choices survive an app restart', (await first.getByRole('textbox', { name: 'Interface font' }).inputValue()) === 'Arial' &&
       (await first.getByRole('textbox', { name: 'Editor font' }).inputValue()) === 'Courier New')
     check('both appearance choices survive an app restart', (await first.getByLabel('Accent color').inputValue()) === 'blue' &&
