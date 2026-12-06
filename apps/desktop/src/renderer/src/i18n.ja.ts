@@ -1756,4 +1756,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Notes on the page': 'ページへのメモ',
   'No agent session to send to.': '送れるエージェントのセッションがありません。',
   'What to change here': 'ここをどう変えるか',
+  'Attachments': '添付',
+  'Dev': '開発版',
+  'Local': 'ローカル',
+  'Unread': '未読',
 }
