@@ -1079,6 +1079,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Remove {name}': '{name} を外す',
   '{count} attached': '添付 {count} 件',
   'Send now': '今すぐ送る',
+  'Cancel queued message': '送信待ちを取り消す',
   'Changed 1 file': '1 件のファイルを変更',
   Diff: '差分',
   Changes: '変更',
