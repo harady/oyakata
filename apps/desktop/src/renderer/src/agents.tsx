@@ -31,6 +31,7 @@ import {
   claudeStreamLiveChange,
   usesAcp,
   acpCarriesPermission,
+  acpStartLaunch,
   usesClaudeStream,
   codexTurnOverrides,
   usesCodexAppServer,
@@ -225,6 +226,8 @@ export function SessionOptionsChips(props: {
   status: SessionStatus
   command: string
   recentModels?: readonly string[]
+  /** A draft whose start button starts a chat. */
+  startsAsChat?: boolean
   onApply: ApplyOptions
 }) {
   const { session, status } = props
@@ -241,9 +244,12 @@ export function SessionOptionsChips(props: {
     props.onApply(next, running, permissionChosen)
     return true
   }
-  // A chat of an agent run over ACP offers only the modes it can carry (the one it runs in stays listed).
-  const permissions = offeredPermissions(session.vendor, launch.permission).filter((p) => !usesAcp(session) || p.id === launch.permission || acpCarriesPermission(session.vendor, p.id))
-  const permission = permissionChoice(session.vendor, launch)
+  // A chat of an agent run over ACP offers only the modes it can carry. One already running keeps
+  // the mode it has listed; a draft shows what its chat would start with.
+  const asChat = session.draft && props.startsAsChat ? { vendor: session.vendor, chatOnly: true as const } : session
+  const shown = session.draft ? acpStartLaunch(asChat, launch) : launch
+  const permissions = offeredPermissions(session.vendor, shown.permission).filter((p) => !usesAcp(asChat) || p.id === shown.permission || acpCarriesPermission(session.vendor, p.id))
+  const permission = permissionChoice(session.vendor, shown)
   // The chips name what the agent actually starts with, its own defaults included, as Claude Code's chips do.
   const { check, reread } = useAgentCheck(session.vendor, props.command, session.cwd)
   const models = check?.models ?? []

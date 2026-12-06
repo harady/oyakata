@@ -92,3 +92,13 @@ export function acpCarriesPermission(vendor: VendorId, permission: string): bool
   const carried = ACP_PERMISSIONS[vendor]
   return !carried || carried.includes(permission)
 }
+
+/**
+ * What a session about to start keeps of its launch options: a chat run over ACP drops a
+ * permission mode it cannot carry, so it is not shown as running in one. A terminal keeps all.
+ */
+export function acpStartLaunch<L extends { permission?: string }>(session: { vendor: VendorId; chatOnly?: true }, launch: L): L {
+  if (!usesAcp(session) || !launch.permission || acpCarriesPermission(session.vendor, launch.permission)) return launch
+  const { permission: _permission, ...rest } = launch
+  return rest as L
+}

@@ -441,6 +441,7 @@ export function NewSessionPage(props: {
               <SessionOptionsChips
                 session={session}
                 status="not-started"
+                startsAsChat={primaryView === 'chat'}
                 command={props.commandFor(session.vendor)}
                 onApply={(launch) => props.onOptions(launch)}
               />
