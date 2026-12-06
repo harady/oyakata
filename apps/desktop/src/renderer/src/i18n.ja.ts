@@ -1049,7 +1049,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Projects show here once they have a session, or one being set up on the New session page.': 'セッション（新しいセッションの画面で用意中のものも）があるプロジェクトが、ここに並びます。',
   'If the box is off, the agent starts right away and may run tests before the setup has finished.': 'チェックを外していると、エージェントはすぐ起動するので、準備が終わる前に試験などを走らせることがあります。',
   'Setup command for {folder}': '{folder} の準備のコマンド',
-  'Start the agent after setup': '準備が終わってからエージェントを起動する',
+  'Start the agent after setup': '準備が終わってから起動する',
   'Not delivered?': '届いていないようです',
   // A sign-in that no longer works.
   '{agent} could not sign in: its sign-in has expired.': '{agent} のサインインが切れました。',
