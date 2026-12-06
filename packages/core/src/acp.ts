@@ -214,6 +214,11 @@ export function acpNewSessionLine(id: RpcId, cwd: string): string {
   return request(id, 'session/new', { cwd, mcpServers: [] })
 }
 
+/** Sets the session's mode, once it is open and before its first prompt. */
+export function acpSetModeLine(id: RpcId, sessionId: string, modeId: string): string {
+  return request(id, 'session/set_mode', { sessionId, modeId })
+}
+
 /** Loads a session the agent keeps: its history comes back as updates, then the answer. */
 export function acpLoadSessionLine(id: RpcId, sessionId: string, cwd: string): string {
   return request(id, 'session/load', { sessionId, cwd, mcpServers: [] })

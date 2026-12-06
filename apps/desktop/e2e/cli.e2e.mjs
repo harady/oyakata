@@ -283,7 +283,7 @@ try {
     terminals[0].id === 's_cli' && terminals[0].agent === 'shell' && normalize(terminals[0].folder) === normalize(repo), JSON.stringify(terminals))
   const agents = await inventory('agent', 'installed')
   check('agent installed finds a command on PATH and honors the configured default', agents.some((row) => row.id === 'grok') &&
-    agents.some((row) => row.id === 'claude' && row.default === true) && !agents.some((row) => row.id === 'shell'), JSON.stringify(agents))
+    agents.some((row) => row.id === 'claude' && row.default === true) && agents.some((row) => row.id === 'antigravity') && !agents.some((row) => row.id === 'shell'), JSON.stringify(agents))
   const oldReferences = await post(cliUrl, { args: ['reference', 'list', '--json'], cwd: appDir }).then((r) => r.json())
   check('reference list is empty for a checkout with no saved link', oldReferences.ok && oldReferences.message === '[]', oldReferences.message)
   const otherReferences = await post(cliUrl, { args: ['reference', 'list', '--worktree', `path:${linkedCheckout}`], cwd: repo }).then((r) => r.json())
@@ -577,6 +577,21 @@ try {
   const stagedRow = panel.locator('.changes-group').filter({ has: page.getByRole('heading', { name: /^Staged changes/ }) }).locator('.changes-file.open')
   const initialStagedShown = await stagedRow.getByText('initial contents').waitFor({ timeout: 8000 }).then(() => true, () => false)
   check('a staged file opens against the empty tree before the first commit', initialStaged.ok && initialStagedShown, initialStaged.message)
+
+  // Antigravity is an agent the new session page offers. This shell asks first, so only a mode no
+  // looser than that is accepted, and it is one of Antigravity's own. A terminal, so the stand-in
+  // on PATH is what starts (its chat would be the ACP command).
+  const agyLoose = await post(unbornUrl, { args: ['session', 'new', '--agent', 'antigravity', '--cwd', helperDir, '--permission', 'auto'] }).then((r) => r.json())
+  check('Antigravity is not started looser than the caller', agyLoose.ok === false && /cannot start a looser session/.test(agyLoose.message), JSON.stringify(agyLoose))
+  const agyMode = await post(unbornUrl, { args: ['session', 'new', '--agent', 'antigravity', '--cwd', helperDir, '--permission', 'workspace-write'] }).then((r) => r.json())
+  check('Antigravity takes only its own permission modes', agyMode.ok === false && /acceptEdits, auto, plan, bypassPermissions/.test(agyMode.message), JSON.stringify(agyMode))
+  const agyStarted = await post(unbornUrl, { args: ['session', 'new', '--agent', 'antigravity', '--view', 'terminal', '--cwd', helperDir, '--name', 'From Antigravity', '--permission', 'plan'] }).then((r) => r.json())
+  check('session new starts Antigravity', agyStarted.ok === true && /Started "From Antigravity" \(Antigravity, Plan mode\)/.test(agyStarted.message), JSON.stringify(agyStarted))
+  const agySession = () => saved().sessions.find((s) => s.title === 'From Antigravity')
+  check('the Antigravity session is kept in plan mode, in a terminal', await waitForSaved(() => {
+    const s = agySession()
+    return s?.vendor === 'antigravity' && s.launch?.permission === 'plan' && s.chosenPermission === 'plan' && s.chatOnly !== true && s.cwd === helperDir
+  }), JSON.stringify(agySession()))
 } finally {
   await app.close().catch(() => {})
 }

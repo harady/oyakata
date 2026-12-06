@@ -13,6 +13,7 @@ import {
   paneHolding,
   parseCliArgs,
   parseState,
+  SESSION_NEW_AGENTS,
   sessionNewPermission,
   readAgentEndedMark,
   AGENT_ENDED_MARK,
@@ -114,12 +115,18 @@ test('parseCliArgs reads session new, with each option once', () => {
   assert.deepEqual(parseCliArgs(['session', 'new', '--agent=shell']), { kind: 'session-new', agent: 'shell' })
   assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'grok', '--view=chat']), { kind: 'session-new', agent: 'grok', view: 'chat' })
   assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'codex', '--view', 'terminal']), { kind: 'session-new', agent: 'codex', view: 'terminal' })
+  assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'antigravity', '--permission', 'plan', '--view', 'chat']), {
+    kind: 'session-new', agent: 'antigravity', permission: 'plan', view: 'chat',
+  })
+  assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'copilot']), { kind: 'session-new', agent: 'copilot' })
   const fails = (args: string[], words: string) => {
     const r = parseCliArgs(args)
     assert.ok('ok' in r && !r.ok && r.message.includes(words), `${args.join(' ')} → ${JSON.stringify(r)}`)
   }
   fails(['session', 'new'], '--agent')
-  fails(['session', 'new', '--agent', 'antigravity'], '--agent')
+  fails(['session', 'new', '--agent', 'not-an-agent'], '--agent')
+  fails(['session', 'new', '--agent', 'copilot', '--view', 'chat'], 'only start in a terminal')
+  assert.ok(CLI_HELP.includes(`session new --agent <${SESSION_NEW_AGENTS.join('|')}>`))
   fails(['session', 'new', '--agent', 'claude', 'extra'], 'unexpected')
   fails(['session', 'new', '--agent', 'claude', '--color', 'red'], 'unknown option')
   fails(['session', 'new', '--agent', 'claude', '--name'], 'needs a value')
@@ -180,6 +187,33 @@ test('a session never starts one looser than itself', () => {
   assert.ok('permission' in codexFromEdits && codexFromEdits.permission === 'read-only', JSON.stringify(codexFromEdits))
   assert.deepEqual(sessionNewPermission(claude('auto'), { agent: 'codex' }, {}), { permission: 'workspace-write' })
   assert.deepEqual(sessionNewPermission(claude('plan'), { agent: 'grok' }, {}), { permission: 'plan', note: 'in Plan mode, not the default Ask permissions, which would let it do more than this session may' })
+  // Antigravity's modes are its own. A caller that may edit unasked is brought down to Accept edits,
+  // not to its default Auto. Plan is kept only when asked for, or when nothing looser is allowed.
+  assert.deepEqual(sessionNewPermission(claude('auto'), { agent: 'antigravity' }, {}), { permission: 'auto' })
+  const agyDown = sessionNewPermission(claude('acceptEdits'), { agent: 'antigravity' }, {})
+  assert.ok('permission' in agyDown && agyDown.permission === 'acceptEdits' && agyDown.note?.includes('Auto'), JSON.stringify(agyDown))
+  assert.deepEqual(sessionNewPermission(claude('manual'), { agent: 'antigravity', permission: 'plan' }, {}), { permission: 'plan' })
+  assert.ok('error' in sessionNewPermission(claude('manual'), { agent: 'antigravity', permission: 'auto' }, {}))
+  const agyModes = sessionNewPermission(claude('auto'), { agent: 'antigravity', permission: 'workspace-write' }, {})
+  assert.ok('error' in agyModes && agyModes.error.includes('acceptEdits, auto, plan, bypassPermissions'), JSON.stringify(agyModes))
+  // Asking first has no Antigravity mode that asks: it is not dropped all the way to Plan. Ask for Plan.
+  const agyAsk = sessionNewPermission(claude('manual'), { agent: 'antigravity' }, {})
+  assert.ok('error' in agyAsk && agyAsk.error.includes('no permission mode'), JSON.stringify(agyAsk))
+  // One the page offers only in a terminal has no modes: it starts, and takes no --permission.
+  assert.deepEqual(sessionNewPermission(claude('manual'), { agent: 'copilot' }, {}), {})
+  const copilotMode = sessionNewPermission(claude('manual'), { agent: 'copilot', permission: 'auto' }, {})
+  assert.ok('error' in copilotMode && copilotMode.error.includes('takes no --permission'), JSON.stringify(copilotMode))
+  // Its own default is not a mode the app knows, so a first message is only from a session that
+  // never asks. Without one, it waits for a person to type, and may start.
+  assert.deepEqual(sessionNewPermission(claude('manual'), { agent: 'goose' }, {}), {})
+  assert.deepEqual(sessionNewPermission(claude('plan'), { agent: 'goose' }, {}), {})
+  const gooseManual = sessionNewPermission(claude('manual'), { agent: 'goose', message: 'x' }, {})
+  assert.ok('error' in gooseManual && gooseManual.error.includes('only a session that never asks'), JSON.stringify(gooseManual))
+  const goosePlan = sessionNewPermission(claude('plan'), { agent: 'goose', message: 'x' }, {})
+  assert.ok('error' in goosePlan && goosePlan.error.includes('only a session that never asks'), JSON.stringify(goosePlan))
+  assert.deepEqual(sessionNewPermission(claude('bypassPermissions'), { agent: 'goose', message: 'x' }, {}), {})
+  assert.ok('error' in sessionNewPermission(claude('bypassPermissions'), { agent: 'goose', message: 'x', callerEnded: true }, {}))
+  assert.ok('error' in sessionNewPermission(claude('bypassPermissions'), { agent: 'goose', message: 'x' }, {}, {}, false))
   assert.ok('error' in sessionNewPermission(claude('plan'), { agent: 'codex' }, {}))
   // A caller none chose a mode for, its agent set by the person to never ask: the agent's default,
   // not brought down to read-only.
