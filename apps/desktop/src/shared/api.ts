@@ -318,6 +318,7 @@ export interface ComparisonCommit {
 }
 
 export type CreateFolderEntryReply = { path: string } | { error: 'name' | 'exists' | 'unavailable' | 'protected' }
+export type RenameFolderEntryReply = { path: string } | { error: 'name' | 'exists' | 'unavailable' | 'protected' }
 export interface FolderTextMatch {
   path: string
   relative: string
@@ -589,6 +590,10 @@ export interface OyakataApi {
   changeFilePath(folder: string, path: string): Promise<string | null>
   fileEditorDiff(path: string): Promise<ChangePatch | null>
   createFolderEntry(folder: string, sub: string, name: string, directory: boolean): Promise<CreateFolderEntryReply>
+  /** Gives the entry at `path` (from the folder's top, with `/`) another name in its folder; never over one there. */
+  renameFolderEntry(folder: string, path: string, name: string): Promise<RenameFolderEntryReply>
+  /** Moves the entry at `path` to the trash; false when it could not. */
+  trashFolderEntry(folder: string, path: string): Promise<boolean>
   searchFolderText(folder: string, sub: string, query: string): Promise<FolderTextSearch | null>
   /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>

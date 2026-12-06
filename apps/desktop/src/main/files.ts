@@ -6,14 +6,14 @@
 // folder is never read through a link, and git runs from outside the folder.
 
 import { constants, watch, type FSWatcher } from 'node:fs'
-import { copyFile, cp, lstat, mkdir, open, opendir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
+import { copyFile, cp, lstat, mkdir, open, opendir, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { IpcMain, WebContents } from 'electron'
+import { shell, type IpcMain, type WebContents } from 'electron'
 import { copyName, insidePath, isNetworkPath, isPdfFile, isProtectedFile, runsWhenOpened, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
 import { changeDiff, folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { readBoundedFile } from './readBoundedFile'
-import type { CreateFolderEntryReply, FolderTextSearch } from '../shared/api'
+import type { CreateFolderEntryReply, FolderTextSearch, RenameFolderEntryReply } from '../shared/api'
 
 /** A local file that could execute when opened is only shown in its folder. */
 export function localFileRunsWhenOpened(path: string, mode: number): boolean {
@@ -199,11 +199,62 @@ async function sessionSubfolder(folder: unknown, sub: unknown): Promise<string |
     under.split(sep).some((part) => part.toLowerCase() === '.git') ? null : real
 }
 
+/** A name one entry can be given: one path part, nothing a file system or Windows refuses, never `.git`. */
+function validEntryName(name: unknown): name is string {
+  return typeof name === 'string' && !!name && name.length <= 255 &&
+    !/[\u0000-\u001f<>:"/\\|?*]|[. ]$/.test(name) && !/^\s|^\.git$/i.test(name) &&
+    !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name)
+}
+
+/**
+ * An entry the tree shows (`path` from the session's top, with `/`): its folder and its place, as
+ * for creating one, and only when it is there. A link is the entry itself, never what it points to.
+ */
+async function existingEntry(folder: unknown, path: unknown): Promise<{ parent: string; name: string; full: string } | null> {
+  if (typeof path !== 'string' || !path || !insidePath(path)) return null
+  const parts = path.split('/')
+  const name = parts.pop()!
+  if (!name || name.toLowerCase() === '.git') return null
+  const parent = await sessionSubfolder(folder, parts.join('/'))
+  if (!parent) return null
+  const full = join(parent, name)
+  return await lstat(full).then(() => true, () => false) ? { parent, name, full } : null
+}
+
+/** Gives an entry another name, in the same folder, never over one that is there. */
+async function renameFolderEntry(folder: unknown, path: unknown, name: unknown): Promise<RenameFolderEntryReply> {
+  if (!validEntryName(name)) return { error: 'name' }
+  try {
+    const entry = await existingEntry(folder, path)
+    if (!entry) return { error: 'unavailable' }
+    const to = join(entry.parent, name)
+    if (isProtectedFile(to)) return { error: 'protected' }
+    // Only the case of the letters differing: the same entry on a file system that ignores case.
+    const sameEntry = name !== entry.name && name.toLowerCase() === entry.name.toLowerCase()
+    if (name === entry.name) return { path: entry.full }
+    if (!sameEntry && await lstat(to).then(() => true, () => false)) return { error: 'exists' }
+    await rename(entry.full, to)
+    return { path: to }
+  } catch {
+    return { error: 'unavailable' }
+  }
+}
+
+/** Moves an entry to the trash (never deletes it for good). */
+async function trashFolderEntry(folder: unknown, path: unknown): Promise<boolean> {
+  try {
+    const entry = await existingEntry(folder, path)
+    if (!entry) return false
+    await shell.trashItem(entry.full)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Create only one entry, with exclusive creation even if the name is claimed in the meantime. */
 async function createFolderEntry(folder: unknown, sub: unknown, name: unknown, directory: unknown): Promise<CreateFolderEntryReply> {
-  if (typeof name !== 'string' || !name || name.length > 255 ||
-    /[\u0000-\u001f<>:"/\\|?*]|[. ]$/.test(name) || /^\s|^\.git$/i.test(name) ||
-    /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name) || typeof directory !== 'boolean') return { error: 'name' }
+  if (!validEntryName(name) || typeof directory !== 'boolean') return { error: 'name' }
   try {
     const parent = await sessionSubfolder(folder, sub)
     if (!parent) return { error: 'unavailable' }
@@ -440,6 +491,8 @@ export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:change-path', (_e, folder: unknown, path: unknown) => changeFilePath(folder, path))
   ipcMain.handle('files:editor-diff', (_e, path) => fileEditorDiff(path))
   ipcMain.handle('files:create-entry', (_e, folder, sub, name, directory) => createFolderEntry(folder, sub, name, directory))
+  ipcMain.handle('files:rename-entry', (_e, folder, path, name) => renameFolderEntry(folder, path, name))
+  ipcMain.handle('files:trash-entry', (_e, folder, path) => trashFolderEntry(folder, path))
   ipcMain.handle('files:find-text', (_e, folder, sub, query) => searchFolderText(folder, sub, query))
   ipcMain.handle('files:write', (_e, path: unknown, text: unknown, expected: unknown, bom: unknown) => writeTextFile(path, text, expected, bom))
   ipcMain.handle('files:list', (_e, folder: unknown, sub: unknown) => folderEntries(folder, sub))
