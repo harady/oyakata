@@ -80,6 +80,7 @@ import {
   closeOtherTabs,
   closeTab,
   archiveSession,
+  archivesFinishedPullRequests,
   closeTabsBeside,
   setSessionPinned,
   setSessionUnread,
@@ -201,6 +202,7 @@ import { hasFileEdits, setEditorFinalNewline } from './editorDocument'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { useAppearance } from './appearance'
+import { useArchiveFinishedPullRequests } from './archiveFinished'
 import { canStopCommandPreview, CHECKS_RUNNING_LOOK_MS, closeFileTabs, countBadge, fileList, openPullRequests, PULL_REQUEST_LOOK_MS, removeQuestion, sessionFolder, showsChat, STATE_SEND_MS, wakesOnOpen, WORKTREE_LOOK_MS, type CommandPreview } from './appHelpers'
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
 import type { ContinueIn, DragSource, NewTabSearch } from './appTypes'
@@ -1066,6 +1068,8 @@ export function App() {
     })
   }, [shown])
 
+  const archiveFinishedRef = useRef<(sessions: Session[]) => void>(() => {})
+  useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
   if (!state || !active || !activePane) return <div className="loading">{t('Loading…')}</div>
   // Every text below is drawn in this language (see i18n.ts).
   setLanguage(resolvedLanguage(state.settings, systemLanguage()))
@@ -1717,6 +1721,7 @@ export function App() {
     update((s) => sessions.reduce((next, session) => archiveSession(next, session.id, at), s))
     setArchiveUndo({ sessions, at })
   }
+  archiveFinishedRef.current = archiveSessions
 
   const archiveWithWorktree = async (ids: readonly string[]) => {
     if (ids.length > 1) {

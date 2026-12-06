@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  archivesFinishedPullRequests,
   chatTextSize,
   createInitialState,
   agentShown,
@@ -346,4 +347,16 @@ test('agents added by the person are kept when usable and looked up like the oth
   assert.equal(allVendors().some((v) => v.id === 'custom-mine' && v.extra), true)
   setCustomAgents(undefined)
   assert.equal(vendorById('custom-mine').id, 'shell')
+})
+
+test('archiving finished pull requests: off by default, stored only when on, and old settings read as off', () => {
+  const fresh = createInitialState()
+  assert.equal(archivesFinishedPullRequests(fresh.settings), false)
+  const on = updateSettings(fresh, { archiveFinishedPullRequests: true })
+  assert.equal(archivesFinishedPullRequests(on.settings), true)
+  assert.equal(archivesFinishedPullRequests(parseSettings(JSON.parse(JSON.stringify(on.settings)))), true)
+  const off = updateSettings(on, { archiveFinishedPullRequests: false })
+  assert.equal('archiveFinishedPullRequests' in off.settings!, false, 'the default is not stored')
+  assert.equal(archivesFinishedPullRequests(parseSettings({ archiveFinishedPullRequests: 'yes' })), false)
+  assert.equal(archivesFinishedPullRequests(parseSettings({ terminalYenBackslash: true })), false)
 })

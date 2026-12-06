@@ -1,0 +1,70 @@
+import { useEffect, useRef } from 'react'
+import type { PullRequest, Session, SessionStatus } from '@oyakata/core'
+
+/**
+ * Sessions whose branch's pull request is merged or closed and that are waiting for a prompt:
+ * the ones the "put away finished pull requests" setting puts away. A session still working,
+ * blocked on a question, or not started is left alone, and so is one outside a worktree.
+ */
+export function finishedPullRequestSessions(
+  sessions: readonly Session[],
+  pullRequestOf: (session: Session) => PullRequest | undefined,
+  statusOf: (id: string) => SessionStatus | undefined,
+  mayBeWorking: (id: string) => boolean,
+): Session[] {
+  return sessions.filter((session) => {
+    if (session.archived || session.draft || !session.worktree?.branch) return false
+    const pr = pullRequestOf(session)
+    if (!pr || (pr.state !== 'merged' && pr.state !== 'closed')) return false
+    return statusOf(session.id) === 'waiting' && !mayBeWorking(session.id)
+  })
+}
+
+/**
+ * Puts such sessions away when the setting is on. A worktree with changes that are not committed
+ * keeps its session (the files stay either way, but the work is not finished), and a session is
+ * looked at again after the check, as the agent may have started something meanwhile. Sessions that
+ * share the worktree are each judged on their own.
+ */
+export function useArchiveFinishedPullRequests(input: {
+  enabled: boolean
+  sessions: readonly Session[] | undefined
+  pullRequestOf: (session: Session) => PullRequest | undefined
+  statusOf: (id: string) => SessionStatus | undefined
+  mayBeWorking: (id: string) => boolean
+  archive: (sessions: Session[]) => void
+}): void {
+  const latest = useRef(input)
+  latest.current = input
+  const busy = useRef(false)
+  const { enabled, sessions, pullRequestOf, statusOf, mayBeWorking } = input
+  // Looked at again when the set of candidates changes or the pull requests are read anew (that
+  // retries a worktree that had changes), not on every change of the state.
+  const key = enabled && sessions ? finishedPullRequestSessions(sessions, pullRequestOf, statusOf, mayBeWorking).map((s) => s.id).join(',') : ''
+  useEffect(() => {
+    if (!key || busy.current) return
+    const pick = () => {
+      const now = latest.current
+      return finishedPullRequestSessions(now.sessions ?? [], now.pullRequestOf, now.statusOf, now.mayBeWorking)
+    }
+    const found = pick()
+    if (!found.length) return
+    busy.current = true
+    void (async () => {
+      try {
+        const clean: Session[] = []
+        for (const session of found) {
+          const tree = session.worktree
+          if (!tree) continue
+          const dirty = await window.oyakata.worktreeHasChanges(tree.root, tree.path).catch(() => true)
+          if (!dirty) clean.push(session)
+        }
+        const still = new Set(pick().map((s) => s.id))
+        const away = clean.filter((s) => still.has(s.id))
+        if (away.length) latest.current.archive(away)
+      } finally {
+        busy.current = false
+      }
+    })()
+  }, [key, pullRequestOf])
+}

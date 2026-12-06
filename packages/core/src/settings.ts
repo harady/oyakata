@@ -193,6 +193,8 @@ export interface AppSettings {
   terminalClipboardWrites?: false
   /** The unmodified Japanese Yen key sends a backslash in macOS terminals. */
   terminalYenBackslash?: true
+  /** Put a session away once the pull request of its branch is merged or closed. Off unless turned on; only `true` is stored. */
+  archiveFinishedPullRequests?: true
   /** Open web links from desktop chats and terminals in the app by default. */
   browserLinksInApp?: true
   /** What an unmodified click on an HTTP(S) link in a terminal does. Omit for the actions menu. */
@@ -372,6 +374,11 @@ export function editorWordWrap(settings: AppSettings | undefined): boolean {
   return settings?.editorWordWrap !== false
 }
 
+/** Whether a session whose pull request is merged or closed is put away by itself (see AppSettings.archiveFinishedPullRequests). */
+export function archivesFinishedPullRequests(settings: AppSettings | undefined): boolean {
+  return settings?.archiveFinishedPullRequests === true
+}
+
 /** Whether a program in a terminal may put text on the clipboard (see AppSettings.terminalClipboardWrites). */
 export function terminalClipboardWrites(settings: AppSettings | undefined): boolean {
   return settings?.terminalClipboardWrites !== false
@@ -500,6 +507,7 @@ export function updateSettings(
     notifyFinished?: boolean | 'sound'
     terminalClipboardWrites?: boolean
     terminalYenBackslash?: boolean
+    archiveFinishedPullRequests?: boolean
     /** Replaces all the chosen keys; empty or missing removes them. */
     shortcutKeys?: ShortcutKeyChoices
     /** Replaces the whole list; empty or missing removes it. */
@@ -644,6 +652,10 @@ export function updateSettings(
     const customAgents = validCustomAgents(patch.customAgents)
     if (customAgents) next.customAgents = customAgents
     else delete next.customAgents
+  }
+  if ('archiveFinishedPullRequests' in patch) {
+    if (patch.archiveFinishedPullRequests === true) next.archiveFinishedPullRequests = true
+    else delete next.archiveFinishedPullRequests
   }
   if ('terminalYenBackslash' in patch) {
     if (patch.terminalYenBackslash === true) next.terminalYenBackslash = true
@@ -920,6 +932,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.notifyFinished === false || r.notifyFinished === 'sound') settings.notifyFinished = r.notifyFinished
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
   if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
+  if (r.archiveFinishedPullRequests === true) settings.archiveFinishedPullRequests = true
   const shortcutKeys = validShortcutKeyChoices(r.shortcutKeys)
   if (shortcutKeys) settings.shortcutKeys = shortcutKeys
   const customAgents = validCustomAgents(r.customAgents)
