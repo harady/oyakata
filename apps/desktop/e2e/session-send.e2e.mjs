@@ -402,8 +402,8 @@ try {
   check('session note says it noted', await waitForConsole(/Noted on "Console": Reproducing the bug; trying a fix next/), (await consoleText()).slice(-300))
   const consoleRow = page.locator('.sidebar .session', { hasText: 'Console' }).first()
   check(
-    'the row shows a note mark, and the note in its tooltip',
-    (await until(async () => (await consoleRow.locator('.s-note').count()) === 1)) && /\nNote: Reproducing the bug; trying a fix next\n/.test((await consoleRow.getAttribute('title')) ?? ''),
+    'the row shows the note in a line under its name, and in its tooltip',
+    (await until(async () => (await consoleRow.locator('.s-note').count()) === 1)) && (await consoleRow.locator('.s-note').innerText()) === 'Reproducing the bug; trying a fix next' && (await consoleRow.locator('.s-note').boundingBox()).y >= (await consoleRow.locator('.s-title').boundingBox()).y + (await consoleRow.locator('.s-title').boundingBox()).height - 1 && /\nNote: Reproducing the bug; trying a fix next\n/.test((await consoleRow.getAttribute('title')) ?? ''),
     await consoleRow.getAttribute('title'),
   )
   mkdirSync(shotsDir, { recursive: true })
