@@ -11,7 +11,7 @@ import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
 import { agoText } from './usage'
 import { loadItem, saveItem } from './storage'
-import { useMenuDismiss } from './popup'
+import { useInWindow, useMenuDismiss } from './popup'
 
 export type HistoryScope = 'workbench' | 'project' | 'all'
 type HistorySort = 'updatedAt' | 'createdAt'
@@ -265,6 +265,7 @@ function HistoryMenu(props: {
   // Esc puts the keyboard back where the menu was opened from; a click elsewhere leaves it there.
   const dismiss = useCallback((by: 'key' | 'click') => close(by === 'key'), [close])
   useMenuDismiss(menu, dismiss)
+  const place = useInWindow(menu, props.at.x, props.at.y, 8)
   const resume = planLaunch(
     { id: '', vendor: c.vendor, vendorSessionId: c.id, cwd: c.cwd, title: c.title, createdAt: c.createdAt },
     '',
@@ -280,7 +281,7 @@ function HistoryMenu(props: {
       className="options-menu tab-menu"
       role="menu"
       aria-label={t('Conversation actions')}
-      style={{ left: Math.min(props.at.x, window.innerWidth - 248), top: Math.max(8, Math.min(props.at.y, window.innerHeight - 220)), maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' }}
+      style={{ ...place, maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' }}
       onKeyDown={(e) => menuKeys(e.nativeEvent)}
     >
       <MenuList>
