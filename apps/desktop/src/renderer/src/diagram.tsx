@@ -94,12 +94,12 @@ function DiagramViewer({ svg }: { svg: string }) {
   return (
     <>
       <div className="diagram-tools" role="group" aria-label={t('Diagram controls')}>
-        <button className="mini" aria-label={t('Zoom out')} disabled={zoom <= 50} onClick={() => setZoom(zoom - 25)}>−</button>
+        <button className="mini" aria-label={t('Zoom out')} title={t('Zoom out')} disabled={zoom <= 50} onClick={() => setZoom(zoom - 25)}>−</button>
         <button className="mini" aria-label={t('Fit diagram')} title={t('Fit diagram')} onClick={() => {
           setZoom(100)
           viewport.current?.scrollTo(0, 0)
         }}>{zoom}%</button>
-        <button className="mini" aria-label={t('Zoom in')} disabled={zoom >= 300} onClick={() => setZoom(zoom + 25)}>+</button>
+        <button className="mini" aria-label={t('Zoom in')} title={t('Zoom in')} disabled={zoom >= 300} onClick={() => setZoom(zoom + 25)}>+</button>
       </div>
       <div className={`diagram-viewport${zoom > 100 ? ' zoomed' : ''}`} tabIndex={0} ref={viewport}
         onPointerDown={(event) => {

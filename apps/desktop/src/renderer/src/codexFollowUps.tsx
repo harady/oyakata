@@ -42,8 +42,8 @@ export function CodexFollowUpList({ entries, sendDisabled, onEdit }: {
             <>
               <span className="codex-follow-up-text" title={text}>{text || t('Attachments')} {attachments.length ? `(${attachments.length})` : ''}</span>
               <button className="mini" onClick={() => setEditing({ id, text })}>{t('Edit')}</button>
-              <button className="mini" aria-label={t('Move queued message up')} disabled={index === 0} onClick={() => void onEdit({ kind: 'move', id, by: -1 })}>↑</button>
-              <button className="mini" aria-label={t('Move queued message down')} disabled={index === entries.length - 1} onClick={() => void onEdit({ kind: 'move', id, by: 1 })}>↓</button>
+              <button className="mini" aria-label={t('Move queued message up')} title={t('Move queued message up')} disabled={index === 0} onClick={() => void onEdit({ kind: 'move', id, by: -1 })}>↑</button>
+              <button className="mini" aria-label={t('Move queued message down')} title={t('Move queued message down')} disabled={index === entries.length - 1} onClick={() => void onEdit({ kind: 'move', id, by: 1 })}>↓</button>
               <button className="mini" onClick={() => void onEdit({ kind: 'send', id })} disabled={sendDisabled}>{t('Send now')}</button>
               <button className="mini" onClick={() => void onEdit({ kind: 'delete', id })}>{t('Delete')}</button>
             </>

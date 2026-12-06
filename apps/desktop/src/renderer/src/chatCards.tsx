@@ -277,11 +277,11 @@ export function QuestionCard(props: {
         <span className="question-text" dir="auto">{q.question}</span>
         {questions.length > 1 && (
           <span className="question-steps">
-            <button className="question-step" aria-label={t('Previous question')} disabled={index === 0} onClick={() => setIndex(index - 1)}>
+            <button className="question-step" aria-label={t('Previous question')} title={t('Previous question')} disabled={index === 0} onClick={() => setIndex(index - 1)}>
               ‹
             </button>
             {t('{n} of {all}', { n: index + 1, all: questions.length })}
-            <button className="question-step" aria-label={t('Next question')} disabled={last} onClick={() => setIndex(index + 1)}>
+            <button className="question-step" aria-label={t('Next question')} title={t('Next question')} disabled={last} onClick={() => setIndex(index + 1)}>
               ›
             </button>
           </span>
@@ -310,7 +310,7 @@ export function QuestionCard(props: {
       <input
         className="question-other"
         dir="auto"
-        placeholder={t('Something else…')}
+        aria-label={t('Something else…')} placeholder={t('Something else…')}
         value={selections[qi]?.other ?? ''}
         disabled={sent}
         onChange={(e) => setOther(qi, e.target.value)}
@@ -376,7 +376,7 @@ function StreamPlanCard(props: { plan: string; label: string; streamApproval: Ap
       </div>
       {feedback ? (
         <div className="plan-feedback">
-          <textarea value={words} rows={2} placeholder={t('What should change?')} onChange={(e) => setWords(e.target.value)} autoFocus />
+          <textarea value={words} rows={2} aria-label={t('What should change?')} placeholder={t('What should change?')} onChange={(e) => setWords(e.target.value)} autoFocus />
           <div className="approval-actions">
             <button className="primary" disabled={sent || !words.trim()} onClick={() => answer({ behavior: 'plan', approve: false, feedback: words })}>
               {t('Send')}
@@ -438,7 +438,7 @@ function TerminalPlanCard(props: { sessionId: string; plan: string; label: strin
       </div>
       {feedback !== null ? (
         <div className="plan-feedback">
-          <textarea value={words} rows={2} placeholder={t('What should change?')} onChange={(e) => setWords(e.target.value)} autoFocus />
+          <textarea value={words} rows={2} aria-label={t('What should change?')} placeholder={t('What should change?')} onChange={(e) => setWords(e.target.value)} autoFocus />
           <div className="approval-actions">
             <button className="primary" disabled={sent || !words.trim()} onClick={() => press([{ raw: String(feedback) }, { text: words.trim() }, { raw: '\r' }])}>
               {t('Send')}
