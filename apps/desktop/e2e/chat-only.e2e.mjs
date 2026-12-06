@@ -154,6 +154,8 @@ if (!args.includes('-p')) {
     const weekReset = now + 7 * 24 * 3600
     out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: weekReset, unifiedWindows: { five_hour: { utilization: 0.12, resetsAt: now + 5 * 3600 }, seven_day: { utilization: 0.38, resetsAt: weekReset } } } })
     out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', modelUsage: { 'claude-stand-in': { contextWindow: 200000 } } })
+    // Asked to (--prompt-suggestions), it says what it thinks the person sends next, after the turn.
+    if (args.includes('--prompt-suggestions') && text.startsWith('Got it: hello')) out({ type: 'prompt_suggestion', suggestion: 'Now say it in one line', uuid: 'ps' + n, session_id: id })
     await hook('Stop')
   }
   let rest = ''
@@ -439,6 +441,14 @@ try {
   await page.waitForTimeout(500)
   const text = await page.locator('.chat-list').innerText()
   check('the reply is not shown twice', text.split('This reply came in pieces.').length === 2, text.slice(-300))
+  // The next message it predicts shows faintly in the empty box, and Tab (or →) takes it into the box without sending.
+  check('it was asked to predict the next message', first.includes('--prompt-suggestions'), JSON.stringify(first))
+  check('the predicted next message shows faintly in the empty box', await until(async () => (await box.getAttribute('placeholder')) === 'Now say it in one line' && (await box.inputValue()) === ''), String(await box.getAttribute('placeholder')))
+  await box.focus()
+  await box.press('Tab')
+  check('Tab takes it into the box, and nothing is sent', await until(async () => (await box.inputValue()) === 'Now say it in one line') && (await page.locator('.chat-user', { hasText: 'Now say it' }).count()) === 0)
+  await box.fill('')
+  check('once taken it is not offered again', (await box.getAttribute('placeholder')) !== 'Now say it in one line')
   // What it thought: asked for, as its version takes it, and shown as one folded row that opens to it.
   check('it was asked to write what it thinks, its version taking it', first.includes('--thinking-display') && first[first.indexOf('--thinking-display') + 1] === 'summarized', JSON.stringify(first))
   check('nothing but its launch was asked of it: its version, once, is not a session', launches().filter((a) => a.includes('--version')).length === 0, JSON.stringify(launches()))

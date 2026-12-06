@@ -238,6 +238,11 @@ test('splits output into lines across chunks', () => {
   assert.deepEqual(split.push(''), [])
 })
 
+test('reads the next message Claude Code predicts', () => {
+  assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'prompt_suggestion', suggestion: ' add tests too ', uuid: 'u', session_id: 's' })), [{ kind: 'prompt-suggestion', text: 'add tests too' }])
+  assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'prompt_suggestion', suggestion: '  ' })), [])
+})
+
 test('starts Claude Code in its stream mode, with the session’s options', () => {
   assert.deepEqual(claudeStreamArgs({ settingsFile: '/data/hooks.json', resume: 's-1', options: { model: 'opus', permission: 'acceptEdits' } }), [
     '-p',
@@ -249,6 +254,7 @@ test('starts Claude Code in its stream mode, with the session’s options', () =
     '--include-partial-messages',
     '--permission-prompt-tool',
     'stdio',
+    '--prompt-suggestions',
     '--settings',
     '/data/hooks.json',
     '--resume',

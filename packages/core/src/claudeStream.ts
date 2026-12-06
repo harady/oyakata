@@ -47,6 +47,8 @@ export type ClaudeStreamEvent =
   | { kind: 'compaction'; startedAt: number }
   | { kind: 'compaction-failed'; message: string }
   | { kind: 'codex-plan-mode'; enabled: boolean; error?: string }
+  /** The next message Claude Code predicts the person will send, offered after a turn. */
+  | { kind: 'prompt-suggestion'; text: string }
   /** A new reply message started: drop the text shown while the previous one was written. */
   | { kind: 'message-start'; messageId?: string }
   | { kind: 'text-delta'; index: number; text: string }
@@ -123,6 +125,8 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
       return [turnEnd(o)]
     case 'rate_limit_event':
       return rateLimit(o.rate_limit_info)
+    case 'prompt_suggestion':
+      return typeof o.suggestion === 'string' && o.suggestion.trim() ? [{ kind: 'prompt-suggestion', text: o.suggestion.trim().slice(0, 500) }] : []
     case 'assistant':
       // Claude Code's own message saying a request failed names why.
       if (o.error === 'authentication_failed' && !o.parent_tool_use_id) return [{ kind: 'sign-in-failed' }]
@@ -367,6 +371,8 @@ export function claudeStreamArgs(start: ClaudeStreamStart): string[] {
     '--include-partial-messages',
     '--permission-prompt-tool',
     'stdio',
+    // Claude Code predicts the next message after a turn and says it (`prompt_suggestion`).
+    '--prompt-suggestions',
   ]
   if (start.settingsFile) args.push('--settings', start.settingsFile)
   if (start.showThinking) args.push('--thinking-display', 'summarized')
