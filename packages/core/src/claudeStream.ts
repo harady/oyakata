@@ -25,6 +25,7 @@ import type { ChatItem } from './chat.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import type { Session } from './index.ts'
 import { isValidVendorSessionId } from './resume.ts'
+import { vendorSupports } from './vendorAbilities.ts'
 import { claudeTaskAgentText, claudeTaskShellFile, claudeTaskSystemEvents, type ClaudeTaskEvent } from './claudeTasks.ts'
 import { commandWords } from './pipeCommand.ts'
 
@@ -654,5 +655,5 @@ export function claudeStreamLiveChangeLines(change: { model?: string | null; per
  * its app-server (codexAppServer.ts), or an agent over ACP (acp.ts).
  */
 export function runsChatOnly(session: Pick<Session, 'vendor' | 'chatOnly'>): boolean {
-  return session.chatOnly === true && (session.vendor === 'claude' || session.vendor === 'codex' || acpAgentArgs(session.vendor) !== null)
+  return session.chatOnly === true && (vendorSupports(session.vendor, 'chat') || acpAgentArgs(session.vendor) !== null)
 }
