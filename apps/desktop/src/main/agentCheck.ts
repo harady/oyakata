@@ -70,8 +70,11 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
   const key = `${vendor}\n${command}`
   if (force) cache.delete(key)
   let result = cache.get(key)
-  if (!result && light && !force && RUN_WHEN_CHOSEN.has(vendor)) result = Promise.resolve(presence(vendor, command))
-  else if (!result) {
+  let notRun = false
+  if (!result && light && !force && RUN_WHEN_CHOSEN.has(vendor)) {
+    result = Promise.resolve(presence(vendor, command))
+    notRun = true
+  } else if (!result) {
     result = runProbe(vendor, command)
     cache.set(key, result)
   }
@@ -79,6 +82,8 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
   const { models, defaults } = readVendorFiles(vendor, probe.output, cwd)
   const check: AgentCheck = { vendor, command, installed: probe.installed, signIn: probe.signIn, readiness: agentReadiness(vendor, probe), models, defaults }
   if (probe.detail) check.detail = probe.detail
+  // Its program is here but it was not asked about sign-in: that is "not asked yet", not "could not tell".
+  if (notRun && probe.installed !== false) check.notRun = true
   return check
 }
 
