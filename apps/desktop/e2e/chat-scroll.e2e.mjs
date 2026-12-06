@@ -177,7 +177,9 @@ try {
   // Up to the start of the drawn window: earlier rows appear around the same reading anchor.
   const before = await list.evaluate((el) => {
     const rows = [...el.children].filter((child) => !child.classList.contains('chat-history-space'))
-    const row = rows[5]
+    // The sixth row, or an earlier one if a short view leaves it within reach of the end (near the end is not scrolled up).
+    const far = el.scrollHeight - el.clientHeight - 200
+    const row = rows.slice(0, 6).reverse().find((r) => r.offsetTop + 7 <= far) ?? rows[0]
     el.scrollTop = row.offsetTop + 7
     const anchor = { text: row.textContent.slice(0, 40), top: row.offsetTop - el.scrollTop }
     el.dispatchEvent(new Event('scroll'))
