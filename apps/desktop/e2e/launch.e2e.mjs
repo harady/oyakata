@@ -456,6 +456,17 @@ try {
   for (const end = Date.now() + 5000; !turned && Date.now() < end; await page.waitForTimeout(100)) turned = existsSync(join(userData, 'logs', 'main.old.log'))
   const size = existsSync(join(userData, 'logs', 'main.log')) ? readFileSync(join(userData, 'logs', 'main.log')).length : -1
   check('a log past 1 MB is put aside while the app runs, and a new one begun', turned && size >= 0 && size < 1024 * 1024, `old: ${turned}, new: ${size} bytes`)
+  // The one put aside before is kept too (a week's log should not be lost to a noisy hour).
+  await app.evaluate(() => {
+    for (let i = 0; i < 700; i++) console.warn(`filler ${i} `.padEnd(1800, '.'))
+  })
+  let kept = false
+  for (const end = Date.now() + 5000; !kept && Date.now() < end; await page.waitForTimeout(100)) kept = existsSync(join(userData, 'logs', 'main.old.2.log'))
+  check('the log put aside before is kept as the next older one', kept)
+  // A quit on purpose leaves a line, so a start without one can be told as a crash.
+  await app.close()
+  const closing = readFileSync(join(userData, 'logs', 'main.log'), 'utf8').trimEnd().split('\n').pop() ?? ''
+  check('quitting on purpose writes a quit line', /^\S+ info Oyakata [\d.]+ quit$/.test(closing), closing)
 } finally {
   await app.close().catch(() => {})
 }
