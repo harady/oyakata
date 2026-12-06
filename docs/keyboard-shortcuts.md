@@ -1,0 +1,97 @@
+# Keyboard shortcuts
+
+Every shortcut of the app, as the app lists them. The same list drives the key handling and the sheet you open with **Ctrl+/** (the **Keyboard shortcuts** command), so the two never disagree.
+
+## How the keys work
+
+- **Windows and Linux** use the keys as written.
+- **macOS** uses the same keys with **Control** where this page says Ctrl: the app's shortcuts do not take the Command key, except the ones listed here with Cmd (go to line, copy page URL, pick a part of the page, and send in the chat box and the notes box).
+- macOS also has its standard app keys from the system menus (Cmd+Q to quit, Cmd+H to hide, Cmd+M to minimize, and the editing keys Cmd+C, Cmd+V, Cmd+X, Cmd+Z, Cmd+A).
+- Keys are matched by the character typed and, when none is typed, by the key's place. They work on a Japanese keyboard as well as a US one, where `\`, `[` and `]` sit on different keys and Shift turns them into other characters.
+- While an input method is composing text, no shortcut fires.
+- A shortcut is the app's even while a terminal has the keyboard, except where noted.
+- While a dialog or palette is open, keys act on it, not on the sessions behind it.
+- Holding a key down repeats only the shortcuts that move between tabs or zoom. The others act once per press.
+- You can give some shortcuts other keys in **Settings**. A moved shortcut no longer answers to its first keys, and a key already in use is refused. A shortcut you choose must hold Ctrl or Alt (or be a function key), so it never takes the keys typed into a box.
+
+## Sessions and tabs
+
+| Keys | What happens |
+| --- | --- |
+| Ctrl+N | New session |
+| Ctrl+T | Open a terminal in the session's folder. In the browser: new browser tab |
+| Ctrl+Shift+T | Reopen the last closed browser page |
+| Ctrl+J | Jump to a session |
+| Ctrl+P | Find a file of the session and open it |
+| Ctrl+W | Close the tab (the session keeps running) |
+| Ctrl+Alt+W | Close all editor tabs. With no editor tab open: remove the session from the split view |
+| Ctrl+Shift+] | Next tab |
+| Ctrl+Shift+[ or Ctrl+Shift+Tab | Previous tab |
+| Ctrl+Alt+] | Next tab of the same kind |
+| Ctrl+Alt+[ | Previous tab of the same kind |
+| Ctrl+Tab | Back to the tab shown before |
+| Ctrl+[ | Back in conversation history |
+| Ctrl+] | Forward in conversation history |
+
+Ctrl+[ and Ctrl+] are control input in a terminal, so a terminal that has the keyboard keeps them.
+
+## Panes, search and changes
+
+| Keys | What happens |
+| --- | --- |
+| Ctrl+\\ | Split right |
+| Ctrl+Shift+\\ | Split down |
+| Ctrl+Shift+W | Close the pane |
+| Ctrl+Shift+B | Make the panes the same size |
+| Ctrl+\` | Switch to the terminal or back |
+| Ctrl+F | Find in the pane (the terminal, the browser page or the changes) |
+| Ctrl+Shift+F | Find text in the project's files |
+| Ctrl+Shift+L | Show or hide the files, changes and history |
+| Ctrl+Shift+D | Show the changes of the session |
+| Ctrl+Alt+Shift+C | Copy the relative path of the file selected in the file tree |
+| Ctrl+Shift+A | Add a note on the change shown (with the diff in focus) |
+| C | Add a note on a diff line |
+| Ctrl+Enter or Cmd+Enter | Send the notes to the agent working in the folder (with the changes in focus) |
+| Ctrl+L or Cmd+L | Go to line in the editor |
+| Alt+K | Reference the selection in the chat |
+| Ctrl+Shift+C or Shift+Cmd+C | Copy the page URL (in the browser) |
+| Ctrl+Shift+S or Shift+Cmd+S | Pick a part of the page (in the browser) |
+
+## Chat
+
+| Keys | What happens |
+| --- | --- |
+| Ctrl+Shift+F11 | Show the session as a chat or as a terminal |
+| Ctrl+O | Cycle the conversation view |
+| Ctrl+Shift+C | Copy the working folder (in a Codex chat) |
+| Ctrl+Alt+P | Pin or unpin the focused chat |
+| Ctrl+Alt+R | Rename the focused chat |
+| Alt+M or Ctrl+Shift+I | Choose the model |
+| Ctrl+Shift+E | Choose the effort |
+| Ctrl+Shift+M | Choose the permission mode (on a Markdown file: toggle its preview) |
+| Enter | Send |
+| Shift+Enter | New line |
+| Ctrl+Enter or Cmd+Enter | Send, and have the agent read it now |
+| Ctrl+Shift+Enter | Have the agent read the queued messages now |
+| Esc | Stop the agent |
+| / | Open the list of commands and skills |
+| @ | Mention a file in the folder |
+
+## Window
+
+| Keys | What happens |
+| --- | --- |
+| Shift+Esc | Mark all sessions as read (not in a terminal) |
+| Ctrl+/ | Keyboard shortcuts |
+| Ctrl+, | Settings |
+| Ctrl+Alt+1 to 9, Ctrl+Alt+0 | Switch to the workbench in that place, or create one |
+| Ctrl+Shift+Backspace | Remove the workbench under the pointer |
+| Ctrl+= | Zoom in |
+| Ctrl+- | Zoom out |
+| Ctrl+0 | Actual size |
+| F11 | Full screen |
+| F12 | Developer tools |
+
+## Where the list lives
+
+The list is `SHORTCUTS` in `packages/core/src/keyboardShortcuts.ts`. A shortcut with an ID is handled for the whole window. A row with no ID (Enter, Esc, `/`, `@`, the notes keys, the editor's keys, the browser's keys) is listed there but handled by the box, editor or page that has the keyboard. When you add or move a shortcut, change it there; this page follows it.

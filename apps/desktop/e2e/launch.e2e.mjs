@@ -189,6 +189,38 @@ try {
     (await draft.locator('.model-chip').innerText()) === 'Opus 5.5 · high' && (await draft.locator('.permission-chip').innerText()) === 'Accept edits',
     `${await draft.locator('.model-chip').innerText()} / ${await draft.locator('.permission-chip').innerText()}`,
   )
+  // Narrow (half a screen, the narrowest window, a pane beside others): the chips go onto a line of
+  // their own rather than being cut. Nor does the page name a next start other than its chips show.
+  check('the page names no next start other than what its chips show', (await draft.locator('.chip-note').count()) === 0)
+  const windowSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
+  const cutChips = () => page.evaluate(() => {
+    const pane = document.querySelector('.pane').getBoundingClientRect()
+    return [...document.querySelectorAll('.new-page .new-foot .options-chip')]
+      .filter((c) => c.scrollWidth > c.clientWidth || c.getBoundingClientRect().right > pane.right)
+      .map((c) => c.textContent)
+  })
+  const cutWhenNarrow = []
+  for (const width of [960, 800]) {
+    await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setSize(w, h), [width, windowSize[1]])
+    await page.waitForTimeout(400)
+    cutWhenNarrow.push(...(await cutChips()).map((c) => `${c} (window ${width})`))
+  }
+  await shot('launch-2-new-session-narrow.png')
+  await page.evaluate(() => {
+    const p = document.querySelector('.pane')
+    p.style.width = '300px'
+    p.style.flex = '0 0 300px'
+  })
+  await page.waitForTimeout(300)
+  cutWhenNarrow.push(...(await cutChips()).map((c) => `${c} (pane 300px)`))
+  await page.evaluate(() => {
+    const p = document.querySelector('.pane')
+    p.style.width = ''
+    p.style.flex = ''
+  })
+  await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].setSize(s[0], s[1]), windowSize)
+  await page.waitForTimeout(400)
+  check('on a narrow page the chips are shown whole, not cut off', cutWhenNarrow.length === 0, cutWhenNarrow.join(' | '))
   await draft.getByRole('button', { name: 'Choose a folder…' }).click()
   await draft.locator('[aria-label="Folder"] [aria-checked="true"]').waitFor()
   check('the chosen folder is checked', (await draft.locator('[aria-label="Folder"] [aria-checked="true"] .pi-label').innerText()) === 'oyakata')
