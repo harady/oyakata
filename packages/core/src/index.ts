@@ -186,7 +186,7 @@ import { parsePageNotes, type PageNote } from './pageNotes.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
-import { acpAgentArgs } from './acpAgents.ts'
+import { acpAgentArgs, acpStartLaunch } from './acpAgents.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
 import { newSessionViewFields, parseSettings, windowsShellPreset, withoutForbiddenPermission, type AppSettings, type WindowsShellPreset } from './settings.ts'
 import {
@@ -603,6 +603,13 @@ export function startDraft(
         const allowed = withoutForbiddenPermission(state.settings, next.launch)
         if (allowed) next.launch = allowed
         else delete next.launch
+      }
+      // A chat that cannot carry the mode starts without it.
+      if (next.launch && acpStartLaunch(next, next.launch) !== next.launch) {
+        const carried = cleanLaunchOptions(acpStartLaunch(next, next.launch))
+        if (carried) next.launch = carried
+        else delete next.launch
+        delete next.chosenPermission
       }
       if (next.launch?.permission) next.chosenPermission = next.launch.permission
       return next
