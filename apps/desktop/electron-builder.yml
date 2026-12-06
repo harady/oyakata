@@ -12,7 +12,15 @@ directories:
   output: dist
 files:
   - out/**
+  - "!out/THIRD-PARTY-NOTICES.txt"
   - package.json
+# The licenses of the third-party code in the app, written by the build (scripts/thirdPartyNotices.ts),
+# and the app's own license, beside the app as Electron's and Chromium's are.
+extraFiles:
+  - from: out/THIRD-PARTY-NOTICES.txt
+    to: THIRD-PARTY-NOTICES.txt
+  - from: ../../LICENSE
+    to: LICENSE.txt
 # node-pty ships N-API prebuilds and starts helper executables (conpty, spawn-helper), which
 # cannot run from inside the asar archive. It has no prebuilds for Linux: there it is built from
 # source before packing (see the Linux job in release.yml).
