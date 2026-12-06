@@ -76,7 +76,6 @@ import {
   closeEditorTabs,
   closeOtherTabs,
   closeTab,
-  archiveSession,
   closeTabsBeside,
   setSessionPinned,
   setSessionUnread,
@@ -112,7 +111,6 @@ import {
   panesOf,
   removeSession,
   moveSession,
-  worktreeToDelete,
   removeWorkbench,
   renameSession,
   allowsSkippingPermissions,
@@ -178,7 +176,7 @@ import { hasFileEdits, setEditorFinalNewline } from './editorDocument'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { useAppearance } from './appearance'
-import { canStopCommandPreview, closeFileTabs, countBadge, fileList, removeQuestion, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
+import { canStopCommandPreview, closeFileTabs, countBadge, removeQuestion, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
 import type { ContinueIn, DragSource, NewTabSearch } from './appTypes'
 import { Sidebar } from './sidebar'
@@ -191,6 +189,7 @@ import { usePhoneActs } from './appHooks/usePhoneActs'
 import { useCliRequests } from './appHooks/useCliRequests'
 import { useAgentNames } from './appHooks/useAgentNames'
 import { useStateSync } from './appHooks/useStateSync'
+import { createSessionRemoval } from './appHooks/sessionRemoval'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
@@ -1229,98 +1228,7 @@ export function App() {
     jumpTo({ session, status: statuses[id] ?? terminals.statusOf(id), workbenchId: holding?.id ?? null, workbenchName: holding?.name ?? '' }, highlight)
   }
 
-  const archiveSessions = (sessions: Session[]) => {
-    const at = Date.now()
-    for (const session of sessions) terminals.dispose(session.id)
-    update((s) => sessions.reduce((next, session) => archiveSession(next, session.id, at), s))
-    setArchiveUndo({ sessions, at })
-  }
-
-  const archiveWithWorktree = async (ids: readonly string[]) => {
-    if (ids.length > 1) {
-      const selected = new Set(ids)
-      const sessions = stateRef.current?.sessions.filter((s) => selected.has(s.id) && s.worktree && !s.archived && !s.draft)
-      if (sessions?.length && confirm(t('Archive {count} selected sessions? Any running processes stop. Worktree files are kept.', { count: sessions.length }))) {
-        archiveSessions(sessions)
-      }
-      return
-    }
-    const id = ids[0]
-    if (!id) return
-    const session = stateRef.current?.sessions.find((s) => s.id === id)
-    if (!session || session.archived) return
-    const tree = session.worktree
-    const dirty = tree && await window.oyakata.worktreeHasChanges(tree.root, tree.path).catch(() => false)
-    const current = stateRef.current?.sessions.find((s) => s.id === id)
-    if (!current || current.archived || current.worktree?.path !== tree?.path || current.worktree?.root !== tree?.root) return
-    const working = terminals.mayBeWorking(id)
-    const title = current.title ?? ''
-    const changes = t('The worktree of "{title}" has uncommitted changes. Archiving keeps the files.', { title })
-    const question = working ? t('"{title}" is working. Archive it anyway? It stops.', { title })
-      : t('Archive "{title}"?', { title })
-    if ((dirty || working) && !confirm(dirty ? `${changes}\n\n${question}` : question)) return
-    archiveSessions([current])
-  }
-
-  /**
-   * Removes a session (it stops). One in a worktree made for it takes the worktree and its branch
-   * with it, unless another session works there. What that would lose (changes not committed, a
-   * changed ignored file, commits in no other branch) is asked about first, before anything stops:
-   * a no to the changes leaves the session as it was; a no to the commits keeps the branch. Once it
-   * has stopped, all is looked at again as it is then (a session handed off from it meanwhile, a
-   * commit made while the question was open), and when in doubt the worktree or branch is kept.
-   */
-  /** Removes the selected sessions one after another; each still asks about its own worktree and changes. */
-  const removeSelectedWithWorktrees = async (ids: readonly string[]) => {
-    if (!confirm(t('Remove {count} selected sessions? Each one that has a worktree asks before its files go.', { count: ids.length }))) return
-    for (const id of ids) await removeWithWorktree(id)
-  }
-
-  const removeWithWorktree = async (id: string) => {
-    const session = (stateRef.current ?? state).sessions.find((s) => s.id === id)
-    if (!session) return
-    const first = worktreeToDelete((stateRef.current ?? state).sessions, session)
-    if (!first) {
-      terminals.dispose(id)
-      update((s) => removeSession(s, id))
-      return
-    }
-    const askChanges = (files: string[]) =>
-      confirm(t('The worktree of "{title}" has changes that are not committed ({files}). Delete them too?', { title: session.title, files: fileList(files) }))
-    // A branch that was there before its worktree stays: nothing is asked about it.
-    const askBranch = () => !first.keepsBranch && confirm(t('The branch {branch} has commits that are in no other branch. Delete it anyway?', { branch: first.branch }))
-    const before = await window.oyakata.worktreeState(first.root, first.path, first.branch)
-    const changed = [...before.changes, ...before.ignored]
-    if (changed.length && !askChanges(changed)) return
-    const branchAgreed = before.unmerged === true && askBranch()
-    // Its process ends first: Windows will not delete a folder in use.
-    await terminals.disposeWhenStopped(id)
-    // As things are now: another session may have come into the worktree meanwhile.
-    const now = stateRef.current
-    const tree = now ? worktreeToDelete(now.sessions, now.sessions.find((s) => s.id === id) ?? session) : null
-    if (!tree) {
-      update((s) => removeSession(s, id))
-      return
-    }
-    const lost = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
-    const changedNow = [...lost.changes, ...lost.ignored]
-    // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
-    if (changedNow.some((f) => !changed.includes(f)) && !askChanges(changedNow)) return
-    // Committed meanwhile: asked now. Not found out: kept unless git finds it merged.
-    const dropBranch = !tree.keepsBranch && (lost.unmerged === false || (lost.unmerged === true && (before.unmerged === true ? branchAgreed : askBranch())))
-    let removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: changedNow.length > 0, dropBranch })
-    // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
-    if (!removed.ok && removed.reason === 'changes') {
-      const again = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
-      if (!askChanges([...again.changes, ...again.ignored])) return
-      removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: true, dropBranch })
-    }
-    if (!removed.ok) {
-      alert(t('The worktree could not be deleted: {error}', { error: removed.reason === 'error' ? (removed.error ?? '') : '' }))
-      return
-    }
-    update((s) => removeSession(s, id))
-  }
+  const { archiveWithWorktree, removeSelectedWithWorktrees, removeWithWorktree } = createSessionRemoval({ stateRef, state, update, setArchiveUndo })
 
   /** Shows a session found in the jump palette: where a workbench holds it, else in the focused pane. */
   const jumpTo = (item: JumpItem, highlight = true) => goTo(item.session.id, item.workbenchId, highlight && showsChat(item.session))
