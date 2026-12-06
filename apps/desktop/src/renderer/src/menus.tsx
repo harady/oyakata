@@ -301,10 +301,10 @@ const GROUP_BY_LABEL: Record<GroupBy, () => string> = {
 }
 const SORT_BY_LABEL: Record<SortBy, () => string> = { updated: () => t('Last updated'), created: () => t('Created'), name: () => t('Name') }
 
-/** The ⚙ on the sessions heading: how they are grouped, sorted and filtered. */
 const PULL_FILTERS: readonly PullFilter[] = ['open', 'draft', 'merged', 'closed', 'none']
 const pullFilterLabel = (state: PullFilter) => t(state === 'none' ? 'No pull request' : PULL_REQUEST_STATE_LABEL[state])
 
+/** The ⚙ on the sessions heading: how they are grouped, sorted and filtered. */
 export function ListViewMenu(props: {
   view: ListView; onChange: (view: ListView) => void; projectChoices: () => SessionGroup[]; resetProjectOrder?: () => void
   pullFilter?: PullFilter; onPullFilterChange: (value?: PullFilter) => void
@@ -486,10 +486,6 @@ export function ListViewMenu(props: {
   )
 }
 
-/**
- * A tab's right-click menu: whether the session is shown as a chat
- * or as its terminal (two views of the same running agent), and closing the tab.
- */
 const TRANSCRIPT_VIEW_LABEL = { normal: 'Normal', thinking: 'Thinking summaries', verbose: 'Verbose' } as const
 
 function TranscriptViewItems(props: { session: Session; onClose: () => void }) {
@@ -508,6 +504,10 @@ function TranscriptViewItems(props: { session: Session; onClose: () => void }) {
   )
 }
 
+/**
+ * A tab's right-click menu: whether the session is shown as a chat
+ * or as its terminal (two views of the same running agent), and closing the tab.
+ */
 export function TabMenu(props: {
   at: { x: number; y: number }
   session: Session

@@ -125,7 +125,7 @@ writeFileSync(githubBudget, JSON.stringify({ resources: {
 writeFileSync(
   pullRequests,
   JSON.stringify([
-    { headRefName: 'worktree-handed', number: 12, state: 'OPEN', isDraft: false, url: 'https://github.com/example/app/pull/12', updatedAt: '2026-01-02T00:00:00Z' },
+    { headRefName: 'worktree-handed', number: 12, state: 'OPEN', isDraft: false, url: 'https://github.com/example/app/pull/12', updatedAt: '2026-01-02T00:00:00Z', reviewDecision: 'APPROVED' },
     { headRefName: 'feature/old', number: 9, state: 'MERGED', isDraft: false, url: 'https://github.com/example/app/pull/9', updatedAt: '2026-01-01T00:00:00Z' },
   ]),
 )
@@ -205,8 +205,8 @@ try {
   const handedRow = page.locator('.sidebar .session', { hasText: 'Handed work' })
   const badge = handedRow.locator('.s-pr')
   check('a session whose branch has a pull request shows it on its row', await badge.waitFor({ timeout: 10000 }).then(() => true, () => false))
-  check('by its number, as open', (await badge.textContent()) === '#12' && (await badge.getAttribute('class')).includes('pr-open'), await badge.getAttribute('class'))
-  check('saying so to the pointer and to a screen reader', (await badge.getAttribute('aria-label')) === 'Pull request #12: Open for review', await badge.getAttribute('aria-label'))
+  check('by its number, as open', (await badge.textContent()) === '#12✓' && (await badge.getAttribute('class')).includes('pr-open'), await badge.getAttribute('class'))
+  check('saying so to the pointer and to a screen reader', (await badge.getAttribute('aria-label')) === 'Pull request #12: Open for review, Approved', await badge.getAttribute('aria-label'))
   check('a session with no branch of its own shows none', (await page.locator('.sidebar .session', { hasText: 'In the repository' }).locator('.s-pr').count()) === 0)
   const sidebarOptions = page.getByRole('button', { name: 'Group, sort and filter' })
   await sidebarOptions.click()

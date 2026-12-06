@@ -61,6 +61,22 @@ test("each branch's pull request is read from gh's list, with its state", () => 
   })
 })
 
+test("what the reviewers decided shows on an open pull request only, and 'review required' says nothing", () => {
+  const list = [
+    pr({ reviewDecision: 'APPROVED' }),
+    pr({ headRefName: 'feature/b', number: 2, url: 'https://github.com/o/r/pull/2', reviewDecision: 'CHANGES_REQUESTED' }),
+    pr({ headRefName: 'feature/c', number: 3, url: 'https://github.com/o/r/pull/3', reviewDecision: 'REVIEW_REQUIRED' }),
+    pr({ headRefName: 'feature/d', number: 4, url: 'https://github.com/o/r/pull/4', reviewDecision: '' }),
+    pr({ headRefName: 'feature/e', number: 5, state: 'MERGED', url: 'https://github.com/o/r/pull/5', reviewDecision: 'APPROVED' }),
+  ]
+  const got = parsePullRequests(JSON.stringify(list))
+  assert.equal(got['feature/a']?.review, 'approved')
+  assert.equal(got['feature/b']?.review, 'changes')
+  assert.ok(!('review' in got['feature/c']!))
+  assert.ok(!('review' in got['feature/d']!))
+  assert.ok(!('review' in got['feature/e']!))
+})
+
 test('a branch with several pull requests shows the open one, else the latest', () => {
   const list = [
     pr({ number: 5, state: 'CLOSED', updatedAt: '2026-03-01T00:00:00Z', url: 'https://github.com/o/r/pull/5' }),
