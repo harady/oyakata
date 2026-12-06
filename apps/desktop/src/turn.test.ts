@@ -16,7 +16,11 @@ function through(folder: string, command: string[], extra: Record<string, string
   return runGate(folder, [entry, 'test', ...command], extra)
 }
 
-function runGate(folder: string, args: string[], extra: Record<string, string> = {}, cpuLoad = 0): Promise<string> {
+/**
+ * With `until`, ends the run as soon as it has printed that (a run that waits is not left to give
+ * up on its own: on a busy computer it may do so before its first look, saying nothing).
+ */
+function runGate(folder: string, args: string[], extra: Record<string, string> = {}, cpuLoad = 0, until?: RegExp): Promise<string> {
   const env: Record<string, string | undefined> = {
     ...process.env,
     TEMP: folder,
@@ -45,8 +49,15 @@ syncBuiltinESMExports()
   return new Promise((done, fail) => {
     const run = spawn(process.execPath, ['--import', cpuFixture, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
-    run.stdout.on('data', (d) => (out += d))
-    run.stderr.on('data', (d) => (out += d))
+    const read = (d: Buffer) => {
+      out += d
+      if (until?.test(out)) {
+        run.kill()
+        done(out)
+      }
+    }
+    run.stdout.on('data', read)
+    run.stderr.on('data', read)
     run.on('error', fail)
     run.on('exit', (code) => (code === 0 ? done(out) : fail(new Error(`exit ${code}: ${out}`))))
   })
@@ -61,7 +72,7 @@ test('the heavy, check and CPU limits hold even when the environment asks for mo
     { name: 'at 70 percent CPU a run waits', running: [], kind: 'command', label: 'test', cpuLoad: 70, reason: /70% busy \(OYAKATA_CPU_MAX=70\)/ },
   ]
   for (const { name, running, kind, label, cpuLoad, idle, reason } of limits) {
-    await t.test(name, async () => {
+    await t.test(name, { timeout: 120_000 }, async () => {
       const folder = mkdtempSync(join(tmpdir(), 'oyakata-turn-'))
       try {
         for (const [index, job] of running.entries()) {
@@ -73,16 +84,15 @@ test('the heavy, check and CPU limits hold even when the environment asks for mo
         }
         const turn = pathToFileURL(resolve(dirname(gate), '../apps/desktop/e2e/turn.mjs')).href
         const ask = `import { takeTurn } from ${JSON.stringify(turn)}; takeTurn(${JSON.stringify(label)}, ${JSON.stringify(kind)})`
-        await assert.rejects(
-          runGate(folder, ['--input-type=module', '-e', ask], {
-            OYAKATA_HEAVY_MAX: '8',
-            OYAKATA_E2E_MAX_RUNS: '8',
-            OYAKATA_CPU_MAX: '100',
-            OYAKATA_E2E_WAIT_MIN: '0.02',
-            ...(idle ? { OYAKATA_IDLE_SECONDS: idle } : {}),
-          }, cpuLoad),
-          (error: Error) => error.message.startsWith('exit 3:') && reason.test(error.message),
-        )
+        const said = await runGate(folder, ['--input-type=module', '-e', ask], {
+          OYAKATA_HEAVY_MAX: '8',
+          OYAKATA_E2E_MAX_RUNS: '8',
+          OYAKATA_CPU_MAX: '100',
+          // Long: the run is ended once it has said why it waits, not by giving up.
+          OYAKATA_E2E_WAIT_MIN: '5',
+          ...(idle ? { OYAKATA_IDLE_SECONDS: idle } : {}),
+        }, cpuLoad, new RegExp(`Waiting for a turn[^\n]*${reason.source}`))
+        assert.match(said, reason)
       } finally {
         rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
       }

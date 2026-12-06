@@ -3,14 +3,13 @@
 // later has it too. It stays until the person sends something, or a new reply begins.
 
 import { useSyncExternalStore } from 'react'
+import { createListeners } from './listeners'
 
 const suggestions = new Map<string, string>()
-const listeners = new Set<() => void>()
+const listeners = createListeners()
 let following = false
 
-const tell = () => {
-  for (const l of listeners) l()
-}
+const tell = listeners.tell
 
 function drop(sessionId: string): void {
   if (suggestions.delete(sessionId)) tell()
@@ -30,8 +29,7 @@ function follow(): void {
 
 const subscribe = (listener: () => void) => {
   follow()
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+  return listeners.subscribe(listener)
 }
 
 /** What the session's agent predicts is sent next: '' when it offers none. */

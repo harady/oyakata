@@ -3,6 +3,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { t } from './i18n'
+import { createListeners } from './listeners'
 
 export interface SetupRun {
   state: 'running' | 'failed'
@@ -13,11 +14,7 @@ export interface SetupRun {
 }
 
 let runs: Readonly<Record<string, SetupRun>> = {}
-const listeners = new Set<() => void>()
-const subscribe = (listener: () => void) => {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
+const { subscribe, tell } = createListeners()
 
 /** Sets what is said of a session's setup; null when there is nothing left to say. */
 export function noteSetup(sessionId: string, run: SetupRun | null): void {
@@ -26,7 +23,7 @@ export function noteSetup(sessionId: string, run: SetupRun | null): void {
   if (run) next[sessionId] = run
   else delete next[sessionId]
   runs = next
-  for (const listener of listeners) listener()
+  tell()
 }
 
 export function setupRunOf(sessionId: string): SetupRun | undefined {

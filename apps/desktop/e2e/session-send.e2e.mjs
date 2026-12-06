@@ -199,8 +199,14 @@ process.stdin.on('data', (d) => {
 setInterval(() => {
   const cue = out('cue')
   if (!existsSync(cue)) return
-  const what = readFileSync(cue, 'utf8').trim()
-  rmSync(cue)
+  // The test may be writing it just now: Windows then refuses the read or the removal. Next tick.
+  let what
+  try {
+    what = readFileSync(cue, 'utf8').trim()
+    rmSync(cue)
+  } catch {
+    return
+  }
   if (what === 'work') {
     working = true
     process.stdout.write('\\r\\nworking...\\r\\n')
@@ -237,6 +243,14 @@ setInterval(() => {
 `,
 )
 const cue = (who, what) => writeFileSync(out(who, 'cue'), what)
+/** A cue is one file the stand-in reads every 100 ms: one written over another unread is lost. Given again until what it should bring about is seen. */
+const cueUntil = async (who, what, seen, timeout = 30_000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; ) {
+    if (!existsSync(out(who, 'cue'))) cue(who, what)
+    if (await until(seen, 4000)) return true
+  }
+  return false
+}
 
 // A folder whose own Codex settings set developer instructions: the app gives that session none of its own.
 const ownSettings = join(userData, 'own-settings')
@@ -429,7 +443,7 @@ try {
   const noConversation = await command('session', 'read', 'Codex lane')
   check('one with no conversation yet says so', !noConversation.ok && /"Codex lane" has no conversation yet/.test(noConversation.message), JSON.stringify(noConversation))
   const shell = await command('session', 'read', 'Console')
-  check('a shell has none to read', !shell.ok && /cannot be read; only those of Claude Code and Codex can/.test(shell.message), JSON.stringify(shell))
+  check('a shell has none to read', !shell.ok && /cannot be read; only those of Claude Code, Codex, Grok Build and Antigravity can/.test(shell.message), JSON.stringify(shell))
 
   // The agents are told of the command, for their session alone: Claude Code loads the app's
   // plugin, Codex gets a pointer in its developer instructions, unless its settings set their own.
@@ -461,8 +475,7 @@ try {
   // so; once the box is back, it goes into the turn under way, as one sent meanwhile.
   cue('claude', 'work')
   check('the Claude stand-in works', await until(async () => (await statusOf('Lead')) === 'Working'), String(await statusOf('Lead')))
-  cue('claude', 'menu')
-  await leadMenu.waitFor()
+  if (!(await cueUntil('claude', 'menu', () => leadMenu.count().then((c) => c > 0)))) throw new Error('the screen of its own did not come over the box')
   const held = await send('--to', 'Lead', '--message', 'Wait for me')
   check(
     'a message to Claude Code at work, its input box covered, is held, saying so',
@@ -557,8 +570,7 @@ try {
   // hidden behind the chat, where nobody sees it): a message from Codex waits, the answer saying
   // why; a while later Codex is told once it is still held, and why; it goes once the choice is made.
   await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
-  cue('claude', 'menu')
-  await leadMenu.waitFor()
+  if (!(await cueUntil('claude', 'menu', () => leadMenu.count().then((c) => c > 0)))) throw new Error('the screen of its own did not come over the box')
   const codexUrl = readFileSync(join(userData, 'url.s_codex.txt'), 'utf8')
   const asCodex = (...args) =>
     fetch(codexUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_codex', cwd: userData, args }) }).then((r) => r.json())
@@ -661,10 +673,8 @@ try {
     working = await until(async () => (await statusOf('Lead')) === 'Working', 2500)
   }
   if (!working) throw new Error('Lead did not start again')
-  cue('claude', 'stop')
-  if (!(await until(async () => (await statusOf('Lead')) === 'Done', 30_000))) throw new Error('Lead did not come to rest')
-  cue('claude', 'menu')
-  await leadMenu.waitFor()
+  if (!(await cueUntil('claude', 'stop', async () => (await statusOf('Lead')) === 'Done'))) throw new Error('Lead did not come to rest')
+  if (!(await cueUntil('claude', 'menu', () => leadMenu.count().then((c) => c > 0)))) throw new Error('the screen of its own did not come over the box')
   const notDelivered = () => (read('codex', 'received').match(/your message to the session "Lead" was not delivered: it stopped before it could take it\./g) ?? []).length
   const notDeliveredBefore = notDelivered()
   await advanceMainTime(app, 61_000)

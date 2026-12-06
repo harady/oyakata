@@ -45,6 +45,7 @@ import { findPastClaudeConversation } from './history'
 import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from './claudeResume'
 import { stopWatchingCodexSession } from './codexSessions'
 import { startHookServer } from '../host/hookServer'
+import { startTelemetry } from './telemetry'
 import { startKeepAwake } from './keepAwake'
 import { delegated, noteStatus, startAttention } from './attention'
 import { handleCli, installCli, installGuidePlugin } from './cli'
@@ -523,6 +524,7 @@ app.whenReady().then(async () => {
   })
   if (savedSettings().mobile) void startMobile(mobilePort())
   registerIpc(draftAttachments)
+  startTelemetry(appState)
   // Each page is told when the tasks or their runs change.
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
     for (const w of openWindows()) w.win.webContents.send('scheduled:changed')

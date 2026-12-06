@@ -2,6 +2,7 @@
 // Moved out of terminalPool.ts as it was; the sources are read through functions so any file can use them.
 import type { AppSettings, MailNotNow, Session } from '@oyakata/core'
 import type { Entry, FirstMessage, KnownVendorSession, MailHold } from './terminalTypes'
+import { loadItem, saveItem } from './storage'
 
 export const entries = new Map<string, Entry>()
 
@@ -84,17 +85,15 @@ export const startedShells = new Map<string, string | undefined>()
 /** Kept past a restart, one key a session (windows must not overwrite each other's): a terminal the session host kept running is taken over with the shell it has. */
 export function rememberStartedShell(sessionId: string, file: string | undefined): void {
   startedShells.set(sessionId, file)
-  try {
-    localStorage.setItem(STARTED_SHELL_KEY + sessionId, file ?? '')
-  } catch { /* Not kept: the shell is then not known after a restart. */ }
+  // When it cannot be kept, the shell is not known after a restart.
+  saveItem(STARTED_SHELL_KEY + sessionId, file ?? '')
 }
 /** The shell a Shell session's terminal was started with: undefined for the default one, null when it is not known. */
 export function startedShellOf(sessionId: string): string | undefined | null {
   // What is kept comes first: the same session may be started again from another window.
-  try {
-    const kept = localStorage.getItem(STARTED_SHELL_KEY + sessionId)
-    if (kept !== null) return kept || undefined
-  } catch { /* Not readable: what this window started is used. */ }
+  // When it cannot be read, what this window started is used.
+  const kept = loadItem(STARTED_SHELL_KEY + sessionId)
+  if (kept !== null) return kept || undefined
   return startedShells.has(sessionId) ? startedShells.get(sessionId) : null
 }
 

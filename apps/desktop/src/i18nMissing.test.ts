@@ -1,0 +1,55 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { ja } from './renderer/src/i18n.ja.ts'
+
+// Every text the screens pass to t('…') needs a Japanese translation: a text with none shows in
+// English in the middle of a Japanese screen, and nothing else notices.
+//
+// Only a plain string written inside the call is checked (t('…'), t("…") or a template with no
+// ${…}). A text put together in code, or chosen by a condition, is not seen here.
+
+const SOURCE = fileURLToPath(new URL('./renderer/src', import.meta.url))
+
+/** Texts that are left in English on purpose, each with the reason. */
+const LEFT_IN_ENGLISH: Record<string, string> = {
+  'PID': 'The name of the number as the operating system shows it, the same in every language.',
+  'GitHub Releases': 'The name of a service.',
+  '{width} px': 'A number and a unit that read the same in every language.',
+}
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) return entry.name === 'assets' ? [] : sourceFiles(path)
+    return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) && !entry.name.startsWith('i18n') ? [path] : []
+  })
+}
+
+/** The first argument of each `t(` call, when it is a plain string; the text as the code holds it. */
+function textsPassedToT(code: string): string[] {
+  const found: string[] = []
+  for (const call of code.matchAll(/(?<![\w$.])t\(\s*(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g)) {
+    const quote = call[1]
+    const body = call[2] ?? ''
+    if (quote === '`' && body.includes('${')) continue
+    found.push(body.replace(/\\(.)/g, (_, c: string) => (c === 'n' ? '\n' : c)))
+  }
+  return found
+}
+
+test('every text a screen passes to t() has a Japanese translation', () => {
+  const missing = new Set<string>()
+  for (const file of sourceFiles(SOURCE)) {
+    for (const text of textsPassedToT(readFileSync(file, 'utf8'))) {
+      if (!(text in ja) && !(text in LEFT_IN_ENGLISH)) missing.add(text)
+    }
+  }
+  assert.deepEqual([...missing].sort(), [])
+})
+
+test('a text left in English on purpose is still used and still has no translation', () => {
+  for (const text of Object.keys(LEFT_IN_ENGLISH)) assert.ok(!(text in ja), `${text} is translated now: remove it from the list`)
+})

@@ -5,7 +5,7 @@ import { existsSync, readFileSync, type Stats } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { freemem, totalmem } from 'node:os'
 import { isAbsolute, join } from 'node:path'
-import { applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, isNetworkPath, isStatePatch, keepAwakeMode, parseSettings, rememberModel, type StatePatch, type VendorId, VENDORS } from '@oyakata/core'
+import { allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, isNetworkPath, isStatePatch, keepAwakeMode, parseSettings, rememberModel, type StatePatch, type VendorId } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -41,6 +41,7 @@ import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
 import { adoptable, foundTerminalPids, keepOnlySessions } from '../sessionHost'
 import { createSessionRuntime, killSession, sleepHiddenWorktree } from '../sessionRuntime'
 import { findGitBash, hasWindowsWslShell } from '../shellLaunch'
+import { countAgentStart } from '../telemetry'
 import { setTrayWords } from '../tray'
 import { builtInUpdateFolder } from '../updater'
 import { readUsage } from '../usage'
@@ -152,7 +153,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
 
   ipcMain.on('settings:remember-model', (e, vendor: unknown, model: unknown) => {
     if (!windowOf(e.sender) || typeof model !== 'string') return
-    const agent = VENDORS.find((v) => v.id === vendor)
+    const agent = allVendors().find((v) => v.id === vendor)
     const before = appState() as AppState | null
     if (!agent || !before) return
     const current = { ...before, settings: { ...before.settings, recentModels: savedSettings().recentModels } }
@@ -462,6 +463,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       })
     }
     starting.set(req.sessionId, started)
+    countAgentStart(req.vendor, !!req.stream, req.freshStart, started)
     return started
   })
   registerPtyIpc(ipcMain, { hiddenWindow, killSession, sleepHiddenWorktree })

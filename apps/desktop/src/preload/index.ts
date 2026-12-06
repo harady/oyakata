@@ -8,6 +8,7 @@ const api: OyakataApi = {
   // Tests set OYAKATA_LANGUAGE=en so they read the same words on any system.
   languageOverride: process.env.OYAKATA_LANGUAGE ?? '',
   appInfo: () => ipcRenderer.invoke('app:info'),
+  telemetryBlock: () => ipcRenderer.invoke('telemetry:block'),
   projectTools: (folder) => ipcRenderer.invoke('project:tools', folder),
   memorySnapshot: () => ipcRenderer.invoke('app:memory'),
   updateStatus: () => ipcRenderer.invoke('update:status'),
@@ -191,6 +192,7 @@ const api: OyakataApi = {
     ipcRenderer.on('browser:shortcut', listener)
     return () => ipcRenderer.removeListener('browser:shortcut', listener)
   },
+  setBrowserShortcutKeys: (choices) => ipcRenderer.send('browser:shortcut-keys', choices),
   onBrowserReopen: (cb) => {
     const listener = () => cb()
     ipcRenderer.on('browser:reopen', listener)
@@ -207,6 +209,7 @@ const api: OyakataApi = {
   clearBrowserCookies: () => ipcRenderer.invoke('browser:clear-cookies'),
   worktreePullRequest: (folder, text) => ipcRenderer.invoke('worktree:pull-request', folder, text),
   pastConversations: (limit, fresh, vendors) => ipcRenderer.invoke('history:list', limit, fresh, vendors),
+  recentAgentFolders: () => ipcRenderer.invoke('history:folders'),
   pastConversationDetails: (file, vendor) => ipcRenderer.invoke('history:details', file, vendor),
   launchParent: (vendorSessionId) => ipcRenderer.invoke('history:launchParent', vendorSessionId),
   pastTranscript: (file, vendor) => ipcRenderer.invoke('history:transcript', file, vendor),
@@ -242,6 +245,8 @@ const api: OyakataApi = {
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
   fileEditorDiff: (path) => ipcRenderer.invoke('files:editor-diff', path),
   createFolderEntry: (folder, sub, name, directory) => ipcRenderer.invoke('files:create-entry', folder, sub, name, directory),
+  renameFolderEntry: (folder, path, name) => ipcRenderer.invoke('files:rename-entry', folder, path, name),
+  trashFolderEntry: (folder, path) => ipcRenderer.invoke('files:trash-entry', folder, path),
   searchFolderText: (folder, sub, query) => ipcRenderer.invoke('files:find-text', folder, sub, query),
   changeFilePath: (folder, path) => ipcRenderer.invoke('files:change-path', folder, path),
   writeTextFile: (path, text, expected, bom) => ipcRenderer.invoke('files:write', path, text, expected, bom),

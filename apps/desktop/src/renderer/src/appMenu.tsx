@@ -2,7 +2,8 @@
 // VS Code's compact menu. Each group opens to the side when pointed at.
 
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
-import { matchShortcut, PROBLEM_REPORTS_URL, repeatsWhileHeld, type ShortcutId } from '@oyakata/core'
+import { matchAppShortcut } from './shortcutChoices'
+import { PROBLEM_REPORTS_URL, repeatsWhileHeld, type ShortcutId } from '@oyakata/core'
 import type { MenuAction } from '../../shared/api'
 import { t } from './i18n'
 import { openInBrowser } from './browserOpen'
@@ -217,7 +218,7 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: strin
     const hasOverlay = () => document.querySelector('dialog:modal, .modal-backdrop, .palette-overlay') !== null
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement && e.target.hasAttribute('data-shortcut-capture')) return
-      const id = matchShortcut(e)
+      const id = matchAppShortcut(e)
       if (!id) return
       // The bracket chords are control input in a terminal (Escape and Group Separator).
       if ((id === 'conversationBack' || id === 'conversationForward') &&

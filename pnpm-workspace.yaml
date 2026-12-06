@@ -11,6 +11,11 @@ ignoredBuiltDependencies:
   # Squirrel installer support pulled in by electron-builder; the NSIS target does not need it.
   - electron-winstaller
 
+overrides:
+  # monaco-editor 0.57 bundles dompurify 3.4.15, which has known high-severity advisories fixed in
+  # 3.5.0 (mermaid already uses 3.5.0). Remove this once monaco-editor itself depends on >= 3.5.0.
+  dompurify: 3.5.0
+
 patchedDependencies:
   # node-pty on Windows, patched in two places:
   # - When it ends a terminal, it starts a helper (conpty_console_list_agent) without

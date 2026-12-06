@@ -110,7 +110,7 @@ async function viewOf(root: string, n: number): Promise<{ json: string } | { err
 export async function viewPullRequest(folder: unknown, text: unknown): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }> {
   if (typeof folder !== 'string' || !isAbsolute(folder)) return { ok: false, error: 'There is no folder.' }
   const asked = pullRequestAsked(text)
-  if (!asked) return { ok: false, error: 'Type a pull request’s number (#42) or its address.' }
+  if (!asked) return { ok: false, error: 'Enter a pull request number (#42) or URL.' }
   const root = await repositoryRoot(folder)
   if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
   const got = await viewOf(root, asked.number)
