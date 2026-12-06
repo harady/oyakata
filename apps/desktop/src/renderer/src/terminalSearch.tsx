@@ -9,6 +9,7 @@ import { openInBrowser } from './browserOpen'
 import { fileAddress, folderName, insidePath } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { ATTACH_EVENT, chatTakesFiles } from './attachments'
+import { useMenuDismiss } from './popup'
 
 /**
  * A search box over a session's terminal, at its top right. Typing finds as you go, marking
@@ -137,22 +138,7 @@ export function TerminalLinkMenu(props: {
     if (!box) return
     setAt({ left: Math.max(4, Math.min(props.x, window.innerWidth - box.width - 4)), top: Math.max(4, Math.min(props.y, window.innerHeight - box.height - 4)) })
   }, [props.x, props.y, isUrl, editors.length, props.fileActions])
-  useEffect(() => {
-    // Taken first: Esc closes the menu and must not reach the terminal, where it would stop the agent.
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
-      e.preventDefault()
-      e.stopPropagation()
-      onClose()
-    }
-    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener('mousedown', onDown, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      window.removeEventListener('mousedown', onDown, true)
-    }
-  }, [onClose])
+  useMenuDismiss(ref, onClose)
   const pick = (fn: () => void) => () => {
     onClose()
     fn()

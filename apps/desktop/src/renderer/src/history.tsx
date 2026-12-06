@@ -10,6 +10,7 @@ import { AgentMark } from './agentMark'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
 import { agoText } from './usage'
+import { useMenuDismiss } from './popup'
 
 export type HistoryScope = 'workbench' | 'project' | 'all'
 type HistorySort = 'updatedAt' | 'createdAt'
@@ -267,22 +268,10 @@ function HistoryMenu(props: {
   const { close, conversation: c } = props
   useEffect(() => {
     menu.current?.querySelector('button')?.focus()
-    const dismiss = (e: MouseEvent) => {
-      if (!menu.current?.contains(e.target as Node)) close(false)
-    }
-    const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing) return
-      e.preventDefault()
-      e.stopPropagation()
-      close(true)
-    }
-    window.addEventListener('mousedown', dismiss, true)
-    window.addEventListener('keydown', escape, true)
-    return () => {
-      window.removeEventListener('mousedown', dismiss, true)
-      window.removeEventListener('keydown', escape, true)
-    }
   }, [close])
+  // Esc puts the keyboard back where the menu was opened from; a click elsewhere leaves it there.
+  const dismiss = useCallback((by: 'key' | 'click') => close(by === 'key'), [close])
+  useMenuDismiss(menu, dismiss)
   const resume = planLaunch(
     { id: '', vendor: c.vendor, vendorSessionId: c.id, cwd: c.cwd, title: c.title, createdAt: c.createdAt },
     '',

@@ -31,6 +31,7 @@ import { useTranscriptViewOptions } from './chatViewState'
 import { handOffTargets } from './handoff'
 import { PULL_REQUEST_STATE_LABEL } from './badges'
 import { removeDetail } from './appHelpers'
+import { useMenuDismiss } from './popup'
 import type { ContinueIn, NewTabSearch, PaneMenuTarget, PullFilter } from './appTypes'
 
 /**
@@ -54,26 +55,6 @@ function OpenInItems(props: { folder: string; pick: (fn: () => void) => () => vo
       <hr />
     </>
   )
-}
-
-/** Closes a menu on Esc (taken first: it must not reach a terminal, where it would stop the agent) or a click outside it. */
-function useMenuDismiss(ref: React.RefObject<HTMLDivElement | null>, onClose: () => void, keyboardFrom?: HTMLElement): void {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
-      e.preventDefault()
-      e.stopPropagation()
-      onClose()
-      keyboardFrom?.focus()
-    }
-    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener('mousedown', onDown, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      window.removeEventListener('mousedown', onDown, true)
-    }
-  }, [ref, onClose, keyboardFrom])
 }
 
 export function PaneActionsMenu(props: {
@@ -534,22 +515,7 @@ export function TabMenu(props: {
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
-  useEffect(() => {
-    // Taken first: Esc closes the menu and must not reach a terminal, where it would stop the agent.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
-      e.preventDefault()
-      e.stopPropagation()
-      onClose()
-    }
-    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener('mousedown', onDown, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      window.removeEventListener('mousedown', onDown, true)
-    }
-  }, [onClose])
+  useMenuDismiss(ref, onClose)
   const view = props.session.view ?? 'terminal'
   // A terminal session's own ID; a chat has none to show.
   const showsSessionId = !props.session.draft && view === 'terminal' && !runsChatOnly(props.session)

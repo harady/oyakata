@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { actionsJobOf, checksMark, failingChecks, type CheckState, type PullRequest, type PullRequestActivityRow, type PullRequestCheck } from '@oyakata/core'
 import { GITHUB_REACTIONS, type PullRequestReviewComment } from '../../shared/api'
 import { t } from './i18n'
+import { useMenuDismiss } from './popup'
 
 const STATE_LABEL: Record<CheckState, string> = { pass: 'Passed', fail: 'Failed', pending: 'Running', skipped: 'Skipped', cancelled: 'Cancelled' }
 const STATE_ICON: Record<CheckState, string> = { pass: '✓', fail: '✕', pending: '●', skipped: '–', cancelled: '✕' }
@@ -242,22 +243,7 @@ function ChecksList(props: { root?: string; pr: PullRequest; checks: readonly Pu
   }, [job, props.root, pr.number])
   const [fixing, setFixing] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
-  useEffect(() => {
-    // Taken first: Esc closes the list and must not reach a terminal, where it would stop the agent.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing) return
-      e.preventDefault()
-      e.stopPropagation()
-      onClose()
-    }
-    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener('mousedown', onDown, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      window.removeEventListener('mousedown', onDown, true)
-    }
-  }, [onClose])
+  useMenuDismiss(ref, onClose)
   const failing = failingChecks(checks).length
   const fix = () => {
     setFixing(true)

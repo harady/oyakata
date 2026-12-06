@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cleanCommandPreviewUrl, cleanQuickCommand, QUICK_COMMAND_MAX, QUICK_COMMAND_NAME_MAX, type QuickCommand } from '@oyakata/core'
 import type { ProjectPreview } from '../../shared/api'
 import { t } from './i18n'
+import { useMenuDismiss } from './popup'
 
 export interface QuickCommandsTarget {
   sessionId: string
@@ -61,24 +62,7 @@ export function QuickCommandsMenu(props: {
     onClose()
     action()
   }
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return
-      event.preventDefault()
-      event.stopPropagation()
-      onClose()
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
-    }
-    const onDown = (event: MouseEvent) => {
-      if (!menu.current?.contains(event.target as Node)) onClose()
-    }
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener('mousedown', onDown, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      window.removeEventListener('mousedown', onDown, true)
-    }
-  }, [onClose, opener])
+  useMenuDismiss(menu, onClose, opener instanceof HTMLElement ? opener : undefined)
 
   return (
     <div className="options-menu tab-menu quick-commands-menu" role="dialog" aria-label={t('Quick commands')} ref={menu} style={position} onMouseDown={(event) => event.stopPropagation()}>
