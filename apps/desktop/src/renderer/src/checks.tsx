@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { actionsJobOf, checksMark, failingChecks, type CheckState, type PullRequest, type PullRequestActivityRow, type PullRequestCheck } from '@oyakata/core'
 import { GITHUB_REACTIONS, type PullRequestReviewComment } from '../../shared/api'
 import { t } from './i18n'
-import { useMenuDismiss } from './popup'
+import { placeInWindow, useMenuDismiss } from './popup'
 
 const STATE_LABEL: Record<CheckState, string> = { pass: 'Passed', fail: 'Failed', pending: 'Running', skipped: 'Skipped', cancelled: 'Cancelled' }
 const STATE_ICON: Record<CheckState, string> = { pass: '✓', fail: '✕', pending: '●', skipped: '–', cancelled: '✕' }
@@ -216,7 +216,7 @@ export function ChecksMark(props: { root?: string; pr: PullRequest; checks: read
         onClick={(e) => {
           e.stopPropagation()
           const r = e.currentTarget.getBoundingClientRect()
-          setAt(at ? null : { left: Math.min(r.left, window.innerWidth - 340), top: Math.min(r.bottom + 4, window.innerHeight - 280) })
+          setAt(at ? null : placeInWindow(r.left, r.bottom + 4, { width: 340, height: 280 }))
         }}
       >
         {mark === 'pass' ? '✓' : mark === 'fail' ? '✕' : '●'}

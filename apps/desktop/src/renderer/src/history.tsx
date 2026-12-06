@@ -10,7 +10,7 @@ import { AgentMark } from './agentMark'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
 import { agoText } from './usage'
-import { useMenuDismiss } from './popup'
+import { placeInWindow, useMenuDismiss } from './popup'
 
 export type HistoryScope = 'workbench' | 'project' | 'all'
 type HistorySort = 'updatedAt' | 'createdAt'
@@ -287,7 +287,7 @@ function HistoryMenu(props: {
       className="options-menu tab-menu"
       role="menu"
       aria-label={t('Conversation actions')}
-      style={{ left: Math.min(props.at.x, window.innerWidth - 248), top: Math.max(8, Math.min(props.at.y, window.innerHeight - 220)), maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' }}
+      style={{ ...placeInWindow(props.at.x, props.at.y, { width: 248, height: 220 }, 8), maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' }}
       onKeyDown={(e) => menuKeys(e.nativeEvent)}
     >
       <MenuList>

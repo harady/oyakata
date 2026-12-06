@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cleanCommandPreviewUrl, cleanQuickCommand, QUICK_COMMAND_MAX, QUICK_COMMAND_NAME_MAX, type QuickCommand } from '@oyakata/core'
 import type { ProjectPreview } from '../../shared/api'
 import { t } from './i18n'
-import { useMenuDismiss } from './popup'
+import { placeInWindow, useMenuDismiss } from './popup'
 
 export interface QuickCommandsTarget {
   sessionId: string
@@ -50,7 +50,7 @@ export function QuickCommandsMenu(props: {
   }, [previewFolder])
   useLayoutEffect(() => {
     const box = menu.current?.getBoundingClientRect()
-    if (box) setPosition({ left: Math.max(4, Math.min(x, window.innerWidth - box.width - 4)), top: Math.max(4, Math.min(y, window.innerHeight - box.height - 4)) })
+    if (box) setPosition(placeInWindow(x, y, { width: box.width + 4, height: box.height + 4 }))
   }, [x, y, editing, count, failed, invalidPreview, previews.invalid])
   useLayoutEffect(() => {
     if (!editing && !menu.current?.contains(document.activeElement)) {

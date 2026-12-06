@@ -9,7 +9,7 @@ import { openInBrowser } from './browserOpen'
 import { fileAddress, folderName, insidePath } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { ATTACH_EVENT, chatTakesFiles } from './attachments'
-import { useMenuDismiss } from './popup'
+import { placeInWindow, useMenuDismiss } from './popup'
 
 /**
  * A search box over a session's terminal, at its top right. Typing finds as you go, marking
@@ -136,7 +136,7 @@ export function TerminalLinkMenu(props: {
   useLayoutEffect(() => {
     const box = ref.current?.getBoundingClientRect()
     if (!box) return
-    setAt({ left: Math.max(4, Math.min(props.x, window.innerWidth - box.width - 4)), top: Math.max(4, Math.min(props.y, window.innerHeight - box.height - 4)) })
+    setAt(placeInWindow(props.x, props.y, { width: box.width + 4, height: box.height + 4 }))
   }, [props.x, props.y, isUrl, editors.length, props.fileActions])
   useMenuDismiss(ref, onClose)
   const pick = (fn: () => void) => () => {

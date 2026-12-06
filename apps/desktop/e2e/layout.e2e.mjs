@@ -391,6 +391,17 @@ try {
   await newTabMenu.getByRole('menuitem', { name: 'New browser tab' }).click()
   await alpha2.locator('.web-tab').nth(1).waitFor()
   check('the new-tab menu also opens with the keyboard', await alpha2.locator('.web-tab').count() === 2)
+  // Opened at the window's bottom-right corner, a tab's menu still shows whole.
+  const corner = await page.evaluate(() => ({ x: window.innerWidth - 2, y: window.innerHeight - 2 }))
+  await alpha2.locator('.tab', { hasText: 'Shell alpha' }).dispatchEvent('contextmenu', { clientX: corner.x, clientY: corner.y, button: 2 })
+  const cornerMenu = page.locator('.tab-menu[aria-label="Tab"]')
+  await cornerMenu.waitFor()
+  const cornerBox = await cornerMenu.boundingBox()
+  check('a menu opened at the window corner stays inside the window', !!cornerBox && cornerBox.x >= 0 && cornerBox.y >= 0 &&
+    cornerBox.x + cornerBox.width <= corner.x + 2 && cornerBox.y + cornerBox.height <= corner.y + 2,
+    JSON.stringify({ cornerBox, corner }))
+  await page.keyboard.press('Escape')
+  await cornerMenu.waitFor({ state: 'detached' })
   await alpha2.locator('.web-tab').first().click({ button: 'right' })
   const tabActions = page.getByRole('menu', { name: 'Tab actions' })
   await tabActions.getByRole('menuitem', { name: 'Close tabs to the right' }).click()

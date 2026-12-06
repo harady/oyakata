@@ -24,3 +24,15 @@ export function useMenuDismiss(ref: RefObject<HTMLElement | null>, onClose: (by:
     }
   }, [ref, onClose, keyboardFrom])
 }
+
+/**
+ * Where a menu opened at a point goes so that it stays inside the window: moved back from the right
+ * and bottom edges by `room` (its width and height, with a little space), and kept `margin` from the
+ * left and top ones.
+ */
+export function placeInWindow(x: number, y: number, room: { width: number; height: number }, margin = 4): { left: number; top: number } {
+  return {
+    left: Math.max(margin, Math.min(x, window.innerWidth - room.width)),
+    top: Math.max(margin, Math.min(y, window.innerHeight - room.height)),
+  }
+}
