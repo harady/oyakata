@@ -590,3 +590,26 @@ export function nestPastConversations<C extends Pick<PastConversation, 'vendor' 
   for (const c of list) place(c, 0)
   return out
 }
+
+/** A folder as a key for telling two spellings of one folder apart. */
+export function folderKey(folder: string): string {
+  return folder.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+}
+
+/**
+ * The folders the agents' conversations were begun in, newest first, each once, for the New
+ * session page to offer where the app's own history has few. Runs a schedule began, and folders
+ * Claude Code made for its own worktrees (it names them itself), are not what a person chose.
+ */
+export function foldersOfConversations(list: readonly Pick<PastConversation, 'cwd' | 'updatedAt' | 'scheduledTask'>[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const c of [...list].sort((a, b) => b.updatedAt - a.updatedAt)) {
+    if (c.scheduledTask || !c.cwd || /[\\/]\.claude[\\/]worktrees[\\/]/.test(c.cwd)) continue
+    const key = folderKey(c.cwd)
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(c.cwd)
+  }
+  return out
+}

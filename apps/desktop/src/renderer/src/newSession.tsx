@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import {
+  folderKey,
   folderName,
   canStartAsChat,
   cleanCommitId,
@@ -150,7 +151,21 @@ export function NewSessionPage(props: {
   // A worktree's folder is listed as its repository's main folder (the worktree itself is chosen
   // in the worktree menu below).
   const shownFolder = inTree && trees ? trees.root : session.cwd
-  const folders = shownFolder && !props.folders.includes(shownFolder) ? [shownFolder, ...props.folders] : props.folders
+  // Where this app's own history has few folders, those the agents' recent conversations began in
+  // (still there, read only) follow, up to RECENT_FOLDERS in all, so a first session is not left
+  // with an empty list.
+  const [agentFolders, setAgentFolders] = useState<readonly string[]>([])
+  const haveFew = props.folders.length < RECENT_FOLDERS
+  useEffect(() => {
+    if (!haveFew) return
+    let live = true
+    void window.oyakata.recentAgentFolders().then((list) => live && setAgentFolders(list)).catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [haveFew])
+  const ownFolders = haveFew ? withAgentFolders(props.folders, agentFolders, RECENT_FOLDERS) : props.folders
+  const folders = shownFolder && !ownFolders.includes(shownFolder) ? [shownFolder, ...ownFolders] : ownFolders
   // Chosen from the list, by click or by Enter in the search: the folder already chosen through
   // its worktree stays on that worktree.
   const pickListedFolder = (f: string | undefined) => {
@@ -661,6 +676,22 @@ function DefaultAgentMenu(props: { anchor: HTMLButtonElement; onClose: () => voi
       </button>
     </div>
   )
+}
+
+/** How many folders the list offers at most when the agents' own history fills it (as Claude Code's desktop app offers). */
+const RECENT_FOLDERS = 8
+
+/** The app's own folders, then the agents' that are not among them, up to `limit` in all. */
+function withAgentFolders(own: readonly string[], agents: readonly string[], limit: number): string[] {
+  const seen = new Set(own.map(folderKey))
+  const out = [...own]
+  for (const folder of agents) {
+    if (out.length >= limit) break
+    if (seen.has(folderKey(folder))) continue
+    seen.add(folderKey(folder))
+    out.push(folder)
+  }
+  return out
 }
 
 /**
