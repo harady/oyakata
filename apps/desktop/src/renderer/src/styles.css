@@ -891,7 +891,7 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-working-doing { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 /* Option chips at the bottom right of a pane */
-.pane-foot { display: flex; justify-content: flex-end; align-items: center; gap: 4px; padding: 2px 6px 4px; background: var(--panel); min-width: 0; }
+.pane-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0 4px; padding: 2px 6px 4px; background: var(--panel); min-width: 0; }
 .chip-wrap { min-width: 0; }
 .options-chip { border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 6px; padding: 1px 8px; font-size: 12px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .options-chip:hover, .options-chip[aria-expanded='true'] { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
