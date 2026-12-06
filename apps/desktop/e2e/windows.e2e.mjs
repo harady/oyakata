@@ -98,6 +98,8 @@ try {
   const first = await app.firstWindow()
   const wbRow = (page, name) => page.locator('.workbench-list li', { hasText: name })
   await first.waitForSelector('.sidebar')
+  // The app's page runs in a sandboxed process: its preload uses only the electron module, so a page that went wrong could not reach Node.
+  check('the app page runs sandboxed, isolated and without Node', await app.evaluate(({ BrowserWindow }) => { const p = BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences(); return p.sandbox === true && p.contextIsolation === true && !p.nodeIntegration }))
   check('the first window draws its workbench’s session', await until(async () => (await termText(first)).includes('shell-ready s_one')), JSON.stringify((await termText(first)).slice(0, 300)))
 
   // An auxiliary terminal window moves the drawing itself. Input and output remain in the
