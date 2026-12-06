@@ -36,7 +36,7 @@ The first release: a desktop workbench for running coding agents from several ve
 - Split the window freely (drag borders, drop sessions on pane edges), make the panes the same size at once, and switch between workbenches without stopping anything.
 - Sessions run in a separate host process, so an update can be installed while they keep going.
 - Closing the window leaves the app running in the notification area; **Quit completely** ends it. Quitting while an agent works asks first.
-- A jump palette (Ctrl+Shift+J) goes to any session, those waiting for you first, and keyboard shortcuts cover the common actions (Ctrl+/ lists them).
+- A jump palette (Ctrl+J) goes to any session, those waiting for you first, and keyboard shortcuts cover the common actions (Ctrl+/ lists them).
 - Pin sessions to the top of the list, rename them from their tab, and archive them (stopped and put away, conversation kept).
 
 **Git and GitHub**
