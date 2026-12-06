@@ -334,6 +334,7 @@ try {
   await linkedIssue.click()
   check('the sidebar link opens the saved issue', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestOpened)) === issueUrl))
   await page.locator('.pane .tab.on').click({ button: 'right' })
+  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Copy', exact: true }).hover()
   await page.locator('.tab-menu .menu-item', { hasText: 'Copy branch name' }).click()
   check('the tab’s menu copies the branch name', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestClipboard)) === tree.branch))
   await shot('worktree-2-started.png')
@@ -344,6 +345,7 @@ try {
   const startedRunning = () => page.evaluate((id) => window.oyakata.adoptable(id), started.id)
   await page.locator('.pane .tab.on').click({ button: 'right' })
   const popupOpened = app.waitForEvent('window')
+  await page.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
   await page.getByRole('menu', { name: 'Tab', exact: true }).getByText('Open terminal in new window', { exact: true }).click()
   const popup = await popupOpened
   const dock = popup.getByRole('button', { name: 'Return terminal to pane' })
@@ -510,8 +512,8 @@ try {
 
   // Handed off from a session in a worktree: the new one works there too, and keeps it while it is there.
   await handedRow.click()
-  await page.getByRole('button', { name: 'Pane options' }).click()
-  await page.getByRole('menu', { name: 'Pane options' }).getByRole('menuitem', { name: 'Hand off to Codex' }).click()
+  await page.locator('.pane .tab.on').first().click({ button: 'right' })
+  await page.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitemradio', { name: 'Hand off to Codex' }).click()
   check('the session handed off to works in the same worktree', await until(page, async () => saved().sessions.some((s) => s.vendor === 'codex' && s.cwd === handed && s.worktree?.path === handed)), JSON.stringify(saved().sessions.map((s) => [s.vendor, s.cwd === handed, s.worktree?.path === handed])))
   const codex = saved().sessions.find((s) => s.vendor === 'codex' && s.cwd === handed)
   await questions.clear()
@@ -664,6 +666,7 @@ try {
   await page.locator('.sidebar .session', { hasText: 'Elsewhere' }).click({ button: 'right' })
   const rowMenu = page.locator('.session-menu')
   await rowMenu.waitFor({ timeout: 4000 }).catch(() => {})
+  await rowMenu.getByRole('menuitem', { name: 'Open in', exact: true }).hover()
   const labels = await rowMenu.locator('.mi-label').allInnerTexts()
   const fileManager = process.platform === 'win32' ? 'File Explorer' : process.platform === 'darwin' ? 'Finder' : 'File manager'
   check('a session’s menu offers to open it in an editor or the file manager', labels.includes('VS Code') && labels.includes(fileManager), labels.join(','))

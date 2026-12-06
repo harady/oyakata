@@ -213,6 +213,7 @@ import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
 import { isCompacting } from './compacting'
 import { MenuItem, MenuList, menuKeys, OPEN_CHIP_EVENT, SessionOptionsChips, setSkippingAllowed } from './agents'
+import { MenuSub } from './menuSub'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon } from './agentMark'
 import { AppMenu, useAppShortcuts } from './appMenu'
@@ -3898,11 +3899,14 @@ function OpenInItems(props: { folder: string; pick: (fn: () => void) => () => vo
   return (
     <>
       <hr />
-      <p className="menu-note">{t('Open in')}</p>
-      {editors.map((e) => (
-        <MenuItem key={e.id} label={e.label} onPick={props.pick(() => void openFileWith(props.folder, undefined, `editor:${e.id}`).then(say))} />
-      ))}
       <MenuItem label={fileManagerName()} onPick={props.pick(() => void window.oyakata.openFile(props.folder).then(say))} />
+      {editors.length > 0 && (
+        <MenuSub label={t('Open in')}>
+          {editors.map((e) => (
+            <MenuItem key={e.id} label={e.label} onPick={props.pick(() => void openFileWith(props.folder, undefined, `editor:${e.id}`).then(say))} />
+          ))}
+        </MenuSub>
+      )}
       <hr />
     </>
   )
@@ -4107,7 +4111,7 @@ function SessionRowMenu(props: {
       className="options-menu tab-menu session-menu"
       role="menu"
       aria-label={t('Session')}
-      style={{ left: Math.max(8, Math.min(props.at.x, window.innerWidth - 248)), top, maxHeight: `calc(100vh - ${top + 8}px)`, overflowY: 'auto' }}
+      style={{ left: Math.max(8, Math.min(props.at.x, window.innerWidth - 248)), top }}
       onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => menuKeys(e.nativeEvent)}
     >
@@ -4382,10 +4386,6 @@ function TabMenu(props: {
   /** Close the tabs to the left or right of this one; unset when there are none there. */
   onCloseLeft?: () => void
   onCloseRight?: () => void
-  /** Closes the pane; unset when it is the only one. */
-  onClosePane?: () => void
-  /** Shown with more than one pane. */
-  onEvenPanes?: () => void
   /** Stops this conversation and starts a new one in the same folder; unset when there is none to leave. */
   onNewConversation?: () => void
   /** The agents the conversation can be handed to; unset when it cannot be. */
@@ -4413,6 +4413,8 @@ function TabMenu(props: {
     }
   }, [onClose])
   const view = props.session.view ?? 'terminal'
+  // A terminal session's own ID; a chat has none to show.
+  const showsSessionId = !props.session.draft && view === 'terminal' && !runsChatOnly(props.session)
   const top = Math.max(4, Math.min(props.at.y, window.innerHeight - 230))
   const pick = (fn: () => void) => () => {
     fn()
@@ -4446,7 +4448,7 @@ function TabMenu(props: {
       className="options-menu tab-menu"
       role="menu"
       aria-label={t('Tab')}
-      style={{ left: Math.max(4, Math.min(props.at.x, window.innerWidth - 268)), top, maxHeight: window.innerHeight - top - 4, overflowY: 'auto' }}
+      style={{ left: Math.max(4, Math.min(props.at.x, window.innerWidth - 268)), top }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
@@ -4497,41 +4499,40 @@ function TabMenu(props: {
             <hr />
           </>
         )}
-        {messageName && (
-          <>
-            <MenuItem label={t('Copy message name')} detail={messageName} onPick={pick(() => window.oyakata.copyText(messageName))} />
-            <hr />
-          </>
-        )}
-        {!props.session.draft && view === 'terminal' && !runsChatOnly(props.session) && <MenuItem label={t('Copy session ID')}
-          onPick={pick(() => window.oyakata.copyText(props.session.id))} />}
-        {props.onOpenTerminalWindow && <MenuItem label={t('Open terminal in new window')} onPick={pick(props.onOpenTerminalWindow)} />}
-        {props.onQuickCommands && <MenuItem label={t('Quick commands…')} onPick={pick(props.onQuickCommands)} />}
-        {branch && folder && (
-          <>
-            {/* Read again as it is picked: an agent may have switched branches since the menu opened. */}
-            <MenuItem label={t('Copy branch name')} detail={branch} onPick={pick(() => void window.oyakata.gitHead(folder).then((head) => {
-              if (head && 'branch' in head) window.oyakata.copyText(head.branch)
-            }, () => {}))} />
-            <hr />
-          </>
+        {/* The rarer entries sit in lists beside their item, so the menu stays short. */}
+        {(messageName || showsSessionId || (branch && folder)) && (
+          <MenuSub label={t('Copy')}>
+            {messageName && <MenuItem label={t('Copy message name')} detail={messageName} onPick={pick(() => window.oyakata.copyText(messageName))} />}
+            {showsSessionId && <MenuItem label={t('Copy session ID')} onPick={pick(() => window.oyakata.copyText(props.session.id))} />}
+            {branch && folder && (
+              /* Read again as it is picked: an agent may have switched branches since the menu opened. */
+              <MenuItem label={t('Copy branch name')} detail={branch} onPick={pick(() => void window.oyakata.gitHead(folder).then((head) => {
+                if (head && 'branch' in head) window.oyakata.copyText(head.branch)
+              }, () => {}))} />
+            )}
+          </MenuSub>
         )}
         {!props.session.draft && <OpenInItems folder={props.session.cwd} pick={pick} />}
-        {props.onOpenShell && <MenuItem label={t('Open terminal here')} onPick={pick(() => props.onOpenShell?.())} />}
-        {props.onOpenShell && view === 'terminal' && !runsChatOnly(props.session) && (
-          <>
-            <MenuItem label={t('Split terminal right')} onPick={pick(() => props.onOpenShell?.('right'))} />
-            <MenuItem label={t('Split terminal down')} onPick={pick(() => props.onOpenShell?.('bottom'))} />
-          </>
+        {(props.onOpenTerminalWindow || props.onOpenShell || props.onQuickCommands) && (
+          <MenuSub label={t('Terminal')}>
+            {props.onOpenTerminalWindow && <MenuItem label={t('Open terminal in new window')} onPick={pick(props.onOpenTerminalWindow)} />}
+            {props.onOpenShell && <MenuItem label={t('Open terminal here')} onPick={pick(() => props.onOpenShell?.())} />}
+            {props.onOpenShell && view === 'terminal' && !runsChatOnly(props.session) && (
+              <>
+                <MenuItem label={t('Split terminal right')} onPick={pick(() => props.onOpenShell?.('right'))} />
+                <MenuItem label={t('Split terminal down')} onPick={pick(() => props.onOpenShell?.('bottom'))} />
+              </>
+            )}
+            {props.onQuickCommands && <MenuItem label={t('Quick commands…')} onPick={pick(props.onQuickCommands)} />}
+          </MenuSub>
         )}
-        {props.onNewConversation && <MenuItem label={t('New conversation')} onPick={pick(props.onNewConversation)} />}
+        <hr />
+        {props.onNewConversation && <MenuItem label={t('New conversation in this session')} onPick={pick(props.onNewConversation)} />}
         {props.handOffTargets?.map((v) => <MenuItem key={v.id} label={t('Hand off to {agent}', { agent: v.label })} onPick={pick(() => props.onHandOff?.(v.id))} />)}
         <MenuItem label={t('Close tab')} detail={`Ctrl+W · ${t('The session keeps running')}`} onPick={pick(props.onCloseTab)} />
         {props.onCloseOthers && <MenuItem label={t('Close other tabs')} onPick={pick(props.onCloseOthers)} />}
         {props.onCloseLeft && <MenuItem label={t('Close tabs to the left')} onPick={pick(props.onCloseLeft)} />}
         {props.onCloseRight && <MenuItem label={t('Close tabs to the right')} onPick={pick(props.onCloseRight)} />}
-        {props.onEvenPanes && <MenuItem label={t('Make the panes the same size')} detail="Ctrl+Shift+B" onPick={pick(props.onEvenPanes)} />}
-        {props.onClosePane && <MenuItem label={t('Close pane')} detail="Ctrl+Shift+W" onPick={pick(props.onClosePane)} />}
       </MenuList>
     </div>
   )
@@ -4841,16 +4842,8 @@ function Pane(props: {
     </button>
   )
   const canOpenShell = session && !isDraft && session.cwd && !props.folderGone
-  const sessionShown = session && !isDraft && !shownFile && !shownPage && !props.shownScheduled
-  const canStartFresh = sessionShown && !!session.vendorSessionId && canResume(session.vendor) && ['running', 'waiting', 'exited'].includes(props.status)
-  const handOffTo = sessionShown && !!session.vendorSessionId && canHandOffFrom(session.vendor) ? handOffTargets(session.vendor) : []
-  const startFresh = () => {
-    if (!session) return
-    if (confirm(t('Start a new conversation in "{title}"? The current one will no longer be resumed here.', { title: session.title }))) props.onStartFresh(session)
-  }
+  // The pane's own options only: what is about the session is in its tab's menu.
   const moreActions = [
-    ...(canStartFresh ? [{ label: t('New conversation'), run: startFresh }] : []),
-    ...handOffTo.map((v) => ({ label: t('Hand off to {agent}', { agent: v.label }), run: () => session && props.onHandOff(session, v.id) })),
     { label: t('Split right'), run: () => props.onSplit('right') },
     { label: t('Split down'), run: () => props.onSplit('bottom') },
     ...(props.canClosePane ? [{ label: t('Make the panes the same size'), run: props.onEvenPanes }] : []),
@@ -5125,8 +5118,6 @@ function Pane(props: {
           onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
           onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
           onCloseRight={menuIndex >= 0 && menuIndex < props.tabIds.length - 1 ? () => props.onCloseTabsBeside(menuSession.id, 'right') : undefined}
-          onClosePane={props.canClosePane ? props.onClose : undefined}
-          onEvenPanes={props.canClosePane ? props.onEvenPanes : undefined}
           onNewConversation={!menuSession.draft && menuSession.vendorSessionId && canResume(menuSession.vendor) && ['running', 'waiting', 'exited'].includes(props.statusOf(menuSession.id)) ? () => {
             if (confirm(t('Start a new conversation in "{title}"? The current one will no longer be resumed here.', { title: menuSession.title }))) props.onStartFresh(menuSession)
           } : undefined}

@@ -240,9 +240,9 @@ try {
   // The panes made the same size, once: from a tab's right-click menu, and with Ctrl+Shift+B.
   const sizesOf = (n) => (n.kind === 'pane' ? [] : [n.sizes.map((s) => Math.round(s * 100) / 100), ...n.children.flatMap(sizesOf)])
   const uneven = JSON.stringify(sizesOf(saved()))
-  await page.locator('.tab-title', { hasText: 'Shell alpha' }).click({ button: 'right' })
-  const evenItem = page.locator('.tab-menu .menu-item', { hasText: 'Make the panes the same size' })
-  check('a tab’s menu offers to make the panes the same size', (await evenItem.count()) === 1)
+  await page.locator('.pane', { has: page.locator('.tab-title', { hasText: 'Shell alpha' }) }).locator('button[aria-label="Pane options"]').click()
+  const evenItem = page.getByRole('menuitem', { name: 'Make the panes the same size' })
+  check('the pane’s options offer to make the panes the same size', (await evenItem.count()) === 1)
   await evenItem.click()
   await settle(page)
   check('it does (two rows half and half, the two panes in the first half and half)', JSON.stringify(sizesOf(saved())) === '[[0.5,0.5],[0.5,0.5]]', `${uneven} → ${JSON.stringify(sizesOf(saved()))}`)
