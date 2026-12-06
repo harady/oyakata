@@ -11,7 +11,7 @@ import { appState, savedSettings } from './appState'
 import { type AttentionNote, seen } from './attention'
 import { guardWebviews } from './browser'
 import { unwatchChatsOf } from './chatWatch'
-import { saveDiagnosticBundle } from './diagnostics'
+import { agentVersionLines, saveDiagnosticBundle } from './diagnostics'
 import { type AppWindow, appWindows, baseWindowTitle, closesToTray, hiddenWindow, leadWindow, openWindows, phoneActs, productName, ptys, send, statuses, terminalWindows, ui, viewers } from './mainContext'
 import { openLocalPath, openUrl } from './outsideApp'
 import { askToQuit, confirmDiscardFileEdits, finishFileSaves, forgetQuitQuestion, quitNow, quitState } from './quit'
@@ -80,14 +80,14 @@ export function runMenuAction(action: unknown, w: BrowserWindow | null): void {
       void saveDiagnosticBundle(w, { state: appState(), statusOf: (id) => statuses.get(id)?.status }, hiddenWindow, ui.language === 'ja')
       return
     case 'copyProblemReport':
-      copyToClipboard(problemReportDraft(aboutFacts()))
+      void agentVersionLines(appState()).then((agents) => copyToClipboard(problemReportDraft(aboutFacts(), agents)))
       return
-    case 'reportProblem': {
-      const url = problemReportUrl(aboutFacts())
-      if (!url) return
-      void openUrl(url)
+    case 'reportProblem':
+      void agentVersionLines(appState()).then((agents) => {
+        const url = problemReportUrl(aboutFacts(), undefined, agents)
+        if (url) void openUrl(url)
+      })
       return
-    }
   }
 }
 
