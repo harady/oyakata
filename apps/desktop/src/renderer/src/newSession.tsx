@@ -773,7 +773,7 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
   if (readiness === 'unknown') {
     return (
       <p className="agent-next" role="note">
-        {check?.detail ? t('{program} did not answer in time.', { program: vendorProgram(props.vendor) }) : t('Could not check {program}.', { program: vendorProgram(props.vendor) })}{' '}
+        {check?.timedOut ? t('{program} did not answer in time.', { program: vendorProgram(props.vendor) }) : t('Could not check {program}.', { program: vendorProgram(props.vendor) })}{' '}
         <button type="button" className="link-button" disabled={props.checking} onClick={props.onCheckAgain}>
           {props.checking ? t('Checking…') : t('Check again')}
         </button>{' '}

@@ -125,7 +125,7 @@ try {
     page.evaluate((command) => window.oyakata.checkAgent('codex', command, true), hangs),
     agents.getByRole('radio', { name: /Grok/ }).filter({ hasText: 'Could not check' }).waitFor({ timeout: 40000 }).catch(() => {}),
   ])
-  check('one whose check gives no answer in time cannot be told, and is not taken as not installed', timedOut.readiness === 'unknown' && timedOut.installed === null && timedOut.detail === 'The check timed out.', `${JSON.stringify(timedOut)} after ${Math.round((Date.now() - started) / 1000)}s`)
+  check('one whose check gives no answer in time cannot be told, and is not taken as not installed', timedOut.readiness === 'unknown' && timedOut.installed === null && timedOut.detail === 'The check timed out.' && timedOut.timedOut === true, `${JSON.stringify(timedOut)} after ${Math.round((Date.now() - started) / 1000)}s`)
   check('one ready says nothing more', !(await hint('Claude')).some((h) => /sign|install|check/i.test(h)), (await hint('Claude')).join(','))
   check('one signed out says so', (await hint('Codex')).includes('Not signed in'))
   check('one whose check gives no answer says it could not be checked', (await hint('Grok')).includes('Could not check'))
