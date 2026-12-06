@@ -123,11 +123,9 @@ function wireIpc(): void {
     if (conversationId) emitVendorSession(id, conversationId)
     // `/clear`: the chat shows nothing at once; the new conversation is known with the next message.
     if (session && event.name === 'SessionEnd' && event.reason === 'clear' && session.vendor === 'claude') clearConversation(session)
-    // `/resume` back to the conversation just cleared: a hook that names it, or the end of the empty one (`reason: resume`).
-    if (session?.vendor === 'claude') {
-      if (conversationId) restoreConversation(session, conversationId)
-      else if (event.name === 'SessionEnd' && event.reason === 'resume') restoreConversation(session)
-    }
+    // `/resume` back to the conversation just cleared: a hook that names it says so. One that ends the empty
+    // conversation (`SessionEnd`, reason `resume`) does not say where it went, so it is not taken for it.
+    if (session?.vendor === 'claude' && conversationId) restoreConversation(session, conversationId)
   })
   window.oyakata.onAgentChildDescribed((id, agentId, description) => setChildren(id, describeChild(childrenOf(id), agentId, description)))
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))

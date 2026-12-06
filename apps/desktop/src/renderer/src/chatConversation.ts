@@ -155,8 +155,8 @@ export function clearConversation(session: Session): void {
  * reads that conversation again. Nothing was written under a new ID, so nothing else tells it.
  * Returns false when the session was not cleared, or is now in another conversation.
  */
-export function restoreConversation(session: Session, vendorSessionId: string | null = session.vendorSessionId ?? null): boolean {
-  if (!vendorSessionId || cleared.get(session.id) !== vendorSessionId) return false
+export function restoreConversation(session: Session, vendorSessionId: string): boolean {
+  if (cleared.get(session.id) !== vendorSessionId) return false
   cleared.delete(session.id)
   const c = conversations.get(session.id)
   if (!c || c.vendorSessionId !== vendorSessionId) return true

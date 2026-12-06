@@ -402,9 +402,9 @@ process.stdin.on('data', (d) => {
       box('')
       continue
     }
-    // '/resume' (picked in the terminal, not typed in the box) back to the conversation just cleared: the empty one ends, the old one is written to again.
+    // '/resume' (picked in the terminal, not typed in the box) back to the conversation just cleared: the empty one ends, and the old one's next hook names it again.
     if (text === 'resume the cleared one') {
-      void post('SessionEnd', { reason: 'resume' })
+      void post('SessionEnd', { reason: 'resume' }).then(() => post('Stop', {}))
       box('')
       continue
     }
