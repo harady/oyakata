@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { canSendDiffNote, STATUS_SHORT_LABEL, vendorById, type DiffNote, type SessionStatus, type VendorId } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
 import { t } from './i18n'
+import { useForAWhile } from './forAWhile'
 
 /** A session notes can be sent to. */
 export interface NoteTarget {
@@ -118,14 +119,7 @@ export function NotesBar(props: { notes: ChangesNotes }) {
   const { notes, targets } = props.notes
   const open = notes.filter(canSendDiffNote)
   const unsent = open.filter((n) => n.sentAt === undefined)
-  const [said, setSaid] = useState<string | null>(null)
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
-  const say = (text: string) => {
-    setSaid(text)
-    clearTimeout(timer.current)
-    timer.current = setTimeout(() => setSaid(null), 4000)
-  }
+  const [said, say] = useForAWhile<string>(4000)
   if (!notes.length) return null
   const ids = (unsent.length ? unsent : open).map((n) => n.id)
   return (
