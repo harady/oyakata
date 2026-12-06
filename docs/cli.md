@@ -52,7 +52,7 @@ Sends a message to another session's agent. It is typed into the agent once its 
 
 ### `oyakata session read <name> [--last <n>]`
 
-Prints the latest turns of a session's conversation, oldest first: what it was asked and what it answered (default 6 turns). Works for the agents whose conversation the app can read (Claude Code and Codex), and the session need not be running.
+Prints the latest turns of a session's conversation, oldest first: what it was asked and what it answered (default 6 turns). Works for the agents whose conversation the app can read (Claude Code, Codex, Grok Build and Antigravity), and the session need not be running.
 
 ### `oyakata session watch <name>`
 
