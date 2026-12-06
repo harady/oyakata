@@ -17,6 +17,12 @@ files:
 # cannot run from inside the asar archive. It has no prebuilds for Linux: there it is built from
 # source before packing (see the Linux job in release.yml).
 npmRebuild: false
+extraResources:
+  # The menu bar pictures (macOS), found beside the app by the tray.
+  - from: build
+    to: .
+    filter:
+      - trayTemplate*.png
 asarUnpack:
   - node_modules/node-pty/**
 win:

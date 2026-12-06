@@ -21,7 +21,7 @@
     "release:linux": "electron-vite build && electron-builder --linux --publish always",
     "perf": "node e2e/perf.mjs",
     "perf:big": "node e2e/perf-big.mjs",
-    "icons": "electron scripts/icons.cjs",
+    "icons": "electron scripts/icons.cjs branding/oyakata-icon-1024.png --tray branding/oyakata-tray-1024.png",
     "e2e": "node e2e/run-all.mjs"
   },
   "dependencies": {
