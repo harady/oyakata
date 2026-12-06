@@ -53,7 +53,7 @@ The first release: a desktop workbench for running coding agents from several ve
 
 ### Security and privacy
 - Agents are run as the vendor's own, unmodified CLIs, signed in the way the vendor provides. Oyakata never handles their sign-in and never edits their user-wide settings; hooks and status lines go only to the sessions it starts.
-- Usage counts are optional and limited to documented, allowlisted daily totals with a random installation ID (see `docs/telemetry.md`).
+- Usage counts can be turned off in Settings, and are limited to documented, allowlisted daily totals with a random installation ID (see `docs/telemetry.md`).
 
 ### Known limitations
 - The Windows installer is not code-signed yet, so SmartScreen asks the first time.
