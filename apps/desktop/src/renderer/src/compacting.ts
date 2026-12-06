@@ -1,14 +1,11 @@
 // The sessions compacting their conversation now, as their agents say (see core/compaction.ts).
 
 import { useSyncExternalStore } from 'react'
+import { createListeners } from './listeners'
 
 /** Each session compacting: from where in the count, and whether it began by itself (else it was asked to). */
 const compacting = new Map<string, { since: number; byItself: boolean }>()
-const listeners = new Set<() => void>()
-const subscribe = (listener: () => void) => {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
+const { subscribe, tell } = createListeners()
 
 let noted = 0
 /**
@@ -24,7 +21,7 @@ export function noteCompacting(sessionId: string, on: boolean, byItself = false)
   if (on ? was?.byItself === byItself : !was) return
   if (on) compacting.set(sessionId, { since: nextNoted(), byItself })
   else compacting.delete(sessionId)
-  for (const listener of listeners) listener()
+  tell()
 }
 
 export function isCompacting(sessionId: string): boolean {

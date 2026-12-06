@@ -1,7 +1,7 @@
 // The app's icon in the notification area (Windows) or the menu bar (macOS). Closing the
 // window leaves the app running there: the sessions go on, and so do the notifications and
 // keeping the computer awake. A click opens the window; its menu opens it or quits completely.
-import { app, Menu, Notification, Tray, type NativeImage } from 'electron'
+import { app, Menu, nativeImage, Notification, Tray, type NativeImage } from 'electron'
 import { dirname, join } from 'node:path'
 
 export interface TrayWords {
@@ -32,6 +32,14 @@ let test: TestTray | null = null
 
 /** The app's own icon, the one its taskbar button and shortcut show. */
 async function appIcon(): Promise<NativeImage> {
+  // macOS: the menu bar's own shape, in black, which the system draws in the bar's color.
+  if (process.platform === 'darwin') {
+    const shape = nativeImage.createFromPath(join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'build'), 'trayTemplate.png'))
+    if (!shape.isEmpty()) {
+      shape.setTemplateImage(true)
+      return shape
+    }
+  }
   // macOS: the app bundle, rather than the program inside it, carries the icon.
   const path = process.platform === 'darwin' ? join(dirname(process.execPath), '..', '..') : process.execPath
   const icon = await app.getFileIcon(path, { size: process.platform === 'darwin' ? 'small' : 'normal' })

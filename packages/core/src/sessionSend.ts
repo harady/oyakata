@@ -4,7 +4,8 @@
 // rest (its turn over), so it never lands in the middle of a turn or on a question it asks. Until
 // then the app holds it. This file decides what is asked and what is typed; the app does the rest.
 
-import { vendorById, VENDORS, type AppState, type Session, type VendorId } from './index.ts'
+import { allVendors, vendorById, type AppState, type Session, type VendorId } from './index.ts'
+import { vendorsWith } from './vendorAbilities.ts'
 import { STATUS_LABEL, type SessionStatus } from './status.ts'
 import type { PastTurn } from './history.ts'
 import { sessionsInLayout } from './layout.ts'
@@ -72,7 +73,7 @@ export const SESSION_READ_MAX_TURNS = 40
 /** The longest a turn is printed; the rest is cut. */
 export const SESSION_READ_TURN_CHARS = 4000
 /** The agents whose conversations can be read: those that keep them in files the app reads. */
-export const SESSION_READ_VENDORS = ['claude', 'codex'] as const
+export const SESSION_READ_VENDORS = vendorsWith('read')
 
 /** `oyakata session watch`: be told once when another session finishes its turn or waits for a person. */
 export interface SessionWatchRequest {
@@ -179,9 +180,10 @@ export function parseSessionRead(rest: readonly string[]): SessionReadRequest | 
 /** Why a session's conversation cannot be read, or null when it can. */
 export function sessionReadRefusal(session: Session): string | null {
   if (!(SESSION_READ_VENDORS as readonly string[]).includes(session.vendor)) {
-    return `oyakata: the conversation of "${session.title}" (${vendorById(session.vendor).label}) cannot be read; only those of Claude Code and Codex can`
+    return `oyakata: the conversation of "${session.title}" (${vendorById(session.vendor).label}) cannot be read; only those of Claude Code, Codex, Grok Build and Antigravity can`
   }
-  if (!session.vendorSessionId) return `oyakata: "${session.title}" has no conversation yet`
+  // Antigravity continues its folder's latest conversation: the app holds no ID of it, the folder finds it.
+  if (!session.vendorSessionId && session.vendor !== 'antigravity') return `oyakata: "${session.title}" has no conversation yet`
   return null
 }
 
@@ -361,7 +363,7 @@ export function parseSessionMail(text: string): SessionMailParts | null {
   }
   if (typeof from !== 'string') return null
   if (!agent) return { from, vendor: 'shell', body: shell![2]! }
-  const vendor = VENDORS.find((v) => v.label === agent[2])?.id
+  const vendor = allVendors().find((v) => v.label === agent[2])?.id
   return { from, agent: agent[2]!, ...(vendor ? { vendor } : {}), body: agent[3]! }
 }
 

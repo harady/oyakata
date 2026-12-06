@@ -5,6 +5,7 @@
 // (see sessionMail.ts in the app); this file decides what is asked and what is typed.
 
 import { vendorById, type Session, type VendorId } from './index.ts'
+import { vendorsWith } from './vendorAbilities.ts'
 import type { ContextUsage } from './agentInfo.ts'
 import type { SessionStatus } from './status.ts'
 
@@ -27,7 +28,7 @@ export interface SessionCommandAct {
 }
 
 /** The agents whose conversation can be compacted from another session. */
-export const SESSION_COMPACT_VENDORS = ['claude', 'codex'] as const
+export const SESSION_COMPACT_VENDORS = vendorsWith('compact')
 
 /** The longest "what to keep" taken. */
 export const SESSION_COMPACT_KEEP_MAX = 1000

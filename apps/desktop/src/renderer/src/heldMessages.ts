@@ -1,0 +1,73 @@
+// Messages typed while Claude Code works. It takes a message into its own queue and gives none back,
+// so the app keeps the text itself: it can be cancelled until the turn ends, when it is handed over
+// (or at once, on Send now). Kept outside the chat view, which is not on the page while another tab
+// of the pane or the terminal is shown.
+
+import { useSyncExternalStore } from 'react'
+import { chatTerminal } from './chatTerminal'
+import { createListeners } from './listeners'
+
+export interface HeldMessage {
+  id: number
+  text: string
+  vendor: string
+}
+
+const NONE: readonly HeldMessage[] = []
+const all = new Map<string, readonly HeldMessage[]>()
+const listeners = createListeners()
+let nextId = 1
+
+export function heldOf(sessionId: string): readonly HeldMessage[] {
+  return all.get(sessionId) ?? NONE
+}
+
+function setHeld(sessionId: string, list: readonly HeldMessage[]): void {
+  if (list.length) all.set(sessionId, list)
+  else all.delete(sessionId)
+  listeners.tell()
+}
+
+/** Keeps a message back, after those already kept. */
+export function holdMessage(sessionId: string, text: string, vendor: string): void {
+  setHeld(sessionId, [...heldOf(sessionId), { id: nextId++, text, vendor }])
+}
+
+/** Cancels one: it is never handed to the agent. */
+export function dropHeld(sessionId: string, id: number): void {
+  setHeld(sessionId, heldOf(sessionId).filter((m) => m.id !== id))
+}
+
+/** The messages kept back for a session, kept up to date. */
+export function useHeld(sessionId: string): readonly HeldMessage[] {
+  return useSyncExternalStore(listeners.subscribe, () => heldOf(sessionId))
+}
+
+/** What hands a batch over while the session's chat is on the page (it shows the messages as sent). */
+type Releaser = (batch: readonly HeldMessage[]) => Promise<void>
+const releasers = new Map<string, Releaser>()
+
+/** Sets how a session's chat takes over the messages it hands over; the returned function undoes it. */
+export function setReleaser(sessionId: string, releaser: Releaser): () => void {
+  releasers.set(sessionId, releaser)
+  return () => {
+    if (releasers.get(sessionId) === releaser) releasers.delete(sessionId)
+  }
+}
+
+/** Hands every kept message to the agent, in the order typed. Each goes once: they are taken first. */
+export async function releaseHeld(sessionId: string): Promise<void> {
+  const batch = heldOf(sessionId)
+  if (!batch.length) return
+  setHeld(sessionId, NONE)
+  const releaser = releasers.get(sessionId)
+  if (releaser) return releaser(batch)
+  // No chat on the page to show them: the conversation shows them once they are in.
+  for (const m of batch) {
+    try {
+      await chatTerminal().sendMessage(sessionId, m.text, m.vendor, [])
+    } catch {
+      // The session ended before the message arrived.
+    }
+  }
+}

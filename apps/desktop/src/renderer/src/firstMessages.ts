@@ -3,6 +3,8 @@
 // ready, or written to it straight away), it is told here, and the chat shows it as waiting
 // until the conversation has it.
 
+import { createListeners } from './listeners'
+
 export interface WaitingMessage {
   text: string
   /** Files attached to it. */
@@ -10,10 +12,8 @@ export interface WaitingMessage {
 }
 
 const waiting = new Map<string, WaitingMessage>()
-const listeners = new Set<() => void>()
-const tell = () => {
-  for (const l of listeners) l()
-}
+const listeners = createListeners()
+const tell = listeners.tell
 
 /** A session's first message is on its way to the agent. */
 export function firstMessageWaiting(sessionId: string, message: WaitingMessage): void {
@@ -33,6 +33,5 @@ export function waitingFirstMessage(sessionId: string): WaitingMessage | null {
 
 /** Calls `listener` when a first message starts or stops waiting, until the function returned is called. */
 export function onFirstMessage(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+  return listeners.subscribe(listener)
 }

@@ -1,8 +1,9 @@
 // A chat's conversation as read from the agent's own conversation file: followed while the chat
 // is shown, kept a while after it is hidden, and read from its end, in parts, or whole.
-import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { reduceChat, shedToolDetail, shownConversation, type ChatItem, type CodexChatTurn, type Session } from '@oyakata/core'
 import type { ChatOutline } from '../../shared/chatOutline'
+import { createListeners, type Listeners } from './listeners'
 
 /**
  * A session's conversation as read so far, and where in its file the reading got to. Kept while
@@ -36,7 +37,7 @@ interface Conversation {
   partAt: number | null
   /** An outline of the file is being asked for (see askOutline). */
   outlining: boolean
-  listeners: Set<() => void>
+  listeners: Listeners
   /** Chats showing it now. */
   shown: number
   hiddenSince: number
@@ -116,11 +117,63 @@ export async function readWhole(c: Conversation, toolIds: readonly string[]): Pr
   })
   if (!changed) return
   c.view = { ...c.view, items }
-  for (const l of c.listeners) l()
+  c.listeners.tell()
 }
 
 /** Conversations kept while no chat shows them. */
 const KEEP_HIDDEN = 8
+
+/**
+ * Sessions whose conversation was cleared (`/clear`) and the conversation they left: its chat is
+ * empty until the next message gives the session the new one (the agent writes that only then).
+ */
+const cleared = new Map<string, string>()
+
+/**
+ * Empties the chat of a session that has just cleared its conversation, rather than showing the
+ * old one until the next message. The old conversation stays in the history.
+ */
+export function clearConversation(session: Session): void {
+  const id = session.vendorSessionId
+  if (!id) return
+  cleared.set(session.id, id)
+  const c = conversations.get(session.id)
+  if (!c || c.vendorSessionId !== id) return
+  c.stop?.()
+  c.stop = () => {}
+  c.at = 0
+  c.before = 0
+  c.after = null
+  c.partAt = null
+  c.shortUpTo = 0
+  c.codexTurn.firstUserIn = null
+  c.view = { items: [], loaded: true, before: 0, after: null }
+  changed(c)
+}
+
+/**
+ * A cleared session came back to the conversation it cleared (`/resume` after `/clear`): the chat
+ * reads that conversation again. Nothing was written under a new ID, so nothing else tells it.
+ * Returns false when the session was not cleared, or is now in another conversation.
+ */
+export function restoreConversation(session: Session, vendorSessionId: string): boolean {
+  if (cleared.get(session.id) !== vendorSessionId) return false
+  cleared.delete(session.id)
+  const c = conversations.get(session.id)
+  if (!c || c.vendorSessionId !== vendorSessionId) return true
+  c.stop?.()
+  c.stop = null
+  c.at = 0
+  c.before = 0
+  c.after = null
+  c.partAt = null
+  c.shortUpTo = 0
+  c.codexTurn.firstUserIn = null
+  c.view = { items: [], loaded: false, before: 0, after: null }
+  changed(c)
+  if (c.shown > 0) follow(c)
+  return true
+}
 
 export function conversationFor(session: Session): Conversation {
   const vendorSessionId = session.vendorSessionId
@@ -140,7 +193,7 @@ export function conversationFor(session: Session): Conversation {
     after: null,
     partAt: null,
     outlining: false,
-    listeners: new Set(),
+    listeners: createListeners(),
     shown: 0,
     hiddenSince: 0,
     stop: null,
@@ -148,12 +201,15 @@ export function conversationFor(session: Session): Conversation {
     opened: new Set(),
     codexTurn: { firstUserIn: null },
   }
+  if (cleared.get(session.id) === vendorSessionId) c.stop = () => {}
+  else cleared.delete(session.id)
+  if (c.stop) c.view = { items: [], loaded: true, before: 0, after: null }
   conversations.set(session.id, c)
   return c
 }
 
 function changed(c: Conversation): void {
-  for (const l of c.listeners) l()
+  c.listeners.tell()
 }
 
 /**
@@ -345,14 +401,5 @@ export function useConversation(session: Session): ConversationView {
       trimConversations()
     }
   }, [c])
-  return useSyncExternalStore(
-    useCallback(
-      (on: () => void) => {
-        c.listeners.add(on)
-        return () => c.listeners.delete(on)
-      },
-      [c],
-    ),
-    () => c.view,
-  )
+  return useSyncExternalStore(c.listeners.subscribe, () => c.view)
 }

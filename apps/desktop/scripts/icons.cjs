@@ -1,7 +1,10 @@
 // Makes the app's icons for every system from one square picture (a PNG, 1024 × 1024 at best), with
 // Electron's own image functions, so nothing else needs installing:
 //
-//   pnpm icons path/to/icon-1024.png [--out <folder>]
+//   pnpm icons path/to/icon-1024.png [--tray path/to/tray-1024.png] [--out <folder>]
+//
+// --tray is a separate picture for the menu bar (its shape alone, with no base or shadow). Without
+// it the menu bar's shape is taken from the main picture, which only suits one with no base.
 //
 // writes into build/ (electron-builder's folder for them):
 //   icon.ico             Windows: the program, the installer and the notification area (16 to 256 px)
@@ -19,6 +22,8 @@ const { join, resolve } = require('node:path')
 // Elsewhere with --out <folder> (to look at them first).
 const outAt = process.argv.indexOf('--out')
 const out = outAt > 0 ? resolve(process.argv[outAt + 1]) : join(__dirname, '..', 'build')
+const trayAt = process.argv.indexOf('--tray')
+const traySource = trayAt > 0 ? resolve(process.argv[trayAt + 1]) : null
 
 function sized(image, px) {
   return image.resize({ width: px, height: px, quality: 'best' }).toPNG()
@@ -73,7 +78,7 @@ function silhouette(image, px) {
 }
 
 app.whenReady().then(() => {
-  const source = process.argv.slice(2).find((a) => a.toLowerCase().endsWith('.png'))
+  const source = process.argv.slice(2).find((a, i, all) => a.toLowerCase().endsWith('.png') && all[i - 1] !== '--tray')
   if (!source) {
     console.error('Give the picture: pnpm icons path/to/icon-1024.png')
     return app.exit(2)
@@ -105,8 +110,14 @@ app.whenReady().then(() => {
     ),
   )
   writeFileSync(join(out, 'icon.png'), sized(image, 512))
-  writeFileSync(join(out, 'trayTemplate.png'), silhouette(image, 16))
-  writeFileSync(join(out, 'trayTemplate@2x.png'), silhouette(image, 32))
+  const trayImage = traySource ? nativeImage.createFromPath(traySource) : image
+  const traySize = trayImage.getSize()
+  if (trayImage.isEmpty() || traySize.width !== traySize.height) {
+    console.error(`Not a square PNG: ${traySource}`)
+    return app.exit(2)
+  }
+  writeFileSync(join(out, 'trayTemplate.png'), silhouette(trayImage, 16))
+  writeFileSync(join(out, 'trayTemplate@2x.png'), silhouette(trayImage, 32))
   console.log(`Wrote ${out}: icon.ico, icon.icns, icon.png, trayTemplate.png, trayTemplate@2x.png`)
   app.exit(0)
 })

@@ -10,18 +10,29 @@ export const REPOSITORY_URL = 'https://github.com/harady/oyakata'
  */
 export const PROBLEM_REPORTS_URL: string | null = null
 
-/** A local draft with build facts that can also be shared by hand. */
-export function problemReportDraft(facts: AboutFacts): string {
-  return ['**What happened**', '', '', '**What you expected**', '', '', '**Steps to make it happen again**', '', '', '**Oyakata**', '', '```', ...aboutLines(facts), '```', ''].join('\n')
+/**
+ * A local draft with build facts that can also be shared by hand. `agents` are the coding agents
+ * in use and their versions, one line each. Nothing but these facts is put in: a diagnostic bundle
+ * is attached by the person, after looking through it.
+ */
+export function problemReportDraft(facts: AboutFacts, agents: readonly string[] = []): string {
+  return [
+    '**What happened**', '', '',
+    '**What you expected**', '', '',
+    '**Steps to make it happen again**', '', '',
+    '**Oyakata**', '', '```', ...aboutLines(facts), ...(agents.length ? ['', 'Agents:', ...agents] : []), '```', '',
+    '**Diagnostic bundle (optional)**', '',
+    'If the logs may help, choose Help › Save diagnostic bundle…, look through what it holds, and drag the zip file here. Nothing is sent unless you attach it.', '',
+  ].join('\n')
 }
 
 /**
  * The page to report a problem on, with the facts of this build filled in (the person adds what
  * happened); null while reports are not taken (see PROBLEM_REPORTS_URL).
  */
-export function problemReportUrl(facts: AboutFacts, reportsUrl: string | null = PROBLEM_REPORTS_URL): string | null {
+export function problemReportUrl(facts: AboutFacts, reportsUrl: string | null = PROBLEM_REPORTS_URL, agents: readonly string[] = []): string | null {
   if (!reportsUrl) return null
-  return `${reportsUrl}?${new URLSearchParams({ body: problemReportDraft(facts) }).toString()}`
+  return `${reportsUrl}?${new URLSearchParams({ body: problemReportDraft(facts, agents) }).toString()}`
 }
 
 export interface AboutFacts {

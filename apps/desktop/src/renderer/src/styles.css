@@ -272,12 +272,18 @@ button { cursor: pointer; }
 
 .layout-root { position: relative; display: flex; padding: 6px; min-height: 0; min-width: 0; }
 .layout-root > .pane, .layout-root > .split { flex: 1; }
-/* Dragging a tab: the outer edge of the layout takes it as a pane across the whole layout. */
-.edge-drop { position: absolute; z-index: 20; }
+/* Dragging a tab: the outer edge of the layout takes it as a pane across the whole layout. Not
+   the window's title bar while it does (the top band lies over its foot). */
+.edge-drop { position: absolute; z-index: 20; -webkit-app-region: no-drag; }
 .edge-drop-left, .edge-drop-right { top: 0; bottom: 0; width: 24px; }
 .edge-drop-top, .edge-drop-bottom { left: 24px; right: 24px; height: 24px; }
-.edge-drop-left { left: 0; } .edge-drop-right { right: 0; } .edge-drop-top { top: 0; } .edge-drop-bottom { bottom: 0; }
-.edge-shadow { position: absolute; z-index: 19; background: var(--drop); border: 2px solid var(--accent); border-radius: 8px; pointer-events: none; }
+.edge-drop-left { left: 0; } .edge-drop-right { right: 0; } .edge-drop-bottom { bottom: 0; }
+/* The top panes' tab rows run along the layout's top, so its band is above them, over the foot of
+   the top bar, and shows while a tab is dragged: nothing else says that part takes one. */
+.edge-drop-top { top: -16px; height: 22px; border: 1px dashed var(--accent); border-radius: 6px; background: var(--drop); }
+/* A tab row is its pane's, over the bands: a tab dropped on it goes into that pane, or moves among its tabs. */
+.app.dragging .pane-head.tabbed { z-index: 21; }
+.edge-shadow { position: absolute; z-index: 22; background: var(--drop); border: 2px solid var(--accent); border-radius: 8px; pointer-events: none; }
 .edge-shadow-left { top: 4px; bottom: 4px; left: 4px; width: 30%; }
 .edge-shadow-right { top: 4px; bottom: 4px; right: 4px; width: 30%; }
 .edge-shadow-top { left: 4px; right: 4px; top: 4px; height: 30%; }
@@ -712,6 +718,9 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-rewind { position: relative; display: flex; justify-content: flex-end; height: 18px; margin-top: -4px; }
 .chat-user-actions { display: flex; margin-top: -4px; }
 .chat-user-actions .chat-rewind { margin-top: 0; }
+/* When it was sent, first in the row, shown with the actions. */
+.chat-sent-at { align-self: center; padding: 0 6px; font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; opacity: 0; }
+.chat-user:hover .chat-sent-at, .chat-user-actions:focus-within .chat-sent-at { opacity: 1; }
 .chat-reply-actions, .md-table-actions { display: flex; justify-content: flex-end; height: 18px; }
 .chat-user-actions .code-copy, .chat-reply-actions .code-copy, .md-table-actions .code-copy { height: 18px; opacity: 0; }
 .chat-user:hover .chat-user-actions .code-copy, .md:hover .chat-reply-actions .code-copy,
@@ -885,7 +894,7 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-working-doing { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 /* Option chips at the bottom right of a pane */
-.pane-foot { display: flex; justify-content: flex-end; align-items: center; gap: 4px; padding: 2px 6px 4px; background: var(--panel); min-width: 0; }
+.pane-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0 4px; padding: 2px 6px 4px; background: var(--panel); min-width: 0; }
 .chip-wrap { min-width: 0; }
 .options-chip { border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 6px; padding: 1px 8px; font-size: 12px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .options-chip:hover, .options-chip[aria-expanded='true'] { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
@@ -896,6 +905,9 @@ button.p-branch:hover { text-decoration: underline; }
 .options-menu.scrolls { overflow-y: auto; }
 .options-menu.submenu { position: absolute; right: calc(100% + 6px); bottom: -4px; width: 220px; }
 .submenu-anchor { position: relative; }
+/* A list beside its item (right-click menus): to the right, or to the left when the screen's edge is near. */
+.options-menu.submenu.side { left: 100%; right: auto; top: -4px; bottom: auto; }
+.options-menu.submenu.side.flip { left: auto; right: 100%; }
 .menu-list { display: flex; flex-direction: column; }
 .tab-menu.quick-commands-menu { width: 360px; max-height: calc(100vh - 16px); overflow: auto; }
 .quick-commands-head { padding: 6px 8px; font-size: 12px; font-weight: 600; }
@@ -1096,6 +1108,8 @@ button.p-branch:hover { text-decoration: underline; }
 .other-agents { margin-top: 6px; font-size: 12px; }
 .other-agents > summary { cursor: pointer; color: var(--muted); padding: 2px 4px; }
 .other-agents ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.agent-add { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; margin-top: 8px; }
+.agent-add input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: Consolas, monospace; }
 .other-agents .pick-item { cursor: default; }
 .pi-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .pi-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1106,8 +1120,9 @@ button.p-branch:hover { text-decoration: underline; }
 .new-composer .composer-box { align-items: flex-end; }
 .composer-box .start { border-radius: 8px; padding: 4px 10px; white-space: nowrap; }
 .start kbd, .link-button kbd { font: inherit; font-size: 11px; opacity: .75; }
-.new-foot { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.new-chips { margin-left: auto; display: flex; align-items: center; gap: 4px; min-width: 0; }
+/* In a narrow pane the chips go onto a line of their own, and then onto more, rather than each being cut (as at the foot of a pane). */
+.new-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.new-chips { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 4px; min-width: 0; }
 .new-note { font-size: 12px; color: var(--ask); }
 .link-button { border: 0; background: none; color: var(--muted); padding: 2px 4px; font-size: 12px; border-radius: 6px; white-space: nowrap; }
 .link-button:hover:not(:disabled) { color: var(--ink); background: var(--off-soft); }
@@ -1331,7 +1346,11 @@ button.p-branch:hover { text-decoration: underline; }
 .shortcut-groups dl { margin: 0; }
 .shortcut-row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--off-soft); }
 .shortcut-row dt { min-width: 0; }
-.shortcut-row dd { margin: 0; flex-shrink: 0; }
+.shortcut-row dd { margin: 0; flex-shrink: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.shortcut-change { opacity: 0; }
+.shortcut-row:hover .shortcut-change, .shortcut-row:focus-within .shortcut-change { opacity: 1; }
+.shortcut-capture { width: 140px; }
+.shortcut-problem { flex-basis: 100%; text-align: right; color: var(--danger, #c0392b); font-size: 11px; }
 .shortcut-action { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
 .palette kbd { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--field); color: var(--ink); }
 .palette-input { margin: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 8px 12px; font: inherit; font-size: 14px; outline: 0; }
@@ -1387,6 +1406,9 @@ button.p-branch:hover { text-decoration: underline; }
 .s-pr.pr-draft { color: var(--muted); }
 .s-pr.pr-merged { color: var(--work); }
 .s-pr.pr-closed { color: var(--ask); }
+/* What the reviewers decided: a mark after the number (the words are in its tooltip). */
+.s-pr .pr-review-approved { color: var(--done); }
+.s-pr .pr-review-changes { color: var(--ask); }
 /* Renaming a session in place, as a workbench is renamed. */
 .session-edit { width: 100%; }
 /* Archived sessions, folded at the end of the list. */

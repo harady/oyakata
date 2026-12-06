@@ -9,6 +9,7 @@ import { openInBrowser } from './browserOpen'
 import { fileAddress, folderName, insidePath } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { ATTACH_EVENT, chatTakesFiles } from './attachments'
+import { useInWindow, useMenuDismiss } from './popup'
 
 /**
  * A search box over a session's terminal, at its top right. Typing finds as you go, marking
@@ -108,7 +109,7 @@ export function pathsOf(absolute: string, folder: string | undefined): { full: s
 /** Showing a file in its folder, in the words of the system's own file manager. */
 export function revealLabel(): string {
   const platform = window.oyakata.platform
-  return platform === 'win32' ? t('Reveal in File Explorer') : platform === 'darwin' ? t('Reveal in Finder') : t('Open Containing Folder')
+  return platform === 'win32' ? t('Reveal in File Explorer') : platform === 'darwin' ? t('Reveal in Finder') : t('Open containing folder')
 }
 
 /** Open or copy a link a terminal shows (a web address or a file), at the pointer. */
@@ -131,28 +132,8 @@ export function TerminalLinkMenu(props: {
   const isUrl = link.kind === 'url'
   const editors = useEditors()
   // Kept inside the window by its size as drawn (its items depend on the link), before it shows.
-  const [at, setAt] = useState({ left: props.x, top: props.y })
-  useLayoutEffect(() => {
-    const box = ref.current?.getBoundingClientRect()
-    if (!box) return
-    setAt({ left: Math.max(4, Math.min(props.x, window.innerWidth - box.width - 4)), top: Math.max(4, Math.min(props.y, window.innerHeight - box.height - 4)) })
-  }, [props.x, props.y, isUrl, editors.length, props.fileActions])
-  useEffect(() => {
-    // Taken first: Esc closes the menu and must not reach the terminal, where it would stop the agent.
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
-      e.preventDefault()
-      e.stopPropagation()
-      onClose()
-    }
-    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener('mousedown', onDown, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      window.removeEventListener('mousedown', onDown, true)
-    }
-  }, [onClose])
+  const at = useInWindow(ref, props.x, props.y)
+  useMenuDismiss(ref, onClose)
   const pick = (fn: () => void) => () => {
     onClose()
     fn()

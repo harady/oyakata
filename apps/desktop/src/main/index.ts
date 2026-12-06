@@ -1,15 +1,13 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, protocol, shell } from 'electron'
 // First of the app's own: it counts the window's calls to every handler set up after it.
 import { startProfile } from './debugProfile'
 import { editorById, editorUrl, installedEditors } from './editors'
 import { openLocalPath, openUrl, revealPath } from './outsideApp'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
-import { createHash } from 'node:crypto'
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, type Stats } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
-import { createConnection } from 'node:net'
-import { homedir, freemem, totalmem } from 'node:os'
-import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
+import { freemem, totalmem } from 'node:os'
+import { dirname, isAbsolute, join, relative } from 'node:path'
 import {
   applyStatePatch,
   createInitialState,
@@ -21,85 +19,44 @@ import {
   savedState,
   sessionOfConversation,
   type StatePatch,
-  type WindowPlace,
   parseState,
-  projectKey,
-  sessionsInLayout,
   MOBILE_PORT,
   mobileSnapshot,
   type MobileSnapshot,
-  type MobileAct,
-  type SessionMailAct,
   isMailNotNow,
   type MailNotNow,
-  type SessionCommandAct,
   type AppState,
-  claudeHookSettings,
   claudeRewindFilesArgs,
   CLAUDE_FILE_CHECKPOINTS_ENV,
-  VENDORS,
-  type AgentHookEvent,
-  parseEnvLines,
-  claudeStatusLineRelay,
-  pickClaudeStatusLine,
-  codexHookArgs,
-  codexHookRelay,
-  codexPermissionRelay,
-  isOwnGrokHookFile,
+  allVendors,
   conversationIdFromHook,
-  quoteShellArg,
-  CODEX_GUIDE_POINTER,
-  codexGuideConfig,
-  codexSetsDeveloperInstructions,
   cleanCommand,
   devDataFolderName,
   installsUpdatesOnQuit,
   compactsIdleClaude,
   parseSettings,
-  themeSetting,
-  parseClaudeStatusLineInfo,
   isNetworkPath,
   keepAwakeMode,
   type AppSettings,
-  type ContextUsage,
-  parseClaudePeer,
-  peerNameFor,
-  sessionEnv,
-  withCliEnv,
-  CLI_SESSION_VAR,
-  CLI_URL_VAR,
-  CLI_RUNTIME_VAR,
-  type ClaudePeer,
   type ApprovalAnswer,
   type VendorId,
-  WINDOW_DEFAULT_SIZE,
-  WINDOW_MIN_SIZE,
   subagentDescription,
   subagentMetaPath,
-  problemReportDraft,
-  problemReportUrl,
-  type ScheduledTask,
-  WORKBENCH_COLOR_HEX,
-  isWorkbenchColor,
 } from '@oyakata/core'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
-import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest, StatusSource, TailscaleState, TerminalSize } from '../shared/api'
-import { TERMINAL_WINDOW_PREFIX } from '../shared/api'
+import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest, TailscaleState } from '../shared/api'
 import { cleanAttachments, saveAttachment } from './attachments'
-import { WindowActs } from './windowActs'
 import { DraftAttachments } from './draftAttachments'
 import { discoveredCommands, findFileContents, folderFiles, imagePreview } from './composerSources'
+import { actInWindow, INTO_TURN_ACT_MS, phoneAct, scheduledDone, scheduledQueue, startScheduledRun } from './pageActs'
 import { projectTools } from './projectTools'
-import { stopHiddenRuns } from './hiddenRun'
-import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
-import { readCodexInfo, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
-import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
+import { watchGrokConversation } from './grokWatch'
+import { readCodexInfo, unwatchChat, watchChat } from './chatWatch'
+import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
 import { startMadeWorktrees, gitHead, missingFolders, worktreeOf } from './worktrees'
 import { sessionPath, previewProjectRoot } from './pathChecks'
-import { findGitBash, hasPosixShellForClaude, hasWindowsWslShell } from './shellLaunch'
-import { aboutFacts, showAbout } from './about'
-import { saveDiagnosticBundle } from './diagnostics'
+import { findGitBash, hasWindowsWslShell } from './shellLaunch'
 import { registerAgentCheckIpc } from './ipc/agentCheckIpc'
 import { registerBrowserIpc } from './ipc/browserIpc'
 import { registerChangesIpc } from './ipc/changesIpc'
@@ -108,53 +65,48 @@ import { hasDraftSession, registerDraftAttachmentsIpc } from './ipc/draftAttachm
 import { registerHistoryIpc } from './ipc/historyIpc'
 import { registerMobileIpc } from './ipc/mobileIpc'
 import { registerPtyIpc } from './ipc/ptyIpc'
-import { createSessionRuntime } from './sessionRuntime'
+import { agentEndedHere, createSessionRuntime, killSession, runsHere, sleepHiddenWorktree } from './sessionRuntime'
+import { claudeMessageName, contextOf, grokRecordSaid, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir, userEnv } from './sessionHooks'
 import { registerCodexHandoffIpc } from './codexHandoff'
 import { registerStreamIpc } from './ipc/streamIpc'
 import { registerUpdateIpc } from './ipc/updateIpc'
 import { registerWorktreeIpc } from './ipc/worktreeIpc'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { projectPreviews } from './projectPreviews'
-import { guardWebviews } from './browser'
 import { registerPullRequestsIpc } from './ipc/pullRequestsIpc'
 import { registerScheduledIpc } from './ipc/scheduledIpc'
 import { findPastClaudeConversation } from './history'
 import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from './claudeResume'
 import { copyFileToClipboard } from './fileClipboard'
-import { stopAllCodexWatches, stopWatchingCodexSession } from './codexSessions'
-import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
-import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, startKeepAwake, stopKeepAwake } from './keepAwake'
-import { clearUnread, delegated, noteStatus, seen, setUnread, startAttention, type AttentionNote } from './attention'
+import { stopWatchingCodexSession } from './codexSessions'
+import { startHookServer } from '../host/hookServer'
+import { keepAwakeStatus, setKeepAwakeMode, startKeepAwake } from './keepAwake'
+import { clearUnread, delegated, noteStatus, setUnread, startAttention } from './attention'
+import { countAgentStart, startTelemetry } from './telemetry'
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
-import { keepMailForNextStart, mailNotTaken, mailSessionStopped, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
-import { stopAsks } from './ask'
+import { mailNotTaken, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { firstRunSeen, isFirstRun } from './firstRun'
-import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
-import { currentCodexNames, stopWatchingCodexNames, watchCodexNames } from './codexNames'
-import { codexTurnEnded, readUsage, recordClaudeStatusLine, startUsage } from './usage'
-import { lookNow as lookAtScheduledTasks, startScheduledTasks, stopScheduledTasks, type ScheduledStart } from './scheduledTasks'
-import { initMobile, mobileApproval, startMobile, stopMobile } from './mobile'
+import { currentClaudeNames, watchClaudeNames } from './claudeNames'
+import { currentCodexNames, watchCodexNames } from './codexNames'
+import { codexTurnEnded, readUsage, startUsage } from './usage'
+import { lookNow as lookAtScheduledTasks, startScheduledTasks } from './scheduledTasks'
+import { initMobile, mobileApproval, startMobile } from './mobile'
 import { goOnTurn, readSystemRoom } from './goOnTurns'
-import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, windowsToOpen, type KeptEntry } from './windowPlace'
+import { windowsToOpen } from './windowPlace'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from './files'
-import { withDot } from './windowMark'
-import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
-import { builtInUpdateFolder, startUpdater, stopUpdater } from './updater'
+import { setTrayWords, startTray } from './tray'
+import { builtInUpdateFolder, startUpdater } from './updater'
 import {
   adoptable,
   hostHookKeys,
   initSessionHost,
   keepOnlySessions,
-  leaveSessionHost,
   prepareSessionHost,
-  sessionHostRunning,
-  endFound,
   foundTerminal,
   foundTerminalPids,
   onFoundStatus,
   setHostHookHandlers,
-  stopSessionHostAndWait,
   stopSessionHostForUninstall,
   type HookHandlers,
 } from './sessionHost'
@@ -162,7 +114,6 @@ import { electronRuntime } from './hostFiles'
 import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamSend } from './claudeStreamSessions'
 import { pipeCommand } from './pipeCommand'
-import { cancelCodexSideQuestion } from './codexSideQuestion'
 import { isAcpSession } from './acpSessions'
 import {
   codexServerStartMail,
@@ -175,11 +126,8 @@ import {
   appWindows,
   claudeSessions,
   codexSessions,
-  endedAgents,
   ending,
-  lastAgentInfo,
   leadWindow,
-  markTails,
   movingCodex,
   openWindows,
   ptys,
@@ -189,43 +137,31 @@ import {
   statuses,
   statusSources,
   stops,
-  terminalSizes,
   terminalWindows,
   unconfirmedCodex,
-  viewers,
   windowOf,
   type AppWindow,
+  isDevBuild,
+  productName,
+  baseWindowTitle,
+  hiddenWindow,
+  closesToTray,
+  PHONE_ACT_MS,
+  phoneActs,
+  ui,
 } from './mainContext'
+import { addViewer, inFront, workbenchShowsSession, readWorkbench, chatsShownChanged, phoneChats } from './viewers'
+import { copyToClipboard, runMenuAction, badge, createWindow, stateFor, shownElsewhere, showWorkbenchIn, settleWindows, showNotification, foldState, foldLater, showWindow, openWorkbenchWindow, trayWords, pagesUp } from './windowManager'
+import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, registerQuitCleanup } from './quit'
 import {
-  agentsWorkingChanged,
   appState,
   attentionChanged,
-  isWorkingStatus,
   keepState,
   noteWorking,
   savedSettings,
   statePath,
-  stateWriteOnItsWay,
   workingNow,
-  writeStateNow,
 } from './appState'
-
-/** Settings files left behind cleared, once the session host is found or started (see whenReady). */
-let oldSettingsCleared: Promise<void> = Promise.resolve()
-/** The app's own endpoint for the agents' hooks, run only when there is no session host to run it. */
-let ownHookServer: HookServer | null = null
-/** The session host's, made from the keys it gave (kept while they are the same). */
-let hostHooks: { keys: object; endpoints: HookServer } | null = null
-
-/** The sessions' hook addresses: the session host's endpoint (it keeps them while the app is away), or the app's own. */
-function hooks(): HookServer | null {
-  const keys = hostHookKeys()
-  if (!keys) return ownHookServer
-  if (hostHooks?.keys !== keys) hostHooks = { keys, endpoints: hookEndpoints(keys) }
-  return hostHooks.endpoints
-}
-/** The folder with the `oyakata` command, put first on each session's PATH. */
-let cliBinDir: string | null = null
 
 // Development and test hooks:
 //   OYAKATA_USER_DATA    use a separate data folder (keeps tests away from your real state)
@@ -244,9 +180,6 @@ let cliBinDir: string | null = null
  * data folder; a second launch focuses the first one. Each checkout has its
  * own data folder, so builds from two worktrees run side by side.
  */
-const isDevBuild = !app.isPackaged
-const productName = isDevBuild ? 'Oyakata Dev' : 'Oyakata'
-const baseWindowTitle = isDevBuild ? `${productName} (development build)` : productName
 app.setName(productName)
 if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_USER_DATA)
 else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), devDataFolderName(app.getAppPath())))
@@ -266,7 +199,6 @@ if (!isFirstInstance) {
   watchMainThread()
 }
 
-const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
 // A test run asked to (OYAKATA_NO_GPU=1, set by the gate while a person is at the computer) draws in
 // software, so the graphics card stays the person's. Otherwise it draws as the app does for real.
 if (hiddenWindow && process.env.OYAKATA_NO_GPU === '1') app.disableHardwareAcceleration()
@@ -284,16 +216,6 @@ if (hiddenWindow)
       // The log has it.
     }
   })
-/**
- * Closing the window leaves the app running, with its icon in the notification area (Windows)
- * or the menu bar (macOS): the sessions go on, and so do their notifications and keeping the
- * computer awake. Only quitting completely ends them. Linux, where such an icon often has no
- * place to show, quits on closing as before.
- */
-const closesToTray = process.platform === 'win32' || process.platform === 'darwin'
-/** Notifications shown lately, kept so they can be clicked (on screen or in the notification center). */
-const shownNotifications = new Set<Notification>()
-const KEPT_NOTIFICATIONS = 50
 
 /** The phone page's port: fixed, so Tailscale keeps serving it; a development build takes the next one, and a test any it is given. */
 function mobilePort(): number {
@@ -316,403 +238,8 @@ function testTailscaleState(): TailscaleState {
 /** What a phone is shown: the sessions as the state has them, with their status here. */
 function phoneSnapshot(): MobileSnapshot {
   const state = parseState(appState())
-  if (!state) return { sessions: [], language: uiLanguage }
-  return mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', uiLanguage)
-}
-
-/** Per-session settings files for agent hooks. Recreated on every launch. */
-function hooksDir(): string {
-  return join(app.getPath('userData'), 'session-hooks')
-}
-
-/** Each session's hook files live in a folder of their own. */
-function sessionHooksDir(sessionId: string): string {
-  return join(hooksDir(), sessionId.replace(/[^\w-]/g, '_'))
-}
-
-/**
- * Removes a file or folder of the app's own, if it can. A folder an agent still has a file
- * open in cannot always be removed at once on Windows (EBUSY, ENOTEMPTY): it is tried a few
- * more times, then left for the next start, which clears it again. It never throws, so
- * starting or quitting the app does not fail over a leftover file.
- */
-function removeQuietly(path: string): void {
-  try {
-    rmSync(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
-  } catch (err) {
-    console.warn(`Oyakata could not remove ${path}:`, err)
-  }
-}
-
-const sha256Hex = (text: string): string => createHash('sha256').update(text).digest('hex')
-
-/** How full each Claude Code session last said its context window was: when to compact it (see sessionMail.ts). */
-const lastContext = new Map<string, ContextUsage>()
-
-/** How full a session's context window is now, as its agent last said; undefined when it has not said. */
-function contextOf(sessionId: string): ContextUsage | undefined {
-  const said = lastContext.get(sessionId)
-  if (said) return said
-  const session = parseState(appState())?.sessions.find((s) => s.id === sessionId)
-  return session?.vendor === 'codex' && session.vendorSessionId ? readCodexInfo(session.vendorSessionId)?.context : undefined
-}
-
-/**
- * A Claude Code status line payload: the plan's usage, and what the session says about
- * itself (model, effort, fast mode, context), sent to the renderer when it changed.
- */
-function onStatusLine(payload: unknown, sessionId: string): void {
-  recordClaudeStatusLine(payload)
-  if (!sessionId || !ptys.has(sessionId)) return
-  const info = parseClaudeStatusLineInfo(payload)
-  if (!info) return
-  if (info.context) lastContext.set(sessionId, info.context)
-  const key = JSON.stringify(info)
-  if (lastAgentInfo.get(sessionId) === key) return
-  lastAgentInfo.set(sessionId, key)
-  send('agent:info', sessionId, info)
-}
-
-const readText = (file: string): string | null => {
-  try {
-    return readFileSync(file, 'utf8')
-  } catch {
-    return null
-  }
-}
-
-/** The name other Claude Code sessions send messages to for this conversation, from Claude Code's session files. */
-function claudeMessageName(vendorSessionId: string): string | null {
-  const dir = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'sessions')
-  let files: string[]
-  try {
-    files = readdirSync(dir).filter((f) => f.endsWith('.json'))
-  } catch {
-    return null
-  }
-  const peers: ClaudePeer[] = []
-  for (const f of files) {
-    const text = readText(join(dir, f))
-    // Cheap check first: most files are other conversations.
-    const peer = text?.includes(vendorSessionId) ? parseClaudePeer(text) : null
-    if (peer) peers.push(peer)
-  }
-  return peerNameFor(peers, vendorSessionId)
-}
-
-/**
- * Adds the usage relay as the session's status line (see
- * `claudeStatusLineRelay`). It runs the user's own status line, read from the
- * same settings files Claude Code reads, so the terminal shows what it did.
- */
-function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd: string, sessionId: string): void {
-  const hookServer = hooks()
-  if (!hookServer || !hasPosixShellForClaude()) return
-  const configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
-  const user = pickClaudeStatusLine([
-    readText(join(configDir, 'settings.json')),
-    readText(join(cwd, '.claude', 'settings.json')),
-    readText(join(cwd, '.claude', 'settings.local.json')),
-  ])
-  const files = { script: join(dir, 'statusline.sh'), userScript: join(dir, 'user-statusline.sh') }
-  const relay = claudeStatusLineRelay(hookServer.usageEndpoint(sessionId), user, files)
-  if (!relay) return
-  writeFileSync(files.script, relay.script, 'utf8')
-  if (relay.userScript) writeFileSync(files.userScript, relay.userScript, 'utf8')
-  settings.statusLine = relay.statusLine
-}
-
-/** The app's Claude Code plugin with the guide to the `oyakata` command (see agentGuide.ts); null until written, or if it cannot be. */
-let guidePluginDir: string | null = null
-
-/**
- * The pointer to the `oyakata` command's guide for a Codex session, or null when it is not given:
- * the session has no `oyakata` command, or Codex's own settings (the user's, or the folder's) set
- * developer instructions, which the app's would take the place of.
- */
-function codexGuidePointer(cwd: string): string | null {
-  if (!cliBinDir) return null
-  const home = process.env.CODEX_HOME || join(homedir(), '.codex')
-  const files = [join(home, 'config.toml')]
-  for (let dir = cwd, up = dirname(cwd); ; dir = up, up = dirname(up)) {
-    files.push(join(dir, '.codex', 'config.toml'))
-    if (up === dir) break
-  }
-  return files.some((f) => codexSetsDeveloperInstructions(readText(f) ?? '')) ? null : CODEX_GUIDE_POINTER
-}
-
-/**
- * A terminal agent's command, with the guide to the `oyakata` command for this session alone:
- * Claude Code loads the app's plugin with `--plugin-dir`; Codex gets the pointer with `-c`.
- * Nothing is written to their settings.
- */
-function withAgentGuide(command: string, req: SpawnRequest): string {
-  if (!command || !cliBinDir) return command
-  if (req.vendor === 'claude' && guidePluginDir) return `${command} --plugin-dir ${quoteShellArg(guidePluginDir, process.platform)}`
-  if (req.vendor === 'codex' && codexGuidePointer(req.cwd)) return `${command} -c ${quoteShellArg(codexGuideConfig(), process.platform)}`
-  return command
-}
-
-/** Vendors whose status is estimated from terminal activity when there are no hooks. */
-// Every agent but a plain shell: the ones known well get hooks, the others are told from the terminal.
-const AGENT_VENDORS = new Set(VENDORS.filter((v) => v.id !== 'shell').map((v) => v.id as string))
-
-/**
- * Adds status hooks to a vendor command and says where the status will come
- * from. Nothing is written to Claude Code's or Codex's config files:
- * - Claude Code: a settings file for this session, passed with `--settings`.
- * - Codex: `-c` overrides that point at a relay script for this session.
- * - Grok Build: none; its status is read from its record of the conversation (see grokWatch.ts).
- * Other vendors, and these two when their hooks cannot be set up, fall back
- * to activity-based status.
- */
-function withStatusHooks(req: SpawnRequest): { command: string; statusSource: StatusSource; settingsFile?: string } {
-  if (!req.command || !AGENT_VENDORS.has(req.vendor)) return { command: req.command, statusSource: 'none' }
-  const fallback = { command: req.command, statusSource: 'activity' as const }
-  const hookServer = hooks()
-  if (!hookServer || process.env.OYAKATA_STATUS_SOURCE === 'activity') {
-    // Without hooks, Claude Code still gets a settings file when fast mode is chosen.
-    if (req.vendor === 'claude' && req.fastMode !== undefined) {
-      const file = join(sessionHooksDir(req.sessionId), 'claude-settings.json')
-      mkdirSync(dirname(file), { recursive: true })
-      writeFileSync(file, JSON.stringify({ fastMode: req.fastMode }, null, 2), 'utf8')
-      return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource: 'activity', settingsFile: file }
-    }
-    return fallback
-  }
-  const dir = sessionHooksDir(req.sessionId)
-  const endpoint = hookServer.endpointFor(req.sessionId)
-  const statusHooks = Boolean(req.stream) || savedSettings().agentStatusHooks !== false
-  const statusSource = statusHooks ? 'hooks' : 'activity'
-  if (req.vendor === 'claude') {
-    const file = join(dir, 'claude-settings.json')
-    mkdirSync(dir, { recursive: true })
-    const settings: Record<string, unknown> = claudeHookSettings(endpoint, statusHooks)
-    addUsageStatusLine(settings, dir, existsSync(req.cwd) ? req.cwd : homedir(), req.sessionId)
-    // Settings passed with --settings hold for this session only; the user's own file is not touched.
-    if (req.fastMode !== undefined) settings.fastMode = req.fastMode
-    writeFileSync(file, JSON.stringify(settings, null, 2), 'utf8')
-    claudeSessions.add(req.sessionId)
-    return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource, settingsFile: file }
-  }
-  if (req.vendor === 'codex') {
-    const relay = codexHookRelay(endpoint, process.platform)
-    const permission = codexPermissionRelay(endpoint, process.platform)
-    const file = relay ? join(dir, relay.fileName) : null
-    const permissionFile = permission ? join(dir, permission.fileName) : null
-    const args = file && permissionFile ? codexHookArgs(file, process.platform, sha256Hex, permissionFile, statusHooks) : null
-    if (!relay || !permission || !file || !permissionFile || !args) return fallback
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(file, relay.content, 'utf8')
-    writeFileSync(permissionFile, permission.content, 'utf8')
-    if (process.platform !== 'win32') {
-      chmodSync(file, 0o755)
-      chmodSync(permissionFile, 0o755)
-    }
-    codexSessions.add(req.sessionId)
-    const quoted = args.map((a) => (a === '-c' ? a : quoteShellArg(a, process.platform)))
-    return { command: [req.command, ...quoted].join(' '), statusSource }
-  }
-  // Grok Build: the activity estimate until its record says more (see grokWatch.ts).
-  return fallback
-}
-
-/**
- * Takes away the Grok Build status hook files earlier versions placed in Grok's own settings
- * (`<GROK_HOME>/hooks`), and only those (see isOwnGrokHookFile): nothing of the app's goes there
- * any more. Only by an installed app, so a development build or a test leaves an installed one's
- * as they are until it is updated.
- */
-/** Where what Grok Build's record says goes: where its hooks' events went (set once the app is ready). */
-let grokHook: ((event: AgentEvent) => void) | null = null
-
-/**
- * What Grok Build's record of a session's conversation said: told as its hooks' events were (the
- * windows hear it), and to the terminal's status, as a hook naming no session is (one naming its
- * session is taken to have reached the session host first).
- */
-function grokRecordSaid(sessionId: string, hook: AgentHookEvent): void {
-  grokHook?.({ ...hook, sessionId })
-  ptys.get(sessionId)?.statusHook({ ...hook, sessionId: '' })
-}
-
-function removeOldGrokHooks(): void {
-  if (!app.isPackaged || hiddenWindow) return
-  const dir = join(process.env.GROK_HOME || join(homedir(), '.grok'), 'hooks')
-  let names: string[]
-  try {
-    names = readdirSync(dir)
-  } catch {
-    return
-  }
-  for (const name of names) if (isOwnGrokHookFile(name)) removeQuietly(join(dir, name))
-}
-
-function removeHookSettings(sessionId: string): void {
-  removeQuietly(sessionHooksDir(sessionId))
-}
-
-/** A page draws a session's terminal: from now on (live), or anew from what it printed lately. */
-function addViewer(sessionId: string, pageId: number, waiting: boolean): void {
-  let pages = viewers.get(sessionId)
-  if (!pages) viewers.set(sessionId, (pages = new Map()))
-  const had = pages.has(pageId)
-  pages.set(pageId, waiting ? 'replay' : 'live')
-  if (!had) tellOwners()
-}
-
-/** A page went (reloaded, crashed, closed): it draws no terminal any more. */
-function dropViewer(pageId: number): void {
-  let changed = false
-  for (const pages of viewers.values()) changed = pages.delete(pageId) || changed
-  if (changed) tellOwners()
-}
-
-/** What a session's terminal printed: live, to the pages drawing it; again (lately), to those waiting for it. */
-function terminalOutput(sessionId: string, data: string, again: boolean, size?: TerminalSize): void {
-  const pages = viewers.get(sessionId)
-  if (!pages) return
-  if (again && size && !terminalSizes.has(sessionId)) terminalSizes.set(sessionId, size)
-  const replaySize = again ? size ?? terminalSizes.get(sessionId) : undefined
-  for (const [pageId, state] of pages) {
-    if (state !== (again ? 'replay' : 'live')) continue
-    const w = appWindows.get(pageId)
-    if (!w || w.win.isDestroyed()) continue
-    w.win.webContents.send('pty:data', sessionId, data, again, replaySize)
-    if (again) pages.set(pageId, 'live')
-  }
-}
-
-/**
- * Each page is told the sessions whose terminal it looks after: those it was the first to draw
- * (of the pages open). Only that page does what is done to a terminal unasked (typing a name
- * into the agent, starting it again once its folder is back), so two windows drawing it do not
- * both do it.
- */
-function tellOwners(): void {
-  const owned = new Map<number, string[]>()
-  for (const [sessionId, pages] of viewers) {
-    const first = [...pages.keys()].find((id) => !!appWindows.get(id) && !appWindows.get(id)!.win.isDestroyed())
-    if (first !== undefined) owned.set(first, [...(owned.get(first) ?? []), sessionId])
-  }
-  for (const w of openWindows()) {
-    const owns = (owned.get(w.pageId) ?? []).sort()
-    if (owns.join('\n') === w.owns.join('\n')) continue
-    w.owns = owns
-    w.win.webContents.send('pty:owns', owns)
-  }
-}
-
-/** Whether the person can see the window: shown, not minimized, and in front (a test run's hidden window counts). */
-function inFront(w: BrowserWindow): boolean {
-  return !w.isDestroyed() && w.isVisible() && !w.isMinimized() && (hiddenWindow || w.isFocused())
-}
-
-/** A detached terminal leaves a button in the opener's pane. An open chat still shows the session. */
-function workbenchShowsSession(w: AppWindow, id: string): boolean {
-  return w.shown.has(id) && (terminalWindows.get(id)?.opener !== w.pageId || w.chats.includes(id))
-}
-
-function readWorkbench(w: AppWindow): void {
-  if (inFront(w.win)) seen([...w.shown].filter((id) => workbenchShowsSession(w, id)))
-}
-
-/** The sessions shown as chats in any window (Codex's prompts wait for a chat; see setChatsShown). */
-function chatsShownChanged(): void {
-  setChatsShown([...new Set([...openWindows().flatMap((w) => w.chats), ...[...phoneChats.values()].flat()])])
-}
-
-/** The sessions each phone shows as a chat now (see mobile.ts). */
-const phoneChats = new Map<string, string[]>()
-
-/** How long a phone's act may take before it counts as not done (or unsure, once its page took it). */
-const PHONE_ACT_MS = 20_000
-/**
- * What a phone asked to be done in a session's terminal (see MobileAct), and messages from other
- * sessions to type in (see sessionMail.ts), waiting for the page of the window that does it to
- * take it (phone:acts), each answered once (phone:act-done). Not taken within PHONE_ACT_MS (the
- * page still loading, say), one is taken back, never done later (see WindowActs).
- */
-const phoneActs = new WindowActs<MobileAct | SessionMailAct | SessionCommandAct, MailNotNow>(PHONE_ACT_MS)
-/**
- * How long a message given into Claude Code's turn under way may take: its window waits to see it
- * sent, a screen of Claude Code's own over its input box meanwhile, up to ten minutes (see
- * typeIntoTurn in the window's terminalMail.ts).
- */
-const INTO_TURN_ACT_MS = 11 * 60_000
-
-/**
- * The window whose page does a phone's act in a session's terminal: the one looking after it, else
- * the first open. With none (folded), one is made again, unseen.
- */
-function windowForPhone(sessionId: string): AppWindow | null {
-  const open = openWindows()
-  const owner = open.find((w) => w.owns.includes(sessionId))
-  if (owner ?? open[0]) return owner ?? open[0]!
-  if (!app.isReady()) return null
-  stopFolding()
-  const away = keptWindowsAway()
-  const made = away.length ? away.map((k) => createWindow(k.lastWorkbench ?? undefined, { place: k.place, entry: k }, true)) : [createWindow(undefined, undefined, true)]
-  return windowOf(made[0]!.webContents) ?? null
-}
-
-/**
- * Does what a phone asked in a session's terminal, through a window's page; whether it was done.
- * A message from another session not typed in: `notTyped` hears why, as the page says.
- */
-function phoneAct(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, notTyped?: (why: MailNotNow) => void): Promise<boolean> {
-  return actInWindow(sessionId, act, PHONE_ACT_MS, notTyped).then((ok) => ok === true)
-}
-
-/**
- * The same, done, not done, or 'unsure': maybe done, never said so (a message typed into Claude
- * Code's input box as it works, never seen sent from there). Not taken by its page within the
- * usual time: not done (it is taken back, never to be done later). Taken, not answered within
- * `ms`: 'unsure'. Its page gone first: the same, at once.
- */
-function actInWindow(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, ms: number, notTyped?: (why: MailNotNow) => void): Promise<boolean | 'unsure'> {
-  const w = windowForPhone(sessionId)
-  if (!w) return Promise.resolve(false)
-  // A window not shown (closed to its icon, or made for this) is not folded while it does it, and
-  // folds a while after.
-  const unseen = !w.win.isVisible()
-  if (unseen) stopFolding()
-  const asked = phoneActs.ask(w.pageId, sessionId, act, ms).then(({ ok, why }) => {
-    if (ok === false && why) notTyped?.(why)
-    if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && !phoneActs.size) foldLater()
-    return ok
-  })
-  if (!w.win.webContents.isLoading()) w.win.webContents.send('phone:acts-waiting')
-  return asked
-}
-
-// Scheduled tasks' runs, started by a window's page (see scheduledTasks.ts): queued for it to take
-// (scheduled:starts), as a phone's acts are, with what to call once it has started the session.
-const scheduledQueue = new Map<number, { n: number; task: ScheduledTask }[]>()
-const scheduledDone = new Map<number, (result: ScheduledStart) => void>()
-let scheduledStarts = 0
-/** How long a page may take to start a run's session (a new worktree included). */
-const SCHEDULED_START_MS = 90_000
-
-/** Starts a scheduled task's run, through a window's page: one made again, unseen, if folded. */
-function startScheduledRun(task: ScheduledTask): Promise<ScheduledStart> {
-  const w = windowForPhone('')
-  if (!w) return Promise.resolve({ ok: false, error: 'The app has no window to start it from yet' })
-  const unseen = !w.win.isVisible()
-  if (unseen) stopFolding()
-  return new Promise((resolve) => {
-    const n = ++scheduledStarts
-    const done = (result: ScheduledStart) => {
-      clearTimeout(timer)
-      scheduledDone.delete(n)
-      if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && !scheduledDone.size && !phoneActs.size) foldLater()
-      resolve(result)
-    }
-    const timer = setTimeout(() => done({ ok: false, error: 'The window did not start it in time' }), SCHEDULED_START_MS)
-    scheduledDone.set(n, done)
-    scheduledQueue.set(w.pageId, [...(scheduledQueue.get(w.pageId) ?? []), { n, task }])
-    if (!w.win.webContents.isLoading()) w.win.webContents.send('scheduled:waiting')
-  })
+  if (!state) return { sessions: [], language: ui.language }
+  return mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language)
 }
 
 /**
@@ -735,31 +262,6 @@ async function describeSubagent(sessionId: string, agentId: string, transcriptPa
   }
 }
 
-/** The variables the user set for an agent, checked again here: the page could send anything. */
-function userEnv(env: unknown): Record<string, string> {
-  if (!env || typeof env !== 'object') return {}
-  const lines = Object.entries(env as Record<string, unknown>).flatMap(([k, v]) => (typeof v === 'string' && !/[\r\n]/.test(v) ? [`${k}=${v}`] : []))
-  return parseEnvLines(lines.join('\n'))
-}
-
-/** The environment a session starts with: the app's own, plus the `oyakata` command when it is ready. */
-function sessionEnvWithCli(sessionId: string): Record<string, string> {
-  const env = sessionEnv(process.env)
-  // Started from a session of another copy of the app: its command must not reach that copy.
-  delete env[CLI_SESSION_VAR]
-  delete env[CLI_URL_VAR]
-  delete env[CLI_RUNTIME_VAR]
-  const hookServer = hooks()
-  if (!hookServer || !cliBinDir) return env
-  return withCliEnv(env, { sessionId, url: hookServer.cliEndpoint(sessionId), runtime: process.execPath, binDir: cliBinDir, delimiter })
-}
-
-function copyToClipboard(text: string): void {
-  // A test run must not replace what the user has on the clipboard (text, an image, files).
-  if (hiddenWindow) (globalThis as { oyakataTestClipboard?: string }).oyakataTestClipboard = text
-  else clipboard.writeText(text)
-}
-
 function registerIpc(): void {
   registerFileIpc(ipcMain)
   registerHtmlPreview(ipcMain)
@@ -770,7 +272,7 @@ function registerIpc(): void {
     return { freeBytes: freemem(), totalBytes: totalmem(),
       appWorkingSetBytes: workingSets.length ? workingSets.reduce((total, size) => total + size, 0) * 1024 : null }
   })
-  registerUpdateIpc(ipcMain, { quitAfterFileSaves, hostStays: () => { hostLeft = true }, HOST_END_WAIT_MS })
+  registerUpdateIpc(ipcMain, { quitAfterFileSaves, hostStays: () => { hostState.left = true }, HOST_END_WAIT_MS })
   // The page asked first whether to stop working agents (see askToQuit).
   // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
   ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)
@@ -811,7 +313,7 @@ function registerIpc(): void {
 
   ipcMain.on('settings:remember-model', (e, vendor: unknown, model: unknown) => {
     if (!windowOf(e.sender) || typeof model !== 'string') return
-    const agent = VENDORS.find((v) => v.id === vendor)
+    const agent = allVendors().find((v) => v.id === vendor)
     const before = appState() as AppState | null
     if (!agent || !before) return
     const current = { ...before, settings: { ...before.settings, recentModels: savedSettings().recentModels } }
@@ -881,7 +383,7 @@ function registerIpc(): void {
   })
   // The page's language, for the few words the main process shows itself.
   ipcMain.on('language:set', (_e, language: unknown) => {
-    uiLanguage = language === 'ja' ? 'ja' : 'en'
+    ui.language = language === 'ja' ? 'ja' : 'en'
     setTrayWords(trayWords())
   })
   // The sessions whose agent is in the middle of a turn, written at once on every change, so
@@ -908,8 +410,8 @@ function registerIpc(): void {
   })
   // What a folded page kept of its view, for the page that loads next (once).
   ipcMain.handle('app:folded-view', () => {
-    const view = foldedView
-    foldedView = null
+    const view = foldState.view
+    foldState.view = null
     return view
   })
   // A session to show, for a page that has loaded: a notification clicked while the window was
@@ -922,8 +424,8 @@ function registerIpc(): void {
       showOnLoad.delete(w)
       pagesUp.add(w)
     }
-    const id = opened ?? clickedWhileFolded
-    clickedWhileFolded = null
+    const id = opened ?? foldState.clicked
+    foldState.clicked = null
     return id
   })
   ipcMain.on('attention:set-unread', (_e, sessionId: unknown, on: unknown) => {
@@ -949,8 +451,8 @@ function registerIpc(): void {
     if (process.platform === 'darwin') app.dock?.setBadge(n ? String(n) : '')
     else if (process.platform === 'win32') {
       const image = n && typeof overlay === 'string' && overlay.startsWith('data:image/png;base64,') ? nativeImage.createFromDataURL(overlay) : null
-      badgeOverlay = { image, description: n && typeof description === 'string' ? description.slice(0, 100) : '' }
-      for (const w of openWindows()) w.win.setOverlayIcon(badgeOverlay.image, badgeOverlay.description)
+      badge.overlay = { image, description: n && typeof description === 'string' ? description.slice(0, 100) : '' }
+      for (const w of openWindows()) w.win.setOverlayIcon(badge.overlay.image, badge.overlay.description)
     } else app.setBadgeCount(n)
   })
   ipcMain.on('clipboard:write', (_e, text: unknown) => {
@@ -1072,22 +574,7 @@ function registerIpc(): void {
   ipcMain.handle('shell:wsl-available', () => hasWindowsWslShell())
   ipcMain.handle('shell:git-bash-path', () => findGitBash())
 
-  const { adoptSession, startTerminal, startStream, startCodexServer } = createSessionRuntime({
-    oldSettingsCleared: () => oldSettingsCleared,
-    withStatusHooks,
-    withAgentGuide,
-    userEnv,
-    sessionEnvWithCli,
-    readText,
-    guidePluginDir: () => guidePluginDir,
-    cliBinDir: () => cliBinDir,
-    removeHookSettings,
-    codexGuidePointer,
-    onStatusLine,
-    terminalOutput,
-    lastContext,
-    AGENT_VENDORS,
-  })
+  const { adoptSession, startTerminal, startStream, startCodexServer } = createSessionRuntime()
   registerCodexHandoffIpc(ipcMain, { startCodexServer })
 
   ipcMain.handle('pty:spawn', (e, req: SpawnRequest): SpawnReply | Promise<SpawnReply> => {
@@ -1136,6 +623,7 @@ function registerIpc(): void {
       })
     }
     starting.set(req.sessionId, started)
+    countAgentStart(req.vendor, !!req.stream, req.freshStart, started)
     return started
   })
   registerPtyIpc(ipcMain, { hiddenWindow, killSession, sleepHiddenWorktree })
@@ -1190,393 +678,6 @@ function registerIpc(): void {
     })
   })
 }
-
-/**
- * Whether a session runs, for the oyakata command and the messages it sends: its terminal taken up
- * here, or one the session host left running that no window has taken up yet (a tab behind
- * another, a workbench not shown, after the app started again).
- */
-function runsHere(sessionId: string): boolean {
-  return ptys.has(sessionId) || !!foundTerminal(sessionId)
-}
-
-/** Whether a session's agent has ended, its shell left open: as its output said, or as the host said when the app found it. */
-function agentEndedHere(sessionId: string): boolean {
-  return endedAgents.has(sessionId) || foundTerminal(sessionId)?.agentEnded === true
-}
-
-/** Check the entire worktree in the process that dispatches the stops, with no wait between them. */
-function sleepHiddenWorktree(sessionId: string, path: string): string[] {
-  const state = parseState(appState())
-  const selected = state?.sessions.find((s) => s.id === sessionId && !s.archived)
-  const key = projectKey(path, process.platform)
-  if (!state || !selected?.worktree || projectKey(selected.worktree.path, process.platform) !== key) return []
-
-  const members = state.sessions.filter((s) => !s.archived && s.worktree && projectKey(s.worktree.path, process.platform) === key)
-  const openWorkbenches = new Set(openWindows().map((w) => w.workbenchId))
-  const openTabs = new Set(state.workbenches.filter((w) => openWorkbenches.has(w.id)).flatMap((w) => sessionsInLayout(w.layout)))
-  const approvals = new Set(pendingApprovals().map((p) => p.sessionId))
-  if (members.some(({ id }) => {
-    if (openTabs.has(id) || terminalWindows.has(id) || starting.has(id)) return true
-    // An exited agent may still have a shell and an interrupted turn saved for recovery.
-    const status = statuses.get(id)?.status
-    return runsHere(id) && status !== 'exited' && (isWorkingStatus(status) || approvals.has(id))
-  })) return []
-
-  const stopped = members.map((s) => s.id).filter(runsHere)
-  for (const id of stopped) {
-    killSession(id)
-    statuses.delete(id)
-  }
-  if (stopped.length) send('pty:worktree-slept', stopped)
-  return stopped
-}
-
-/** Stops a session's process and forgets what was kept for it. */
-function killSession(sessionId: string): void {
-  cancelCodexSideQuestion(sessionId)
-  stops.set(sessionId, (stops.get(sessionId) ?? 0) + 1)
-  ptys.get(sessionId)?.kill()
-  ptys.delete(sessionId)
-  // One a host left running runs, that no window took up: ended there.
-  endFound(sessionId)
-  statusSources.delete(sessionId)
-  endedAgents.delete(sessionId)
-  markTails.delete(sessionId)
-  claudeSessions.delete(sessionId)
-  // Its exit, once ptys no longer holds it, cleans up nothing (see runTerminal): forgotten here,
-  // as that cleanup would have done.
-  terminalSizes.delete(sessionId)
-  lastAgentInfo.delete(sessionId)
-  lastContext.delete(sessionId)
-  if (statuses.delete(sessionId)) agentsWorkingChanged()
-  // What was held for it is not delivered, and the senders are told so.
-  mailSessionStopped(sessionId)
-  codexSessions.delete(sessionId)
-  releaseSession(sessionId)
-  removeHookSettings(sessionId)
-  stopWatchingCodexSession(sessionId)
-  stopWatchingGrok(sessionId)
-  sessionEndedForKeepAwake()
-}
-
-/**
- * Windows: no title bar and no menu bar. The top bar of the page is the title bar (it can be dragged), the
- * window buttons are drawn over its right end, and the menu is the ☰ at its
- * left. macOS: the same top bar, with the window buttons at its left end, and the system's menu
- * bar kept (its shortcuts, such as Cmd+C, come from it). Linux: no frame at all, and the page draws
- * the window buttons at the top bar's right end, as Windows shows them; the system still moves the
- * window by the top bar (a double-click maximizes it) and resizes it by its edges.
- *
- * Height of the top bar, which the window buttons drawn over it must match.
- */
-const TITLE_BAR_HEIGHT = 36
-
-function titleBarColors(): { color: string; symbolColor: string; height: number } {
-  const dark = nativeTheme.shouldUseDarkColors
-  return { color: dark ? '#171717' : '#f7f7f7', symbolColor: dark ? '#ededed' : '#171717', height: TITLE_BAR_HEIGHT }
-}
-
-/** The app's language (see the renderer's i18n.ts); only the About box uses it here. */
-let uiLanguage: 'en' | 'ja' = 'en'
-
-/** What the ☰ menu and its shortcuts ask of the window they are in. Unknown actions are ignored. */
-function runMenuAction(action: unknown, w: BrowserWindow | null): void {
-  if (!w || w.isDestroyed()) return
-  const wc = w.webContents
-  switch (action) {
-    case 'undo': return wc.undo()
-    case 'redo': return wc.redo()
-    case 'cut': return wc.cut()
-    case 'copy': return wc.copy()
-    case 'paste': return wc.paste()
-    case 'selectAll': return wc.selectAll()
-    case 'zoomIn': return wc.setZoomLevel(Math.min(wc.getZoomLevel() + 0.5, 5))
-    case 'zoomOut': return wc.setZoomLevel(Math.max(wc.getZoomLevel() - 0.5, -3))
-    case 'resetZoom': return wc.setZoomLevel(0)
-    case 'fullScreen': return w.setFullScreen(!w.isFullScreen())
-    case 'reload': return loadPage(w)
-    case 'devTools': return wc.toggleDevTools()
-    case 'minimize': return w.minimize()
-    case 'maximize': return w.isMaximized() ? w.unmaximize() : w.maximize()
-    case 'close': return w.close()
-    case 'quit': return app.quit()
-    case 'about':
-      void showAbout(w, productName, hiddenWindow, uiLanguage)
-      return
-    case 'logs':
-      void openLocalPath(logsFolder())
-      return
-    case 'diagnostics':
-      void saveDiagnosticBundle(w, { state: appState(), statusOf: (id) => statuses.get(id)?.status }, hiddenWindow, uiLanguage === 'ja')
-      return
-    case 'copyProblemReport':
-      copyToClipboard(problemReportDraft(aboutFacts()))
-      return
-    case 'reportProblem': {
-      const url = problemReportUrl(aboutFacts())
-      if (!url) return
-      void openUrl(url)
-      return
-    }
-  }
-}
-
-/**
- * Loads the app's page, telling it the theme in use now, so its first paint matches the
- * window's background before it has read the saved state. Reloading goes through here too,
- * so a reload after the theme was changed paints in the new one.
- */
-function loadPage(win: BrowserWindow): void {
-  const theme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
-  // A test run's page asks its questions without windows of the system's (see main.tsx).
-  const query: Record<string, string> = hiddenWindow ? { theme, test: '1' } : { theme }
-  if (process.env.ELECTRON_RENDERER_URL) {
-    const url = new URL(process.env.ELECTRON_RENDERER_URL)
-    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value)
-    void win.loadURL(url.toString())
-  } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'), { query })
-  }
-}
-
-/** The number on the taskbar button (Windows), for each window as it opens (see badge:set). */
-let badgeOverlay: { image: Electron.NativeImage | null; description: string } | null = null
-
-/**
- * Makes a window of the app, showing a workbench. One opened again (at the start, or after it was
- * folded) is where it was; a new one opens a little below and to the right of the window in front.
- */
-function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?: KeptEntry }, unseen = false): BrowserWindow {
-  // No menu bar (the top bar's app menu has what the app does). On macOS, where the menu is at the
-  // top of the screen, the usual minimum: the app's (About, Hide, Quit), Edit's (so copy, paste and
-  // undo work in text boxes) and Window's. Electron's own would also reload the page and open its
-  // developer tools.
-  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]) : null)
-  const first = !leadWindow()
-  // Test runs keep their windows off screen.
-  const place = hiddenWindow ? null : (again?.place ?? null)
-  const beside = first || again ? null : (BrowserWindow.getFocusedWindow() ?? leadWindow())?.getNormalBounds()
-  // The saved theme, before the window is made: its background and the page's first paint
-  // then follow it rather than the system's, so an app set to dark does not flash white.
-  nativeTheme.themeSource = themeSetting(savedSettings())
-  const w = new BrowserWindow({
-    width: place?.width ?? beside?.width ?? WINDOW_DEFAULT_SIZE.width,
-    height: place?.height ?? beside?.height ?? WINDOW_DEFAULT_SIZE.height,
-    ...(place?.x !== undefined && place.y !== undefined ? { x: place.x, y: place.y } : beside ? { x: beside.x + 32, y: beside.y + 32 } : {}),
-    minWidth: WINDOW_MIN_SIZE.width,
-    minHeight: WINDOW_MIN_SIZE.height,
-    title: baseWindowTitle,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#f7f7f7',
-    ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' as const, titleBarOverlay: titleBarColors() } : {}),
-    // The window buttons are 12 px tall: in the middle of the top bar, as far from the left as from the top.
-    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 12, y: (TITLE_BAR_HEIGHT - 12) / 2 } } : {}),
-    // Linux: no frame (it has no title bar to hide); the page draws the window buttons.
-    ...(process.platform === 'linux' ? { frame: false } : {}),
-    // Automated tests: the window is placed far off screen, kept out of the
-    // taskbar and never takes focus, so nothing appears on the user's screen.
-    // It is still shown (inactive), because a window that is never shown stops painting.
-    ...(hiddenWindow ? { x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : unseen ? { show: false } : {}),
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
-      contextIsolation: true,
-      // A hidden window must keep rendering and running timers at full speed.
-      backgroundThrottling: !hiddenWindow,
-      // The app's own browser shows pages in <webview>s, each kept apart from the app (see browser.ts).
-      webviewTag: true,
-    },
-  })
-  const page = w.webContents
-  const me: AppWindow = { win: w, pageId: page.id, workbenchId: workbenchId ?? null, shown: new Set(), chats: [], applied: 0, owns: [] }
-  appWindows.set(page.id, me)
-  if (workbenchId) tellWorkbenchesShown()
-
-  if (hiddenWindow) {
-    // Windows makes a new window no larger than the screen. A computer that runs the tests with
-    // no one signed in has a 1024×768 screen, so the size asked for is set again once shown.
-    const width = beside?.width ?? WINDOW_DEFAULT_SIZE.width
-    const height = beside?.height ?? WINDOW_DEFAULT_SIZE.height
-    w.once('ready-to-show', () => {
-      w.showInactive()
-      const [shownWidth, shownHeight] = w.getSize()
-      if (shownWidth !== width || shownHeight !== height) w.setSize(width, height)
-    })
-  }
-  if (place?.maximized) w.maximize()
-  // Saved in test runs too (to their own data folder), so the saving can be checked.
-  keepWindowPlace(w, () => me.workbenchId, again?.entry)
-  if (badgeOverlay) w.setOverlayIcon(badgeOverlay.image, badgeOverlay.description)
-  // The page's maximize button (Linux) shows whether the window is maximized.
-  const tellMaximized = () => !w.isDestroyed() && w.webContents.send('window:maximized', w.isMaximized())
-  w.on('maximize', tellMaximized)
-  w.on('unmaximize', tellMaximized)
-  w.on('app-command', (event, command) => {
-    if (command !== 'browser-backward' && command !== 'browser-forward') return
-    event.preventDefault()
-    page.send('window:conversation-history', command === 'browser-backward' ? -1 : 1)
-  })
-  // The window buttons follow the theme, like the top bar they are drawn over (macOS draws its own).
-  if (process.platform === 'win32') {
-    const recolor = () => !w.isDestroyed() && w.setTitleBarOverlay(titleBarColors())
-    nativeTheme.on('updated', recolor)
-    w.on('closed', () => nativeTheme.off('updated', recolor))
-  }
-
-  // The native title follows this window's workbench, even when its page reloads.
-  w.on('page-title-updated', (e) => e.preventDefault())
-
-  // The window never leaves the app's page: a file dropped outside the chat's message box
-  // would otherwise open in the window in place of the app.
-  page.on('will-navigate', (e) => e.preventDefault())
-  // The editor holds an unsaved draft. A native question also works during page unload.
-  page.on('will-prevent-unload', (event) => {
-    if (quitAgreed || (!me.fileSaves && confirmDiscardFileEdits(w))) event.preventDefault()
-  })
-  // A crashed page, or one loading again, shows nothing (no chat, no session, no terminal)
-  // until it says so again.
-  const pageGone = () => {
-    me.shown = new Set()
-    me.chats = []
-    me.owns = []
-    // Not told of sessions to show until it asks again, loaded (see notify:pending).
-    pagesUp.delete(me)
-    for (const detached of terminalWindows.values()) {
-      if (detached.opener === me.pageId && !detached.win.isDestroyed()) detached.win.destroy()
-    }
-    chatsShownChanged()
-    dropViewer(me.pageId)
-    unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
-  }
-  const clearFileEdits = () => {
-    me.hasFileEdits = false
-    finishFileSaves(me)
-  }
-  page.on('did-finish-load', clearFileEdits)
-  page.on('render-process-gone', clearFileEdits)
-  page.on('render-process-gone', pageGone)
-  page.on('did-start-loading', pageGone)
-
-  // A page of the app's browser that opens a window opens a tab of it instead.
-  guardWebviews(page, (url) => page.send('browser:open', url), copyToClipboard)
-
-  // The terminal's blank auxiliary window belongs to this renderer, so input, output and the
-  // session's ownership stay together. Anything opened from a link goes to the system browser.
-  page.setWindowOpenHandler(({ url, frameName }) => {
-    if (url === 'about:blank' && frameName.startsWith(TERMINAL_WINDOW_PREFIX)) {
-      const id = frameName.slice(TERMINAL_WINDOW_PREFIX.length)
-      const existing = terminalWindows.get(id)
-      if (existing) showWindow(existing.win)
-      if (existing || !ptys.has(id) || !viewers.get(id)?.has(page.id)) return { action: 'deny' }
-      return {
-        action: 'allow',
-        outlivesOpener: false,
-        overrideBrowserWindowOptions: {
-          width: 820,
-          height: 500,
-          minWidth: 360,
-          minHeight: 220,
-          backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#f7f7f7',
-          // Match the opener's process. This window holds only its blank, same-origin document.
-          webPreferences: { sandbox: false, contextIsolation: true, nodeIntegration: false },
-          ...(hiddenWindow ? { x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : {}),
-        },
-      }
-    }
-    if (/^https?:\/\//.test(url)) void openUrl(url)
-    return { action: 'deny' }
-  })
-  page.on('did-create-window', (child, { frameName }) => {
-    const id = frameName.slice(TERMINAL_WINDOW_PREFIX.length)
-    terminalWindows.set(id, { win: child, opener: page.id })
-    send('pty:detached-terminals', [...terminalWindows.keys()])
-    child.webContents.on('will-navigate', (e) => e.preventDefault())
-    child.webContents.on('will-attach-webview', (e) => e.preventDefault())
-    child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    child.on('closed', () => {
-      if (terminalWindows.get(id)?.win === child) {
-        terminalWindows.delete(id)
-        send('pty:detached-terminals', [...terminalWindows.keys()])
-      }
-      readWorkbench(me)
-      if (!w.isDestroyed() && !w.isVisible() && !terminalWindows.size) foldLater()
-    })
-    const seenInWindow = () => { if (inFront(child)) seen([id]) }
-    for (const event of ['focus', 'show', 'restore'] as const) child.on(event as 'focus', seenInWindow)
-    if (hiddenWindow) child.showInactive()
-    seenInWindow()
-  })
-
-  loadPage(w)
-  const shotPath = process.env.OYAKATA_SCREENSHOT
-  if (shotPath && first) {
-    page.once('did-finish-load', () => {
-      setTimeout(async () => {
-        const label = process.env.OYAKATA_SCREENSHOT_CLICK
-        if (label) {
-          await page.executeJavaScript(
-            `[...document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(label)}))?.click()`,
-          )
-          await new Promise((r) => setTimeout(r, 1500))
-        }
-        const image = w.isDestroyed() ? null : await page.capturePage()
-        if (image) writeFileSync(shotPath, image.toPNG())
-        quitNow()
-      }, 5000)
-    })
-  }
-
-  // Closing a window when others are open closes it: its workbench's sessions run on. The last
-  // one leaves the app running by its icon (see closesToTray); where it has none, closing quits,
-  // and the page is asked first whether agents are working.
-  w.on('close', (e) => {
-    if (quitAgreed) return
-    if (openWindows().some((o) => o !== me)) {
-      if (me.fileSaves) {
-        e.preventDefault()
-        if (!me.closeAfterFileSaves) {
-          me.closeAfterFileSaves = true
-          void me.fileSaves.done.then(() => {
-            me.closeAfterFileSaves = false
-            if (!w.isDestroyed() && !quitAgreed) w.close()
-          })
-        }
-      }
-      return
-    }
-    e.preventDefault()
-    if (closesToTray) closeToTray(w)
-    else askToQuit()
-  })
-  // Windows is shutting down or signing out: it is not held up with a question.
-  // (Set when it is certain: a shutdown can still be called off after it is asked about.)
-  w.on('session-end', () => {
-    quitAgreed = true
-  })
-  page.on('render-process-gone', forgetQuitQuestion)
-  page.on('did-start-loading', forgetQuitQuestion)
-
-  // In front again, what it shows is read.
-  for (const event of ['focus', 'show', 'restore'] as const) w.on(event as 'focus', () => readWorkbench(me))
-
-  w.on('closed', () => {
-    appWindows.delete(me.pageId)
-    finishFileSaves(me)
-    // Opened again next time: the last one (folded, or closed where the app has no icon), and
-    // every one when the app quits. One closed while others stay is not.
-    windowGone(w, quitAgreed || !openWindows().length)
-    tellWorkbenchesShown()
-    // What it showed is shown no more: Codex's prompts for its chats go back to their terminals.
-    chatsShownChanged()
-    dropViewer(me.pageId)
-    unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
-    // What a phone asked it to do and it did not take counts as not done; what it took and never
-    // answered, as unsure (see WindowActs).
-    phoneActs.pageGone(me.pageId)
-  })
-  return w
-}
-
 /**
  * Where the session host's copies go (see hostFiles.ts): for the installed app, beside its other
  * folders in the user's local app data, outside the installation folder; else (a development
@@ -1598,113 +699,6 @@ function ptyFolder(): string {
 // The chat's images are served by the app (see chatImages.ts); a scheme of its own must be named before the app is ready.
 protocol.registerSchemesAsPrivileged([{ scheme: HTML_SCHEME, privileges: { standard: true, secure: true } }, { scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } }])
 
-
-/**
- * The state as a window's page gets it: showing the window's workbench. A window that shows none
- * yet (the first, as the app starts) takes the one the state was left on.
- */
-function stateFor(w: AppWindow | undefined): unknown {
-  const state = appState() as { activeWorkbenchId?: unknown; workbenches?: unknown } | null
-  if (!w || !state || typeof state !== 'object') return state
-  const has = (id: string | null) => !!id && Array.isArray(state.workbenches) && state.workbenches.some((b) => b && b.id === id)
-  // Opened for a workbench that is gone, or that another window shows (two windows opened again
-  // at the start): the one the state was left on, or another no window shows. None: it closes.
-  const others = shownElsewhere(w)
-  if (!has(w.workbenchId) || others.includes(w.workbenchId!)) {
-    const ids = Array.isArray(state.workbenches) ? state.workbenches.flatMap((b) => (b && typeof b.id === 'string' ? [b.id as string] : [])) : []
-    const free = [typeof state.activeWorkbenchId === 'string' ? state.activeWorkbenchId : '', ...ids].find((id) => has(id) && !others.includes(id))
-    w.workbenchId = free ?? null
-    tellWorkbenchesShown()
-    if (!free && openWindows().length > 1) setImmediate(() => !w.win.isDestroyed() && w.win.close())
-  }
-  return { ...state, activeWorkbenchId: w.workbenchId }
-}
-
-/** The workbenches shown in windows other than this one. */
-function shownElsewhere(w: AppWindow | undefined): string[] {
-  return openWindows().flatMap((o) => (o !== w && o.workbenchId ? [o.workbenchId] : []))
-}
-
-/** Updates native window titles and tells each page which workbenches are shown elsewhere. */
-let workbenchesTold = new Map<number, string>()
-/**
- * The window's icon (Alt+Tab, the taskbar), the app's own with a dot of the colour of the
- * workbench it shows at the lower right. Made again only when the colour changes; a window that
- * shows no coloured workbench keeps the app's icon. (macOS and Linux show the app's icon for all.)
- */
-const MARK_ICON_PX = 256
-const markedWith = new WeakMap<BrowserWindow, string>()
-let baseIcon: Promise<Electron.NativeImage | null> | null = null
-function markWindowIcon(win: BrowserWindow, color: unknown): void {
-  if (process.platform !== 'win32' || hiddenWindow) return
-  const hex = isWorkbenchColor(color) ? WORKBENCH_COLOR_HEX[color] : ''
-  if ((markedWith.get(win) ?? '') === hex) return
-  markedWith.set(win, hex)
-  baseIcon ??= app.getFileIcon(process.execPath, { size: 'large' }).then((i) => (i.isEmpty() ? null : i), () => null)
-  void baseIcon.then((icon) => {
-    if (!icon || win.isDestroyed()) return
-    if (!hex) return void win.setIcon(icon)
-    // Alt+Tab asks for the large icon, bigger than 32 px on a high-density screen; a 32 px picture is
-    // stretched there. So the dot is drawn on a 256 px copy and the system scales that down to each size.
-    const big = icon.resize({ width: MARK_ICON_PX, height: MARK_ICON_PX, quality: 'best' })
-    win.setIcon(nativeImage.createFromBitmap(withDot(big.toBitmap(), MARK_ICON_PX, hex), { width: MARK_ICON_PX, height: MARK_ICON_PX }))
-  })
-}
-
-let workbenchesShown = ''
-function tellWorkbenchesShown(): void {
-  const windows = openWindows()
-  // Which window shows which workbench is kept for the next launch too.
-  const now = windows
-    .map((w) => w.workbenchId ?? '')
-    .join('\n')
-  if (now !== workbenchesShown) windowPlacesChanged()
-  workbenchesShown = now
-  const workbenches = (appState() as { workbenches?: unknown } | null)?.workbenches
-  const told = new Map<number, string>()
-  for (const w of windows) {
-    const shown = w.workbenchId && Array.isArray(workbenches) ? workbenches.find((b) => b?.id === w.workbenchId) : undefined
-    markWindowIcon(w.win, shown?.color)
-    const name = w.workbenchId && Array.isArray(workbenches) ? workbenches.find((b) => b?.id === w.workbenchId)?.name : undefined
-    const title = typeof name === 'string' && name ? `${name} - ${baseWindowTitle}` : baseWindowTitle
-    if (w.win.getTitle() !== title) w.win.setTitle(title)
-    const ids = shownElsewhere(w).sort()
-    const key = ids.join('\n')
-    told.set(w.pageId, key)
-    if (workbenchesTold.get(w.pageId) !== key) w.win.webContents.send('window:elsewhere', ids)
-  }
-  workbenchesTold = told
-}
-
-/** Changes the workbench a window shows, from here: its page is told as of another window's change. */
-function showWorkbenchIn(w: AppWindow, workbenchId: string): void {
-  w.workbenchId = workbenchId
-  w.win.webContents.send('state:patched', { set: { activeWorkbenchId: workbenchId } }, w.applied)
-}
-
-/**
- * After a change, each window shows a workbench that is there and that no other window shows: one
- * whose workbench was taken away shows one no window shows, or closes when there is none (its
- * sessions run on).
- */
-function settleWindows(): void {
-  const state = appState() as { workbenches?: unknown } | null
-  const ids = Array.isArray(state?.workbenches) ? state.workbenches.flatMap((b) => (b && typeof b.id === 'string' ? [b.id as string] : [])) : []
-  if (!ids.length) return
-  const taken = new Set<string>()
-  for (const w of openWindows()) {
-    if (w.workbenchId && ids.includes(w.workbenchId) && !taken.has(w.workbenchId)) {
-      taken.add(w.workbenchId)
-      continue
-    }
-    const free = ids.find((id) => !taken.has(id) && !openWindows().some((o) => o !== w && o.workbenchId === id))
-    if (free) {
-      taken.add(free)
-      showWorkbenchIn(w, free)
-    } else if (openWindows().length > 1) w.win.close()
-  }
-  tellWorkbenchesShown()
-}
 
 /**
  * A window's change to the state: applied, written a moment later, and passed on to the other
@@ -1746,164 +740,12 @@ function takePatch(from: AppWindow, n: number, patch: StatePatch): void {
   settleWindows()
 }
 
-/** The computer's notification for a session. Clicking it shows the window and the session. A test run keeps them in the app instead. */
-function showNotification(note: AttentionNote): void {
-  const sessionId = note.sessionId
-  const title = note.title.slice(0, 200)
-  const body = note.body.slice(0, 400)
-  if (hiddenWindow) {
-    const shown = globalThis as { oyakataTestNotifications?: unknown[] }
-    shown.oyakataTestNotifications = [...(shown.oyakataTestNotifications ?? []), { sessionId, title, body }]
-    return
-  }
-  if (!Notification.isSupported()) return
-  const notification = new Notification({ title, body })
-  // Kept, or it may be collected before it is clicked. A notification that left the screen is in
-  // the notification center and can still be clicked there, so the last few are all kept.
-  shownNotifications.add(notification)
-  if (shownNotifications.size > KEPT_NOTIFICATIONS) shownNotifications.delete(shownNotifications.values().next().value!)
-  notification.on('click', () => {
-    shownNotifications.delete(notification)
-    // A folded window is made again, and its page shows the session once it has loaded. Of
-    // several windows, the one showing the session comes to the front, or the leading one.
-    const folded = !leadWindow()
-    const showing = openWindows().find((w) => w.shown.has(sessionId))?.win
-    showWindow(showing)
-    if (folded) clickedWhileFolded = sessionId
-    else (showing ?? leadWindow())?.webContents.send('notify:clicked', sessionId)
-  })
-  notification.show()
-}
-
-/**
- * A window closed to its icon is folded after this long: its page is let go (with the memory of
- * the page and of drawing it), and opening it again loads the page anew, as it was. Opened again
- * sooner, it is only shown. Tests give a shorter time (OYAKATA_FOLD_AFTER_MS).
- */
-const FOLD_AFTER_MS = Number(process.env.OYAKATA_FOLD_AFTER_MS) > 0 ? Number(process.env.OYAKATA_FOLD_AFTER_MS) : 10 * 60_000
-/** How long a page has to say what it keeps of its view before it is folded without. */
-const FOLD_ASK_MS = 2000
-/** What it keeps is let go when larger than this. */
-const FOLDED_VIEW_MAX = 4 * 1024 * 1024
-let foldTimer: ReturnType<typeof setTimeout> | null = null
-/** What the folded page kept of its view (where each chat was read), for the page that loads next. */
-let foldedView: unknown = null
-/** A notification clicked while the window was folded: its session, for the page that loads. */
-let clickedWhileFolded: string | null = null
-
-function foldLater(): void {
-  stopFolding()
-  foldTimer = setTimeout(() => void fold(), FOLD_AFTER_MS)
-}
-
-function stopFolding(): void {
-  if (foldTimer) clearTimeout(foldTimer)
-  foldTimer = null
-}
-
-/** The closed window's page is let go, once it has said what it keeps of its view. */
-async function fold(): Promise<void> {
-  foldTimer = null
-  // Only the last window is closed to the icon (others close); it is folded when it is the only one.
-  const open = openWindows()
-  const w = open.length === 1 ? open[0]!.win : null
-  if (!w || w.isVisible() || quitAsked || terminalWindows.size) return
-  const view = await new Promise<unknown>((resolve) => {
-    const done = (v: unknown) => {
-      clearTimeout(timer)
-      ipcMain.removeListener('app:folded', onAnswer)
-      resolve(v)
-    }
-    const onAnswer = (e: Electron.IpcMainEvent, v: unknown) => e.sender === w.webContents && done(v ?? null)
-    const timer = setTimeout(() => done(null), FOLD_ASK_MS)
-    ipcMain.on('app:folded', onAnswer)
-    if (w.webContents.isCrashed()) done(null)
-    else w.webContents.send('app:fold')
-  })
-  // Opened again meanwhile (or another window), or quitting: not folded.
-  if (leadWindow() !== w || openWindows().length !== 1 || w.isVisible() || quitAsked || terminalWindows.size) return
-  if (open[0]?.hasFileEdits || open[0]?.fileSaves) return
-  try {
-    foldedView = view !== null && JSON.stringify(view).length <= FOLDED_VIEW_MAX ? view : null
-  } catch {
-    foldedView = null
-  }
-  w.destroy()
-}
-
-/**
- * Brings a window back (the leading one unless named): from the notification area, a
- * notification, or the app started again.
- */
-function showWindow(which?: BrowserWindow): void {
-  stopFolding()
-  // Folded: made again where it was, and its page loads as it was.
-  if (!leadWindow()) {
-    if (!app.isReady()) return
-    const away = keptWindowsAway()
-    for (const k of away) createWindow(k.lastWorkbench ?? undefined, { place: k.place, entry: k })
-    if (!away.length) createWindow()
-  }
-  const w = which && !which.isDestroyed() ? which : leadWindow()
-  if (!w) return
-  if (w.isMinimized()) w.restore()
-  // A test run never takes the focus (see hiddenWindow).
-  if (hiddenWindow) return w.showInactive()
-  w.show()
-  w.focus()
-}
-
-/** A workbench in a window of its own: the window showing it already comes to the front, or a new one opens. */
-function openWorkbenchWindow(workbenchId: string): void {
-  const showing = openWindows().find((w) => w.workbenchId === workbenchId)
-  if (showing) return showWindow(showing.win)
-  createWindow(workbenchId)
-}
-
-/** The words of the icon and its first note, in the app's language. */
-function trayWords(): TrayWords {
-  return uiLanguage === 'ja' ? { open: '開く', quit: '完全に終了' } : { open: 'Open', quit: 'Quit completely' }
-}
-
-/** Set once the person has been told where the app went when its window was first closed. */
-function trayToldFile(): string {
-  return join(app.getPath('userData'), 'told-of-tray')
-}
-
-/** The window closed: it goes, and the app runs on by its icon. The first time, it says so. */
-function closeToTray(w: BrowserWindow): void {
-  // macOS: a full-screen window leaves its space first, or an empty one stays behind.
-  if (w.isFullScreen()) {
-    w.once('leave-full-screen', () => w.hide())
-    w.setFullScreen(false)
-  } else w.hide()
-  foldLater()
-  if (existsSync(trayToldFile())) return
-  const ja = uiLanguage === 'ja'
-  const mac = process.platform === 'darwin'
-  tellFromTray(
-    ja ? '親方' : productName,
-    mac
-      ? ja
-        ? '親方はメニューバーで動き続けています。止めるときはアイコン → 完全に終了'
-        : `${productName} keeps running in the menu bar. To stop it, click its icon → Quit completely.`
-      : ja
-        ? '親方は右下で動き続けています。止めるときは右クリック → 完全に終了'
-        : `${productName} keeps running at the bottom right. To stop it, right-click its icon → Quit completely.`,
-  )
-  try {
-    writeFileSync(trayToldFile(), '')
-  } catch {
-    // Not kept: it is said again next time.
-  }
-}
-
 const resumeRequests: (string | null)[] = launchResume ? [launchResume.id] : []
 let desktopStarted = false
 let resuming = false
 
 function resumeProblem(en: string, ja: string): void {
-  const message = uiLanguage === 'ja' ? ja : en
+  const message = ui.language === 'ja' ? ja : en
   console.warn(message)
   if (hiddenWindow) {
     const tests = globalThis as { oyakataTestResumeProblems?: string[] }
@@ -1952,8 +794,6 @@ async function resumeClaudeFromLaunch(id: string | null): Promise<void> {
   if (destination) showSessionWhenUp(destination, sessionId)
 }
 
-/** The windows whose page has the state, and is told of sessions to show (see notify:pending). */
-const pagesUp = new WeakSet<AppWindow>()
 /** For a window whose page is still loading: the session to show once it is up. */
 const showOnLoad = new WeakMap<AppWindow, string>()
 
@@ -2108,11 +948,11 @@ app.whenReady().then(async () => {
     noteStatus(id, before, status.status)
     mailStatusChanged(id, status.status)
   })
-  grokHook = hookHandlers.event
+  hookSetup.grokHook = hookHandlers.event
   removeOldGrokHooks()
   try {
-    cliBinDir = installCli(app.getPath('userData'), process.platform)
-    guidePluginDir = installGuidePlugin(app.getPath('userData'))
+    hookSetup.cliBinDir = installCli(app.getPath('userData'), process.platform)
+    hookSetup.guidePluginDir = installGuidePlugin(app.getPath('userData'))
   } catch (err) {
     console.error('Could not install the oyakata command:', err)
   }
@@ -2138,7 +978,7 @@ app.whenReady().then(async () => {
   // What was held for sessions when the app last went goes to them once the app knows which the
   // host runs still (or that it could not find out): till then nothing held is typed in or written.
   void hostFound.then(restoreHeldMail, restoreHeldMail)
-  oldSettingsCleared = hostFound.then(async (ids) => {
+  hookSetup.oldSettingsCleared = hostFound.then(async (ids) => {
     const keep = new Set(ids.map((id) => sessionHooksDir(id)))
     try {
       for (const dir of existsSync(hooksDir()) ? readdirSync(hooksDir()) : []) {
@@ -2150,7 +990,7 @@ app.whenReady().then(async () => {
     // No session host to run the hooks' endpoint: the app runs its own.
     if (hostHookKeys()) return
     try {
-      ownHookServer = await startHookServer(hookHandlers.event, hookHandlers.permission, hookHandlers.statusLine, hookHandlers.cli)
+      hookSetup.ownHookServer = await startHookServer(hookHandlers.event, hookHandlers.permission, hookHandlers.statusLine, hookHandlers.cli)
     } catch (err) {
       // Sessions still run; they just report no status beyond running and exited.
       console.error('Could not start the status hook server:', err)
@@ -2169,7 +1009,7 @@ app.whenReady().then(async () => {
       } else shell.beep()
     },
     changed: attentionChanged,
-    language: () => uiLanguage,
+    language: () => ui.language,
   })
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
@@ -2208,6 +1048,7 @@ app.whenReady().then(async () => {
   })
   if (savedSettings().mobile) void startMobile(mobilePort())
   registerIpc()
+  startTelemetry(appState)
   // Each page is told when the tasks or their runs change.
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
     for (const w of openWindows()) w.win.webContents.send('scheduled:changed')
@@ -2225,251 +1066,4 @@ app.whenReady().then(async () => {
   void drainClaudeResumeRequests()
 })
 
-/**
- * Quitting stops every agent. When one is working (as its hooks say), the page asks once
- * whether to stop it; it says it is asking, or a page that does not answer (stuck, gone)
- * would keep the app from quitting, so without that word in a few seconds the app quits.
- */
-let quitAgreed = false
-let quitAsked = false
-const QUIT_ASK_WAIT_MS = 3_000
-let quitAskTimer: ReturnType<typeof setTimeout> | null = null
-
-function confirmDiscardFileEdits(w: BrowserWindow): boolean {
-  if (hiddenWindow) {
-    const test = globalThis as { oyakataTestMainQuestions?: string[]; oyakataTestMainSayNo?: boolean }
-    test.oyakataTestMainQuestions = [...(test.oyakataTestMainQuestions ?? []), 'Discard unsaved file edits?']
-    return !test.oyakataTestMainSayNo
-  }
-  const ja = uiLanguage === 'ja'
-  return dialog.showMessageBoxSync(w, {
-    type: 'question',
-    message: ja ? '未保存のファイルの変更を破棄しますか？' : 'Discard unsaved file edits?',
-    buttons: ja ? ['キャンセル', '破棄'] : ['Cancel', 'Discard'],
-    defaultId: 0,
-    cancelId: 0,
-  }) === 1
-}
-
-/** Ask before stopping the host or starting an update, while cancelling still keeps everything running. */
-function allowDiscardOnQuit(): boolean {
-  const draft = openWindows().find((entry) => entry.hasFileEdits)
-  if (!draft) return true
-  showWindow(draft.win)
-  return confirmDiscardFileEdits(draft.win)
-}
-
-function finishFileSaves(entry: AppWindow): void {
-  const saves = entry.fileSaves
-  entry.fileSaves = undefined
-  saves?.finish()
-}
-
-let quitWaitingForFileSaves = false
-
-/** Wait for the renderer to report the final draft state before offering to discard it. */
-function quitAfterFileSaves(quit: () => void): void {
-  if (quitAgreed || quitWaitingForFileSaves) return
-  const saves = openWindows().flatMap((entry) => entry.fileSaves ? [entry.fileSaves.done] : [])
-  if (saves.length) {
-    quitWaitingForFileSaves = true
-    void Promise.all(saves).then(() => {
-      quitWaitingForFileSaves = false
-      quitAfterFileSaves(quit)
-    })
-    return
-  }
-  if (!allowDiscardOnQuit()) {
-    forgetQuitQuestion()
-    return
-  }
-  quitAgreed = true
-  quit()
-}
-
-function quitNow(): void {
-  quitAfterFileSaves(() => app.quit())
-}
-
-function askToQuit(): void {
-  // No page to ask (the window folded, or its page gone), or several windows (each page knows
-  // the sessions it draws, the main process all of them): asked here, from the statuses.
-  const open = openWindows()
-  const w = open.length === 1 ? open[0]!.win : null
-  if (!w || w.webContents.isCrashed()) return askHere()
-  if (quitAsked) return
-  quitAsked = true
-  quitAskTimer = setTimeout(quitNow, QUIT_ASK_WAIT_MS)
-  // A minimized window would hide the question.
-  if (w.isMinimized()) w.restore()
-  w.webContents.send('app:quit-asked')
-}
-
-/**
- * Quitting with no page to ask: when agents work (as their hooks say), the app asks itself, in
- * the page's words. A test run keeps the question in the app (globalThis.oyakataTestMainQuestions)
- * and is answered no while globalThis.oyakataTestMainSayNo is set.
- */
-function askHere(): void {
-  const n = [...statuses.values()].filter((s) => s.source === 'hooks' && (s.status === 'working' || s.status === 'needs-approval' || s.status === 'background')).length
-  if (!n) return quitNow()
-  if (quitAsked) return
-  quitAsked = true
-  const ja = uiLanguage === 'ja'
-  const message = ja
-    ? `${n} 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に親方を起動したときに、続きを頼みます。`
-    : n === 1
-      ? '1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.'
-      : `${n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.`
-  const answered = (yes: boolean) => {
-    quitAsked = false
-    if (yes) quitNow()
-  }
-  if (hiddenWindow) {
-    const test = globalThis as { oyakataTestMainQuestions?: string[]; oyakataTestMainSayNo?: boolean }
-    test.oyakataTestMainQuestions = [...(test.oyakataTestMainQuestions ?? []), message]
-    return answered(!test.oyakataTestMainSayNo)
-  }
-  void dialog
-    .showMessageBox({ type: 'question', message, buttons: ja ? ['終了', 'キャンセル'] : ['Quit', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true })
-    .then((r) => answered(r.response === 0), () => answered(false))
-}
-
-/** The page went away or loaded again while it asked: its answer will not come. */
-function forgetQuitQuestion(): void {
-  if (quitAskTimer) clearTimeout(quitAskTimer)
-  quitAskTimer = null
-  quitAsked = false
-}
-
-// The page is about to ask: the app waits for the answer, and the window, which may be closed
-// to its icon, comes back to show the question.
-ipcMain.handle('app:quit-asking', () => {
-  if (quitAskTimer) clearTimeout(quitAskTimer)
-  quitAskTimer = null
-  showWindow()
-})
-ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
-  if (quitAskTimer) clearTimeout(quitAskTimer)
-  quitAskTimer = null
-  quitAsked = false
-  if (answer === true) quitNow()
-})
-
-/** How long quitting waits for the session host to end (an update may be installed next). */
-const HOST_END_WAIT_MS = 5_000
-/** Tests: quitting leaves the session host and its terminals running, to be found again. */
-let keepSessionsOnQuit = process.env.OYAKATA_KEEP_SESSIONS === '1'
-/** The session host has been told it stays (see keepSessionsOnQuit and update:restart). */
-let hostLeft = false
-
-// A hidden check can be killed before it closes Electron. Losing its private
-// connection also catches an owner that exited before this app finished starting.
-const ownerPort = Number(process.env.OYAKATA_E2E_OWNER_PORT)
-const ownerId = process.env.OYAKATA_E2E_OWNER_ID
-if (isFirstInstance && hiddenWindow && process.env.OYAKATA_USER_DATA && ownerId && Number.isInteger(ownerPort) && ownerPort > 0 && ownerPort <= 65535) {
-  const owner = createConnection({ host: '127.0.0.1', port: ownerPort })
-  // The OS may already have given the port to another listener, including one
-  // that never answers. Only the original check can identify this connection.
-  const deadline = setTimeout(() => owner.destroy(), 10_000).unref()
-  let received = ''
-  owner.setEncoding('utf8')
-  const identify = (part: string): void => {
-    received += part
-    if (received === ownerId) {
-      clearTimeout(deadline)
-      owner.off('data', identify)
-    } else if (!ownerId.startsWith(received)) owner.destroy()
-  }
-  owner.on('data', identify)
-  owner.on('error', () => {}) // A failed connection also emits close.
-  owner.once('close', () => {
-    clearTimeout(deadline)
-    keepSessionsOnQuit = false
-    quitAgreed = true
-    setTimeout(() => app.exit(1), HOST_END_WAIT_MS + 5_000).unref()
-    app.quit()
-  })
-  owner.unref()
-}
-
-app.on('before-quit', (e) => {
-  if (!isFirstInstance) return
-  if (!quitAgreed) {
-    e.preventDefault()
-    askToQuit()
-    return
-  }
-  // Before the sessions stop, or are left to the host: what is held for them waits for the next start.
-  keepMailForNextStart()
-  // A write of the state still on its way finishes first, so the one made as the app quits is
-  // the last (an earlier one put in place after it would undo what came since). What is not
-  // written yet is written then.
-  const stateWriting = stateWriteOnItsWay()
-  if (stateWriting) {
-    e.preventDefault()
-    void stateWriting.then(() => app.quit())
-    return
-  }
-  const draftWrites = draftAttachments.flushing()
-  if (draftWrites) {
-    e.preventDefault()
-    void draftWrites.then(() => app.quit())
-    return
-  }
-  // Left running for the next start (only in tests for now): its terminals, and their settings
-  // files, stay. Quitting goes on once the host has been told.
-  if (keepSessionsOnQuit && !hostLeft) {
-    e.preventDefault()
-    hostLeft = true
-    void leaveSessionHost(null).then(() => app.quit())
-    return
-  }
-  if (hostLeft) {
-    // The host's endpoint stays with it: the Grok relay's note of it too.
-    writeStateNow()
-    stopTray()
-    ptys.clear()
-    releaseAll()
-    ownHookServer?.close()
-    stopAllCodexWatches()
-    stopWatchingClaudeNames()
-    stopWatchingCodexNames()
-    unwatchAllChats()
-    stopUpdater()
-    stopKeepAwake()
-    stopAsks()
-    stopHiddenRuns()
-    return
-  }
-  // The session host ends first: an update installed on quitting must not find the app's
-  // files held by it. Quitting goes on once it has ended (or after a few seconds).
-  if (sessionHostRunning()) {
-    e.preventDefault()
-    void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => app.quit())
-    return
-  }
-  writeStateNow()
-  stopTray()
-  for (const p of ptys.values()) p.kill()
-  ptys.clear()
-  releaseAll()
-  ownHookServer?.close()
-  stopAllCodexWatches()
-  stopWatchingClaudeNames()
-  stopWatchingCodexNames()
-  unwatchAllChats()
-  stopUpdater()
-  stopKeepAwake()
-  stopAsks()
-  stopHiddenRuns()
-  stopMobile()
-  stopScheduledTasks()
-  removeQuietly(hooksDir())
-})
-
-app.on('window-all-closed', () => {
-  // A window folded by its icon: the app runs on with none.
-  if (closesToTray) return
-  if (process.platform !== 'darwin') app.quit()
-})
+registerQuitCleanup(isFirstInstance, draftAttachments)

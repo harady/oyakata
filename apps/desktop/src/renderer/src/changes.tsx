@@ -14,13 +14,14 @@ import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
 import { ChangesPublish } from './changesPublish'
 import { ChangesFindContext, ChangesFindScope } from './changesFind'
 import { withoutTrimChanges } from './diffWhitespace'
+import { createListeners } from './listeners'
 import type { ChangeConflict, ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, GitOperation, ImageChange } from '../../shared/api'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
 
 const NONE: BranchChanges = { uncommitted: [], committed: [], base: null }
 const found = new Map<string, BranchChanges>()
-const listeners = new Set<() => void>()
+const listeners = createListeners()
 const looking = new Set<string>()
 /** Asked again while a look was under way: looked at once more when it ends, so nothing is missed. */
 const askedAgain = new Set<string>()
@@ -50,19 +51,13 @@ export function refreshChanges(folder: string, unlessWithin = 0, scope: Uncommit
   }
   void window.oyakata.branchChanges(folder, scope).then((changes) => {
     found.set(key, changes)
-    for (const l of listeners) l()
+    listeners.tell()
     done()
   }, done)
 }
 
 function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChanges {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l)
-      return () => listeners.delete(l)
-    },
-    () => found.get(`${folder}\0${scope}`) ?? NONE,
-  )
+  return useSyncExternalStore(listeners.subscribe, () => found.get(`${folder}\0${scope}`) ?? NONE)
 }
 
 /** Looks again when the window comes back, and when `trigger` changes (an agent's turn started or ended). */

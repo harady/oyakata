@@ -218,7 +218,7 @@ try {
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
   await linkMenu.getByText('Open in VS Code', { exact: true }).waitFor({ timeout: 4000 })
   const fileItems = await linkMenu.locator('.mi-label').allInnerTexts()
-  const revealFile = process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder'
+  const revealFile = process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open containing folder'
   const editorActions = fileEditors.map((editor) => `Open in ${editor.label}`)
   const expectedFileItems = ['Open file', ...editorActions, revealFile, 'Copy', 'Copy path', 'Copy relative path', 'Copy file name', 'Quick commands…']
   check('right-click offers the file actions and quick commands', fileItems.join(',') === expectedFileItems.join(','), fileItems.join(','))
@@ -268,6 +268,7 @@ try {
   check('direct mode opens the URL on a plain click',
     await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestOpened)) === 'https://example.com/docs'))
   await page.locator('.pane .tab.on', { hasText: 'A shell' }).click({ button: 'right' })
+  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Copy', exact: true }).hover()
   await page.locator('.tab-menu').getByRole('menuitemradio', { name: 'Copy session ID', exact: true }).click()
   check('the terminal tab copies the session identifier used by the app',
     await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestClipboard)) === 's_shell'))

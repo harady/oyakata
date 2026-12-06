@@ -4,13 +4,14 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ApprovalAnswer, ApprovalRequest } from '@oyakata/core'
 import { chatTerminal } from './chatTerminal'
+import { createListeners } from './listeners'
 
 const bySession = new Map<string, ApprovalRequest>()
-const listeners = new Set<() => void>()
+const listeners = createListeners()
 let started = false
 
 function changed(): void {
-  for (const l of listeners) l()
+  listeners.tell()
 }
 
 function start(): void {
@@ -33,8 +34,7 @@ function start(): void {
 
 function subscribe(listener: () => void): () => void {
   start()
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+  return listeners.subscribe(listener)
 }
 
 // Sessions shown as a chat now, told to the main process. A question the agent shows only

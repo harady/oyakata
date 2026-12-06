@@ -255,8 +255,9 @@ export function SessionOptionsChips(props: {
   const shownModel = !modelId ? t('Default model') : findModel(models, modelId) ? modelName(models, modelId) : (info?.model === modelId && info.modelName) || modelId
   const fast = hasFastMode(session.vendor) && (launch.fast ?? info?.fast ?? false)
   const permissionDefault = defaultPermissionName(session.vendor, defaults)
-  // The chip shows the mode the agent runs in; its next start is never looser than chosen.
-  const next = startLaunchOptions(session)
+  // The chip shows the mode the agent runs in; its next start is never looser than chosen. On the
+  // New session page the chips show what is chosen, and it starts with that (see startDraft).
+  const next = session.draft ? launch : startLaunchOptions(session)
   const nextPermission = next?.permission === launch.permission ? null : permissionChoice(session.vendor, next)
   const nextLabel = next?.permission === launch.permission ? null : nextPermission ? t(nextPermission.label) : (permissionDefault ?? t('Default permissions'))
   // A shortcut asks for one of the menus (see OPEN_CHIP_EVENT).
@@ -839,7 +840,7 @@ function ModelMenu(props: {
       {hasFastMode(session.vendor) && (
         <MenuItem
           label={t('Fast mode')}
-          detail={t('Faster replies, on the models that offer it')}
+          detail={t('Faster replies on models that support it')}
           checked={fast}
           toggle
           onPick={() => apply({ ...launch, fast: !fast }) && close()}

@@ -1,0 +1,59 @@
+# Supported agents
+
+Oyakata starts the official command-line program of each agent, as you installed it and signed in to it. It does not bundle them and never asks for a key. Install the ones you want, sign in from a normal terminal once, and they show up in **＋ New session**.
+
+How much Oyakata can show for an agent depends on the agent. There are three levels.
+
+| Level | What you get |
+| --- | --- |
+| **Chat and terminal** | The session can be shown as a chat or as its terminal (both are views of the same running agent). Its status, model, permission mode and usage are read from the agent itself. A restart goes on with the same conversation. |
+| **Chat or terminal** | The session starts in a terminal, or as a chat with no terminal, using the agent's own protocol for editors (the Agent Client Protocol). Its status is shown (told by the agent's hooks where it has them, otherwise estimated from the terminal), and so is its usage. What a restart continues depends on the agent. |
+| **Terminal only** | The session runs in a terminal. Its status is a guess from the terminal output (working after you press Enter, quiet once the output stops for a few seconds), a restart does not continue the conversation, and there is no chat view or model options. |
+
+A program in the third level is offered in the new session list once it is found on this computer. A program that is not on this computer's path is not listed.
+
+## The agents
+
+The list is in the order the app shows it (`packages/core/src/vendors.ts`).
+
+| Agent | Command | Level | Install and sign in |
+| --- | --- | --- | --- |
+| Claude (Claude Code) | `claude` | Chat and terminal | [Setup](https://code.claude.com/docs/en/setup) · sign in with `claude` |
+| Codex | `codex` | Chat and terminal | [Codex CLI](https://developers.openai.com/codex/cli/) · `codex login` |
+| Grok Build | `grok` | Chat or terminal | [Overview](https://docs.grok.com/build/overview) · sign in with `grok` |
+| Antigravity | `agy` | Chat or terminal | [Install](https://antigravity.google/docs/cli/install) · sign in with `agy` |
+| GitHub Copilot | `copilot` | Terminal only | [Getting started](https://docs.github.com/en/copilot/how-tos/copilot-cli/cli-getting-started) |
+| OpenCode | `opencode` | Terminal only | [Docs](https://opencode.ai/docs/) |
+| Gemini CLI | `gemini` | Terminal only | [Repository](https://github.com/google-gemini/gemini-cli) |
+| Cursor CLI | `cursor-agent` | Terminal only | The vendor's own page |
+| Goose | `goose` | Terminal only | [Repository](https://github.com/block/goose) |
+| Kilo Code | `kilo` | Terminal only | [CLI docs](https://kilo.ai/docs/code-with-ai/platforms/cli) |
+| Qwen Code | `qwen` | Terminal only | [Repository](https://github.com/QwenLM/qwen-code) |
+| Kimi Code | `kimi` | Terminal only | [Docs](https://moonshotai.github.io/kimi-code/en/reference/kimi-acp.html) |
+| Amp | `amp` | Terminal only | [CLI docs](https://ampcode.com/docs/cli) |
+| Aider | `aider` | Terminal only | [Install](https://aider.chat/docs/install.html) |
+| Crush | `crush` | Terminal only | [Repository](https://github.com/charmbracelet/crush) |
+| Cline | `cline` | Terminal only | [CLI docs](https://docs.cline.bot/cline-cli/acp-editor-integrations) |
+| Droid | `droid` | Terminal only | [Docs](https://docs.factory.com/cli/droid-exec/overview) |
+| Kiro | `kiro-cli chat --tui` | Terminal only | [Docs](https://kiro.dev/docs/cli/acp/) |
+| Auggie | `auggie` | Terminal only | [Docs](https://docs.augmentcode.com/cli/acp) |
+| Muse Code | `muse` | Terminal only | [Docs](https://dev.meta.ai/docs/muse-code) |
+| Shell | your shell | — | Its shell and arguments are chosen in Settings |
+
+Notes:
+
+- **Gemini CLI.** Its free sign-in moved to Antigravity, so Antigravity is listed first. Gemini CLI keeps working with an API key.
+- **Cursor CLI.** The editor's agent is a product of its own now, so the name says this is the command-line one.
+- **Kimi Code** replaces the earlier `kimi-cli`; both start with `kimi`.
+- **Muse Code.** Another program is also named `muse`. If a different one starts, check which `muse` your path finds first.
+- Settings → Agents shows whether each program is installed and signed in. Oyakata never runs a sign-in for you; run the command above in a terminal.
+
+## An agent that is not listed
+
+Add any command-line agent under **Settings → Agents → Other agents**: a name and the command line it starts with. It then behaves as a terminal-only agent, started in the session's folder.
+
+A plain shell is always available as **Shell**.
+
+## Prices and plans
+
+Not listed here: they change often. See each vendor's own pricing page.

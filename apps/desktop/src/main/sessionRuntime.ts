@@ -3,48 +3,32 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { acpAgentArgs, acpSessionConfig, acpSessionMode,CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, type ContextUsage, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, readAgentEndedMark, suggestsPrompts, terminalEnv, vendorById } from '@oyakata/core'
-import type { SpawnReply, SpawnRequest, StatusSource, TerminalSize } from '../shared/api'
+import { acpAgentArgs, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById } from '@oyakata/core'
+import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
-import { releaseSession } from './approvals'
-import { agentsWorkingChanged, appState, noteWorking, savedSettings } from './appState'
+import { pendingApprovals, releaseSession } from './approvals'
+import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings } from './appState'
 import { delegated, noteStatus } from './attention'
 import { refreshChatFolders } from './chatWatch'
 import { streamEnded, streamStarted } from './claudeStreamSessions'
 import { claudeVersion } from './claudeVersion'
 import { codexServerEnded, type CodexServerStart, codexServerStarted } from './codexAppServerSessions'
 import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
+import { cancelCodexSideQuestion } from './codexSideQuestion'
 import { stopWatchingGrok } from './grokWatch'
 import { sessionEndedForKeepAwake } from './keepAwake'
-import { claudeSessions, codexSessions, endedAgents, lastAgentInfo, markTails, openWindows, ptys, send, sessionFolders, statuses, statusSources, stops, terminalSizes, unconfirmedCodex, viewers } from './mainContext'
+import { claudeSessions, codexSessions, endedAgents, lastAgentInfo, markTails, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers } from './mainContext'
 import { mobileChanged } from './mobile'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
-import { adoptTerminal, hostHookKeys, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
+import { adoptTerminal, endFound, foundTerminal, hostHookKeys, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { mailSessionStopped, mailStatusChanged } from './sessionMail'
+import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, onStatusLine, readText, removeHookSettings, sessionEnvWithCli, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
+import { terminalOutput } from './viewers'
 import { sameFolder, worktreeForSetup } from './worktrees'
-
-/** What starting sessions needs of index.ts: its hooks, environment and guide, and where output goes. */
-export interface SessionRuntimeDeps {
-  /** Settles once the settings files of an earlier run have been cleared away. */
-  oldSettingsCleared: () => Promise<void>
-  withStatusHooks: (req: SpawnRequest) => { command: string; statusSource: StatusSource; settingsFile?: string }
-  withAgentGuide: (command: string, req: SpawnRequest) => string
-  userEnv: (env: unknown) => Record<string, string>
-  sessionEnvWithCli: (sessionId: string) => Record<string, string>
-  readText: (file: string) => string | null
-  guidePluginDir: () => string | null
-  cliBinDir: () => string | null
-  removeHookSettings: (sessionId: string) => void
-  codexGuidePointer: (cwd: string) => string | null
-  onStatusLine: (payload: unknown, sessionId: string) => void
-  terminalOutput: (sessionId: string, data: string, again: boolean, size?: TerminalSize) => void
-  lastContext: Map<string, ContextUsage>
-  AGENT_VENDORS: Set<string>
-}
 
 export function stopCodexProcess(p: Terminal): Promise<boolean> {
   return new Promise((done) => {
@@ -58,10 +42,7 @@ export function stopCodexProcess(p: Terminal): Promise<boolean> {
 }
 
 /** Starts sessions, or takes them up from the session host, and follows them to their end. */
-export function createSessionRuntime(deps: SessionRuntimeDeps) {
-  const { oldSettingsCleared, withStatusHooks, withAgentGuide, userEnv, sessionEnvWithCli, readText, guidePluginDir, cliBinDir,
-    removeHookSettings, codexGuidePointer, onStatusLine, terminalOutput, lastContext, AGENT_VENDORS } = deps
-
+export function createSessionRuntime() {
   /** Takes up the terminal a session host left running for the session, as it runs. */
   async function adoptSession(req: SpawnRequest): Promise<SpawnReply> {
     const stopped = stops.get(req.sessionId) ?? 0
@@ -107,7 +88,7 @@ export function createSessionRuntime(deps: SessionRuntimeDeps) {
     const cwd = req.cwd
     // Its settings files are written once the old ones have been cleared away, with the addresses
     // of the hooks' endpoint (the session host's, or the app's own).
-    await oldSettingsCleared()
+    await hookSetup.oldSettingsCleared
     const { command: hooked, statusSource } = withStatusHooks(req)
     const command = withAgentGuide(hooked, req)
     // The user's own variables for this agent, under the app's (its command, the terminal's).
@@ -189,7 +170,7 @@ export function createSessionRuntime(deps: SessionRuntimeDeps) {
     if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !claudeTrustsFolder(readText(join(process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json')) ?? undefined, req.cwd)) {
       return { ok: false, error: FOLDER_NOT_TRUSTED }
     }
-    await oldSettingsCleared()
+    await hookSetup.oldSettingsCleared
     const base = req.command.trim() || 'claude'
     const { statusSource, settingsFile } = withStatusHooks({ ...req, command: base })
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
@@ -204,7 +185,7 @@ export function createSessionRuntime(deps: SessionRuntimeDeps) {
       const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
       const p = await spawnPipe(req.sessionId, {
         file,
-        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(guidePluginDir() && cliBinDir() ? { pluginDir: guidePluginDir()! } : {}), showThinking, promptSuggestions })],
+        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions })],
         cols: 0,
         rows: 0,
         cwd: req.cwd,
@@ -436,3 +417,72 @@ export function createSessionRuntime(deps: SessionRuntimeDeps) {
 }
 
 export type SessionRuntime = ReturnType<typeof createSessionRuntime>
+
+/**
+ * Whether a session runs, for the oyakata command and the messages it sends: its terminal taken up
+ * here, or one the session host left running that no window has taken up yet (a tab behind
+ * another, a workbench not shown, after the app started again).
+ */
+export function runsHere(sessionId: string): boolean {
+  return ptys.has(sessionId) || !!foundTerminal(sessionId)
+}
+
+/** Whether a session's agent has ended, its shell left open: as its output said, or as the host said when the app found it. */
+export function agentEndedHere(sessionId: string): boolean {
+  return endedAgents.has(sessionId) || foundTerminal(sessionId)?.agentEnded === true
+}
+
+/** Check the entire worktree in the process that dispatches the stops, with no wait between them. */
+export function sleepHiddenWorktree(sessionId: string, path: string): string[] {
+  const state = parseState(appState())
+  const selected = state?.sessions.find((s) => s.id === sessionId && !s.archived)
+  const key = projectKey(path, process.platform)
+  if (!state || !selected?.worktree || projectKey(selected.worktree.path, process.platform) !== key) return []
+
+  const members = state.sessions.filter((s) => !s.archived && s.worktree && projectKey(s.worktree.path, process.platform) === key)
+  const openWorkbenches = new Set(openWindows().map((w) => w.workbenchId))
+  const openTabs = new Set(state.workbenches.filter((w) => openWorkbenches.has(w.id)).flatMap((w) => sessionsInLayout(w.layout)))
+  const approvals = new Set(pendingApprovals().map((p) => p.sessionId))
+  if (members.some(({ id }) => {
+    if (openTabs.has(id) || terminalWindows.has(id) || starting.has(id)) return true
+    // An exited agent may still have a shell and an interrupted turn saved for recovery.
+    const status = statuses.get(id)?.status
+    return runsHere(id) && status !== 'exited' && (isWorkingStatus(status) || approvals.has(id))
+  })) return []
+
+  const stopped = members.map((s) => s.id).filter(runsHere)
+  for (const id of stopped) {
+    killSession(id)
+    statuses.delete(id)
+  }
+  if (stopped.length) send('pty:worktree-slept', stopped)
+  return stopped
+}
+
+/** Stops a session's process and forgets what was kept for it. */
+export function killSession(sessionId: string): void {
+  cancelCodexSideQuestion(sessionId)
+  stops.set(sessionId, (stops.get(sessionId) ?? 0) + 1)
+  ptys.get(sessionId)?.kill()
+  ptys.delete(sessionId)
+  // One a host left running runs, that no window took up: ended there.
+  endFound(sessionId)
+  statusSources.delete(sessionId)
+  endedAgents.delete(sessionId)
+  markTails.delete(sessionId)
+  claudeSessions.delete(sessionId)
+  // Its exit, once ptys no longer holds it, cleans up nothing (see runTerminal): forgotten here,
+  // as that cleanup would have done.
+  terminalSizes.delete(sessionId)
+  lastAgentInfo.delete(sessionId)
+  lastContext.delete(sessionId)
+  if (statuses.delete(sessionId)) agentsWorkingChanged()
+  // What was held for it is not delivered, and the senders are told so.
+  mailSessionStopped(sessionId)
+  codexSessions.delete(sessionId)
+  releaseSession(sessionId)
+  removeHookSettings(sessionId)
+  stopWatchingCodexSession(sessionId)
+  stopWatchingGrok(sessionId)
+  sessionEndedForKeepAwake()
+}

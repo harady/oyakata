@@ -4,19 +4,17 @@
 // window's storage, so the conversation reads the same after a restart.
 
 import { useEffect, useState } from 'react'
+import { loadJson, saveJson } from './storage'
+import { createListeners } from './listeners'
 
 const KEY = 'oyakata.steeredAt'
 /** The latest times kept for each session. */
 const KEEP = 50
-const listeners = new Set<() => void>()
+const listeners = createListeners()
 
 function read(): Record<string, number[]> {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}')
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, number[]>) : {}
-  } catch {
-    return {}
-  }
+  const parsed = loadJson(KEY)
+  return parsed && typeof parsed === 'object' ? (parsed as Record<string, number[]>) : {}
 }
 
 /**
@@ -36,13 +34,10 @@ export function recordSteer(sessionId: string): void {
     if (kept.length) all[id] = kept
     else delete all[id]
   }
-  try {
-    localStorage.setItem(KEY, JSON.stringify(all))
-  } catch {
-    // Storage can be full or unavailable: the time is then not kept, and that interruption
-    // shows as recorded once the app has restarted.
-  }
-  for (const listener of listeners) listener()
+  // Storage can be full or unavailable: the time is then not kept, and that interruption
+  // shows as recorded once the app has restarted.
+  saveJson(KEY, all)
+  listeners.tell()
 }
 
 function timesFor(sessionId: string): number[] {
@@ -56,10 +51,7 @@ export function useSteerTimes(sessionId: string): number[] {
   useEffect(() => {
     setTimes(timesFor(sessionId))
     const update = () => setTimes(timesFor(sessionId))
-    listeners.add(update)
-    return () => {
-      listeners.delete(update)
-    }
+    return listeners.subscribe(update)
   }, [sessionId])
   return times
 }

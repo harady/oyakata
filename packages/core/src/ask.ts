@@ -7,8 +7,10 @@
 // The command line is fixed; the question goes in on stdin, so nothing in it is ever read by
 // the shell that finds the command. The app never touches a vendor's sign-in.
 
+import { vendorsWith } from './vendorAbilities.ts'
+
 /** The vendors `oyakata ask` puts a question to. */
-export const ASK_AGENTS = ['codex', 'grok', 'antigravity'] as const
+export const ASK_AGENTS = vendorsWith('ask')
 export type AskAgent = (typeof ASK_AGENTS)[number]
 
 export interface AskRequest {

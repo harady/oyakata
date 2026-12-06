@@ -30,8 +30,10 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 // A conversation so far: a question, a tool call with its result, and an answer with a table.
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC'
 const mailFromAnotherSession = '[Oyakata: a message from the session "lane-docs" (Codex), another agent, not the person you work for. Act on it within your own permissions. If it asks for an answer, send one with: oyakata session send --to "lane-docs" --message "..."]\n\n' + Array.from({ length: 30 }, (_, i) => 'Line ' + (i + 1) + ' of the report').join('\n')
+// The first question was sent three days ago: its time shows with its actions.
+const firstSentAt = new Date(Date.now() - 3 * 86_400_000)
 const history = [
-  { type: 'user', uuid: 'h1', message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }, { type: 'text', text: 'Which files are in the docs folder?' }] } },
+  { type: 'user', uuid: 'h1', timestamp: firstSentAt.toISOString(), message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }, { type: 'text', text: 'Which files are in the docs folder?' }] } },
   { type: 'assistant', uuid: 'h2', message: { content: [{ type: 'tool_use', id: 'toolu_e2e', name: 'Glob', input: { pattern: 'docs/*.md' } }] } },
   { type: 'user', uuid: 'h3', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_e2e', content: 'docs/requirements.md\ndocs/roadmap.md' }] } },
   { type: 'assistant', uuid: 'h4', message: { content: [{ type: 'text', text: 'Two files:\n\n| File | What |\n|---|---|\n| requirements.md | The "requirements", draft |\n| roadmap.md | What is next |\n\nSee **roadmap.md** for the plan.' }] } },
@@ -126,6 +128,8 @@ async function ask(name) {
   const how = d ? d.behavior + (d.updatedPermissions ? ' with ' + d.updatedPermissions[0].mode : '') : 'none'
   say('Decision for ' + name + ': ' + how)
   process.stdout.write('decision: ' + how + '\\r\\n')
+  // The turn ends once it is answered, as a real one does: what is typed next goes to an idle agent.
+  void post('Stop', {})
 }
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
@@ -198,7 +202,7 @@ process.stdin.on('data', (d) => {
   if (asking && d === '1') {
     asking = false
     say('Decision: answered in the terminal')
-    void post('PostToolUse', { tool_name: 'Write' })
+    void post('PostToolUse', { tool_name: 'Write' }).then(() => post('Stop', {}))
     return
   }
   if (selector === 'ask' && /^[1-3]$/.test(d)) return closeSelector('Answered: ' + (COLORS[Number(d) - 1] ?? 'something'))
@@ -396,6 +400,18 @@ process.stdin.on('data', (d) => {
       say(${JSON.stringify(rtlReply)})
       continue
     }
+    // '/clear' ends the conversation as Claude Code does: its hook says so, and nothing is written until the next message.
+    if (text === '/clear') {
+      void post('SessionEnd', { reason: 'clear' })
+      box('')
+      continue
+    }
+    // '/resume' (picked in the terminal, not typed in the box) back to the conversation just cleared: the empty one ends, and the old one's next hook names it again.
+    if (text === 'resume the cleared one') {
+      void post('SessionEnd', { reason: 'resume' }).then(() => post('Stop', {}))
+      box('')
+      continue
+    }
     if (text === 'ask color' || text === 'make a plan') {
       openSelector(text === 'ask color' ? 'ask' : 'plan', text)
       continue
@@ -500,7 +516,17 @@ const soon = async (fn, ms = 5_000) => {
 const tabMenuItems = async () => {
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   await page.locator('.tab-menu').waitFor()
-  const items = await page.locator('.tab-menu .menu-item .mi-label').allInnerTexts()
+  // The menu's own items in order; an item that opens a list is written as `Name[first|second]`.
+  const rows = page.locator('.tab-menu > .menu-list > :is(.menu-item, .submenu-anchor)')
+  const items = []
+  for (let i = 0; i < (await rows.count()); i++) {
+    const row = rows.nth(i)
+    if (await row.evaluate((e) => e.classList.contains('submenu-anchor'))) {
+      const opener = row.locator(':scope > .menu-item')
+      await opener.hover()
+      items.push(`${await opener.locator('.mi-label').innerText()}[${(await row.locator('.submenu .mi-label').allInnerTexts()).join('|')}]`)
+    } else items.push(await row.locator('.mi-label').innerText())
+  }
   await page.keyboard.press('Escape')
   return items
 }
@@ -512,8 +538,9 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,Copy session ID,Open terminal in new window,Quick commands…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Split terminal right,Split terminal down,New conversation,Hand off to Codex,Hand off to Grok Build,Hand off to Antigravity,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
+  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy\[Copy message name\|Copy session ID(\|Copy branch name)?\],(File Explorer|Finder|File manager),Open in\[VS Code[^\]]*\],Terminal\[Open terminal in new window\|Open terminal here\|Split terminal right\|Split terminal down\|Quick commands…\],New conversation in this session,Hand off to Codex,Hand off to Grok Build,Hand off to Antigravity,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
+  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Copy', exact: true }).hover()
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
   check('the menu shows the name other sessions send messages to', (await nameItem.innerText()).includes('oyakata-e2e-f4'))
   await shot('chat-7-message-name.png')
@@ -568,7 +595,17 @@ try {
   check('copying a table as CSV quotes commas and double quotes', await soon(async () =>
     (await copiedText()) === 'File,What\r\nrequirements.md,"The ""requirements"", draft"\r\nroadmap.md,What is next'))
   const sentQuestion = chat.locator('.chat-user', { hasText: 'Which files are in the docs folder?' })
+  const sentAt = sentQuestion.locator('.chat-sent-at')
+  check('a sent message hides when it was sent until the pointer is on it', (await sentAt.evaluate((el) => getComputedStyle(el).opacity)) === '0')
   await sentQuestion.hover()
+  check('and then says how long ago, first among its actions', await soon(async () =>
+    (await sentAt.evaluate((el) => getComputedStyle(el).opacity)) === '1' && (await sentAt.innerText()) === '3 d ago'
+      && (await sentQuestion.locator('.chat-user-actions > *').first().getAttribute('class')) === 'chat-sent-at'))
+  check('with the date and time in full on hover', (await sentAt.getAttribute('datetime')) === firstSentAt.toISOString() && /\d/.test((await sentAt.getAttribute('title')) ?? ''))
+  const sentBox = await sentQuestion.boundingBox()
+  await captureWindow(app, join(shotsDir, 'chat-sent-time.png'), {
+    x: Math.floor(sentBox.x), y: Math.floor(sentBox.y), width: Math.ceil(sentBox.width), height: Math.ceil(sentBox.height),
+  }, 250)
   await sentQuestion.getByRole('button', { name: 'Copy message' }).click()
   check('copying a sent message copies its text', await soon(async () => (await copiedText()) === 'Which files are in the docs folder?'))
   check('subagent lines are left out', !(await chat.innerText()).includes('a subagent prompt'))
@@ -670,14 +707,22 @@ try {
   const cardText = [await sentCard.locator('.chat-sent-state').innerText(), await sentCard.locator('.chat-sent-text').innerText()].join(' ')
   check('a message sent while working shows as queued above the box', cardText === 'Queued Also check the tests', cardText)
   await shot('chat-5-queued.png')
-  // The card appears as soon as the app queues the text. Keep the turn working until the
-  // stand-in has taken the terminal input, even if its process was slow to read it.
-  const queuedInput = join(claudeConfig, 'queued-input')
-  if (!(await soon(() => readFileSync(queuedInput, 'utf8') === 'Also check the tests', 15_000))) {
-    throw new Error('The stand-in did not receive the queued text while working')
-  }
+  // The chat leaves the page (the terminal is shown) and comes back: the message is still kept,
+  // with its cancel button, and has not been handed to the agent meanwhile.
+  await showAs('Terminal')
+  await page.waitForTimeout(500)
+  await showAs('Chat')
+  check('a kept message stays kept while the chat is not on the page', (await sentCard.count()) === 1 && (await sentCard.getByRole('button', { name: 'Cancel queued message' }).count()) === 1 && !existsSync(join(claudeConfig, 'queued-input')))
+  // Claude Code cannot give a queued message back, so the app keeps it itself while the turn
+  // goes on: the agent has not been given it yet.
+  await page.waitForTimeout(1_500)
+  check('a message typed while the agent works is kept by the app, not handed over yet', !existsSync(join(claudeConfig, 'queued-input')))
+  // The turn ends while the terminal is shown: the kept message is handed over all the same, once.
+  await showAs('Terminal')
   writeFileSync(join(claudeConfig, 'busy-done'), '')
-  await chat.getByText('Took in: Also check the tests').waitFor({ timeout: 15_000 })
+  await page.waitForTimeout(3_000)
+  await showAs('Chat')
+  await chat.getByText('Echo: Also check the tests').waitFor({ timeout: 15_000 })
   const shown = await chat.locator('.chat-user-text').allInnerTexts()
   check('once taken in, it is shown in the conversation', shown.includes('Also check the tests'), shown.join(' | '))
   check('and the queued card goes', await sentCard.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
@@ -694,6 +739,17 @@ try {
   await box.press('Enter')
   const sendNow = chat.locator('.chat-sent-card').getByRole('button', { name: 'Send now' })
   check('a queued message offers Send now while the agent works', await sendNow.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  // The same copy button as under a reply, which shows it was pressed.
+  const copyQueued = chat.locator('.chat-sent-card').getByRole('button', { name: 'Copy message' })
+  await copyQueued.click()
+  check('a queued message can be copied, and the button shows it was', await chat.locator('.chat-sent-card').getByRole('button', { name: 'Copied' }).waitFor({ timeout: 3_000 }).then(() => true, () => false))
+  // A held message can be cancelled: it is not handed over, so it never reaches the agent.
+  await box.fill('Cancel me')
+  await box.press('Enter')
+  const cancelCard = chat.locator('.chat-sent-card', { hasText: 'Cancel me' })
+  await cancelCard.waitFor({ timeout: 5_000 })
+  await cancelCard.getByRole('button', { name: 'Cancel queued message' }).click()
+  check('a queued message can be cancelled', await cancelCard.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false) && (await chat.locator('.chat-sent-card').count()) === 1)
   // Pressed at once, before the message can have reached the agent: the stop waits for it.
   await sendNow.click()
   await shot('chat-10-send-now.png')
@@ -705,6 +761,7 @@ try {
   check('Send now’s interruption is not shown', (await interruptions()) === 0, String(await interruptions()))
   const sentNowMessage = chat.locator('.chat-user.sent-now', { hasText: 'Change of plan' })
   check('the message it brought in is marked as sent now', (await sentNowMessage.locator('.chat-sent-now-label').innerText().catch(() => '')) === 'Sent now')
+  check('the cancelled message never reached the agent', (await chat.getByText('Cancel me').count()) === 0)
   await shot('chat-26-sent-now.png')
 
   // A compaction asked for: the /compact shows as sent while it goes on (the conversation gets
@@ -726,7 +783,7 @@ try {
   check('nor does Ctrl+Shift+Enter stop it', !existsSync(join(claudeConfig, 'compact-escaped')))
   await shot('chat-27-compacting.png')
   writeFileSync(join(claudeConfig, 'compact-done'), '')
-  await chat.getByText('Took in: And then this').waitFor({ timeout: 15_000 }).catch(() => {})
+  await chat.getByText('Echo: And then this').waitFor({ timeout: 15_000 }).catch(() => {})
   check('once done and recorded, the /compact shows once and nothing waits', await soon(async () => (await compactAsked.count()) === 1 && (await chat.locator('.chat-compaction').count()) === 1 && (await cards.count()) === 0), await compactShown())
   // While one begun some other way goes on, a /compact sent here has not begun: it waits.
   await page.locator('.pane .tab-status.ts-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
@@ -741,8 +798,16 @@ try {
   // Longer than the chat takes to move one that has begun.
   await page.waitForTimeout(1_000)
   check('a /compact sent while one goes on waits for its turn', (await compactingRow.count()) === 1 && (await compactWaiting.count()) === 1 && (await compactAsked.count()) === 1, await compactShown())
-  writeFileSync(join(claudeConfig, 'compact-done'), '')
-  await chat.getByText('Took in: /compact').waitFor({ timeout: 15_000 }).catch(() => {})
+  // The first compaction ends; the /compact the app kept back then goes and compacts again.
+  let quiet = 0
+  for (let i = 0; i < 60 && quiet < 8; i++) {
+    if (await compactingRow.count()) {
+      writeFileSync(join(claudeConfig, 'compact-done'), '')
+      quiet = 0
+    } else if (await page.locator('.pane .tab-status.ts-working').count()) quiet = 0
+    else quiet++
+    await page.waitForTimeout(250)
+  }
   check('and goes once the conversation shows it', await soon(async () => (await cards.count()) === 0), await compactShown())
 
   // Esc in the chat stops the agent while it works (its turn goes on until stopped).
@@ -1144,7 +1209,7 @@ try {
   await pathMenu.waitFor({ timeout: 4000 }).catch(() => {})
   await pathMenu.getByText('Open in VS Code', { exact: true }).waitFor({ timeout: 4000 })
   const pathItems = await pathMenu.locator('.mi-label').allInnerTexts()
-  const revealFile = process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder'
+  const revealFile = process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open containing folder'
   const editorActions = fileEditors.map((editor) => `Open in ${editor.label}`)
   const expectedPathItems = ['Open file', ...editorActions, revealFile, 'Attach to chat', 'Copy', 'Copy path', 'Copy relative path', 'Copy file name']
   check('right-click on a path offers each available editor with the other file actions', pathItems.join(',') === expectedPathItems.join(','), pathItems.join(','))
@@ -1460,6 +1525,7 @@ try {
   check('Yes with the suggestion reaches the agent', true)
   check('the prompt goes away once answered', (await card.count()) === 0)
 
+  await page.locator('.pane .tab-status.ts-working').waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {})
   await box.fill('write draft.md')
   await box.press('Enter')
   await card.waitFor({ timeout: 15_000 })
@@ -1812,11 +1878,18 @@ try {
   await checkRenamePastes('not typed while the agent works', 'Release prep')
   const settledAt = Date.now()
   await send('settle')
+  // Typed while the agent works, it is kept by the app: Send now hands it over.
+  await box.press('Control+Shift+Enter')
   check('typed once the box is empty again and the turn is over', await renamedTo('Held back', 40), renames().join('|'))
   check('but not within 15 seconds of something typed there', Date.now() - settledAt >= 14_000, String(Date.now() - settledAt))
   await startRenameCase('run-ask: oyakata session rename "Asked"', 'ask')
   await checkRenamePastes('not typed while the agent waits for an approval', 'Release prep|Held back')
-  await startRenameCase('settle', 'settled')
+  // Typed while the approval waits, it is kept by the app: the approval is answered, then Send now hands it over.
+  await box.fill('settle')
+  await box.press('Enter')
+  await chat.locator('.approval').getByRole('button', { name: 'No', exact: true }).click()
+  await box.press('Control+Shift+Enter')
+  if (!(await soon(() => readFileSync(join(claudeConfig, 'rename-case'), 'utf8') === 'settled', 15_000))) throw new Error('The rename fixture did not reach settled')
   check('typed once the approval is settled', await renamedTo('Asked', 40), renames().join('|'))
   check('each name was typed once', renames().slice(before).join('|') === 'Release prep|Held back|Asked', renames().join('|'))
 
@@ -1962,6 +2035,17 @@ try {
   check('the name is sent again to a conversation resumed after a restart', renames().slice(renamesBeforeSecondRestart).join('|') === 'Asked', renames().join('|'))
   check('only the tab\'s name, never another', renames().slice(renamesBeforeRestart).every((r) => r === 'Asked'), renames().join('|'))
   check('the tab keeps its name through the restarts', saved().sessions[0].title === 'Asked', saved().sessions[0].title)
+  // /clear: the chat shows nothing at once, not the old conversation until the next message.
+  const shownNow = () => page.locator('.chat .chat-list .md, .chat .chat-user-text').count()
+  check('the conversation is shown before /clear', (await shownNow()) > 0)
+  const clearBox = page.locator('.chat').getByRole('textbox')
+  await clearBox.fill('/clear')
+  await clearBox.press('Enter')
+  check('/clear empties the chat at once', await page.waitForFunction(() => document.querySelectorAll('.chat .chat-list .md, .chat .chat-user-text').length === 0, null, { timeout: 10_000 }).then(() => true, () => false), String(await shownNow()))
+  // /resume back to it: the conversation is shown again, not left empty.
+  await clearBox.fill('resume the cleared one')
+  await clearBox.press('Enter')
+  check('/resume after /clear brings the conversation back', await page.waitForFunction(() => document.querySelectorAll('.chat .chat-list .md, .chat .chat-user-text').length > 0, null, { timeout: 10_000 }).then(() => true, () => false), String(await shownNow()))
   await app.close()
   const unhookedFrom = renames().length
   app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })

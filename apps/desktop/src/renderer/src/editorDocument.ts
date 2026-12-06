@@ -3,12 +3,13 @@
 import type * as Monaco from 'monaco-editor/editor/editor.api'
 import type { TextFile } from '@oyakata/core'
 import type { FileContentMatch } from '../../shared/api'
+import { loadItem, saveItem } from './storage'
 
 type Contents = Extract<TextFile, { text: string }>
 type Problem = 'changed' | 'failed' | 'unreadable' | null
 const documents = new Map<string, EditorDocument>()
 const preference = 'oyakata.editor.autoSave'
-let automatic = localStorage.getItem(preference) !== 'off'
+let automatic = loadItem(preference) !== 'off'
 export const autoSave = () => automatic
 let finalNewline = false
 
@@ -17,11 +18,11 @@ export function setEditorFinalNewline(enabled: boolean): void {
 }
 
 function applyAutoSave() {
-  automatic = localStorage.getItem(preference) !== 'off'
+  automatic = loadItem(preference) !== 'off'
   for (const doc of documents.values()) doc.modeChanged()
 }
 export function setAutoSave(on: boolean) {
-  localStorage.setItem(preference, on ? 'on' : 'off')
+  saveItem(preference, on ? 'on' : 'off')
   applyAutoSave()
 }
 window.addEventListener('storage', (e) => {

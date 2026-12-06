@@ -1,15 +1,13 @@
 import { useSyncExternalStore } from 'react'
+import { vendorsWith } from '@oyakata/core'
+import { loadItem, saveItem } from './storage'
 
-export const USAGE_VENDORS = ['claude', 'codex', 'grok', 'antigravity'] as const
+export const USAGE_VENDORS = vendorsWith('usage')
 type UsageVendor = (typeof USAGE_VENDORS)[number]
 const visibilityKey = (vendor: UsageVendor) => `oyakata.usageHidden.${vendor}`
 
 function loadHidden(): readonly UsageVendor[] {
-  try {
-    return USAGE_VENDORS.filter((vendor) => localStorage.getItem(visibilityKey(vendor)) === 'true')
-  } catch {
-    return []
-  }
+  return USAGE_VENDORS.filter((vendor) => loadItem(visibilityKey(vendor)) === 'true')
 }
 
 let hidden = loadHidden()
@@ -41,11 +39,6 @@ export function useHiddenUsageVendors(): readonly UsageVendor[] {
 
 export function setUsageVisible(vendor: UsageVendor, visible: boolean): void {
   if (visible === !hidden.includes(vendor)) return
-  try {
-    if (visible) localStorage.removeItem(visibilityKey(vendor))
-    else localStorage.setItem(visibilityKey(vendor), 'true')
-  } catch {
-    // Remembered for this window only.
-  }
+  saveItem(visibilityKey(vendor), visible ? null : 'true')
   publish(visible ? hidden.filter((entry) => entry !== vendor) : [...hidden, vendor])
 }

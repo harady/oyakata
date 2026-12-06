@@ -13,7 +13,7 @@ import { createRequire } from 'node:module'
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { tempFolder } from './testData.mjs'
+import { closeApp, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -98,12 +98,15 @@ try {
   const first = await app.firstWindow()
   const wbRow = (page, name) => page.locator('.workbench-list li', { hasText: name })
   await first.waitForSelector('.sidebar')
+  // The app's page runs in a sandboxed process: its preload uses only the electron module, so a page that went wrong could not reach Node.
+  check('the app page runs sandboxed, isolated and without Node', await app.evaluate(({ BrowserWindow }) => { const p = BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences(); return p.sandbox === true && p.contextIsolation === true && !p.nodeIntegration }))
   check('the first window draws its workbench’s session', await until(async () => (await termText(first)).includes('shell-ready s_one')), JSON.stringify((await termText(first)).slice(0, 300)))
 
   // An auxiliary terminal window moves the drawing itself. Input and output remain in the
   // same session even when its tab is hidden and shown again.
   const openTerminalWindow = async () => {
     await first.locator('.pane .tab', { hasText: 'One' }).click({ button: 'right' })
+    await first.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
     const action = first.getByRole('menu', { name: 'Tab', exact: true }).getByText('Open terminal in new window', { exact: true })
     await action.waitFor({ timeout: 10_000 })
     const [opened] = await Promise.all([
@@ -304,7 +307,7 @@ try {
 
   // Quitting with two windows open: the next launch opens both again, each with its workbench.
   const kept = () => JSON.parse(readFileSync(join(userData, 'window.json'), 'utf8')).windows.map((w) => w.workbenchId ?? '')
-  await app.close()
+  check('the app closes by itself when quit with two windows open', await closeApp(app, 'two windows'))
   check('the windows open as the app quits are kept, each with its workbench', JSON.stringify(kept()) === '["wb_main","wb_docs"]', JSON.stringify(kept()))
   app = await launch()
   await app.firstWindow()
@@ -352,7 +355,7 @@ try {
   await workbenchName.press('Enter')
   check('renaming from another window updates the right native title', await until(async () => (await nativeTitle(main)) === workbenchTitle('設計メモ') && (await nativeTitle(other)) === workbenchTitle('Main')))
 } finally {
-  await app.close().catch(() => {})
+  check('the app closes at the end', await closeApp(app, 'windows end'))
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

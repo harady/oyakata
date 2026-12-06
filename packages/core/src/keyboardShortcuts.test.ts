@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { isTerminalYenKey } from './keyboardShortcuts.ts'
-import { closeOtherTabs, closeTabsBeside, findPane, matchShortcut, pane, repeatsWhileHeld, SHORTCUTS, setPaneSession, tabsOf, type KeyPress, type LayoutNode } from './index.ts'
+import { closeOtherTabs, closeTabsBeside, findPane, matchShortcut, matchShortcutWith, normalizeKeyCombo, parseSettings, shortcutKeysTakenBy, updateSettings, validShortcutKeyChoices, pane, repeatsWhileHeld, SHORTCUTS, setPaneSession, tabsOf, type KeyPress, type LayoutNode } from './index.ts'
 
 const press = (key: string, code: string, mods: Partial<KeyPress> = {}): KeyPress => ({ key, code, ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, ...mods })
 
@@ -125,4 +125,75 @@ test('closing the tabs to one side keeps what is shown, or else the tab chosen',
   assert.deepEqual([tabsOf(right), right.sessionId], [['a', 'b'], 'b'])
   // Nothing to that side: nothing changes.
   assert.equal(closeTabsBeside(layout, id, 'a', 'left'), layout)
+})
+
+test('keys a person chose take the place of the first ones', () => {
+  const choices = { closeTab: 'Ctrl+Shift+K' } as const
+  assert.equal(matchShortcutWith(press('K', 'KeyK', { shiftKey: true }), choices), 'closeTab')
+  // The first keys no longer close the tab, and the other shortcuts are unchanged.
+  assert.equal(matchShortcutWith(press('w', 'KeyW'), choices), null)
+  assert.equal(matchShortcutWith(press('n', 'KeyN'), choices), 'newSession')
+  assert.equal(matchShortcutWith(press('w', 'KeyW')), 'closeTab')
+  // A letter on another layout is still found by the key's place when it types no letter.
+  assert.equal(matchShortcutWith(press('к', 'KeyK', { shiftKey: true }), choices), 'closeTab')
+  assert.equal(matchShortcutWith(press('K', 'KeyK', { shiftKey: true, isComposing: true }), choices), null)
+})
+
+test('chosen keys must hold Ctrl or Alt, and must be free', () => {
+  assert.equal(normalizeKeyCombo('Shift+Ctrl+k'), 'Ctrl+Shift+K')
+  assert.equal(normalizeKeyCombo('Ctrl+Shift+k'), 'Ctrl+Shift+K')
+  assert.equal(normalizeKeyCombo('K'), null)
+  assert.equal(normalizeKeyCombo('Shift+K'), null)
+  assert.equal(normalizeKeyCombo('F5'), 'F5')
+  assert.equal(normalizeKeyCombo('Ctrl++'), 'Ctrl++')
+  assert.equal(shortcutKeysTakenBy('closeTab', 'Ctrl+N'), 'New session')
+  assert.equal(shortcutKeysTakenBy('closeTab', 'Ctrl+W'), null)
+  assert.equal(shortcutKeysTakenBy('closeTab', 'Ctrl+Shift+K'), null)
+  // Keys the app only lists count too, and so do the second keys of a row.
+  assert.equal(shortcutKeysTakenBy('closeTab', 'Ctrl+Enter') !== null, true)
+  assert.equal(shortcutKeysTakenBy('closeTab', 'Ctrl+Shift+I'), 'Choose the model')
+  // A shortcut's own keys are free for it, and keys it gave up are free for another.
+  assert.equal(shortcutKeysTakenBy('newSession', 'Ctrl+N'), null)
+  for (const key of ['Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+Z', 'Ctrl+Y', 'Ctrl+A']) assert.equal(shortcutKeysTakenBy('closeTab', key), 'Copy, paste and other editing keys')
+  assert.equal(shortcutKeysTakenBy('closeTab', 'Ctrl+Alt+C'), null)
+  assert.equal(shortcutKeysTakenBy('jump', 'Ctrl+W', { closeTab: 'Ctrl+Shift+K' }), null)
+  assert.equal(shortcutKeysTakenBy('jump', 'Ctrl+Shift+K', { closeTab: 'Ctrl+Shift+K' }), 'Close tab (the session keeps running)')
+})
+
+test('stored choices keep only what is valid; settings without them read as before', () => {
+  assert.deepEqual(validShortcutKeyChoices({ closeTab: 'ctrl+shift+k', nope: 'Ctrl+K', jump: 'K', newSession: 5 }), { closeTab: 'Ctrl+Shift+K' })
+  // Two shortcuts on the same keys: the first one stays.
+  assert.deepEqual(validShortcutKeyChoices({ closeTab: 'Ctrl+Shift+K', jump: 'Ctrl+Shift+K' }), { closeTab: 'Ctrl+Shift+K' })
+  assert.equal(validShortcutKeyChoices({}), undefined)
+  assert.equal(parseSettings({}).shortcutKeys, undefined)
+  assert.deepEqual(parseSettings({ shortcutKeys: { closeTab: 'Ctrl+Shift+K' } }).shortcutKeys, { closeTab: 'Ctrl+Shift+K' })
+  const state = { settings: parseSettings({ shortcutKeys: { closeTab: 'Ctrl+Shift+K' } }) } as Parameters<typeof updateSettings>[0]
+  assert.equal(updateSettings(state, { shortcutKeys: {} }).settings?.shortcutKeys, undefined)
+})
+
+test('on a Mac the Command key does what Ctrl does elsewhere, and Control itself is left alone', () => {
+  const cmd = (key: string, code: string, mods: Partial<KeyPress> = {}) => press(key, code, { ctrlKey: false, metaKey: true, ...mods })
+  const mac = (e: KeyPress) => matchShortcut(e, true)
+  assert.equal(mac(cmd('n', 'KeyN')), 'newSession')
+  assert.equal(mac(cmd('w', 'KeyW')), 'closeTab')
+  assert.equal(mac(cmd('W', 'KeyW', { shiftKey: true })), 'closePane')
+  assert.equal(mac(cmd('\\', 'Backslash')), 'splitRight')
+  assert.equal(mac(cmd('}', 'BracketRight', { shiftKey: true })), 'nextTab')
+  assert.equal(mac(cmd('/', 'Slash')), 'shortcuts')
+  assert.equal(mac(cmd(',', 'Comma')), 'settings')
+  assert.equal(mac(cmd('p', 'KeyP', { altKey: true })), 'pinChat')
+  assert.equal(mac(cmd('S', 'KeyS', { shiftKey: true })), 'annotateBrowser')
+  // Control keeps its job in the terminal and the text box.
+  assert.equal(mac(press('n', 'KeyN')), null)
+  assert.equal(mac(press('w', 'KeyW')), null)
+  assert.equal(mac(cmd('n', 'KeyN', { ctrlKey: true })), null)
+  assert.equal(mac(press('S', 'KeyS', { shiftKey: true })), 'annotateBrowser')
+  assert.equal(mac(cmd('n', 'KeyN', { isComposing: true })), null)
+  // Elsewhere the Windows or Super key is not Ctrl.
+  assert.equal(matchShortcut(cmd('n', 'KeyN'), false), null)
+  assert.equal(matchShortcut(press('n', 'KeyN'), false), 'newSession')
+  // A chosen key follows the same rule.
+  assert.equal(matchShortcutWith(cmd('K', 'KeyK', { shiftKey: true }), { closeTab: 'Ctrl+Shift+K' }, true), 'closeTab')
+  assert.equal(matchShortcutWith(cmd('w', 'KeyW'), { closeTab: 'Ctrl+Shift+K' }, true), null)
+  assert.equal(matchShortcutWith(press('K', 'KeyK', { shiftKey: true }), { closeTab: 'Ctrl+Shift+K' }, true), null)
 })
