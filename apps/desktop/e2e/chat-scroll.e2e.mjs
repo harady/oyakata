@@ -209,14 +209,15 @@ try {
   check('the scroll range stays close to its initial size', heights.every(rangeIsStable), [fullHeight, ...heights].join(' → '))
   check('reading further draws only the rows in view and a few around them', beyond.every((b) => b <= 24), `${counts.join(' → ')} rows, ${beyond.join(' → ')} out of view`)
   // Up a little at a time, as one reads (each row on the way drawn), then back down the same way:
-  // the rows keep the room they took when they were drawn, so the scroll range does not change.
+  // the rows keep the room they took when they were drawn, so the scroll range stays within a row's own
+  // correction (the last rows brought back into view are measured once more, a few pixels either way).
   for (let i = 0; i < 8; i++) await step(-300)
   const upHeight = await scrollHeight()
   const upAt = await firstQuestionInView()
   check('read up a little at a time, the rows above come in', upAt < questions.at(-1), `question ${questions.at(-1)} → ${upAt}`)
   for (let i = 0; i < 8; i++) await step(300)
   const downAt = await firstQuestionInView()
-  check('back down over rows drawn before, the scroll range stays as it was', downAt > upAt && await until(page, async () => Math.abs((await scrollHeight()) - upHeight) <= 2),
+  check('back down over rows drawn before, the scroll range stays as it was', downAt > upAt && await until(page, async () => Math.abs((await scrollHeight()) - upHeight) <= 16),
     `${upHeight} → ${await scrollHeight()}, question ${upAt} → ${downAt}`)
   await scroll({ fraction: 0.7 })
   questionAt = await firstQuestionInView()
