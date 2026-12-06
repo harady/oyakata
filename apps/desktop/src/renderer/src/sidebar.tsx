@@ -356,7 +356,7 @@ export function Sidebar(props: {
     const files = fileDrop(s) as Record<string, any>
     return {
       ...files,
-      'data-nest-drop': nestDropRow === s.id ? t('Put under {name}', { name: s.title }) : undefined,
+      'data-nest-drop': nestDropRow === s.id ? t('Nest under {name}', { name: s.title }) : undefined,
       onDragOver: (e: ReactDragEvent<HTMLButtonElement>) => {
         if (e.dataTransfer.types.includes(DRAG_TYPE) && canNestUnder(s)) {
           e.preventDefault()
@@ -887,7 +887,7 @@ export function Sidebar(props: {
           target={{ tab: null, x: rowMenu.x, y: rowMenu.y, from: menuFrom }}
           label={t('Selected worktrees')}
           actions={[
-            ...(selectedHere.some((id) => nestedParents.has(id)) ? [{ label: t('Take {count} selected sessions out from under', { count: selectedHere.length }), run: () => {
+            ...(selectedHere.some((id) => nestedParents.has(id)) ? [{ label: t('Make {count} selected sessions top-level', { count: selectedHere.length }), run: () => {
               props.update((st) => setSessionsParent(st, selectedHere, ''))
             } }] : []), {
             label: t('Archive {count} selected sessions', { count: selectedHere.length }), run: () => {

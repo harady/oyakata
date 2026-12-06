@@ -291,7 +291,6 @@ async function startStream(session: Session, e: Entry): Promise<void> {
   const plan = named
     ? { start: { resume: conversation, fork, beforeTurn, options }, resumed: !!conversation }
     : claudeStreamPlan(session, crypto.randomUUID())
-  if ('assignedId' in plan && plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   const res = await window.oyakata.spawn({
     sessionId: session.id,
     vendor: session.vendor,
@@ -306,6 +305,9 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     folderTrusted: folderTrustedHere(settingsSource(), session.cwd) || trustedNow.has(session.cwd),
   })
   if (res.ok) {
+    // Kept only once it started: a start refused (the folder is not trusted yet, say) leaves no
+    // conversation behind, and the next start must be a new one, not a resume of an ID nobody made.
+    if ('assignedId' in plan && plan.assignedId) emitVendorSession(session.id, plan.assignedId)
     e.statusSource = res.statusSource
     refusedForFolder.delete(session.id)
     // Its turn was cut short when the app went away: asked to go on when its turn has come, as a

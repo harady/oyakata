@@ -33,7 +33,7 @@ export function setStatusElsewhere(id: string, status: SessionStatus): void {
 export function setStatus(id: string, status: SessionStatus): void {
   const e = entries.get(id)
   if (!e) return
-  if (status !== e.status) e.mailScreenReplayed = e.noInputBoxSince = e.noInputBoxTold = undefined
+  if (status !== e.status) e.mailScreenReplayed = e.noInputBoxSince = e.noInputBoxTold = e.draftSince = e.draftTold = undefined
   if (e.vendor === 'codex' && e.status === 'working' && (status === 'waiting' || status === 'quiet')) readCodexInfo(id)
   e.status = status
   if (status !== 'not-started') e.starting = false

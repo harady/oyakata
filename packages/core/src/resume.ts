@@ -15,6 +15,7 @@
 
 import type { AppState, Session, VendorId } from './index.ts'
 import { vendorById } from './index.ts'
+import { vendorSupports } from './vendorAbilities.ts'
 import { launchOptionArgs, startLaunchOptions } from './launch.ts'
 import type { AgentHookEvent } from './status.ts'
 
@@ -26,7 +27,7 @@ export function isValidVendorSessionId(id: unknown): id is string {
 }
 
 export function canResume(vendor: VendorId): boolean {
-  return vendor === 'claude' || vendor === 'codex' || vendor === 'grok'
+  return vendorSupports(vendor, 'resume')
 }
 
 export interface LaunchPlan {

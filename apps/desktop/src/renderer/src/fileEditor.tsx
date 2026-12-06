@@ -363,7 +363,7 @@ export function FileEditor(props: {
             {conflict ? t('Keep my edits (overwrite)') : t('Save')}
           </button>
           <button className="mini" onClick={() => doc.refresh(true)}>
-            {conflict ? t('Take the file on disk') : t('Discard changes')}
+            {conflict ? t('Use the file on disk') : t('Discard changes')}
           </button>
         </div>
       )}

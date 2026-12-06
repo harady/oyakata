@@ -717,6 +717,10 @@ try {
   await box.press('Enter')
   const sendNow = chat.locator('.chat-sent-card').getByRole('button', { name: 'Send now' })
   check('a queued message offers Send now while the agent works', await sendNow.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  // The same copy button as under a reply, which shows it was pressed.
+  const copyQueued = chat.locator('.chat-sent-card').getByRole('button', { name: 'Copy message' })
+  await copyQueued.click()
+  check('a queued message can be copied, and the button shows it was', await chat.locator('.chat-sent-card').getByRole('button', { name: 'Copied' }).waitFor({ timeout: 3_000 }).then(() => true, () => false))
   // Pressed at once, before the message can have reached the agent: the stop waits for it.
   await sendNow.click()
   await shot('chat-10-send-now.png')
@@ -1167,7 +1171,7 @@ try {
   await pathMenu.waitFor({ timeout: 4000 }).catch(() => {})
   await pathMenu.getByText('Open in VS Code', { exact: true }).waitFor({ timeout: 4000 })
   const pathItems = await pathMenu.locator('.mi-label').allInnerTexts()
-  const revealFile = process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder'
+  const revealFile = process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open containing folder'
   const editorActions = fileEditors.map((editor) => `Open in ${editor.label}`)
   const expectedPathItems = ['Open file', ...editorActions, revealFile, 'Attach to chat', 'Copy', 'Copy path', 'Copy relative path', 'Copy file name']
   check('right-click on a path offers each available editor with the other file actions', pathItems.join(',') === expectedPathItems.join(','), pathItems.join(','))

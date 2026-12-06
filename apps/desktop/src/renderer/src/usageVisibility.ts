@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
+import { vendorsWith } from '@oyakata/core'
 
-export const USAGE_VENDORS = ['claude', 'codex', 'grok', 'antigravity'] as const
+export const USAGE_VENDORS = vendorsWith('usage')
 type UsageVendor = (typeof USAGE_VENDORS)[number]
 const visibilityKey = (vendor: UsageVendor) => `oyakata.usageHidden.${vendor}`
 
