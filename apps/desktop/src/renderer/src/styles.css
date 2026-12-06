@@ -272,12 +272,18 @@ button { cursor: pointer; }
 
 .layout-root { position: relative; display: flex; padding: 6px; min-height: 0; min-width: 0; }
 .layout-root > .pane, .layout-root > .split { flex: 1; }
-/* Dragging a tab: the outer edge of the layout takes it as a pane across the whole layout. */
-.edge-drop { position: absolute; z-index: 20; }
+/* Dragging a tab: the outer edge of the layout takes it as a pane across the whole layout. Not
+   the window's title bar while it does (the top band lies over its foot). */
+.edge-drop { position: absolute; z-index: 20; -webkit-app-region: no-drag; }
 .edge-drop-left, .edge-drop-right { top: 0; bottom: 0; width: 24px; }
 .edge-drop-top, .edge-drop-bottom { left: 24px; right: 24px; height: 24px; }
-.edge-drop-left { left: 0; } .edge-drop-right { right: 0; } .edge-drop-top { top: 0; } .edge-drop-bottom { bottom: 0; }
-.edge-shadow { position: absolute; z-index: 19; background: var(--drop); border: 2px solid var(--accent); border-radius: 8px; pointer-events: none; }
+.edge-drop-left { left: 0; } .edge-drop-right { right: 0; } .edge-drop-bottom { bottom: 0; }
+/* The top panes' tab rows run along the layout's top, so its band is above them, over the foot of
+   the top bar, and shows while a tab is dragged: nothing else says that part takes one. */
+.edge-drop-top { top: -16px; height: 22px; border: 1px dashed var(--accent); border-radius: 6px; background: var(--drop); }
+/* A tab row is its pane's, over the bands: a tab dropped on it goes into that pane, or moves among its tabs. */
+.app.dragging .pane-head.tabbed { z-index: 21; }
+.edge-shadow { position: absolute; z-index: 22; background: var(--drop); border: 2px solid var(--accent); border-radius: 8px; pointer-events: none; }
 .edge-shadow-left { top: 4px; bottom: 4px; left: 4px; width: 30%; }
 .edge-shadow-right { top: 4px; bottom: 4px; right: 4px; width: 30%; }
 .edge-shadow-top { left: 4px; right: 4px; top: 4px; height: 30%; }
