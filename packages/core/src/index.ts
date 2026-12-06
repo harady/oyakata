@@ -5,7 +5,7 @@
 // session IDs, see layout.ts). Switching workbenches re-arranges views. It never restarts or
 // stops a session, and one session may appear in several workbenches.
 
-export { VENDORS, vendorById, vendorProgram, type Vendor, type VendorId } from './vendors.ts'
+export { VENDORS, allVendors, isCustomAgentId, newCustomAgentId, setCustomAgents, validCustomAgents, vendorById, vendorProgram, type CustomAgent, type CustomAgentId, type Vendor, type VendorId } from './vendors.ts'
 import { vendorById, type VendorId } from './vendors.ts'
 
 export interface Session {

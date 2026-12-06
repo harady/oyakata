@@ -321,3 +321,29 @@ test('the Git Bash shell preset starts the path found, quoted, and falls back to
   const cmd = WINDOWS_SHELL_PRESETS.find((preset) => preset.id === 'cmd')!
   assert.equal(windowsShellCommand(cmd, 'C:\Git\bin\bash.exe'), 'cmd.exe')
 })
+
+test('agents added by the person are kept when usable and looked up like the others', async () => {
+  const { allVendors, newCustomAgentId, setCustomAgents, validCustomAgents, vendorById } = await import('./index.ts')
+  const kept = validCustomAgents([
+    { id: 'custom-mine', label: ' Mine ', command: ' mytool --flag ' },
+    { id: 'custom-mine', label: 'Twice', command: 'again' },
+    { id: 'claude', label: 'Not custom', command: 'claude' },
+    { id: 'custom-no-command', label: 'No command', command: '' },
+    { id: 'custom-two-lines', label: 'Two lines', command: 'a\nb' },
+  ])
+  assert.deepEqual(kept, [{ id: 'custom-mine', label: 'Mine', command: 'mytool --flag' }])
+  assert.equal(validCustomAgents([]), undefined)
+  assert.equal(newCustomAgentId('My Tool!', ['custom-my-tool']), 'custom-my-tool-2')
+  const parsed = parseSettings({ customAgents: kept, defaultVendor: 'custom-mine' })
+  assert.deepEqual(parsed.customAgents, kept)
+  assert.equal(parsed.defaultVendor, 'custom-mine')
+  const added = updateSettings(createInitialState(), { customAgents: kept })
+  assert.deepEqual(added.settings?.customAgents, kept)
+  assert.equal(updateSettings(added, { customAgents: [] }).settings?.customAgents, undefined)
+  setCustomAgents(kept)
+  assert.equal(vendorById('custom-mine').command, 'mytool --flag')
+  assert.equal(allVendors().at(-1)!.id, 'shell')
+  assert.equal(allVendors().some((v) => v.id === 'custom-mine' && v.extra), true)
+  setCustomAgents(undefined)
+  assert.equal(vendorById('custom-mine').id, 'shell')
+})

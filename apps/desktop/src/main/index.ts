@@ -28,7 +28,7 @@ import {
   type AppState,
   claudeRewindFilesArgs,
   CLAUDE_FILE_CHECKPOINTS_ENV,
-  VENDORS,
+  allVendors,
   conversationIdFromHook,
   cleanCommand,
   devDataFolderName,
@@ -313,7 +313,7 @@ function registerIpc(): void {
 
   ipcMain.on('settings:remember-model', (e, vendor: unknown, model: unknown) => {
     if (!windowOf(e.sender) || typeof model !== 'string') return
-    const agent = VENDORS.find((v) => v.id === vendor)
+    const agent = allVendors().find((v) => v.id === vendor)
     const before = appState() as AppState | null
     if (!agent || !before) return
     const current = { ...before, settings: { ...before.settings, recentModels: savedSettings().recentModels } }

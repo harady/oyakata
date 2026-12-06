@@ -7,7 +7,7 @@
 //   Agents        the command each agent starts with
 
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
-import { VENDORS, hasChatView, vendorById } from './index.ts'
+import { VENDORS, hasChatView, isCustomAgentId, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
@@ -217,6 +217,8 @@ export interface AppSettings {
   agentEnv?: Partial<Record<VendorId, string>>
   /** Agents left out of the new session list (found here, not used). Never a shell. */
   hiddenAgents?: VendorId[]
+  /** Programs added by the person, started in a terminal like the other extra agents. */
+  customAgents?: CustomAgent[]
   /**
    * The shell a Shell session starts, with its arguments, as one command line (`pwsh -NoLogo`,
    * `"C:\Program Files\Git\bin\bash.exe" --login -i`). Missing means the default one.
@@ -287,7 +289,7 @@ export function cleanFolder(value: unknown): string | undefined {
 }
 
 function isVendorId(value: unknown): value is VendorId {
-  return typeof value === 'string' && VENDORS.some((v) => v.id === value)
+  return typeof value === 'string' && (VENDORS.some((v) => v.id === value) || isCustomAgentId(value))
 }
 
 export function themeSetting(settings: AppSettings | undefined): ThemeSetting {
@@ -500,6 +502,8 @@ export function updateSettings(
     terminalYenBackslash?: boolean
     /** Replaces all the chosen keys; empty or missing removes them. */
     shortcutKeys?: ShortcutKeyChoices
+    /** Replaces the whole list; empty or missing removes it. */
+    customAgents?: CustomAgent[]
     browserLinksInApp?: boolean
     terminalUrlClick?: 'menu' | NonNullable<AppSettings['terminalUrlClick']>
     cleanBrowserUserAgent?: boolean
@@ -635,6 +639,11 @@ export function updateSettings(
     const shortcutKeys = validShortcutKeyChoices(patch.shortcutKeys)
     if (shortcutKeys) next.shortcutKeys = shortcutKeys
     else delete next.shortcutKeys
+  }
+  if ('customAgents' in patch) {
+    const customAgents = validCustomAgents(patch.customAgents)
+    if (customAgents) next.customAgents = customAgents
+    else delete next.customAgents
   }
   if ('terminalYenBackslash' in patch) {
     if (patch.terminalYenBackslash === true) next.terminalYenBackslash = true
@@ -913,6 +922,8 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
   const shortcutKeys = validShortcutKeyChoices(r.shortcutKeys)
   if (shortcutKeys) settings.shortcutKeys = shortcutKeys
+  const customAgents = validCustomAgents(r.customAgents)
+  if (customAgents) settings.customAgents = customAgents
   if (r.browserLinksInApp === true) settings.browserLinksInApp = true
   if (r.terminalUrlClick === 'open' || r.terminalUrlClick === 'modifier') settings.terminalUrlClick = r.terminalUrlClick
   if (r.cleanBrowserUserAgent === true) settings.cleanBrowserUserAgent = true

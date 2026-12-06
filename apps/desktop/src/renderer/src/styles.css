@@ -1105,6 +1105,8 @@ button.p-branch:hover { text-decoration: underline; }
 .other-agents { margin-top: 6px; font-size: 12px; }
 .other-agents > summary { cursor: pointer; color: var(--muted); padding: 2px 4px; }
 .other-agents ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.agent-add { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; margin-top: 8px; }
+.agent-add input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: Consolas, monospace; }
 .other-agents .pick-item { cursor: default; }
 .pi-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .pi-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1400,6 +1402,9 @@ button.p-branch:hover { text-decoration: underline; }
 .s-pr.pr-draft { color: var(--muted); }
 .s-pr.pr-merged { color: var(--work); }
 .s-pr.pr-closed { color: var(--ask); }
+/* What the reviewers decided: a mark after the number (the words are in its tooltip). */
+.s-pr .pr-review-approved { color: var(--done); }
+.s-pr .pr-review-changes { color: var(--ask); }
 /* Renaming a session in place, as a workbench is renamed. */
 .session-edit { width: 100%; }
 /* Archived sessions, folded at the end of the list. */

@@ -15,7 +15,7 @@ import {
   hasLaunchOptions,
   isFolderIn,
   pullRequestAsked,
-  VENDORS,
+  allVendors,
   vendorById,
   vendorProgram,
   worktreeNameFrom,
@@ -209,7 +209,7 @@ export function NewSessionPage(props: {
     setFolderQuery('')
   })
   const foundExtras = useFoundExtras(props.commandFor)
-  const missingExtras = foundExtras ? VENDORS.filter((v) => v.extra && !foundExtras.has(v.id) && v.id !== session.vendor) : []
+  const missingExtras = foundExtras ? allVendors().filter((v) => v.extra && !foundExtras.has(v.id) && v.id !== session.vendor) : []
 
   if (attempt?.creating) {
     return <div className="new-page worktree-creating" role="status"><BranchIcon />{t('Making a worktree…')}</div>
@@ -223,7 +223,7 @@ export function NewSessionPage(props: {
             <h3>{t('Agent')}</h3>
             <div className="pick-list" role="radiogroup" aria-label={t('Agent')}>
               {/* Those left out in the settings are not listed (unless chosen already). */}
-              {VENDORS.filter((v) => ((!v.extra || foundExtras?.has(v.id)) && props.shownFor(v.id)) || v.id === session.vendor).map((v) => (
+              {allVendors().filter((v) => ((!v.extra || foundExtras?.has(v.id)) && props.shownFor(v.id)) || v.id === session.vendor).map((v) => (
                 <AgentOption
                   key={`${v.id} ${checkedAgain[v.id] ?? 0}`}
                   vendor={v.id}
@@ -613,7 +613,7 @@ function PullRequestChoice(props: { folder: string | undefined; text: string; on
  * for all at once; null until known.
  */
 function useFoundExtras(commandFor: (vendor: VendorId) => string): ReadonlySet<VendorId> | null {
-  const extras = VENDORS.filter((v) => v.extra)
+  const extras = allVendors().filter((v) => v.extra)
   const key = extras.map((v) => commandFor(v.id)).join('\n')
   const [found, setFound] = useState<ReadonlySet<VendorId> | null>(null)
   useEffect(() => {
@@ -622,7 +622,7 @@ function useFoundExtras(commandFor: (vendor: VendorId) => string): ReadonlySet<V
     void window.oyakata.findAgents(commands).then((names) => {
       if (!live) return
       const first = (c: string) => c.trim().split(/\s+/)[0] ?? ''
-      setFound(new Set(VENDORS.filter((v) => v.extra).filter((_, i) => names.includes(first(commands[i]!))).map((v) => v.id)))
+      setFound(new Set(allVendors().filter((v) => v.extra).filter((_, i) => names.includes(first(commands[i]!))).map((v) => v.id)))
     })
     return () => {
       live = false

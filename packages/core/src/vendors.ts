@@ -24,6 +24,10 @@ export type VendorId =
   | 'auggie'
   | 'muse'
   | 'shell'
+  | CustomAgentId
+
+/** The id of an agent the person added in the settings. */
+export type CustomAgentId = `custom-${string}`
 
 export interface Vendor {
   id: VendorId
@@ -73,8 +77,63 @@ export const VENDORS: readonly Vendor[] = [
   { id: 'shell', label: 'Shell', command: '' },
 ]
 
+/** A program the person added in the settings. It starts in a terminal, like the other extras. */
+export interface CustomAgent {
+  id: CustomAgentId
+  label: string
+  /** The command line it starts with, in the session's folder. */
+  command: string
+}
+
+const CUSTOM_AGENT_ID = /^custom-[a-z0-9]+(?:-[a-z0-9]+)*$/
+const CUSTOM_AGENTS_MAX = 12
+
+/** The agents added in the settings, kept for the lookups below (set again when the settings change). */
+let customVendors: readonly Vendor[] = []
+
+/** The stored list, keeping the entries that can be used: a unique id, a name and a one-line command. */
+export function validCustomAgents(raw: unknown): CustomAgent[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const result: CustomAgent[] = []
+  for (const item of raw) {
+    if (result.length >= CUSTOM_AGENTS_MAX) break
+    if (!item || typeof item !== 'object') continue
+    const { id, label, command } = item as Record<string, unknown>
+    if (typeof id !== 'string' || typeof label !== 'string' || typeof command !== 'string') continue
+    const name = label.trim()
+    const line = command.trim()
+    if (!CUSTOM_AGENT_ID.test(id) || id.length > 40 || result.some((a) => a.id === id)) continue
+    if (!name || name.length > 40 || !line || line.length > 512 || /[\u0000-\u001f]/.test(name + line)) continue
+    result.push({ id: id as CustomAgentId, label: name, command: line })
+  }
+  return result.length ? result : undefined
+}
+
+/** An id for a new agent from its name, one that no listed agent has. */
+export function newCustomAgentId(label: string, taken: readonly string[]): CustomAgentId {
+  const base = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'agent'
+  let id = `custom-${base}` as CustomAgentId
+  for (let n = 2; taken.includes(id) || VENDORS.some((v) => v.id === id); n++) id = `custom-${base}-${n}` as CustomAgentId
+  return id
+}
+
+export function setCustomAgents(list: readonly CustomAgent[] | undefined): void {
+  customVendors = (list ?? []).map((a): Vendor => ({ id: a.id, label: a.label, command: a.command, extra: true }))
+}
+
+/** The agents the app knows and the ones added in the settings, in the order the lists show them. */
+export function allVendors(): readonly Vendor[] {
+  if (!customVendors.length) return VENDORS
+  const shell = VENDORS[VENDORS.length - 1]!
+  return [...VENDORS.slice(0, -1), ...customVendors, shell]
+}
+
+export function isCustomAgentId(id: string): id is CustomAgentId {
+  return CUSTOM_AGENT_ID.test(id)
+}
+
 export function vendorById(id: VendorId): Vendor {
-  return VENDORS.find((v) => v.id === id) ?? VENDORS[VENDORS.length - 1]!
+  return VENDORS.find((v) => v.id === id) ?? customVendors.find((v) => v.id === id) ?? VENDORS[VENDORS.length - 1]!
 }
 
 /** The vendor's program by its own name (see `Vendor.program`). */

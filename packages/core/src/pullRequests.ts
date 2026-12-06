@@ -10,10 +10,12 @@ export interface PullRequest {
   /** Its page on the web. */
   url: string
   title?: string
+  /** What the reviewers have decided of an open one; absent while none has (or when GitHub says nothing). */
+  review?: 'approved' | 'changes'
 }
 
 /** The fields asked of `gh pr list`. */
-export const PULL_REQUEST_FIELDS = 'headRefName,number,state,isDraft,url,updatedAt,title'
+export const PULL_REQUEST_FIELDS = 'headRefName,number,state,isDraft,url,updatedAt,title,reviewDecision'
 
 /**
  * Each branch's pull request, from `gh pr list` output: one that is still open (or a draft)
@@ -44,7 +46,10 @@ export function parsePullRequests(json: string): Record<string, PullRequest> {
     const live = (s: PullRequestState) => s === 'open' || s === 'draft'
     if (seen && (live(seen.state) !== live(state) ? live(seen.state) : seen.updatedAt >= updatedAt)) continue
     const title = titleOf(o.title)
-    best[branch] = { number, state, url, updatedAt, ...(title ? { title } : {}) }
+    // Only an open one is still being reviewed; GitHub's REVIEW_REQUIRED (or no rule) says nothing yet.
+    const decision = typeof o.reviewDecision === 'string' ? o.reviewDecision.toUpperCase() : ''
+    const review = state === 'open' || state === 'draft' ? (decision === 'APPROVED' ? 'approved' : decision === 'CHANGES_REQUESTED' ? 'changes' : undefined) : undefined
+    best[branch] = { number, state, url, updatedAt, ...(title ? { title } : {}), ...(review ? { review } : {}) }
   }
   return Object.fromEntries(Object.entries(best).map(([branch, { updatedAt: _at, ...pr }]) => [branch, pr]))
 }
