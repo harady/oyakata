@@ -443,7 +443,7 @@ try {
   const noConversation = await command('session', 'read', 'Codex lane')
   check('one with no conversation yet says so', !noConversation.ok && /"Codex lane" has no conversation yet/.test(noConversation.message), JSON.stringify(noConversation))
   const shell = await command('session', 'read', 'Console')
-  check('a shell has none to read', !shell.ok && /cannot be read; only those of Claude Code and Codex can/.test(shell.message), JSON.stringify(shell))
+  check('a shell has none to read', !shell.ok && /cannot be read; only those of Claude Code, Codex, Grok Build and Antigravity can/.test(shell.message), JSON.stringify(shell))
 
   // The agents are told of the command, for their session alone: Claude Code loads the app's
   // plugin, Codex gets a pointer in its developer instructions, unless its settings set their own.
