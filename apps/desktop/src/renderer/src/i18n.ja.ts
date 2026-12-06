@@ -153,6 +153,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Recent models': '最近',
   'Default permissions': '既定の権限',
   'Permission mode': '権限モード',
+  'Archive when the pull request is finished': 'プルリクエストが終わったらアーカイブする',
+  'A session waiting for a prompt is archived once the pull request of its branch is merged or closed. One whose worktree has changes that are not committed stays. The files are kept. A finished pull request left on a branch of the same name counts too.': '返事待ちのセッションは、そのブランチのプルリクエストがマージまたはクローズされるとアーカイブされます。作業ブランチにコミットしていない変更があるものは残ります。ファイルは保持されます。同じ名前のブランチに前の終わったプルリクエストが残っている場合も対象になります。',
   'Allow agents to run without asking': 'エージェントが確認なしで動くことを許す',
   'When off, the modes that never ask (Bypass permissions, Full access) are not offered, and a session started by another session cannot use them. Sessions already running in one keep their mode.':
     'オフにすると、確認なしで動く権限モード（Bypass permissions・Full access）は選べなくなり、別のセッションが始めたセッションも使えません。すでにそのモードで動いているセッションはそのままです。',

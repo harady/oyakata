@@ -37,9 +37,19 @@ test('user and assistant messages, without the text Codex adds', () => {
     item({ type: 'message', id: 'a1', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: 'A **cat**.' }] }),
   )
   assert.deepEqual(items, [
-    { kind: 'user', id: 'u1', text: 'What is in this picture?', images: ['data:image/png;base64,iVBORw0K'] },
+    { kind: 'user', id: 'u1', text: 'What is in this picture?', images: ['data:image/png;base64,iVBORw0K'], at: Date.parse('2026-01-01T00:00:00Z') },
     { kind: 'text', id: 'a1', text: 'A **cat**.', messageId: 'a1' },
   ])
+})
+
+test('a user message keeps when Codex recorded it, when the line says', () => {
+  const message = { type: 'response_item', payload: { type: 'message', id: 'u', role: 'user', content: [{ type: 'input_text', text: 'Hi' }] } }
+  const [stamped] = parseCodexRolloutLine(JSON.stringify({ timestamp: '2026-05-25T10:52:59.123Z', ...message }))
+  assert.equal(stamped?.kind === 'user' && stamped.at, Date.parse('2026-05-25T10:52:59.123Z'))
+  for (const timestamp of [undefined, 'not a time']) {
+    const [plain] = parseCodexRolloutLine(JSON.stringify({ timestamp, ...message }))
+    assert.equal(plain?.kind === 'user' && 'at' in plain, false)
+  }
 })
 
 test('a message the user wrote in tags is kept unless it is wholly one tag', () => {
