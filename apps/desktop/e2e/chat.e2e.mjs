@@ -500,7 +500,17 @@ const soon = async (fn, ms = 5_000) => {
 const tabMenuItems = async () => {
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   await page.locator('.tab-menu').waitFor()
-  const items = await page.locator('.tab-menu .menu-item .mi-label').allInnerTexts()
+  // The menu's own items in order; an item that opens a list is written as `Name[first|second]`.
+  const rows = page.locator('.tab-menu > .menu-list > :is(.menu-item, .submenu-anchor)')
+  const items = []
+  for (let i = 0; i < (await rows.count()); i++) {
+    const row = rows.nth(i)
+    if (await row.evaluate((e) => e.classList.contains('submenu-anchor'))) {
+      const opener = row.locator(':scope > .menu-item')
+      await opener.hover()
+      items.push(`${await opener.locator('.mi-label').innerText()}[${(await row.locator('.submenu .mi-label').allInnerTexts()).join('|')}]`)
+    } else items.push(await row.locator('.mi-label').innerText())
+  }
   await page.keyboard.press('Escape')
   return items
 }
@@ -512,8 +522,9 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy message name,Copy session ID,Open terminal in new window,Quick commands…,VS Code,.*(File Explorer|Finder|File manager),Open terminal here,Split terminal right,Split terminal down,New conversation,Hand off to Codex,Hand off to Grok Build,Hand off to Antigravity,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
+  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy\[Copy message name\|Copy session ID(\|Copy branch name)?\],(File Explorer|Finder|File manager),Open in\[VS Code[^\]]*\],Terminal\[Open terminal in new window\|Open terminal here\|Split terminal right\|Split terminal down\|Quick commands…\],New conversation in this session,Hand off to Codex,Hand off to Grok Build,Hand off to Antigravity,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
+  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Copy', exact: true }).hover()
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
   check('the menu shows the name other sessions send messages to', (await nameItem.innerText()).includes('oyakata-e2e-f4'))
   await shot('chat-7-message-name.png')

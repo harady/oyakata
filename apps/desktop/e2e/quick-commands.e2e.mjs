@@ -63,6 +63,7 @@ try {
   const menu = () => page.getByRole('dialog', { name: 'Quick commands' })
   const throughTab = async (name) => {
     await tab(name).click({ button: 'right' })
+    await page.locator('.tab-menu').getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
     await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
     await menu().waitFor()
   }

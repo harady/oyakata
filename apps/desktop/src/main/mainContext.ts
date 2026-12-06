@@ -1,7 +1,9 @@
-import type { BrowserWindow } from 'electron'
+import { app, type BrowserWindow } from 'electron'
+import type { MailNotNow, MobileAct, SessionCommandAct, SessionMailAct } from '@oyakata/core'
 import type { CodexWorktreeResult, SpawnReply, StatusSource, TerminalSize } from '../shared/api'
 import type { TrackedStatus } from '../shared/statusTracker'
 import type { Terminal } from './sessionHost'
+import { WindowActs } from './windowActs'
 
 // What the main process's parts share: the sessions running and the windows open.
 
@@ -89,3 +91,32 @@ export const viewers = new Map<string, Map<number, ViewerState>>()
 
 /** Each running terminal's size, as last set (see pty:resize). */
 export const terminalSizes = new Map<string, TerminalSize>()
+
+/** A development build has its own name and data folder (see index.ts), so it runs beside an installed Oyakata. */
+export const isDevBuild = !app.isPackaged
+export const productName = isDevBuild ? 'Oyakata Dev' : 'Oyakata'
+export const baseWindowTitle = isDevBuild ? `${productName} (development build)` : productName
+
+/** A test run (OYAKATA_HIDDEN=1): its windows stay off screen and never take focus, and it asks its questions in the app. */
+export const hiddenWindow = process.env.OYAKATA_HIDDEN === '1'
+
+/**
+ * Closing the window leaves the app running, with its icon in the notification area (Windows)
+ * or the menu bar (macOS): the sessions go on, and so do their notifications and keeping the
+ * computer awake. Only quitting completely ends them. Linux, where such an icon often has no
+ * place to show, quits on closing as before.
+ */
+export const closesToTray = process.platform === 'win32' || process.platform === 'darwin'
+
+/** How long a phone's act may take before it counts as not done (or unsure, once its page took it). */
+export const PHONE_ACT_MS = 20_000
+/**
+ * What a phone asked to be done in a session's terminal (see MobileAct), and messages from other
+ * sessions to type in (see sessionMail.ts), waiting for the page of the window that does it to
+ * take it (phone:acts), each answered once (phone:act-done). Not taken within PHONE_ACT_MS (the
+ * page still loading, say), one is taken back, never done later (see WindowActs).
+ */
+export const phoneActs = new WindowActs<MobileAct | SessionMailAct | SessionCommandAct, MailNotNow>(PHONE_ACT_MS)
+
+/** The app's language (see the renderer's i18n.ts), for the few words the main process shows itself. */
+export const ui: { language: 'en' | 'ja' } = { language: 'en' }

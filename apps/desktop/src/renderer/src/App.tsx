@@ -116,20 +116,14 @@ import {
   hasLaunchOptions,
   newSessionDefaults,
   FILE_PATH_DRAG,
-  resolvedTheme,
   resolvedLanguage,
   setLaunchOptions,
   setSessionView,
   type SessionView,
-  CHAT_TEXT_SIZES,
-  chatTextSize,
-  terminalFontSize,
-  terminalScrollback,
   terminalLook,
   cleanFontFamily,
   editorWordWrap,
   updateSettings,
-  themeSetting,
   vendorCommand,
   vendorEnv,
   agentShown,
@@ -142,8 +136,6 @@ import {
   savedState,
   StateFollower,
   worktreeToDelete,
-  conversationOf,
-  isHistoryVendor,
   removeWorkbench,
   renameWorkbench,
   renameSession,
@@ -206,16 +198,16 @@ import {
   type SessionStatus,
   type VendorId,
 } from '@oyakata/core'
-import type { AppInfo, UpdateStatus } from '../../shared/api'
 import { insidePath, type FileLinkPosition } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
 import { isCompacting } from './compacting'
 import { MenuItem, MenuList, menuKeys, OPEN_CHIP_EVENT, SessionOptionsChips, setSkippingAllowed } from './agents'
+import { MenuSub } from './menuSub'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark, BranchIcon } from './agentMark'
-import { AppMenu, useAppShortcuts } from './appMenu'
+import { useAppShortcuts } from './appMenu'
 import { SessionResources } from './sessionResources'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { ConversationVisits } from './conversationVisits'
@@ -226,7 +218,6 @@ import { pathsOf, TerminalLinkMenu, TerminalSearch } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
 import { fileManagerName, openFileWith, openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, useEditors, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
-import { SettingsDialog } from './settings'
 import { ChatView, type RewindRequest } from './chat'
 import { cycleTranscriptView, keptChatViews, restoreChatViews, useTranscriptViewOptions } from './chatViewState'
 import { addToChatDraft, insertChatReference } from './chatDraft'
@@ -239,8 +230,8 @@ import { useDetachedWorktreePaths } from './gitHead'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { RequestedChangeContext } from './requestedChange'
-import { RightSidebar, SideToggle, sideWidth, toggleSide, toggleSideTab, useSide, showSideTab } from './rightSidebar'
-import { needsFileChoice, forgetFileEdits, hasFileEdits, pendingFileSaves, setEditorFinalNewline } from './editorDocument'
+import { RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide, showSideTab } from './rightSidebar'
+import { hasFileEdits, setEditorFinalNewline } from './editorDocument'
 import { HtmlPreview } from './htmlPreview'
 import { EditorJumpContext, FileEditor, setEditorLook, type EditorJump } from './fileEditor'
 import { ScheduledPage, ScheduledTaskLinks } from './scheduled'
@@ -248,72 +239,12 @@ import { SignInBar } from './signIn'
 import { WorktreeSetupBar } from './worktreeSetupBar'
 import { AttentionBadge, AttentionDot, ClockIcon, PULL_REQUEST_STATE_LABEL, PullRequestBadge, StatusBadge, TabStatus, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
+import { useAppearance } from './appearance'
+import { canStopCommandPreview, CHECKS_RUNNING_LOOK_MS, closeFileTabs, countBadge, fileList, openPullRequests, PULL_REQUEST_LOOK_MS, removeDetail, removeQuestion, sessionFolder, showsChat, STATE_SEND_MS, wakesOnOpen, WORKTREE_LOOK_MS, type CommandPreview } from './appHelpers'
+import { Divider, loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
-
-/** Whether a system appearance preference matches, kept current. */
-function useSystemAppearance(query: string): boolean {
-  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
-  useEffect(() => {
-    const mq = window.matchMedia(query)
-    const onChange = () => setMatches(mq.matches)
-    mq.addEventListener('change', onChange)
-    onChange()
-    return () => mq.removeEventListener('change', onChange)
-  }, [query])
-  return matches
-}
-
-/** Draws the app, the window frame and every terminal in the chosen theme and text size. */
-function useAppearance(settings: AppState['settings'] | undefined, loaded: boolean): void {
-  const systemDark = useSystemAppearance('(prefers-color-scheme: dark)')
-  const forcedColors = useSystemAppearance('(forced-colors: active)')
-  const setting = themeSetting(settings)
-  // Until the saved state is read, the theme the window was made in (see main.tsx), not the
-  // system's: the two differ when the app is set apart from the system.
-  const [startTheme] = useState<'light' | 'dark'>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'))
-  const theme = loaded ? resolvedTheme(settings, systemDark) : startTheme
-  const fontSize = terminalFontSize(settings)
-  const scrollback = terminalScrollback(settings)
-  const { fontFamily, lineHeight, padding, cursor, cursorBlink } = terminalLook(settings)
-  const appFont = cleanFontFamily(settings?.appFontFamily)
-  const accent = settings?.accentColor
-  const density = settings?.interfaceDensity
-  const terminalChoice = settings?.terminalColorTheme
-  const terminalTheme = terminalChoice === 'light' || terminalChoice === 'dark' || terminalChoice === 'midnight' ? terminalChoice : theme
-  const terminalPalette = terminalChoice ? settings?.terminalPalettes?.[terminalChoice] : undefined
-  useEffect(() => {
-    const root = document.documentElement
-    if (accent) root.dataset.accent = accent
-    else delete root.dataset.accent
-    if (density) root.dataset.density = density
-    else delete root.dataset.density
-  }, [accent, density])
-  useEffect(() => {
-    const root = document.documentElement.style
-    if (appFont) root.setProperty('--app-font', `${appFont}, var(--default-app-font)`)
-    else root.removeProperty('--app-font')
-  }, [appFont])
-  useEffect(() => {
-    if (loaded) window.oyakata.setTheme(setting)
-  }, [setting, loaded])
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    document.documentElement.dataset.editorTheme = forcedColors
-      ? (systemDark ? 'hc-black' : 'hc-light')
-      : (theme === 'dark' ? 'vs-dark' : 'vs')
-    terminals.setAppearance({ theme: terminalTheme, palette: terminalPalette, forcedColors, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink })
-  }, [theme, terminalTheme, terminalPalette, systemDark, forcedColors, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink])
-  // The chat view's text and code sizes, as CSS variables the chat's styles use.
-  const chat = CHAT_TEXT_SIZES[chatTextSize(settings)]
-  useEffect(() => {
-    const root = document.documentElement.style
-    root.setProperty('--chat-text', `${chat.text}px`)
-    root.setProperty('--chat-code', `${chat.code}px`)
-    root.setProperty('--chat-leading', String(chat.leading))
-  }, [chat.text, chat.code, chat.leading])
-}
 
 /** A session being dragged from the sidebar (no pane) or from a pane header. */
 interface DragSource {
@@ -322,129 +253,6 @@ interface DragSource {
 }
 
 const DRAG_TYPE = 'application/x-oyakata-session'
-
-/** The unread count as a picture for the taskbar button: a red disc with the number (9+ above nine). */
-function countBadge(count: number): string | null {
-  const size = 32
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = size
-  const g = canvas.getContext('2d')
-  if (!g) return null
-  g.fillStyle = '#d92d20'
-  g.beginPath()
-  g.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2)
-  g.fill()
-  const text = count > 9 ? '9+' : String(count)
-  g.fillStyle = '#ffffff'
-  g.font = `bold ${text.length > 1 ? 17 : 21}px "Segoe UI", system-ui, sans-serif`
-  g.textAlign = 'center'
-  g.textBaseline = 'middle'
-  g.fillText(text, size / 2, size / 2 + 1)
-  return canvas.toDataURL('image/png')
-}
-
-/**
- * What removing a session asks: saying so when its worktree and branch go with it, or why they
- * stay, and that its conversation is not removed with it.
- */
-function removeQuestion(state: AppState, session: Session): string {
-  const tree = worktreeToDelete(state.sessions, session)
-  const question = removeWorktreeQuestion(session, tree)
-  const note = conversationNote(session, tree !== null)
-  return note ? `${question}\n\n${note}` : question
-}
-
-/** What is left of a session's conversation once it is removed; null when it has none. */
-function conversationNote(session: Session, folderGoes: boolean): string | null {
-  const has = conversationOf(session)
-  if (!has) return null
-  // The History tab resumes one it lists while its folder is there.
-  const resumable = !folderGoes && isHistoryVendor(session.vendor)
-  if (has === 'maybe') return resumable ? t('Any conversation record is kept: you can resume it from the History tab.') : t('Any conversation record is kept.')
-  return resumable ? t('Its conversation is kept: you can resume it from the History tab.') : t('Its conversation is kept.')
-}
-
-/** What the session menu says removing does. */
-function removeDetail(session: Session): string {
-  const has = conversationOf(session)
-  if (has === 'one') return t('Stops it; its conversation is kept')
-  return has === 'maybe' ? t('Stops it; any conversation record is kept') : t('Stops it and takes it off the list')
-}
-
-function removeWorktreeQuestion(session: Session, tree: ReturnType<typeof worktreeToDelete>): string {
-  if (tree?.keepsBranch) return t('Stop and remove "{title}"? Its worktree is deleted too; the branch {branch} stays.', { title: session.title, branch: tree.branch })
-  if (tree) return t('Stop and remove "{title}"? Its worktree and the branch {branch} are deleted too.', { title: session.title, branch: tree.branch })
-  // One there already is left as it is.
-  if (session.worktree && !session.worktree.existing) return t('Stop and remove "{title}"? Its worktree stays: another session works in it.', { title: session.title })
-  return t('Stop and remove "{title}"?', { title: session.title })
-}
-
-/** A few file names for a question, and how many more. */
-function fileList(files: readonly string[]): string {
-  const shown = files.slice(0, 3).join(', ')
-  return files.length > 3 ? t('{files} and {count} more', { files: shown, count: files.length - 3 }) : shown
-}
-
-/** How often the worktrees of sessions are looked for, to notice one taken away outside the app. */
-const WORKTREE_LOOK_MS = 5000
-/** How long a change to the state waits before it goes to the main process, so a burst goes once. */
-const STATE_SEND_MS = 50
-
-/** How often the pull requests of the sessions' branches are looked up again (also when the window comes back). */
-const PULL_REQUEST_LOOK_MS = 2 * 60_000
-/** While a pull request's checks run and its session is shown, they are read this often (else with the pull requests). */
-const CHECKS_RUNNING_LOOK_MS = 60_000
-
-/** The open pull requests of the sessions' branches (each its repository and number), of the sessions given when `only`. */
-function openPullRequests(sessions: readonly Session[], pulls: Record<string, Record<string, PullRequest>>, only?: ReadonlySet<string>): { root: string; number: number }[] {
-  const found = new Map<string, { root: string; number: number }>()
-  for (const s of sessions) {
-    if (s.draft || s.archived || !s.worktree?.branch || (only && !only.has(s.id))) continue
-    const pr = pulls[s.worktree.root]?.[s.worktree.branch]
-    if (pr && (pr.state === 'open' || pr.state === 'draft')) found.set(`${s.worktree.root}\n${pr.number}`, { root: s.worktree.root, number: pr.number })
-  }
-  return [...found.values()]
-}
-/** Ask once about drafts whose last tab the user is closing, including a whole pane or workbench. */
-function closeFileTabs(
-  currentState: () => AppState | null,
-  workbenchId: string,
-  close: () => void,
-  remainingLayout?: (layout: LayoutNode) => LayoutNode,
-): void {
-  const state = currentState()
-  const wb = state?.workbenches.find((w) => w.id === workbenchId)
-  if (!state || !wb) return
-  if (hasFileEdits()) {
-    const remaining = remainingLayout?.(wb.layout)
-    const tabs = new Set(panesOf(wb.layout).flatMap(tabsOf).filter(isFileTab))
-    const closing = [...tabs]
-      .filter((id) => !(remaining && paneHolding(remaining, id)) && !state.workbenches.some((w) => w !== wb && paneHolding(w.layout, id)))
-      .map(fileTabPath)
-    const saving = pendingFileSaves(closing)
-    if (saving) {
-      void saving.then(() => closeFileTabs(currentState, workbenchId, close, remainingLayout))
-      return
-    }
-    const drafts = closing.filter(needsFileChoice)
-    if (drafts.length && !confirm(t('Discard unsaved changes to {files}?', { files: drafts.join(', ') }))) return
-    for (const path of drafts) forgetFileEdits(path)
-  }
-  close()
-}
-
-type CommandPreview = {
-  sessionId: string
-  shellId: string
-  workbenchId: string
-  name: string
-  url: string
-  stop?: 'stopping' | 'failed'
-}
-
-function canStopCommandPreview(preview: CommandPreview): boolean {
-  return preview.stop !== 'stopping' && terminals.statusOf(preview.shellId) !== 'not-started'
-}
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
@@ -2762,241 +2570,6 @@ function SplitChild(props: { size: number; children: ReactNode }) {
   )
 }
 
-/** The border before a split child. Dragging it moves the border; the change is a fraction of the split. */
-// The sidebar's width, a view preference of this window, like the folded projects.
-const SIDEBAR_WIDTH_KEY = 'oyakata.sidebarWidth'
-const SIDEBAR_DEFAULT = 240
-const SIDEBAR_MIN = 180
-const SIDEBAR_MAX = 520
-
-/** Keeps the sidebar between its minimum and the smaller of its maximum and half the window. */
-function clampSidebar(width: number): number {
-  const max = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.floor(window.innerWidth / 2)))
-  return Math.round(Math.min(Math.max(width, SIDEBAR_MIN), max))
-}
-
-function loadSidebarWidth(): number {
-  try {
-    const n = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY))
-    return Number.isFinite(n) && n > 0 ? clampSidebar(n) : SIDEBAR_DEFAULT
-  } catch {
-    return SIDEBAR_DEFAULT
-  }
-}
-
-function saveSidebarWidth(width: number): void {
-  try {
-    localStorage.setItem(SIDEBAR_WIDTH_KEY, String(width))
-  } catch {
-    // Only a convenience.
-  }
-}
-
-/** The sidebar's right edge: drag to resize, double-click for the default width. */
-function SidebarResizer(props: { width: number; onChange: (width: number) => void }) {
-  const start = (e: ReactMouseEvent<HTMLDivElement>) => {
-    e.preventDefault()
-    const startX = e.clientX
-    const startWidth = props.width
-    let last = startWidth
-    document.body.classList.add('resizing-col')
-    terminals.holdTerminalSizes(true)
-    const move = (ev: MouseEvent) => {
-      last = clampSidebar(startWidth + ev.clientX - startX)
-      props.onChange(last)
-    }
-    const up = () => {
-      window.removeEventListener('mousemove', move)
-      window.removeEventListener('mouseup', up)
-      document.body.classList.remove('resizing-col')
-      terminals.holdTerminalSizes(false)
-      saveSidebarWidth(last)
-    }
-    window.addEventListener('mousemove', move)
-    window.addEventListener('mouseup', up)
-  }
-  return (
-    <div
-      className="sidebar-resizer"
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={t('Sidebar width')}
-      aria-valuenow={props.width}
-      title={t('Drag to resize the sidebar. Double-click for the default width.')}
-      style={{ left: props.width - 3 }}
-      onMouseDown={start}
-      onDoubleClick={() => {
-        props.onChange(SIDEBAR_DEFAULT)
-        saveSidebarWidth(SIDEBAR_DEFAULT)
-      }}
-    />
-  )
-}
-
-function Divider(props: { direction: 'row' | 'column'; onResize: (delta: number) => void }) {
-  const horizontal = props.direction === 'row'
-  const start = (e: ReactMouseEvent<HTMLDivElement>) => {
-    e.preventDefault()
-    const container = e.currentTarget.parentElement?.parentElement
-    if (!container) return
-    const rect = container.getBoundingClientRect()
-    const total = horizontal ? rect.width : rect.height
-    if (total <= 0) return
-    let last = horizontal ? e.clientX : e.clientY
-    document.body.classList.add(horizontal ? 'resizing-col' : 'resizing-row')
-    terminals.holdTerminalSizes(true)
-    const move = (ev: MouseEvent) => {
-      const pos = horizontal ? ev.clientX : ev.clientY
-      if (pos === last) return
-      props.onResize((pos - last) / total)
-      last = pos
-    }
-    const up = () => {
-      window.removeEventListener('mousemove', move)
-      window.removeEventListener('mouseup', up)
-      document.body.classList.remove('resizing-col', 'resizing-row')
-      terminals.holdTerminalSizes(false)
-    }
-    window.addEventListener('mousemove', move)
-    window.addEventListener('mouseup', up)
-  }
-  return (
-    <div
-      className={`divider divider-${props.direction}`}
-      role="separator"
-      aria-orientation={horizontal ? 'vertical' : 'horizontal'}
-      title={t('Drag to resize')}
-      onMouseDown={start}
-    />
-  )
-}
-
-/** The app name, a mark on development builds, and a prompt when an update is ready. */
-function Brand() {
-  const [info, setInfo] = useState<AppInfo | null>(null)
-  const [update, setUpdate] = useState<UpdateStatus>({ kind: 'none' })
-  useEffect(() => {
-    void window.oyakata.appInfo().then(setInfo)
-    void window.oyakata.updateStatus().then(setUpdate)
-    return window.oyakata.onUpdateStatus(setUpdate)
-  }, [])
-  return (
-    <>
-      <span className="brand">Oyakata</span>
-      {info && (
-        <span className="app-version" title={`Oyakata ${info.version}`}>
-          {info.version}
-        </span>
-      )}
-      {info?.isDevBuild && (
-        <span className="dev-mark" title={t('Running from source. Its data is kept apart from the installed app.')}>
-          {t('Dev')}
-        </span>
-      )}
-      {update.kind === 'ready' && (
-        <button
-          className="update-ready"
-          title={t('Sessions resume after the restart. Otherwise the update is installed when you quit.')}
-          onClick={() => void terminals.agreeToRestartForUpdate().then((ok) => ok && window.oyakata.restartToUpdate())}
-        >
-          {t('Update {version} ready · Restart', { version: update.version })}
-        </button>
-      )}
-    </>
-  )
-}
-
-/** The top bar is also the window's title bar on Windows: it drags the window, and the window buttons sit over its right end. */
-function TopBar(props: {
-  state: AppState
-  update: (fn: (s: AppState) => AppState) => void
-  showSettings: boolean
-  setShowSettings: (show: boolean) => void
-  onNewSession: () => void
-  onJump: () => void
-  onAgentActivity: () => void
-  /** Unset while the pane in use shows no session's folder. */
-  onQuickOpen?: () => void
-  onFindFileContents?: () => void
-  onSwitchBrowser: () => void
-  onShortcuts: () => void
-  onSessionResources: () => void
-  /** The workbench this window shows, named by the bar so windows can be told apart. */
-  workbench: { name: string; color?: string }
-}) {
-  const { state, update, showSettings, setShowSettings } = props
-
-  return (
-    <header className="topbar">
-      <AppMenu
-        onNewSession={props.onNewSession}
-        onJump={props.onJump}
-        onAgentActivity={props.onAgentActivity}
-        onQuickOpen={props.onQuickOpen}
-        onFindFileContents={props.onFindFileContents}
-        onSwitchBrowser={props.onSwitchBrowser}
-        onShortcuts={props.onShortcuts}
-        onSessionResources={props.onSessionResources}
-        onSettings={() => setShowSettings(true)}
-        onCheckForUpdates={() => {
-          window.oyakata.checkForUpdates()
-          setShowSettings(true)
-        }}
-      />
-      <Brand />
-      <span className="window-workbench" title={props.workbench.name}>
-        <span className="wb-dot" data-color={props.workbench.color} aria-hidden="true" />
-        <span className="window-workbench-name">{props.workbench.name}</span>
-      </span>
-      <span className="topbar-spacer" />
-      <SideToggle />
-      <button className="settings-btn" aria-label={t('Settings')} title={t('Settings')} onClick={() => setShowSettings(true)}>
-        ⚙ {t('Settings')}
-      </button>
-      {showSettings && <SettingsDialog state={state} update={update} onClose={() => setShowSettings(false)} />}
-      {window.oyakata.platform === 'linux' && <WindowButtons />}
-    </header>
-  )
-}
-
-/**
- * Linux, where the window has no frame: its buttons at the top bar's right end, where and as
- * Windows draws them over it.
- */
-function WindowButtons() {
-  const [maximized, setMaximized] = useState(false)
-  useEffect(() => {
-    void window.oyakata.windowMaximized().then(setMaximized)
-    return window.oyakata.onWindowMaximized(setMaximized)
-  }, [])
-  return (
-    <div className="window-buttons">
-      <button aria-label={t('Minimize')} title={t('Minimize')} onClick={() => window.oyakata.menuAction('minimize')}>
-        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-          <rect x="0" y="4.5" width="10" height="1" fill="currentColor" />
-        </svg>
-      </button>
-      <button aria-label={maximized ? t('Restore') : t('Maximize')} title={maximized ? t('Restore') : t('Maximize')} onClick={() => window.oyakata.menuAction('maximize')}>
-        {maximized ? (
-          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" fill="none" stroke="currentColor">
-            <rect x="0.5" y="2.5" width="7" height="7" />
-            <path d="M2.5 2.5V0.5h7v7h-2" />
-          </svg>
-        ) : (
-          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" fill="none" stroke="currentColor">
-            <rect x="0.5" y="0.5" width="9" height="9" />
-          </svg>
-        )}
-      </button>
-      <button className="close" aria-label={t('Close')} title={t('Close')} onClick={() => window.oyakata.menuAction('close')}>
-        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" stroke="currentColor">
-          <path d="M0.5 0.5l9 9M9.5 0.5l-9 9" />
-        </svg>
-      </button>
-    </div>
-  )
-}
-
 // Which projects are folded in the sidebar. A view preference of this window only, so it is not part of the saved state.
 const COLLAPSED_KEY = 'oyakata.collapsedProjects'
 const PROJECT_ORDER_KEY = 'oyakata.projectOrder'
@@ -3899,11 +3472,14 @@ function OpenInItems(props: { folder: string; pick: (fn: () => void) => () => vo
   return (
     <>
       <hr />
-      <p className="menu-note">{t('Open in')}</p>
-      {editors.map((e) => (
-        <MenuItem key={e.id} label={e.label} onPick={props.pick(() => void openFileWith(props.folder, undefined, `editor:${e.id}`).then(say))} />
-      ))}
       <MenuItem label={fileManagerName()} onPick={props.pick(() => void window.oyakata.openFile(props.folder).then(say))} />
+      {editors.length > 0 && (
+        <MenuSub label={t('Open in')}>
+          {editors.map((e) => (
+            <MenuItem key={e.id} label={e.label} onPick={props.pick(() => void openFileWith(props.folder, undefined, `editor:${e.id}`).then(say))} />
+          ))}
+        </MenuSub>
+      )}
       <hr />
     </>
   )
@@ -4108,7 +3684,7 @@ function SessionRowMenu(props: {
       className="options-menu tab-menu session-menu"
       role="menu"
       aria-label={t('Session')}
-      style={{ left: Math.max(8, Math.min(props.at.x, window.innerWidth - 248)), top, maxHeight: `calc(100vh - ${top + 8}px)`, overflowY: 'auto' }}
+      style={{ left: Math.max(8, Math.min(props.at.x, window.innerWidth - 248)), top }}
       onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => menuKeys(e.nativeEvent)}
     >
@@ -4383,10 +3959,6 @@ function TabMenu(props: {
   /** Close the tabs to the left or right of this one; unset when there are none there. */
   onCloseLeft?: () => void
   onCloseRight?: () => void
-  /** Closes the pane; unset when it is the only one. */
-  onClosePane?: () => void
-  /** Shown with more than one pane. */
-  onEvenPanes?: () => void
   /** Stops this conversation and starts a new one in the same folder; unset when there is none to leave. */
   onNewConversation?: () => void
   /** The agents the conversation can be handed to; unset when it cannot be. */
@@ -4414,6 +3986,8 @@ function TabMenu(props: {
     }
   }, [onClose])
   const view = props.session.view ?? 'terminal'
+  // A terminal session's own ID; a chat has none to show.
+  const showsSessionId = !props.session.draft && view === 'terminal' && !runsChatOnly(props.session)
   const top = Math.max(4, Math.min(props.at.y, window.innerHeight - 230))
   const pick = (fn: () => void) => () => {
     fn()
@@ -4447,7 +4021,7 @@ function TabMenu(props: {
       className="options-menu tab-menu"
       role="menu"
       aria-label={t('Tab')}
-      style={{ left: Math.max(4, Math.min(props.at.x, window.innerWidth - 268)), top, maxHeight: window.innerHeight - top - 4, overflowY: 'auto' }}
+      style={{ left: Math.max(4, Math.min(props.at.x, window.innerWidth - 268)), top }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
@@ -4498,41 +4072,40 @@ function TabMenu(props: {
             <hr />
           </>
         )}
-        {messageName && (
-          <>
-            <MenuItem label={t('Copy message name')} detail={messageName} onPick={pick(() => window.oyakata.copyText(messageName))} />
-            <hr />
-          </>
-        )}
-        {!props.session.draft && view === 'terminal' && !runsChatOnly(props.session) && <MenuItem label={t('Copy session ID')}
-          onPick={pick(() => window.oyakata.copyText(props.session.id))} />}
-        {props.onOpenTerminalWindow && <MenuItem label={t('Open terminal in new window')} onPick={pick(props.onOpenTerminalWindow)} />}
-        {props.onQuickCommands && <MenuItem label={t('Quick commands…')} onPick={pick(props.onQuickCommands)} />}
-        {branch && folder && (
-          <>
-            {/* Read again as it is picked: an agent may have switched branches since the menu opened. */}
-            <MenuItem label={t('Copy branch name')} detail={branch} onPick={pick(() => void window.oyakata.gitHead(folder).then((head) => {
-              if (head && 'branch' in head) window.oyakata.copyText(head.branch)
-            }, () => {}))} />
-            <hr />
-          </>
+        {/* The rarer entries sit in lists beside their item, so the menu stays short. */}
+        {(messageName || showsSessionId || (branch && folder)) && (
+          <MenuSub label={t('Copy')}>
+            {messageName && <MenuItem label={t('Copy message name')} detail={messageName} onPick={pick(() => window.oyakata.copyText(messageName))} />}
+            {showsSessionId && <MenuItem label={t('Copy session ID')} onPick={pick(() => window.oyakata.copyText(props.session.id))} />}
+            {branch && folder && (
+              /* Read again as it is picked: an agent may have switched branches since the menu opened. */
+              <MenuItem label={t('Copy branch name')} detail={branch} onPick={pick(() => void window.oyakata.gitHead(folder).then((head) => {
+                if (head && 'branch' in head) window.oyakata.copyText(head.branch)
+              }, () => {}))} />
+            )}
+          </MenuSub>
         )}
         {!props.session.draft && <OpenInItems folder={props.session.cwd} pick={pick} />}
-        {props.onOpenShell && <MenuItem label={t('Open terminal here')} onPick={pick(() => props.onOpenShell?.())} />}
-        {props.onOpenShell && view === 'terminal' && !runsChatOnly(props.session) && (
-          <>
-            <MenuItem label={t('Split terminal right')} onPick={pick(() => props.onOpenShell?.('right'))} />
-            <MenuItem label={t('Split terminal down')} onPick={pick(() => props.onOpenShell?.('bottom'))} />
-          </>
+        {(props.onOpenTerminalWindow || props.onOpenShell || props.onQuickCommands) && (
+          <MenuSub label={t('Terminal')}>
+            {props.onOpenTerminalWindow && <MenuItem label={t('Open terminal in new window')} onPick={pick(props.onOpenTerminalWindow)} />}
+            {props.onOpenShell && <MenuItem label={t('Open terminal here')} onPick={pick(() => props.onOpenShell?.())} />}
+            {props.onOpenShell && view === 'terminal' && !runsChatOnly(props.session) && (
+              <>
+                <MenuItem label={t('Split terminal right')} onPick={pick(() => props.onOpenShell?.('right'))} />
+                <MenuItem label={t('Split terminal down')} onPick={pick(() => props.onOpenShell?.('bottom'))} />
+              </>
+            )}
+            {props.onQuickCommands && <MenuItem label={t('Quick commands…')} onPick={pick(props.onQuickCommands)} />}
+          </MenuSub>
         )}
-        {props.onNewConversation && <MenuItem label={t('New conversation')} onPick={pick(props.onNewConversation)} />}
+        <hr />
+        {props.onNewConversation && <MenuItem label={t('New conversation in this session')} onPick={pick(props.onNewConversation)} />}
         {props.handOffTargets?.map((v) => <MenuItem key={v.id} label={t('Hand off to {agent}', { agent: v.label })} onPick={pick(() => props.onHandOff?.(v.id))} />)}
         <MenuItem label={t('Close tab')} detail={`Ctrl+W · ${t('The session keeps running')}`} onPick={pick(props.onCloseTab)} />
         {props.onCloseOthers && <MenuItem label={t('Close other tabs')} onPick={pick(props.onCloseOthers)} />}
         {props.onCloseLeft && <MenuItem label={t('Close tabs to the left')} onPick={pick(props.onCloseLeft)} />}
         {props.onCloseRight && <MenuItem label={t('Close tabs to the right')} onPick={pick(props.onCloseRight)} />}
-        {props.onEvenPanes && <MenuItem label={t('Make the panes the same size')} detail="Ctrl+Shift+B" onPick={pick(props.onEvenPanes)} />}
-        {props.onClosePane && <MenuItem label={t('Close pane')} detail="Ctrl+Shift+W" onPick={pick(props.onClosePane)} />}
       </MenuList>
     </div>
   )
@@ -4552,15 +4125,6 @@ function dropSideAt(e: ReactDragEvent<HTMLElement>, allowEdges: boolean): DropSi
   ]
   const [side, distance] = edges.reduce((a, b) => (b[1] < a[1] ? b : a))
   return distance < 0.25 ? side : 'center'
-}
-
-/** The folder a session runs in: its worktree's, or the one it was started in. */
-function showsChat(session: Session | null | undefined): boolean {
-  return !!session && ((session.view === 'chat' && hasChatView(session.vendor)) || runsChatOnly(session))
-}
-
-function sessionFolder(session: Session): string {
-  return session.worktree?.path ?? session.cwd
 }
 
 /**
@@ -4842,16 +4406,8 @@ function Pane(props: {
     </button>
   )
   const canOpenShell = session && !isDraft && session.cwd && !props.folderGone
-  const sessionShown = session && !isDraft && !shownFile && !shownPage && !props.shownScheduled
-  const canStartFresh = sessionShown && !!session.vendorSessionId && canResume(session.vendor) && ['running', 'waiting', 'exited'].includes(props.status)
-  const handOffTo = sessionShown && !!session.vendorSessionId && canHandOffFrom(session.vendor) ? handOffTargets(session.vendor) : []
-  const startFresh = () => {
-    if (!session) return
-    if (confirm(t('Start a new conversation in "{title}"? The current one will no longer be resumed here.', { title: session.title }))) props.onStartFresh(session)
-  }
+  // The pane's own options only: what is about the session is in its tab's menu.
   const moreActions = [
-    ...(canStartFresh ? [{ label: t('New conversation'), run: startFresh }] : []),
-    ...handOffTo.map((v) => ({ label: t('Hand off to {agent}', { agent: v.label }), run: () => session && props.onHandOff(session, v.id) })),
     { label: t('Split right'), run: () => props.onSplit('right') },
     { label: t('Split down'), run: () => props.onSplit('bottom') },
     ...(props.canClosePane ? [{ label: t('Make the panes the same size'), run: props.onEvenPanes }] : []),
@@ -5126,8 +4682,6 @@ function Pane(props: {
           onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
           onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
           onCloseRight={menuIndex >= 0 && menuIndex < props.tabIds.length - 1 ? () => props.onCloseTabsBeside(menuSession.id, 'right') : undefined}
-          onClosePane={props.canClosePane ? props.onClose : undefined}
-          onEvenPanes={props.canClosePane ? props.onEvenPanes : undefined}
           onNewConversation={!menuSession.draft && menuSession.vendorSessionId && canResume(menuSession.vendor) && ['running', 'waiting', 'exited'].includes(props.statusOf(menuSession.id)) ? () => {
             if (confirm(t('Start a new conversation in "{title}"? The current one will no longer be resumed here.', { title: menuSession.title }))) props.onStartFresh(menuSession)
           } : undefined}
@@ -5383,11 +4937,6 @@ function tabIndexAt(e: ReactDragEvent<HTMLElement>, count: number): number {
     if (e.clientX < r.left + r.width / 2) return i
   }
   return tabs.length
-}
-
-/** Whether a workbench's sessions start when the app opens (see startInTurn): not one put to sleep. */
-function wakesOnOpen(workbench: Workbench): boolean {
-  return !workbench.asleep
 }
 
 /** A page's tab: a globe, and its title as the page says. */

@@ -857,7 +857,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Start again': 'もう一度起動',
   Restart: '再起動',
   'Stop this conversation and start a new one in the same folder': 'この会話を止めて、同じフォルダで新しい会話を始めます',
-  'New conversation': '新しい会話',
+  'New conversation in this session': 'このセッションで新しい会話',
   'Start a new conversation in "{title}"? The current one will no longer be resumed here.': '「{title}」で新しい会話を始めますか？ 今の会話は、ここでは再開されなくなります。',
   New: '新規',
   'Empty pane': '空のパネル',

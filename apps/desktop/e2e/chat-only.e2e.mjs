@@ -795,6 +795,8 @@ try {
   `)
   const chatTab = page.locator('.pane .tab').first()
   await chatTab.click({ button: 'right' })
+  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Copy', exact: true }).waitFor({ timeout: 3000 }).catch(() => {})
+  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
   await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
   const commands = page.getByRole('dialog', { name: 'Quick commands' })
   const launchFile = join(work, '.claude', 'launch.json')
@@ -844,7 +846,9 @@ try {
   }
   const startPreview = async (total) => {
     await chatTab.click({ button: 'right' })
-    await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
+    await page.locator('.tab-menu').getByRole('menuitem', { name: 'Copy', exact: true }).waitFor({ timeout: 3000 }).catch(() => {})
+  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
+  await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
     await commands.getByRole('button', { name: 'Run Local preview command', exact: true }).click()
     if (!(await until(() => pids().length === total))) throw new Error('The preview shell did not start')
     await chatTab.click()
@@ -887,6 +891,8 @@ try {
   })
   writeFileSync(launchFile, launchContents)
   await chatTab.click({ button: 'right' })
+  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Copy', exact: true }).waitFor({ timeout: 3000 }).catch(() => {})
+  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
   await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
   const startProjectPreview = commands.getByRole('button', { name: 'Start project preview Sample app' })
   await startProjectPreview.waitFor()

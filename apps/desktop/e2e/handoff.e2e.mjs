@@ -112,13 +112,12 @@ const shot = async (name) => {
 
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('claude stand-in ready'), null, { timeout: 30_000 })
-  const button = page.getByRole('button', { name: 'Pane options' })
-  await button.click()
-  const menu = page.getByRole('menu', { name: 'Pane options' })
-  const choices = (await menu.getByRole('menuitem').allInnerTexts()).filter((text) => text.startsWith('Hand off to '))
-  check('the pane’s options list the other agents to hand off to', choices.join(',') === 'Hand off to Codex,Hand off to Grok Build,Hand off to Antigravity', choices.join(','))
+  await page.locator('.pane .tab.on').first().click({ button: 'right' })
+  const menu = page.getByRole('menu', { name: 'Tab', exact: true })
+  const choices = (await menu.getByRole('menuitemradio').allInnerTexts()).filter((text) => text.startsWith('Hand off to '))
+  check('the tab’s menu lists the other agents to hand off to', choices.join(',') === 'Hand off to Codex,Hand off to Grok Build,Hand off to Antigravity', choices.join(','))
   await shot('handoff-1-menu.png')
-  await menu.getByRole('menuitem', { name: 'Hand off to Codex' }).click()
+  await menu.getByRole('menuitemradio', { name: 'Hand off to Codex' }).click()
 
   await page.waitForFunction(() => document.querySelectorAll('.pane').length === 2, null, { timeout: 10_000 })
   check('Codex opens beside Claude Code, which keeps its pane', (await page.locator('.pane .tab.on').evaluateAll((els) => els.map((e) => e.dataset.vendor))).join(',') === 'claude,codex')
