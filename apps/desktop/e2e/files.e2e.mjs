@@ -320,6 +320,19 @@ try {
   check('closing the question leaves the file there', existsSync(join(repo, 'trash-me.txt')) && await row('trash-me.txt').isVisible())
   await row('trash-me.txt').click({ button: 'right' })
   await menu.getByText('Move to trash…', { exact: true }).click()
+  // The system's trash is not there on every machine this runs on (a service account has none), so
+  // the app's call to it is replaced: first one that fails, then one that moves the file aside.
+  const trashed = join(userData, 'fake-trash')
+  mkdirSync(trashed, { recursive: true })
+  await app.evaluate(({ shell }) => { shell.trashItem = async () => { throw new Error('no trash here') } })
+  await trashDialog.getByRole('button', { name: 'Move to trash', exact: true }).click()
+  check('a trash that fails says so and leaves the file where it is',
+    await trashDialog.getByText('The entry could not be moved to the trash.').waitFor({ timeout: 5000 }).then(() => true, () => false) && existsSync(join(repo, 'trash-me.txt')) && await row('trash-me.txt').isVisible())
+  await app.evaluate(async ({ shell }, folder) => {
+    const { renameSync } = process.mainModule.require('node:fs')
+    const { basename, join } = process.mainModule.require('node:path')
+    shell.trashItem = async (path) => { renameSync(path, join(folder, basename(path))) }
+  }, trashed)
   await trashDialog.getByRole('button', { name: 'Move to trash', exact: true }).click()
   check('confirmed, the file leaves the folder and the tree', await until(page, async () => !await row('trash-me.txt').isVisible()) && !existsSync(join(repo, 'trash-me.txt')))
 
