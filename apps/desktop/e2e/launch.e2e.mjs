@@ -209,6 +209,20 @@ try {
     'the chips sit at the bottom right of the pane, model then permissions',
     paneBox.x + paneBox.width - (chipBox.x + chipBox.width) < 16 && paneBox.y + paneBox.height - (chipBox.y + chipBox.height) < 16 && modelBox.x < chipBox.x,
   )
+  // A narrow pane (half a small window): the chips wrap onto a second line instead of being cut off.
+  await page.evaluate(() => {
+    const p = document.querySelector('.pane')
+    p.style.width = '200px'
+    p.style.flex = '0 0 200px'
+  })
+  await page.waitForTimeout(300)
+  const cutOff = await page.evaluate(() => [...document.querySelectorAll('.pane-foot .options-chip')].filter((c) => c.scrollWidth > c.clientWidth).map((c) => c.textContent))
+  check('in a narrow pane the chips are shown whole, not cut off', cutOff.length === 0, cutOff.join(' | '))
+  await page.evaluate(() => {
+    const p = document.querySelector('.pane')
+    p.style.width = ''
+    p.style.flex = ''
+  })
   const termLines = async () => (await page.locator('.pane .xterm-rows').innerText()).split('\n').map((l) => l.trim())
   const waitForLine = (text) =>
     page.waitForFunction((t) => [...document.querySelectorAll('.pane .xterm-rows > div')].some((r) => r.textContent.trim() === t), text, { timeout: 30_000 })
