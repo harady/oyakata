@@ -216,7 +216,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
       <section className="modal settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <header className="modal-head">
           <h1 id="settings-title">{t('Settings')}</h1>
-          <button className="mini" aria-label={t('Close settings')} onClick={props.onClose}>
+          <button className="mini" aria-label={t('Close settings')} title={t('Close settings')} onClick={props.onClose}>
             ×
           </button>
         </header>
@@ -383,7 +383,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
           {t('Terminal text size')}
         </span>
         <div className="stepper" role="group" aria-labelledby="font-label">
-          <button aria-label={t('Smaller')} disabled={size <= TERMINAL_FONT_SIZE.min} onClick={() => setSize(size - 1)}>
+          <button aria-label={t('Smaller')} title={t('Smaller')} disabled={size <= TERMINAL_FONT_SIZE.min} onClick={() => setSize(size - 1)}>
             −
           </button>
           <input
@@ -403,7 +403,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
             }}
           />
           <span aria-hidden="true">px</span>
-          <button aria-label={t('Larger')} disabled={size >= TERMINAL_FONT_SIZE.max} onClick={() => setSize(size + 1)}>
+          <button aria-label={t('Larger')} title={t('Larger')} disabled={size >= TERMINAL_FONT_SIZE.max} onClick={() => setSize(size + 1)}>
             ＋
           </button>
           {size !== TERMINAL_FONT_SIZE.default && (
@@ -1391,11 +1391,11 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
           {t('Terminal line spacing')}
         </span>
         <div className="stepper" role="group" aria-labelledby="term-line-label">
-          <button aria-label={t('Less')} disabled={look.lineHeight <= TERMINAL_LINE_HEIGHT.min} onClick={() => setHeight(look.lineHeight - step)}>
+          <button aria-label={t('Less')} title={t('Less')} disabled={look.lineHeight <= TERMINAL_LINE_HEIGHT.min} onClick={() => setHeight(look.lineHeight - step)}>
             −
           </button>
           <output aria-live="polite">{look.lineHeight.toFixed(1)}</output>
-          <button aria-label={t('More')} disabled={look.lineHeight >= TERMINAL_LINE_HEIGHT.max} onClick={() => setHeight(look.lineHeight + step)}>
+          <button aria-label={t('More')} title={t('More')} disabled={look.lineHeight >= TERMINAL_LINE_HEIGHT.max} onClick={() => setHeight(look.lineHeight + step)}>
             ＋
           </button>
           {look.lineHeight !== TERMINAL_LINE_HEIGHT.default && (
@@ -1410,11 +1410,11 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
           {t('Terminal padding')}
         </span>
         <div className="stepper" role="group" aria-labelledby="term-padding-label">
-          <button aria-label={t('Less')} disabled={look.padding <= TERMINAL_PADDING.min} onClick={() => setPadding(look.padding - TERMINAL_PADDING.step)}>
+          <button aria-label={t('Less')} title={t('Less')} disabled={look.padding <= TERMINAL_PADDING.min} onClick={() => setPadding(look.padding - TERMINAL_PADDING.step)}>
             −
           </button>
           <output aria-live="polite">{look.padding}px</output>
-          <button aria-label={t('More')} disabled={look.padding >= TERMINAL_PADDING.max} onClick={() => setPadding(look.padding + TERMINAL_PADDING.step)}>
+          <button aria-label={t('More')} title={t('More')} disabled={look.padding >= TERMINAL_PADDING.max} onClick={() => setPadding(look.padding + TERMINAL_PADDING.step)}>
             ＋
           </button>
           {look.padding !== TERMINAL_PADDING.default && (

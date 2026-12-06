@@ -330,7 +330,7 @@ function HistoryTranscriptDialog({ conversation, onClose }: { conversation: Past
     onCancel={(event) => { event.preventDefault(); close() }}>
     <header className="modal-head">
       <h1 id={title}>{t('Conversation transcript')}</h1>
-      <button type="button" className="mini" aria-label={t('Close')} autoFocus onClick={close}>×</button>
+      <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} autoFocus onClick={close}>×</button>
     </header>
     {result ? <>
       {result.truncated && <p className="history-note">{t('Showing the latest part of this transcript.')}</p>}
