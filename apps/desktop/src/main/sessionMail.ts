@@ -76,6 +76,7 @@ import {
   type VendorId,
 } from '@oyakata/core'
 import { defaultPermission } from './agentCheck'
+import { countUsage } from './telemetry'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
 import { lastAnswer, readSession } from './sessionRead'
 
@@ -670,6 +671,7 @@ function settle(sessionId: string, batch: readonly Held[], midTurn: boolean): vo
 
 /** Each sender told its message was held is told it went in, once for all of its own. */
 function tellWentIn(sessionId: string, batch: readonly Held[]): void {
+  countUsage('session_message_delivered', batch.filter((m) => m.from).length)
   const bySender = new Map<string, Held[]>()
   for (const m of batch) if (m.from && m.toldHeld && m.from.id !== sessionId) bySender.set(m.from.id, [...(bySender.get(m.from.id) ?? []), m])
   if (!bySender.size) return
@@ -862,6 +864,7 @@ export function mailSessionStopped(sessionId: string): void {
 function lost(sessionId: string): void {
   if (going) return
   const queue = held.get(sessionId) ?? []
+  countUsage('message_delivery', queue.filter((m) => m.from).length)
   held.delete(sessionId)
   keep()
   clearTimeout(timers.get(sessionId))
@@ -1159,6 +1162,7 @@ function takeBack(files: unknown[], sides: string[]): void {
   }
   const told = new Set<string>()
   for (const m of tooOld) {
+    if (m.from && !m.unsure) countUsage('message_delivery')
     if (m.unsure || !m.from || m.from.id === m.to || told.has(`${m.from.id}\n${m.to}`)) continue
     told.add(`${m.from.id}\n${m.to}`)
     awaitStart(m.from.id)
@@ -1203,6 +1207,7 @@ function expire(): void {
       waitsForStart.delete(id)
     }
     if (!old.length) continue
+    countUsage('message_delivery', old.filter((m) => m.from).length)
     keep()
     const target = sessions.find((s) => s.id === id) ?? { title: id }
     const told = new Set<string>()

@@ -39,6 +39,7 @@ export default defineConfig({
   main: {
     plugins: [windowsLauncher()],
     define: {
+      __USAGE_PROJECT_TOKEN__: JSON.stringify(process.env.OYAKATA_POSTHOG_PROJECT_TOKEN?.trim() ?? ''),
       __BUILD_COMMIT__: JSON.stringify(buildCommit()),
       __BUILD_DATE__: JSON.stringify(new Date().toISOString()),
     },

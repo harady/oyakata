@@ -89,6 +89,7 @@ import { stopAllCodexWatches, stopWatchingCodexSession } from './codexSessions'
 import { startHookServer } from '../host/hookServer'
 import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, startKeepAwake, stopKeepAwake } from './keepAwake'
 import { clearUnread, delegated, noteStatus, setUnread, startAttention } from './attention'
+import { countAgentStart, startTelemetry } from './telemetry'
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { keepMailForNextStart, mailNotTaken, mailSessionStopped, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
@@ -724,6 +725,7 @@ function registerIpc(): void {
       })
     }
     starting.set(req.sessionId, started)
+    countAgentStart(req.vendor, !!req.stream, req.freshStart, started)
     return started
   })
   registerPtyIpc(ipcMain, { hiddenWindow, killSession, sleepHiddenWorktree })
@@ -1217,6 +1219,7 @@ app.whenReady().then(async () => {
   })
   if (savedSettings().mobile) void startMobile(mobilePort())
   registerIpc()
+  startTelemetry(appState)
   // Each page is told when the tasks or their runs change.
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
     for (const w of openWindows()) w.win.webContents.send('scheduled:changed')
