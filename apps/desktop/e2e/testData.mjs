@@ -415,3 +415,38 @@ export function tempFolder(label = '') {
   }
   return folder
 }
+
+/**
+ * Closes a launched app, with a limit. A close that never finishes would hold a check until the
+ * runner cuts it off with nothing to go on, so past the limit this writes down what the app was
+ * left with (its windows, the processes under it) and ends it by its ID, with all it started.
+ * Returns whether it closed by itself.
+ */
+export async function closeApp(app, label = 'app', limitMs = 30_000) {
+  let timer
+  const gaveUp = Symbol('gaveUp')
+  const closing = app.close().then(() => 'closed', () => 'closed')
+  const result = await Promise.race([closing, new Promise((resolveLimit) => (timer = setTimeout(() => resolveLimit(gaveUp), limitMs)))])
+  clearTimeout(timer)
+  if (result !== gaveUp) return true
+  const pid = app.process().pid
+  const lines = [`closeApp(${label}): the app did not close within ${limitMs} ms; pid ${pid}`]
+  try {
+    lines.push(`windows left: ${app.windows().map((page) => (page.isClosed() ? '(closed)' : page.url().slice(0, 80))).join(' | ') || 'none'}`)
+  } catch (error) {
+    lines.push(`windows left: unknown (${error?.message})`)
+  }
+  if (process.platform === 'win32' && pid) {
+    const query = `Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq ${pid} } | ForEach-Object { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" }`
+    const found = spawnSync('powershell', ['-NoProfile', '-Command', query], { encoding: 'utf8', timeout: 15_000, windowsHide: true })
+    const kids = (found.stdout || '').split(/\r?\n/).map((l) => l.trim().slice(0, 200)).filter(Boolean)
+    lines.push(`children of ${pid}: ${kids.length ? '' : 'none'}`, ...kids)
+    spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 15_000 })
+  } else if (pid) {
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch {}
+  }
+  console.log(lines.join('\n'))
+  return false
+}

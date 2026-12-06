@@ -13,7 +13,7 @@ import { createRequire } from 'node:module'
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { tempFolder } from './testData.mjs'
+import { closeApp, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -305,7 +305,7 @@ try {
 
   // Quitting with two windows open: the next launch opens both again, each with its workbench.
   const kept = () => JSON.parse(readFileSync(join(userData, 'window.json'), 'utf8')).windows.map((w) => w.workbenchId ?? '')
-  await app.close()
+  check('the app closes by itself when quit with two windows open', await closeApp(app, 'two windows'))
   check('the windows open as the app quits are kept, each with its workbench', JSON.stringify(kept()) === '["wb_main","wb_docs"]', JSON.stringify(kept()))
   app = await launch()
   await app.firstWindow()
@@ -353,7 +353,7 @@ try {
   await workbenchName.press('Enter')
   check('renaming from another window updates the right native title', await until(async () => (await nativeTitle(main)) === workbenchTitle('設計メモ') && (await nativeTitle(other)) === workbenchTitle('Main')))
 } finally {
-  await app.close().catch(() => {})
+  await closeApp(app, 'windows end')
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')
