@@ -43,7 +43,7 @@ export interface SessionRuntimeDeps {
   onStatusLine: (payload: unknown, sessionId: string) => void
   terminalOutput: (sessionId: string, data: string, again: boolean, size?: TerminalSize) => void
   lastContext: Map<string, ContextUsage>
-  AGENT_VENDORS: Set<string>
+  AGENT_VENDORS: { has(id: string): boolean }
 }
 
 export function stopCodexProcess(p: Terminal): Promise<boolean> {

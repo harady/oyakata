@@ -105,6 +105,17 @@ try {
   check('its variables are shown, unfolded once set', (await env.getAttribute('open')) !== null && (await env.locator('textarea').inputValue()).startsWith('GREETING=hello-from-settings'))
   check('an agent with none keeps them folded', (await row('Muse Code').locator('details.agent-env').getAttribute('open')) === null)
   await shot('agents-2-settings.png')
+
+  // An agent of one's own: a name and a command (the stand-in again), found like the others.
+  const add = fold.locator('.agent-add')
+  const standIn = await row('GitHub Copilot').locator('input:not([type=checkbox])').inputValue()
+  check('a form adds one of one’s own', (await add.count()) === 1 && (await add.getByRole('button').isDisabled()))
+  await add.getByLabel('Name').fill('Mine')
+  await add.getByLabel('Command').fill(standIn)
+  await add.getByRole('button').click()
+  check('it is listed with its command and found', (await row('Mine').locator('input:not([type=checkbox])').inputValue()) === '' && (await row('Mine').getByText('Found').waitFor({ timeout: 20000 }).then(() => true, () => false)))
+  await row('Mine').getByRole('button', { name: 'Remove' }).click()
+  check('and removed again', (await row('Mine').count()) === 0)
 } finally {
   await app.close().catch(() => {})
 }

@@ -4,7 +4,7 @@
 // rest (its turn over), so it never lands in the middle of a turn or on a question it asks. Until
 // then the app holds it. This file decides what is asked and what is typed; the app does the rest.
 
-import { vendorById, VENDORS, type AppState, type Session, type VendorId } from './index.ts'
+import { allVendors, vendorById, type AppState, type Session, type VendorId } from './index.ts'
 import { STATUS_LABEL, type SessionStatus } from './status.ts'
 import type { PastTurn } from './history.ts'
 import { sessionsInLayout } from './layout.ts'
@@ -361,7 +361,7 @@ export function parseSessionMail(text: string): SessionMailParts | null {
   }
   if (typeof from !== 'string') return null
   if (!agent) return { from, vendor: 'shell', body: shell![2]! }
-  const vendor = VENDORS.find((v) => v.label === agent[2])?.id
+  const vendor = allVendors().find((v) => v.label === agent[2])?.id
   return { from, agent: agent[2]!, ...(vendor ? { vendor } : {}), body: agent[3]! }
 }
 

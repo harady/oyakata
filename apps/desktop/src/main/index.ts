@@ -36,7 +36,7 @@ import {
   claudeHookSettings,
   claudeRewindFilesArgs,
   CLAUDE_FILE_CHECKPOINTS_ENV,
-  VENDORS,
+  allVendors,
   type AgentHookEvent,
   parseEnvLines,
   claudeStatusLineRelay,
@@ -437,7 +437,7 @@ function withAgentGuide(command: string, req: SpawnRequest): string {
 
 /** Vendors whose status is estimated from terminal activity when there are no hooks. */
 // Every agent but a plain shell: the ones known well get hooks, the others are told from the terminal.
-const AGENT_VENDORS = new Set(VENDORS.filter((v) => v.id !== 'shell').map((v) => v.id as string))
+const AGENT_VENDORS = { has: (id: string) => allVendors().some((v) => v.id === id && v.id !== 'shell') }
 
 /**
  * Adds status hooks to a vendor command and says where the status will come
@@ -705,7 +705,7 @@ function registerIpc(): void {
 
   ipcMain.on('settings:remember-model', (e, vendor: unknown, model: unknown) => {
     if (!windowOf(e.sender) || typeof model !== 'string') return
-    const agent = VENDORS.find((v) => v.id === vendor)
+    const agent = allVendors().find((v) => v.id === vendor)
     const before = appState() as AppState | null
     if (!agent || !before) return
     const current = { ...before, settings: { ...before.settings, recentModels: savedSettings().recentModels } }
