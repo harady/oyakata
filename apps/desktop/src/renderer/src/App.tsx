@@ -74,6 +74,7 @@ import {
   closeEditorTabs,
   closeOtherTabs,
   closeTab,
+  archivesFinishedPullRequests,
   closeTabsBeside,
   setSessionPinned,
   setSessionUnread,
@@ -164,6 +165,7 @@ import { hasFileEdits, setEditorFinalNewline } from './editorDocument'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { useAppearance } from './appearance'
+import { useArchiveFinishedPullRequests } from './archiveFinished'
 import { canStopCommandPreview, closeFileTabs, countBadge, removeQuestion, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
 import type { ContinueIn, DragSource, NewTabSearch } from './appTypes'
@@ -573,6 +575,8 @@ export function App() {
     })
   }, [shown])
 
+  const archiveFinishedRef = useRef<(sessions: Session[]) => void>(() => {})
+  useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
   if (!state || !active || !activePane) return <div className="loading">{t('Loading…')}</div>
   // Every text below is drawn in this language (see i18n.ts).
   setLanguage(resolvedLanguage(state.settings, systemLanguage()))
@@ -1110,7 +1114,8 @@ export function App() {
     jumpTo({ session, status: statuses[id] ?? terminals.statusOf(id), workbenchId: holding?.id ?? null, workbenchName: holding?.name ?? '' }, highlight)
   }
 
-  const { archiveWithWorktree, removeSelectedWithWorktrees, removeWithWorktree } = createSessionRemoval({ stateRef, state, update, setArchiveUndo })
+  const { archiveSessions, archiveWithWorktree, removeSelectedWithWorktrees, removeWithWorktree } = createSessionRemoval({ stateRef, state, update, setArchiveUndo })
+  archiveFinishedRef.current = archiveSessions
 
   /** Shows a session found in the jump palette: where a workbench holds it, else in the focused pane. */
   const jumpTo = (item: JumpItem, highlight = true) => goTo(item.session.id, item.workbenchId, highlight && showsChat(item.session))

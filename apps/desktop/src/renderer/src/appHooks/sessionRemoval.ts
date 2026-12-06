@@ -98,5 +98,5 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     }
     update((s) => removeSession(s, id))
   }
-  return { archiveWithWorktree, removeSelectedWithWorktrees, removeWithWorktree }
+  return { archiveSessions, archiveWithWorktree, removeSelectedWithWorktrees, removeWithWorktree }
 }
