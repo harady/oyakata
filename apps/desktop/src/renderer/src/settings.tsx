@@ -61,6 +61,10 @@ import {
   worktreeSetup,
   vendorCommand,
   VENDORS,
+  allVendors,
+  newCustomAgentId,
+  validCustomAgents,
+  type CustomAgent,
   type AppSettings,
   type AppState,
   type LaunchOptions,
@@ -712,7 +716,7 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
           value={defaultVendor(props.settings)}
           onChange={(e) => props.update((s) => updateSettings(s, { defaultVendor: e.target.value as VendorId }))}
         >
-          {VENDORS.map((v) => (
+          {allVendors().map((v) => (
             <option key={v.id} value={v.id}>
               {v.label}
             </option>
@@ -1068,7 +1072,8 @@ function ProjectToolsSettings({ state }: { state: AppState }) {
  * elsewhere, or arguments to add), and whether it is found here, looked for all at once.
  */
 function OtherAgentRows(props: { settings: AppSettings | undefined; update: Update }) {
-  const extras = VENDORS.filter((v) => v.extra)
+  const extras = allVendors().filter((v) => v.extra)
+  const custom = props.settings?.customAgents ?? []
   const commands = extras.map((v) => vendorCommand(props.settings, v.id))
   const key = commands.join('\n')
   const [found, setFound] = useState<readonly string[] | null>(null)
@@ -1083,9 +1088,12 @@ function OtherAgentRows(props: { settings: AppSettings | undefined; update: Upda
       <p className="hint">{t('Started in a terminal; their status is told from it. They show in the New session page once found.')}</p>
       <ul className="agent-rows">
         {extras.map((v, i) => (
-          <ExtraAgentRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} found={found === null ? null : found.includes(commands[i]!.trim().split(/\s+/)[0] ?? '')} />
+          <ExtraAgentRow
+            onRemove={custom.some((a) => a.id === v.id) ? () => props.update((s) => updateSettings(s, { customAgents: custom.filter((a) => a.id !== v.id) })) : undefined}
+            key={v.id} vendor={v.id} settings={props.settings} update={props.update} found={found === null ? null : found.includes(commands[i]!.trim().split(/\s+/)[0] ?? '')} />
         ))}
       </ul>
+      <AddAgentForm custom={custom} update={props.update} />
       <button className="mini" onClick={() => look(true)} disabled={found === null}>
         {t('Check again')}
       </button>
@@ -1124,7 +1132,7 @@ function ShownInList(props: { vendor: VendorId; settings: AppSettings | undefine
   )
 }
 
-function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update; found: boolean | null }) {
+function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update; found: boolean | null; onRemove?: () => void }) {
   const { vendor } = props
   const [draft, setDraft] = useState(props.settings?.commands?.[vendor] ?? '')
   const save = () => props.update((s) => setVendorCommand(s, vendor, draft))
@@ -1146,7 +1154,42 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
       </div>
       {props.found && <ShownInList vendor={vendor} settings={props.settings} update={props.update} />}
       <EnvField vendor={vendor} settings={props.settings} update={props.update} />
+      {props.onRemove && (
+        <button className="mini" onClick={props.onRemove}>
+          {t('Remove')}
+        </button>
+      )}
     </li>
+  )
+}
+
+/** Adds a program of the person's own as an agent: a name and the command it starts with. */
+function AddAgentForm(props: { custom: CustomAgent[]; update: Update }) {
+  const [name, setName] = useState('')
+  const [command, setCommand] = useState('')
+  const entry: CustomAgent = { id: newCustomAgentId(name, props.custom.map((a) => a.id)), label: name, command }
+  const ok = validCustomAgents([entry]) !== undefined && props.custom.length < 12
+  const add = () => {
+    if (!ok) return
+    props.update((s) => updateSettings(s, { customAgents: [...props.custom, entry] }))
+    setName('')
+    setCommand('')
+  }
+  return (
+    <div className="agent-add" {...settingTarget('agent-add')}>
+      <input value={name} placeholder={t('Name')} aria-label={t('Name')} spellCheck={false} maxLength={40} onChange={(e) => setName(e.target.value)} />
+      <input
+        value={command}
+        placeholder={t('Command, for example mytool --flag')}
+        aria-label={t('Command')}
+        spellCheck={false}
+        onChange={(e) => setCommand(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && add()}
+      />
+      <button className="mini" onClick={add} disabled={!ok}>
+        {t('Add your own')}
+      </button>
+    </div>
   )
 }
 

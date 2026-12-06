@@ -173,7 +173,7 @@ import {
   type SessionStatus,
   type VendorId,
 } from '@oyakata/core'
-import { insidePath, type FileLinkPosition } from '@oyakata/core'
+import { insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
@@ -1081,6 +1081,7 @@ export function App() {
   // Every text below is drawn in this language (see i18n.ts).
   setLanguage(resolvedLanguage(state.settings, systemLanguage()))
   setShortcutChoices(state.settings?.shortcutKeys)
+  setCustomAgents(state.settings?.customAgents)
 
   const wb = active
   const sessionsById = new Map(state.sessions.map((s) => [s.id, s]))
