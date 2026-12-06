@@ -122,6 +122,34 @@ export async function readWhole(c: Conversation, toolIds: readonly string[]): Pr
 /** Conversations kept while no chat shows them. */
 const KEEP_HIDDEN = 8
 
+/**
+ * Sessions whose conversation was cleared (`/clear`) and the conversation they left: its chat is
+ * empty until the next message gives the session the new one (the agent writes that only then).
+ */
+const cleared = new Map<string, string>()
+
+/**
+ * Empties the chat of a session that has just cleared its conversation, rather than showing the
+ * old one until the next message. The old conversation stays in the history.
+ */
+export function clearConversation(session: Session): void {
+  const id = session.vendorSessionId
+  if (!id) return
+  cleared.set(session.id, id)
+  const c = conversations.get(session.id)
+  if (!c || c.vendorSessionId !== id) return
+  c.stop?.()
+  c.stop = () => {}
+  c.at = 0
+  c.before = 0
+  c.after = null
+  c.partAt = null
+  c.shortUpTo = 0
+  c.codexTurn.firstUserIn = null
+  c.view = { items: [], loaded: true, before: 0, after: null }
+  changed(c)
+}
+
 export function conversationFor(session: Session): Conversation {
   const vendorSessionId = session.vendorSessionId
   const key = `${session.id}\n${session.vendor}\n${vendorSessionId ?? ''}`
@@ -148,6 +176,9 @@ export function conversationFor(session: Session): Conversation {
     opened: new Set(),
     codexTurn: { firstUserIn: null },
   }
+  if (cleared.get(session.id) === vendorSessionId) c.stop = () => {}
+  else cleared.delete(session.id)
+  if (c.stop) c.view = { items: [], loaded: true, before: 0, after: null }
   conversations.set(session.id, c)
   return c
 }
