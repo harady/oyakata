@@ -6,7 +6,7 @@ import { openLocalPath, openUrl, revealPath } from './outsideApp'
 import { CHAT_IMAGE_SCHEME, chatImageFile, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { createHash } from 'node:crypto'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs'
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { createConnection } from 'node:net'
 import { homedir, freemem, totalmem } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path'
@@ -26,7 +26,6 @@ import {
   parseState,
   projectKey,
   sessionsInLayout,
-  withoutDrafts,
   MOBILE_PORT,
   mobileSnapshot,
   type MobileSnapshot,
@@ -50,9 +49,6 @@ import {
   isValidVendorSessionId,
   cleanCodexTurnOverrides,
   cleanStartingPoint,
-  repositoryPreference,
-  archivedWorktreesToRemove,
-  worktreeToDelete,
   claudeStreamArgs,
   claudeTrustsFolder,
   FOLDER_NOT_TRUSTED,
@@ -62,7 +58,6 @@ import {
   claudeShowsThinking,
   isClaudeProgram,
   VENDORS,
-  type SessionStatus,
   type AgentHookEvent,
   terminalEnv,
   parseEnvLines,
@@ -78,7 +73,6 @@ import {
   codexGuideConfig,
   codexSetsDeveloperInstructions,
   cleanCommand,
-  cleanFolder,
   devDataFolderName,
   installsUpdatesOnQuit,
   compactsIdleClaude,
@@ -109,7 +103,6 @@ import {
   problemReportDraft,
   problemReportUrl,
   type ScheduledTask,
-  type ChatEntry,
   WORKBENCH_COLOR_HEX,
   isWorkbenchColor,
 } from '@oyakata/core'
@@ -124,24 +117,25 @@ import { discoveredCommands, findFileContents, folderFiles, imagePreview } from 
 import { projectTools } from './projectTools'
 import { stopHiddenRuns } from './hiddenRun'
 import { stopWatchingGrok, watchGrokConversation } from './grokWatch'
-import { findInChat, outlineChat, readChatPart, readCodexInfo, readConversation, readNewerChat, readOlderChat, readToolDetail, refreshChatFolders, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
+import { readCodexInfo, refreshChatFolders, unwatchAllChats, unwatchChat, unwatchChatsOf, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseAll, releaseSession, SETTLING_EVENTS, setChatsShown } from './approvals'
-import { codexWorktreePlan, sameFolder, createWorktree, createWorktreeForPullRequest, madeWorktree, makeWorktreeAgain, startMadeWorktrees, startingPoints, worktreeForSetup, worktreeOptionsFrom, gitHead, listWorktrees, missingFolders, removeWorktree, repositoryRoot, worktreeOf, worktreeState, worktreeHasChanges } from './worktrees'
-import { setSessionFolders } from './changes'
+import { codexWorktreePlan, sameFolder, startMadeWorktrees, worktreeForSetup, gitHead, missingFolders, worktreeOf } from './worktrees'
 import { sessionPath, previewProjectRoot } from './pathChecks'
 import { findGitBash, hasPosixShellForClaude, hasWindowsWslShell, shellFor, withoutShell } from './shellLaunch'
 import { aboutFacts, showAbout } from './about'
 import { saveDiagnosticBundle } from './diagnostics'
-import { cleanArchivedWorktree, cleanArchivedWorktreeHead } from './worktrees'
 import { registerAgentCheckIpc } from './ipc/agentCheckIpc'
+import { registerBrowserIpc } from './ipc/browserIpc'
 import { registerChangesIpc } from './ipc/changesIpc'
+import { registerChatIpc } from './ipc/chatIpc'
+import { hasDraftSession, registerDraftAttachmentsIpc } from './ipc/draftAttachmentsIpc'
 import { registerHistoryIpc } from './ipc/historyIpc'
 import { registerMobileIpc } from './ipc/mobileIpc'
+import { registerUpdateIpc } from './ipc/updateIpc'
+import { registerWorktreeIpc } from './ipc/worktreeIpc'
 import { HTML_SCHEME, registerHtmlPreview } from './htmlPreview'
 import { projectPreviewLaunch, projectPreviews, reservePreviewPort } from './projectPreviews'
-import { clearBrowserCookies, clearBrowserSiteData, guardWebviews, picturePart } from './browser'
-import { actOnBrowserDownload, browserDownloads } from './browserDownloads'
-import { viewPullRequest } from './pullRequests'
+import { guardWebviews } from './browser'
 import { registerPullRequestsIpc } from './ipc/pullRequestsIpc'
 import { registerScheduledIpc } from './ipc/scheduledIpc'
 import { findPastClaudeConversation } from './history'
@@ -149,13 +143,13 @@ import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from 
 import { copyFileToClipboard } from './fileClipboard'
 import { stopAllCodexWatches, stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { hookEndpoints, startHookServer, type HookServer } from '../host/hookServer'
-import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, setWorkingForKeepAwake, startKeepAwake, stopKeepAwake } from './keepAwake'
-import { attentionMarks, clearUnread, delegated, noteState, noteStatus, seen, setUnread, startAttention, withAttention, type AttentionNote } from './attention'
+import { keepAwakeStatus, sessionEndedForKeepAwake, setKeepAwakeMode, startKeepAwake, stopKeepAwake } from './keepAwake'
+import { clearUnread, delegated, noteStatus, seen, setUnread, startAttention, type AttentionNote } from './attention'
 import { cliAnswered, handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { keepMailForNextStart, mailNotTaken, mailSessionStopped, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { stopAsks } from './ask'
-import { firstRunSeen, isFirstRun, noteFirstRun } from './firstRun'
+import { firstRunSeen, isFirstRun } from './firstRun'
 import { currentClaudeNames, stopWatchingClaudeNames, watchClaudeNames } from './claudeNames'
 import { currentCodexNames, stopWatchingCodexNames, watchCodexNames } from './codexNames'
 import { claudeVersion } from './claudeVersion'
@@ -167,7 +161,7 @@ import { keepWindowPlace, keptWindowsAway, windowGone, windowPlacesChanged, wind
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from './files'
 import { withDot } from './windowMark'
 import { setTrayWords, startTray, stopTray, tellFromTray, type TrayWords } from './tray'
-import { builtInUpdateFolder, checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, startUpdater, stopUpdater, updateReady, updateStatus } from './updater'
+import { builtInUpdateFolder, startUpdater, stopUpdater } from './updater'
 import {
   adoptable,
   adoptTerminal,
@@ -176,7 +170,6 @@ import {
   keepOnlySessions,
   leaveSessionHost,
   prepareSessionHost,
-  sessionHostOutlivesUpdate,
   sessionHostRunning,
   endFound,
   foundTerminal,
@@ -195,7 +188,7 @@ import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamEnded, streamInterrupt, streamSend, streamSetOptions, streamStarted, streamStopTask, streamTaskOutput, streamTasks } from './claudeStreamSessions'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { askCodexSideQuestion, cancelCodexSideQuestion } from './codexSideQuestion'
-import { acpCancel, acpEnded, acpSend, acpStarted, acpUnwatch, acpWatch, isAcpSession, type AcpStart } from './acpSessions'
+import { acpCancel, acpEnded, acpSend, acpStarted, isAcpSession, type AcpStart } from './acpSessions'
 import {
   codexFollowUps,
   codexTurnDiff,
@@ -214,66 +207,46 @@ import {
   isCodexServerSession,
   type CodexServerStart,
 } from './codexAppServerSessions'
-import { renameInTime, renameSyncInTime } from './fileInPlace'
-import type { TrackedStatus } from '../shared/statusTracker'
 import { execFileHidden } from '../shared/hiddenChild'
+import {
+  appWindows,
+  claudeSessions,
+  codexSessions,
+  endedAgents,
+  ending,
+  lastAgentInfo,
+  leadWindow,
+  markTails,
+  movingCodex,
+  openWindows,
+  ptys,
+  send,
+  sessionFolders,
+  starting,
+  statuses,
+  statusSources,
+  stops,
+  terminalWindows,
+  unconfirmedCodex,
+  windowOf,
+  type AppWindow,
+} from './mainContext'
+import {
+  agentsWorkingChanged,
+  appState,
+  attentionChanged,
+  isWorkingStatus,
+  keepState,
+  noteWorking,
+  savedSettings,
+  statePath,
+  stateWriteOnItsWay,
+  workingNow,
+  writeStateNow,
+} from './appState'
 
-const ptys = new Map<string, Terminal>()
-/** Sessions' programs told to stop and not ended yet (see pty:stop), by session. */
-const ending = new Map<string, Promise<void>>()
-/** Sessions whose terminal is being started, and how many times each was stopped (see startTerminal). */
-const starting = new Map<string, Promise<SpawnReply>>()
-const stops = new Map<string, number>()
-const movingCodex = new Map<string, Promise<CodexWorktreeResult>>()
-/** A destination process cannot receive messages until the move is committed or reverted. */
-const unconfirmedCodex = new Set<string>()
 /** Settings files left behind cleared, once the session host is found or started (see whenReady). */
 let oldSettingsCleared: Promise<void> = Promise.resolve()
-/** Where each running session's status comes from, for a renderer that reconnects. */
-const statusSources = new Map<string, StatusSource>()
-/** Each running session's status, as where its process runs keeps it (see statusTracker.ts). */
-const statuses = new Map<string, TrackedStatus>()
-/** The folder each session was started in (for `oyakata ask`, which asks only there). */
-const sessionFolders = new Map<string, string>()
-/**
- * A window of the app, by its page: the workbench it shows, and what its page shows of the
- * sessions. The first one still open leads: the requests that change the state (the oyakata
- * command) go to its page, and it is the one closed to the icon, folded and shown again.
- */
-interface AppWindow {
-  win: BrowserWindow
-  /** Its page (kept, as the window's is gone once it is destroyed). */
-  pageId: number
-  /** The workbench it shows; null until its page has the state. */
-  workbenchId: string | null
-  /** The sessions in its panes (see attention:shown), and those shown as chats (approval:chats). */
-  shown: Set<string>
-  chats: string[]
-  hasFileEdits?: boolean
-  fileSaves?: { done: Promise<void>; finish: () => void }
-  closeAfterFileSaves?: boolean
-  /** Its page's state patches applied here, up to this one (see state:patch). */
-  applied: number
-  /** The sessions whose terminal its page looks after (see owners). */
-  owns: string[]
-}
-const appWindows = new Map<number, AppWindow>()
-/** A detached terminal stays in its original renderer. Its auxiliary window owns no workbench. */
-const terminalWindows = new Map<string, { win: BrowserWindow; opener: number }>()
-
-/** The windows still open, the first made first. */
-function openWindows(): AppWindow[] {
-  return [...appWindows.values()].filter((w) => !w.win.isDestroyed())
-}
-
-/** The window that leads (see AppWindow); null when none is open (folded, or not made yet). */
-function leadWindow(): BrowserWindow | null {
-  return openWindows()[0]?.win ?? null
-}
-
-function windowOf(page: Electron.WebContents): AppWindow | undefined {
-  return appWindows.get(page.id)
-}
 /** The app's own endpoint for the agents' hooks, run only when there is no session host to run it. */
 let ownHookServer: HookServer | null = null
 /** The session host's, made from the keys it gave (kept while they are the same). */
@@ -382,19 +355,6 @@ function phoneSnapshot(): MobileSnapshot {
   return mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', uiLanguage)
 }
 
-function statePath(): string {
-  return join(app.getPath('userData'), 'state.json')
-}
-
-/** The update settings as saved, read before the window loads so the first check uses them. */
-function savedSettings(): AppSettings {
-  try {
-    return parseSettings((appState() as { settings?: unknown } | null)?.settings)
-  } catch {
-    return {}
-  }
-}
-
 /** Per-session settings files for agent hooks. Recreated on every launch. */
 function hooksDir(): string {
   return join(app.getPath('userData'), 'session-hooks')
@@ -421,10 +381,6 @@ function removeQuietly(path: string): void {
 
 const sha256Hex = (text: string): string => createHash('sha256').update(text).digest('hex')
 
-/** Claude Code sessions, whose permission prompts the chat view can answer. */
-const claudeSessions = new Set<string>()
-/** What each Claude Code session last said about itself, so only a change is sent. */
-const lastAgentInfo = new Map<string, string>()
 /** How full each Claude Code session last said its context window was: when to compact it (see sessionMail.ts). */
 const lastContext = new Map<string, ContextUsage>()
 
@@ -451,8 +407,6 @@ function onStatusLine(payload: unknown, sessionId: string): void {
   lastAgentInfo.set(sessionId, key)
   send('agent:info', sessionId, info)
 }
-/** Codex sessions, whose finished turns move the usage bar. */
-const codexSessions = new Set<string>()
 
 const readText = (file: string): string | null => {
   try {
@@ -631,14 +585,6 @@ function removeOldGrokHooks(): void {
 
 function removeHookSettings(sessionId: string): void {
   removeQuietly(sessionHooksDir(sessionId))
-}
-
-/** Who follows a session's chat: a window's page, by its id. */
-const chatKey = (pageId: number, sessionId: string): string => `${pageId}\n${sessionId}`
-
-/** To every window's page. */
-function send(channel: string, ...args: unknown[]): void {
-  for (const w of openWindows()) w.win.webContents.send(channel, ...args)
 }
 
 /**
@@ -869,10 +815,8 @@ function registerIpc(): void {
     return { freeBytes: freemem(), totalBytes: totalmem(),
       appWorkingSetBytes: workingSets.length ? workingSets.reduce((total, size) => total + size, 0) * 1024 : null }
   })
-  ipcMain.handle('update:status', () => updateStatus())
+  registerUpdateIpc(ipcMain, { quitAfterFileSaves, hostStays: () => { hostLeft = true }, HOST_END_WAIT_MS })
   // The page asked first whether to stop working agents (see askToQuit).
-  // Whether restarting to update cuts no session off: the session host runs apart from the app's files.
-  ipcMain.handle('update:keepsSessions', () => sessionHostOutlivesUpdate())
   // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
   ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)
   ipcMain.on('editor:dirty', (e, dirty: boolean, saving: boolean) => {
@@ -890,25 +834,6 @@ function registerIpc(): void {
     finishFileSaves(entry)
     if (!entry.hasFileEdits && !entry.win.isVisible() && closesToTray) foldLater()
   })
-  ipcMain.on('update:restart', () => {
-    if (!updateReady()) return
-    quitAfterFileSaves(() => {
-      // Before the sessions are let go: what is held for them waits for the new version.
-      keepMailForNextStart()
-      // The session host runs apart from the app's files: it stays, with its sessions, and the
-      // new version takes them up. Otherwise it runs from the app's files, and ends before the
-      // installer starts.
-      if (sessionHostOutlivesUpdate()) {
-        hostLeft = true
-        void leaveSessionHost(UPDATE_HOST_WAIT_MS).then(() => restartToUpdate())
-        return
-      }
-      void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => restartToUpdate())
-    })
-  })
-  ipcMain.on('update:check', () => void checkForUpdates())
-  ipcMain.on('update:folder', (_e, folder: unknown) => setUpdateFolder(cleanFolder(folder)))
-  ipcMain.on('update:installOnQuit', (_e, on: unknown) => setInstallOnQuit(on !== false))
   ipcMain.on('awake:mode', (_e, mode: unknown) => setKeepAwakeMode(keepAwakeMode(parseSettings({ keepAwake: mode }))))
   ipcMain.handle('awake:status', () => keepAwakeStatus())
   // The guide to a first session: shown on the first run only, until seen (see firstRun.ts).
@@ -949,83 +874,9 @@ function registerIpc(): void {
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
 
-  // The chat view follows the vendor's own conversation file, read only (an agent run over ACP: the
-  // chat its messages make). Each window's page follows on its own, from where it got to: two
-  // windows showing one chat each get all of it.
-  ipcMain.handle('chat:watch', (e, sessionId: string, vendor: unknown, vendorSessionId: unknown, from: unknown, fromEnd: unknown) => {
-    if (typeof sessionId !== 'string') return false
-    const page = e.sender
-    const send = (entries: ChatEntry[], reset: boolean, at: number, caughtUp = true, before?: number) => !page.isDestroyed() && page.send('chat:entries', sessionId, entries, reset, at, caughtUp, before)
-    if (isAcpSession(sessionId) || (typeof vendor === 'string' && acpAgentArgs(vendor as VendorId) !== null)) return acpWatch(sessionId, String(page.id), send)
-    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return false
-    const name = () => `"${parseState(appState())?.sessions.find((s) => s.id === sessionId)?.title ?? sessionId}"`
-    return watchChat(chatKey(page.id, sessionId), vendor, vendorSessionId, send, typeof from === 'number' ? from : 0, () => sessionFolders.get(sessionId), name, fromEnd === true)
-  })
-  // What comes before the end of a long conversation a page was given (see watchChat's fromEnd).
-  ipcMain.handle('chat:older', async (_e, vendor: unknown, vendorSessionId: unknown, before: unknown) => {
-    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' || typeof before !== 'number') return { entries: [], from: 0 }
-    try {
-      return await readOlderChat(vendor, vendorSessionId, before)
-    } catch {
-      return { entries: [], from: 0 }
-    }
-  })
-  // A part of a conversation elsewhere than the chat has read (a match its find found there), and
-  // what comes after the part read, towards its end.
-  ipcMain.handle('chat:part', async (_e, vendor: unknown, vendorSessionId: unknown, at: unknown, newer: unknown) => {
-    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' || !Number.isSafeInteger(at) || (at as number) < 0) return null
-    try {
-      return await (newer === true ? readNewerChat(vendor, vendorSessionId, at as number) : readChatPart(vendor, vendorSessionId, at as number))
-    } catch {
-      return null
-    }
-  })
-  // How long a long conversation's chat would be, turn by turn, for the parts it has not read.
-  ipcMain.handle('chat:outline', async (_e, vendor: unknown, vendorSessionId: unknown) => {
-    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return null
-    try {
-      return await outlineChat(vendor, vendorSessionId)
-    } catch {
-      return null
-    }
-  })
-  // The chat's find, in the parts of a long conversation the chat has not read.
-  ipcMain.handle('chat:find', async (e, sessionId: unknown, vendor: unknown, vendorSessionId: unknown, query: unknown, ranges: unknown) => {
-    const range = (r: unknown): r is [number, number | null] =>
-      Array.isArray(r) && r.length === 2 && Number.isSafeInteger(r[0]) && r[0] >= 0 && (r[1] === null || (Number.isSafeInteger(r[1]) && r[1] >= r[0]))
-    if (
-      typeof sessionId !== 'string' || (vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' ||
-      typeof query !== 'string' || query.length > 1000 || !Array.isArray(ranges) || ranges.length > 64 || !ranges.every(range)
-    ) return null
-    try {
-      return await findInChat(chatKey(e.sender.id, sessionId), vendor, vendorSessionId, query, ranges)
-    } catch {
-      return null
-    }
-  })
-  ipcMain.on('chat:unwatch', (e, sessionId: string) => {
-    unwatchChat(chatKey(e.sender.id, sessionId))
-    acpUnwatch(sessionId, String(e.sender.id))
-  })
+  registerChatIpc(ipcMain)
   // A whole conversation, once, for handing it to another vendor.
   ipcMain.handle('agent:codex-info', (_e, vendorSessionId: unknown) => (typeof vendorSessionId === 'string' ? readCodexInfo(vendorSessionId) : null))
-  // Old tool calls read again in full when the chat opens one (the page keeps them short).
-  ipcMain.handle('chat:toolDetail', async (_e, vendor: unknown, vendorSessionId: unknown, toolIds: unknown) => {
-    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' || !Array.isArray(toolIds)) return []
-    try {
-      return await readToolDetail(vendor, vendorSessionId, toolIds.filter((id): id is string => typeof id === 'string'))
-    } catch {
-      return []
-    }
-  })
-  ipcMain.handle('chat:read', async (_e, vendor: unknown, vendorSessionId: unknown) => {
-    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return { entries: [], path: null }
-    try {
-      return await readConversation(vendor, vendorSessionId)
-    } catch {
-      return { entries: [], path: null }
-    }
-  })
 
   // The window frame, scroll bars and native menus follow the Theme setting.
   ipcMain.on('theme:set', (_e, theme: unknown) => {
@@ -1157,40 +1008,8 @@ function registerIpc(): void {
     return r.reason === 'not-a-file' ? 'Only a file can be copied, not a folder.' : r.reason === 'unsupported' ? 'Copying a file needs wl-copy or xclip.' : 'The file could not be put on the clipboard.'
   })
   ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
-  ipcMain.handle('draft-attachments:list', (_e, id: unknown) => hasDraftSession(id) ? draftAttachments.list(id) : [])
-  ipcMain.handle('draft-attachments:add', async (e, id: unknown, source: unknown) => {
-    if (!hasDraftSession(id)) return null
-    const attachment = await draftAttachments.add(id, source)
-    if (attachment) draftAttachmentsChanged(id, e.sender.id)
-    return attachment
-  })
-  ipcMain.handle('draft-attachments:remove', async (e, id: unknown, files: unknown) => {
-    if (!hasDraftSession(id) || !Array.isArray(files) || files.length > 32 || files.some((file) => typeof file !== 'string')) return false
-    try {
-      await draftAttachments.remove(id, files)
-      return true
-    } finally {
-      // Even after a partial removal, the remaining files are what all windows should show.
-      draftAttachmentsChanged(id, e.sender.id)
-    }
-  })
-  ipcMain.handle('draft-attachments:prepare', (_e, id: unknown, file: unknown) =>
-    hasDraftSession(id) && typeof file === 'string' ? draftAttachments.prepare(id, file) : null)
-  ipcMain.handle('draft-attachments:finish-send', (_e, id: unknown, files: unknown, sent: unknown) => {
-    if (typeof id === 'string' && Array.isArray(files) && files.length <= 32 && files.every((file) => typeof file === 'string')) {
-      // The session can have closed while its composer was sending.
-      return draftAttachments.finishSend(id, files, sent === true)
-    }
-  })
-  // A picture of a part of a page of the app's browser, saved as a pasted image is: where, or null.
-  ipcMain.handle('browser:picture-part', async (_e, webContentsId: unknown, rect: unknown) => {
-    const png = await picturePart(webContentsId, rect)
-    return png ? saveAttachment(app.getPath('userData'), new Uint8Array(png), 'image/png') : null
-  })
-  ipcMain.handle('browser:downloads', (e, guestId: unknown) => browserDownloads(e.sender, guestId))
-  ipcMain.handle('browser:download-action', (e, guestId: unknown, id: unknown, action: unknown) => actOnBrowserDownload(e.sender, guestId, id, action))
-  ipcMain.handle('browser:clear-site-data', (e, guestId: unknown, origin: unknown, cookies: unknown) => clearBrowserSiteData(e.sender, guestId, origin, cookies))
-  ipcMain.handle('browser:clear-cookies', (e) => e.senderFrame === e.sender.mainFrame && windowOf(e.sender) ? clearBrowserCookies() : 'failed')
+  registerDraftAttachmentsIpc(ipcMain, draftAttachments)
+  registerBrowserIpc(ipcMain)
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' ? imagePreview(path) : null))
   // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
   ipcMain.handle('file:exists', async (_e, path: unknown, cwd: unknown) => {
@@ -1211,8 +1030,7 @@ function registerIpc(): void {
   })
   registerChangesIpc(ipcMain)
   registerPullRequestsIpc(ipcMain)
-  // Worktrees for sessions (see worktrees.ts).
-  ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
+  registerWorktreeIpc(ipcMain)
   ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
     if (typeof folder !== 'string') return { entries: [] }
     try {
@@ -1221,76 +1039,11 @@ function registerIpc(): void {
       return { entries: [], invalid: true }
     }
   })
-  const preferredWorktreeBase = (root: string) => repositoryPreference(parseState(appState())?.settings, root, process.platform)?.base
-  ipcMain.handle('worktree:create', async (_e, folder: unknown, options: unknown) => {
-    if (typeof folder !== 'string' || !isAbsolute(folder)) return { ok: false, error: 'No folder' }
-    const chosen = worktreeOptionsFrom(options)
-    if (chosen.pullRequest === undefined) return createWorktree(folder, chosen, preferredWorktreeBase)
-    // On a pull request's branch: looked up here again, as GitHub has it now (the page's copy is not trusted).
-    const found = await viewPullRequest(folder, chosen.pullRequest)
-    return found.ok ? createWorktreeForPullRequest(folder, found.pullRequest, chosen) : found
-  })
-  ipcMain.handle('worktree:list', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? listWorktrees(folder) : null))
-  ipcMain.handle('worktree:from', (_e, folder: unknown) =>
-    typeof folder === 'string' && isAbsolute(folder) ? startingPoints(folder, preferredWorktreeBase) : null,
-  )
-  // A pull request named by a number, its page or `gh pr checkout`: as GitHub has it, to show before a worktree is made on it.
-  ipcMain.handle('worktree:pull-request', (_e, folder: unknown, text: unknown) => viewPullRequest(folder, text))
   registerHistoryIpc(ipcMain)
-  ipcMain.handle('worktree:of', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? worktreeOf(folder) : null))
   ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) ? gitHead(folder) : null))
   ipcMain.handle('folder:missing', (_e, folders: unknown) =>
     Array.isArray(folders) ? missingFolders(folders.filter((f): f is string => typeof f === 'string' && isAbsolute(f)).slice(0, 500)) : [],
   )
-  // Only a worktree of the app's own, in the repository's worktree folder, on a branch of the app's own.
-  const sessionWorktree = madeWorktree
-  const cleanupCandidates = () => {
-    const state = parseState(appState(), { drafts: true })
-    if (!state) return []
-    const byId = new Map(state.sessions.map((s) => [s.id, s]))
-    return archivedWorktreesToRemove(state, Date.now()).flatMap(({ sessionId, root, path, branch }) => {
-      const session = byId.get(sessionId)
-      if (!session || ptys.has(sessionId) || starting.has(sessionId) || ending.has(sessionId) || foundTerminal(sessionId) ||
-          !worktreeToDelete(state.sessions, session) || !sessionWorktree(root, path, branch)) return []
-      return [{ id: sessionId, title: session.title, root, path, branch }]
-    })
-  }
-  ipcMain.handle('worktree:cleanup-preview', async () => {
-    const found = []
-    for (const tree of cleanupCandidates()) {
-      const head = await cleanArchivedWorktreeHead(tree)
-      if (head) found.push({ id: tree.id, title: tree.title, branch: tree.branch, path: tree.path, head })
-    }
-    return found
-  })
-  ipcMain.handle('worktree:cleanup', async (_e, id: unknown, head: unknown) => {
-    if (typeof id !== 'string' || typeof head !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) return false
-    const tree = cleanupCandidates().find((candidate) => candidate.id === id)
-    return tree ? cleanArchivedWorktree(tree, head, () => cleanupCandidates().some((candidate) =>
-      candidate.id === id && candidate.root === tree.root && candidate.path === tree.path && candidate.branch === tree.branch,
-    )) : false
-  })
-  ipcMain.handle('worktree:has-changes', (_e, root: unknown, path: unknown) => {
-    if (typeof root !== 'string' || typeof path !== 'string' || !isAbsolute(root) || !isAbsolute(path) ||
-      isNetworkPath(root) || isNetworkPath(path)) return false
-    return worktreeHasChanges(root, path)
-  })
-  ipcMain.handle('worktree:state', (_e, root: unknown, path: unknown, branch: unknown) => {
-    const tree = sessionWorktree(root, path, branch)
-    return tree ? worktreeState(tree.root, tree.path, tree.branch) : { changes: [], ignored: [], unmerged: null }
-  })
-  // A session's worktree taken away outside the app, made again where it was: only one a session has.
-  ipcMain.handle('worktree:again', (_e, root: unknown, path: unknown, branch: unknown) => {
-    const tree = parseState(appState())?.sessions.find((s) => s.worktree && s.worktree.root === root && s.worktree.path === path && s.worktree.branch === branch)?.worktree
-    return tree ? makeWorktreeAgain(tree.root, tree.path, tree.branch) : { ok: false, error: 'Not a worktree of a session.' }
-  })
-  ipcMain.handle('worktree:remove', (_e, root: unknown, path: unknown, branch: unknown, options: unknown) => {
-    const tree = sessionWorktree(root, path, branch)
-    if (!tree) return { ok: false, reason: 'error', error: 'Not a worktree of a session' }
-    const o = (options ?? {}) as { discardChanges?: unknown; dropBranch?: unknown }
-    // A branch that was there before its worktree is never deleted, whatever the page asks.
-    return removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: o.discardChanges === true, dropBranch: o.dropBranch === true, keepBranch: tree.keepBranch === true })
-  })
   // Opens a file a session names (a file the chat lists, a link in a terminal) in the app the
   // system has for it. A file that would run when opened (a program, a script, a shortcut) is
   // only shown in its folder: a link in a program's output must never start a program.
@@ -2079,13 +1832,6 @@ function registerIpc(): void {
 }
 
 /**
- * Sessions whose agent has ended, its shell left open (see AGENT_ENDED_MARK), and the end of each
- * agent's last output, where a mark may have been cut in two.
- */
-const endedAgents = new Set<string>()
-const markTails = new Map<string, string>()
-
-/**
  * Whether a session runs, for the oyakata command and the messages it sends: its terminal taken up
  * here, or one the session host left running that no window has taken up yet (a tab behind
  * another, a workbench not shown, after the app started again).
@@ -2493,41 +2239,6 @@ function ptyFolder(): string {
 protocol.registerSchemesAsPrivileged([{ scheme: HTML_SCHEME, privileges: { standard: true, secure: true } }, { scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } }])
 
 
-/** The sessions' folders, the only ones whose changes are read (see changes.ts). */
-function noteSessionFolders(state: unknown): void {
-  const sessions = (state as { sessions?: unknown } | null)?.sessions
-  if (Array.isArray(sessions)) setSessionFolders(sessions.flatMap((s) => (s && typeof s.cwd === 'string' ? [s.cwd] : [])))
-}
-
-/**
- * The app's state as the main process keeps it (as saved: see core's savedState), with the marks
- * it keeps (see attention.ts); undefined until it is first read from its file.
- */
-let stateNow: unknown = undefined
-/** How long a change waits before it is written, so a burst of changes is written once. */
-const STATE_WRITE_MS = 300
-let stateTimer: ReturnType<typeof setTimeout> | null = null
-
-/** The state, read from its file the first time. */
-function appState(): unknown {
-  if (stateNow === undefined) {
-    // Before anything is written: whether this is the first run (see firstRun.ts).
-    noteFirstRun(app.getPath('userData'), statePath())
-    let read: unknown = null
-    try {
-      // New session pages written before are not opened again: nothing was started on them.
-      read = withoutDrafts(existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null)
-    } catch {
-      // Not readable: none (the page starts afresh, and does not end the host's sessions).
-    }
-    noteSessionFolders(read)
-    noteState(read)
-    noteWorkingState(read)
-    stateNow = withAttention(read)
-  }
-  return stateNow
-}
-
 /**
  * The state as a window's page gets it: showing the window's workbench. A window that shows none
  * yet (the first, as the app starts) takes the one the state was left on.
@@ -2675,89 +2386,6 @@ function takePatch(from: AppWindow, n: number, patch: StatePatch): void {
   settleWindows()
 }
 
-function hasDraftSession(id: unknown): id is string {
-  if (typeof id !== 'string') return false
-  const sessions = (appState() as { sessions?: unknown } | null)?.sessions
-  return Array.isArray(sessions) && sessions.some((session) => session?.id === id && !session.draft)
-}
-
-function draftAttachmentsChanged(id: string, from: number): void {
-  for (const w of openWindows()) {
-    if (w.win.webContents.id !== from) w.win.webContents.send('draft-attachments:changed', id, false)
-  }
-}
-
-/** A change to the state: kept with the marks, written a moment later. */
-function keepState(state: unknown): void {
-  noteSessionFolders(state)
-  noteState(state)
-  noteWorkingState(state)
-  stateNow = withAttention(state)
-  writeStateSoon()
-  mobileChanged()
-}
-
-function writeStateSoon(): void {
-  if (stateTimer) return
-  stateTimer = setTimeout(() => {
-    const writing = writeStateInTime().finally(() => {
-      if (stateWriting === writing) stateWriting = null
-    })
-    stateWriting = writing
-  }, STATE_WRITE_MS)
-}
-
-/** A write of the state on its way (see writeStateInTime); quitting lets it finish first. */
-let stateWriting: Promise<void> | null = null
-
-/** Each write's number: a write that a later one has overtaken does not put its file in place. */
-let stateWrites = 0
-
-/** Writes the state as it is now, without holding up the main process. */
-async function writeStateInTime(): Promise<void> {
-  stateTimer = null
-  if (stateNow === undefined || stateNow === null) return
-  const n = ++stateWrites
-  const file = statePath()
-  const tmp = `${file}.${n}.tmp`
-  try {
-    await mkdir(dirname(file), { recursive: true })
-    await writeFile(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
-    if (n === stateWrites) await renameInTime(tmp, file, () => n === stateWrites)
-    else await unlink(tmp)
-  } catch (err) {
-    console.warn('Oyakata could not write its state:', err)
-    await unlink(tmp).catch(() => {})
-  }
-}
-
-/** Writes the state at once, as the app quits with a change not written yet. */
-function writeStateNow(): void {
-  if (stateTimer) clearTimeout(stateTimer)
-  stateTimer = null
-  if (stateNow === undefined || stateNow === null) return
-  stateWrites++
-  try {
-    const file = statePath()
-    mkdirSync(dirname(file), { recursive: true })
-    const tmp = `${file}.tmp`
-    writeFileSync(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
-    // No later write comes after this one: a busy file is waited for.
-    renameSyncInTime(tmp, file)
-  } catch (err) {
-    console.warn('Oyakata could not write its state:', err)
-  }
-}
-
-/** The marks changed: kept in the state, written a moment later, and told to the pages. */
-function attentionChanged(): void {
-  if (stateNow !== undefined) {
-    stateNow = withAttention(stateNow)
-    writeStateSoon()
-  }
-  send('attention:changed', attentionMarks())
-}
-
 /** The computer's notification for a session. Clicking it shows the window and the session. A test run keeps them in the app instead. */
 function showNotification(note: AttentionNote): void {
   const sessionId = note.sessionId
@@ -2785,46 +2413,6 @@ function showNotification(note: AttentionNote): void {
     else (showing ?? leadWindow())?.webContents.send('notify:clicked', sessionId)
   })
   notification.show()
-}
-
-function isWorkingStatus(status: SessionStatus | undefined): boolean {
-  return status === 'working' || status === 'needs-approval'
-}
-
-// Sessions whose agent is in the middle of a turn (working, waiting for an answer, or working in
-// the background alone does not count: its turn is over, and it is not asked to go on), written at
-// once on every change, so the list outlives a quit or a crash: each is asked to continue when it
-// is resumed. One whose agent exits as the app closes stays on it; one put away or removed goes.
-const workingNow = new Set<string>()
-function noteWorking(sessionId: string, status: SessionStatus): void {
-  if (isWorkingStatus(status)) workingNow.add(sessionId)
-  else if (status !== 'exited') workingNow.delete(sessionId)
-  else return agentsWorkingChanged()
-  saveWorking()
-  agentsWorkingChanged()
-}
-function noteWorkingState(state: unknown): void {
-  const sessions = (state as { sessions?: unknown } | null)?.sessions
-  if (!Array.isArray(sessions)) return
-  const listed = new Set(sessions.flatMap((s) => (s && typeof s.id === 'string' && s.archived !== true ? [s.id as string] : [])))
-  let changed = false
-  for (const id of [...workingNow]) {
-    if (listed.has(id)) continue
-    workingNow.delete(id)
-    changed = true
-  }
-  if (changed) saveWorking()
-}
-function saveWorking(): void {
-  try {
-    writeFileSync(join(app.getPath('userData'), 'working-sessions.json'), JSON.stringify([...workingNow]))
-  } catch {
-    // Without the file, a turn cut off by a restart is simply not continued.
-  }
-}
-/** Sessions whose agent is working now, in the background too, keep the computer awake (one waiting for an answer does not). */
-function agentsWorkingChanged(): void {
-  setWorkingForKeepAwake([...statuses].flatMap(([id, s]) => (s.status === 'working' || s.status === 'background' ? [id] : [])))
 }
 
 /**
@@ -3410,11 +2998,6 @@ ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
 
 /** How long quitting waits for the session host to end (an update may be installed next). */
 const HOST_END_WAIT_MS = 5_000
-/**
- * Restarting to update leaves the session host running (see update:restart) for this long, for the
- * new version to take its sessions up; if none comes (the update failed), it ends with them.
- */
-const UPDATE_HOST_WAIT_MS = 15 * 60_000
 /** Tests: quitting leaves the session host and its terminals running, to be found again. */
 let keepSessionsOnQuit = process.env.OYAKATA_KEEP_SESSIONS === '1'
 /** The session host has been told it stays (see keepSessionsOnQuit and update:restart). */
@@ -3462,10 +3045,9 @@ app.on('before-quit', (e) => {
   // A write of the state still on its way finishes first, so the one made as the app quits is
   // the last (an earlier one put in place after it would undo what came since). What is not
   // written yet is written then.
+  const stateWriting = stateWriteOnItsWay()
   if (stateWriting) {
     e.preventDefault()
-    if (stateTimer) clearTimeout(stateTimer)
-    stateTimer = null
     void stateWriting.then(() => app.quit())
     return
   }

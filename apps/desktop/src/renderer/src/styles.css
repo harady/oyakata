@@ -236,14 +236,16 @@ button { cursor: pointer; }
 .session.open.focused { background: var(--line); }
 .wb-dots { display: inline-flex; gap: 3px; flex: none; }
 .wb-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; background: var(--wb-color, var(--muted)); }
-.wb-dot[data-color='orange'] { --wb-color: #f59e0b; }
-.wb-dot[data-color='violet'] { --wb-color: #8b5cf6; }
-.wb-dot[data-color='green'] { --wb-color: #10b981; }
-.wb-dot[data-color='blue'] { --wb-color: #3b82f6; }
-.wb-dot[data-color='pink'] { --wb-color: #ec4899; }
-.wb-dot[data-color='teal'] { --wb-color: #14b8a6; }
-.wb-dot[data-color='red'] { --wb-color: #ef4444; }
-.wb-dot[data-color='yellow'] { --wb-color: #eab308; }
+.wb-dot[data-color='orange'], .window-band[data-color='orange'] { --wb-color: #f59e0b; }
+.wb-dot[data-color='violet'], .window-band[data-color='violet'] { --wb-color: #8b5cf6; }
+.wb-dot[data-color='green'], .window-band[data-color='green'] { --wb-color: #10b981; }
+.wb-dot[data-color='blue'], .window-band[data-color='blue'] { --wb-color: #3b82f6; }
+.wb-dot[data-color='pink'], .window-band[data-color='pink'] { --wb-color: #ec4899; }
+.wb-dot[data-color='teal'], .window-band[data-color='teal'] { --wb-color: #14b8a6; }
+.wb-dot[data-color='red'], .window-band[data-color='red'] { --wb-color: #ef4444; }
+.wb-dot[data-color='yellow'], .window-band[data-color='yellow'] { --wb-color: #eab308; }
+/* A thin band along the window's top edge in its workbench's colour: Alt+Tab shows the window big enough to tell by it. */
+.window-band { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 60; pointer-events: none; background: var(--wb-color, transparent); }
 .wb-colors { display: flex; gap: 6px; padding: 6px 10px; }
 .wb-swatch { width: 14px; height: 14px; border: 0; padding: 0; cursor: pointer; }
 .wb-swatch[aria-checked='true'] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--ink); }

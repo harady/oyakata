@@ -2324,6 +2324,7 @@ export function App() {
 
   const view = (
     <div className={`app ${drag ? 'dragging' : ''} own-title-bar ${window.oyakata.platform === 'darwin' ? 'mac' : window.oyakata.platform === 'linux' ? 'linux' : ''}`}>
+      {wb.color && <div className="window-band" data-color={wb.color} aria-hidden="true" />}
       <TopBar
         state={state}
         update={update}

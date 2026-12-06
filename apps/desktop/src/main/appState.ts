@@ -1,0 +1,184 @@
+import { app } from 'electron'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdir, unlink, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { parseSettings, withoutDrafts, type AppSettings, type SessionStatus } from '@oyakata/core'
+import { attentionMarks, noteState, withAttention } from './attention'
+import { setSessionFolders } from './changes'
+import { renameInTime, renameSyncInTime } from './fileInPlace'
+import { noteFirstRun } from './firstRun'
+import { setWorkingForKeepAwake } from './keepAwake'
+import { send, statuses } from './mainContext'
+import { mobileChanged } from './mobile'
+
+// The app's state as the main process keeps it, read from its file and written back.
+
+export function statePath(): string {
+  return join(app.getPath('userData'), 'state.json')
+}
+
+/** The update settings as saved, read before the window loads so the first check uses them. */
+export function savedSettings(): AppSettings {
+  try {
+    return parseSettings((appState() as { settings?: unknown } | null)?.settings)
+  } catch {
+    return {}
+  }
+}
+
+/** The sessions' folders, the only ones whose changes are read (see changes.ts). */
+export function noteSessionFolders(state: unknown): void {
+  const sessions = (state as { sessions?: unknown } | null)?.sessions
+  if (Array.isArray(sessions)) setSessionFolders(sessions.flatMap((s) => (s && typeof s.cwd === 'string' ? [s.cwd] : [])))
+}
+
+/**
+ * The app's state as the main process keeps it (as saved: see core's savedState), with the marks
+ * it keeps (see attention.ts); undefined until it is first read from its file.
+ */
+let stateNow: unknown = undefined
+/** How long a change waits before it is written, so a burst of changes is written once. */
+const STATE_WRITE_MS = 300
+let stateTimer: ReturnType<typeof setTimeout> | null = null
+
+/** The state, read from its file the first time. */
+export function appState(): unknown {
+  if (stateNow === undefined) {
+    // Before anything is written: whether this is the first run (see firstRun.ts).
+    noteFirstRun(app.getPath('userData'), statePath())
+    let read: unknown = null
+    try {
+      // New session pages written before are not opened again: nothing was started on them.
+      read = withoutDrafts(existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null)
+    } catch {
+      // Not readable: none (the page starts afresh, and does not end the host's sessions).
+    }
+    noteSessionFolders(read)
+    noteState(read)
+    noteWorkingState(read)
+    stateNow = withAttention(read)
+  }
+  return stateNow
+}
+
+/** A change to the state: kept with the marks, written a moment later. */
+export function keepState(state: unknown): void {
+  noteSessionFolders(state)
+  noteState(state)
+  noteWorkingState(state)
+  stateNow = withAttention(state)
+  writeStateSoon()
+  mobileChanged()
+}
+
+export function writeStateSoon(): void {
+  if (stateTimer) return
+  stateTimer = setTimeout(() => {
+    const writing = writeStateInTime().finally(() => {
+      if (stateWriting === writing) stateWriting = null
+    })
+    stateWriting = writing
+  }, STATE_WRITE_MS)
+}
+
+/** A write of the state on its way (see writeStateInTime); quitting lets it finish first. */
+let stateWriting: Promise<void> | null = null
+
+/** Each write's number: a write that a later one has overtaken does not put its file in place. */
+let stateWrites = 0
+
+/** Writes the state as it is now, without holding up the main process. */
+export async function writeStateInTime(): Promise<void> {
+  stateTimer = null
+  if (stateNow === undefined || stateNow === null) return
+  const n = ++stateWrites
+  const file = statePath()
+  const tmp = `${file}.${n}.tmp`
+  try {
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
+    if (n === stateWrites) await renameInTime(tmp, file, () => n === stateWrites)
+    else await unlink(tmp)
+  } catch (err) {
+    console.warn('Oyakata could not write its state:', err)
+    await unlink(tmp).catch(() => {})
+  }
+}
+
+/** Writes the state at once, as the app quits with a change not written yet. */
+export function writeStateNow(): void {
+  if (stateTimer) clearTimeout(stateTimer)
+  stateTimer = null
+  if (stateNow === undefined || stateNow === null) return
+  stateWrites++
+  try {
+    const file = statePath()
+    mkdirSync(dirname(file), { recursive: true })
+    const tmp = `${file}.tmp`
+    writeFileSync(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
+    // No later write comes after this one: a busy file is waited for.
+    renameSyncInTime(tmp, file)
+  } catch (err) {
+    console.warn('Oyakata could not write its state:', err)
+  }
+}
+
+/** The marks changed: kept in the state, written a moment later, and told to the pages. */
+export function attentionChanged(): void {
+  if (stateNow !== undefined) {
+    stateNow = withAttention(stateNow)
+    writeStateSoon()
+  }
+  send('attention:changed', attentionMarks())
+}
+
+export function isWorkingStatus(status: SessionStatus | undefined): boolean {
+  return status === 'working' || status === 'needs-approval'
+}
+
+// Sessions whose agent is in the middle of a turn (working, waiting for an answer, or working in
+// the background alone does not count: its turn is over, and it is not asked to go on), written at
+// once on every change, so the list outlives a quit or a crash: each is asked to continue when it
+// is resumed. One whose agent exits as the app closes stays on it; one put away or removed goes.
+export const workingNow = new Set<string>()
+export function noteWorking(sessionId: string, status: SessionStatus): void {
+  if (isWorkingStatus(status)) workingNow.add(sessionId)
+  else if (status !== 'exited') workingNow.delete(sessionId)
+  else return agentsWorkingChanged()
+  saveWorking()
+  agentsWorkingChanged()
+}
+export function noteWorkingState(state: unknown): void {
+  const sessions = (state as { sessions?: unknown } | null)?.sessions
+  if (!Array.isArray(sessions)) return
+  const listed = new Set(sessions.flatMap((s) => (s && typeof s.id === 'string' && s.archived !== true ? [s.id as string] : [])))
+  let changed = false
+  for (const id of [...workingNow]) {
+    if (listed.has(id)) continue
+    workingNow.delete(id)
+    changed = true
+  }
+  if (changed) saveWorking()
+}
+export function saveWorking(): void {
+  try {
+    writeFileSync(join(app.getPath('userData'), 'working-sessions.json'), JSON.stringify([...workingNow]))
+  } catch {
+    // Without the file, a turn cut off by a restart is simply not continued.
+  }
+}
+/** Sessions whose agent is working now, in the background too, keep the computer awake (one waiting for an answer does not). */
+export function agentsWorkingChanged(): void {
+  setWorkingForKeepAwake([...statuses].flatMap(([id, s]) => (s.status === 'working' || s.status === 'background' ? [id] : [])))
+}
+
+/**
+ * A write of the state on its way, for quitting to wait for; the write waiting to start is let go
+ * (quitting writes what is left at once).
+ */
+export function stateWriteOnItsWay(): Promise<void> | null {
+  if (!stateWriting) return null
+  if (stateTimer) clearTimeout(stateTimer)
+  stateTimer = null
+  return stateWriting
+}
