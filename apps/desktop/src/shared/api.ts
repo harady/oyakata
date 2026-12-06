@@ -95,6 +95,8 @@ export interface AgentCheck {
   /** The model, effort and permission mode it starts with when Oyakata passes none, as far as its files tell. */
   defaults: AgentDefaults
   detail?: string
+  /** The check gave no answer in time (as against one that could not be read). */
+  timedOut?: true
 }
 
 /** A repository's worktrees other than its main folder, each with its branch ('' on none). */

@@ -41,6 +41,8 @@ interface Probe {
   installed: boolean | null
   signIn: SignInState
   detail?: string
+  /** The check gave no answer in time. */
+  timedOut?: true
   /** The command's output, for what it says besides the sign-in. */
   output: string
 }
@@ -82,6 +84,7 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
   const { models, defaults } = readVendorFiles(vendor, probe.output, cwd)
   const check: AgentCheck = { vendor, command, installed: probe.installed, signIn: probe.signIn, readiness: agentReadiness(vendor, probe), models, defaults }
   if (probe.detail) check.detail = probe.detail
+  if (probe.timedOut) check.timedOut = true
   // Its program is here but it was not asked about sign-in: that is "not asked yet", not "could not tell".
   if (notRun && probe.installed !== false) check.notRun = true
   return check
@@ -117,7 +120,7 @@ async function runProbe(vendor: VendorId, command: string): Promise<Probe> {
   if (!canStart(command)) return { installed: false, signIn: 'unknown', output: '' }
   const args = signInCheckArgs(vendor) ?? ['--version']
   const { output, code, timedOut } = await runAgentCommand([command, ...args].join(' '))
-  if (timedOut) return { installed: null, signIn: 'unknown', detail: 'The check timed out.', output: '' }
+  if (timedOut) return { installed: null, signIn: 'unknown', detail: 'The check timed out.', timedOut: true, output: '' }
   if (looksNotFound(output, code)) return { installed: false, signIn: 'unknown', output: '' }
   return { installed: true, signIn: parseSignIn(vendor, output), output }
 }
