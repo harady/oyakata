@@ -736,7 +736,7 @@ export function App() {
     let worktree: SessionWorktree | undefined
     if (task.worktree) {
       const made = await window.oyakata.createWorktree(cwd, worktreeOptions(stateRef.current?.settings))
-      if (!made.ok) return { ok: false, error: `The worktree could not be made: ${made.error}` }
+      if (!made.ok) return { ok: false, error: `Could not create the worktree: ${made.error}` }
       worktree = { root: made.root, path: made.path, branch: made.branch }
       cwd = made.cwd
     } else {
@@ -1430,10 +1430,10 @@ export function App() {
         const pullRequest = choice?.mode === 'pullRequest' ? pullRequestAsked(choice.pullRequest) : null
         const pullRequestUrl = pullRequest?.repo ? `https://github.com/${pullRequest.repo}/pull/${pullRequest.number}` : undefined
         const link = githubWorkItem(typedLink || pullRequestUrl)
-        if (typedLink && !link) return t('Enter a GitHub issue or pull request URL.')
+        if (typedLink && !link) return t('Enter a GitHub issue or PR URL.')
         // On a branch that is there (worked on as it is), or on a new one.
         if (choice?.mode === 'branch' && !choice.branch) return t('Choose the branch to work on.')
-        if (choice?.mode === 'pullRequest' && !pullRequest) return t('Type a pull request’s number (#42) or its address.')
+        if (choice?.mode === 'pullRequest' && !pullRequest) return t('Enter a pull request number (#42) or URL.')
         const chosen = choice?.mode === 'branch'
           ? { branch: choice.branch }
           : choice?.mode === 'pullRequest'

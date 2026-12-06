@@ -61,7 +61,7 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
             <input type="checkbox" checked={on} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />
             {t('Open Oyakata on the phone')}
           </label>
-          <p className="hint setting-note">{t('Served on this computer only; the phone reaches it through Tailscale, in your own tailnet. Off, nothing is served.')}</p>
+          <p className="hint setting-note">{t('Served on this computer only; the phone reaches it through Tailscale, in your own tailnet. When off, nothing is served.')}</p>
           {on && status?.error && (
             <p className="hint setting-note warn" role="alert">
               {status.error}

@@ -212,7 +212,7 @@ export function NewSessionPage(props: {
   const missingExtras = foundExtras ? allVendors().filter((v) => v.extra && !foundExtras.has(v.id) && v.id !== session.vendor) : []
 
   if (attempt?.creating) {
-    return <div className="new-page worktree-creating" role="status"><BranchIcon />{t('Making a worktree…')}</div>
+    return <div className="new-page worktree-creating" role="status"><BranchIcon />{t('Creating a worktree…')}</div>
   }
 
   return (
@@ -324,7 +324,7 @@ export function NewSessionPage(props: {
         )}
         {failure && (
           <div className="composer-note ask">
-            <span role="alert">{t('The worktree could not be made: {error}', { error: failure })}</span>
+            <span role="alert">{t('Could not create the worktree: {error}', { error: failure })}</span>
             {attempt?.error && worktree && (
               <button className="mini" disabled={starting} onClick={() => start(attempt.view)}>{t('Retry')}</button>
             )}
@@ -348,7 +348,7 @@ export function NewSessionPage(props: {
             title={ready ? undefined : t('Choose a folder first')}
             onClick={() => start(primaryView)}
           >
-            {starting && worktree ? t('Making a worktree…') : chat ? viewLabel(primaryView) : t('Start')} {!starting && <kbd>↵</kbd>}
+            {starting && worktree ? t('Creating a worktree…') : chat ? viewLabel(primaryView) : t('Start')} {!starting && <kbd>↵</kbd>}
           </button>
         </div>
         <div className="new-foot">
@@ -393,7 +393,7 @@ export function NewSessionPage(props: {
                     />
                     <MenuItem
                       label={t('New worktree')}
-                      detail={t('A folder and a branch of its own, made from the default branch')}
+                      detail={t('Its own folder and branch, created from the default branch')}
                       digit={2}
                       checked={worktree}
                       onPick={() => {
@@ -403,12 +403,12 @@ export function NewSessionPage(props: {
                       }}
                     />
                     {worktree && <WorktreeChoice value={choice} points={points} folder={session.cwd} onChange={setChoice} />}
-                    {trees.worktrees.length > 0 && <p className="menu-heading">{t('Worktrees there already')}</p>}
+                    {trees.worktrees.length > 0 && <p className="menu-heading">{t('Existing worktrees')}</p>}
                     {trees.worktrees.map((w, i) => (
                       <MenuItem
                         key={w.path}
                         label={folderName(w.path)}
-                        detail={w.branch || t('On no branch (detached HEAD)')}
+                        detail={w.branch || t('No branch (detached HEAD)')}
                         digit={i + 3}
                         checked={inTree?.path === w.path}
                         onPick={() => {
@@ -504,7 +504,7 @@ function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoi
       ) : (
         <>
       {onBranch ? (
-        <p className="wc-hint">{t('New commits go on this branch. It stays when the session is removed.')}</p>
+        <p className="wc-hint">{t('New commits go on this branch. The branch stays when the session is removed.')}</p>
       ) : (
         <>
       <label className="wc-field">
@@ -552,7 +552,7 @@ function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoi
           onKeyDown={keep}
         />
       </label>
-      {invalidLink && <p className="wc-hint">{t('Enter a GitHub issue or pull request URL.')}</p>}
+      {invalidLink && <p className="wc-hint">{t('Enter a GitHub issue or PR URL.')}</p>}
     </div>
   )
 }
@@ -580,14 +580,14 @@ function PullRequestChoice(props: { folder: string | undefined; text: string; on
   const result = seen?.text === text ? seen.result : null
   return (
     <>
-      <p className="wc-hint">{t('Its branch is worked on as it is. It stays when the session is removed.')}</p>
+      <p className="wc-hint">{t('Works on the pull request’s own branch. The branch stays when the session is removed.')}</p>
       <label className="wc-field">
         <span className="wc-label">{t('Pull request')}</span>
-        <input value={text} placeholder={t('#42 or its address')} spellCheck={false} aria-label={t('Pull request number or address')} onChange={(e) => props.onText(e.target.value)} onKeyDown={props.keep} />
+        <input value={text} placeholder={t('#42 or its URL')} spellCheck={false} aria-label={t('Pull request number or URL')} onChange={(e) => props.onText(e.target.value)} onKeyDown={props.keep} />
       </label>
       <div className="wc-pull-request" aria-live="polite">
         {text.trim() === '' ? null : !asked ? (
-          <p className="wc-hint">{t('Type a pull request’s number (#42) or its address.')}</p>
+          <p className="wc-hint">{t('Enter a pull request number (#42) or URL.')}</p>
         ) : !result ? (
           <p className="wc-hint">{t('Looking it up…')}</p>
         ) : result.ok ? (

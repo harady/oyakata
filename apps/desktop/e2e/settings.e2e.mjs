@@ -184,7 +184,7 @@ try {
   await modal.getByRole('button', { name: 'Project tools Agents', exact: true }).click()
   const tools = modal.getByRole('region', { name: 'Project tools' })
   check('project configuration stays unread until requested', !await tools.getByText('bibliography', { exact: true }).isVisible())
-  await tools.getByRole('button', { name: 'Read project tools' }).click()
+  await tools.getByRole('button', { name: 'Show project tools' }).click()
   await tools.getByText('bibliography', { exact: true }).waitFor()
   check('project tool entries list server names, skills and plugin declarations', await tools.getByText('bibliography', { exact: true }).isVisible() &&
     await tools.getByText('review-guide', { exact: false }).isVisible() && await tools.getByText('test-guide', { exact: false }).isVisible() &&
