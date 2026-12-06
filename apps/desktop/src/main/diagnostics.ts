@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { app, dialog, type BrowserWindow } from 'electron'
-import { aboutLines, makeRedactor, makeZip, parseState, vendorById, type ZipEntry } from '@oyakata/core'
+import { aboutLines, makeRedactor, makeZip, parseState, vendorById, vendorCommand, type ZipEntry } from '@oyakata/core'
 import { aboutFacts } from './about'
 import { agentVersion } from './agentCheck'
 import { logsFolder } from './appLog'
@@ -44,8 +44,11 @@ export async function diagnosticFiles(from: DiagnosticSources): Promise<ZipEntry
     places: [app.getPath('userData'), homedir()],
   })
   // The agents the sessions use, each asked its version (at the same time: they are few).
-  const vendors = [...new Set(sessions.map((s) => s.vendor))]
-  const versions = await Promise.all(vendors.map(async (v) => `${vendorById(v).label}: ${(await agentVersion(v, vendorById(v).command).catch(() => '')) || 'not known'}`))
+  const vendors = [...new Set(sessions.map((s) => s.vendor))].filter((v) => v !== 'shell')
+  const versions = await Promise.all(vendors.map(async (v) => {
+    const version = await agentVersion(v, vendorCommand(state?.settings, v)).catch(() => '')
+    return `${vendorById(v).label}: ${version || 'not known'}`
+  }))
   const lines = sessions.map((s, i) => {
     const bits = [s.vendor, from.statusOf(s.id) ?? 'not-started', s.chatOnly ? 'chat' : s.view === 'chat' ? 'chat view' : 'terminal', s.launch?.model ? `model ${s.launch.model}` : '', s.vendorSessionId ? 'has a conversation' : '']
     return `session ${i + 1}: ${bits.filter(Boolean).join(', ')}`
