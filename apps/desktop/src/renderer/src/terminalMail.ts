@@ -121,6 +121,8 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
   if (!e || !d?.opened || replaying(d) || !paste) return false
   d.term.paste(paste)
   const pastedAt = Date.now()
+  intoTurnPending.add(sessionId)
+  ownMailInputAt.set(sessionId, pastedAt)
   // What was last typed there by this: anything typed after it is someone else's.
   let ours = pastedAt
   const wait = SUBMIT_AFTER_MS + (paste.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(paste.length / 40))
@@ -133,6 +135,7 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
   let empty = 0
   return new Promise((resolve) => {
     const end = (outcome: boolean | 'unsure') => {
+      intoTurnPending.delete(sessionId)
       if (outcome === false) mailNotTyped.set(sessionId, { why: 'not-at-rest', at: Date.now() })
       resolve(outcome)
     }
@@ -158,6 +161,7 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
         if (entered === 2) return end('unsure')
         d.term.input('\r', true)
         ours = enteredAt = Date.now()
+        ownMailInputAt.set(sessionId, ours)
         entered++
         seen = 0
       }
@@ -244,6 +248,12 @@ function blocksMail(sessionId: string): boolean {
 const LEFTOVER_ENTER_MS = 20_000
 const leftoverEnterAt = new Map<string, number>()
 const leftoverTold = new Set<string>()
+/**
+ * A message of this run typed into a turn (see typeIntoTurn) sits in the box, and is itself
+ * "[Oyakata: ..." words: it is not a leftover, and its keys are not someone's.
+ */
+const intoTurnPending = new Set<string>()
+const ownMailInputAt = new Map<string, number>()
 /** Words without their spaces and line breaks: the box wraps and indents what it holds. */
 const squeezed = (text: string) => text.replace(/\s+/g, '')
 
@@ -257,10 +267,10 @@ const squeezed = (text: string) => text.replace(/\s+/g, '')
  */
 function leftoverAppWords(sessionId: string, e: NonNullable<ReturnType<typeof entries.get>>, typed: string | null): void {
   const d = e.drawing
-  if (!d || typed === null || !(typed.trimStart().startsWith('[Oyakata:') || squeezed(typed) === squeezed(goOnWords())) || mailHolds.has(sessionId)) return
+  if (!d || typed === null || !(typed.trimStart().startsWith('[Oyakata:') || squeezed(typed) === squeezed(goOnWords())) || mailHolds.has(sessionId) || intoTurnPending.has(sessionId)) return
   const now = Date.now()
-  // Its own Enter is input in the terminal too: only keys after it are someone's.
-  if ((lastInputAt.get(sessionId) ?? 0) > (leftoverEnterAt.get(sessionId) ?? 0)) {
+  // Its own Enter, and a message it typed itself, are input in the terminal too: only keys after them are someone's.
+  if ((lastInputAt.get(sessionId) ?? 0) > Math.max(leftoverEnterAt.get(sessionId) ?? 0, ownMailInputAt.get(sessionId) ?? 0)) {
     if (!leftoverTold.has(sessionId)) {
       leftoverTold.add(sessionId)
       d.term.write(`\r\n\x1b[33m[${t('Oyakata is holding a message from another session: words are left in the box')}]\x1b[0m\r\n`)
