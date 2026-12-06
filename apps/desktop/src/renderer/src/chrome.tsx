@@ -9,7 +9,6 @@ import { SideToggle } from './rightSidebar'
 import { SettingsDialog } from './settings'
 import * as terminals from './terminalPool'
 
-/** The border before a split child. Dragging it moves the border; the change is a fraction of the split. */
 // The sidebar's width, a view preference of this window, like the folded projects.
 const SIDEBAR_WIDTH_KEY = 'oyakata.sidebarWidth'
 const SIDEBAR_DEFAULT = 240
@@ -80,7 +79,8 @@ export function SidebarResizer(props: { width: number; onChange: (width: number)
   )
 }
 
-export function Divider(props: { direction: 'row' | 'column'; onResize: (delta: number) => void }) {
+/** The border before a split child. Dragging it moves the border; the change is a fraction of the split. */
+export function Divider(props:{ direction: 'row' | 'column'; onResize: (delta: number) => void }) {
   const horizontal = props.direction === 'row'
   const start = (e: ReactMouseEvent<HTMLDivElement>) => {
     e.preventDefault()
