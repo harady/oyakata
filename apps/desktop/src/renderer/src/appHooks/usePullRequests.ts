@@ -1,0 +1,67 @@
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { activeWorkbench, panesOf, type AppState, type PullRequest, type PullRequestCheck, type Session } from '@oyakata/core'
+import { CHECKS_RUNNING_LOOK_MS, openPullRequests, PULL_REQUEST_LOOK_MS } from '../appHelpers'
+
+export function usePullRequests(state: AppState | null, stateRef: RefObject<AppState | null>) {
+  // The pull requests of the sessions' branches (sessions in a worktree, which know their branch):
+  // looked up at the start, every two minutes and when the window comes back, never while hidden.
+  const [pulls, setPulls] = useState<Record<string, Record<string, PullRequest>>>({})
+  const readChecksRef = useRef<(items: { root: string; number: number }[]) => void>(() => {})
+  const pullRoots = state ? [...new Set(state.sessions.flatMap((s) => (s.worktree?.branch && !s.draft ? [s.worktree.root] : [])))].sort().join('\n') : ''
+  useEffect(() => {
+    if (!pullRoots) return
+    const roots = pullRoots.split('\n')
+    let live = true
+    let last = 0
+    const look = (force: boolean) => {
+      if (document.hidden || (!force && Date.now() - last < PULL_REQUEST_LOOK_MS)) return
+      last = Date.now()
+      void window.oyakata.pullRequests(roots).then((found) => {
+        if (!live) return
+        setPulls(found)
+        // With them, the checks of the open ones (only those of sessions' branches).
+        readChecksRef.current(openPullRequests(stateRef.current?.sessions ?? [], found))
+      })
+    }
+    look(true)
+    const timer = setInterval(() => look(false), PULL_REQUEST_LOOK_MS)
+    const onBack = () => look(false)
+    window.addEventListener('focus', onBack)
+    document.addEventListener('visibilitychange', onBack)
+    return () => {
+      live = false
+      clearInterval(timer)
+      window.removeEventListener('focus', onBack)
+      document.removeEventListener('visibilitychange', onBack)
+    }
+  }, [pullRoots])
+  const pullRequestOf = useCallback((s: Session) => (s.worktree?.branch ? pulls[s.worktree.root]?.[s.worktree.branch] : undefined), [pulls])
+  // The checks (CI) of the open ones, read with them; while some run and the session is shown in a
+  // pane here, every minute too. Never while the window is hidden.
+  const [checks, setChecks] = useState<Record<string, PullRequestCheck[]>>({})
+  const readChecks = useCallback((items: { root: string; number: number }[]) => {
+    if (items.length) void window.oyakata.pullRequestChecks(items).then((found) => setChecks((before) => ({ ...before, ...found })))
+  }, [])
+  const checksOf = useCallback((s: Session) => {
+    const pr = pullRequestOf(s)
+    return pr && s.worktree ? checks[`${s.worktree.root}\n${pr.number}`] : undefined
+  }, [pullRequestOf, checks])
+  const shownHereIds = state ? new Set(panesOf(activeWorkbench(state).layout).flatMap((pane) => (pane.sessionId ? [pane.sessionId] : []))) : new Set<string>()
+  const runningChecks = state
+    ? openPullRequests(state.sessions, pulls, shownHereIds)
+        .map((i) => `${i.root}\n${i.number}`)
+        .filter((key) => checks[key]?.some((c) => c.state === 'pending'))
+        .sort()
+        .join('\t')
+    : ''
+  readChecksRef.current = readChecks
+  useEffect(() => {
+    if (!runningChecks) return
+    const items = runningChecks.split('\t').map((key) => ({ root: key.slice(0, key.lastIndexOf('\n')), number: Number(key.slice(key.lastIndexOf('\n') + 1)) }))
+    const timer = setInterval(() => {
+      if (!document.hidden) readChecks(items)
+    }, CHECKS_RUNNING_LOOK_MS)
+    return () => clearInterval(timer)
+  }, [runningChecks, readChecks])
+  return { setPulls, pullRequestOf, checksOf, readChecks }
+}
