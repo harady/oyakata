@@ -38,7 +38,20 @@ export function FileTreeDialog(props: {
   const searching = props.action === 'search'
   const trashing = props.action === 'delete'
   const renaming = props.action === 'rename'
-  useEffect(() => { dialog.current?.showModal() }, [])
+  const box = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    dialog.current?.showModal()
+    // The name without its extension is selected (a folder's whole name), as the file managers do.
+    // Done here: the box takes focus as the dialog opens, which React's onFocus does not see.
+    const el = box.current
+    if (props.action === 'rename' && el) {
+      const name = props.target?.name ?? ''
+      const dot = name.lastIndexOf('.')
+      el.focus()
+      el.setSelectionRange(0, dot > 0 && !props.target?.folder ? dot : name.length)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const close = () => {
     dialog.current?.close()
     props.onClose()
@@ -101,12 +114,7 @@ export function FileTreeDialog(props: {
         <p>{t(props.target?.folder ? 'Move the folder “{name}” and everything in it to the trash?' : 'Move “{name}” to the trash?', { name: props.target?.name ?? '' })}</p>
         <button type="submit" className="primary" autoFocus disabled={busy}>{t('Move to trash')}</button>
       </> : <>
-        <input autoFocus aria-label={label} placeholder={label} value={input} disabled={busy} maxLength={searching ? 200 : 255}
-          onFocus={renaming ? (event) => {
-            // The name without its extension is selected, as the file managers do.
-            const dot = input.lastIndexOf('.')
-            event.currentTarget.setSelectionRange(0, dot > 0 && !props.target?.folder ? dot : input.length)
-          } : undefined}
+        <input ref={box} autoFocus aria-label={label} placeholder={label} value={input} disabled={busy} maxLength={searching ? 200 : 255}
           onChange={(event) => setInput(event.currentTarget.value)} />
         <button type="submit" className="primary" disabled={busy || !input.trim()}>{t(searching ? 'Search' : renaming ? 'Rename' : 'Create')}</button>
       </>}

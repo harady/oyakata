@@ -284,6 +284,8 @@ try {
   const renameDialog = page.getByRole('dialog', { name: 'Rename' })
   const renameBox = renameDialog.getByRole('textbox', { name: 'Name' })
   check('rename opens with the current name', await renameBox.inputValue() === 'rename-me.txt')
+  check('the box has focus and the name before its extension is selected', await until(page, async () =>
+    JSON.stringify(await renameBox.evaluate((el) => [document.activeElement === el, el.selectionStart, el.selectionEnd])) === '[true,0,9]'))
   await renameBox.click()
   await page.keyboard.press('Control+A')
   await page.keyboard.type('src')
