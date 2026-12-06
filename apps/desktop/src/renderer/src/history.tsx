@@ -10,6 +10,7 @@ import { AgentMark } from './agentMark'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
 import { agoText } from './usage'
+import { useForAWhile } from './forAWhile'
 import { loadItem, saveItem } from './storage'
 import { useInWindow, useMenuDismiss } from './popup'
 
@@ -399,18 +400,14 @@ function HistoryDetails(props: { c: PastConversation; inApp: boolean; onResume: 
 }
 
 function CopyButton(props: { text: string }) {
-  const [copied, setCopied] = useState(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
+  const [copied, showCopied] = useForAWhile<true>(1500)
   return (
     <button
       type="button"
       className="mini history-copy"
       onClick={() => {
         window.oyakata.copyText(props.text)
-        setCopied(true)
-        clearTimeout(timer.current)
-        timer.current = setTimeout(() => setCopied(false), 1500)
+        showCopied(true)
       }}
     >
       {copied ? t('Copied') : t('Copy')}

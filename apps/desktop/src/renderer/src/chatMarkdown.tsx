@@ -10,6 +10,7 @@ import { clipboardCode, SAFE_IMAGE } from './chatFormat'
 import { Diagram } from './diagram'
 import { fileExists, openFile } from './files'
 import { t } from './i18n'
+import { useForAWhile } from './forAWhile'
 
 function CopyIcon() {
   return (
@@ -30,16 +31,12 @@ function CheckIcon() {
 
 /** Copies text on explicit request and shows brief confirmation. */
 export function CopyTextButton(props: { label: string; read: () => string }) {
-  const [copied, setCopied] = useState(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
+  const [copied, showCopied] = useForAWhile<true>(1500)
   const copy = () => {
     const text = props.read()
     if (!text) return
     window.oyakata.copyText(text)
-    setCopied(true)
-    clearTimeout(timer.current)
-    timer.current = setTimeout(() => setCopied(false), 1500)
+    showCopied(true)
   }
   const label = t(copied ? 'Copied' : props.label)
   return (
