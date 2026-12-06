@@ -22,12 +22,12 @@ Oyakata is a local workbench. On purpose, it runs coding agents, terminals and g
 
 ### In scope
 
-- **The local endpoint.** The agents' hooks and the `oyakata` command report to an endpoint on 127.0.0.1 only, on a random port and a secret path. Anything that does not know the secret, such as a web page or another program, getting a request through.
-- **Permission modes.** An agent starting a session (`oyakata session new`) with a looser permission mode than its own, or than asking when it starts from a plain shell.
-- **Untrusted content.** Repository files, branch and file names, pull request and issue text, agent output, and pages in the browser pane or the HTML preview running code in the app, or reaching its internal interface.
-- **Credentials.** The token Oyakata reads to show Grok Build's usage going anywhere but Grok's own usage endpoint, or into logs, usage counts or anything shown.
-- **The phone page.** Reaching it without pairing, a pairing code that works twice or after it expires, or a paired phone doing more than the page offers.
-- **Updates.** An update installed from anywhere but the release source the app is set to.
+- **The local endpoint.** The agents' hooks and the `oyakata` command report to an endpoint on 127.0.0.1 only, on a random port and a secret path. It is a vulnerability if anything that does not know the secret, such as a web page or another program, gets a request through.
+- **Permission modes.** It is a vulnerability if `oyakata session new` starts a session with a looser permission mode than the agent that ran it, or, when run from a plain shell, with a looser one than asking.
+- **Untrusted content.** It is a vulnerability if repository files, branch and file names, pull request and issue text, agent output, or pages in the browser pane or the HTML preview can run code in the app or reach its internal interface.
+- **Credentials.** It is a vulnerability if the token Oyakata reads to show Grok Build's usage goes anywhere but Grok's own usage endpoint, or ends up in logs, usage counts or anything shown.
+- **The phone page.** It is a vulnerability if the page can be reached without pairing, if a pairing code works twice or after it expires, or if a paired phone can do more than the page offers.
+- **Updates.** It is a vulnerability if the app installs an update from anywhere but the release source it is set to.
 
 ### Out of scope
 

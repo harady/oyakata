@@ -22,7 +22,7 @@ A small fix for an obvious bug needs no issue. For anything larger, link the iss
 
 - **One problem per pull request.** Include every change the fix needs: code, tests and docs. Cleanups, refactors and a second fix go in pull requests of their own.
 - **Show that it works.** Say how you found the problem, how you checked the change and what you saw. For a change on screen, add screenshots of before and after to the pull request, not to the repository.
-- **Run the checks.** `pnpm typecheck`, `pnpm test` and `pnpm build`, and the end-to-end checks for the part you changed (`pnpm e2e <name>`). [Development](docs/development.md) has the setup.
+- **Run the checks.** `pnpm typecheck`, `pnpm test` and `pnpm build`, and the end-to-end checks for the part you changed (`pnpm e2e <name>`). [Development](README.md#development) has the setup.
 - **Follow [AGENTS.md](AGENTS.md).** It holds this repository's rules, for people and coding agents alike: write in English, keep private information out, run vendor CLIs unmodified, and never write to a vendor CLI's user-wide settings.
 - **Leave the version alone.** Maintainers set versions and make releases.
 
