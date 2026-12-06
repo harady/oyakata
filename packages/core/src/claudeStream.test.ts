@@ -29,6 +29,7 @@ import {
   usesClaudeStream,
   claudeQuestionAnswerLine,
   claudeStreamArgs,
+  claudeOffersSuggestions,
   claudeShowsThinking,
   isClaudeProgram,
   claudeStreamStatusEvent,
@@ -254,7 +255,6 @@ test('starts Claude Code in its stream mode, with the session’s options', () =
     '--include-partial-messages',
     '--permission-prompt-tool',
     'stdio',
-    '--prompt-suggestions',
     '--settings',
     '/data/hooks.json',
     '--resume',
@@ -264,6 +264,11 @@ test('starts Claude Code in its stream mode, with the session’s options', () =
     '--permission-mode',
     'acceptEdits',
   ])
+  assert.ok(claudeStreamArgs({ promptSuggestions: true }).includes('--prompt-suggestions'))
+  assert.ok(!claudeStreamArgs({}).includes('--prompt-suggestions'))
+  assert.equal(claudeOffersSuggestions('2.1.337 (Claude Code)'), true)
+  assert.equal(claudeOffersSuggestions('2.1.100 (Claude Code)'), false)
+  assert.equal(claudeOffersSuggestions(null), false)
   const fresh = claudeStreamArgs({ sessionId: 'new-id' })
   assert.deepEqual(fresh.slice(-2), ['--session-id', 'new-id'])
   // Values are not quoted: there is no shell in between.

@@ -18,6 +18,7 @@ import {
   TERMINAL_FONT_FAMILY_DEFAULT,
   installsUpdatesOnQuit,
   compactsIdleClaude,
+  suggestsPrompts,
   themeSetting,
   updateSettings,
   languageSetting,
@@ -190,6 +191,15 @@ test('a downloaded update is installed on quit unless turned off', () => {
   assert.equal(installsUpdatesOnQuit(parseState(JSON.parse(JSON.stringify(off)))!.settings), false)
   const on = updateSettings(off, { installUpdatesOnQuit: true })
   assert.equal('installUpdatesOnQuit' in on.settings!, false, 'the default is not stored')
+})
+
+test('Claude Code chats offer the next message it predicts unless turned off', () => {
+  const fresh = createInitialState()
+  assert.equal(suggestsPrompts(fresh.settings), true, 'settings saved before it was added read as on')
+  const off = updateSettings(fresh, { claudePromptSuggestions: false })
+  assert.equal(suggestsPrompts(parseState(JSON.parse(JSON.stringify(off)))!.settings), false)
+  const on = updateSettings(off, { claudePromptSuggestions: true })
+  assert.equal('claudePromptSuggestions' in on.settings!, false, 'the default is not stored')
 })
 
 test('idle Claude Code conversations are compacted unless turned off', () => {

@@ -243,6 +243,8 @@ export interface AppSettings {
   installUpdatesOnQuit?: false
   /** Compact a large Claude Code conversation resting near an hour (see compactsAtRest). Missing means yes; only `false` is stored. */
   compactIdleClaude?: false
+  /** A Claude Code chat offers its predicted next message in the empty box. Missing means yes; only `false` is stored. */
+  claudePromptSuggestions?: false
   /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
   keepAwake?: KeepAwakeMode
   /** When an agent finishes: absent means the OS notification, false means the unread mark only. */
@@ -267,6 +269,11 @@ export function installsUpdatesOnQuit(settings: AppSettings | undefined): boolea
 /** Whether a large Claude Code conversation resting near an hour is compacted (on unless turned off). */
 export function compactsIdleClaude(settings: AppSettings | undefined): boolean {
   return settings?.compactIdleClaude !== false
+}
+
+/** Whether a Claude Code chat offers the next message it predicts (on unless turned off). */
+export function suggestsPrompts(settings: AppSettings | undefined): boolean {
+  return settings?.claudePromptSuggestions !== false
 }
 
 /** A usable folder path, or undefined. */
@@ -484,6 +491,7 @@ export function updateSettings(
     agentStatusHooks?: boolean
     installUpdatesOnQuit?: boolean
     compactIdleClaude?: boolean
+    claudePromptSuggestions?: boolean
     notifyFinished?: boolean | 'sound'
     terminalClipboardWrites?: boolean
     terminalYenBackslash?: boolean
@@ -599,6 +607,10 @@ export function updateSettings(
   if ('compactIdleClaude' in patch) {
     if (patch.compactIdleClaude === false) next.compactIdleClaude = false
     else delete next.compactIdleClaude
+  }
+  if ('claudePromptSuggestions' in patch) {
+    if (patch.claudePromptSuggestions === false) next.claudePromptSuggestions = false
+    else delete next.claudePromptSuggestions
   }
   if ('keepAwake' in patch) {
     if (isKeepAwakeMode(patch.keepAwake) && patch.keepAwake !== DEFAULT_KEEP_AWAKE) next.keepAwake = patch.keepAwake
@@ -868,6 +880,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (folder) settings.updateFolder = folder
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
   if (r.compactIdleClaude === false) settings.compactIdleClaude = false
+  if (r.claudePromptSuggestions === false) settings.claudePromptSuggestions = false
   const shell = cleanCommand(r.shell)
   if (shell) settings.shell = shell
   const worktreeFolder = cleanFolder(r.worktreeFolder)

@@ -327,6 +327,8 @@ export interface ClaudeStreamStart {
   options?: LaunchOptions
   /** Has it write what it thinks as a summary, which its conversation file keeps (see claudeShowsThinking). */
   showThinking?: boolean
+  /** Has it say what it predicts the person sends next (see claudeOffersSuggestions). */
+  promptSuggestions?: boolean
 }
 
 /** The first Claude Code to take `--thinking-display`. */
@@ -338,10 +340,22 @@ const THINKING_DISPLAY_SINCE = [2, 1, 94] as const
  * the option and not start, so one whose version is not known is not given it.
  */
 export function claudeShowsThinking(versionOutput: string | null | undefined): boolean {
+  return claudeAtLeast(versionOutput, THINKING_DISPLAY_SINCE)
+}
+
+/** The first Claude Code to take `--prompt-suggestions`. */
+const PROMPT_SUGGESTIONS_SINCE = [2, 1, 248] as const
+
+/** Whether this Claude Code (as above) can predict the next message; one whose version is not known is not asked. */
+export function claudeOffersSuggestions(versionOutput: string | null | undefined): boolean {
+  return claudeAtLeast(versionOutput, PROMPT_SUGGESTIONS_SINCE)
+}
+
+function claudeAtLeast(versionOutput: string | null | undefined, since: readonly [number, number, number]): boolean {
   const m = /(\d+)\.(\d+)\.(\d+)/.exec(versionOutput ?? '')
   if (!m) return false
   const have = [Number(m[1]), Number(m[2]), Number(m[3])]
-  for (let i = 0; i < 3; i++) if (have[i] !== THINKING_DISPLAY_SINCE[i]) return have[i]! > THINKING_DISPLAY_SINCE[i]!
+  for (let i = 0; i < 3; i++) if (have[i] !== since[i]) return have[i]! > since[i]!
   return true
 }
 
@@ -371,11 +385,11 @@ export function claudeStreamArgs(start: ClaudeStreamStart): string[] {
     '--include-partial-messages',
     '--permission-prompt-tool',
     'stdio',
-    // Claude Code predicts the next message after a turn and says it (`prompt_suggestion`).
-    '--prompt-suggestions',
   ]
   if (start.settingsFile) args.push('--settings', start.settingsFile)
   if (start.showThinking) args.push('--thinking-display', 'summarized')
+  // After a turn it predicts the next message and says it (`prompt_suggestion`).
+  if (start.promptSuggestions) args.push('--prompt-suggestions')
   if (start.pluginDir) args.push('--plugin-dir', start.pluginDir)
   if (start.resume) {
     args.push('--resume', start.resume)

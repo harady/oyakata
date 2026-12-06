@@ -9,6 +9,7 @@ import {
   hasLaunchOptions,
   allowsSkippingPermissions,
   compactsIdleClaude,
+  suggestsPrompts,
   installsUpdatesOnQuit,
   notificationDelivery,
   newSessionDefaults,
@@ -978,6 +979,14 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
         </label>
       </div>
       <p className="hint setting-note">{t('A Claude Code conversation over 200,000 tokens that has waited nearly an hour is compacted before its cache expires, so the next turn does not read it all again.')}</p>
+      <div className="setting" {...settingTarget('claude-prompt-suggestions')}>
+        <label className="check">
+          <input type="checkbox" checked={suggestsPrompts(props.settings)}
+            onChange={(e) => props.update((s) => updateSettings(s, { claudePromptSuggestions: e.target.checked }))} />
+          {t('Suggest the next message in Claude Code chats')}
+        </label>
+      </div>
+      <p className="hint setting-note">{t('Claude Code predicts what you may send next and shows it faintly in the empty message box; Tab or → puts it in the box. It asks for a short extra request after each reply, which counts toward your plan. Applies when a chat starts.')}</p>
       <ul className="agent-rows">
         {AGENT_VENDORS.map((v) => (
           <AgentRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />

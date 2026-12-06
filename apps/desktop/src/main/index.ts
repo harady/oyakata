@@ -58,6 +58,7 @@ import {
   FOLDER_NOT_TRUSTED,
   claudeRewindFilesArgs,
   CLAUDE_FILE_CHECKPOINTS_ENV,
+  claudeOffersSuggestions,
   claudeShowsThinking,
   isClaudeProgram,
   VENDORS,
@@ -81,6 +82,7 @@ import {
   devDataFolderName,
   installsUpdatesOnQuit,
   compactsIdleClaude,
+  suggestsPrompts,
   parseSettings,
   themeSetting,
   parseClaudeStatusLineInfo,
@@ -1691,10 +1693,13 @@ function registerIpc(): void {
       const { file, args } = pipeCommand(base, env)
       // Its thoughts written out where it can (an older Claude Code refuses the option). Only
       // Claude Code itself is asked: a command of the user's own runs only as the session.
-      const showThinking = isClaudeProgram(base) && claudeShowsThinking(await claudeVersion(file, args, env, req.cwd))
+      const version = isClaudeProgram(base) ? await claudeVersion(file, args, env, req.cwd) : null
+      const showThinking = claudeShowsThinking(version)
+      // The next message it predicts, unless turned off in Settings (an older one refuses the option).
+      const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
       const p = await spawnPipe(req.sessionId, {
         file,
-        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(guidePluginDir && cliBinDir ? { pluginDir: guidePluginDir } : {}), showThinking })],
+        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(guidePluginDir && cliBinDir ? { pluginDir: guidePluginDir } : {}), showThinking, promptSuggestions })],
         cols: 0,
         rows: 0,
         cwd: req.cwd,
