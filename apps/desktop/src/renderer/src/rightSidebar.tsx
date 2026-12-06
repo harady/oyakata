@@ -12,6 +12,7 @@ import type { ChangesNotes } from './diffNotes'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
 import { loadJson, saveJson } from './storage'
+import { createListeners } from './listeners'
 
 export type SideTab = 'files' | 'changes' | 'history'
 
@@ -36,23 +37,17 @@ function load(): Side {
 }
 
 let side = load()
-const listeners = new Set<() => void>()
+const { subscribe, tell } = createListeners()
 
 function set(next: Partial<Side>, keep = true): void {
   side = { ...side, ...next }
-  for (const l of listeners) l()
+  tell()
   if (!keep) return
   saveJson(KEY, side)
 }
 
 export function useSide(): Side {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l)
-      return () => listeners.delete(l)
-    },
-    () => side,
-  )
+  return useSyncExternalStore(subscribe, () => side)
 }
 
 /** Opens or closes the sidebar, on the tab it had. */
