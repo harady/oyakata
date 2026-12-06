@@ -141,6 +141,7 @@ try {
   await agents.getByRole('radio', { name: /Grok/ }).click()
   const retry = next.getByRole('button', { name: 'Check again' })
   check('one that could not be checked can be checked again', await retry.waitFor({ timeout: 5_000 }).then(() => true, () => false), await next.innerText())
+  check('and has the vendor\'s own page too', (await next.getByRole('link', { name: 'Setup guide' }).getAttribute('href')) === 'https://docs.x.ai/build/overview')
   await agents.getByRole('radio', { name: /Codex/ }).click()
   const png = await app.evaluate(async ({ BrowserWindow }) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents

@@ -676,7 +676,7 @@ const READINESS_NOTE: Record<AgentReadiness, () => string> = {
 /**
  * Under the list, for the agent chosen when it cannot be started yet: what to do next, in a line,
  * with the vendor's own page. The app runs none of it: the person signs in or installs in their
- * own terminal. An agent whose check gave no answer can be checked again.
+ * own terminal. An agent whose check gave no answer can be checked again, and has the guide too.
  */
 function AgentNextStep(props: { vendor: VendorId; command: string; checking: boolean; onCheckAgain: () => void }) {
   // Asked again, it is made anew once answered (see checkAgain), reading the new answer.
@@ -709,7 +709,8 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
         {t('Could not check {program}.', { program: vendorProgram(props.vendor) })}{' '}
         <button type="button" className="link-button" disabled={props.checking} onClick={props.onCheckAgain}>
           {props.checking ? t('Checking…') : t('Check again')}
-        </button>
+        </button>{' '}
+        {page}
       </p>
     )
   }
