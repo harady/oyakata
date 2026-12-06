@@ -6,7 +6,9 @@
 // followed.
 
 import { HTML_PARTITION, isPreviewAddress } from './htmlPreview'
-import { session, webContents, type Cookies, type WebContents } from 'electron'
+import { ipcMain, session, webContents, type Cookies, type IpcMainEvent, type WebContents } from 'electron'
+import { validShortcutKeyChoices, type ShortcutKeyChoices } from '@oyakata/core'
+import { browserKeyFor } from './browserKeys'
 import { browserOrigin } from '../shared/browserOrigin'
 import type { BrowserShortcut, BrowserSiteDataResult } from '../shared/api'
 import { observeBrowserDownloads, registerBrowserDownloadPage } from './browserDownloads'
@@ -34,6 +36,13 @@ function setUpSession(): void {
  */
 export function guardWebviews(page: WebContents, onOpen: (url: string) => void, onCopy: (url: string) => void): void {
   setUpSession()
+  // The keys the person chose for shortcuts, sent by the window's page when they change.
+  let choices: ShortcutKeyChoices | undefined
+  const onChoices = (e: IpcMainEvent, raw: unknown) => {
+    if (e.sender === page) choices = validShortcutKeyChoices(raw)
+  }
+  ipcMain.on('browser:shortcut-keys', onChoices)
+  page.once('destroyed', () => ipcMain.removeListener('browser:shortcut-keys', onChoices))
   page.on('will-attach-webview', (e, prefs, params) => {
     delete prefs.preload
     prefs.nodeIntegration = false
@@ -58,26 +67,18 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void, 
     }
     registerBrowserDownloadPage(guest, page)
     guest.on('before-input-event', (event, input) => {
-      const primary = process.platform === 'darwin' ? input.meta && !input.control : input.control && !input.meta
-      if (input.type !== 'keyDown' || input.isComposing || !primary || input.alt) return
-      const key = input.key.toLowerCase()
-      if (input.shift && key === 'c') {
+      const asked = browserKeyFor(input, choices)
+      if (!asked) return
+      if (asked === 'copy-url') {
         const url = guest.getURL()
         if (!url || url === 'about:blank' || !loadable(url)) return
         event.preventDefault()
         if (!input.isAutoRepeat) onCopy(url)
-      } else if (input.shift && key === 't') {
+      } else {
         event.preventDefault()
-        if (!input.isAutoRepeat && !page.isDestroyed()) page.send('browser:reopen')
-      } else if (input.shift && key === 's') {
-        event.preventDefault()
-        if (!input.isAutoRepeat && !page.isDestroyed()) page.send('browser:shortcut', guest.id, 'annotate' satisfies BrowserShortcut)
-      } else if (!input.shift && (key === 'f' || key === 'l' || key === 't')) {
-        event.preventDefault()
-        if (!input.isAutoRepeat && !page.isDestroyed()) {
-          const action: BrowserShortcut = key === 'f' ? 'find' : key === 'l' ? 'address' : 'new-tab'
-          page.send('browser:shortcut', guest.id, action)
-        }
+        if (input.isAutoRepeat || page.isDestroyed()) return
+        if (asked === 'reopen') page.send('browser:reopen')
+        else page.send('browser:shortcut', guest.id, asked satisfies BrowserShortcut)
       }
     })
     guest.setWindowOpenHandler(({ url }) => {
