@@ -80,7 +80,7 @@ export function SidebarResizer(props: { width: number; onChange: (width: number)
 }
 
 /** The border before a split child. Dragging it moves the border; the change is a fraction of the split. */
-export function Divider(props:{ direction: 'row' | 'column'; onResize: (delta: number) => void }) {
+export function Divider(props: { direction: 'row' | 'column'; onResize: (delta: number) => void }) {
   const horizontal = props.direction === 'row'
   const start = (e: ReactMouseEvent<HTMLDivElement>) => {
     e.preventDefault()
