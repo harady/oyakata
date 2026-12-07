@@ -201,6 +201,33 @@ test('a command the agent runs itself shows as sent; only a reporting command’
   assert.deepEqual(older, [{ kind: 'user', id: 'c', text: '/model opus', images: [] }])
 })
 
+test('a conversation /clear started shows the /clear, then a line saying the context was cleared', () => {
+  // As Claude Code 2.1 writes the head of the conversation /clear starts: the command as a user
+  // turn after a caveat line, and what it printed (nothing) as a system line naming it.
+  const items = read(
+    { type: 'user', uuid: 'k', parentUuid: 'h', isMeta: true, message: { role: 'user', content: '<local-command-caveat>Caveat: ...</local-command-caveat>' } },
+    { type: 'user', uuid: 'c', parentUuid: 'k', timestamp: '2026-12-06T06:25:20.646Z', message: { role: 'user', content: '<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>' } },
+    { type: 'system', uuid: 'o', subtype: 'local_command', commandRun: { command: 'clear', args: '' }, content: '<local-command-stdout></local-command-stdout>' },
+    { type: 'user', uuid: 'u', parentUuid: 'o', origin: { kind: 'human' }, message: { role: 'user', content: 'Start on the docs' } },
+  )
+  assert.deepEqual(items, [
+    { kind: 'user', id: 'c', text: '/clear', images: [], at: Date.parse('2026-12-06T06:25:20.646Z'), after: 'k' },
+    { kind: 'notice', id: 'c:cleared', text: 'Context cleared', cleared: true },
+    { kind: 'user', id: 'u', text: 'Start on the docs', images: [], after: 'o' },
+  ])
+  // The command as a system line, as other commands are recorded in newer versions.
+  assert.deepEqual(read({ type: 'system', uuid: 's', subtype: 'local_command', content: '<command-name>/clear</command-name>' }), [
+    { kind: 'user', id: 's', text: '/clear', images: [] },
+    { kind: 'notice', id: 's:cleared', text: 'Context cleared', cleared: true },
+  ])
+  // Only /clear itself: not another command, nor words about it.
+  assert.deepEqual(read(
+    { type: 'user', uuid: 'm', message: { content: '<command-name>/compact</command-name>' } },
+    { type: 'user', uuid: 'w', message: { content: '/clearly not a command, but words' } },
+    { type: 'user', uuid: 'x', message: { content: 'Run /clear when done' } },
+  ).map((i) => i.kind), ['user', 'user', 'user'])
+})
+
 test('a message is a slash command only when it starts with the command’s tags', () => {
   const items = read(
     { type: 'user', uuid: 's', message: { content: '<command-message>voice-check is running…</command-message>\n<command-name>/voice-check</command-name>' } },

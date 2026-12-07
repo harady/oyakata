@@ -1,7 +1,7 @@
 // A chat's conversation as read from the agent's own conversation file: followed while the chat
 // is shown, kept a while after it is hidden, and read from its end, in parts, or whole.
 import { useEffect, useSyncExternalStore } from 'react'
-import { reduceChat, shedToolDetail, shownConversation, type ChatItem, type CodexChatTurn, type Session } from '@oyakata/core'
+import { clearedNotice, reduceChat, shedToolDetail, shownConversation, type ChatItem, type CodexChatTurn, type Session } from '@oyakata/core'
 import type { ChatOutline } from '../../shared/chatOutline'
 import { createListeners, type Listeners } from './listeners'
 
@@ -124,19 +124,30 @@ export async function readWhole(c: Conversation, toolIds: readonly string[]): Pr
 const KEEP_HIDDEN = 8
 
 /**
- * Sessions whose conversation was cleared (`/clear`) and the conversation they left: its chat is
- * empty until the next message gives the session the new one (the agent writes that only then).
+ * Sessions whose conversation was cleared (`/clear`), the conversation they left and when: its
+ * chat shows only the /clear until the next message gives the session the new one (the agent
+ * writes that only then).
  */
-const cleared = new Map<string, string>()
+const cleared = new Map<string, { left: string; at: number }>()
 
 /**
- * Empties the chat of a session that has just cleared its conversation, rather than showing the
+ * The chat of a cleared session until its new conversation is known: the /clear, and a line saying
+ * the context was cleared. The new conversation starts with the same two (see core/chat.ts).
+ */
+function clearedView(at: number): ConversationView {
+  const id = `cleared:${at}`
+  return { items: [{ kind: 'user', id, text: '/clear', images: [], at }, clearedNotice(`${id}:cleared`)], loaded: true, before: 0, after: null }
+}
+
+/**
+ * Clears the chat of a session that has just cleared its conversation, rather than showing the
  * old one until the next message. The old conversation stays in the history.
  */
 export function clearConversation(session: Session): void {
   const id = session.vendorSessionId
   if (!id) return
-  cleared.set(session.id, id)
+  const at = Date.now()
+  cleared.set(session.id, { left: id, at })
   const c = conversations.get(session.id)
   if (!c || c.vendorSessionId !== id) return
   c.stop?.()
@@ -147,7 +158,7 @@ export function clearConversation(session: Session): void {
   c.partAt = null
   c.shortUpTo = 0
   c.codexTurn.firstUserIn = null
-  c.view = { items: [], loaded: true, before: 0, after: null }
+  c.view = clearedView(at)
   changed(c)
 }
 
@@ -157,7 +168,7 @@ export function clearConversation(session: Session): void {
  * Returns false when the session was not cleared, or is now in another conversation.
  */
 export function restoreConversation(session: Session, vendorSessionId: string): boolean {
-  if (cleared.get(session.id) !== vendorSessionId) return false
+  if (cleared.get(session.id)?.left !== vendorSessionId) return false
   cleared.delete(session.id)
   const c = conversations.get(session.id)
   if (!c || c.vendorSessionId !== vendorSessionId) return true
@@ -201,9 +212,11 @@ export function conversationFor(session: Session): Conversation {
     opened: new Set(),
     codexTurn: { firstUserIn: null },
   }
-  if (cleared.get(session.id) === vendorSessionId) c.stop = () => {}
-  else cleared.delete(session.id)
-  if (c.stop) c.view = { items: [], loaded: true, before: 0, after: null }
+  const clear = cleared.get(session.id)
+  if (clear && clear.left === vendorSessionId) {
+    c.stop = () => {}
+    c.view = clearedView(clear.at)
+  } else cleared.delete(session.id)
   conversations.set(session.id, c)
   return c
 }

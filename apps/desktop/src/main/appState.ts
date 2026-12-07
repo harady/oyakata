@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { parseSettings, setCustomAgents, validCustomAgents, withoutDrafts, type AppSettings, type SessionStatus } from '@oyakata/core'
+import { parseSettings, parseState, setCustomAgents, validCustomAgents, withoutDrafts, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
 import { attentionMarks, noteState, withAttention } from './attention'
 import { setSessionFolders } from './changes'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
@@ -60,6 +60,11 @@ export function appState(): unknown {
     stateNow = withAttention(read)
   }
   return stateNow
+}
+
+/** A session as the state keeps it; undefined when there is none with this ID. */
+export function sessionById(id: string): Session | undefined {
+  return parseState(appState())?.sessions.find((s) => s.id === id)
 }
 
 /** The agents added in the settings, known to the lookups of this process too. */

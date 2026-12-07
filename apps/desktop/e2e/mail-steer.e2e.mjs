@@ -245,6 +245,10 @@ const keptSnapshot = () => {
 }
 const keptMail = () => keptSnapshot().messages ?? []
 const hasMail = (mail, text, unsure) => mail.some((m) => m.text.includes(text) && (m.unsure === true) === unsure)
+// The app and the stand-in read their clocks in separate processes, which can disagree by some
+// milliseconds. A snapshot from before a refusal is either seconds older (not yet offered) or marks
+// the message as unsure (offered), so this much slack cannot mistake one for the other.
+const CLOCK_SLACK_MS = 1_000
 const waitForLateRefusals = async (mainClockOffset, ...messages) => {
   const offers = sent().filter((request) => request.method === 'turn/steer')
   const ids = messages.map((text) => offers.find((request) => textOf(request).includes(text))?.id)
@@ -262,7 +266,7 @@ const waitForLateRefusals = async (mainClockOffset, ...messages) => {
   // Read a newer snapshot so we can recognize the result even if we missed the in-flight one.
   if (!(await until(() => {
     const { messages: mail = [], savedAt } = keptSnapshot()
-    return savedAt >= lastReplyAt + mainClockOffset && messages.every((text) => hasMail(mail, text, false))
+    return savedAt >= lastReplyAt + mainClockOffset - CLOCK_SLACK_MS && messages.every((text) => hasMail(mail, text, false))
   }, 30_000))) {
     const { messages: mail = [], savedAt } = keptSnapshot()
     throw new Error(`The refused mail was not held again: ${messages.join(', ')} (last reply ${lastReplyAt}, clock offset ${mainClockOffset}, saved ${savedAt}, now ${Date.now()}, held ${JSON.stringify(mail.map((m) => [m.unsure, m.text.slice(-24)]))})`)

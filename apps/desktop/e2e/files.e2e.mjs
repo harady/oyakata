@@ -14,6 +14,9 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
+// The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
+const RECENT = Date.now() - 3_600_000
+
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repoDir = resolve(appDir, '../..')
 const shotsDir = join(repoDir, '.scratch', 'e2e')
@@ -46,8 +49,8 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     sessions: [
-      { id: 's_app', vendor: 'shell', cwd: repo, title: 'App', createdAt: 1, lastActiveAt: 2 },
-      { id: 's_plain', vendor: 'shell', cwd: plain, title: 'Plain', createdAt: 2, lastActiveAt: 1 },
+      { id: 's_app', vendor: 'shell', cwd: repo, title: 'App', createdAt: 1, lastActiveAt: RECENT + 2 },
+      { id: 's_plain', vendor: 'shell', cwd: plain, title: 'Plain', createdAt: 2, lastActiveAt: RECENT + 1 },
     ],
     workbenches: [
       { id: 'wb', name: 'Main', layout: { kind: 'split', id: 'n', direction: 'row', sizes: [0.5, 0.5], children: [{ kind: 'pane', id: 'p_app', sessionId: 's_app' }, { kind: 'pane', id: 'p_plain', sessionId: 's_plain' }] } },

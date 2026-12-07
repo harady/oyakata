@@ -100,6 +100,26 @@ export interface ChatNotice {
    * it held before when it said (0 when not).
    */
   compaction?: { fromTokens: number }
+  /** The conversation was cleared here (/clear): it starts anew, with nothing of the one before. */
+  cleared?: true
+}
+
+/** Where a conversation was cleared: it follows the /clear that cleared it. */
+export function clearedNotice(id: string): ChatNotice {
+  return { kind: 'notice', id, text: 'Context cleared', cleared: true }
+}
+
+/** Whether a message the user sent is /clear. */
+function isClearCommand(text: string): boolean {
+  return /^\/clear(\s|$)/.test(text.trim())
+}
+
+/**
+ * Claude Code writes the /clear that started a conversation at its head, as the command alone (it
+ * prints nothing): a line saying the context was cleared is shown after it.
+ */
+function withCleared(entries: ChatEntry[], uuid: string): ChatEntry[] {
+  return entries.flatMap((e) => (e.kind === 'user' && isClearCommand(e.text) ? [e, clearedNotice(`${uuid}:cleared`)] : [e]))
 }
 
 /** Where an agent compacted its conversation: what came before is a summary to it now. */
@@ -516,7 +536,7 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
       return output && REPORTING_COMMANDS.has(command) ? [{ ...output, command }] : []
     }
     const e = userText(uuid, content)
-    return e ? [e] : []
+    return e ? withCleared([e], uuid) : []
   }
   if (type !== 'user' && type !== 'assistant') return []
   const message = entry.message as { content?: unknown } | undefined
@@ -544,7 +564,7 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     // An edit's result: Claude Code also records where in the file the change went.
     const patch = recordedPatch((entry.toolUseResult as { structuredPatch?: unknown } | undefined)?.structuredPatch)
     const withPatch = patch && entries.filter((e) => e.kind === 'tool-result').length === 1 ? entries.map((e) => (e.kind === 'tool-result' ? { ...e, patch } : e)) : entries
-    return stamped(withPatch, entry)
+    return stamped(withCleared(withPatch, uuid), entry)
   }
 
   if (!Array.isArray(content)) return []

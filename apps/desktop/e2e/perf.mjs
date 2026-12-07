@@ -23,6 +23,9 @@ import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 import { perfTarget } from './perf-target.mjs'
 
+// The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
+const RECENT = Date.now() - 3_600_000
+
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const baselineFile = join(appDir, 'e2e', 'perf-baseline.json')
 const save = process.argv.includes('--save')
@@ -150,7 +153,7 @@ function setUp(userData, work) {
     cwd: work,
     title: i === 0 ? 'Long conversation' : `Session ${i}`,
     createdAt: i + 1,
-    lastActiveAt: i + 1,
+    lastActiveAt: RECENT + i + 1,
     vendorSessionId: conversationId(i),
     ...(i === 0 ? { view: 'chat' } : {}),
   }))
