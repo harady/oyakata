@@ -305,9 +305,9 @@ export function sendLeftoverMailFirst(sessionId: string): boolean {
   const ours = typed?.trimStart().startsWith('[Oyakata:') || (ownMailInputAt.has(sessionId) && /^\[Pasted text #\d+[^\]]*\]$/.test(typed?.trim() ?? ''))
   if (!ours) return false
   console.warn(`${FOR_THE_LOG}Mail: ${sessionId}: pressing Enter on the app's own message left in the box before someone types there`)
-  leftoverEnterAt.set(sessionId, Date.now())
+  // Not noted as an Enter of the app's own (leftoverEnterAt): someone is typing now, so from here the
+  // box counts as holding their words. A screen not yet drawn again gets no second Enter.
   d.term.input('\r', true)
-  leftoverEnterAt.set(sessionId, Date.now())
   return true
 }
 
