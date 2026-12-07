@@ -191,6 +191,26 @@ try {
     assert.ok(held < HELD_MAX_MS, `going there held the main thread for ${held} ms`)
     return question
   }
+  // With the mouse, the thumb held into the part not read: that part is read under it, the view
+  // staying under the pointer, and on its turn there once let go.
+  const box = await list.boundingBox()
+  const x = box.x + box.width - 6
+  await page.mouse.move(x, box.y + box.height - 24)
+  await page.mouse.down()
+  await page.mouse.move(x, box.y + box.height * 0.5, { steps: 8 })
+  await page.waitForTimeout(2000)
+  const under = await geometry()
+  await page.mouse.up()
+  await page.waitForTimeout(1500)
+  const left = await geometry()
+  const question = await topQuestion()
+  const heldAt = under.top / (under.height - under.view)
+  const leftAt = left.top / (left.height - left.view)
+  console.log(`held at ${Math.round(heldAt * 100)}%, let go: ${Math.round(leftAt * 100)}%, question ${question} at the top`)
+  assert.ok(heldAt > 0.3 && heldAt < 0.65, 'held halfway')
+  assert.ok(Math.abs(leftAt - heldAt) < 0.05, 'let go, the view stays there')
+  assert.ok(Math.abs(question / TURNS - leftAt) < 0.1, `the turns there: question ${question}`)
+
   const at30 = await dragTo(0.3)
   await shot('chat-full-scrollbar-2-dragged.png')
 
