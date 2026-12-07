@@ -3,10 +3,11 @@
 
 import { createHash, randomUUID } from 'node:crypto'
 import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, extname, isAbsolute, join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import { isImageFile } from '@oyakata/core'
 import { DRAFT_ATTACHMENT_MAX_BYTES, type DraftAttachment, type PreparedDraftAttachment } from '../shared/api'
 import { pastedImageExtension } from './attachments'
+import { isFullPath } from './pathChecks'
 import { readBoundedFile } from './readBoundedFile'
 
 const MAX_DRAFT = 64 * 1024 * 1024
@@ -81,7 +82,7 @@ export class DraftAttachments {
       let name: string
       let id: string = randomUUID()
       let content: Uint8Array
-      if (typeof path === 'string' && isAbsolute(path)) {
+      if (isFullPath(path)) {
         const info = await stat(path).catch(() => null)
         if (!info?.isFile() || info.size > room) return null
         const bytes = await readBoundedFile(path, room)

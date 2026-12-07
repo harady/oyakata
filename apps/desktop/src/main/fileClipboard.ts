@@ -9,10 +9,10 @@
 // started, reading the file instead of copying it, so a check still sees whether a window shows.
 
 import { statSync } from 'node:fs'
-import { isAbsolute } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { killTree, withDeadline } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
+import { isFullPath } from './pathChecks'
 
 /** How long the helper has to put it there. */
 const TIMEOUT_MS = 10_000
@@ -48,7 +48,7 @@ function run(file: string, args: readonly string[], env: NodeJS.ProcessEnv, inpu
 
 /** Puts the file (one, not a folder) on the clipboard. `test`: a test run, which leaves the clipboard as it is. */
 export async function copyFileToClipboard(path: unknown, test = false): Promise<FileCopyResult> {
-  if (typeof path !== 'string' || !isAbsolute(path)) return { ok: false, reason: 'not-a-file' }
+  if (!isFullPath(path)) return { ok: false, reason: 'not-a-file' }
   try {
     if (!statSync(path).isFile()) return { ok: false, reason: 'not-a-file' }
   } catch {

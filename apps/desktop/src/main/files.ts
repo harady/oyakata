@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url'
 import { shell, type IpcMain, type WebContents } from 'electron'
 import { copyName, insidePath, isNetworkPath, isPdfFile, isProtectedFile, runsWhenOpened, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
 import { changeDiff, folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
+import { isFullPath } from './pathChecks'
 import { readBoundedFile } from './readBoundedFile'
 import { isSameEntry } from './sameFile'
 import type { CreateFolderEntryReply, FolderTextSearch, RenameFolderEntryReply } from '../shared/api'
@@ -434,7 +435,7 @@ async function holdsLink(dir: string): Promise<boolean> {
  */
 export async function copyIntoFolder(folder: unknown, sub: unknown, sources: unknown): Promise<CopiedIn | null> {
   if (!folderOk(folder) || typeof sub !== 'string' || (sub !== '' && !insidePath(sub))) return null
-  if (!Array.isArray(sources) || !sources.length || sources.length > COPY_IN_MAX || !sources.every((s) => typeof s === 'string' && isAbsolute(s))) return null
+  if (!Array.isArray(sources) || !sources.length || sources.length > COPY_IN_MAX || !sources.every(isFullPath)) return null
   let dest: string
   try {
     // The real folder must be inside the session's: a link on the way could point anywhere.
