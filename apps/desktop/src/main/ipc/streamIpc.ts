@@ -5,7 +5,7 @@ import { acpCancel, acpSend } from '../acpSessions'
 import { appState } from '../appState'
 import { delegated } from '../attention'
 import { streamInterrupt, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
-import { codexFollowUps, codexPlanMode, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
+import { codexFollowUps, codexPlanMode, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { askCodexSideQuestion, cancelCodexSideQuestion } from '../codexSideQuestion'
 import { movingCodex, unconfirmedCodex } from '../mainContext'
 import { isFullPath } from '../pathChecks'
@@ -35,11 +35,14 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const kind = chatKind(sessionId)
     return kind === 'acp' ? acpCancel(sessionId) : kind === 'codex' ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)
   })
-  ipcMain.handle('stream:tasks', (_e, sessionId: unknown) => typeof sessionId === 'string' ? streamTasks(sessionId) : [])
+  ipcMain.handle('stream:tasks', (_e, sessionId: unknown) =>
+    typeof sessionId !== 'string' ? [] : chatKind(sessionId) === 'codex' ? codexTasks(sessionId) : streamTasks(sessionId))
   ipcMain.handle('stream:task-output', (_e, sessionId: unknown, taskId: unknown) =>
-    typeof sessionId === 'string' && typeof taskId === 'string' ? streamTaskOutput(sessionId, taskId) : null)
+    typeof sessionId !== 'string' || typeof taskId !== 'string' ? null
+      : chatKind(sessionId) === 'codex' ? codexTaskOutput(sessionId, taskId) : streamTaskOutput(sessionId, taskId))
   ipcMain.handle('stream:stop-task', (_e, sessionId: unknown, taskId: unknown) =>
-    typeof sessionId === 'string' && typeof taskId === 'string' && streamStopTask(sessionId, taskId))
+    typeof sessionId === 'string' && typeof taskId === 'string' &&
+    (chatKind(sessionId) === 'codex' ? codexStopTask(sessionId, taskId) : streamStopTask(sessionId, taskId)))
   ipcMain.handle('stream:set-options', (_e, sessionId: unknown, change: unknown) => {
     if (typeof sessionId !== 'string' || !change || typeof change !== 'object') return false
     const c = change as { model?: unknown; permission?: unknown }
