@@ -23,6 +23,14 @@ export type VendorId =
   | 'kiro'
   | 'auggie'
   | 'muse'
+  | 'pi'
+  | 'vibe'
+  | 'codebuddy'
+  | 'devin'
+  | 'junie'
+  | 'qoder'
+  | 'minimax'
+  | 'mimo'
   | 'shell'
   | CustomAgentId
 
@@ -92,6 +100,22 @@ export const VENDORS: readonly Vendor[] = [
   { id: 'kiro', label: 'Kiro', command: 'kiro-cli chat --tui', extra: true },
   { id: 'auggie', label: 'Auggie', command: 'auggie', extra: true },
   { id: 'muse', label: 'Muse Code', command: 'muse', extra: true },
+  // https://pi.dev/docs/latest/quickstart
+  { id: 'pi', label: 'Pi', command: 'pi', extra: true },
+  // https://docs.mistral.ai/vibe/code/cli/install-setup
+  { id: 'vibe', label: 'Mistral Vibe', command: 'vibe', extra: true },
+  // https://www.tencentcloud.com/document/product/1256/77266
+  { id: 'codebuddy', label: 'CodeBuddy Code', command: 'codebuddy', extra: true },
+  // https://docs.devin.ai/cli
+  { id: 'devin', label: 'Devin CLI', command: 'devin', extra: true },
+  // https://github.com/JetBrains/junie
+  { id: 'junie', label: 'Junie CLI', command: 'junie', extra: true },
+  // https://docs.qoder.com/cli/installation
+  { id: 'qoder', label: 'Qoder CLI', command: 'qoder', extra: true },
+  // https://platform.minimax.io/docs/m-plan/minimax-code
+  { id: 'minimax', label: 'MiniMax Code', command: 'mcode', extra: true },
+  // https://github.com/XiaomiMiMo/MiMo-Code
+  { id: 'mimo', label: 'MiMo Code', command: 'mimo', extra: true },
   { id: 'shell', label: 'Shell', command: '' },
 ]
 

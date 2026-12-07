@@ -87,6 +87,8 @@ export interface MailParts {
   status(sessionId: string): SessionStatus | undefined
   /** Whether the session's agent has ended, its shell left open (see AGENT_ENDED_MARK). */
   agentEnded(sessionId: string): boolean
+  /** Whether a session that is not running ended by itself or could not start, for the lists. */
+  exited?(sessionId: string): boolean
   /**
    * Types a message into a session's agent and sends it, if it is at rest at its prompt now.
    * 'unsure': its window took it and never said what became of it (it may have been typed in).
@@ -306,7 +308,8 @@ export function startSessionMail(p: MailParts, file: string): void {
 function listSessions(callerId: string, request: SessionListRequest): CliReply {
   const state = parts?.state()
   if (!state) return { ok: false, message: 'oyakata: the app is still loading' }
-  const status = (id: string) => parts?.status(id)
+  // Listed as its page shows it. Only listed: what is held or sent goes by whether it runs.
+  const status = (id: string) => parts?.status(id) ?? (parts?.exited?.(id) ? 'exited' : undefined)
   const json = request.json === true
   if (request.what === 'workbenches') return { ok: true, message: workbenchListText(state, json, parts?.shownWorkbenches?.()) }
   if (request.what === 'status') return { ok: true, message: appStatusText(state, status, json) }

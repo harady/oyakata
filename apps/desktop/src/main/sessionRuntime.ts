@@ -17,7 +17,7 @@ import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { cancelCodexSideQuestion } from './codexSideQuestion'
 import { stopWatchingGrok } from './grokWatch'
 import { sessionEndedForKeepAwake } from './keepAwake'
-import { claudeSessions, codexSessions, endedAgents, lastAgentInfo, markTails, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers } from './mainContext'
+import { claudeSessions, codexSessions, endedAgents, exitedSessions, lastAgentInfo, markTails, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers } from './mainContext'
 import { mobileChanged } from './mobile'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
@@ -339,6 +339,7 @@ export function createSessionRuntime() {
             )
           : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)
       ptys.set(req.sessionId, p)
+      exitedSessions.delete(req.sessionId)
       // Started at the page's size; one taken up from the session host is at the size it had.
       if (req.adopt) terminalSizes.delete(req.sessionId)
       else terminalSizes.set(req.sessionId, { cols: Math.max(req.cols, 2), rows: Math.max(req.rows, 2) })
@@ -391,6 +392,7 @@ export function createSessionRuntime() {
         if (ptys.get(req.sessionId) !== p) return
         ptys.delete(req.sessionId)
         forgetSession(req.sessionId)
+        exitedSessions.add(req.sessionId)
         for (const { win, pageId } of openWindows()) {
           // An attached page may just have released its view while the terminal ended.
           win.webContents.send('pty:exit', req.sessionId, exitCode, error, viewers.get(req.sessionId)?.has(pageId) ? tail : undefined)
@@ -475,4 +477,6 @@ export function killSession(sessionId: string): void {
   // One a host left running runs, that no window took up: ended there.
   endFound(sessionId)
   forgetSession(sessionId)
+  // Stopped from the app (closed, put to sleep, to be started again), not ended: not started.
+  exitedSessions.delete(sessionId)
 }
