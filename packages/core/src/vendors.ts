@@ -24,6 +24,10 @@ export type VendorId =
   | 'auggie'
   | 'muse'
   | 'shell'
+  | CustomAgentId
+
+/** The id of an agent the person added in the settings. */
+export type CustomAgentId = `custom-${string}`
 
 export interface Vendor {
   id: VendorId
@@ -52,16 +56,19 @@ export const VENDORS: readonly Vendor[] = [
   // stream mode, whose branding guidelines keep the name Claude Code for Anthropic's own product).
   { id: 'claude', label: 'Claude', program: 'Claude Code', command: 'claude', setupUrl: 'https://code.claude.com/docs/en/setup', signIn: 'claude' },
   { id: 'codex', label: 'Codex', command: 'codex', setupUrl: 'https://developers.openai.com/codex/cli/', signIn: 'codex login' },
-  { id: 'grok', label: 'Grok Build', command: 'grok', setupUrl: 'https://docs.x.ai/build/overview', signIn: 'grok' },
+  { id: 'grok', label: 'Grok Build', command: 'grok', setupUrl: 'https://docs.grok.com/build/overview', signIn: 'grok' },
   { id: 'antigravity', label: 'Antigravity', command: 'agy', setupUrl: 'https://antigravity.google/docs/cli/install', signIn: 'agy' },
   { id: 'copilot', label: 'GitHub Copilot', command: 'copilot', extra: true },
   { id: 'opencode', label: 'OpenCode', command: 'opencode', extra: true },
+  // Its free sign-in moved to Antigravity (listed before the other CLIs); it keeps working with an API key.
   { id: 'gemini', label: 'Gemini CLI', command: 'gemini', extra: true },
-  { id: 'cursor', label: 'Cursor', command: 'cursor-agent', extra: true },
+  // The editor's agent is now a product of its own, so the name says it is the command-line one.
+  { id: 'cursor', label: 'Cursor CLI', command: 'cursor-agent', extra: true },
   { id: 'goose', label: 'Goose', command: 'goose', extra: true },
   { id: 'kilo', label: 'Kilo Code', command: 'kilo', extra: true },
   { id: 'qwen', label: 'Qwen Code', command: 'qwen', extra: true },
-  { id: 'kimi', label: 'Kimi', command: 'kimi', extra: true },
+  // Kimi Code CLI replaces the earlier kimi-cli; both start with `kimi`.
+  { id: 'kimi', label: 'Kimi Code', command: 'kimi', extra: true },
   { id: 'amp', label: 'Amp', command: 'amp', extra: true },
   { id: 'aider', label: 'Aider', command: 'aider', extra: true },
   { id: 'crush', label: 'Crush', command: 'crush', extra: true },
@@ -73,8 +80,63 @@ export const VENDORS: readonly Vendor[] = [
   { id: 'shell', label: 'Shell', command: '' },
 ]
 
+/** A program the person added in the settings. It starts in a terminal, like the other extras. */
+export interface CustomAgent {
+  id: CustomAgentId
+  label: string
+  /** The command line it starts with, in the session's folder. */
+  command: string
+}
+
+const CUSTOM_AGENT_ID = /^custom-[a-z0-9]+(?:-[a-z0-9]+)*$/
+const CUSTOM_AGENTS_MAX = 12
+
+/** The agents added in the settings, kept for the lookups below (set again when the settings change). */
+let customVendors: readonly Vendor[] = []
+
+/** The stored list, keeping the entries that can be used: a unique id, a name and a one-line command. */
+export function validCustomAgents(raw: unknown): CustomAgent[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const result: CustomAgent[] = []
+  for (const item of raw) {
+    if (result.length >= CUSTOM_AGENTS_MAX) break
+    if (!item || typeof item !== 'object') continue
+    const { id, label, command } = item as Record<string, unknown>
+    if (typeof id !== 'string' || typeof label !== 'string' || typeof command !== 'string') continue
+    const name = label.trim()
+    const line = command.trim()
+    if (!CUSTOM_AGENT_ID.test(id) || id.length > 40 || result.some((a) => a.id === id)) continue
+    if (!name || name.length > 40 || !line || line.length > 512 || /[\u0000-\u001f]/.test(name + line)) continue
+    result.push({ id: id as CustomAgentId, label: name, command: line })
+  }
+  return result.length ? result : undefined
+}
+
+/** An id for a new agent from its name, one that no listed agent has. */
+export function newCustomAgentId(label: string, taken: readonly string[]): CustomAgentId {
+  const base = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'agent'
+  let id = `custom-${base}` as CustomAgentId
+  for (let n = 2; taken.includes(id) || VENDORS.some((v) => v.id === id); n++) id = `custom-${base}-${n}` as CustomAgentId
+  return id
+}
+
+export function setCustomAgents(list: readonly CustomAgent[] | undefined): void {
+  customVendors = (list ?? []).map((a): Vendor => ({ id: a.id, label: a.label, command: a.command, extra: true }))
+}
+
+/** The agents the app knows and the ones added in the settings, in the order the lists show them. */
+export function allVendors(): readonly Vendor[] {
+  if (!customVendors.length) return VENDORS
+  const shell = VENDORS[VENDORS.length - 1]!
+  return [...VENDORS.slice(0, -1), ...customVendors, shell]
+}
+
+export function isCustomAgentId(id: string): id is CustomAgentId {
+  return CUSTOM_AGENT_ID.test(id)
+}
+
 export function vendorById(id: VendorId): Vendor {
-  return VENDORS.find((v) => v.id === id) ?? VENDORS[VENDORS.length - 1]!
+  return VENDORS.find((v) => v.id === id) ?? customVendors.find((v) => v.id === id) ?? VENDORS[VENDORS.length - 1]!
 }
 
 /** The vendor's program by its own name (see `Vendor.program`). */

@@ -1,5 +1,7 @@
 # Third-party notices
 
+These notes cover what a tool cannot gather: the agents' icons, code taken from other projects, and what is left out and why. When the app is built, the license and notices of every package bundled into it or loaded by it are added after them, and the whole file goes beside the installed app as `THIRD-PARTY-NOTICES.txt` (see `apps/desktop/scripts/thirdPartyNotices.ts`).
+
 ## Agent icons
 
 `apps/desktop/src/renderer/src/assets/agents/` holds the icons Oyakata shows next to each agent, so you can tell at a glance which agent a tab or a list item runs. Each one is the vendor's own icon, taken from its official website, and is used only to identify that vendor's agent.
@@ -56,4 +58,28 @@ The QR code that pairs a phone (Settings → Phone) is made with [QR Code Genera
 > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
+
+## The terminal's helpers on Windows
+
+The terminal library ([node-pty](https://github.com/microsoft/node-pty)) ships two programs of other projects for starting a terminal on Windows, which go into the app with it.
+
+ConPTY (`conpty.dll` and `OpenConsole.exe`) comes from [Windows Terminal](https://github.com/microsoft/terminal) and is MIT licensed. node-pty carries no license file of its own for it:
+
+> Copyright (c) Microsoft Corporation. All rights reserved.
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+[winpty](https://github.com/rprichard/winpty) (`winpty-agent.exe` and `winpty.dll`) is MIT licensed:
+
+> Copyright (c) 2011-2016 Ryan Prichard
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 

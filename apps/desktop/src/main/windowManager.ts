@@ -11,7 +11,7 @@ import { appState, savedSettings } from './appState'
 import { type AttentionNote, seen } from './attention'
 import { guardWebviews } from './browser'
 import { unwatchChatsOf } from './chatWatch'
-import { saveDiagnosticBundle } from './diagnostics'
+import { agentVersionLines, saveDiagnosticBundle } from './diagnostics'
 import { type AppWindow, appWindows, baseWindowTitle, closesToTray, hiddenWindow, leadWindow, openWindows, phoneActs, productName, ptys, send, statuses, terminalWindows, ui, viewers } from './mainContext'
 import { openLocalPath, openUrl } from './outsideApp'
 import { askToQuit, confirmDiscardFileEdits, finishFileSaves, forgetQuitQuestion, quitNow, quitState } from './quit'
@@ -80,14 +80,14 @@ export function runMenuAction(action: unknown, w: BrowserWindow | null): void {
       void saveDiagnosticBundle(w, { state: appState(), statusOf: (id) => statuses.get(id)?.status }, hiddenWindow, ui.language === 'ja')
       return
     case 'copyProblemReport':
-      copyToClipboard(problemReportDraft(aboutFacts()))
+      void agentVersionLines(appState()).then((agents) => copyToClipboard(problemReportDraft(aboutFacts(), agents)))
       return
-    case 'reportProblem': {
-      const url = problemReportUrl(aboutFacts())
-      if (!url) return
-      void openUrl(url)
+    case 'reportProblem':
+      void agentVersionLines(appState()).then((agents) => {
+        const url = problemReportUrl(aboutFacts(), undefined, agents)
+        if (url) void openUrl(url)
+      })
       return
-    }
   }
 }
 
@@ -148,7 +148,8 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
     ...(hiddenWindow ? { x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : unseen ? { show: false } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
+      // Sandboxed: the preload uses only the electron module (see preload/index.ts), so nothing of Node reaches the page.
+      sandbox: true,
       contextIsolation: true,
       // A hidden window must keep rendering and running timers at full speed.
       backgroundThrottling: !hiddenWindow,
@@ -246,8 +247,8 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
           minWidth: 360,
           minHeight: 220,
           backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#f7f7f7',
-          // Match the opener's process. This window holds only its blank, same-origin document.
-          webPreferences: { sandbox: false, contextIsolation: true, nodeIntegration: false },
+          // Match the opener's process (sandboxed, as it is). This window holds only its blank, same-origin document.
+          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
           ...(hiddenWindow ? { x: -32000, y: -32000, skipTaskbar: true, focusable: false, show: false } : {}),
         },
       }
@@ -609,3 +610,12 @@ function closeToTray(w: BrowserWindow): void {
 
 /** The windows whose page has the state, and is told of sessions to show (see notify:pending). */
 export const pagesUp = new WeakSet<AppWindow>()
+
+/** For a window whose page is still loading: the session to show once it is up. */
+export const showOnLoad = new WeakMap<AppWindow, string>()
+
+/** Has a window's page show a session: at once when it is up, else as soon as it is. */
+export function showSessionWhenUp(w: AppWindow, sessionId: string): void {
+  if (pagesUp.has(w)) w.win.webContents.send('notify:clicked', sessionId)
+  else showOnLoad.set(w, sessionId)
+}

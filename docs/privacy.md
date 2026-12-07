@@ -1,0 +1,27 @@
+# Privacy
+
+Oyakata runs on your computer. It has no account and no server of its own. This page lists everything the app sends over the network, and what stays on your computer.
+
+## What Oyakata sends
+
+- **Usage counts.** A release built to send usage counts shares a few daily counts by default: how many times the app started, a workbench was created, an agent started (counted by agent: Claude Code, Codex, Grok Build, Antigravity or other, and whether it ran as a chat only) and a message between sessions was delivered, and how many times something failed (an agent's start, a message's delivery, a crash). Each record also carries the day, the app's version, the OS family and a random ID made for this installation. The counts never include your prompts, replies, terminal output, files, paths, error messages, account or machine identifiers, or the names of your repositories, branches, sessions or workbenches. They go to PostHog Cloud in the EU, which sees your IP address while it handles the request; the records themselves do not contain it. Turn them off in **Settings → General → Privacy**, which also deletes the local counts and the random ID, or start Oyakata with `DO_NOT_TRACK=1`. Builds made without the token for usage counts, such as development builds, send none. [Usage counts](telemetry.md) lists every field.
+- **Update checks.** The installed app asks GitHub Releases for a new version at launch and every four hours, and downloads it from there. GitHub sees these requests as it sees any download. You can point the app at a folder instead, in **Settings → General → Updates**.
+- **Grok Build's usage.** To show how much of Grok Build's limits you have used, Oyakata reads the token Grok Build saved when you signed in, and sends it only to Grok's own billing endpoint, the one Grok Build itself asks. The token is never stored, logged or shown. The other agents' usage is read through their own CLIs.
+- **GitHub, through the GitHub CLI.** For sessions in a GitHub repository, the state of their pull requests, their reviews and the repository's issues are read with your own `gh`, signed in as you.
+- **Pages you open.** The browser pane loads the pages you open in it, as any browser does.
+
+Oyakata sends nothing else of its own: no crash reports or logs, and none of your prompts, code or files.
+
+## What your agents send
+
+The agents are their vendors' own CLIs, run as you installed and signed in to them. What they send to their vendors is covered by each vendor's terms and privacy policy, as when you run them in any terminal.
+
+## The phone page
+
+It is off until you turn it on in **Settings → Phone**. When it is on, Oyakata serves the page from this computer only, and your phone reaches it through Tailscale, in your own tailnet; nothing passes through a server of ours. The phone's browser needs HTTPS, so Tailscale's HTTPS certificates must be on, and this computer's name then appears in public certificate logs.
+
+## What stays on your computer
+
+Your sessions, workbenches, settings and logs stay in Oyakata's data folder (`%APPDATA%\Oyakata` on Windows). Uninstalling the app keeps the folder; delete it to remove them.
+
+A problem report (**Help → Copy problem report template**) is only copied to your clipboard. You choose what to share, and where.

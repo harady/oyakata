@@ -1,0 +1,20 @@
+name: Feature request
+description: Something you want to do in Oyakata that it does not help with yet.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem before the solution: what the app already has, or a smaller change, often meets it. Please wait for a maintainer to agree before you write code ([CONTRIBUTING.md](https://github.com/harady/oyakata/blob/main/CONTRIBUTING.md)).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What gets in your way
+      description: What you are trying to do, and where it gets hard today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help (optional)
+      description: How you picture it working, and anything you have tried meanwhile.

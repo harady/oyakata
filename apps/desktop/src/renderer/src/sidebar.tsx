@@ -45,45 +45,30 @@ import type { DraftWorktreeAttempt } from './newSession'
 import { removeQuestion, showsChat } from './appHelpers'
 import { DRAG_TYPE, type PullFilter } from './appTypes'
 import { ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchRowMenu } from './menus'
+import { loadJson, saveJson } from './storage'
 
 // Which projects are folded in the sidebar. A view preference of this window only, so it is not part of the saved state.
 const COLLAPSED_KEY = 'oyakata.collapsedProjects'
 const PROJECT_ORDER_KEY = 'oyakata.projectOrder'
 
 function loadSidebarKeys(key: string): string[] {
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
-    return Array.isArray(raw) ? raw.filter((k): k is string => typeof k === 'string') : []
-  } catch {
-    return []
-  }
+  const raw = loadJson(key)
+  return Array.isArray(raw) ? raw.filter((k): k is string => typeof k === 'string') : []
 }
 
 function saveSidebarKeys(key: string, keys: string[]): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(keys))
-  } catch {
-    // View preferences are conveniences; it is fine to forget them.
-  }
+  saveJson(key, keys)
 }
 
 // How the sidebar groups, sorts and filters sessions, also a view preference of this window.
 const LIST_VIEW_KEY = 'oyakata.listView'
 
 function loadListView(): ListView {
-  try {
-    return parseListView(JSON.parse(localStorage.getItem(LIST_VIEW_KEY) ?? 'null'))
-  } catch {
-    return DEFAULT_LIST_VIEW
-  }
+  return parseListView(loadJson(LIST_VIEW_KEY) ?? null)
 }
 
 function saveListView(view: ListView): void {
-  try {
-    localStorage.setItem(LIST_VIEW_KEY, JSON.stringify(view))
-  } catch {
-    // A convenience only.
-  }
+  saveJson(LIST_VIEW_KEY, view)
 }
 
 export function Sidebar(props: {
@@ -356,7 +341,7 @@ export function Sidebar(props: {
     const files = fileDrop(s) as Record<string, any>
     return {
       ...files,
-      'data-nest-drop': nestDropRow === s.id ? t('Put under {name}', { name: s.title }) : undefined,
+      'data-nest-drop': nestDropRow === s.id ? t('Nest under {name}', { name: s.title }) : undefined,
       onDragOver: (e: ReactDragEvent<HTMLButtonElement>) => {
         if (e.dataTransfer.types.includes(DRAG_TYPE) && canNestUnder(s)) {
           e.preventDefault()
@@ -411,7 +396,7 @@ export function Sidebar(props: {
           {t('Scheduled')}
         </button>
         <button className="wb-twisty chevron" aria-expanded={showScheduledTasks}
-          aria-label={t(showScheduledTasks ? 'Hide scheduled tasks' : 'Show scheduled tasks')}
+          aria-label={t(showScheduledTasks ? 'Hide scheduled tasks' : 'Show scheduled tasks')} title={t(showScheduledTasks ? 'Hide scheduled tasks' : 'Show scheduled tasks')}
           onClick={() => setShowScheduledTasks(!showScheduledTasks)}>
           {showScheduledTasks ? '⌄' : '›'}
         </button>
@@ -548,7 +533,7 @@ export function Sidebar(props: {
         <ul className="sessions" aria-label={t('New worktrees')}>
           {worktreeDrafts.map((s) => {
             const attempt = props.worktreeAttempts.get(s.id)!
-            const label = attempt.creating ? t('Making a worktree…') : t('Worktree creation failed')
+            const label = attempt.creating ? t('Creating a worktree…') : t('Worktree creation failed')
             return (
               <li key={s.id}>
                 <button className="session" title={s.cwd} onClick={() => props.onShowDraft(s.id)}>
@@ -719,7 +704,7 @@ export function Sidebar(props: {
                           <li className={startedDepth ? "started-here" : undefined} style={startedDepth ? ({ "--depth": startedDepth } as CSSProperties) : undefined}>
                             {children.length > 0 && (
                               <button type="button" className="row-action subagent-toggle" aria-expanded={childrenOpen}
-                                aria-label={t('Subagents for {title}', { title: s.title })}
+                                aria-label={t('Subagents for {title}', { title: s.title })} title={t('Subagents for {title}', { title: s.title })}
                                 onClick={() => setFoldedChildren((previous) => {
                                   const next = new Set(previous)
                                   if (next.has(s.id)) next.delete(s.id)
@@ -887,7 +872,7 @@ export function Sidebar(props: {
           target={{ tab: null, x: rowMenu.x, y: rowMenu.y, from: menuFrom }}
           label={t('Selected worktrees')}
           actions={[
-            ...(selectedHere.some((id) => nestedParents.has(id)) ? [{ label: t('Take {count} selected sessions out from under', { count: selectedHere.length }), run: () => {
+            ...(selectedHere.some((id) => nestedParents.has(id)) ? [{ label: t('Make {count} selected sessions top-level', { count: selectedHere.length }), run: () => {
               props.update((st) => setSessionsParent(st, selectedHere, ''))
             } }] : []), {
             label: t('Archive {count} selected sessions', { count: selectedHere.length }), run: () => {

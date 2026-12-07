@@ -218,7 +218,7 @@ try {
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
   await linkMenu.getByText('Open in VS Code', { exact: true }).waitFor({ timeout: 4000 })
   const fileItems = await linkMenu.locator('.mi-label').allInnerTexts()
-  const revealFile = process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open Containing Folder'
+  const revealFile = process.platform === 'win32' ? 'Reveal in File Explorer' : process.platform === 'darwin' ? 'Reveal in Finder' : 'Open containing folder'
   const editorActions = fileEditors.map((editor) => `Open in ${editor.label}`)
   const expectedFileItems = ['Open file', ...editorActions, revealFile, 'Copy', 'Copy path', 'Copy relative path', 'Copy file name', 'Quick commands…']
   check('right-click offers the file actions and quick commands', fileItems.join(',') === expectedFileItems.join(','), fileItems.join(','))

@@ -26,7 +26,7 @@ export function typeMail(sessionId: string, text: string, vendor: string, midTur
   }
   mailNotTyped.delete(sessionId)
   const e = entries.get(sessionId)
-  if (e) e.noInputBoxSince = e.noInputBoxTold = undefined
+  if (e) e.noInputBoxSince = e.noInputBoxTold = e.draftSince = e.draftTold = undefined
   if (checkOnly) return true
   if (midTurn) return typeIntoTurn(sessionId, text, vendor)
   if (vendor !== 'claude' || entries.get(sessionId)?.stream) return sendMessage(sessionId, text, vendor)
@@ -284,6 +284,66 @@ function leftoverAppWords(sessionId: string, e: NonNullable<ReturnType<typeof en
 }
 
 /**
+ * Someone is about to type into Claude Code's box, and it holds a message of the app's own that
+ * never went (typed into a turn while its screen could not be read, as during a compaction, and
+ * left there when the wait ran out): their words would go with it as one message. Enter is pressed
+ * first, so the message goes on its own, and true is returned: the caller holds their keys back a
+ * moment (LEFTOVER_KEY_DELAY_MS). Nothing is done when keys were pressed there since the app's own
+ * last input (the words may be theirs), when a send of the app's is under way, or when the box
+ * cannot be read now.
+ */
+export function sendLeftoverMailFirst(sessionId: string): boolean {
+  const e = entries.get(sessionId)
+  const d = e?.drawing
+  if (!e || !d?.opened || e.vendor !== 'claude' || e.stream || replaying(d)) return false
+  if (mailHolds.has(sessionId) || intoTurnPending.has(sessionId) || e.status === 'needs-approval' || e.status === 'exited') return false
+  if ((lastInputAt.get(sessionId) ?? 0) > Math.max(leftoverEnterAt.get(sessionId) ?? 0, ownMailInputAt.get(sessionId) ?? 0)) return false
+  const lines = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
+  if (selectorOpen(lines)) return false
+  const typed = claudeInputTyped(lines)
+  // A long message shows as a label: ours when this run typed a message there and no key came since.
+  const ours = typed?.trimStart().startsWith('[Oyakata:') || (ownMailInputAt.has(sessionId) && /^\[Pasted text #\d+[^\]]*\]$/.test(typed?.trim() ?? ''))
+  if (!ours) return false
+  console.warn(`${FOR_THE_LOG}Mail: ${sessionId}: pressing Enter on the app's own message left in the box before someone types there`)
+  // Not noted as an Enter of the app's own (leftoverEnterAt): someone is typing now, so from here the
+  // box counts as holding their words. A screen not yet drawn again gets no second Enter.
+  d.term.input('\r', true)
+  return true
+}
+
+/** How long the first keys wait after Enter was pressed on a message left in the box (see sendLeftoverMailFirst). */
+export const LEFTOVER_KEY_DELAY_MS = 600
+
+/** How long held mail may find words in the input box before the log is told what shape they have. */
+const DRAFT_TELL_MS = 60_000
+
+/**
+ * Held mail has found words in a Claude Code input box for a while: the log is told, once in each
+ * idle period, what shape they have (words hidden; see screenShape), whether they start as the
+ * app's own messages do, how long ago anyone typed in the terminal and how long ago this run did,
+ * and whether the box was edited, so that whose words they are can be found.
+ */
+function tellDraft(id: string, e: NonNullable<ReturnType<typeof entries.get>>, typed: string | null): void {
+  if (e.draftTold || typed === null) return
+  e.draftSince ??= Date.now()
+  if (Date.now() - e.draftSince < DRAFT_TELL_MS) return
+  e.draftTold = true
+  const ago = (at: number | undefined) => (at === undefined ? 'never' : `${Math.round((Date.now() - at) / 1000)} s ago`)
+  const facts = [
+    `${e.status}`,
+    `${typed.length} characters`,
+    typed.trimStart().startsWith('[Oyakata:') ? 'starts as the app\'s own message' : squeezed(typed) === squeezed(goOnWords()) ? 'is the request to go on' : 'not the app\'s own words',
+    `last keys in the terminal ${ago(lastInputAt.get(id))}`,
+    `last Enter of the app on a leftover ${ago(leftoverEnterAt.get(id))}`,
+    `last message typed by the app ${ago(ownMailInputAt.get(id))}`,
+    mailHolds.has(id) ? 'a send is under way' : 'no send under way',
+    intoTurnPending.has(id) ? 'a message typed into a turn is pending' : 'none typed into a turn',
+    e.claudeDraftEdited ? 'box edited' : 'box not edited',
+  ]
+  console.warn(`${FOR_THE_LOG}Held mail found words in the input box of ${id} for ${Math.round((Date.now() - e.draftSince) / 1000)} s (${facts.join('; ')}). Box, words hidden: ${JSON.stringify(screenShape([typed]))}`)
+}
+
+/**
  * Why the agent cannot take a message from another session now; null when it can (see typeMail).
  * `midTurn`: into the turn under way, only Claude Code in a terminal at work: 'not-at-rest' says it
  * is not (its turn over, a question of its own asked).
@@ -315,7 +375,11 @@ export function mailNotNow(sessionId: string, vendor: string, midTurn = false): 
     } else {
       empty = codexInputEmpty(text, lines)
     }
-    if (empty === false && vendor === 'claude') leftoverAppWords(sessionId, e, claudeInputTyped(text))
+    if (empty === false && vendor === 'claude') {
+      const typed = claudeInputTyped(text)
+      leftoverAppWords(sessionId, e, typed)
+      tellDraft(sessionId, e, typed)
+    }
     if (empty !== true) return empty === false ? 'draft' : 'no-input-box'
   }
   // At work, its screen never keeps still (what it is doing is drawn as it goes): its empty box will do.

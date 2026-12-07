@@ -102,6 +102,8 @@ try {
   check('nothing is started while it waits', launches().length === 0, JSON.stringify(launches()))
   await card.getByRole('button', { name: 'Trust this folder' }).click()
   check('trusting starts the chat in that folder', await until(() => launches().some((l) => l.args.includes('stream-json'))), JSON.stringify(launches()))
+  const first = launches().find((l) => l.args.includes('stream-json'))
+  check('a chat that never started begins a new conversation, not a resume of one nobody made', !!first && first.args.includes('--session-id') && !first.args.includes('--resume'), JSON.stringify(first))
   check('the card goes away', await until(async () => !(await card.isVisible())))
   check('the folder is kept as trusted', await until(() => saved().settings?.trustedFolders?.includes(strange)), JSON.stringify(saved().settings))
   check('Claude Code’s own record is left alone', !existsSync(join(claudeConfig, '.claude.json')))

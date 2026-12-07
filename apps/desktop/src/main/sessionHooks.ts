@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
-import { type AgentHookEvent, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_RUNTIME_VAR, CLI_SESSION_VAR, CLI_URL_VAR, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, parseState, peerNameFor, pickClaudeStatusLine, quoteShellArg, sessionEnv, VENDORS, withCliEnv } from '@oyakata/core'
+import { type AgentHookEvent, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_RUNTIME_VAR, CLI_SESSION_VAR, CLI_URL_VAR, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, parseState, peerNameFor, pickClaudeStatusLine, quoteShellArg, sessionEnv, allVendors, withCliEnv } from '@oyakata/core'
 import { hookEndpoints, type HookServer } from '../host/hookServer'
 import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
 import { appState, savedSettings } from './appState'
@@ -176,7 +176,7 @@ export function withAgentGuide(command: string, req: SpawnRequest): string {
 
 /** Vendors whose status is estimated from terminal activity when there are no hooks. */
 // Every agent but a plain shell: the ones known well get hooks, the others are told from the terminal.
-export const AGENT_VENDORS = new Set(VENDORS.filter((v) => v.id !== 'shell').map((v) => v.id as string))
+export const AGENT_VENDORS = { has: (id: string) => allVendors().some((v) => v.id === id && v.id !== 'shell') }
 
 /**
  * Adds status hooks to a vendor command and says where the status will come

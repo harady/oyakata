@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
+import { thirdPartyNotices } from './scripts/thirdPartyNotices.ts'
 
 /**
  * The commit being built, for the About box. Empty outside git, and when this repository is
@@ -35,9 +36,33 @@ function windowsLauncher() {
   }
 }
 
+/** The licenses of the third-party code the builds take in, written beside the app's code. */
+const notices = thirdPartyNotices({
+  appDir: __dirname,
+  handWritten: resolve(__dirname, '../../THIRD-PARTY-NOTICES.md'),
+  out: resolve(__dirname, 'out/THIRD-PARTY-NOTICES.txt'),
+})
+
+/**
+ * monaco-editor 0.57 imports its own copy of DOMPurify 3.4.15 (vs/base/browser/dompurify), which
+ * has known advisories fixed in 3.5.0, instead of the dompurify package. Point that import at the
+ * package (3.5.0). Remove this once monaco-editor itself bundles 3.5.0 or later.
+ */
+function monacoCurrentDompurify() {
+  return {
+    name: 'oyakata-monaco-current-dompurify',
+    enforce: 'pre' as const,
+    resolveId(source: string, importer?: string) {
+      const own = importer?.replace(/\\/g, '/').includes('/monaco-editor/esm/vs/base/browser/')
+      if (own && /(^|\/)dompurify\/dompurify\.js$/.test(source)) return resolve(__dirname, 'node_modules/dompurify/dist/purify.es.mjs')
+      return null
+    },
+  }
+}
+
 export default defineConfig({
   main: {
-    plugins: [windowsLauncher()],
+    plugins: [windowsLauncher(), notices()],
     define: {
       __USAGE_PROJECT_TOKEN__: JSON.stringify(process.env.OYAKATA_POSTHOG_PROJECT_TOKEN?.trim() ?? ''),
       __BUILD_COMMIT__: JSON.stringify(buildCommit()),
@@ -56,7 +81,9 @@ export default defineConfig({
       },
     },
   },
-  preload: {},
+  preload: {
+    plugins: [notices()],
+  },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
     resolve: {
@@ -75,6 +102,6 @@ export default defineConfig({
         },
       },
     },
-    plugins: [react()],
+    plugins: [react(), monacoCurrentDompurify(), notices()],
   },
 })

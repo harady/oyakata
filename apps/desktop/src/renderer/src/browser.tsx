@@ -15,6 +15,7 @@ import { BrowserDownloads } from './browserDownloads'
 import { BrowserSiteDataDialog } from './browserSiteData'
 import { t } from './i18n'
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
+import { createListeners } from './listeners'
 
 /** The session every page shares, kept on disk (see main/browser.ts). */
 const BROWSER_PARTITION = 'persist:oyakata-browser'
@@ -74,29 +75,21 @@ const ready = new Set<string>()
 // An address can be confirmed before its webview is ready to load it.
 const pendingAddressLoads = new Map<string, (view: WebviewElement) => void>()
 const navs = new Map<string, PageNav>()
-const listeners = new Set<() => void>()
-const changed = () => {
-  for (const l of listeners) l()
-}
+const listeners = createListeners()
+const changed = listeners.tell
 const NO_NAV: PageNav = { url: '', title: '', loading: false, canBack: false, canForward: false }
 type ViewportSize = { width: number; height?: number }
 const viewportSizes = new Map<string, ViewportSize>()
-const viewportListeners = new Set<() => void>()
+const viewportListeners = createListeners()
 
 function useViewportSize(pageId: string): ViewportSize | undefined {
-  return useSyncExternalStore(
-    (notify) => {
-      viewportListeners.add(notify)
-      return () => viewportListeners.delete(notify)
-    },
-    () => viewportSizes.get(pageId),
-  )
+  return useSyncExternalStore(viewportListeners.subscribe, () => viewportSizes.get(pageId))
 }
 
 function setViewportSize(pageId: string, size: ViewportSize | undefined): void {
   if (size === undefined) viewportSizes.delete(pageId)
   else viewportSizes.set(pageId, size)
-  for (const notify of viewportListeners) notify()
+  viewportListeners.tell()
 }
 
 const viewportPresets = [
@@ -156,22 +149,14 @@ function BrowserPageSizeDialog(props: {
 }
 
 function useNav(pageId: string): PageNav {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l)
-      return () => listeners.delete(l)
-    },
-    () => navs.get(pageId) ?? NO_NAV,
-  )
+  return useSyncExternalStore(listeners.subscribe, () => navs.get(pageId) ?? NO_NAV)
 }
 
 // ---- Places: where in the window each shown page goes ------------------------------------
 
 const slots = new Map<string, HTMLElement>()
-const slotListeners = new Set<() => void>()
-const slotsChanged = () => {
-  for (const l of slotListeners) l()
-}
+const slotListeners = createListeners()
+const slotsChanged = slotListeners.tell
 
 /** Where a page is shown in a pane (under its bar): the page is laid over this place. */
 export function BrowserSlot(props: { pageId: string }) {
@@ -215,10 +200,10 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
   }, [])
   useLayoutEffect(() => {
     measure()
-    slotListeners.add(measure)
+    const stop = slotListeners.subscribe(measure)
     window.addEventListener('resize', measure)
     return () => {
-      slotListeners.delete(measure)
+      stop()
       window.removeEventListener('resize', measure)
     }
   }, [measure])
@@ -507,8 +492,8 @@ function BrowserFind({ view, onClose }: { view: WebviewElement; onClose: () => v
           find(text, true, true)
         }} />
       <span className="ts-count" aria-live="polite">{match && (match.matches ? `${match.activeMatchOrdinal} / ${match.matches}` : t('No results'))}</span>
-      <button type="button" className="mini" aria-label={t('Previous match')} disabled={!match?.matches} onClick={() => step(false)}>↑</button>
-      <button type="button" className="mini" aria-label={t('Next match')} disabled={!match?.matches} onClick={() => step(true)}>↓</button>
+      <button type="button" className="mini" aria-label={t('Previous match')} title={t('Previous match')} disabled={!match?.matches} onClick={() => step(false)}>↑</button>
+      <button type="button" className="mini" aria-label={t('Next match')} title={t('Next match')} disabled={!match?.matches} onClick={() => step(true)}>↓</button>
       <button type="button" className="mini" aria-label={t('Close')} title={t('Close (Esc)')} onClick={close}>×</button>
     </div>
   )

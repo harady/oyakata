@@ -22,6 +22,7 @@ import { MenuItem, MenuList, menuKeys, useAgentCheck } from './agents'
 import { currentLanguage, t } from './i18n'
 import { KeepAwakeChip } from './keepAwake'
 import { setUsageVisible, USAGE_VENDORS, useHiddenUsageVendors } from './usageVisibility'
+import { loadItem, saveItem } from './storage'
 
 /** How often the bar asks again on its own. */
 const REFRESH_MS = 5 * 60_000
@@ -32,19 +33,11 @@ const SHOW_KEY = 'oyakata.usageShow'
 const DISPLAY_KEY = 'oyakata.usageDisplay'
 
 function loadShow(): Show {
-  try {
-    return localStorage.getItem(SHOW_KEY) === 'left' ? 'left' : 'used'
-  } catch {
-    return 'used'
-  }
+  return loadItem(SHOW_KEY) === 'left' ? 'left' : 'used'
 }
 
 function loadDisplay(): UsageDisplay {
-  try {
-    return localStorage.getItem(DISPLAY_KEY) === 'compact' ? 'compact' : 'detailed'
-  } catch {
-    return 'detailed'
-  }
+  return loadItem(DISPLAY_KEY) === 'compact' ? 'compact' : 'detailed'
 }
 
 const STATE_WORDS: Record<Exclude<VendorUsage['state'], 'ok'>, () => string> = {
@@ -161,20 +154,12 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
 
   const setShow = (s: Show) => {
     setShowState(s)
-    try {
-      localStorage.setItem(SHOW_KEY, s)
-    } catch {
-      // Remembered for this window only.
-    }
+    saveItem(SHOW_KEY, s)
   }
 
   const setDisplay = (choice: UsageDisplay) => {
     setDisplayState(choice)
-    try {
-      localStorage.setItem(DISPLAY_KEY, choice)
-    } catch {
-      // Remembered for this window only.
-    }
+    saveItem(DISPLAY_KEY, choice)
   }
 
   const installed = USAGE_VENDORS.filter((vendor) => checks[vendor]?.installed === true)

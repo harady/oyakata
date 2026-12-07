@@ -11,6 +11,7 @@ import {
   compactsIdleClaude,
   suggestsPrompts,
   installsUpdatesOnQuit,
+  archivesFinishedPullRequests,
   notificationDelivery,
   newSessionDefaults,
   setNewSessionDefaults,
@@ -61,6 +62,10 @@ import {
   worktreeSetup,
   vendorCommand,
   VENDORS,
+  allVendors,
+  newCustomAgentId,
+  validCustomAgents,
+  type CustomAgent,
   type AppSettings,
   type AppState,
   type LaunchOptions,
@@ -138,7 +143,8 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     worktrees: 'Worktrees',
     'worktree-location': 'Location',
     'branch-prefix': 'Branch prefix',
-    'repository-preferences': ['Repository preferences', 'Default worktree starting branch', 'Sidebar badge'],
+    'archive-finished-pull-requests': 'Archive when the pull request is finished',
+    'repository-preferences': ['Repository preferences', 'Create worktrees from', 'Sidebar badge'],
     'worktree-setup': 'Setup command for new worktrees',
   },
   agents: {
@@ -210,7 +216,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
       <section className="modal settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <header className="modal-head">
           <h1 id="settings-title">{t('Settings')}</h1>
-          <button className="mini" aria-label={t('Close settings')} onClick={props.onClose}>
+          <button className="mini" aria-label={t('Close settings')} title={t('Close settings')} onClick={props.onClose}>
             ×
           </button>
         </header>
@@ -377,7 +383,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
           {t('Terminal text size')}
         </span>
         <div className="stepper" role="group" aria-labelledby="font-label">
-          <button aria-label={t('Smaller')} disabled={size <= TERMINAL_FONT_SIZE.min} onClick={() => setSize(size - 1)}>
+          <button aria-label={t('Smaller')} title={t('Smaller')} disabled={size <= TERMINAL_FONT_SIZE.min} onClick={() => setSize(size - 1)}>
             −
           </button>
           <input
@@ -397,7 +403,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
             }}
           />
           <span aria-hidden="true">px</span>
-          <button aria-label={t('Larger')} disabled={size >= TERMINAL_FONT_SIZE.max} onClick={() => setSize(size + 1)}>
+          <button aria-label={t('Larger')} title={t('Larger')} disabled={size >= TERMINAL_FONT_SIZE.max} onClick={() => setSize(size + 1)}>
             ＋
           </button>
           {size !== TERMINAL_FONT_SIZE.default && (
@@ -440,7 +446,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
           </label>
         </div>
       </div>
-      <p className="hint setting-note">{t('Editors, tmux and agents copy this way. They are never let read the clipboard.')}</p>
+      <p className="hint setting-note">{t('Editors, tmux and agents copy this way. They can never read the clipboard.')}</p>
       {window.oyakata.platform === 'darwin' && (
         <div className="setting" {...settingTarget('terminal-yen-key')}>
           <span className="setting-name">{t('Japanese yen key')}</span>
@@ -496,8 +502,8 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
       </div>
       <p className="hint setting-note">
         {window.oyakata.platform === 'darwin'
-          ? t('Not for the session you are looking at while Oyakata is in front. Unread sessions are bold and counted on the Dock.')
-          : t('Not for the session you are looking at while Oyakata is in front. Unread sessions are bold and counted on the taskbar.')}
+          ? t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the Dock.')
+          : t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.')}
       </p>
       <KeepAwakeSetting settings={props.settings} update={props.update} />
       <MemorySettings />
@@ -552,7 +558,7 @@ function MemorySettings() {
         <p>{t('Computer memory: {free} GiB free of {total} GiB', { free: gib(sample.freeBytes), total: gib(sample.totalBytes) })}</p>
         {sample.appWorkingSetBytes !== null && <>
           <p>{t('Oyakata windows and services: {amount} MiB', { amount: Math.round(sample.appWorkingSetBytes / 1024 ** 2) })}</p>
-          <p className="hint">{t('Sum of Electron working sets. Shared memory can be counted more than once. Agent and session host processes are outside this total.')}</p>
+          <p className="hint">{t('The sum of Electron’s working sets; shared memory can be counted more than once. Agents and the session host are not included.')}</p>
         </>}
       </div>}
     </section>
@@ -712,7 +718,7 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
           value={defaultVendor(props.settings)}
           onChange={(e) => props.update((s) => updateSettings(s, { defaultVendor: e.target.value as VendorId }))}
         >
-          {VENDORS.map((v) => (
+          {allVendors().map((v) => (
             <option key={v.id} value={v.id}>
               {v.label}
             </option>
@@ -814,7 +820,20 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
         />
       </div>
       <p className="hint setting-note">
-        {t('A new worktree’s branch is named {example}. Worktrees already made stay where they are.', { example: `${branchPrefix}<${t('name')}>` })}
+        {t('A new worktree’s branch is named {example}. Existing worktrees stay as they are.', { example: `${branchPrefix}<${t('name')}>` })}
+      </p>
+      <div className="setting" {...settingTarget('archive-finished-pull-requests')}>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={archivesFinishedPullRequests(props.settings)}
+            onChange={(e) => props.update((s) => updateSettings(s, { archiveFinishedPullRequests: e.target.checked }))}
+          />
+          {t('Archive when the pull request is finished')}
+        </label>
+      </div>
+      <p className="hint setting-note">
+        {t('A session waiting for a prompt is archived once the pull request of its branch is merged or closed. One whose worktree has changes that are not committed stays. The files are kept. A finished pull request left on a branch of the same name counts too.')}
       </p>
     </>
   )
@@ -856,7 +875,7 @@ function RepositoryPreferencesSettings(props: { state: AppState; update: Update 
       </div>
       {branches && (
         <div className="setting">
-          <label className="setting-name" htmlFor="repository-worktree-base">{t('Default worktree starting branch')}</label>
+          <label className="setting-name" htmlFor="repository-worktree-base">{t('Create worktrees from')}</label>
           <select id="repository-worktree-base" value={base ?? ''} onChange={(event) => {
             const ref = event.currentTarget.value || undefined
             props.update((state) => setRepositoryPreference(state, branches.root, { base: ref }, platform))
@@ -899,14 +918,14 @@ function WorktreeSetupSettings(props: { state: AppState; update: Update }) {
   return (
     <>
       <h3 className="setting-group" {...settingTarget('worktree-setup')}>{t('Setup command for new worktrees')}</h3>
-      <p className="hint">{t('Runs in a terminal in each new worktree of the project, such as installing what it needs.')}</p>
+      <p className="hint">{t('Runs in a terminal in each new worktree of the project, for example to install dependencies.')}</p>
       <p className="hint">{t('The command receives OYAKATA_ROOT_PATH (main checkout), OYAKATA_WORKTREE_PATH (new checkout), and OYAKATA_WORKTREE_NAME (folder name).')}</p>
       {sorted.length === 0 && <p className="hint">{t('Projects show here once they have a session, or one being set up on the New session page.')}</p>}
       {sorted.map((folder) => (
         <SetupRow key={projectKey(folder, platform)} folder={folder} settings={props.state.settings} update={props.update} />
       ))}
       {sorted.length > 0 && (
-        <p className="hint setting-note">{t('Unless the box is on, the agent starts at once, and may run tests before the setup has finished.')}</p>
+        <p className="hint setting-note">{t('If the box is off, the agent starts right away and may run tests before the setup has finished.')}</p>
       )}
     </>
   )
@@ -936,7 +955,7 @@ function SetupRow(props: { folder: string; settings: AppSettings | undefined; up
         />
         <label className="check">
           <input type="checkbox" checked={setup?.wait === true} disabled={!draft.trim()} onChange={(e) => save(draft, e.target.checked)} />
-          {t('Start the agent once it has finished')}
+          {t('Start the agent after setup')}
         </label>
       </div>
     </div>
@@ -984,7 +1003,7 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
         </label>
       </div>
       <p className="hint setting-note">
-        {t('Turned off, the mode that never asks (Bypass permissions, Full access) is not offered, and a session started by another session cannot use it. Sessions already running in it keep their mode.')}
+        {t('When off, the modes that never ask (Bypass permissions, Full access) are not offered, and a session started by another session cannot use them. Sessions already running in one keep their mode.')}
       </p>
       <div className="setting" {...settingTarget('agent-status-hooks')}>
         <label className="check">
@@ -993,7 +1012,7 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
           {t('Agent status hooks')}
         </label>
       </div>
-      <p className="hint setting-note">{t('Estimate status from terminal activity when turned off. Applies when a Claude Code or Codex terminal starts.')}</p>
+      <p className="hint setting-note">{t('When off, status is estimated from terminal activity. Applies to Claude Code and Codex terminals started after the change.')}</p>
       <div className="setting" {...settingTarget('compact-idle-claude')}>
         <label className="check">
           <input type="checkbox" checked={compactsIdleClaude(props.settings)}
@@ -1044,7 +1063,7 @@ function ProjectToolsSettings({ state }: { state: AppState }) {
             {folders.map((path) => <option key={path} value={path} title={path}>{folderName(path)}</option>)}
           </select>
         </div>
-        <p><button type="button" className="mini" disabled={busy} onClick={() => void read()}>{t('Read project tools')}</button></p>
+        <p><button type="button" className="mini" disabled={busy} onClick={() => void read()}>{t('Show project tools')}</button></p>
         {tools === null && <p className="hint" role="status">{t('Project tools could not be read.')}</p>}
         {tools && <>
           <p className="hint">{t('Read-only project declarations. The agent determines which entries it loads.')}</p>
@@ -1068,7 +1087,8 @@ function ProjectToolsSettings({ state }: { state: AppState }) {
  * elsewhere, or arguments to add), and whether it is found here, looked for all at once.
  */
 function OtherAgentRows(props: { settings: AppSettings | undefined; update: Update }) {
-  const extras = VENDORS.filter((v) => v.extra)
+  const extras = allVendors().filter((v) => v.extra)
+  const custom = props.settings?.customAgents ?? []
   const commands = extras.map((v) => vendorCommand(props.settings, v.id))
   const key = commands.join('\n')
   const [found, setFound] = useState<readonly string[] | null>(null)
@@ -1080,12 +1100,15 @@ function OtherAgentRows(props: { settings: AppSettings | undefined; update: Upda
   return (
     <details className="other-agents">
       <summary data-setting="other-agents">{t('Other agents')}</summary>
-      <p className="hint">{t('Started in a terminal; their status is told from it. They show in the New session page once found.')}</p>
+      <p className="hint">{t('They run in a terminal, and their status is read from it. Once found, they appear on the New session page.')}</p>
       <ul className="agent-rows">
         {extras.map((v, i) => (
-          <ExtraAgentRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} found={found === null ? null : found.includes(commands[i]!.trim().split(/\s+/)[0] ?? '')} />
+          <ExtraAgentRow
+            onRemove={custom.some((a) => a.id === v.id) ? () => props.update((s) => updateSettings(s, { customAgents: custom.filter((a) => a.id !== v.id) })) : undefined}
+            key={v.id} vendor={v.id} settings={props.settings} update={props.update} found={found === null ? null : found.includes(commands[i]!.trim().split(/\s+/)[0] ?? '')} />
         ))}
       </ul>
+      <AddAgentForm custom={custom} update={props.update} />
       <button className="mini" onClick={() => look(true)} disabled={found === null}>
         {t('Check again')}
       </button>
@@ -1119,12 +1142,12 @@ function ShownInList(props: { vendor: VendorId; settings: AppSettings | undefine
   return (
     <label className="agent-shown">
       <input type="checkbox" checked={agentShown(props.settings, props.vendor)} onChange={(e) => props.update((s) => setAgentShown(s, props.vendor, e.target.checked))} />
-      {t('In the new session list')}
+      {t('Show on the New session page')}
     </label>
   )
 }
 
-function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update; found: boolean | null }) {
+function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update; found: boolean | null; onRemove?: () => void }) {
   const { vendor } = props
   const [draft, setDraft] = useState(props.settings?.commands?.[vendor] ?? '')
   const save = () => props.update((s) => setVendorCommand(s, vendor, draft))
@@ -1146,7 +1169,42 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
       </div>
       {props.found && <ShownInList vendor={vendor} settings={props.settings} update={props.update} />}
       <EnvField vendor={vendor} settings={props.settings} update={props.update} />
+      {props.onRemove && (
+        <button className="mini" onClick={props.onRemove}>
+          {t('Remove')}
+        </button>
+      )}
     </li>
+  )
+}
+
+/** Adds a program of the person's own as an agent: a name and the command it starts with. */
+function AddAgentForm(props: { custom: CustomAgent[]; update: Update }) {
+  const [name, setName] = useState('')
+  const [command, setCommand] = useState('')
+  const entry: CustomAgent = { id: newCustomAgentId(name, props.custom.map((a) => a.id)), label: name, command }
+  const ok = validCustomAgents([entry]) !== undefined && props.custom.length < 12
+  const add = () => {
+    if (!ok) return
+    props.update((s) => updateSettings(s, { customAgents: [...props.custom, entry] }))
+    setName('')
+    setCommand('')
+  }
+  return (
+    <div className="agent-add" {...settingTarget('agent-add')}>
+      <input value={name} placeholder={t('Name')} aria-label={t('Name')} spellCheck={false} maxLength={40} onChange={(e) => setName(e.target.value)} />
+      <input
+        value={command}
+        placeholder={t('Command, for example mytool --flag')}
+        aria-label={t('Command')}
+        spellCheck={false}
+        onChange={(e) => setCommand(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && add()}
+      />
+      <button className="mini" onClick={add} disabled={!ok}>
+        {t('Add your own')}
+      </button>
+    </div>
   )
 }
 
@@ -1207,7 +1265,7 @@ function ShellRow(props: { settings: AppSettings | undefined; update: Update }) 
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
       </label>
-      <p className="hint">{t('The shell Shell sessions start, with its arguments; a path with spaces goes in quotes. New Shell sessions use it; agents start in the default shell.')}</p>
+      <p className="hint">{t('The shell that Shell sessions run, with its arguments. Put a path with spaces in quotes. New Shell sessions use it; agents start in the default shell.')}</p>
     </li>
   )
 }
@@ -1333,11 +1391,11 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
           {t('Terminal line spacing')}
         </span>
         <div className="stepper" role="group" aria-labelledby="term-line-label">
-          <button aria-label={t('Less')} disabled={look.lineHeight <= TERMINAL_LINE_HEIGHT.min} onClick={() => setHeight(look.lineHeight - step)}>
+          <button aria-label={t('Less')} title={t('Less')} disabled={look.lineHeight <= TERMINAL_LINE_HEIGHT.min} onClick={() => setHeight(look.lineHeight - step)}>
             −
           </button>
           <output aria-live="polite">{look.lineHeight.toFixed(1)}</output>
-          <button aria-label={t('More')} disabled={look.lineHeight >= TERMINAL_LINE_HEIGHT.max} onClick={() => setHeight(look.lineHeight + step)}>
+          <button aria-label={t('More')} title={t('More')} disabled={look.lineHeight >= TERMINAL_LINE_HEIGHT.max} onClick={() => setHeight(look.lineHeight + step)}>
             ＋
           </button>
           {look.lineHeight !== TERMINAL_LINE_HEIGHT.default && (
@@ -1352,11 +1410,11 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
           {t('Terminal padding')}
         </span>
         <div className="stepper" role="group" aria-labelledby="term-padding-label">
-          <button aria-label={t('Less')} disabled={look.padding <= TERMINAL_PADDING.min} onClick={() => setPadding(look.padding - TERMINAL_PADDING.step)}>
+          <button aria-label={t('Less')} title={t('Less')} disabled={look.padding <= TERMINAL_PADDING.min} onClick={() => setPadding(look.padding - TERMINAL_PADDING.step)}>
             −
           </button>
           <output aria-live="polite">{look.padding}px</output>
-          <button aria-label={t('More')} disabled={look.padding >= TERMINAL_PADDING.max} onClick={() => setPadding(look.padding + TERMINAL_PADDING.step)}>
+          <button aria-label={t('More')} title={t('More')} disabled={look.padding >= TERMINAL_PADDING.max} onClick={() => setPadding(look.padding + TERMINAL_PADDING.step)}>
             ＋
           </button>
           {look.padding !== TERMINAL_PADDING.default && (

@@ -6,7 +6,7 @@ Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one wind
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> **Status:** early preview (v0.0.73). Windows only for now; macOS and Linux are planned.
+> **Status:** early preview (v0.0.74). Windows only for now; macOS and Linux are planned.
 
 [Download for Windows](https://github.com/harady/oyakata/releases/latest) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
 
@@ -69,6 +69,7 @@ A release built to send usage counts shares a few daily counts by default, such 
 - [How agents are run](docs/how-agents-run.md): status hooks and resuming conversations
 - [Install and update](docs/install-and-update.md): updates, and installing builds of your own
 - [Troubleshooting on Windows](docs/troubleshooting.md): memory, logs and problem reports
+- [Using Oyakata with WSL](docs/wsl.md): what works with agents inside a WSL distribution
 - [Usage counts](docs/telemetry.md): what the app counts, and how to turn it off
 - [Requirements](docs/requirements.md) and [Roadmap](docs/roadmap.md): what Oyakata aims to be
 - [Development](docs/development.md): building, testing and releasing

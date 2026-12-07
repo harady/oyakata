@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cleanCommandPreviewUrl, cleanQuickCommand, QUICK_COMMAND_MAX, QUICK_COMMAND_NAME_MAX, type QuickCommand } from '@oyakata/core'
 import type { ProjectPreview } from '../../shared/api'
 import { t } from './i18n'
+import { useInWindow, useMenuDismiss } from './popup'
 
 export interface QuickCommandsTarget {
   sessionId: string
@@ -32,7 +33,6 @@ export function QuickCommandsMenu(props: {
   const [draft, setDraft] = useState<{ id?: string; name: string; command: string; global?: true; previewUrl?: string }>()
   const [failed, setFailed] = useState(false)
   const [previews, setPreviews] = useState<{ entries: ProjectPreview[]; invalid?: true }>({ entries: [] })
-  const [position, setPosition] = useState({ left: x, top: y })
   const command = draft && cleanQuickCommand({ ...draft, folder: draft.global ? undefined : props.folder })
   const invalidPreview = !!draft?.previewUrl?.trim() && !cleanCommandPreviewUrl(draft.previewUrl)
   const editing = !!draft
@@ -47,10 +47,7 @@ export function QuickCommandsMenu(props: {
     )
     return () => { open = false }
   }, [previewFolder])
-  useLayoutEffect(() => {
-    const box = menu.current?.getBoundingClientRect()
-    if (box) setPosition({ left: Math.max(4, Math.min(x, window.innerWidth - box.width - 4)), top: Math.max(4, Math.min(y, window.innerHeight - box.height - 4)) })
-  }, [x, y, editing, count, failed, invalidPreview, previews.invalid])
+  const position = useInWindow(menu, x, y)
   useLayoutEffect(() => {
     if (!editing && !menu.current?.contains(document.activeElement)) {
       menu.current?.querySelector<HTMLButtonElement>('button')?.focus()
@@ -61,24 +58,7 @@ export function QuickCommandsMenu(props: {
     onClose()
     action()
   }
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return
-      event.preventDefault()
-      event.stopPropagation()
-      onClose()
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
-    }
-    const onDown = (event: MouseEvent) => {
-      if (!menu.current?.contains(event.target as Node)) onClose()
-    }
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener('mousedown', onDown, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      window.removeEventListener('mousedown', onDown, true)
-    }
-  }, [onClose, opener])
+  useMenuDismiss(menu, onClose, opener instanceof HTMLElement ? opener : undefined)
 
   return (
     <div className="options-menu tab-menu quick-commands-menu" role="dialog" aria-label={t('Quick commands')} ref={menu} style={position} onMouseDown={(event) => event.stopPropagation()}>

@@ -3,14 +3,18 @@
 // do a page or a helper process that stopped unexpectedly, and what a window's page marks for it.
 // Written as it comes, without the main process waiting on the disk.
 //
-// - Bounded: a log past LOG_MAX is put aside (main.old.log, the one before it dropped) and a new
+// - Bounded: a log past LOG_MAX is put aside (main.old.log; the ones before it move on to
+//   main.old.2.log and so on, and past OLD_KEPT the oldest is dropped) and a new
 //   one begun, as the app starts and while it runs (it may run for days), so the two together
-//   never pass twice that.
+//   never pass (OLD_KEPT + 1) times that. A week of ordinary use is far under one file.
+// - What a week's steadiness is counted from: a page that stopped answering (and answered again),
+//   and a "quit" line when the app ends on purpose. A start with no such line before it follows
+//   a crash, a kill or a power cut.
 // - Nothing secret: the secrets the app knows (the session host's token, the status hooks' keys,
 //   environment variables named as keys or tokens) are hidden by their value, and anything that
 //   looks like one by its shape (see logLine in core); a long line is cut short.
 
-import { createWriteStream, mkdirSync, renameSync, statSync, type WriteStream } from 'node:fs'
+import { appendFileSync, createWriteStream, mkdirSync, renameSync, statSync, type WriteStream } from 'node:fs'
 import { rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { format } from 'node:util'
@@ -20,6 +24,8 @@ import { FOR_THE_LOG } from '../shared/pageLog'
 
 /** A log past this size is put aside and a new one begun. */
 const LOG_MAX = 1024 * 1024
+/** How many logs put aside are kept: main.old.log, main.old.2.log, and so on. */
+const OLD_KEPT = 5
 /** Environment variables whose values are hidden in the log, by their names. */
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE/i
 /** Shorter values are not hidden by value (they would mask ordinary words). */
@@ -49,6 +55,11 @@ function open(): void {
   out.on('error', () => (out = null))
 }
 
+/** The name of the nth log put aside (1 is the newest). */
+export function oldLogName(n: number): string {
+  return n <= 1 ? 'main.old.log' : `main.old.${n}.log`
+}
+
 /** Puts the log aside and begins a new one, without waiting on the disk meanwhile. */
 function turnOver(): void {
   if (!out || turning) return
@@ -56,8 +67,11 @@ function turnOver(): void {
   const old = out
   out = null
   old.end(() => {
-    rename(file, join(logsFolder(), 'main.old.log'))
-      .catch(() => {})
+    void (async () => {
+      // Each log put aside moves one place on, the oldest one over the end.
+      for (let n = OLD_KEPT - 1; n >= 1; n--) await rename(join(logsFolder(), oldLogName(n)), join(logsFolder(), oldLogName(n + 1))).catch(() => {})
+      await rename(file, join(logsFolder(), oldLogName(1))).catch(() => {})
+    })()
       .finally(() => {
         written = 0
         turning = false
@@ -103,7 +117,14 @@ export function startLog(version: string): void {
     mkdirSync(folder, { recursive: true })
     written = statSync(file, { throwIfNoEntry: false })?.size ?? 0
     if (written > LOG_MAX) {
-      renameSync(file, join(folder, 'main.old.log'))
+      for (let n = OLD_KEPT - 1; n >= 1; n--) {
+        try {
+          renameSync(join(folder, oldLogName(n)), join(folder, oldLogName(n + 1)))
+        } catch {
+          // There may be no log that old yet.
+        }
+      }
+      renameSync(file, join(folder, oldLogName(1)))
       written = 0
     }
     open()
@@ -122,11 +143,23 @@ export function startLog(version: string): void {
   // pages of its browser (webviews) are anyone's.
   app.on('web-contents-created', (_e, contents) => {
     if (contents.getType() !== 'window') return
+    // A page that stops answering is the freeze a week's steadiness is counted from.
+    contents.on('unresponsive', () => write('warn', [`A page became unresponsive (page ${contents.id})`]))
+    contents.on('responsive', () => write('info', [`A page is responding again (page ${contents.id})`]))
     contents.on('console-message', ({ level, message }) => {
       if (level === 'warning' && message.startsWith(FOR_THE_LOG)) {
         write('warn', [`${message.slice(FOR_THE_LOG.length)} (page ${contents.id}, ${BrowserWindow.getAllWindows().length} windows open)`])
       }
     })
+  })
+  // The app quitting on purpose. Written in one step, as the process is about to end; a start
+  // that follows no such line ended in a crash, a kill or a power cut.
+  app.on('will-quit', () => {
+    try {
+      appendFileSync(file, `${new Date().toISOString()} info Oyakata ${version} quit\n`)
+    } catch {
+      // A log that cannot be written is not worth stopping the app for.
+    }
   })
   app.on('render-process-gone', (_e, _contents, details) => write('error', [`A page stopped: ${details.reason} (exit code ${details.exitCode})`]))
   app.on('child-process-gone', (_e, details) => {

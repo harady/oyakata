@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
+import { tomorrowAt } from './scheduledTime.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -63,7 +64,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, session_id }))
 })
 `)
-const created = new Date(2026, 11, 7, 9, 30).getTime()
+const created = tomorrowAt(9, 30)
 const historyBase = Date.now() - 60_000
 writeFileSync(
   join(userData, 'scheduled-tasks.json'),
@@ -118,9 +119,9 @@ try {
   await page.locator('.sidebar').waitFor({ timeout: 20_000 })
 
   // Before it is due, nothing; at 10:00 it runs.
-  await lookAt(new Date(2026, 11, 7, 9, 59).getTime())
+  await lookAt(tomorrowAt(9, 59))
   check('before it is due, nothing runs', runs().length === 0, JSON.stringify(runs()))
-  await lookAt(new Date(2026, 11, 7, 10, 0, 20).getTime())
+  await lookAt(tomorrowAt(10, 0, 20))
   check('due, it starts a session', await until(() => runs().length === 1 && runs()[0].status === 'started'), JSON.stringify(runs()))
   const gated = () => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).runs['sched-gate'] ?? []
   check('a task whose check fails is skipped, not started', await until(() => gated().length === 1 && gated()[0].status === 'skipped-check'), JSON.stringify(gated()))
@@ -314,7 +315,7 @@ try {
   check('its tab closes', await until(async () => (await page.locator('.scheduled-tab').count()) === 0))
 
   // Back three hours later: the latest time runs, the two before are recorded as missed.
-  await lookAt(new Date(2026, 11, 7, 13, 5).getTime())
+  await lookAt(tomorrowAt(13, 5))
   await until(() => runs().length === 4)
   check('after hours away, the times missed are recorded and only the latest runs', JSON.stringify(runs().slice(1).map((r) => r.status)) === JSON.stringify(['skipped-missed', 'skipped-missed', 'started']), JSON.stringify(runs().map((r) => r.status)))
   check('and it is given its prompt once', await until(() => ran() === 2), String(ran()))
@@ -324,7 +325,7 @@ try {
   if (process.platform !== 'linux') {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close())
     check('the window closed, its page is folded', await until(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length === 0)))
-    await lookAt(new Date(2026, 11, 7, 14, 0, 10).getTime())
+    await lookAt(tomorrowAt(14, 0, 10))
     check('folded, it still starts a session', await until(() => runs().at(-1)?.status === 'started' && runs().length === 5, 40_000), JSON.stringify(runs().at(-1)))
     check('which is given its prompt', await until(() => ran() === 3, 40_000), String(ran()))
     // (Made unseen; a test run's windows are all shown off screen, so that is not looked at here.)

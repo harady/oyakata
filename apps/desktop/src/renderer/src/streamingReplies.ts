@@ -3,10 +3,11 @@
 
 import { useSyncExternalStore } from 'react'
 import { NO_STREAMING_REPLY, reduceStreamingReply, type StreamingReply } from '@oyakata/core'
+import { createListeners } from './listeners'
 
 const replies = new Map<string, StreamingReply>()
 const queued = new Set<string>()
-const listeners = new Set<() => void>()
+const listeners = createListeners()
 let following = false
 
 // The pieces of a reply come many to a frame, and each shown chat is drawn again for each: told
@@ -23,7 +24,7 @@ function tell(): void {
   if (timer) clearTimeout(timer)
   frame = 0
   timer = undefined
-  for (const l of listeners) l()
+  listeners.tell()
 }
 
 function tellSoon(): void {
@@ -66,8 +67,7 @@ function follow(): void {
 
 const subscribe = (listener: () => void) => {
   follow()
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+  return listeners.subscribe(listener)
 }
 
 /** The reply the session is writing now; empty when it writes none. */

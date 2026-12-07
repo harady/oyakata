@@ -275,6 +275,67 @@ try {
   check('creation refuses collisions and paths out of the selected folder or into Git metadata',
     refused.map((v) => v.error).join(',') === 'exists,name,unavailable' && readFileSync(join(repo, 'src', 'main.ts'), 'utf8') === 'export const a = 2\n')
 
+  // Rename and move to the trash, from the right-click menu of an entry.
+  writeFileSync(join(repo, 'rename-me.txt'), 'rename me\n')
+  writeFileSync(join(repo, 'trash-me.txt'), 'trash me\n')
+  await until(page, async () => await row('rename-me.txt').isVisible() && await row('trash-me.txt').isVisible())
+  await row('rename-me.txt').click({ button: 'right' })
+  await menu.getByText('Rename…', { exact: true }).click()
+  const renameDialog = page.getByRole('dialog', { name: 'Rename' })
+  const renameBox = renameDialog.getByRole('textbox', { name: 'Name' })
+  check('rename opens with the current name', await renameBox.inputValue() === 'rename-me.txt')
+  check('the box has focus and the name before its extension is selected', await until(page, async () =>
+    JSON.stringify(await renameBox.evaluate((el) => [document.activeElement === el, el.selectionStart, el.selectionEnd])) === '[true,0,9]'))
+  await renameBox.click()
+  await page.keyboard.press('Control+A')
+  await page.keyboard.type('src')
+  await renameDialog.getByRole('button', { name: 'Rename', exact: true }).click()
+  check('a name that is taken is refused, and nothing is written over', await until(page, async () =>
+    await renameDialog.getByText('An entry with this name already exists.').isVisible()) && readFileSync(join(repo, 'rename-me.txt'), 'utf8') === 'rename me\n')
+  await renameBox.click()
+  await page.keyboard.press('Control+A')
+  await page.keyboard.type('renamed.txt')
+  await renameDialog.getByRole('button', { name: 'Rename', exact: true }).click()
+  check('a renamed file keeps its content under the new name, and the tree shows it', await until(page, async () =>
+    await row('renamed.txt').isVisible() && !await row('rename-me.txt').isVisible()) &&
+    !existsSync(join(repo, 'rename-me.txt')) && readFileSync(join(repo, 'renamed.txt'), 'utf8') === 'rename me\n')
+  const refusedRename = await page.evaluate(async ({ folder }) => Promise.all([
+    window.oyakata.renameFolderEntry(folder, 'renamed.txt', '../escape.txt'),
+    window.oyakata.renameFolderEntry(folder, 'renamed.txt', '.git'),
+    window.oyakata.renameFolderEntry(folder, '../outside.txt', 'x.txt'),
+    window.oyakata.renameFolderEntry(folder, '.git/config', 'x'),
+    window.oyakata.renameFolderEntry(folder, 'missing.txt', 'x.txt'),
+    window.oyakata.trashFolderEntry(folder, '../outside.txt'),
+    window.oyakata.trashFolderEntry(folder, '.git'),
+    window.oyakata.trashFolderEntry(folder, 'missing.txt'),
+  ]), { folder: repo })
+  check('rename and trash refuse bad names, paths out of the folder, Git metadata and what is not there',
+    refusedRename.slice(0, 5).map((v) => v.error).join(',') === 'name,name,unavailable,unavailable,unavailable' &&
+    refusedRename.slice(5).every((v) => v === false) && existsSync(join(repo, '.git')) && existsSync(join(repo, 'renamed.txt')))
+  await row('trash-me.txt').click({ button: 'right' })
+  await menu.getByText('Move to trash…', { exact: true }).click()
+  const trashDialog = page.getByRole('dialog', { name: 'Move to trash' })
+  check('the trash asks first, naming the file', await trashDialog.getByText('Move “trash-me.txt” to the trash?').isVisible())
+  await trashDialog.getByRole('button', { name: 'Close' }).click()
+  check('closing the question leaves the file there', existsSync(join(repo, 'trash-me.txt')) && await row('trash-me.txt').isVisible())
+  await row('trash-me.txt').click({ button: 'right' })
+  await menu.getByText('Move to trash…', { exact: true }).click()
+  // The system's trash is not there on every machine this runs on (a service account has none), so
+  // the app's call to it is replaced: first one that fails, then one that moves the file aside.
+  const trashed = join(userData, 'fake-trash')
+  mkdirSync(trashed, { recursive: true })
+  await app.evaluate(({ shell }) => { shell.trashItem = async () => { throw new Error('no trash here') } })
+  await trashDialog.getByRole('button', { name: 'Move to trash', exact: true }).click()
+  check('a trash that fails says so and leaves the file where it is',
+    await trashDialog.getByText('The entry could not be moved to the trash.').waitFor({ timeout: 5000 }).then(() => true, () => false) && existsSync(join(repo, 'trash-me.txt')) && await row('trash-me.txt').isVisible())
+  await app.evaluate(async ({ shell }, folder) => {
+    const { renameSync } = process.mainModule.require('node:fs')
+    const { basename, join } = process.mainModule.require('node:path')
+    shell.trashItem = async (path) => { renameSync(path, join(folder, basename(path))) }
+  }, trashed)
+  await trashDialog.getByRole('button', { name: 'Move to trash', exact: true }).click()
+  check('confirmed, the file leaves the folder and the tree', await until(page, async () => !await row('trash-me.txt').isVisible()) && !existsSync(join(repo, 'trash-me.txt')))
+
   writeFileSync(join(repo, 'src', 'deep', 'util.ts'), 'export const u = 1\nFolder needle [test]\n')
   writeFileSync(join(repo, 'README.md'), '# app\nFolder needle [test]\n')
   await row('src').click({ button: 'right' })

@@ -8,6 +8,7 @@ import {
   codexThreadNames,
   createInitialState,
   firstPromptOf,
+  foldersOfConversations,
   latestTurnsOf,
   nestPastConversations,
   pastClaudeConversation,
@@ -366,4 +367,20 @@ test('a conversation another one launched is resumed with a note of where it cam
   assert.equal(resumePastConversation(state, { ...base, parent: PARENT }, 's_c')!.session.launchedFrom, PARENT)
   assert.equal(resumePastConversation(state, base, 's_c')!.session.launchedFrom, undefined)
   assert.equal(resumePastConversation(state, { ...base, parent: ID }, 's_c')!.session.launchedFrom, undefined)
+})
+
+test('the folders of past conversations: newest first, each once, no scheduled runs or agent worktrees', () => {
+  const at = (cwd: string, updatedAt: number, scheduledTask?: string) => ({ cwd, updatedAt, ...(scheduledTask ? { scheduledTask } : {}) })
+  assert.deepEqual(
+    foldersOfConversations([
+      at('C:\\work\\api', 1),
+      at('C:\\work\\web', 5),
+      at('c:/work/api/', 3),
+      at('C:\\work\\nightly', 9, 'nightly'),
+      at('C:\\work\\api\\.claude\\worktrees\\fix', 8),
+      at('', 7),
+    ]),
+    ['C:\\work\\web', 'c:/work/api/'],
+  )
+  assert.deepEqual(foldersOfConversations([]), [])
 })

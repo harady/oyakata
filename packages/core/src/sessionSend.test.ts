@@ -191,12 +191,14 @@ test('session read names the session, and how many of its latest turns', () => {
   assert.deepEqual(parseCliArgs(['session', 'watch', '--to', 'Docs']), { kind: 'session-watch', name: 'Docs' })
 })
 
-test('only Claude Code and Codex conversations are read, once they have one', () => {
+test('the conversations of the four agents are read, once they have one (Antigravity is found by its folder)', () => {
   assert.equal(sessionReadRefusal(session('s_a', 'A', { vendorSessionId: 'abc' })), null)
   assert.equal(sessionReadRefusal(session('s_b', 'B', { vendor: 'codex', vendorSessionId: 'abc' })), null)
   assert.match(sessionReadRefusal(session('s_c', 'C'))!, /"C" has no conversation yet/)
-  assert.match(sessionReadRefusal(session('s_d', 'D', { vendor: 'grok', vendorSessionId: 'abc' }))!, /cannot be read; only those of Claude Code and Codex can/)
-  assert.match(sessionReadRefusal(session('s_e', 'E', { vendor: 'shell' }))!, /cannot be read/)
+  assert.equal(sessionReadRefusal(session('s_d', 'D', { vendor: 'grok', vendorSessionId: 'abc' })), null)
+  assert.match(sessionReadRefusal(session('s_g', 'G', { vendor: 'grok' }))!, /"G" has no conversation yet/)
+  assert.equal(sessionReadRefusal(session('s_h', 'H', { vendor: 'antigravity' })), null)
+  assert.match(sessionReadRefusal(session('s_e', 'E', { vendor: 'shell' }))!, /cannot be read; only those of Claude Code, Codex, Grok Build and Antigravity can/)
 })
 
 test('what session read prints: the session, how it stands, then each turn, the oldest first', () => {

@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime } from './testClock.mjs'
-import { tempFolder } from './testData.mjs'
+import { closeApp, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -263,7 +263,10 @@ const waitForLateRefusals = async (mainClockOffset, ...messages) => {
   if (!(await until(() => {
     const { messages: mail = [], savedAt } = keptSnapshot()
     return savedAt >= lastReplyAt + mainClockOffset && messages.every((text) => hasMail(mail, text, false))
-  }, 30_000))) throw new Error(`The refused mail was not held again: ${messages.join(', ')}`)
+  }, 30_000))) {
+    const { messages: mail = [], savedAt } = keptSnapshot()
+    throw new Error(`The refused mail was not held again: ${messages.join(', ')} (last reply ${lastReplyAt}, clock offset ${mainClockOffset}, saved ${savedAt}, now ${Date.now()}, held ${JSON.stringify(mail.map((m) => [m.unsure, m.text.slice(-24)]))})`)
+  }
 }
 
 /** The app, started (again, on the same data folder: the sessions start anew). */
@@ -502,7 +505,7 @@ try {
   // Another, its answer not come yet (a moment after it was given, well within the while), as the app goes.
   const goingSoon = send('s_other', 'Codex chat', 'no answer, the app going soon')
   check('the last offer is awaiting its reply when the app closes', await until(() => count('turn/steer', 'no answer, the app going soon') === 1))
-  await app.close()
+  check('the app closes by itself with an offer awaiting', await closeApp(app, 'mail-steer quit'))
   await goingSoon
   check(
     'both kept, marked not known, as the app goes: the one past the while, and the one its answer not come yet',
@@ -557,7 +560,7 @@ try {
   check('and never that it went in', noNewDeliveryNotices(toldInBeforeStop),
     `${senders.map(codexDeliveryNotices)} vs ${toldInBeforeStop}`)
 } finally {
-  await app.close().catch(() => {})
+  check('the app closes at the end', await closeApp(app, 'mail-steer end'))
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

@@ -29,6 +29,9 @@ import {
   type VendorId,
   type VendorUsage,
   claudeStreamLiveChange,
+  usesAcp,
+  acpCarriesPermission,
+  acpStartLaunch,
   usesClaudeStream,
   codexTurnOverrides,
   usesCodexAppServer,
@@ -223,6 +226,8 @@ export function SessionOptionsChips(props: {
   status: SessionStatus
   command: string
   recentModels?: readonly string[]
+  /** A draft whose start button starts a chat. */
+  startsAsChat?: boolean
   onApply: ApplyOptions
 }) {
   const { session, status } = props
@@ -239,8 +244,12 @@ export function SessionOptionsChips(props: {
     props.onApply(next, running, permissionChosen)
     return true
   }
-  const permissions = offeredPermissions(session.vendor, launch.permission)
-  const permission = permissionChoice(session.vendor, launch)
+  // A chat of an agent run over ACP offers only the modes it can carry. One already running keeps
+  // the mode it has listed; a draft shows what its chat would start with.
+  const asChat = session.draft && props.startsAsChat ? { vendor: session.vendor, chatOnly: true as const } : session
+  const shown = session.draft ? acpStartLaunch(asChat, launch) : launch
+  const permissions = offeredPermissions(session.vendor, shown.permission).filter((p) => !usesAcp(asChat) || p.id === shown.permission || acpCarriesPermission(session.vendor, p.id))
+  const permission = permissionChoice(session.vendor, shown)
   // The chips name what the agent actually starts with, its own defaults included, as Claude Code's chips do.
   const { check, reread } = useAgentCheck(session.vendor, props.command, session.cwd)
   const models = check?.models ?? []
@@ -252,8 +261,9 @@ export function SessionOptionsChips(props: {
   const shownModel = !modelId ? t('Default model') : findModel(models, modelId) ? modelName(models, modelId) : (info?.model === modelId && info.modelName) || modelId
   const fast = hasFastMode(session.vendor) && (launch.fast ?? info?.fast ?? false)
   const permissionDefault = defaultPermissionName(session.vendor, defaults)
-  // The chip shows the mode the agent runs in; its next start is never looser than chosen.
-  const next = startLaunchOptions(session)
+  // The chip shows the mode the agent runs in; its next start is never looser than chosen. On the
+  // New session page the chips show what is chosen, and it starts with that (see startDraft).
+  const next = session.draft ? launch : startLaunchOptions(session)
   const nextPermission = next?.permission === launch.permission ? null : permissionChoice(session.vendor, next)
   const nextLabel = next?.permission === launch.permission ? null : nextPermission ? t(nextPermission.label) : (permissionDefault ?? t('Default permissions'))
   // A shortcut asks for one of the menus (see OPEN_CHIP_EVENT).
@@ -836,7 +846,7 @@ function ModelMenu(props: {
       {hasFastMode(session.vendor) && (
         <MenuItem
           label={t('Fast mode')}
-          detail={t('Faster replies, on the models that offer it')}
+          detail={t('Faster replies on models that support it')}
           checked={fast}
           toggle
           onPick={() => apply({ ...launch, fast: !fast }) && close()}

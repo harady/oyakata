@@ -266,6 +266,22 @@ try {
   check('Tab can reach the mode toggle', await byKey.evaluate((button) => button === document.activeElement))
   await byKey.click()
   check('switching back restores text search', await shortcutSearch.isVisible() && (await shortcutRows.count()) === shortcutCount)
+  // Changing the keys of a shortcut from the sheet.
+  await shortcutSearch.fill('Split right')
+  const splitRow = shortcutRows.first()
+  await splitRow.getByRole('button', { name: /^Change keys for/ }).click()
+  await page.keyboard.press('Control+KeyN')
+  check('keys another shortcut has are refused with its name',
+    (await sheet.getByRole('status').innerText()).includes('already used for "New session"') && (await splitRow.locator('kbd').count()) === 0)
+  await page.keyboard.press('Shift+KeyK')
+  check('keys without Ctrl or Alt are refused', (await sheet.getByRole('status').innerText()).includes('Ctrl or Alt'))
+  await page.keyboard.press('Control+Shift+KeyK')
+  check('free keys replace the shown ones', (await splitRow.locator('kbd').innerText()) === 'Ctrl+Shift+K')
+  check('and are saved as a choice', await until(() => saved().settings?.shortcutKeys?.splitRight === 'Ctrl+Shift+K'))
+  await splitRow.getByRole('button', { name: 'Reset' }).click()
+  check('Reset gives the first keys back', (await splitRow.locator('kbd').innerText()) === 'Ctrl+' + '\\' &&
+    await until(() => saved().settings?.shortcutKeys === undefined))
+  await shortcutSearch.clear()
   await page.keyboard.press('Escape')
   check('Esc closes it', (await sheet.count()) === 0)
 

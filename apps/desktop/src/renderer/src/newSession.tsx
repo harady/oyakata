@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import {
+  folderKey,
   folderName,
   canStartAsChat,
   cleanCommitId,
@@ -15,7 +16,7 @@ import {
   hasLaunchOptions,
   isFolderIn,
   pullRequestAsked,
-  VENDORS,
+  allVendors,
   vendorById,
   vendorProgram,
   worktreeNameFrom,
@@ -150,7 +151,21 @@ export function NewSessionPage(props: {
   // A worktree's folder is listed as its repository's main folder (the worktree itself is chosen
   // in the worktree menu below).
   const shownFolder = inTree && trees ? trees.root : session.cwd
-  const folders = shownFolder && !props.folders.includes(shownFolder) ? [shownFolder, ...props.folders] : props.folders
+  // Where this app's own history has few folders, those the agents' recent conversations began in
+  // (still there, read only) follow, up to RECENT_FOLDERS in all, so a first session is not left
+  // with an empty list.
+  const [agentFolders, setAgentFolders] = useState<readonly string[]>([])
+  const haveFew = props.folders.length < RECENT_FOLDERS
+  useEffect(() => {
+    if (!haveFew) return
+    let live = true
+    void window.oyakata.recentAgentFolders().then((list) => live && setAgentFolders(list)).catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [haveFew])
+  const ownFolders = haveFew ? withAgentFolders(props.folders, agentFolders, RECENT_FOLDERS) : props.folders
+  const folders = shownFolder && !ownFolders.includes(shownFolder) ? [shownFolder, ...ownFolders] : ownFolders
   // Chosen from the list, by click or by Enter in the search: the folder already chosen through
   // its worktree stays on that worktree.
   const pickListedFolder = (f: string | undefined) => {
@@ -209,10 +224,10 @@ export function NewSessionPage(props: {
     setFolderQuery('')
   })
   const foundExtras = useFoundExtras(props.commandFor)
-  const missingExtras = foundExtras ? VENDORS.filter((v) => v.extra && !foundExtras.has(v.id) && v.id !== session.vendor) : []
+  const missingExtras = foundExtras ? allVendors().filter((v) => v.extra && !foundExtras.has(v.id) && v.id !== session.vendor) : []
 
   if (attempt?.creating) {
-    return <div className="new-page worktree-creating" role="status"><BranchIcon />{t('Making a worktree…')}</div>
+    return <div className="new-page worktree-creating" role="status"><BranchIcon />{t('Creating a worktree…')}</div>
   }
 
   return (
@@ -223,7 +238,7 @@ export function NewSessionPage(props: {
             <h3>{t('Agent')}</h3>
             <div className="pick-list" role="radiogroup" aria-label={t('Agent')}>
               {/* Those left out in the settings are not listed (unless chosen already). */}
-              {VENDORS.filter((v) => ((!v.extra || foundExtras?.has(v.id)) && props.shownFor(v.id)) || v.id === session.vendor).map((v) => (
+              {allVendors().filter((v) => ((!v.extra || foundExtras?.has(v.id)) && props.shownFor(v.id)) || v.id === session.vendor).map((v) => (
                 <AgentOption
                   key={`${v.id} ${checkedAgain[v.id] ?? 0}`}
                   vendor={v.id}
@@ -324,7 +339,7 @@ export function NewSessionPage(props: {
         )}
         {failure && (
           <div className="composer-note ask">
-            <span role="alert">{t('The worktree could not be made: {error}', { error: failure })}</span>
+            <span role="alert">{t('Could not create the worktree: {error}', { error: failure })}</span>
             {attempt?.error && worktree && (
               <button className="mini" disabled={starting} onClick={() => start(attempt.view)}>{t('Retry')}</button>
             )}
@@ -348,7 +363,7 @@ export function NewSessionPage(props: {
             title={ready ? undefined : t('Choose a folder first')}
             onClick={() => start(primaryView)}
           >
-            {starting && worktree ? t('Making a worktree…') : chat ? viewLabel(primaryView) : t('Start')} {!starting && <kbd>↵</kbd>}
+            {starting && worktree ? t('Creating a worktree…') : chat ? viewLabel(primaryView) : t('Start')} {!starting && <kbd>↵</kbd>}
           </button>
         </div>
         <div className="new-foot">
@@ -393,7 +408,7 @@ export function NewSessionPage(props: {
                     />
                     <MenuItem
                       label={t('New worktree')}
-                      detail={t('A folder and a branch of its own, made from the default branch')}
+                      detail={t('Its own folder and branch, created from the default branch')}
                       digit={2}
                       checked={worktree}
                       onPick={() => {
@@ -403,12 +418,12 @@ export function NewSessionPage(props: {
                       }}
                     />
                     {worktree && <WorktreeChoice value={choice} points={points} folder={session.cwd} onChange={setChoice} />}
-                    {trees.worktrees.length > 0 && <p className="menu-heading">{t('Worktrees there already')}</p>}
+                    {trees.worktrees.length > 0 && <p className="menu-heading">{t('Existing worktrees')}</p>}
                     {trees.worktrees.map((w, i) => (
                       <MenuItem
                         key={w.path}
                         label={folderName(w.path)}
-                        detail={w.branch || t('On no branch (detached HEAD)')}
+                        detail={w.branch || t('No branch (detached HEAD)')}
                         digit={i + 3}
                         checked={inTree?.path === w.path}
                         onPick={() => {
@@ -426,6 +441,7 @@ export function NewSessionPage(props: {
               <SessionOptionsChips
                 session={session}
                 status="not-started"
+                startsAsChat={primaryView === 'chat'}
                 command={props.commandFor(session.vendor)}
                 onApply={(launch) => props.onOptions(launch)}
               />
@@ -504,7 +520,7 @@ function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoi
       ) : (
         <>
       {onBranch ? (
-        <p className="wc-hint">{t('New commits go on this branch. It stays when the session is removed.')}</p>
+        <p className="wc-hint">{t('New commits go on this branch. The branch stays when the session is removed.')}</p>
       ) : (
         <>
       <label className="wc-field">
@@ -552,7 +568,7 @@ function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoi
           onKeyDown={keep}
         />
       </label>
-      {invalidLink && <p className="wc-hint">{t('Enter a GitHub issue or pull request URL.')}</p>}
+      {invalidLink && <p className="wc-hint">{t('Enter a GitHub issue or PR URL.')}</p>}
     </div>
   )
 }
@@ -580,14 +596,14 @@ function PullRequestChoice(props: { folder: string | undefined; text: string; on
   const result = seen?.text === text ? seen.result : null
   return (
     <>
-      <p className="wc-hint">{t('Its branch is worked on as it is. It stays when the session is removed.')}</p>
+      <p className="wc-hint">{t('Works on the pull request’s own branch. The branch stays when the session is removed.')}</p>
       <label className="wc-field">
         <span className="wc-label">{t('Pull request')}</span>
-        <input value={text} placeholder={t('#42 or its address')} spellCheck={false} aria-label={t('Pull request number or address')} onChange={(e) => props.onText(e.target.value)} onKeyDown={props.keep} />
+        <input value={text} placeholder={t('#42 or its URL')} spellCheck={false} aria-label={t('Pull request number or URL')} onChange={(e) => props.onText(e.target.value)} onKeyDown={props.keep} />
       </label>
       <div className="wc-pull-request" aria-live="polite">
         {text.trim() === '' ? null : !asked ? (
-          <p className="wc-hint">{t('Type a pull request’s number (#42) or its address.')}</p>
+          <p className="wc-hint">{t('Enter a pull request number (#42) or URL.')}</p>
         ) : !result ? (
           <p className="wc-hint">{t('Looking it up…')}</p>
         ) : result.ok ? (
@@ -613,7 +629,7 @@ function PullRequestChoice(props: { folder: string | undefined; text: string; on
  * for all at once; null until known.
  */
 function useFoundExtras(commandFor: (vendor: VendorId) => string): ReadonlySet<VendorId> | null {
-  const extras = VENDORS.filter((v) => v.extra)
+  const extras = allVendors().filter((v) => v.extra)
   const key = extras.map((v) => commandFor(v.id)).join('\n')
   const [found, setFound] = useState<ReadonlySet<VendorId> | null>(null)
   useEffect(() => {
@@ -622,7 +638,7 @@ function useFoundExtras(commandFor: (vendor: VendorId) => string): ReadonlySet<V
     void window.oyakata.findAgents(commands).then((names) => {
       if (!live) return
       const first = (c: string) => c.trim().split(/\s+/)[0] ?? ''
-      setFound(new Set(VENDORS.filter((v) => v.extra).filter((_, i) => names.includes(first(commands[i]!))).map((v) => v.id)))
+      setFound(new Set(allVendors().filter((v) => v.extra).filter((_, i) => names.includes(first(commands[i]!))).map((v) => v.id)))
     })
     return () => {
       live = false
@@ -663,6 +679,42 @@ function DefaultAgentMenu(props: { anchor: HTMLButtonElement; onClose: () => voi
   )
 }
 
+/** How many folders the list offers at most when the agents' own history fills it (as Claude Code's desktop app offers). */
+const RECENT_FOLDERS = 8
+
+/** The app's own folders, then the agents' that are not among them, up to `limit` in all. */
+function withAgentFolders(own: readonly string[], agents: readonly string[], limit: number): string[] {
+  const seen = new Set(own.map(folderKey))
+  const out = [...own]
+  for (const folder of agents) {
+    if (out.length >= limit) break
+    if (seen.has(folderKey(folder))) continue
+    seen.add(folderKey(folder))
+    out.push(folder)
+  }
+  return out
+}
+
+/**
+ * An agent whose own CLI is run only once chosen (Antigravity) is looked at for its program alone
+ * while listed (`notRun`). Chosen, it is asked in full (the chips of the page ask the same, once,
+ * by the same answer) and `reread` reads what it said, so its row and next step never stay at
+ * "could not check" until a button is pressed.
+ */
+function useAskedOnceChosen(vendor: VendorId, command: string, notRun: boolean, chosen: boolean, reread: () => void) {
+  useEffect(() => {
+    if (!notRun || !chosen) return
+    let live = true
+    void window.oyakata
+      .checkAgent(vendor, command, false, undefined, false)
+      .catch(() => undefined)
+      .then(() => live && reread())
+    return () => {
+      live = false
+    }
+  }, [vendor, command, notRun, chosen, reread])
+}
+
 /** Whether an agent can be started now, in words beside it (nothing when it can). */
 const READINESS_NOTE: Record<AgentReadiness, () => string> = {
   ready: () => '',
@@ -676,14 +728,30 @@ const READINESS_NOTE: Record<AgentReadiness, () => string> = {
 /**
  * Under the list, for the agent chosen when it cannot be started yet: what to do next, in a line,
  * with the vendor's own page. The app runs none of it: the person signs in or installs in their
- * own terminal. An agent whose check gave no answer can be checked again.
+ * own terminal. An agent whose check gave no answer can be checked again, and has the guide too.
  */
 function AgentNextStep(props: { vendor: VendorId; command: string; checking: boolean; onCheckAgain: () => void }) {
   // Asked again, it is made anew once answered (see checkAgain), reading the new answer.
-  const { check } = useAgentCheck(props.vendor, props.command, undefined, true)
+  const { check, reread } = useAgentCheck(props.vendor, props.command, undefined, true)
+  useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, true, reread)
   const v = vendorById(props.vendor)
   const readiness = check?.readiness
-  if (!hasLaunchOptions(props.vendor) || !readiness) return null
+  // Back in the window after signing in in a terminal: asked again, at most every 10 seconds.
+  const lastAsked = useRef(0)
+  const { checking, onCheckAgain } = props
+  const askable = !check?.notRun && (readiness === 'needs-sign-in' || readiness === 'unknown')
+  useEffect(() => {
+    if (!askable) return
+    const onFocus = () => {
+      if (checking || Date.now() - lastAsked.current < 10_000) return
+      lastAsked.current = Date.now()
+      onCheckAgain()
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [askable, checking, onCheckAgain])
+  // Only its program was looked at so far: nothing is said until it is asked (see the effect that does).
+  if (!hasLaunchOptions(props.vendor) || !readiness || check?.notRun) return null
   const page = v.setupUrl ? (
     <a href={v.setupUrl} target="_blank" rel="noreferrer">
       {t('Setup guide')}
@@ -706,10 +774,11 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
   if (readiness === 'unknown') {
     return (
       <p className="agent-next" role="note">
-        {t('Could not check {program}.', { program: vendorProgram(props.vendor) })}{' '}
+        {check?.timedOut ? t('{program} did not answer in time.', { program: vendorProgram(props.vendor) }) : t('Could not check {program}.', { program: vendorProgram(props.vendor) })}{' '}
         <button type="button" className="link-button" disabled={props.checking} onClick={props.onCheckAgain}>
           {props.checking ? t('Checking…') : t('Check again')}
-        </button>
+        </button>{' '}
+        {page}
       </p>
     )
   }
@@ -718,14 +787,18 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
 
 /** One agent in the list, with whether it can be started now, in words. */
 function AgentOption(props: { vendor: VendorId; command: string; checked: boolean; isDefault: boolean; onPick: () => void; onMenu: (anchor: HTMLButtonElement) => void }) {
-  const { check } = useAgentCheck(props.vendor, props.command, undefined, true)
+  const { check, reread } = useAgentCheck(props.vendor, props.command, undefined, true)
+  useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, props.checked, reread)
   const v = vendorById(props.vendor)
   const note =
     props.vendor === 'shell'
       ? t('A plain terminal')
       : !hasLaunchOptions(props.vendor)
         ? ''
-        : READINESS_NOTE[check?.readiness ?? 'checking']()
+        : check?.notRun
+          ? // Its program is here and nothing more was asked yet: said only once chosen, while it is asked.
+            props.checked ? t('Checking…') : ''
+          : READINESS_NOTE[check?.readiness ?? 'checking']()
   return (
     <button
       className={`pick-item agent ${check?.installed === false && props.vendor !== 'shell' && hasLaunchOptions(props.vendor) ? 'missing' : ''}`}

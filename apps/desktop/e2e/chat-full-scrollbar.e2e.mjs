@@ -106,6 +106,15 @@ try {
     return Number(row?.textContent.match(/Question (\d+)/)?.[1] ?? -1)
   })
 
+  // A row by what it shows. Not what its closed tool calls hold: an old call's output is let go of
+  // as more of the conversation is read, and read again as the row opens.
+  await page.evaluate(() => {
+    window.rowName = (row) => {
+      const copy = row.cloneNode(true)
+      for (const body of copy.querySelectorAll('.tool-result, .tool-loading')) body.remove()
+      return copy.textContent.slice(0, 60)
+    }
+  })
   // How tall a turn drawn is: from one question to the next.
   const turnHeight = () => list.evaluate((el) => {
     const tops = [...el.querySelectorAll(':scope > .chat-user')].map((c) => c.offsetTop)
@@ -120,7 +129,7 @@ try {
     const chat = el.closest('.chat')
     const topRow = () => {
       const row = [...el.children].find((c) => !c.classList.contains('chat-history-space') && c.offsetTop + c.offsetHeight > el.scrollTop)
-      return row ? { text: row.textContent.slice(0, 60), top: Math.round(row.offsetTop - el.scrollTop) } : null
+      return row ? { text: window.rowName(row), top: Math.round(row.offsetTop - el.scrollTop) } : null
     }
     let shown = null
     const watching = new MutationObserver(() => {
@@ -190,7 +199,7 @@ try {
   await watch()
   const topRow = () => list.evaluate((el) => {
     const row = [...el.children].find((c) => !c.classList.contains('chat-history-space') && c.offsetTop + c.offsetHeight > el.scrollTop)
-    return row ? { text: row.textContent.slice(0, 60), top: Math.round(row.offsetTop - el.scrollTop) } : null
+    return row ? { text: window.rowName(row), top: Math.round(row.offsetTop - el.scrollTop) } : null
   })
   const { steps, was } = await stepScroll(-1, 'Loading earlier messages')
   assert.ok(steps > 0, `the start of the part read is reached by scrolling: ${steps}`)
@@ -198,7 +207,7 @@ try {
   await page.waitForTimeout(300)
   // The row that was at the top, where it is now: the rows above it in view are drawn as they come in.
   const now = await list.evaluate((el, text) => {
-    const row = [...el.children].find((c) => !c.classList.contains('chat-history-space') && c.textContent.slice(0, 60) === text)
+    const row = [...el.children].find((c) => !c.classList.contains('chat-history-space') && window.rowName(c) === text)
     return row ? { text, top: Math.round(row.offsetTop - el.scrollTop) } : null
   }, was?.text)
   const upHeld = await mostHeld()

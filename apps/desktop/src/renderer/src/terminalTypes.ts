@@ -50,6 +50,9 @@ export interface Entry {
    */
   noInputBoxSince?: number
   noInputBoxTold?: true
+  /** The same for held mail that finds words in the input box (see tellDraft). */
+  draftSince?: number
+  draftTold?: true
   /** A plain example may look exactly like someone's draft. Keep evidence of input until it is sent. */
   claudeDraftEdited?: true
   claudeEnterPending?: true

@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { parseSettings, withoutDrafts, type AppSettings, type SessionStatus } from '@oyakata/core'
+import { parseSettings, setCustomAgents, validCustomAgents, withoutDrafts, type AppSettings, type SessionStatus } from '@oyakata/core'
 import { attentionMarks, noteState, withAttention } from './attention'
 import { setSessionFolders } from './changes'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
@@ -56,9 +56,16 @@ export function appState(): unknown {
     noteSessionFolders(read)
     noteState(read)
     noteWorkingState(read)
+    noteCustomAgents(read)
     stateNow = withAttention(read)
   }
   return stateNow
+}
+
+/** The agents added in the settings, known to the lookups of this process too. */
+function noteCustomAgents(state: unknown): void {
+  const settings = (state as { settings?: { customAgents?: unknown } } | null)?.settings
+  setCustomAgents(validCustomAgents(settings?.customAgents))
 }
 
 /** A change to the state: kept with the marks, written a moment later. */
@@ -66,6 +73,7 @@ export function keepState(state: unknown): void {
   noteSessionFolders(state)
   noteState(state)
   noteWorkingState(state)
+  noteCustomAgents(state)
   stateNow = withAttention(state)
   writeStateSoon()
   mobileChanged()

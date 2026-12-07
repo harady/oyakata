@@ -1,0 +1,69 @@
+import type { RefObject } from 'react'
+import { githubWorkItem, type SessionWorktree, type SessionView, worktreeOptions, launchToStartAfterReading, startDraft, updateDraft, pullRequestAsked, type AppState, type Session } from '@oyakata/core'
+import * as terminals from '../terminalPool'
+import type { WorktreeChoiceValue, DraftWorktreeAttempt } from '../newSession'
+import { t } from '../i18n'
+import { setUpWorktree } from './setUpWorktree'
+
+export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; update: (fn: (s: AppState) => AppState) => void; worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>; keepWorktreeAttempt: (id: string, attempt?: DraftWorktreeAttempt) => void }) {
+  const { stateRef, update, worktreeAttempts, keepWorktreeAttempt } = ctx
+  return async (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue): Promise<string | null> => {
+    if (!session.cwd) return null
+    // In a worktree of its own: made first, and the session runs there. A failure is said on the page.
+    let worktree: (SessionWorktree & { cwd: string }) | undefined
+    if (useWorktree) {
+      const typedLink = choice?.githubLink?.trim()
+      const pullRequest = choice?.mode === 'pullRequest' ? pullRequestAsked(choice.pullRequest) : null
+      const pullRequestUrl = pullRequest?.repo ? `https://github.com/${pullRequest.repo}/pull/${pullRequest.number}` : undefined
+      const link = githubWorkItem(typedLink || pullRequestUrl)
+      if (typedLink && !link) return t('Enter a GitHub issue or PR URL.')
+      // On a branch that is there (worked on as it is), or on a new one.
+      if (choice?.mode === 'branch' && !choice.branch) return t('Choose the branch to work on.')
+      if (choice?.mode === 'pullRequest' && !pullRequest) return t('Enter a pull request number (#42) or URL.')
+      const chosen = choice?.mode === 'branch'
+        ? { branch: choice.branch }
+        : choice?.mode === 'pullRequest'
+          ? { pullRequest: choice.pullRequest }
+          : { name: choice?.name, from: choice?.from, commit: choice?.commit }
+      if (worktreeAttempts.get(session.id)?.creating) return null
+      const attempt = { message, view, attachments, choice, creating: true }
+      keepWorktreeAttempt(session.id, attempt)
+      const made = await window.oyakata.createWorktree(session.cwd, { ...worktreeOptions(stateRef.current?.settings), ...chosen })
+        .catch(() => ({ ok: false, error: 'Could not create the worktree.' } as const))
+      // Closing the draft cancels the launch, even if Git has already begun making the checkout.
+      if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
+        if (made.ok) void window.oyakata.removeWorktree(made.root, made.path, made.branch, { dropBranch: true })
+        return null
+      }
+      if (!made.ok) {
+        const error = t(made.error)
+        keepWorktreeAttempt(session.id, { ...attempt, creating: false, error })
+        return error
+      }
+      keepWorktreeAttempt(session.id)
+      worktree = { cwd: made.cwd, root: made.root, path: made.path, branch: made.branch, ...(made.keepsBranch ? { keepsBranch: true as const } : {}) }
+      if (link) worktree.githubLink = link.url
+    } else {
+      // A folder in a worktree there already: the session keeps which repository and branch it is
+      // (it never deletes that worktree).
+      const found = await window.oyakata.worktreeOf(session.cwd)
+      if (found) worktree = { ...found, cwd: session.cwd }
+    }
+    // With running without asking forbidden, an agent that starts in that mode by itself is told one.
+
+    const pinned = await launchToStartAfterReading(
+      session.vendor,
+      () => window.oyakata.defaultPermission(session.vendor, worktree?.cwd ?? session.cwd),
+      () => ({ settings: stateRef.current?.settings, launch: stateRef.current?.sessions.find((s) => s.id === session.id)?.launch }),
+    )
+    if (pinned !== stateRef.current?.sessions.find((s) => s.id === session.id)?.launch) update((s) => updateDraft(s, session.id, { launch: pinned }))
+    update((s) => startDraft(s, session.id, { message, view, worktree }))
+    if (session.launch?.model) window.oyakata.rememberModel(session.vendor, session.launch.model)
+    // Before the pane draws the session, so one that waits for it does not start first.
+    if (useWorktree && worktree) setUpWorktree(stateRef, update, session.id, worktree, session.cwd)
+    // The first message, with its attached files, goes in once the agent has started and gone quiet.
+    if (message.trim() || attachments.length) terminals.sendWhenReady(session.id, message, undefined, { vendor: session.vendor, attachments })
+    else setTimeout(() => terminals.focusSession(session.id), 0)
+    return null
+  }
+}

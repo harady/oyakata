@@ -5,19 +5,16 @@
 import { useSyncExternalStore } from 'react'
 import { runsChatOnly, signInAfter, vendorById, type Session, type SessionStatus, type SignInNews, type SignInNeed, type SignInNeeds, type VendorId } from '@oyakata/core'
 import { t } from './i18n'
+import { createListeners } from './listeners'
 
 let all: SignInNeeds = {}
-const listeners = new Set<() => void>()
-const subscribe = (listener: () => void) => {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
+const { subscribe, tell } = createListeners()
 
 export function noteSignIn(sessionId: string, vendor: VendorId, news: SignInNews): void {
   const next = signInAfter(all, sessionId, vendor, news)
   if (next === all) return
   all = next
-  for (const listener of listeners) listener()
+  tell()
 }
 
 export function signInStateOf(sessionId: string): SignInNeed | undefined {

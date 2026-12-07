@@ -5,8 +5,9 @@
 // session IDs, see layout.ts). Switching workbenches re-arranges views. It never restarts or
 // stops a session, and one session may appear in several workbenches.
 
-export { VENDORS, vendorById, vendorProgram, type Vendor, type VendorId } from './vendors.ts'
+export { VENDORS, allVendors, isCustomAgentId, newCustomAgentId, setCustomAgents, validCustomAgents, vendorById, vendorProgram, type CustomAgent, type CustomAgentId, type Vendor, type VendorId } from './vendors.ts'
 import { vendorById, type VendorId } from './vendors.ts'
+import { vendorSupports } from './vendorAbilities.ts'
 
 export interface Session {
   id: string
@@ -123,6 +124,7 @@ export * from './codexHooks.ts'
 export * from './grokHooks.ts'
 export * from './grokEvents.ts'
 export * from './resume.ts'
+export * from './vendorAbilities.ts'
 export * from './claudePeers.ts'
 export * from './branchChanges.ts'
 export * from './pullRequests.ts'
@@ -173,6 +175,7 @@ export * from './delegatedTurns.ts'
 export * from './agentGuide.ts'
 export * from './names.ts'
 export * from './hookPaths.ts'
+export * from './hostHeader.ts'
 export * from './scheduled.ts'
 export * from './heldMail.ts'
 export * from './sessionCompact.ts'
@@ -184,7 +187,7 @@ import { parsePageNotes, type PageNote } from './pageNotes.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
-import { acpAgentArgs } from './acpAgents.ts'
+import { acpAgentArgs, acpStartLaunch } from './acpAgents.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
 import { newSessionViewFields, parseSettings, windowsShellPreset, withoutForbiddenPermission, type AppSettings, type WindowsShellPreset } from './settings.ts'
 import {
@@ -451,7 +454,7 @@ function copyConversationToTab(state: AppState, from: Session, id: string, chatT
 export function continueInChat(state: AppState, sessionId: string): AppState {
   return {
     ...state,
-    sessions: state.sessions.map((s) => (s.id === sessionId && (s.vendor === 'claude' || s.vendor === 'codex') && !s.draft ? { ...s, chatOnly: true, view: 'chat' } : s)),
+    sessions: state.sessions.map((s) => (s.id === sessionId && hasChatView(s.vendor) && !s.draft ? { ...s, chatOnly: true, view: 'chat' } : s)),
   }
 }
 
@@ -602,6 +605,13 @@ export function startDraft(
         if (allowed) next.launch = allowed
         else delete next.launch
       }
+      // A chat that cannot carry the mode starts without it.
+      if (next.launch && acpStartLaunch(next, next.launch) !== next.launch) {
+        const carried = cleanLaunchOptions(acpStartLaunch(next, next.launch))
+        if (carried) next.launch = carried
+        else delete next.launch
+        delete next.chosenPermission
+      }
       if (next.launch?.permission) next.chosenPermission = next.launch.permission
       return next
     }),
@@ -655,7 +665,7 @@ export function moveSession(state: AppState, id: string, cwd: string): AppState 
 
 /** Vendors whose conversation can be shown as a chat. Claude Code and Codex; the others follow. */
 export function hasChatView(vendor: VendorId): boolean {
-  return vendor === 'claude' || vendor === 'codex'
+  return vendorSupports(vendor, 'chat')
 }
 
 /** Shows a session as a chat or as its terminal. Both are views of the same running agent. */
@@ -816,8 +826,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     // Saved before the chosen mode was kept apart: the one it starts with stands for it, as it did.
     if (s.chosenPermissions !== true && !out.chosenPermission && cleanLaunch?.permission) out.chosenPermission = cleanLaunch.permission
     if (view === 'chat' && hasChatView(out.vendor)) out.view = 'chat'
-    if (chatOnly === true && (out.vendor === 'claude' || out.vendor === 'codex' || acpAgentArgs(out.vendor))) out.chatOnly = true
-    if ((out.vendor === 'claude' || out.vendor === 'codex') && !out.vendorSessionId && isValidVendorSessionId(forkOf)) {
+    if (chatOnly === true && (hasChatView(out.vendor) || acpAgentArgs(out.vendor))) out.chatOnly = true
+    if (hasChatView(out.vendor) && !out.vendorSessionId && isValidVendorSessionId(forkOf)) {
       out.forkOf = forkOf
       if ((out.vendor === 'claude' || out.chatOnly) && isValidVendorSessionId(forkAt)) out.forkAt = forkAt
     }

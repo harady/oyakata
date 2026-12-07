@@ -189,6 +189,38 @@ try {
     (await draft.locator('.model-chip').innerText()) === 'Opus 5.5 · high' && (await draft.locator('.permission-chip').innerText()) === 'Accept edits',
     `${await draft.locator('.model-chip').innerText()} / ${await draft.locator('.permission-chip').innerText()}`,
   )
+  // Narrow (half a screen, the narrowest window, a pane beside others): the chips go onto a line of
+  // their own rather than being cut. Nor does the page name a next start other than its chips show.
+  check('the page names no next start other than what its chips show', (await draft.locator('.chip-note').count()) === 0)
+  const windowSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
+  const cutChips = () => page.evaluate(() => {
+    const pane = document.querySelector('.pane').getBoundingClientRect()
+    return [...document.querySelectorAll('.new-page .new-foot .options-chip')]
+      .filter((c) => c.scrollWidth > c.clientWidth || c.getBoundingClientRect().right > pane.right)
+      .map((c) => c.textContent)
+  })
+  const cutWhenNarrow = []
+  for (const width of [960, 800]) {
+    await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setSize(w, h), [width, windowSize[1]])
+    await page.waitForTimeout(400)
+    cutWhenNarrow.push(...(await cutChips()).map((c) => `${c} (window ${width})`))
+  }
+  await shot('launch-2-new-session-narrow.png')
+  await page.evaluate(() => {
+    const p = document.querySelector('.pane')
+    p.style.width = '300px'
+    p.style.flex = '0 0 300px'
+  })
+  await page.waitForTimeout(300)
+  cutWhenNarrow.push(...(await cutChips()).map((c) => `${c} (pane 300px)`))
+  await page.evaluate(() => {
+    const p = document.querySelector('.pane')
+    p.style.width = ''
+    p.style.flex = ''
+  })
+  await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].setSize(s[0], s[1]), windowSize)
+  await page.waitForTimeout(400)
+  check('on a narrow page the chips are shown whole, not cut off', cutWhenNarrow.length === 0, cutWhenNarrow.join(' | '))
   await draft.getByRole('button', { name: 'Choose a folder…' }).click()
   await draft.locator('[aria-label="Folder"] [aria-checked="true"]').waitFor()
   check('the chosen folder is checked', (await draft.locator('[aria-label="Folder"] [aria-checked="true"] .pi-label').innerText()) === 'oyakata')
@@ -209,6 +241,20 @@ try {
     'the chips sit at the bottom right of the pane, model then permissions',
     paneBox.x + paneBox.width - (chipBox.x + chipBox.width) < 16 && paneBox.y + paneBox.height - (chipBox.y + chipBox.height) < 16 && modelBox.x < chipBox.x,
   )
+  // A narrow pane (half a small window): the chips wrap onto a second line instead of being cut off.
+  await page.evaluate(() => {
+    const p = document.querySelector('.pane')
+    p.style.width = '200px'
+    p.style.flex = '0 0 200px'
+  })
+  await page.waitForTimeout(300)
+  const cutOff = await page.evaluate(() => [...document.querySelectorAll('.pane-foot .options-chip')].filter((c) => c.scrollWidth > c.clientWidth).map((c) => c.textContent))
+  check('in a narrow pane the chips are shown whole, not cut off', cutOff.length === 0, cutOff.join(' | '))
+  await page.evaluate(() => {
+    const p = document.querySelector('.pane')
+    p.style.width = ''
+    p.style.flex = ''
+  })
   const termLines = async () => (await page.locator('.pane .xterm-rows').innerText()).split('\n').map((l) => l.trim())
   const waitForLine = (text) =>
     page.waitForFunction((t) => [...document.querySelectorAll('.pane .xterm-rows > div')].some((r) => r.textContent.trim() === t), text, { timeout: 30_000 })
@@ -410,6 +456,17 @@ try {
   for (const end = Date.now() + 5000; !turned && Date.now() < end; await page.waitForTimeout(100)) turned = existsSync(join(userData, 'logs', 'main.old.log'))
   const size = existsSync(join(userData, 'logs', 'main.log')) ? readFileSync(join(userData, 'logs', 'main.log')).length : -1
   check('a log past 1 MB is put aside while the app runs, and a new one begun', turned && size >= 0 && size < 1024 * 1024, `old: ${turned}, new: ${size} bytes`)
+  // The one put aside before is kept too (a week's log should not be lost to a noisy hour).
+  await app.evaluate(() => {
+    for (let i = 0; i < 700; i++) console.warn(`filler ${i} `.padEnd(1800, '.'))
+  })
+  let kept = false
+  for (const end = Date.now() + 5000; !kept && Date.now() < end; await page.waitForTimeout(100)) kept = existsSync(join(userData, 'logs', 'main.old.2.log'))
+  check('the log put aside before is kept as the next older one', kept)
+  // A quit on purpose leaves a line, so a start without one can be told as a crash.
+  await app.close()
+  const closing = readFileSync(join(userData, 'logs', 'main.log'), 'utf8').trimEnd().split('\n').pop() ?? ''
+  check('quitting on purpose writes a quit line', /^\S+ info Oyakata [\d.]+ quit$/.test(closing), closing)
 } finally {
   await app.close().catch(() => {})
 }

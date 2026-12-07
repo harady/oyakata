@@ -31,6 +31,7 @@ import { useTranscriptViewOptions } from './chatViewState'
 import { handOffTargets } from './handoff'
 import { PULL_REQUEST_STATE_LABEL } from './badges'
 import { removeDetail } from './appHelpers'
+import { useInWindow, useMenuDismiss } from './popup'
 import type { ContinueIn, NewTabSearch, PaneMenuTarget, PullFilter } from './appTypes'
 
 /**
@@ -56,26 +57,6 @@ function OpenInItems(props: { folder: string; pick: (fn: () => void) => () => vo
   )
 }
 
-/** Closes a menu on Esc (taken first: it must not reach a terminal, where it would stop the agent) or a click outside it. */
-function useMenuDismiss(ref: React.RefObject<HTMLDivElement | null>, onClose: () => void, keyboardFrom?: HTMLElement): void {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
-      e.preventDefault()
-      e.stopPropagation()
-      onClose()
-      keyboardFrom?.focus()
-    }
-    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener('mousedown', onDown, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      window.removeEventListener('mousedown', onDown, true)
-    }
-  }, [ref, onClose, keyboardFrom])
-}
-
 export function PaneActionsMenu(props: {
   target: PaneMenuTarget
   label: string
@@ -91,6 +72,7 @@ export function PaneActionsMenu(props: {
   const [gitBash, setGitBash] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   useMenuDismiss(ref, props.onClose, props.target.from)
+  const place = useInWindow(ref, props.target.x, props.target.y)
   useLayoutEffect(() => {
     ref.current?.querySelector<HTMLElement>('input, .menu-item')?.focus()
   }, [props.target, choosingShell])
@@ -113,7 +95,7 @@ export function PaneActionsMenu(props: {
   ]
   return (
     <div ref={ref} className="options-menu tab-menu" role="menu" aria-label={choosingShell ? t('Open terminal with…') : props.label}
-      style={{ left: Math.max(4, Math.min(props.target.x, window.innerWidth - 268)), top: Math.max(4, Math.min(props.target.y, window.innerHeight - 170)) }}
+      style={place}
       onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => menuKeys(e.nativeEvent)}>
       {!choosingShell && props.search && <input type="search" className="palette-input pane-actions-query" value={query} data-shortcut-capture
@@ -162,6 +144,7 @@ export function WorkbenchRowMenu(props: {
 }) {
   const ref = useRef<HTMLDivElement>(null)
   useMenuDismiss(ref, props.onClose)
+  const place = useInWindow(ref, props.at.x, props.at.y)
   const pick = (fn: () => void) => () => {
     props.onClose()
     fn()
@@ -172,7 +155,7 @@ export function WorkbenchRowMenu(props: {
       className="options-menu tab-menu workbench-menu"
       role="menu"
       aria-label={t('Workbench')}
-      style={{ left: Math.min(props.at.x, window.innerWidth - 268), top: Math.min(props.at.y, window.innerHeight - 140) }}
+      style={place}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
@@ -190,6 +173,7 @@ export function WorkbenchRowMenu(props: {
               role="radio"
               aria-checked={props.color === c}
               aria-label={t(c)}
+              title={t(c)}
               className="wb-dot wb-swatch"
               data-color={c}
               onClick={() => {
@@ -236,6 +220,7 @@ export function SessionRowMenu(props: {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
   useMenuDismiss(ref, onClose, props.keyboardFrom)
+  const place = useInWindow(ref, props.at.x, props.at.y, 8)
   useLayoutEffect(() => {
     if (props.keyboardFrom) ref.current?.querySelector<HTMLElement>('.menu-item')?.focus()
   }, [props.keyboardFrom])
@@ -245,14 +230,13 @@ export function SessionRowMenu(props: {
   }
   const { session, pullRequest } = props
   const { worktree } = session
-  const top = Math.max(8, Math.min(props.at.y, window.innerHeight - 320))
   return (
     <div
       ref={ref}
       className="options-menu tab-menu session-menu"
       role="menu"
       aria-label={t('Session')}
-      style={{ left: Math.max(8, Math.min(props.at.x, window.innerWidth - 248)), top }}
+      style={place}
       onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => menuKeys(e.nativeEvent)}
     >
@@ -260,7 +244,7 @@ export function SessionRowMenu(props: {
         {!session.archived && <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />}
         {!session.archived && <MenuItem label={session.unread ? t('Mark as read') : t('Mark as unread')} onPick={pick(props.onToggleRead)} />}
         {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
-        {props.onTakeOut && <MenuItem label={t('Take out from under')} onPick={pick(props.onTakeOut)} />}
+        {props.onTakeOut && <MenuItem label={t('Make top-level')} onPick={pick(props.onTakeOut)} />}
         {!session.archived && <MenuItem label={t('Open in split view')} hint={t(window.oyakata.platform === 'darwin' ? 'Option+click' : 'Alt+click')} onPick={pick(props.onSplit)} />}
         {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}
         {props.onSleepWorktree && <MenuItem label={t('Sleep worktree')} onPick={pick(props.onSleepWorktree)} />}
@@ -301,10 +285,10 @@ const GROUP_BY_LABEL: Record<GroupBy, () => string> = {
 }
 const SORT_BY_LABEL: Record<SortBy, () => string> = { updated: () => t('Last updated'), created: () => t('Created'), name: () => t('Name') }
 
-/** The ⚙ on the sessions heading: how they are grouped, sorted and filtered. */
 const PULL_FILTERS: readonly PullFilter[] = ['open', 'draft', 'merged', 'closed', 'none']
 const pullFilterLabel = (state: PullFilter) => t(state === 'none' ? 'No pull request' : PULL_REQUEST_STATE_LABEL[state])
 
+/** The ⚙ on the sessions heading: how they are grouped, sorted and filtered. */
 export function ListViewMenu(props: {
   view: ListView; onChange: (view: ListView) => void; projectChoices: () => SessionGroup[]; resetProjectOrder?: () => void
   pullFilter?: PullFilter; onPullFilterChange: (value?: PullFilter) => void
@@ -486,10 +470,6 @@ export function ListViewMenu(props: {
   )
 }
 
-/**
- * A tab's right-click menu: whether the session is shown as a chat
- * or as its terminal (two views of the same running agent), and closing the tab.
- */
 const TRANSCRIPT_VIEW_LABEL = { normal: 'Normal', thinking: 'Thinking summaries', verbose: 'Verbose' } as const
 
 function TranscriptViewItems(props: { session: Session; onClose: () => void }) {
@@ -508,6 +488,10 @@ function TranscriptViewItems(props: { session: Session; onClose: () => void }) {
   )
 }
 
+/**
+ * A tab's right-click menu: whether the session is shown as a chat
+ * or as its terminal (two views of the same running agent), and closing the tab.
+ */
 export function TabMenu(props: {
   at: { x: number; y: number }
   session: Session
@@ -534,26 +518,11 @@ export function TabMenu(props: {
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
-  useEffect(() => {
-    // Taken first: Esc closes the menu and must not reach a terminal, where it would stop the agent.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
-      e.preventDefault()
-      e.stopPropagation()
-      onClose()
-    }
-    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener('mousedown', onDown, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      window.removeEventListener('mousedown', onDown, true)
-    }
-  }, [onClose])
+  useMenuDismiss(ref, onClose)
+  const place = useInWindow(ref, props.at.x, props.at.y)
   const view = props.session.view ?? 'terminal'
   // A terminal session's own ID; a chat has none to show.
   const showsSessionId = !props.session.draft && view === 'terminal' && !runsChatOnly(props.session)
-  const top = Math.max(4, Math.min(props.at.y, window.innerHeight - 230))
   const pick = (fn: () => void) => () => {
     fn()
     onClose()
@@ -586,7 +555,7 @@ export function TabMenu(props: {
       className="options-menu tab-menu"
       role="menu"
       aria-label={t('Tab')}
-      style={{ left: Math.max(4, Math.min(props.at.x, window.innerWidth - 268)), top }}
+      style={place}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <MenuList>
