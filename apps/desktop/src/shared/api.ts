@@ -403,7 +403,8 @@ export interface ChangesPublishState {
 }
 export interface PullRequestDraft { login: string; base: string; title: string; body: string }
 export type PullRequestDraftResult = { ok: true; draft: PullRequestDraft } | { ok: false; error: string }
-export type PublishResult = { ok: true; url?: string } | { ok: false; error: string }
+/** `detail` is Git's own lines about a failure, shown under the app's sentence. */
+export type PublishResult = { ok: true; url?: string } | { ok: false; error: string; detail?: string }
 
 export type OperationResult = 'ok' | 'failed' | 'filtered' | 'stale'
 export interface GitOperation { kind: 'merge' | 'rebase'; token: string; conflicts: string[] }

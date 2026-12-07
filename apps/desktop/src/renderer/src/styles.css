@@ -448,6 +448,7 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-publish-dialog p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .changes-publish-files { margin: 0; padding-inline-start: 24px; max-height: 9em; overflow: auto; overflow-wrap: anywhere; }
 .changes-publish-error { color: var(--danger, #c33); }
+.changes-publish-error pre { max-height: 9em; margin: 4px 0 0; padding: 4px 6px; overflow: auto; background: var(--field); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .changes-git-operation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .changes-index-action, .changes-open-file { margin-right: 10px; }
 .changes-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

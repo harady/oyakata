@@ -49,6 +49,7 @@ function PublishDialog({ folder, action, onClose, onDone }: {
   const [draft, setDraft] = useState<PullRequestDraft>()
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [detail, setDetail] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     dialog.current?.showModal()
@@ -89,13 +90,17 @@ function PublishDialog({ folder, action, onClose, onDone }: {
     event.preventDefault()
     if (busy || !state || !canSubmit) return
     setError('')
+    setDetail('')
     setBusy(true)
     try {
       const result = action === 'commit' && state.commitRevision ? await window.oyakata.commitStagedChanges(folder, state.commitRevision, message)
         : action === 'push' ? await window.oyakata.pushChangesBranch(folder, state.revision)
         : draft ? await window.oyakata.publishChangesPullRequest(folder, state.revision, draft) : null
       if (result?.ok) onDone(result)
-      else setError(result?.error ?? 'The Git operation failed.')
+      else {
+        setError(result?.error ?? 'The Git operation failed.')
+        setDetail((result && 'detail' in result && result.detail) || '')
+      }
     } catch {
       setError('The Git operation failed.')
     } finally {
@@ -138,7 +143,10 @@ function PublishDialog({ folder, action, onClose, onDone }: {
             onChange={(event) => setDraft({ ...draft, body: event.currentTarget.value })} />
         </label>
       </>}
-      {error && <p className="changes-publish-error" role="alert">{t(error)}</p>}
+      {error && <div className="changes-publish-error" role="alert">
+        <p>{t(error)}</p>
+        {detail && <pre>{detail}</pre>}
+      </div>}
       <footer className="changes-publish-actions">
         <button type="button" className="mini" disabled={busy} onClick={onClose}>{t('Cancel')}</button>
         <button type="submit" className="primary" disabled={!canSubmit || busy}>{t(busy ? 'Working…' : TEXT[action].submit)}</button>

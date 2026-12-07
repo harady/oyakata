@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { lstat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
+import { gitFailureLines } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, type Repo } from './changes'
 import { git } from './worktrees'
 import { createGitHubPullRequest, prepareGitHubPullRequest } from './pullRequests'
@@ -138,9 +139,9 @@ export function pushChangesBranch(folder: unknown, revision: unknown): Promise<P
     const result = await writeGit(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
       'push', '--no-force', '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${state.head.oid}:refs/heads/${state.head.branch}`])
     if (result.ok) return { ok: true }
-    return failed(/non-fast-forward|fetch first|stale info/i.test(result.err)
-      ? 'Origin has different commits. Integrate them before pushing.'
-      : 'Git could not push the branch to origin. Check the connection, permissions, and Git hooks.')
+    if (/non-fast-forward|fetch first|stale info/i.test(result.err)) return failed('Origin has different commits. Integrate them before pushing.')
+    const detail = gitFailureLines(result.err)
+    return { ...failed('Git could not push the branch to origin. Check the connection, permissions, and Git hooks.'), ...(detail ? { detail } : {}) }
   })
 }
 

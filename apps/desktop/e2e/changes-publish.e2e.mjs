@@ -128,6 +128,27 @@ try {
     !git(origin, ['for-each-ref', '--format=%(refname)']) && !git(changedOrigin, ['for-each-ref', '--format=%(refname)']))
   await push.getByRole('button', { name: 'Cancel' }).click()
   git(repo, ['remote', 'set-url', 'origin', origin])
+  const preReceive = join(origin, 'hooks', 'pre-receive')
+  mkdirSync(dirname(preReceive), { recursive: true })
+  git(origin, ['config', 'core.hooksPath', dirname(preReceive)])
+  writeFileSync(preReceive, '#!/bin/sh\necho "Fixture refused the branch" >&2\nexit 1\n')
+  chmodSync(preReceive, 0o755)
+  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await push.getByRole('button', { name: 'Push to origin' }).click()
+  await push.getByRole('alert').getByText(/Fixture refused the branch/).waitFor()
+  check('a refused push shows the reason Git gave under the explanation', !git(origin, ['for-each-ref', '--format=%(refname)']) &&
+    await push.getByRole('alert').getByText(/Git could not push the branch/).isVisible() &&
+    (await push.getByRole('alert').textContent()).includes('pre-receive hook declined'))
+  const shot = await app.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.invalidate()
+    await new Promise((done) => setTimeout(done, 300))
+    return (await contents.capturePage()).toPNG().toString('base64')
+  })
+  mkdirSync(join(appDir, '..', '..', '.scratch', 'e2e'), { recursive: true })
+  writeFileSync(join(appDir, '..', '..', '.scratch', 'e2e', 'changes-publish-refused.png'), Buffer.from(shot, 'base64'))
+  await push.getByRole('button', { name: 'Cancel' }).click()
+  writeFileSync(preReceive, '#!/bin/sh\nexit 0\n')
   await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
   await push.getByRole('button', { name: 'Push to origin' }).click()
   await sidebar.getByText('Branch pushed to origin.', { exact: true }).waitFor()
