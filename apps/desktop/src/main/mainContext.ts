@@ -1,5 +1,5 @@
 import { app, type BrowserWindow } from 'electron'
-import type { MailNotNow, MobileAct, SessionCommandAct, SessionMailAct } from '@oyakata/core'
+import { type MailNotNow, MOBILE_PORT, type MobileAct, type SessionCommandAct, type SessionMailAct } from '@oyakata/core'
 import type { CodexWorktreeResult, SpawnReply, StatusSource, TerminalSize } from '../shared/api'
 import type { TrackedStatus } from '../shared/statusTracker'
 import type { Terminal } from './sessionHost'
@@ -120,3 +120,10 @@ export const phoneActs = new WindowActs<MobileAct | SessionMailAct | SessionComm
 
 /** The app's language (see the renderer's i18n.ts), for the few words the main process shows itself. */
 export const ui: { language: 'en' | 'ja' } = { language: 'en' }
+
+/** The phone page's port: fixed, so Tailscale keeps serving it; a development build takes the next one, and a test any it is given. */
+export function mobilePort(): number {
+  const forTest = process.env.OYAKATA_MOBILE_PORT
+  if (forTest !== undefined && /^\d+$/.test(forTest)) return Number(forTest)
+  return MOBILE_PORT + (isDevBuild ? 1 : 0)
+}
