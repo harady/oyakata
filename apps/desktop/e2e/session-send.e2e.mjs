@@ -37,6 +37,8 @@ import { exec } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 const [who, ...args] = process.argv.slice(2)
+// The app also runs the command to ask about sign-in: no start of a session, so it leaves no trace.
+if (args[0] === 'auth' || args[0] === 'login') process.exit(0)
 const out = (what) => join(process.env.OYAKATA_E2E_OUT, who + '.' + what + '.txt')
 // The oyakata command's address for this session, for the test to ask it as this session.
 writeFileSync(join(process.env.OYAKATA_E2E_OUT, 'url.' + process.env.OYAKATA_SESSION_ID + '.txt'), process.env.OYAKATA_CLI_URL ?? '')

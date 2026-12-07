@@ -39,6 +39,8 @@ writeFileSync(
   fakeCodex,
   `import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs'
 const args = process.argv.slice(2)
+// The app also runs the command to ask about sign-in: no start of a session, so it leaves no trace.
+if (args[0] === 'login') process.exit(0)
 if (!args.includes('app-server')) setInterval(() => {}, 1000)
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 let n = 0
@@ -130,6 +132,8 @@ writeFileSync(
   `import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
+// The app also runs the command to ask about sign-in: no start of a session, so it leaves no trace.
+if (args[0] === 'auth') process.exit(0)
 const who = process.env.OYAKATA_SESSION_ID
 const out = (what) => join(process.env.OYAKATA_E2E_OUT, who + '.' + what + '.txt')
 writeFileSync(out('url'), process.env.OYAKATA_CLI_URL ?? '')
