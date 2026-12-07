@@ -33,6 +33,7 @@ import {
 } from '@oyakata/core'
 import type { AgentCheck } from '../shared/api'
 import { canStart, isTestRun, runHidden } from './hiddenRun'
+import { keptAnswers } from './keptAnswers'
 
 const CHECK_TIMEOUT_MS = 20_000
 
@@ -47,8 +48,20 @@ interface Probe {
   output: string
 }
 
-/** Results by vendor and command, until the user asks to check again. */
-const cache = new Map<string, Promise<Probe>>()
+/** Results by vendor and command, until the user asks to check again (or, for Antigravity, they grow old). */
+const cache = keptAnswers<Probe>()
+
+/**
+ * Antigravity's models are what its command answered, not a file it keeps, so a model that came out
+ * since shows only when it is asked again: once the answer is this old, a screen that uses the
+ * models asks again behind it.
+ */
+const MODELS_OLD_MS = 30 * 60_000
+
+/** Whether a new answer says more than the one kept: a failed or empty one leaves the models there were. */
+function tellsOfModels(probe: Probe): boolean {
+  return probe.installed === false || probe.signIn === 'signed-out' || parseAgyModels(probe.output).length > 0
+}
 
 /**
  * Agents whose own CLI is run for a check only when the user picks or opens one of them, not to
@@ -71,6 +84,8 @@ function presence(vendor: VendorId, command: string): Probe {
 export async function checkAgent(vendor: VendorId, command: string, force = false, cwd?: string, light = false): Promise<AgentCheck> {
   const key = `${vendor}\n${command}`
   if (force) cache.delete(key)
+  // Not for a list of the agents (`light`), which shows no models.
+  const renewing = vendor === 'antigravity' && !light && cache.renew(key, MODELS_OLD_MS, () => runProbe(vendor, command, true), tellsOfModels)
   let result = cache.get(key)
   let notRun = false
   if (!result && light && !force && RUN_WHEN_CHOSEN.has(vendor)) {
@@ -85,6 +100,7 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
   const check: AgentCheck = { vendor, command, installed: probe.installed, signIn: probe.signIn, readiness: agentReadiness(vendor, probe), models, defaults }
   if (probe.detail) check.detail = probe.detail
   if (probe.timedOut) check.timedOut = true
+  if (renewing) check.renewing = true
   // Its program is here but it was not asked about sign-in: that is "not asked yet", not "could not tell".
   if (notRun && probe.installed !== false) check.notRun = true
   return check
@@ -112,14 +128,14 @@ export async function signInAnswer(vendor: VendorId, command: string): Promise<s
   return (await result).output
 }
 
-async function runProbe(vendor: VendorId, command: string): Promise<Probe> {
+async function runProbe(vendor: VendorId, command: string, background = false): Promise<Probe> {
   if (!command) return { installed: null, signIn: 'unknown', output: '' }
   // A test run checks only stand-ins, never the agent's own CLI (see isTestRun).
   if (isTestRun() && command === vendorById(vendor).command) return { installed: null, signIn: 'unknown', output: '' }
   // A program that is not here is not started: the shell's own message for it is in the system's language.
   if (!canStart(command)) return { installed: false, signIn: 'unknown', output: '' }
   const args = signInCheckArgs(vendor) ?? ['--version']
-  const { output, code, timedOut } = await runAgentCommand([command, ...args].join(' '))
+  const { output, code, timedOut } = await runAgentCommand([command, ...args].join(' '), background)
   if (timedOut) return { installed: null, signIn: 'unknown', detail: 'The check timed out.', timedOut: true, output: '' }
   if (looksNotFound(output, code)) return { installed: false, signIn: 'unknown', output: '' }
   return { installed: true, signIn: parseSignIn(vendor, output), output }
@@ -151,11 +167,11 @@ export function findCommands(commands: readonly unknown[], force = false): Promi
 }
 
 /** Runs an agent's own command, its output and errors together, with no window ever showing (see hiddenRun.ts). */
-function runAgentCommand(commandLine: string): Promise<{ output: string; code: number | null; timedOut: boolean }> {
+function runAgentCommand(commandLine: string, background = false): Promise<{ output: string; code: number | null; timedOut: boolean }> {
   return new Promise((resolve) => {
     let output = ''
     let timedOut = false
-    const run = runHidden(commandLine, { stderr: true, env: { ...process.env, NO_COLOR: '1' } })
+    const run = runHidden(commandLine, { stderr: true, env: { ...process.env, NO_COLOR: '1' }, background })
     const timer = setTimeout(() => {
       timedOut = true
       run.kill()

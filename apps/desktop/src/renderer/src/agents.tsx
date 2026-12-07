@@ -90,7 +90,15 @@ export function useAgentCheck(
     }
     // Only a new request reads again; the effect above covers the rest.
   }, [reads])
-  return { check, recheck: useCallback(() => setRound((r) => r + 1), []), reread: useCallback(() => setReads((r) => r + 1), []) }
+  const reread = useCallback(() => setReads((r) => r + 1), [])
+  // An old model list is being asked for again behind the screen: read it once it is in, so the
+  // menu that is open shows it.
+  useEffect(() => {
+    if (!check?.renewing) return
+    const timer = setTimeout(reread, 2_000)
+    return () => clearTimeout(timer)
+  }, [check, reread])
+  return { check, recheck: useCallback(() => setRound((r) => r + 1), []), reread }
 }
 
 /** A model ID or alias by the vendor's own name for it ("opus" → "Opus 5.5"), or as it is when unknown. */

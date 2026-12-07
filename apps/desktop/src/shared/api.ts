@@ -97,6 +97,8 @@ export interface AgentCheck {
   detail?: string
   /** The check gave no answer in time (as against one that could not be read). */
   timedOut?: true
+  /** These are from an earlier check, and the CLI is being asked again: check again shortly for its answer. */
+  renewing?: true
 }
 
 /** A repository's worktrees other than its main folder, each with its branch ('' on none). */
