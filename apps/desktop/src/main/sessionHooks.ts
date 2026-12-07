@@ -90,8 +90,8 @@ export function onStatusLine(payload: unknown, sessionId: string): void {
   if (!sessionId || !ptys.has(sessionId)) return
   const info = parseClaudeStatusLineInfo(payload)
   if (!info) return
-  const said = (statusLines.get(sessionId) ?? 0) + 1
-  statusLines.set(sessionId, said)
+  const said = ++statusLinesSaid
+  lastStatusLine.set(sessionId, said)
   const uncounted = claudeStatusLineUncounted(payload)
   if (!uncounted) return tellAgentInfo(sessionId, info)
   // After a compaction it counts nothing until the next reply: its record says what is left.
@@ -99,14 +99,19 @@ export function onStatusLine(payload: unknown, sessionId: string): void {
     .catch(() => null)
     .then((left) => {
       // A later status line has said more meanwhile, or the session is gone.
-      if (statusLines.get(sessionId) !== said || !ptys.has(sessionId)) return
+      if (lastStatusLine.get(sessionId) !== said || !ptys.has(sessionId)) return
       const context = left === null ? undefined : compactedContextUsage(left, uncounted.size)
       tellAgentInfo(sessionId, context ? { ...info, context } : info)
     })
 }
 
-/** How many status lines each session has sent, to tell a reading that is out of date. */
-const statusLines = new Map<string, number>()
+/**
+ * Status lines numbered as they come, from every session: each session's latest, to tell a reading
+ * that is out of date. Counted across sessions, so that one forgotten when its session ended and
+ * started again under the same ID never matches a reading from before.
+ */
+let statusLinesSaid = 0
+export const lastStatusLine = new Map<string, number>()
 
 function tellAgentInfo(sessionId: string, info: AgentInfo): void {
   if (info.context) lastContext.set(sessionId, info.context)
