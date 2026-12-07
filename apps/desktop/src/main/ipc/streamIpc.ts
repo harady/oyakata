@@ -1,14 +1,15 @@
 import { app, type IpcMain } from 'electron'
 import { type ChatAttachment, cleanCodexTurnOverrides, cleanStartingPoint, isPersonsPrompt, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
 import type { CodexSideQuestion } from '../../shared/api'
-import { acpCancel, acpSend, isAcpSession } from '../acpSessions'
+import { acpCancel, acpSend } from '../acpSessions'
 import { appState } from '../appState'
 import { delegated } from '../attention'
 import { streamInterrupt, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
-import { codexFollowUps, codexPlanMode, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexTurnDiff, editCodexFollowUp, isCodexServerSession } from '../codexAppServerSessions'
+import { codexFollowUps, codexPlanMode, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { askCodexSideQuestion, cancelCodexSideQuestion } from '../codexSideQuestion'
 import { movingCodex, unconfirmedCodex } from '../mainContext'
 import { isFullPath } from '../pathChecks'
+import { chatKind } from '../sessionKind'
 
 export function registerStreamIpc(ipcMain: IpcMain): void {
   const cleanChatAttachments = (attachments: unknown): ChatAttachment[] => {
@@ -20,15 +21,20 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown) => {
     if (typeof sessionId !== 'string' || typeof text !== 'string' || movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
     const clean = cleanChatAttachments(attachments)
-    const acp = isAcpSession(sessionId)
-    const codex = !acp && isCodexServerSession(sessionId)
+    const kind = chatKind(sessionId)
+    const acp = kind === 'acp'
+    const codex = kind === 'codex'
     const sent = acp ? acpSend(sessionId, text, clean) : codex ? codexServerSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
     // Files with no words are the person's (another agent sends words). Words say whose they are
     // where no hook does (Claude Code's does).
     if (sent && (text.trim() ? (acp || codex) && isPersonsPrompt(text) : clean.length > 0)) delegated.personPrompted(sessionId)
     return sent
   })
-  ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => typeof sessionId === 'string' && (isAcpSession(sessionId) ? acpCancel(sessionId) : isCodexServerSession(sessionId) ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)))
+  ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => {
+    if (typeof sessionId !== 'string') return false
+    const kind = chatKind(sessionId)
+    return kind === 'acp' ? acpCancel(sessionId) : kind === 'codex' ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)
+  })
   ipcMain.handle('stream:tasks', (_e, sessionId: unknown) => typeof sessionId === 'string' ? streamTasks(sessionId) : [])
   ipcMain.handle('stream:task-output', (_e, sessionId: unknown, taskId: unknown) =>
     typeof sessionId === 'string' && typeof taskId === 'string' ? streamTaskOutput(sessionId, taskId) : null)
