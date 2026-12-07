@@ -8,6 +8,7 @@ import { powerMonitor } from 'electron'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { addRuns, cleanCatchUpMinutes, cleanLaunchOptions, cleanPrecheck, decideDue, nextDue, parseSchedule, quoteShellArg, sessionEnv, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import { withDeadline } from '../shared/childEnd'
 import { runHidden } from './hiddenRun'
 
 /** What starting a run gave: the session it started, or why it did not. */
@@ -194,15 +195,11 @@ function checkFailure(task: ScheduledTask): Promise<string | null> {
     // several commands after the first: so it is given to a shell as one argument.
     const line = process.platform === 'win32' ? task.precheck! : `/bin/sh -c ${quoteShellArg(task.precheck!, process.platform)}`
     const check = runHidden(line, { cwd: task.cwd, env: { ...sessionEnv(process.env), NO_COLOR: '1' } })
-    let timedOut = false
-    const timer = setTimeout(() => {
-      timedOut = true
-      check.kill()
-    }, PRECHECK_MS)
+    const deadline = withDeadline(PRECHECK_MS, () => check.kill())
     check.onData(() => {})
     check.onExit((code) => {
-      clearTimeout(timer)
-      resolve(timedOut ? `did not end in ${PRECHECK_MS / 1000} seconds` : code === 0 ? null : code === null ? 'could not start' : `exit code ${code}`)
+      deadline.cancel()
+      resolve(deadline.timedOut() ? `did not end in ${PRECHECK_MS / 1000} seconds` : code === 0 ? null : code === null ? 'could not start' : `exit code ${code}`)
     })
   })
 }

@@ -4,6 +4,7 @@
 // `agy models`), in the same shell the sessions use, so PATH resolves the
 // same way.
 
+import { killTree, withDeadline } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -176,18 +177,14 @@ export function findCommands(commands: readonly unknown[], force = false): Promi
 function runAgentCommand(commandLine: string): Promise<{ output: string; code: number | null; timedOut: boolean }> {
   return new Promise((resolve) => {
     let output = ''
-    let timedOut = false
     const run = runHidden(commandLine, { stderr: true, env: { ...process.env, NO_COLOR: '1' } })
-    const timer = setTimeout(() => {
-      timedOut = true
-      run.kill()
-    }, CHECK_TIMEOUT_MS)
+    const deadline = withDeadline(CHECK_TIMEOUT_MS, () => run.kill())
     run.onData((chunk) => {
       if (output.length < 64_000) output += chunk.toString('utf8')
     })
     run.onExit((code) => {
-      clearTimeout(timer)
-      resolve({ output, code, timedOut })
+      deadline.cancel()
+      resolve({ output, code, timedOut: deadline.timedOut() })
     })
   })
 }
@@ -204,25 +201,22 @@ function runInShell(commandLine: string): Promise<{ output: string; code: number
       : [process.env.SHELL || '/bin/sh', ['-l', '-c', commandLine]]
   return new Promise((resolve) => {
     let output = ''
-    let timedOut = false
     // stdin is closed, so a CLI that would ask a question gets EOF instead of waiting.
     const child = spawnHidden(file, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NO_COLOR: '1' } })
-    const timer = setTimeout(() => {
-      timedOut = true
-      child.kill()
-    }, CHECK_TIMEOUT_MS)
+    // With what the shell started (on Windows, PowerShell's own programs outlive it otherwise).
+    const deadline = withDeadline(CHECK_TIMEOUT_MS, () => killTree(child, { signal: 'SIGTERM' }))
     const take = (chunk: Buffer) => {
       if (output.length < 64_000) output += chunk.toString('utf8')
     }
     child.stdout?.on('data', take)
     child.stderr?.on('data', take)
     child.on('error', () => {
-      clearTimeout(timer)
-      resolve({ output, code: 127, timedOut })
+      deadline.cancel()
+      resolve({ output, code: 127, timedOut: deadline.timedOut() })
     })
     child.on('close', (code) => {
-      clearTimeout(timer)
-      resolve({ output, code, timedOut })
+      deadline.cancel()
+      resolve({ output, code, timedOut: deadline.timedOut() })
     })
   })
 }

@@ -37,7 +37,8 @@ import type { AgentEvent } from '../shared/api'
 import { startHookServer, type HookKeys } from './hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { StatusTracker } from '../shared/statusTracker'
-import { spawnHidden, spawnSyncHidden } from '../shared/hiddenChild'
+import { killTreesSync } from '../shared/childEnd'
+import { spawnHidden } from '../shared/hiddenChild'
 import {
   CURSOR_ANSWER,
   CURSOR_ANSWER_MS,
@@ -198,33 +199,9 @@ function send(message: FromHost): void {
   if (client && !client.destroyed) client.write(messageLine(message))
 }
 
-/**
- * Ends terminals' processes and everything they started (an agent, the servers it runs): the
- * whole tree, which ending the terminal alone does not reach.
- */
-function endTrees(pids: number[]): void {
-  if (!pids.length) return
-  if (process.platform === 'win32') {
-    // Given time to finish: cut short, it would leave an agent running with no app (a busy
-    // computer can take long to end a whole tree). The host is ending anyway.
-    spawnSyncHidden('taskkill', ['/F', '/T', ...pids.flatMap((pid) => ['/PID', String(pid)])], { stdio: 'ignore', timeout: 30_000 })
-    return
-  }
-  for (const pid of pids) {
-    // A terminal's process leads a group of its own.
-    for (const target of [-pid, pid]) {
-      try {
-        process.kill(target, 'SIGKILL')
-      } catch {
-        // Ended already.
-      }
-    }
-  }
-}
-
 /** Stops every terminal with all it started, removes the info file if it is still this host's, and ends. */
 function end(code: number): void {
-  endTrees([...terminals.values()].map((r) => r.p.pid))
+  killTreesSync([...terminals.values()].map((r) => r.p.pid))
   terminals.clear()
   try {
     const info = JSON.parse(readFileSync(infoFile, 'utf8')) as Partial<HostInfo>
@@ -329,7 +306,7 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
       cwd: spawn.cwd,
       env: spawn.env,
       stdio: ['pipe', 'pipe', 'pipe'],
-      // Elsewhere it leads a group of its own, so that ending it ends what it started (endTrees).
+      // Elsewhere it leads a group of its own, so that ending it ends what it started (killTreesSync).
       detached: process.platform !== 'win32',
     })
   } catch (err) {
@@ -352,7 +329,7 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
         if (child.stdin && !child.stdin.destroyed) child.stdin.write(d)
       },
       resize: () => {},
-      kill: () => endTrees([pid]),
+      kill: () => killTreesSync([pid]),
     }
     const r: Running = { pid: proc.pid, p: proc, kind: 'pipe', cwd: spawn.cwd, cols: 0, rows: 0, kept: new OutputTail(), agent: false, agentEnded: false, markTail: '', status }
     lastEvents.delete(id)
@@ -510,7 +487,7 @@ function handle(socket: Socket, raw: unknown): void {
       const wanted = new Set(m.ids.filter((x): x is string => typeof x === 'string'))
       const gone = [...terminals].filter(([id]) => toldOf.has(id) && !wanted.has(id))
       for (const [id] of gone) terminals.delete(id)
-      endTrees(gone.map(([, r]) => r.p.pid))
+      killTreesSync(gone.map(([, r]) => r.p.pid))
       return
     }
     case 'stop':

@@ -11,6 +11,7 @@
 // started after it is read find their CLIs by it. Not on Windows, where programs get the PATH the
 // system keeps.
 
+import { killTree, withDeadline } from '../shared/childEnd.ts'
 import { spawnHidden } from '../shared/hiddenChild.ts'
 
 /** How long the shell may take to start before the app goes on without its environment. */
@@ -47,7 +48,7 @@ export function readShellEnv(shell: string, execPath: string, timeoutMs = SHELL_
     const finish = (env: Record<string, string> | null) => {
       if (done) return
       done = true
-      clearTimeout(timer)
+      deadline.cancel()
       resolve(env)
     }
     let child: ReturnType<typeof spawnHidden>
@@ -60,15 +61,11 @@ export function readShellEnv(shell: string, execPath: string, timeoutMs = SHELL_
     } catch {
       return resolve(null)
     }
-    const timer = setTimeout(() => {
-      try {
-        // The shell and what its startup files started.
-        if (child.pid) process.kill(-child.pid, 'SIGKILL')
-      } catch {
-        child.kill('SIGKILL')
-      }
+    const deadline = withDeadline(timeoutMs, () => {
+      // The shell and what its startup files started.
+      killTree(child, { group: true })
       finish(null)
-    }, timeoutMs)
+    })
     child.stdout?.on('data', (d: Buffer) => (output += d.toString()))
     child.on('error', () => finish(null))
     child.on('close', () => finish(parseShellEnv(output)))
