@@ -43,7 +43,10 @@ const codex = (state = 'ok') => ({
 writeFileSync(fixture, JSON.stringify([claude, codex()]))
 // Claude Code's settings folder is a temporary one, so a stand-in answers the sign-in check as signed in.
 const fakeClaude = join(userData, 'fake-claude.mjs')
-writeFileSync(fakeClaude, `process.stdout.write(JSON.stringify({ loggedIn: true }) + '\\n')\n`)
+// Asked for text, it names the plan in its own words (a name the app does not know), beside the account.
+writeFileSync(fakeClaude, `process.stdout.write(process.argv.includes('--text')
+  ? 'Login method: Claude Orbit account\\nEmail: someone@example.com\\n'
+  : JSON.stringify({ loggedIn: true, subscriptionType: 'max' }) + '\\n')\n`)
 const fakeCodex = join(userData, 'fake-codex.mjs')
 // Asked as `app-server`, it answers the usage questions and records that it was started.
 const codexRan = join(userData, 'codex-ran')
@@ -322,6 +325,10 @@ try {
   }
   for (let i = 0; i < 200 && codexSaved()?.state !== 'ok'; i++) await signedOut.waitForTimeout(100)
   check('Codex is asked for its usage through its app-server', codexSaved()?.windows[0]?.usedPercent === 61 && codexRuns() === 1, `${codexRuns()} ${JSON.stringify(codexSaved())}`)
+  const usageFile = () => readFileSync(join(userData, 'usage.json'), 'utf8')
+  for (let i = 0; i < 200 && !usageFile().includes('Orbit'); i++) await signedOut.waitForTimeout(100)
+  check("the plan is named in Claude Code's own words", JSON.parse(usageFile()).find((r) => r.vendor === 'claude')?.plan === 'Orbit', usageFile())
+  check('and nothing else of that answer is kept', !usageFile().includes('example.com'))
   await app.close()
 
   writeFileSync(join(agyHome, 'antigravity-oauth-token'), '')
