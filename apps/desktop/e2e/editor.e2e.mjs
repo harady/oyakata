@@ -121,7 +121,21 @@ try {
         cell.textContent.trim() && getComputedStyle(cell).color === expected.color)
     sample.remove()
     return matched
-  })))
+  })), await page.evaluate(() => {
+    const terminal = document.querySelector('.pane .xterm')
+    const selection = terminal?.querySelector('.xterm-selection > div')
+    const sample = document.createElement('span')
+    sample.style.cssText = 'position:fixed;visibility:hidden;forced-color-adjust:none;background:Highlight;color:HighlightText'
+    document.body.appendChild(sample)
+    const expected = getComputedStyle(sample)
+    const seen = JSON.stringify({
+      Highlight: expected.backgroundColor, HighlightText: expected.color,
+      selection: selection ? getComputedStyle(selection).backgroundColor : null,
+      text: [...new Set([...(terminal?.querySelectorAll('.xterm-rows span') ?? [])].filter((c) => c.textContent.trim()).map((c) => getComputedStyle(c).color))],
+    })
+    sample.remove()
+    return seen
+  }))
   await shot('editor-terminal-forced-selection.png')
   await page.emulateMedia({ forcedColors: 'none', colorScheme: 'no-preference' })
   await page.locator('.pane').click({ position: { x: 40, y: 80 } })

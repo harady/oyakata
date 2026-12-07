@@ -484,10 +484,11 @@ try {
   check('and is kept unread', await settle(async () => sessionOf('s_main').unread === true))
   // Looked at from the main process: the driver does not follow a page that crashed.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.reload())
+  // Asked while the page still loads, the frame may be gone: not shown yet, asked again.
   const unreadRow = () =>
     app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].webContents.executeJavaScript("[...document.querySelectorAll('.sidebar .session')].some((e) => e.textContent.includes('Main work') && e.classList.contains('unread'))"),
-    )
+    ).catch(() => false)
   check('the page loaded again shows it unread', await settle(unreadRow, 20_000))
   cue('s_main', 'turn')
   await new Promise((r) => setTimeout(r, 1500))
