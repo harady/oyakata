@@ -10,6 +10,8 @@ Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one wind
 
 [Download for Windows](https://github.com/harady/oyakata/releases/latest) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
 
+![The Oyakata window: workbenches and sessions in the sidebar, and three sessions from different folders side by side.](docs/images/workbench.png)
+
 ## Why
 
 Vendor apps let you arrange sessions freely, but run only their own vendor's agent. Multi-agent tools run every vendor's CLI, but tie the screen to a single worktree, so you can't put a session from another project next to the one you are watching. Oyakata takes the good half of each.
