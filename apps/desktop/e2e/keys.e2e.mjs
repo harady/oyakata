@@ -15,6 +15,9 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
+// The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
+const RECENT = Date.now() - 3_600_000
+
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
 const shotsDir = join(repo, '.scratch', 'e2e')
@@ -27,7 +30,7 @@ writeFileSync(waiter, "process.stdout.write('stand-in agent ready\\r\\n'); proce
 // Use a repository with no worktree named after the search query.
 const project = join(userData, 'project')
 execFileSync('git', ['init', '--quiet', '-b', 'main', project], { cwd: userData, windowsHide: true })
-const shell = (name, i) => ({ id: `s_${name}`, vendor: 'shell', cwd: project, title: `Shell ${name}`, createdAt: i, lastActiveAt: 100 + i })
+const shell = (name, i) => ({ id: `s_${name}`, vendor: 'shell', cwd: project, title: `Shell ${name}`, createdAt: i, lastActiveAt: RECENT + 100 + i })
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -35,7 +38,7 @@ writeFileSync(
     sessions: [
       shell('alpha', 1),
       shell('beta', 2),
-      { id: 's_claude', vendor: 'claude', cwd: project, title: 'Agent work', createdAt: 3, lastActiveAt: 103 },
+      { id: 's_claude', vendor: 'claude', cwd: project, title: 'Agent work', createdAt: 3, lastActiveAt: RECENT + 103 },
       { ...shell('gamma', 4), cwd: appDir },
       ...Array.from({ length: 4 }, (_, i) => shell(`extra-${i}`, i + 5)),
     ],

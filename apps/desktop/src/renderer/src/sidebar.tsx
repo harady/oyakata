@@ -10,6 +10,11 @@ import {
   folderName,
   listedSessions,
   setSessionPinned,
+  setSessionFolded,
+  sessionsBehindMore,
+  putBehindMore,
+  isQuiet,
+  staysListed,
   groupSessions,
   DEFAULT_LIST_VIEW,
   parseListView,
@@ -62,6 +67,10 @@ function saveSidebarKeys(key: string, keys: string[]): void {
 
 // How the sidebar groups, sorts and filters sessions, also a view preference of this window.
 const LIST_VIEW_KEY = 'oyakata.listView'
+
+// A project's "Show more", opened: this many sessions at first, and this many more each time asked.
+const MORE_FIRST = 10
+const MORE_STEP = 25
 
 function loadListView(): ListView {
   return parseListView(loadJson(LIST_VIEW_KEY) ?? null)
@@ -145,6 +154,10 @@ export function Sidebar(props: {
   const [sessionsPointerOver, setSessionsPointerOver] = useState(false)
   const [sessionsPressed, setSessionsPressed] = useState(false)
   const shownOrder = useRef<{ basis: string; groups: string[]; rows: Map<string, string[]> } | null>(null)
+  // What was behind "Show more", and what of it was on screen: held with the order, for the same reason.
+  const shownBehind = useRef<{ basis: string; behind: ReadonlySet<string>; onScreen: ReadonlySet<string> } | null>(null)
+  /** How many more than the first ten an opened "Show more" lists, by group. */
+  const [moreShown, setMoreShown] = useState<Record<string, number>>({})
   useEffect(() => {
     if (!sessionsPressed) return
     const release = () => setSessionsPressed(false)
@@ -263,7 +276,7 @@ export function Sidebar(props: {
   }
   // What the user chose (the view, a pin, a move under another, a session added or removed) shows at once;
   // only the movement that comes of activity (what was last active) waits for the pointer to leave.
-  const orderBasis = JSON.stringify([listView, pullFilter, listed.map((s) => [s.id, s.pinned, s.archived, s.nestedUnder])])
+  const orderBasis = JSON.stringify([listView, pullFilter, listed.map((s) => [s.id, s.pinned, s.archived, s.nestedUnder, s.foldedAt])])
   if (sessionsPointerOver || sessionsPressed || rowMenu) {
     // Keep the order last shown; what is new goes to the end of its group until the pointer leaves.
     const kept = shownOrder.current
@@ -283,9 +296,36 @@ export function Sidebar(props: {
   if (!(sessionsPointerOver || sessionsPressed || rowMenu) || shownOrder.current?.basis !== orderBasis) {
     shownOrder.current = { basis: orderBasis, groups: groups.map((g) => g.key), rows: new Map(groups.map((g) => [g.key, g.sessions.map((s) => s.id)])) }
   }
+  // Quiet sessions go behind their project's "Show more". Not in the other groupings, nor while the
+  // list is narrowed to a status or a pull request state: what was asked for is all shown.
+  const foldsQuiet = listView.groupBy === 'folder' && !listView.statusFilter && !pullFilter
+  const behindNow = new Set(foldsQuiet ? groups.flatMap((g) => [...sessionsBehindMore(g.sessions, statusOf, Date.now())]) : [])
+  const onScreenNow = [...behindNow].filter((id) => props.shownSessionIds.has(id))
+  const heldBehind = (sessionsPointerOver || sessionsPressed || rowMenu) && shownBehind.current?.basis === orderBasis ? shownBehind.current : null
+  const behind: ReadonlySet<string> = heldBehind?.behind ?? behindNow
+  // One on screen stays in sight with "Show more" closed.
+  const keptInSight: ReadonlySet<string> = new Set([...(heldBehind?.onScreen ?? []), ...onScreenNow])
+  shownBehind.current = { basis: orderBasis, behind, onScreen: keptInSight }
+  /** A group's rows: those in its list, then those behind "Show more" that are shown. */
+  const splitGroup = (group: (typeof groups)[number]) => {
+    const quiet = group.sessions.filter((s) => behind.has(s.id))
+    const open = isFolded(`open:more:${group.key}`)
+    const limit = MORE_FIRST + (moreShown[group.key] ?? 0)
+    return {
+      open,
+      main: group.sessions.filter((s) => !behind.has(s.id) || (!open && keptInSight.has(s.id))),
+      more: open ? quiet.filter((s, i) => i < limit || keptInSight.has(s.id)) : [],
+      // What the button counts: closed, those it would bring out; open, all that are behind it.
+      count: open ? quiet.length : quiet.filter((s) => !keptInSight.has(s.id)).length,
+      rest: open ? quiet.filter((s, i) => i >= limit && !keptInSight.has(s.id)).length : 0,
+    }
+  }
   const visibleWorktreeRows = groups
     .filter((group) => !group.label || !isFolded(group.key))
-    .flatMap((group) => group.sessions.filter((s) => s.worktree).map((s) => s.id))
+    .flatMap((group) => {
+      const { main, more } = splitGroup(group)
+      return [...main, ...more].filter((s) => s.worktree).map((s) => s.id)
+    })
   const selectedHere = visibleWorktreeRows.filter((id) => selectedWorktreeRows.includes(id))
   const clickSession = (event: ReactMouseEvent<HTMLButtonElement>, session: Session) => {
     const toggle = event.ctrlKey || event.metaKey
@@ -662,7 +702,36 @@ export function Sidebar(props: {
                   )}
                   {!folded && (
                     <ul className="sessions">
-                      {nestStartedSessions(g.sessions).map(({ session: s, depth: startedDepth }) => {
+                      {(() => {
+                        const { open, main, more, count, rest } = splitGroup(g)
+                        return [
+                          ...nestStartedSessions(main),
+                          ...(count ? [{ button: 'toggle' as const, open, count }] : []),
+                          ...nestStartedSessions(more),
+                          ...(rest ? [{ button: 'next' as const, open, count: Math.min(rest, MORE_STEP) }] : []),
+                        ]
+                      })().map((row) => {
+                        if ('button' in row) {
+                          return (
+                            <li key={`more:${row.button}`} className="more-sessions">
+                              <button
+                                type="button"
+                                aria-expanded={row.button === 'toggle' ? row.open : undefined}
+                                onClick={() => {
+                                  if (row.button === 'next') setMoreShown((previous) => ({ ...previous, [g.key]: (previous[g.key] ?? 0) + MORE_STEP }))
+                                  else {
+                                    // Closed, it opens at the first ten again.
+                                    setMoreShown(({ [g.key]: _shown, ...others }) => others)
+                                    toggleFolded(`open:more:${g.key}`)
+                                  }
+                                }}
+                              >
+                                {row.button === 'next' ? t('Show {n} more', { n: row.count }) : row.open ? t('Show less') : t('Show more ({n})', { n: row.count })}
+                              </button>
+                            </li>
+                          )
+                        }
+                        const { session: s, depth: startedDepth } = row
                         const status = statusOf(s.id)
                         const shownIn = workbenchesShowing(props.state, s.id)
                         const shownInWorkbenches = props.state.workbenches.filter((w) => sessionsInLayout(w.layout).includes(s.id))
@@ -901,6 +970,11 @@ export function Sidebar(props: {
           onTakeOut={nestedParents.has(menuSession.id) ? () => props.update((st) => setSessionsParent(st, [menuSession.id], '')) : undefined}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
           onTogglePin={() => props.update((s) => setSessionPinned(s, menuSession.id, !menuSession.pinned))}
+          // Offered in the project list only. A week-quiet one comes back by being used or pinned, not from here.
+          more={!foldsQuiet || menuSession.archived || staysListed(menuSession, statusOf(menuSession.id)) || isQuiet(menuSession, Date.now()) ? undefined : {
+            behind: putBehindMore(menuSession),
+            toggle: () => props.update((s) => setSessionFolded(s, menuSession.id, putBehindMore(menuSession) ? null : Date.now())),
+          }}
           onSleepWorktree={worktreeCanSleep && menuWorktreePath ? () => {
             if (!confirm(t('Put this worktree to sleep? Its running sessions stop. Select a session to start it again.'))) return
             void window.oyakata.sleepWorktree(menuSession.id, menuWorktreePath).then((ids) => {
