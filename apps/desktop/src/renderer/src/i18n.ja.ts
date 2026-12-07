@@ -603,7 +603,6 @@ export const ja: Readonly<Record<string, string>> = {
   'Open in browser': 'ブラウザーで開く',
   'Enter a local HTTP or HTTPS URL without credentials, a query, or a fragment.': '認証情報、クエリ、フラグメントを含まないローカルの HTTP または HTTPS URL を入力してください。',
   Completed: '完了',
-  Stopped: '停止済み',
   'Jump to the latest': '最新へ',
   '{caller} started {title}': '「{caller}」が「{title}」を始めました',
   'Scheduled: {name}': '予定：{name}',
