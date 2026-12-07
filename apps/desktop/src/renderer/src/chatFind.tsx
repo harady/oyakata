@@ -237,8 +237,8 @@ export function ChatFind(props: {
         }}
       />
       <span className="ts-count" aria-live="polite">{count}</span>
-      <button className="mini" aria-label={t('Previous match')} disabled={!active} onClick={() => step(-1)}>↑</button>
-      <button className="mini" aria-label={t('Next match')} disabled={!active} onClick={() => step(1)}>↓</button>
+      <button className="mini" aria-label={t('Previous match')} title={t('Previous match')} disabled={!active} onClick={() => step(-1)}>↑</button>
+      <button className="mini" aria-label={t('Next match')} title={t('Next match')} disabled={!active} onClick={() => step(1)}>↓</button>
       <button className="mini" title={t('Close (Esc)')} aria-label={t('Close')} onClick={onClose}>×</button>
     </div>
   )
