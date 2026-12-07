@@ -1,5 +1,5 @@
 import { app, type BrowserWindow } from 'electron'
-import { type MailNotNow, MOBILE_PORT, type MobileAct, type SessionCommandAct, type SessionMailAct } from '@oyakata/core'
+import { type MailNotNow, MOBILE_PORT, type MobileAct, type SessionCommandAct, type SessionMailAct, type StatePatch } from '@oyakata/core'
 import type { CodexWorktreeResult, SpawnReply, StatusSource, TerminalSize } from '../shared/api'
 import type { TrackedStatus } from '../shared/statusTracker'
 import type { Terminal } from './sessionHost'
@@ -73,6 +73,11 @@ export const codexSessions = new Set<string>()
 /** To every window's page. */
 export function send(channel: string, ...args: unknown[]): void {
   for (const w of openWindows()) w.win.webContents.send(channel, ...args)
+}
+
+/** A change to the saved state, to every window's page but the one it came from, each told how much it has applied. */
+export function sendStatePatch(patch: StatePatch, except?: AppWindow): void {
+  for (const w of openWindows()) if (w !== except) w.win.webContents.send('state:patched', patch, w.applied)
 }
 
 /**

@@ -28,7 +28,7 @@ import { goOnTurn, readSystemRoom } from '../goOnTurns'
 import { watchGrokConversation } from '../grokWatch'
 import { registerHtmlPreview } from '../htmlPreview'
 import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
-import { type AppWindow, appWindows, closesToTray, ending, hiddenWindow, isDevBuild, mobilePort, movingCodex, openWindows, phoneActs, ptys, send, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf } from '../mainContext'
+import { type AppWindow, appWindows, closesToTray, ending, hiddenWindow, isDevBuild, mobilePort, movingCodex, openWindows, phoneActs, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf } from '../mainContext'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
 import { scheduledDone, scheduledQueue } from '../pageActs'
 import { previewProjectRoot, sessionPath } from '../pathChecks'
@@ -99,7 +99,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (Object.keys(set).length) passed.set = set
     else delete passed.set
     // Only what the other windows have to take (a switch of workbench is this window's own).
-    if (Object.keys(passed).length) for (const w of openWindows()) if (w !== from) w.win.webContents.send('state:patched', passed, w.applied)
+    if (Object.keys(passed).length) sendStatePatch(passed, from)
     settleWindows()
   }
 
@@ -161,7 +161,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (next === current) return
     keepState(next)
     const patch: StatePatch = { set: { settings: next.settings } }
-    for (const w of openWindows()) w.win.webContents.send('state:patched', patch, w.applied)
+    sendStatePatch(patch)
   })
 
   ipcMain.handle('dialog:pickFolder', async (e) => {

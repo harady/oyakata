@@ -87,6 +87,7 @@ import {
   openWindows,
   ptys,
   send,
+  sendStatePatch,
   sessionFolders,
   statuses,
   terminalWindows,
@@ -271,7 +272,7 @@ async function resumeClaudeFromLaunch(id: string | null): Promise<void> {
   const patch = diffState(parsed ? savedState(parsed) : raw, savedState(resumed.state))
   if (patch) {
     keepState(applyStatePatch(raw, patch))
-    for (const w of openWindows()) w.win.webContents.send('state:patched', patch, w.applied)
+    sendStatePatch(patch)
   }
   // The window showing a workbench that holds it, else the leading one (made again when folded).
   const holders = new Set(state.workbenches.filter((w) => paneHolding(w.layout, sessionId)).map((w) => w.id))
@@ -530,7 +531,7 @@ app.whenReady().then(async () => {
   startTelemetry(appState)
   // Each page is told when the tasks or their runs change.
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
-    for (const w of openWindows()) w.win.webContents.send('scheduled:changed')
+    send('scheduled:changed')
   })
   // The windows open when the app last went, each where it was, showing its workbench.
   for (const k of windowsToOpen()) createWindow(k.workbenchId, { place: k })
