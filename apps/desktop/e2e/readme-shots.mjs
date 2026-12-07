@@ -24,6 +24,10 @@ mkdirSync(out, { recursive: true })
 const userData = tempFolder()
 const claudeConfig = join(userData, 'claude-config')
 const codexHome = join(userData, 'codex-home')
+// Every agent's own folder is a temporary one: nothing of the computer's real sign-ins or usage
+// can reach the picture.
+const grokHome = join(userData, 'grok-home')
+const antigravityHome = join(userData, 'antigravity-home')
 const projects = join(userData, 'projects')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Sample', '-c', 'user.email=sample@example.test', '-c', 'commit.gpgSign=false', ...args], { cwd, windowsHide: true, encoding: 'utf8' }).trim()
@@ -248,7 +252,7 @@ const until = async (fn, ms = 20_000) => {
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1', CLAUDE_CONFIG_DIR: claudeConfig, CODEX_HOME: codexHome },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1', CLAUDE_CONFIG_DIR: claudeConfig, CODEX_HOME: codexHome, GROK_HOME: grokHome, OYAKATA_ANTIGRAVITY_HOME: antigravityHome },
 })
 let failed = false
 try {
