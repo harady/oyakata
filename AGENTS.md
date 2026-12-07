@@ -4,7 +4,7 @@ Instructions for AI coding agents working in this repository. `CLAUDE.md` import
 
 ## What this is
 
-Oyakata is a desktop workbench for running coding agents from any vendor side by side. Read [README.md](README.md) and [docs/requirements.md](docs/requirements.md) before making changes.
+Oyakata is a desktop workbench for running coding agents from any vendor side by side. Read [README.md](README.md), [docs/features.md](docs/features.md) and [docs/requirements.md](docs/requirements.md) before making changes.
 
 ## This is a public, open-source repository
 

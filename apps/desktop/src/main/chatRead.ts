@@ -1,7 +1,7 @@
 // Finding and reading a vendor's conversation file. Done in the chat worker (chatWorker.ts) for the
 // chat view and what it asks for, so that reading and parsing a long conversation never holds up
 // the main process; the main process itself only finds a file (`conversationFile`) and reads the
-// end of a Codex one (`readCodexInfo`).
+// end of one (`readCodexInfo`, `readClaudeCompacted`).
 //
 // Claude Code writes `<config dir>/projects/<folder>/<session id>.jsonl`;
 // Codex writes `<CODEX_HOME>/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`.
@@ -12,8 +12,9 @@
 
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { open } from 'node:fs/promises'
 import { join } from 'node:path'
-import { codexRolloutInfo, isValidVendorSessionId, parseClaudeTranscriptLine, parseCodexRolloutLine, type AgentInfo, type ChatEntry } from '@oyakata/core'
+import { claudeTokensSinceCompaction, codexRolloutInfo, isValidVendorSessionId, parseClaudeTranscriptLine, parseCodexRolloutLine, type AgentInfo, type ChatEntry } from '@oyakata/core'
 import type { ChatPart } from '../shared/api'
 import { withImageAddresses } from './chatImages.ts'
 
@@ -429,6 +430,33 @@ export function readCodexInfo(vendorSessionId: string): AgentInfo | null {
     return codexRolloutInfo(start > 0 ? lines.slice(1) : lines)
   } finally {
     closeSync(fd)
+  }
+}
+
+/** The most of a Claude Code record read for its last compaction: what is written after one is well within it. */
+const COMPACTED_READ = 4 * 1024 * 1024
+
+/**
+ * The tokens left by the compaction a Claude Code conversation ends in, or null when it does not
+ * end in one. Read from the end of its file, a little first, without holding up the main process.
+ */
+export async function readClaudeCompacted(vendorSessionId: string): Promise<number | null> {
+  const path = conversationFile('claude', vendorSessionId)
+  if (!path) return null
+  const file = await open(path, 'r')
+  try {
+    const { size } = await file.stat()
+    for (let take = 256 * 1024; ; take *= 4) {
+      const start = Math.max(0, size - take)
+      const buf = Buffer.alloc(size - start)
+      const { bytesRead } = await file.read(buf, 0, buf.length, start)
+      const lines = buf.subarray(0, bytesRead).toString('utf8').split('\n')
+      // Starting in the middle of the file, the first line is cut.
+      const found = claudeTokensSinceCompaction(start > 0 ? lines.slice(1) : lines)
+      if (found !== undefined || start === 0 || take >= COMPACTED_READ) return found ?? null
+    }
+  } finally {
+    await file.close()
   }
 }
 

@@ -20,6 +20,7 @@ import {
   parseCliArgs,
   type CliReply,
   type CliInventoryRequest,
+  type ScheduleAddRequest,
   type SessionListRequest,
   type SessionRenameOtherRequest,
   type SessionReadRequest,
@@ -33,6 +34,7 @@ import { installWindowsLauncher } from '../shared/windowsLauncher'
 import { runAsk } from './ask'
 import { inspectWorktrees } from './cliWorktrees'
 import { prepareFileCommand } from './cliFiles'
+import { scheduleCommand } from './cliSchedule'
 
 /** Writes the launchers and the script. Returns the folder to put on PATH, or null if it cannot be written. */
 export function installCli(userData: string, platform: string): string | null {
@@ -124,6 +126,12 @@ export function handleCli(
     )
   }
   if (read.kind === 'debug-profile') return Promise.resolve(profile(read.seconds))
+  if (read.kind === 'schedule') {
+    if (read.action !== 'add') return scheduleCommand(sessionId, read, agentEnded(sessionId))
+    return addedTask(read, folderOf(sessionId), typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined).then((ready) =>
+      'ok' in ready ? ready : scheduleCommand(sessionId, read, agentEnded(sessionId), ready.folder, ready.prompt),
+    )
+  }
   if (read.kind === 'inventory') {
     const home = folderOf(sessionId)
     const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : home
@@ -185,6 +193,24 @@ export function handleCli(
     return isFolder(folder).then((there) => (there ? fromWindow({ ...parsed, cwd: folder }) : { ok: false, message: `oyakata: the folder is not there: ${folder}` }))
   }
   return fromWindow(parsed)
+}
+
+/**
+ * The folder and prompt of `oyakata schedule add`, as typed in a shell (from where the command runs),
+ * both found to be there; or why not. `home`: the session's folder, the default.
+ */
+async function addedTask(request: ScheduleAddRequest, home: string | undefined, from: string | undefined): Promise<{ folder: string; prompt: string } | CliReply> {
+  const full = (path: string) => (isAbsolute(path) ? resolve(path) : from ? resolve(from, path) : null)
+  const folder = request.cwd === undefined ? (home ? resolve(home) : null) : full(request.cwd)
+  if (!folder) return { ok: false, message: 'oyakata: give --cwd as a full path' }
+  if (isNetworkPath(folder)) return { ok: false, message: 'oyakata: --cwd cannot be a folder on the network' }
+  if (!(await isFolder(folder))) return { ok: false, message: `oyakata: the folder is not there: ${folder}` }
+  if (request.prompt !== undefined) return { folder, prompt: request.prompt }
+  const file = full(request.file!)
+  if (!file) return { ok: false, message: 'oyakata: give --file as a full path' }
+  if (isNetworkPath(file)) return { ok: false, message: 'oyakata: --file cannot be on the network' }
+  const prompt = await readMessageFile(file)
+  return typeof prompt === 'string' ? { folder, prompt } : prompt
 }
 
 /**

@@ -373,6 +373,7 @@ export const ja: Readonly<Record<string, string>> = {
   Fast: '高速',
   Context: 'コンテキスト',
   '{used} of {size} tokens of context used': 'コンテキストを {used} / {size} トークン使っています',
+  'About {used} of {size} tokens after compacting. The next reply gives the full count.': '圧縮後はおよそ {used} / {size} トークンです。全体の数は次の返事で出ます',
   'Compact the conversation': '会話を圧縮する',
   'Could not compact the conversation: {error}': '会話を圧縮できませんでした：{error}',
   'Wait for Codex to open the conversation, then try again.': 'Codex が会話を開いてから、もう一度お試しください。',
@@ -1062,7 +1063,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Start the agent after setup': '準備が終わってから起動する',
   'Not delivered?': '届いていないようです',
   // A sign-in that no longer works.
-  '{agent} could not sign in: its sign-in has expired.': '{agent} のサインインが切れました。',
+  '{agent} is not signed in.': '{agent} にサインインしていません。',
   'Signed in to {agent}.': '{agent} にサインインしました。',
   'Finish signing in in the terminal beside this one.': '隣のターミナルでサインインを進めてください。',
   'Finish signing in in the terminal.': 'ターミナルでサインインを進めてください。',
@@ -1275,11 +1276,10 @@ export const ja: Readonly<Record<string, string>> = {
 
   // Hand off
   'Continue this conversation with another agent, beside this one': 'この会話を、隣に開くほかのエージェントに引き継ぎます',
-  'Hand off to {agent}': '{agent} に引き継ぐ',
   'Pane options': 'パネルの操作',
   '{files} file': '{files} ファイル',
   '{files} files': '{files} ファイル',
-  'Hand off to': '引き継ぎ先',
+  'Hand off to': '引き継ぐ',
   'Continue with': '引き継ぎ先',
   'Opens beside this one in the same folder, with the conversation so far as its first message. This one keeps running.': '同じフォルダで隣に開き、ここまでの会話を最初のメッセージとして渡します。こちらは動き続けます。',
 
@@ -1443,6 +1443,7 @@ export const ja: Readonly<Record<string, string>> = {
   Used: '使用済み',
   Left: '残り',
   'Read the usage again now': '今すぐ使用量を読み直す',
+  'Open the {name} usage page in your browser': '{name} の使用量のページをブラウザで開く',
   'Refreshing…': '読み直しています…',
   Refresh: '読み直す',
   'Clean up archived worktrees…': 'アーカイブ済みの作業ブランチを片づける…',

@@ -18,6 +18,11 @@ export interface ContextUsage {
   size: number
   /** `used` as a share of `size`, 0 to 100. */
   percent: number
+  /**
+   * Counted just after a compaction: the conversation that is left, without what the agent sends
+   * along with it (instructions, tools), which its next reply counts too.
+   */
+  compacted?: true
 }
 
 export interface AgentInfo {
@@ -59,9 +64,47 @@ export function parseClaudeStatusLineInfo(payload: unknown): AgentInfo | null {
     // As Claude Code counts it: what was sent in, cached or not (the reply is not in it yet).
     const used = (num(current.input_tokens) ?? 0) + (num(current.cache_creation_input_tokens) ?? 0) + (num(current.cache_read_input_tokens) ?? 0)
     const context = usage(used, num(window.context_window_size), num(window.used_percentage))
-    if (context) info.context = context
+    if (context) info.context = window.compacted === true ? { ...context, compacted: true } : context
   }
   return Object.keys(info).length ? info : null
+}
+
+/**
+ * A status line with a context window but no count of what is in it: before the first reply of a
+ * run, and from a compaction until the next reply. The conversation's record may know (see
+ * `claudeTokensSinceCompaction`). Null for any other.
+ */
+export function claudeStatusLineUncounted(payload: unknown): { conversationId: string; size: number } | null {
+  const p = obj(payload)
+  const window = obj(p?.context_window)
+  const conversationId = str(p?.session_id)
+  const size = num(window?.context_window_size)
+  return window?.current_usage === null && conversationId && size ? { conversationId, size } : null
+}
+
+/**
+ * The tokens left by a compaction nothing has replied to since, from the last lines of a Claude
+ * Code conversation record. Null when a reply came after it (or the compaction does not say);
+ * undefined when these lines hold neither, so earlier ones are to be read.
+ */
+export function claudeTokensSinceCompaction(lines: readonly string[]): number | null | undefined {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!
+    if (!line.includes('"compact_boundary"') && !line.includes('"usage"')) continue
+    const entry = parse(line)
+    if (!entry || entry.isSidechain === true) continue
+    if (entry.type === 'system' && entry.subtype === 'compact_boundary') return num(obj(entry.compactMetadata)?.postTokens) ?? null
+    const message = obj(entry.message)
+    // A message Claude Code writes itself (a request that failed) counts nothing.
+    if (entry.type === 'assistant' && obj(message?.usage) && message?.model !== '<synthetic>') return null
+  }
+  return undefined
+}
+
+/** The context window as a compaction left it. */
+export function compactedContextUsage(used: number, size: number): ContextUsage | undefined {
+  const context = usage(used, size)
+  return context && { ...context, compacted: true }
 }
 
 /** Claude Code's permission modes as its bottom line names them, at the start of the line. */

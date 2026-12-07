@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   claudePlanName,
+  parseClaudePlanText,
   claudeStatusLineRelay,
   currentWindows,
   formatAgo,
@@ -9,6 +10,7 @@ import {
   windowElapsedPercent,
   windowLengthMs,
   fullestWindow,
+  parseAgyUsage,
   parseClaudeStatusLineUsage,
   parseCodexRateLimits,
   parseGrokBilling,
@@ -144,11 +146,23 @@ test("the relay runs the user's status line, then forwards every payload to the 
 })
 
 test("Claude Code's plan comes from the two fields of its sign-in record that name it", () => {
-  assert.equal(claudePlanName('max', 'default_claude_max_20x'), 'Max 20x')
-  assert.equal(claudePlanName('max', 'default_claude_max_5x'), 'Max 5x')
+  assert.equal(claudePlanName('max', 'default_claude_max_20x'), 'Ultra')
+  assert.equal(claudePlanName('max', 'default_claude_max_5x'), 'Max')
   assert.equal(claudePlanName('max', undefined), 'Max')
   assert.equal(claudePlanName('pro', 'default_claude_ai'), 'Pro')
   assert.equal(claudePlanName(undefined, 'x'), undefined)
+})
+
+test("Claude Code's own name for the plan is read from its status text, and nothing else", () => {
+  const text = (method: string) => `Login method: ${method}\r\nOrganization: Someone's Organization\r\nEmail: someone@example.com\r\n`
+  assert.equal(parseClaudePlanText(text('Claude Ultra account')), 'Ultra')
+  assert.equal(parseClaudePlanText(text('Claude Max account')), 'Max')
+  // A name not known here is shown as it is.
+  assert.equal(parseClaudePlanText(text('Claude Team Premium account')), 'Team Premium')
+  // Another wording, or an older version that does not take --text: the caller falls back to the fields.
+  assert.equal(parseClaudePlanText(text('API key')), undefined)
+  assert.equal(parseClaudePlanText(text('Claude account')), undefined)
+  assert.equal(parseClaudePlanText("error: unknown option '--text'"), undefined)
 })
 
 test("Grok's billing gives the week's credits and the month's spending, and the plan", () => {
@@ -181,12 +195,32 @@ test('a window with a known length says how much of it has passed', () => {
   assert.equal(windowLengthMs('90m'), 90 * 60_000)
   assert.equal(windowLengthMs('Limit'), null)
   assert.equal(windowLengthMs('Month'), null)
-  assert.equal(windowLengthMs('Gemini · Week'), null)
+  assert.equal(windowLengthMs('Gemini · Week'), 7 * day)
+  assert.equal(windowLengthMs('Claude/GPT · 5h'), 5 * 3600_000)
+  assert.equal(windowLengthMs('Gemini · Limit'), null)
+  assert.equal(windowLengthMs('Gemini'), null)
   const now = 1_000_000_000_000
   // A week that resets in 6 days has run 1 of its 7 days.
   assert.equal(Math.round(windowElapsedPercent({ label: 'Week', resetsAt: now + 6 * day }, now)!), 14)
+  assert.equal(Math.round(windowElapsedPercent({ label: 'Gemini · Week', resetsAt: now + 6 * day }, now)!), 14)
+  assert.equal(Math.round(windowElapsedPercent({ label: 'Claude/GPT · 5h', resetsAt: now + 3 * 3600_000 }, now)!), 40)
   assert.equal(windowElapsedPercent({ label: 'Week', resetsAt: null }, now), null)
   assert.equal(windowElapsedPercent({ label: 'Limit', resetsAt: now + day }, now), null)
   assert.equal(windowElapsedPercent({ label: '5h', resetsAt: now - 1000 }, now), 100)
   assert.equal(windowElapsedPercent({ label: '5h', resetsAt: now + 6 * 3600_000 }, now), 0)
+
+  const agy = parseAgyUsage(JSON.stringify({
+    status: 'SUCCESS',
+    command: {
+      name: 'usage',
+      data: {
+        groups: [
+          { name: 'Gemini models', buckets: [{ window: 'weekly', remaining_fraction: 0.7, reset_time: new Date(now + 5 * day).toISOString() }] },
+        ],
+      },
+    },
+  }), now)
+  assert.equal(agy.state, 'ok')
+  assert.equal(agy.windows[0]?.label, 'Gemini · Week')
+  assert.equal(Math.round(windowElapsedPercent(agy.windows[0]!, now)!), 29)
 })

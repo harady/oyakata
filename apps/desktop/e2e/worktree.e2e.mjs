@@ -513,7 +513,9 @@ try {
   // Handed off from a session in a worktree: the new one works there too, and keeps it while it is there.
   await handedRow.click()
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
-  await page.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitemradio', { name: 'Hand off to Codex' }).click()
+  const handOffMenu = page.getByRole('menu', { name: 'Tab', exact: true })
+  await handOffMenu.getByRole('menuitem', { name: 'Hand off to', exact: true }).hover()
+  await handOffMenu.getByRole('menu', { name: 'Hand off to', exact: true }).getByRole('menuitemradio', { name: 'Codex', exact: true }).click()
   check('the session handed off to works in the same worktree', await until(page, async () => saved().sessions.some((s) => s.vendor === 'codex' && s.cwd === handed && s.worktree?.path === handed)), JSON.stringify(saved().sessions.map((s) => [s.vendor, s.cwd === handed, s.worktree?.path === handed])))
   const codex = saved().sessions.find((s) => s.vendor === 'codex' && s.cwd === handed)
   await questions.clear()

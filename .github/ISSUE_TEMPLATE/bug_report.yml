@@ -1,0 +1,42 @@
+name: Bug report
+description: Something in Oyakata does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search the [open issues](https://github.com/harady/oyakata/issues) first. If yours is there, add what you saw to it instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Oyakata, system and agents
+      description: In Oyakata, Help › Copy problem report template copies the version, the operating system and each agent you use with its version. Paste the block under **Oyakata** here.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (optional)
+      description: Help › Save diagnostic bundle… collects the logs into a zip file, and Help › Open logs folder shows them. Look through what you share, remove personal paths, project names and credentials, then drag the file here.

@@ -43,7 +43,10 @@ const codex = (state = 'ok') => ({
 writeFileSync(fixture, JSON.stringify([claude, codex()]))
 // Claude Code's settings folder is a temporary one, so a stand-in answers the sign-in check as signed in.
 const fakeClaude = join(userData, 'fake-claude.mjs')
-writeFileSync(fakeClaude, `process.stdout.write(JSON.stringify({ loggedIn: true }) + '\\n')\n`)
+// Asked for text, it names the plan in its own words (a name the app does not know), beside the account.
+writeFileSync(fakeClaude, `process.stdout.write(process.argv.includes('--text')
+  ? 'Login method: Claude Orbit account\\nEmail: someone@example.com\\n'
+  : JSON.stringify({ loggedIn: true, subscriptionType: 'max' }) + '\\n')\n`)
 const fakeCodex = join(userData, 'fake-codex.mjs')
 // Asked as `app-server`, it answers the usage questions and records that it was started.
 const codexRan = join(userData, 'codex-ran')
@@ -171,6 +174,15 @@ try {
   check('the reset time is on one line', await claudeCard.locator('.usage-reset').first().evaluate((el) => el.getClientRects().length === 1 && getComputedStyle(el).whiteSpace === 'nowrap'))
   check('the plan is shown', (await text(panel.locator('.usage-card[data-vendor="codex"] .usage-plan'))) === 'Plus')
   await shot('usage-2-panel.png')
+  await claudeCard.getByRole('button', { name: 'Open the Claude usage page in your browser' }).click()
+  // A hidden run records what would have been opened instead of handing it to the browser.
+  let opened
+  for (let i = 0; i < 30 && !opened; i++) {
+    opened = await app.evaluate(() => globalThis.oyakataTestOpened)
+    if (!opened) await page.waitForTimeout(100)
+  }
+  check('the card opens the vendor’s own usage page', opened === 'https://claude.ai/code#settings/usage', String(opened))
+  check('and the list stays open', (await panel.count()) === 1)
 
   await panel.getByRole('button', { name: 'Left' }).click()
   check('Left puts the tick at the time left', Math.abs((await claudeCard.locator('.usage-row').nth(1).locator('.usage-tick').evaluate((el) => parseFloat(el.style.left))) - 31.5) < 1)
@@ -257,6 +269,14 @@ try {
   check('Grok Build’s plan is shown', (await text(panel.locator('.usage-card[data-vendor="grok"] .usage-plan'))) === 'SuperGrok')
   const agyPart = bar.locator('.usage-vendor[data-vendor="antigravity"]')
   check('Antigravity follows Used like the other vendors: the tightest group', (await text(agyPart)) === 'Antigravity Claude/GPT ! 88%', await text(agyPart))
+  check('Antigravity has a pace tick and title in the bar', (await agyPart.locator('.usage-tick').count()) === 1 &&
+    (await agyPart.locator('.usage-win').getAttribute('title')) === '88% used · Claude/GPT · Week: 43% elapsed',
+    String(await agyPart.locator('.usage-win').getAttribute('title')))
+  const agyCard = panel.locator('.usage-card[data-vendor="antigravity"]')
+  const agyResets = await agyCard.locator('.usage-reset').allTextContents()
+  check('Antigravity detail shows ticks and elapsed percentage for each window',
+    (await agyCard.locator('.usage-tick').count()) === 4 &&
+    agyResets.length === 4 && agyResets.every((r) => /· \d+% elapsed$/.test(r)), agyResets.join(' | '))
   await panel.getByRole('button', { name: 'Compact' }).click()
   const agyRows = await panel.locator('.usage-card[data-vendor="antigravity"] .usage-row-label').allTextContents()
   check('Antigravity detail shows the four windows even in compact mode', agyRows.join(',') === 'Gemini · 5h,Gemini · Week,Claude/GPT · 5h,Claude/GPT · Week', agyRows.join(','))
@@ -267,6 +287,8 @@ try {
     (await panel.locator('.usage-card[data-vendor="antigravity"] .usage-pct').allTextContents()).join(',') === '75% left,70% left,55% left,12% left')
   await panel.getByRole('button', { name: 'Used' }).click()
   await panel.getByRole('button', { name: 'Detailed' }).click()
+  const pageButtons = await panel.locator('.usage-card').evaluateAll((cs) => cs.map((c) => `${c.dataset.vendor}:${c.querySelectorAll('.usage-page').length}`).sort().join(','))
+  check('each vendor with a usage page on the web has the button', pageButtons === 'antigravity:0,claude:1,codex:1,grok:1', pageButtons)
   check('the usage fixture does not run the Antigravity CLI', !existsSync(agyRan))
   await shot('usage-4-more.png')
 
@@ -322,6 +344,10 @@ try {
   }
   for (let i = 0; i < 200 && codexSaved()?.state !== 'ok'; i++) await signedOut.waitForTimeout(100)
   check('Codex is asked for its usage through its app-server', codexSaved()?.windows[0]?.usedPercent === 61 && codexRuns() === 1, `${codexRuns()} ${JSON.stringify(codexSaved())}`)
+  const usageFile = () => readFileSync(join(userData, 'usage.json'), 'utf8')
+  for (let i = 0; i < 200 && !usageFile().includes('Orbit'); i++) await signedOut.waitForTimeout(100)
+  check("the plan is named in Claude Code's own words", JSON.parse(usageFile()).find((r) => r.vendor === 'claude')?.plan === 'Orbit', usageFile())
+  check('and nothing else of that answer is kept', !usageFile().includes('example.com'))
   await app.close()
 
   writeFileSync(join(agyHome, 'antigravity-oauth-token'), '')

@@ -33,7 +33,7 @@ The first time Oyakata starts, it opens the **New session** page for you. Later,
 
 | Shown beside the agent | Meaning |
 | --- | --- |
-| nothing, or *Default* | Installed and signed in. Ready to start. |
+| nothing | Installed and signed in. Ready to start. (*Default* only marks the agent chosen first, and can stand beside any of the others. Antigravity's sign-in is looked at only once you choose it, so until then it shows nothing.) |
 | **Not signed in** | Installed, but its sign-in is missing. |
 | **Not installed** | The command was not found on this computer. |
 | **Could not check** | The program did not answer, or its answer is not one Oyakata knows. It may still start, and it asks you to sign in when it does. |
@@ -44,7 +44,7 @@ When you choose an agent that cannot start yet, a line under the list says what 
 
 ## 4. Send your first message
 
-Type what you want done in the box at the bottom, then press **Start chat** (Enter). You can leave the box empty and talk once the session opens. **Start in the terminal** (Ctrl+Enter) opens the agent's own terminal instead of the chat; both are views of the same agent, and you can switch between them later.
+Type what you want done in the box at the bottom, then press **Start chat** (Enter). You can leave the box empty and talk once the session opens. The first time a Claude chat starts in a folder Claude Code does not trust yet, it asks **Do you trust the files in this folder?** and your message waits until you answer. **Start in the terminal** (Ctrl+Enter) opens the agent's own terminal instead of the chat; both are views of the same agent, and you can switch between them later.
 
 The chips at the bottom right of the pane show the model, effort and permission mode the agent runs with. Select one to change it.
 

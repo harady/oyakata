@@ -126,16 +126,25 @@ export function parseCodexRateLimits(result: unknown, account: unknown, readAt: 
 }
 
 /**
+ * The plan's name as `claude auth status --text` words it ("Login method: Claude Ultra account"),
+ * or undefined. No other line of the answer is read: they name the account.
+ */
+export function parseClaudePlanText(output: string): string | undefined {
+  return /^Login method:[ \t]*Claude ([\w+][\w+ .-]{0,38}?) account\s*$/m.exec(output)?.[1]
+}
+
+/**
  * Claude Code's plan, from the two fields of its sign-in record that name it ("max" and
- * "default_claude_max_20x"). Nothing else of the record is read.
+ * "default_claude_max_20x"), for when Claude Code does not word it itself (parseClaudePlanText).
+ * Nothing else of the record is read.
  */
 export function claudePlanName(subscriptionType: unknown, rateLimitTier: unknown): string | undefined {
   if (typeof subscriptionType !== 'string' || !subscriptionType) return undefined
   const type = subscriptionType.toLowerCase()
   const tier = typeof rateLimitTier === 'string' ? rateLimitTier.toLowerCase() : ''
   if (type === 'max') {
-    const times = /max_(\d+)x/.exec(tier)?.[1]
-    return times ? `Max ${times}x` : 'Max'
+    // The larger of the two tiers of this kind has a name of its own.
+    return /max_20x/.test(tier) ? 'Ultra' : 'Max'
   }
   const known: Record<string, string> = { pro: 'Pro', free: 'Free', team: 'Team', enterprise: 'Enterprise' }
   return known[type] ?? subscriptionType
@@ -226,13 +235,16 @@ export function usageLevel(percent: number): UsageLevel {
 }
 
 /**
- * How long a window lasts, from its short name (`5h`, `Week`, `Day`, `3d`, `90m`); null when the name says
- * none (`Limit`, `Month`, a vendor's own group): the share of it gone is not known then.
+ * How long a window lasts, from its short name (`5h`, `Week`, `Day`, `3d`, `90m`) or a prefixed
+ * group label (`Gemini · Week`, `Claude/GPT · 5h`); null when the name says none (`Limit`, `Month`):
+ * the share of it gone is not known then.
  */
 export function windowLengthMs(label: string): number | null {
-  if (label === 'Week') return 7 * 24 * 3600_000
-  if (label === 'Day') return 24 * 3600_000
-  const m = /^(\d+)([dhm])$/.exec(label)
+  const sep = label.lastIndexOf(' · ')
+  const span = sep >= 0 ? label.slice(sep + 3) : label
+  if (span === 'Week') return 7 * 24 * 3600_000
+  if (span === 'Day') return 24 * 3600_000
+  const m = /^(\d+)([dhm])$/.exec(span)
   if (!m) return null
   const n = Number(m[1])
   return n > 0 ? n * { d: 24 * 3600_000, h: 3600_000, m: 60_000 }[m[2] as 'd' | 'h' | 'm'] : null

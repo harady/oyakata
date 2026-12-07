@@ -19,6 +19,7 @@ import {
   parseAgyModels,
   parseClaudeAuth,
   parseClaudeModelCatalog,
+  parseClaudePlanText,
   parseCodexModelsCache,
   parseGrokModelsCache,
   parseSignIn,
@@ -84,6 +85,7 @@ function presence(vendor: VendorId, command: string): Probe {
 export async function checkAgent(vendor: VendorId, command: string, force = false, cwd?: string, light = false): Promise<AgentCheck> {
   const key = `${vendor}\n${command}`
   if (force) cache.delete(key)
+  if (force && vendor === 'claude') planNames.delete(command)
   // Not for a list of the agents (`light`), which shows no models.
   const renewing = vendor === 'antigravity' && !light && cache.renew(key, MODELS_OLD_MS, () => runProbe(vendor, command, true), tellsOfModels)
   let result = cache.get(key)
@@ -126,6 +128,26 @@ export async function signInAnswer(vendor: VendorId, command: string): Promise<s
     cache.set(key, result)
   }
   return (await result).output
+}
+
+/** What Claude Code calls the plan, by command. Only the name is kept: the rest of the answer names the account. */
+const planNames = new Map<string, Promise<string | undefined>>()
+
+/**
+ * The plan's name in Claude Code's own words (`claude auth status --text`), so a plan that is renamed
+ * shows its new name as soon as the CLI says it; undefined when the answer has no such line.
+ */
+export function claudePlanText(command: string): Promise<string | undefined> {
+  let result = planNames.get(command)
+  if (!result) {
+    result = runAgentCommand(`${command} auth status --text`).then(({ output, timedOut }) => {
+      // One that did not finish is asked again next time.
+      if (timedOut) planNames.delete(command)
+      return timedOut ? undefined : parseClaudePlanText(output)
+    })
+    planNames.set(command, result)
+  }
+  return result
 }
 
 async function runProbe(vendor: VendorId, command: string, background = false): Promise<Probe> {

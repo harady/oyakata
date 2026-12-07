@@ -80,6 +80,51 @@ Lists the workbenches and the sessions each one shows.
 
 Renames the workbench that shows this session (the one on screen, if it shows the session).
 
+## Scheduled tasks
+
+The same tasks as the app's Scheduled page: an agent started at set times, with a prompt, in a folder, while the app runs. A task added by a command appears on the page, and can be edited there.
+
+### `oyakata schedule list [--json]`
+
+Lists the tasks: when each runs, its agent and folder, its ID, the next time, how the last run went, and its check.
+
+### `oyakata schedule add --name <name> --agent <agent> <when> --prompt <text> [options]`
+
+`<agent>` is `claude`, `codex`, `grok`, `antigravity` or `shell` (for a shell, the prompt is a command it runs). `<when>` is one of these, in the computer's local time:
+
+| `<when>` | Runs |
+| --- | --- |
+| `--hourly <minute>` | Every hour, at that minute. |
+| `--daily <HH:MM>` | Every day. |
+| `--weekdays <HH:MM>` | Monday to Friday. |
+| `--weekly "<mon,thu> <HH:MM>"` | On those days of the week. |
+| `--cron "<five fields>"` | By a cron line. |
+| `--manual` | Only when asked to. |
+
+| Option | Meaning |
+| --- | --- |
+| `--file <path>` | Read the prompt from a UTF-8 file, instead of `--prompt`. |
+| `--cwd <folder>` | Its folder. Default: this session's. It must exist. |
+| `--model <model>`, `--effort <level>`, `--permission <mode>` | What each run starts with. |
+| `--precheck <command>` | A short command run in the folder before each scheduled run. One that ends with an error skips that run. |
+
+```
+oyakata schedule add --name "Morning check" --agent claude --weekdays 09:00 --prompt "Summarize what changed since yesterday"
+oyakata schedule add --name "New commits" --agent codex --cron "0 */2 * * *" --file review.md --precheck "node has-new-commits.js"
+```
+
+### `oyakata schedule pause|resume|remove|run <name or ID>`
+
+Pauses, resumes or removes a task, or runs it now (without its check).
+
+A task runs later with nobody asking, so it never lets a session do more than it may:
+
+- A task added by a command keeps a permission mode no looser than that session's.
+- `--precheck`, and a task for a shell or for an agent with no permission mode, are accepted only from a session that never asks.
+- A session runs or resumes only a task that may do no more than it may.
+
+Adding and running tasks is limited like starting sessions: at most 3 a minute from one session, and 5 from all.
+
 ## Asking another agent
 
 ### `oyakata ask --agent <codex|grok|antigravity> [options] <question>`
