@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime } from './testClock.mjs'
-import { tempFolder } from './testData.mjs'
+import { rootArgs, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -182,7 +182,7 @@ const appEnv = {
 let nextPort = 9950 + Math.floor(Math.random() * 40)
 const launch = async (keep) => {
   const port = nextPort++
-  const proc = spawn(electronPath, [appDir, `--remote-debugging-port=${port}`], {
+  const proc = spawn(electronPath, [appDir, ...rootArgs, `--remote-debugging-port=${port}`], {
     env: { ...appEnv, ...(keep ? { OYAKATA_KEEP_SESSIONS: '1' } : {}) },
     stdio: 'ignore',
   })
