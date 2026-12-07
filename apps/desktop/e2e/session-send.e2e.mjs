@@ -62,7 +62,7 @@ const box = (typed = '', byHand = '') => {
 // A notice with choices of its own in place of its input box, as Claude Code shows one.
 const menu = () => {
   const width = process.stdout.columns || 80
-  process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H' + '\\u2500'.repeat(width - 30) + '  A new default for you\\r\\n\\r\\n  Something changed; pick one.\\r\\n\\r\\n  \\u276f Apply\\r\\n    Keep as it is\\r\\n\\r\\n  Enter to confirm \\u00b7 Esc to close\\r\\n')
+  process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H' + '\\u2500'.repeat(Math.max(0, width - 30)) + '  A new default for you\\r\\n\\r\\n  Something changed; pick one.\\r\\n\\r\\n  \\u276f Apply\\r\\n    Keep as it is\\r\\n\\r\\n  Enter to confirm \\u00b7 Esc to close\\r\\n')
 }
 process.stdout.write('\\x1b[?2004h' + who + ' stand-in ready\\r\\n')
 if (who === 'claude') box()
@@ -330,6 +330,15 @@ const waitForConsole = (pattern, timeout = 20_000) =>
   page
     .waitForFunction((source) => new RegExp(source).test(document.querySelectorAll('.pane .xterm-rows')[0]?.textContent ?? ''), pattern.source, { timeout })
     .then(() => true, () => false)
+/**
+ * Has the Claude stand-in put its screen of its own over its box. When it does not come, says what
+ * was on Lead's screen and whether the cue was ever taken (one left unread means the stand-in stopped).
+ */
+const menuOverLead = async () => {
+  if (await cueUntil('claude', 'menu', () => leadMenu.count().then((c) => c > 0))) return
+  const screen = await leadTerminal.locator('.xterm-rows').textContent().catch(() => '')
+  throw new Error(`the screen of its own did not come over the box (cue ${existsSync(out('claude', 'cue')) ? 'left unread' : 'taken'}; Lead ${await statusOf('Lead')}; screen ${JSON.stringify(screen?.slice(-400))})`)
+}
 /** Waits until the first pane's terminal has kept its size (columns and rows) for a second. */
 const consoleSettled = async (timeout = 15_000) => {
   const size = () => page.evaluate(() => {
@@ -498,7 +507,7 @@ try {
   // so; once the box is back, it goes into the turn under way, as one sent meanwhile.
   cue('claude', 'work')
   check('the Claude stand-in works', await until(async () => (await statusOf('Lead')) === 'Working'), String(await statusOf('Lead')))
-  if (!(await cueUntil('claude', 'menu', () => leadMenu.count().then((c) => c > 0)))) throw new Error('the screen of its own did not come over the box')
+  await menuOverLead()
   const held = await send('--to', 'Lead', '--message', 'Wait for me')
   check(
     'a message to Claude Code at work, its input box covered, is held, saying so',
@@ -593,7 +602,7 @@ try {
   // hidden behind the chat, where nobody sees it): a message from Codex waits, the answer saying
   // why; a while later Codex is told once it is still held, and why; it goes once the choice is made.
   await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
-  if (!(await cueUntil('claude', 'menu', () => leadMenu.count().then((c) => c > 0)))) throw new Error('the screen of its own did not come over the box')
+  await menuOverLead()
   const codexUrl = readFileSync(join(userData, 'url.s_codex.txt'), 'utf8')
   const asCodex = (...args) =>
     fetch(codexUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_codex', cwd: userData, args }) }).then((r) => r.json())
@@ -697,7 +706,7 @@ try {
   }
   if (!working) throw new Error('Lead did not start again')
   if (!(await cueUntil('claude', 'stop', async () => (await statusOf('Lead')) === 'Done'))) throw new Error('Lead did not come to rest')
-  if (!(await cueUntil('claude', 'menu', () => leadMenu.count().then((c) => c > 0)))) throw new Error('the screen of its own did not come over the box')
+  await menuOverLead()
   const notDelivered = () => (read('codex', 'received').match(/your message to the session "Lead" was not delivered: it stopped before it could take it\./g) ?? []).length
   const notDeliveredBefore = notDelivered()
   await advanceMainTime(app, 61_000)
