@@ -45,6 +45,7 @@ const finishFailedCompaction = join(userData, 'finish-failed-compaction')
 const finishHello = join(userData, 'finish-hello')
 const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prompt')
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
+const finishHelper = join(userData, 'finish-helper')
 const ordinaryCompactPrompt = '/compact is a command I want to learn about'
 const usageReset = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
@@ -263,6 +264,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         out({ method: 'turn/started', params: { threadId: 'agent-thread-1', turn: { id: 'agent-turn-1', rootTurnId: turn, status: 'inProgress' } } })
         out({ method: 'item/agentMessage/delta', params: { threadId: 'agent-thread-1', turnId: 'agent-turn-1', itemId: 'msg-agent', delta: 'Words of the helper' } })
         item('completed', { type: 'agentMessage', id: 'msg-agent', text: 'Words of the helper', phase: 'final_answer' }, 'agent-thread-1', 'agent-turn-1')
+        await waitForSignal(${JSON.stringify(finishHelper)})
         out({ method: 'turn/completed', params: { threadId: 'agent-thread-1', turn: { id: 'agent-turn-1', rootTurnId: turn, status: 'completed', error: null } } })
         item('started', { ...agent, id: 'done-1', kind: 'completed' })
         await reply('Started them.')
@@ -612,23 +614,24 @@ try {
   await box.press('Enter')
   const tasksToggle = page.locator('.chat-tasks-toggle')
   check('a command left running and an agent it started are its background tasks', await until(async () =>
-    (await tasksToggle.count()) === 1 && (await tasksToggle.innerText()).includes('1 running')))
+    (await tasksToggle.count()) === 1 && (await tasksToggle.innerText()).includes('2 running')))
+  await tasksToggle.click()
+  const taskRow = (name) => page.locator('.chat-task').filter({ has: page.locator('.chat-task-name-text', { hasText: name }) })
+  check('the agent is listed by its name while it works', await until(async () => (await taskRow('helper').count()) === 1))
+  await taskRow('helper').locator('.chat-task-name').click()
+  check('…and opens to what it wrote', await until(async () => (await taskRow('helper').innerText()).includes('Words of the helper')))
+  writeFileSync(finishHelper, '')
+  check('once it ends, it leaves the list', await until(async () =>
+    (await taskRow('helper').count()) === 0 && (await tasksToggle.innerText()).includes('1 running')))
   check('the agent’s words stay out of the chat, and its reply comes in full', await until(async () => {
     const chat = await page.locator('.chat-list').innerText()
     return chat.includes('Started them.') && !chat.includes('Words of the helper')
   }), await page.locator('.chat-list').innerText())
-  await tasksToggle.click()
-  const taskRow = (name) => page.locator('.chat-task').filter({ has: page.locator('.chat-task-name-text', { hasText: name }) })
-  check('the agent is listed by its name, ended, with what it wrote', await until(async () =>
-    (await taskRow('helper').innerText()).includes('Subagent · Completed')))
-  await taskRow('helper').locator('.chat-task-name').click()
-  check('…which opens under it', await until(async () => (await taskRow('helper').innerText()).includes('Words of the helper')))
   await taskRow('watch tests').locator('.chat-task-name').click()
   check('the command shows what it printed', await until(async () => (await taskRow('watch tests').innerText()).includes('tick 1')))
   await taskRow('watch tests').getByRole('button', { name: 'Stop task watch tests' }).click()
-  check('and stops by its process', await until(async () => (await taskRow('watch tests').innerText()).includes('Shell command · Stopped')))
+  check('and stops by its process, leaving no work to show', await until(async () => (await tasksToggle.count()) === 0))
   check('asked of Codex as the protocol says', sent().some((m) => m.method === 'thread/backgroundTerminals/terminate' && m.params.processId === 'p-bg' && m.params.threadId))
-  await tasksToggle.click()
   await settled(page)
 
   await box.fill('ask')
