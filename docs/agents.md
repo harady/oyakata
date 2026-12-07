@@ -38,6 +38,14 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | Kiro | `kiro-cli chat --tui` | Terminal only | [Docs](https://kiro.dev/docs/cli/acp/) |
 | Auggie | `auggie` | Terminal only | [Docs](https://docs.augmentcode.com/cli/acp) |
 | Muse Code | `muse` | Terminal only | [Docs](https://dev.meta.ai/docs/muse-code) |
+| Pi | `pi` | Terminal only | [Quickstart](https://pi.dev/docs/latest/quickstart) · `/login` inside Pi |
+| Mistral Vibe | `vibe` | Terminal only | [Install and setup](https://docs.mistral.ai/vibe/code/cli/install-setup) |
+| CodeBuddy Code | `codebuddy` | Terminal only | [Installation](https://www.tencentcloud.com/document/product/1256/77266) · `/login` inside CodeBuddy |
+| Devin CLI | `devin` | Terminal only | [Docs](https://docs.devin.ai/cli) |
+| Junie CLI | `junie` | Terminal only | [Repository](https://github.com/JetBrains/junie) |
+| Qoder CLI | `qoder` | Terminal only | [Installation](https://docs.qoder.com/cli/installation) |
+| MiniMax Code | `mcode` | Terminal only | [Docs](https://platform.minimax.io/docs/m-plan/minimax-code) |
+| MiMo Code | `mimo` | Terminal only | [Repository](https://github.com/XiaomiMiMo/MiMo-Code) |
 | Shell | your shell | — | Its shell and arguments are chosen in Settings |
 
 Notes:
@@ -46,6 +54,8 @@ Notes:
 - **Cursor CLI.** The editor's agent is a product of its own now, so the name says this is the command-line one.
 - **Kimi Code** replaces the earlier `kimi-cli`; both start with `kimi`.
 - **Muse Code.** Another program is also named `muse`. If a different one starts, check which `muse` your path finds first.
+- **Mistral Vibe** runs on Windows, though its makers support Linux and macOS first.
+- **CodeBuddy Code** asks at sign-in whether to use its China or international site.
 - Settings → Agents shows whether each program is installed and signed in. Oyakata never runs a sign-in for you; run the command above in a terminal.
 
 ## An agent that is not listed
