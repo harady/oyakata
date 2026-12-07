@@ -614,7 +614,7 @@ export function Composer(props: {
           event.stopPropagation()
           closeSide()
         }}>
-          <header><strong>{t('Side question')}</strong><button type="button" className="mini" aria-label={t('Close side question')} onClick={closeSide}>×</button></header>
+          <header><strong>{t('Side question')}</strong><button type="button" className="mini" aria-label={t('Close side question')} title={t('Close side question')} onClick={closeSide}>×</button></header>
           <form onSubmit={(event) => { event.preventDefault(); void askSide(sideText) }}>
             <textarea
               aria-label={t('Ask a side question')}
@@ -690,7 +690,7 @@ export function Composer(props: {
             ■
           </button>
         ) : (
-          <button className="primary send" disabled={!running || !canSend || queueing} onClick={() => send()} aria-label={t('Send')}>
+          <button className="primary send" disabled={!running || !canSend || queueing} onClick={() => send()} aria-label={t('Send')} title={t('Send')}>
             ↑
           </button>
         )}

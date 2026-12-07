@@ -492,8 +492,8 @@ function BrowserFind({ view, onClose }: { view: WebviewElement; onClose: () => v
           find(text, true, true)
         }} />
       <span className="ts-count" aria-live="polite">{match && (match.matches ? `${match.activeMatchOrdinal} / ${match.matches}` : t('No results'))}</span>
-      <button type="button" className="mini" aria-label={t('Previous match')} disabled={!match?.matches} onClick={() => step(false)}>↑</button>
-      <button type="button" className="mini" aria-label={t('Next match')} disabled={!match?.matches} onClick={() => step(true)}>↓</button>
+      <button type="button" className="mini" aria-label={t('Previous match')} title={t('Previous match')} disabled={!match?.matches} onClick={() => step(false)}>↑</button>
+      <button type="button" className="mini" aria-label={t('Next match')} title={t('Next match')} disabled={!match?.matches} onClick={() => step(true)}>↓</button>
       <button type="button" className="mini" aria-label={t('Close')} title={t('Close (Esc)')} onClick={close}>×</button>
     </div>
   )

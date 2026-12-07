@@ -121,8 +121,8 @@ export function ChangesFindScope({ children, onKeyDown }: { children: ReactNode;
             <input ref={search} aria-label={t('Find in loaded diffs')} placeholder={t('Find in loaded diffs')} maxLength={200}
               value={query} spellCheck={false} onChange={(event) => { setQuery(event.currentTarget.value); setSelection({ index: 0 }) }} />
             <span className="ts-count" aria-live="polite">{count}</span>
-            <button className="mini" aria-label={t('Previous match')} disabled={!match} onClick={() => step(-1)}>↑</button>
-            <button className="mini" aria-label={t('Next match')} disabled={!match} onClick={() => step(1)}>↓</button>
+            <button className="mini" aria-label={t('Previous match')} title={t('Previous match')} disabled={!match} onClick={() => step(-1)}>↑</button>
+            <button className="mini" aria-label={t('Next match')} title={t('Next match')} disabled={!match} onClick={() => step(1)}>↓</button>
             <button className="mini" aria-label={t('Close')} title={t('Close (Esc)')} onClick={close}>×</button>
           </div>
         )}

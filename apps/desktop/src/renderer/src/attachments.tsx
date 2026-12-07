@@ -127,7 +127,7 @@ export function AttachmentList(props: { attachments: readonly PendingAttachment[
       {props.attachments.map((a) => (
         <li key={a.id} className={a.preview ? 'attachment thumb' : 'attachment pill'} title={a.temporary ? t('This file will only be kept while the app is open.') : a.path}>
           {a.preview ? <img src={a.preview} alt={a.name} /> : <span className="attachment-name">{a.name}</span>}
-          <button type="button" className="attachment-remove" aria-label={t('Remove {name}', { name: a.name })} onClick={() => props.onRemove(a.id)}>
+          <button type="button" className="attachment-remove" aria-label={t('Remove {name}', { name: a.name })} title={t('Remove {name}', { name: a.name })} onClick={() => props.onRemove(a.id)}>
             ×
           </button>
         </li>

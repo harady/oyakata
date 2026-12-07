@@ -171,7 +171,7 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
   >
     <header className="modal-head">
       <h1 id={title}>{t('Activity for pull request #{number}', { number: pr.number })}</h1>
-      <button ref={closeButton} type="button" className="mini" aria-label={t('Close')} onClick={close} autoFocus>×</button>
+      <button ref={closeButton} type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={close} autoFocus>×</button>
     </header>
     {result?.ok ? <>
       <ActivityRows title={t('Reviews')} empty={t('No reviews yet.')} rows={result.activity.reviews} />

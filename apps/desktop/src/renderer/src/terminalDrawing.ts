@@ -15,6 +15,7 @@ import { hoveredLink, showLinkMenu, openLink, pointAt, providePathLinks } from '
 import { appearance, terminalTheme } from './terminalAppearance'
 import { replaying, bottomLines, screenLines } from './terminalScreen'
 import { pasteFiles } from './terminalSend'
+import { sendLeftoverMailFirst, LEFTOVER_KEY_DELAY_MS } from './terminalMail'
 
 const screenListeners = new Map<string, Set<() => void>>()
 
@@ -36,6 +37,31 @@ export function screenChanged(id: string): void {
 /** What a terminal sends as it gains or loses focus, once the program asks for it (focus reporting). */
 const FOCUS_REPORT = /^\x1b\[[IO]$/
 export const TERMINAL_MENU_EVENT = 'oyakata:terminal-menu'
+
+/** Keys held back after an Enter of the app's own (see sendLeftoverMailFirst), per session, in order. */
+const heldKeys = new Map<string, string>()
+
+/** Whether keys are words typed or pasted into a box (not Enter, arrows or other control keys). */
+const isTextKey = (data: string) => {
+  const key = data.codePointAt(0) ?? 0
+  return (key >= 32 && key !== 127) || data.startsWith('\x1b[200~')
+}
+
+/**
+ * Sends keys to the terminal's process. While an Enter of the app's own is still going in (`hold`),
+ * they wait a moment and go in order, so that they do not join the message it sends.
+ */
+function forwardKeys(id: string, data: string, hold: boolean): void {
+  const waiting = heldKeys.get(id)
+  if (waiting !== undefined) return void heldKeys.set(id, waiting + data)
+  if (!hold) return void window.oyakata.write(id, data)
+  heldKeys.set(id, data)
+  setTimeout(() => {
+    const keys = heldKeys.get(id)
+    heldKeys.delete(id)
+    if (keys) window.oyakata.write(id, keys)
+  }, LEFTOVER_KEY_DELAY_MS)
+}
 
 export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again: boolean, size?: TerminalSize): void {
   if (again) {
@@ -186,9 +212,9 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
   const mutedReplies = muteReplayReplies(term, () => replaying(d))
   term.onData((data) => {
     if (!mutedReplies && d.replaying) return
-    window.oyakata.write(session.id, data)
     // Forward terminal-generated focus reports without treating them as input.
-    if (FOCUS_REPORT.test(data)) return
+    if (FOCUS_REPORT.test(data)) return void window.oyakata.write(session.id, data)
+    forwardKeys(session.id, data, e.vendor === 'claude' && isTextKey(data) && sendLeftoverMailFirst(session.id))
     const at = Date.now()
     const previousInputAt = lastInputAt.get(session.id) ?? 0
     lastInputAt.set(session.id, at)

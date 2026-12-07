@@ -67,10 +67,10 @@ export function TerminalSearch(props: { sessionId: string; focusRequest: number;
       <span className="ts-count" aria-live="polite">
         {count}
       </span>
-      <button className={`mini ${caseSensitive ? 'on' : ''}`} aria-pressed={caseSensitive} title={t('Match case')} onClick={() => setCaseSensitive(!caseSensitive)}>
+      <button className={`mini ${caseSensitive ? 'on' : ''}`} aria-pressed={caseSensitive} title={t('Match case')} aria-label={t('Match case')} onClick={() => setCaseSensitive(!caseSensitive)}>
         Aa
       </button>
-      <button className={`mini ${regex ? 'on' : ''}`} aria-pressed={regex} title={t('Regular expression')} onClick={() => setRegex(!regex)}>
+      <button className={`mini ${regex ? 'on' : ''}`} aria-pressed={regex} title={t('Regular expression')} aria-label={t('Regular expression')} onClick={() => setRegex(!regex)}>
         .*
       </button>
       <button className="mini" title={t('Previous match (Shift+Enter)')} aria-label={t('Previous match')} disabled={!query} onClick={() => terminals.find(sessionId, query, { caseSensitive, regex }, -1)}>
