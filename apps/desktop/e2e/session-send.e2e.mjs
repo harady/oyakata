@@ -62,6 +62,8 @@ const box = (typed = '', byHand = '') => {
     box(typed, byHand)
   }
   const width = process.stdout.columns || 80
+  // The size it drew its box for, for the test to say when the app finds no box.
+  if (who === 'claude') appendFileSync(out('drawn'), width + 'x' + (process.stdout.rows || 0) + '\\n')
   const rule = '\\u2500'.repeat(width)
   const inside = typed || byHand ? typed.split(/[\\r\\n]/)[0].slice(0, Math.max(0, width - 4 - byHand.length)) + byHand : '\\x1b[2mTry "fix typecheck errors"\\x1b[22m'
   process.stdout.write('\\r\\n' + rule + '\\u276f ' + inside + '\\r\\n' + rule + '  [model]\\r\\n')
@@ -352,6 +354,24 @@ const menuOverLead = async () => {
   const screen = await leadTerminal.locator('.xterm-rows').textContent().catch(() => '')
   throw new Error(`the screen of its own did not come over the box (cue ${existsSync(out('claude', 'cue')) ? 'left unread' : 'taken'}; Lead ${await statusOf('Lead')}; screen ${JSON.stringify(screen?.slice(-400))})`)
 }
+/**
+ * What the app had to go by on Lead's screen, for a failure that only happens on another computer:
+ * the screen's last rows as drawn (each row's length, as a box for another width wraps), the sizes
+ * the stand-in drew its box for, and what the app's log says of Lead's mail.
+ */
+const leadFacts = async () => {
+  const rows = await leadTerminal.locator('.xterm-rows > div').allTextContents().catch(() => [])
+  const shown = rows.map((r) => r.replace(/\s+$/, '')).filter(Boolean).slice(-8).map((r) => `${r.length}:${r.slice(0, 60)}`)
+  const log = (() => {
+    try {
+      return readFileSync(join(userData, 'logs', 'main.log'), 'utf8').split('\n').filter((l) => /s_lead|Mail/.test(l)).slice(-6)
+    } catch {
+      return []
+    }
+  })()
+  const drawn = read('claude', 'drawn').split('\n').filter(Boolean).slice(-5)
+  return `Lead ${await statusOf('Lead')}; drawn for ${JSON.stringify(drawn)}; rows ${JSON.stringify(shown)}; log ${JSON.stringify(log)}`
+}
 /** Waits until the first pane's terminal has kept its size (columns and rows) for a second. */
 const consoleSettled = async (timeout = 15_000) => {
   const size = () => page.evaluate(() => {
@@ -566,8 +586,10 @@ try {
   await advancePageTime(page, MAIL_AFTER_INPUT_MS)
   await advanceMainTime(app, 61_000)
   const joined = await send('--to', 'Lead', '--message', 'Join the turn')
-  check('a message to Claude Code at work goes into the turn it is working on', joined.ok && joined.message === 'Sent to "Lead", into the turn it is working on', JSON.stringify(joined))
-  check('typed into its input box and sent with Enter once it shows there', await until(() => read('claude', 'queued').includes('Join the turn')), read('claude', 'paste').slice(-300))
+  const joinedAtOnce = joined.ok && joined.message === 'Sent to "Lead", into the turn it is working on'
+  check('a message to Claude Code at work goes into the turn it is working on', joinedAtOnce, joinedAtOnce ? '' : `${JSON.stringify(joined)}; ${await leadFacts()}`)
+  const joinedQueued = await until(() => read('claude', 'queued').includes('Join the turn'))
+  check('typed into its input box and sent with Enter once it shows there', joinedQueued, joinedQueued ? '' : await leadFacts())
   check('once only', (read('claude', 'paste').match(/Join the turn/g) ?? []).length === 1)
 
   // A screen of its own comes over the box as Enter is pressed, the message left in the box. Answered
