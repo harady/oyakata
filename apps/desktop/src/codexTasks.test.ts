@@ -26,7 +26,8 @@ const turn = (method: 'turn/started' | 'turn/completed', threadId: string, id: s
 function setUp() {
   const asked: { method: string; params: Record<string, unknown>; then: (result: unknown, error?: string) => void }[] = []
   const published: ClaudeTask[][] = []
-  const tasks = new CodexTasks((method, params, then) => asked.push({ method, params, then }), (list) => published.push(list))
+  const clock = { now: 1_000_000 }
+  const tasks = new CodexTasks((method, params, then) => asked.push({ method, params, then }), (list) => published.push(list), () => clock.now)
   tasks.setThread(T)
   let changed = false
   const feed = (...lines: string[]) => {
@@ -34,7 +35,7 @@ function setUp() {
     for (const line of lines) for (const event of parseCodexServerLine(line)) if (tasks.accept(event)) changed = true
     return changed
   }
-  return { tasks, asked, published, feed }
+  return { tasks, asked, published, feed, clock }
 }
 
 test('a command Codex waits for is never a task', () => {
@@ -45,8 +46,9 @@ test('a command Codex waits for is never a task', () => {
 })
 
 test('a command left running once the conversation goes on is listed, with its output, until it ends', () => {
-  const { tasks, feed } = setUp()
+  const { tasks, feed, clock } = setUp()
   feed(command('started', 'exec-1'), output('exec-1', 'Pinging'))
+  clock.now += 10_000
   assert.equal(feed(note('item/started', { threadId: T, turnId: 'u-1', item: { type: 'agentMessage', id: 'msg-1', text: '' } })), true)
   assert.deepEqual(tasks.list(), [{ id: 'exec-1', kind: 'shell', description: 'ping -n 40 127.0.0.1', status: 'running', output: '', hasShellOutput: true }])
   feed(output('exec-1', ' 127.0.0.1'))
@@ -54,6 +56,18 @@ test('a command left running once the conversation goes on is listed, with its o
   assert.equal(feed(command('completed', 'exec-1', { status: 'completed', exitCode: 0, aggregatedOutput: 'all of it' })), true)
   assert.equal(tasks.list()[0]?.status, 'completed')
   assert.equal(tasks.shellOutput('exec-1'), 'all of it')
+})
+
+test('commands run together, and waited for together, are never tasks', () => {
+  // As codex-cli 0.173.0 ran two at once: started 10 ms apart, both ended before it went on.
+  const { tasks, feed, clock } = setUp()
+  feed(command('started', 'exec-1'))
+  clock.now += 10
+  assert.equal(feed(command('started', 'exec-2', { processId: '66445' })), false)
+  clock.now += 7000
+  feed(command('completed', 'exec-2', { exitCode: 0 }), command('completed', 'exec-1', { exitCode: 0 }))
+  feed(note('item/started', { threadId: T, turnId: 'u-1', item: { type: 'agentMessage', id: 'msg-1', text: '' } }), turn('turn/completed', T, 'u-1', 'u-1', 'completed'))
+  assert.deepEqual(tasks.list(), [])
 })
 
 test('a command still running when the turn ends is listed; one that failed says so', () => {
@@ -93,8 +107,10 @@ test('an agent started by an agent of its own is listed too, not one of another 
 })
 
 test('stops a command by its process, and an agent by its turn', async () => {
-  const { tasks, asked, published, feed } = setUp()
-  feed(command('started', 'exec-1'), subagent('started'), turn('turn/started', AGENT, 'a-1', 'u-1'))
+  const { tasks, asked, published, feed, clock } = setUp()
+  feed(command('started', 'exec-1'))
+  clock.now += 10_000
+  feed(subagent('started'), turn('turn/started', AGENT, 'a-1', 'u-1'))
   const stopping = tasks.stop('exec-1')
   assert.deepEqual([asked[0]?.method, asked[0]?.params], ['thread/backgroundTerminals/terminate', { threadId: T, processId: '77930' }])
   assert.equal(await tasks.stop('exec-1'), false, 'asked once')

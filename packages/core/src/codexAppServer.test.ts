@@ -97,7 +97,8 @@ test('reads commands, their output, subagents and whole messages from items', ()
   assert.deepEqual(item('completed', { type: 'subAgentActivity', id: 'c-2', kind: 'interacted', agentThreadId: 't-2', agentPath: '/root/reviewer' }), [])
   assert.deepEqual(item('completed', { type: 'agentMessage', id: 'm-1', text: 'hello', phase: 'final_answer' }, 't-2'), [{ kind: 'agent-message', threadId: 't-2', text: 'hello' }])
   assert.deepEqual(item('started', { type: 'agentMessage', id: 'm-1', text: '' }, 't-2'), [{ kind: 'item-start', threadId: 't-2', itemId: 'm-1' }])
-  assert.deepEqual(item('started', { type: 'contextCompaction', id: 'c-9' }), [{ kind: 'compacting', on: true }])
+  // Compaction says which conversation compacts: an agent's own is not the chat's.
+  assert.deepEqual(item('started', { type: 'contextCompaction', id: 'c-9' }, 't-2'), [{ kind: 'compacting', threadId: 't-2', on: true }])
 })
 
 test('skips what it cannot read, and what the app has no use for', () => {

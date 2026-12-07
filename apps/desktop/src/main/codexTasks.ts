@@ -5,6 +5,8 @@
 //   - a command started through its unified exec has a process; once Codex stops waiting for it,
 //     the conversation goes on (another item begins, or the turn ends) while the command is still
 //     in progress. Such a command is listed from then until its item ends, its output as it comes.
+//     Commands Codex runs together start within moments of each other and are waited for
+//     together: only one that had been running a while before the next item began was left;
 //     It is stopped with `thread/backgroundTerminals/terminate` (an experimental method, which the
 //     app asks for when it starts the server);
 //   - an agent the conversation starts is an item (`subAgentActivity`) when it starts and when it
@@ -17,6 +19,12 @@ const MAX_OUTPUT = 16_384
 const MAX_FINISHED = 30
 /** Commands waiting to be seen left running, at most: an item of each is all that is kept. */
 const MAX_WATCHED = 50
+/**
+ * How long a command has run before the next item begins, at least, to have been left running:
+ * Codex waits several seconds for a command before it goes on without it, while commands run
+ * together begin within moments of each other (codex-cli 0.173.0: 10 ms apart).
+ */
+const LEFT_AFTER_MS = 2000
 
 interface Row {
   view: ClaudeTask
@@ -32,6 +40,7 @@ interface Watched {
   processId: string
   command: string
   output: string
+  since: number
 }
 
 /** How the server is asked something: its answer, or the error. */
@@ -49,10 +58,12 @@ export class CodexTasks {
   private threadId: string | null = null
   private readonly ask: CodexAsk
   private readonly publish: (tasks: ClaudeTask[]) => void
+  private readonly now: () => number
 
-  constructor(ask: CodexAsk, publish: (tasks: ClaudeTask[]) => void) {
+  constructor(ask: CodexAsk, publish: (tasks: ClaudeTask[]) => void, now: () => number = Date.now) {
     this.ask = ask
     this.publish = publish
+    this.now = now
   }
 
   /** The conversation the session shows: only its commands and its agents are its tasks. */
@@ -90,7 +101,7 @@ export class CodexTasks {
         return false
       }
       case 'turn-end': {
-        if (!event.subagent) return event.threadId === this.threadId && this.leftRunning()
+        if (!event.subagent) return event.threadId === this.threadId && this.leftRunning(undefined, true)
         const row = this.rows.get(event.threadId)
         if (row?.turnId === event.turnId) delete row.turnId
         return false
@@ -112,7 +123,7 @@ export class CodexTasks {
     if (event.threadId !== this.threadId) return false
     if (!event.ended) {
       if (event.canRunOn && event.processId && taskId(event.itemId) && !this.rows.has(event.itemId)) {
-        this.watched.set(event.itemId, { processId: event.processId, command: event.command, output: '' })
+        this.watched.set(event.itemId, { processId: event.processId, command: event.command, output: '', since: this.now() })
         for (const id of [...this.watched.keys()].slice(0, Math.max(0, this.watched.size - MAX_WATCHED))) this.watched.delete(id)
       }
       return false
@@ -129,10 +140,11 @@ export class CodexTasks {
   }
 
   /** Commands still in progress once the conversation went on without them (all, at the end of a turn). */
-  private leftRunning(after?: string): boolean {
+  private leftRunning(after?: string, turnEnded = false): boolean {
     let changed = false
+    const now = this.now()
     for (const [itemId, w] of this.watched) {
-      if (itemId === after) continue
+      if (itemId === after || (!turnEnded && now - w.since < LEFT_AFTER_MS)) continue
       this.watched.delete(itemId)
       this.rows.set(itemId, {
         view: { id: itemId, kind: 'shell', description: w.command, status: 'running', output: '', hasShellOutput: true },
