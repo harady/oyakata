@@ -12,7 +12,7 @@ import { type AttentionNote, seen } from './attention'
 import { guardWebviews } from './browser'
 import { unwatchChatsOf } from './chatWatch'
 import { agentVersionLines, saveDiagnosticBundle } from './diagnostics'
-import { type AppWindow, appWindows, baseWindowTitle, closesToTray, hiddenWindow, leadWindow, openWindows, phoneActs, productName, ptys, send, statuses, terminalWindows, ui, viewers } from './mainContext'
+import { type AppWindow, appWindows, baseWindowTitle, closesToTray, hiddenWindow, leadWindow, openWindows, phoneActs, productName, ptys, say, send, statuses, terminalWindows, ui, viewers } from './mainContext'
 import { openLocalPath, openUrl } from './outsideApp'
 import { askToQuit, confirmDiscardFileEdits, finishFileSaves, forgetQuitQuestion, quitNow, quitState } from './quit'
 import { tellFromTray, type TrayWords } from './tray'
@@ -572,7 +572,7 @@ export function openWorkbenchWindow(workbenchId: string): void {
 
 /** The words of the icon and its first note, in the app's language. */
 export function trayWords(): TrayWords {
-  return ui.language === 'ja' ? { open: '開く', quit: '完全に終了' } : { open: 'Open', quit: 'Quit completely' }
+  return say({ open: 'Open', quit: 'Quit completely' }, { open: '開く', quit: '完全に終了' })
 }
 
 /** Set once the person has been told where the app went when its window was first closed. */
@@ -589,17 +589,11 @@ function closeToTray(w: BrowserWindow): void {
   } else w.hide()
   foldLater()
   if (existsSync(trayToldFile())) return
-  const ja = ui.language === 'ja'
-  const mac = process.platform === 'darwin'
   tellFromTray(
-    ja ? '親方' : productName,
-    mac
-      ? ja
-        ? '親方はメニューバーで動き続けています。止めるときはアイコン → 完全に終了'
-        : `${productName} keeps running in the menu bar. To stop it, click its icon → Quit completely.`
-      : ja
-        ? '親方は右下で動き続けています。止めるときは右クリック → 完全に終了'
-        : `${productName} keeps running at the bottom right. To stop it, right-click its icon → Quit completely.`,
+    say(productName, '親方'),
+    process.platform === 'darwin'
+      ? say(`${productName} keeps running in the menu bar. To stop it, click its icon → Quit completely.`, '親方はメニューバーで動き続けています。止めるときはアイコン → 完全に終了')
+      : say(`${productName} keeps running at the bottom right. To stop it, right-click its icon → Quit completely.`, '親方は右下で動き続けています。止めるときは右クリック → 完全に終了'),
   )
   try {
     writeFileSync(trayToldFile(), '')

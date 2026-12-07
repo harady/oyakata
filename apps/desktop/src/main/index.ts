@@ -97,6 +97,7 @@ import {
   hiddenWindow,
   closesToTray,
   PHONE_ACT_MS,
+  say,
   ui,
 } from './mainContext'
 import { inFront, workbenchShowsSession, chatsShownChanged, phoneChats } from './viewers'
@@ -231,7 +232,7 @@ let desktopStarted = false
 let resuming = false
 
 function resumeProblem(en: string, ja: string): void {
-  const message = ui.language === 'ja' ? ja : en
+  const message = say(en, ja)
   console.warn(message)
   if (hiddenWindow) {
     const tests = globalThis as { oyakataTestResumeProblems?: string[] }
