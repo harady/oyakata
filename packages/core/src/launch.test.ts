@@ -7,6 +7,8 @@ import {
   continuesConversation,
   createInitialState,
   effortChoices,
+  effortModel,
+  type VendorId,
   launchOptionArgs,
   launchOptionsLabel,
   parseAgyModels,
@@ -292,6 +294,25 @@ test('effort choices follow the model when the vendor lists them', () => {
   assert.deepEqual(effortChoices('claude'), ['low', 'medium', 'high', 'xhigh', 'max'])
   assert.deepEqual(effortChoices('codex', { id: 'm', label: 'm', efforts: ['low', 'ultra'] }), ['low', 'ultra'])
   assert.deepEqual(effortChoices('shell'), [])
+})
+
+test('with no model chosen or configured, Codex and Grok Build offer the levels of their first listed model', () => {
+  const models = parseCodexModelsCache(JSON.stringify({
+    models: [
+      { slug: 'new', visibility: 'list', priority: 1, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'max' }, { effort: 'ultra' }] },
+      { slug: 'old', visibility: 'list', priority: 2, supported_reasoning_levels: [{ effort: 'low' }] },
+    ],
+  }))
+  const offered = (vendor: VendorId, chosen?: string, configured?: string, list = models) =>
+    effortChoices(vendor, effortModel(vendor, list, chosen, configured))
+  assert.deepEqual(offered('codex'), ['low', 'max', 'ultra'])
+  assert.deepEqual(offered('grok'), ['low', 'max', 'ultra'])
+  assert.deepEqual(offered('codex', 'old'), ['low'])
+  assert.deepEqual(offered('codex', undefined, 'old'), ['low'])
+  const fixed = ['low', 'medium', 'high', 'xhigh']
+  assert.deepEqual(offered('codex', 'typed-by-hand'), fixed, 'a model the list does not name')
+  assert.deepEqual(offered('codex', undefined, undefined, []), fixed, 'no cache to read')
+  assert.deepEqual(offered('antigravity'), fixed, 'its list does not say which model runs')
 })
 
 test('an agent is ready, needs signing in, is not here, or cannot be told; a check that timed out is never taken as not here', () => {
