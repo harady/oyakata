@@ -39,6 +39,25 @@ const LARGE_PASTE_BYTES = 32 * 1024
 const STEER_AFTER_MS = 1500
 
 /** The message box. Enter sends, Shift+Enter starts a new line. */
+/**
+ * Whether the cursor, with nothing selected, is on the first line the box shows. A long line wraps,
+ * so the text before the cursor is laid out in a copy of the box to see how many lines it takes.
+ */
+function onFirstLine(box: HTMLTextAreaElement): boolean {
+  if (box.selectionStart !== box.selectionEnd) return false
+  const before = box.value.slice(0, box.selectionStart)
+  if (before.includes('\n')) return false
+  const copy = box.cloneNode() as HTMLTextAreaElement
+  Object.assign(copy.style, { position: 'absolute', visibility: 'hidden', overflow: 'hidden', width: `${box.clientWidth}px`, height: '0', minHeight: '0', fieldSizing: 'fixed' })
+  box.parentElement?.append(copy)
+  copy.value = 'x'
+  const oneLine = copy.scrollHeight
+  copy.value = before
+  const first = copy.scrollHeight <= oneLine
+  copy.remove()
+  return first
+}
+
 export function Composer(props: {
   session: Session
   status: SessionStatus
@@ -88,15 +107,21 @@ export function Composer(props: {
   approvals.useChatShown(session.id)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
   const picker = usePicker(session, text, setText, ref, codex)
-  const putInComposer = (value: string) => {
+  const putInComposer = (value: string, caret = value.length) => {
     setText(value)
     // The picker learns where the caret will be now, including in a window whose frames are held.
-    picker.caretAt(value.length)
+    picker.caretAt(caret)
     requestAnimationFrame(() => {
       if (ref.current?.value !== value) return
       ref.current.focus()
-      ref.current.setSelectionRange(value.length, value.length)
+      ref.current.setSelectionRange(caret, caret)
     })
+  }
+  // A queued message taken back to be changed: it leaves the queue, and goes in front of anything
+  // typed since, with the cursor at its end.
+  const takeBackHeld = (m: HeldMessage) => {
+    props.onDropHeld(m.id)
+    putInComposer(text.trim() ? `${m.text}\n${text}` : m.text, m.text.length)
   }
   const askCodexSideQuestion = chatTerminal().askCodexSideQuestion
   const localSide = session.vendor === 'codex' && !!askCodexSideQuestion
@@ -430,12 +455,19 @@ export function Composer(props: {
   }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (picker.onKeyDown(e)) return
+    const up = (e.key === 'ArrowUp' || e.code === 'ArrowUp') && !e.nativeEvent.isComposing &&
+      !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
+    // Up on the first line takes the last queued message back, as in Claude Code.
+    const queued = heldOf(session.id).at(-1)
+    if (up && queued && !chatTerminal().remote && onFirstLine(e.currentTarget)) {
+      e.preventDefault()
+      takeBackHeld(queued)
+      return
+    }
     // Up in an empty box brings back the previous prompt. Looked at before the input method's keys
     // are left to it: one that is on may hand Up over as its own key (229) with nothing being
     // composed, and an empty box holds nothing for it to move through.
-    if ((e.key === 'ArrowUp' || e.code === 'ArrowUp') && !e.nativeEvent.isComposing && !chatTerminal().remote &&
-        !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey &&
-        e.currentTarget.value === '' && !attachments.length && !props.attachmentsLoading) {
+    if (up && !chatTerminal().remote && e.currentTarget.value === '' && !attachments.length && !props.attachmentsLoading) {
       const prompt = props.previousPrompt()
       if (prompt) {
         e.preventDefault()
@@ -565,7 +597,7 @@ export function Composer(props: {
               <span className="chat-sent-state">{t('Queued')}</span>
               <span className="chat-sent-text">{m.text}</span>
               <CopyTextButton label="Copy message" read={() => m.text} />
-              <button type="button" className="mini" aria-label={t('Cancel queued message')} title={t('Cancel queued message')} onClick={() => props.onDropHeld(m.id)}>
+              <button type="button" className="mini" aria-label={t('Cancel queued message')} title={t('Cancel queued message')} onClick={() => takeBackHeld(m)}>
                 ×
               </button>
               {index === 0 && working && !compacting && (
