@@ -208,6 +208,8 @@ export function ChatMessage(props: { item: ChatItem }) {
         const from = item.compaction.fromTokens
         return <p className="chat-compaction">{from ? t('Session compacted · compacted from {tokens} tokens', { tokens: compactNumber(from) }) : t(item.text)}</p>
       }
+      // Where it was cleared (/clear): one grey line, as where it was compacted.
+      if (item.cleared) return <p className="chat-compaction">{t('Context cleared')}</p>
       return <p className="chat-notice">— {t(item.text, item.from ? { name: item.from } : undefined)} —</p>
     case 'command-output':
       // A report written in Markdown (what /context reports, with tables) is drawn as such.

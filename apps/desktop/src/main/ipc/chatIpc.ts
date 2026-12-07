@@ -1,7 +1,7 @@
 import type { IpcMain } from 'electron'
-import { acpAgentArgs, type ChatEntry, parseState, type VendorId } from '@oyakata/core'
+import { acpAgentArgs, type ChatEntry, type VendorId } from '@oyakata/core'
 import { acpUnwatch, acpWatch, isAcpSession } from '../acpSessions'
-import { appState } from '../appState'
+import { sessionById } from '../appState'
 import { findInChat, outlineChat, readChatPart, readConversation, readNewerChat, readOlderChat, readToolDetail, unwatchChat, watchChat } from '../chatWatch'
 import { sessionFolders } from '../mainContext'
 
@@ -18,7 +18,7 @@ export function registerChatIpc(ipcMain: IpcMain): void {
     const send = (entries: ChatEntry[], reset: boolean, at: number, caughtUp = true, before?: number) => !page.isDestroyed() && page.send('chat:entries', sessionId, entries, reset, at, caughtUp, before)
     if (isAcpSession(sessionId) || (typeof vendor === 'string' && acpAgentArgs(vendor as VendorId) !== null)) return acpWatch(sessionId, String(page.id), send)
     if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return false
-    const name = () => `"${parseState(appState())?.sessions.find((s) => s.id === sessionId)?.title ?? sessionId}"`
+    const name = () => `"${sessionById(sessionId)?.title ?? sessionId}"`
     return watchChat(chatKey(page.id, sessionId), vendor, vendorSessionId, send, typeof from === 'number' ? from : 0, () => sessionFolders.get(sessionId), name, fromEnd === true)
   })
   // What comes before the end of a long conversation a page was given (see watchChat's fromEnd).

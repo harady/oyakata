@@ -19,6 +19,9 @@ import { questionsOf } from './dialogs.mjs'
 import { advanceMainTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
+// The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
+const RECENT = Date.now() - 3_600_000
+
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
 const shotsDir = join(repo, '.scratch', 'e2e')
@@ -81,7 +84,7 @@ const cue = (sessionId, what) => writeFileSync(join(cueDir, sessionId), what)
 const branchFolder = join(userData, 'branch-worktree')
 mkdirSync(branchFolder, { recursive: true })
 
-const claude = (id, title, at) => ({ id, vendor: 'claude', cwd: repo, title, createdAt: at, lastActiveAt: 100 + at })
+const claude = (id, title, at) => ({ id, vendor: 'claude', cwd: repo, title, createdAt: at, lastActiveAt: RECENT + 100 + at })
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -89,14 +92,14 @@ writeFileSync(
     sessions: [
       claude('s_main', 'Main work', 1),
       claude('s_other', 'Other work', 2),
-      { id: 's_shell', vendor: 'shell', cwd: repo, title: 'A shell', createdAt: 3, lastActiveAt: 90 },
-      { id: 's_docs', vendor: 'shell', cwd: repo, title: 'Docs shell', createdAt: 4, lastActiveAt: 80 },
+      { id: 's_shell', vendor: 'shell', cwd: repo, title: 'A shell', createdAt: 3, lastActiveAt: RECENT + 90 },
+      { id: 's_docs', vendor: 'shell', cwd: repo, title: 'Docs shell', createdAt: 4, lastActiveAt: RECENT + 80 },
       // One started in a worktree of the same repository: listed with the sessions of its repository.
-      { id: 's_branch', vendor: 'shell', cwd: branchFolder, title: 'Branch shell', createdAt: 4, lastActiveAt: 60, worktree: { root: repo, path: branchFolder, branch: 'feature/e2e' } },
+      { id: 's_branch', vendor: 'shell', cwd: branchFolder, title: 'Branch shell', createdAt: 4, lastActiveAt: RECENT + 60, worktree: { root: repo, path: branchFolder, branch: 'feature/e2e' } },
       // One that has had a conversation, in no workbench: never started here.
       { ...claude('s_kept', 'Earlier talk', 0), vendorSessionId: '0b7c1d2e-3f40-4a5b-8c6d-7e8f9a0b1c2d' },
       // One that worked with no conversation ID known, as Antigravity going on with its folder's.
-      { id: 's_agy', vendor: 'antigravity', cwd: repo, title: 'Folder talk', createdAt: 5, lastActiveAt: 70 },
+      { id: 's_agy', vendor: 'antigravity', cwd: repo, title: 'Folder talk', createdAt: 5, lastActiveAt: RECENT + 70 },
       { id: 's_codex_saved', vendor: 'codex', cwd: repo, title: 'Codex · ' + basename(repo), createdAt: 6, vendorSessionId: '11223344-1234-4234-9234-123456789abc' },
       { id: 's_codex_legacy_task', vendor: 'codex', cwd: repo, title: 'Nightly packaging', createdAt: 6, vendorSessionId: '22334455-1234-4234-9234-123456789abc' },
       { id: 's_codex_named', vendor: 'codex', cwd: repo, title: 'My named Codex talk', titleSince: 7, createdAt: 7, vendorSessionId: '11223344-1234-4234-9234-123456789abc' },
@@ -290,7 +293,7 @@ try {
     return page.locator('.session-menu')
   }
   let menu = await openMenu('A shell')
-  check('a session’s menu offers rename, read, pin, open in, GitHub issues, archive and remove', /^Rename…,Mark as unread,Pin to the top,Open in split view,(File Explorer|Finder|File manager),Open in,GitHub issues…,Archive,Remove…$/.test((await menu.locator('.mi-label').allInnerTexts()).join(',')), (await menu.locator('.mi-label').allInnerTexts()).join(','))
+  check('a session’s menu offers rename, read, pin, "Show more", open in, GitHub issues, archive and remove', /^Rename…,Mark as unread,Pin to the top,Move to “Show more”,Open in split view,(File Explorer|Finder|File manager),Open in,GitHub issues…,Archive,Remove…$/.test((await menu.locator('.mi-label').allInnerTexts()).join(',')), (await menu.locator('.mi-label').allInnerTexts()).join(','))
   await menu.locator('.menu-item', { hasText: 'Pin to the top' }).click()
   const order = async () => page.locator('.sidebar .sessions .s-title').allInnerTexts()
   check('a pinned session goes to the top of its group', await until(page, async () => (await order())[0] === 'A shell'), (await order()).join(','))
