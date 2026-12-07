@@ -11,7 +11,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -27,6 +27,9 @@ const known = join(userData, 'known')
 for (const dir of [claudeConfig, strange, known, join(userData, 'tmp')]) mkdirSync(dir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
+const inputLog = join(userData, 'input.log')
+const firstTime = join(userData, 'first-time')
+mkdirSync(firstTime)
 
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
@@ -38,6 +41,7 @@ if (args.length === 1 && args[0] === '--version') {
   process.exit(0)
 }
 if (args.includes('-p')) appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify({ cwd: process.cwd(), args }) + '\\n')
+if (args.includes('-p')) process.stdin.on('data', (d) => appendFileSync(${JSON.stringify(inputLog)}, d))
 setInterval(() => {}, 1000)
 `,
 )
@@ -129,6 +133,27 @@ const again = launches().length
 try {
   check('a folder Claude Code trusts starts without asking', await until(() => launches().length > again && launches().at(-1).cwd.toLowerCase().endsWith('known')), JSON.stringify(launches()))
   check('and shows no card', (await page.getByRole('alertdialog', { name: 'Trust this folder?' }).count()) === 0)
+} finally {
+  await app.close().catch(() => {})
+}
+
+// A first message typed on the New session page waits while the folder's question is open, and
+// reaches the agent once the folder is trusted.
+rmSync(join(claudeConfig, '.claude.json'))
+;({ app, page } = await launch())
+try {
+  await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }) }, firstTime)
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  const form = page.locator('.new-page')
+  await form.getByText('Choose a folder…').click()
+  await form.locator('textarea').fill('the first words')
+  await form.locator('textarea').press('Enter')
+  const card = page.getByRole('alertdialog', { name: 'Trust this folder?' })
+  check('a new chat in an untrusted folder asks first', await until(() => card.isVisible()))
+  // Answered at leisure: the message is still there to go.
+  await page.waitForTimeout(3000)
+  await card.getByRole('button', { name: 'Trust this folder' }).click()
+  check('trusted, the first message reaches the agent', await until(() => existsSync(inputLog) && readFileSync(inputLog, 'utf8').includes('the first words')))
 } finally {
   await app.close().catch(() => {})
 }

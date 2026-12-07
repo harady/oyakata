@@ -36,7 +36,7 @@ import { clearConversation, restoreConversation } from './chatConversation'
 import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
-import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt } from './terminalState'
+import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted } from './terminalState'
 import type { Drawing, Entry } from './terminalTypes'
 import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus } from './terminalStatus'
 import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince } from './terminalGoOn'
@@ -745,8 +745,6 @@ function forgetWorking(id: string): void {
   forgetInterrupted(id)
 }
 
-/** Chats that did not start because their folder is not trusted yet. */
-const untrusted = new Set<string>()
 /** Folders trusted just now, before the saved settings show it. */
 const trustedNow = new Set<string>()
 let saveFolderTrust: (folder: string) => void = () => {}
