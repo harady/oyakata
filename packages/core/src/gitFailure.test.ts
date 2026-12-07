@@ -18,7 +18,12 @@ test('a sign-in in an address is not shown, and only the last lines are kept', (
     gitFailureLines("fatal: unable to access 'https://someone:secret@example.com/app.git/': timed out"),
     "fatal: unable to access 'https://example.com/app.git/': timed out",
   )
-  const many = Array.from({ length: 20 }, (_, i) => `check ${i + 1}`).join('\n')
+  assert.equal(
+    gitFailureLines("fatal: unable to access 'https://example.com/app.git?access_token=abc123/': refused\nsee https://example.com/help?token=xyz#top"),
+    "fatal: unable to access 'https://example.com/app.git': refused\nsee https://example.com/help",
+  )
+  assert.equal(gitFailureLines('fatal: https://someone:pa?ss@example.com/app.git'), 'fatal: https://example.com/app.git')
+  const many =Array.from({ length: 20 }, (_, i) => `check ${i + 1}`).join('\n')
   assert.equal(gitFailureLines(many), 'check 15\ncheck 16\ncheck 17\ncheck 18\ncheck 19\ncheck 20')
   assert.equal(gitFailureLines(''), '')
 })
