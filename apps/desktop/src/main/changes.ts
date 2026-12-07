@@ -348,7 +348,7 @@ function committedDiff(range: CommittedRange, options: string[], paths: string[]
 async function committedChanges(repo: Repo, comparison?: unknown): Promise<Pick<BranchChanges, 'committed' | 'base'>> {
   const range = await committedRange(repo, comparison)
   if (!range) return { committed: [], base: null }
-  const out = await gitIn(repo, committedDiff(range, ['--numstat', '-z']))
+  const out = await gitIn(repo, committedDiff(range, ['--raw', '--numstat', '-z']))
   return out.ok ? { committed: parseNumstat(out.out), base: range.label } : { committed: [], base: null }
 }
 
@@ -390,7 +390,7 @@ export async function uncommittedFile(repo: Repo, path: string, scope: IndexDiff
   if (!indexPath(path)) return null
   const selector = exactIndexPathspec(path, process.platform === 'win32')
   const matches = (candidate: string) => sameFolder(join(repo.top, candidate), join(repo.top, path))
-  const tracked = await gitIn(repo, ['diff', '--numstat', '-z', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv',
+  const tracked = await gitIn(repo, ['diff', '--raw', '--numstat', '-z', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv',
     ...uncommittedArgs(scope), '--', selector])
   if (!tracked.ok) return undefined
   const file = parseNumstat(tracked.out).find((entry) => matches(entry.path))
@@ -419,7 +419,7 @@ export async function branchChanges(folder: unknown, scope?: unknown, comparison
   const compare = !head.ok && scope !== 'staged' && scope !== 'unstaged'
     ? await emptyComparison(repo) : uncommittedArgs(scope)
   const [tracked, untracked, committed] = await Promise.all([
-    gitIn(repo, ['diff', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...compare, '--']),
+    gitIn(repo, ['diff', '--raw', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...compare, '--']),
     scope === 'staged' ? null : newFiles(repo),
     committedChanges(repo),
   ])

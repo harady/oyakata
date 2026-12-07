@@ -947,7 +947,9 @@ try {
     const row = recorded.locator('.changes-file', { has: page.getByText(file, { exact: true }) })
     check(operation + ' is shown for ' + file + ' with no text hunks', await row.getByText(operation, { exact: true }).isVisible())
   }
-  check('a header-only rename preserves the actual old path', await recorded.getByRole('button', { name: /new name\.txt/ }).getAttribute('title') === 'a/old name.txt → new name.txt')
+  const newTags = (file) => recorded.locator('.changes-file', { has: page.getByText(file, { exact: true }) }).locator('.changes-tag', { hasText: 'New' }).count()
+  check('a file added in the turn with lines is marked New', await newTags('recorded notes.txt') === 1 && await newTags('new name.txt') === 0 && await newTags('empty file.txt') === 0)
+  check('a header-only rename preserves the actual old path',await recorded.getByRole('button', { name: /new name\.txt/ }).getAttribute('title') === 'a/old name.txt → new name.txt')
   check('recognized header-only changes are not marked unsupported', !(await right.getByText('Some changes in this turn cannot be shown.').isVisible()))
   await capture('codex-chat-last-turn.png')
   await originalTab.click()

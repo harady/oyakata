@@ -775,7 +775,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
         <button className="changes-file-row" aria-expanded={shown} title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path} onClick={() => setShown((s) => !s)}>
           <span className="changes-name">{name}</span>
           {dir && <span className="changes-dir">{dir}</span>}
-          {file.untracked && <span className="changes-tag">{t('New')}</span>}
+          {(file.untracked || file.created) && <span className="changes-tag">{t('New')}</span>}
           {file.oldPath && !props.operation && <span className="changes-tag">{t('Moved')}</span>}
           {fileNotes.length > 0 && <span className="changes-tag notes">{t(fileNotes.length === 1 ? '1 note' : '{n} notes', { n: fileNotes.length })}</span>}
           <span className="changes-nums">
