@@ -15,7 +15,7 @@ import type { ChatRange } from './chatSearch'
 import type { ChatWorkerMessage, ChatWorkerRequest } from './chatWorker'
 import { StartsOverAndOver } from './startsOverAndOver'
 
-export { conversationFile, readCodexInfo, type ChatVendor } from './chatRead'
+export { conversationFile, readClaudeCompacted, readCodexInfo, type ChatVendor } from './chatRead'
 
 /** `before`: the reading started there, from the end of a long file; what comes before is read with readOlder. */
 type Send = (entries: ChatEntry[], reset: boolean, at: number, caughtUp: boolean, before?: number) => void

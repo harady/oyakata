@@ -539,3 +539,12 @@ test('a chat taken back to before one of its messages goes on in a copy of its c
   assert.equal(rewindConversation(noConversation, 's', at), noConversation)
   assert.equal(rewindConversation(state, 's', 'not an id'), state)
 })
+
+test('a compaction says what is left of the context, until a reply counts it all', () => {
+  const [left] = parseClaudeStreamLine('{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":41408,"post_tokens":9033}}')
+  assert.deepEqual(left, { kind: 'context', usedTokens: 9033, compacted: true })
+  const after = claudeStreamStatusLine({ model: 'claude-haiku-5-5', usedTokens: 41000, contextWindow: 1000000 }, left!)
+  assert.deepEqual(after.payload?.context_window, { context_window_size: 1000000, current_usage: { input_tokens: 9033 }, compacted: true })
+  const replied = claudeStreamStatusLine(after.status, { kind: 'context', usedTokens: 30000 })
+  assert.deepEqual(replied.payload?.context_window, { context_window_size: 1000000, current_usage: { input_tokens: 30000 } })
+})

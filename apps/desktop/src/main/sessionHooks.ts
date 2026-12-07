@@ -5,11 +5,11 @@ import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
-import { type AgentHookEvent, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_RUNTIME_VAR, CLI_SESSION_VAR, CLI_URL_VAR, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, parseState, peerNameFor, pickClaudeStatusLine, quoteShellArg, sessionEnv, allVendors, withCliEnv } from '@oyakata/core'
+import { type AgentHookEvent, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_RUNTIME_VAR, CLI_SESSION_VAR, CLI_URL_VAR, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, parseState, peerNameFor, pickClaudeStatusLine, quoteShellArg, sessionEnv, allVendors, withCliEnv } from '@oyakata/core'
 import { hookEndpoints, type HookServer } from '../host/hookServer'
 import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
 import { appState, savedSettings } from './appState'
-import { readCodexInfo } from './chatWatch'
+import { readClaudeCompacted, readCodexInfo } from './chatWatch'
 import { claudeSessions, codexSessions, hiddenWindow, lastAgentInfo, ptys, send } from './mainContext'
 import { hostHookKeys } from './sessionHost'
 import { hasPosixShellForClaude } from './shellLaunch'
@@ -89,6 +89,25 @@ export function onStatusLine(payload: unknown, sessionId: string): void {
   if (!sessionId || !ptys.has(sessionId)) return
   const info = parseClaudeStatusLineInfo(payload)
   if (!info) return
+  const said = (statusLines.get(sessionId) ?? 0) + 1
+  statusLines.set(sessionId, said)
+  const uncounted = claudeStatusLineUncounted(payload)
+  if (!uncounted) return tellAgentInfo(sessionId, info)
+  // After a compaction it counts nothing until the next reply: its record says what is left.
+  void readClaudeCompacted(uncounted.conversationId)
+    .catch(() => null)
+    .then((left) => {
+      // A later status line has said more meanwhile, or the session is gone.
+      if (statusLines.get(sessionId) !== said || !ptys.has(sessionId)) return
+      const context = left === null ? undefined : compactedContextUsage(left, uncounted.size)
+      tellAgentInfo(sessionId, context ? { ...info, context } : info)
+    })
+}
+
+/** How many status lines each session has sent, to tell a reading that is out of date. */
+const statusLines = new Map<string, number>()
+
+function tellAgentInfo(sessionId: string, info: AgentInfo): void {
   if (info.context) lastContext.set(sessionId, info.context)
   const key = JSON.stringify(info)
   if (lastAgentInfo.get(sessionId) === key) return

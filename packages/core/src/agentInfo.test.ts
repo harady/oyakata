@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { claudePermissionFromHook, claudePermissionOnScreen, cleanLaunchOptions, loosensPermission, codexRolloutInfo, followAgentChange, mergeAgentInfo, parseClaudeStatusLineInfo, sameLaunchOptions } from './index.ts'
+import { claudePermissionFromHook, claudePermissionOnScreen, cleanLaunchOptions, loosensPermission, codexRolloutInfo, followAgentChange, mergeAgentInfo, parseClaudeStatusLineInfo, sameLaunchOptions, claudeStatusLineUncounted, claudeTokensSinceCompaction, compactedContextUsage } from './index.ts'
 
 // Claude Code 2.1's status line input, trimmed.
 const statusLine = {
@@ -82,4 +82,27 @@ test('fast mode is a launch option of its own', () => {
   assert.deepEqual(cleanLaunchOptions({ fast: false }), { fast: false })
   assert.equal(cleanLaunchOptions({ fast: 'yes' }), undefined)
   assert.equal(sameLaunchOptions({ fast: true }, {}), false)
+})
+
+test('after a compaction the status line counts nothing, and the record says what is left', () => {
+  const uncounted = { session_id: 'c-1', context_window: { context_window_size: 200000, current_usage: null } }
+  assert.deepEqual(claudeStatusLineUncounted(uncounted), { conversationId: 'c-1', size: 200000 })
+  assert.equal(claudeStatusLineUncounted({ session_id: 'c-1', context_window: { context_window_size: 200000, current_usage: { input_tokens: 1 } } }), null)
+
+  const line = (o: object) => JSON.stringify(o)
+  const reply = line({ type: 'assistant', message: { model: 'claude-opus-5-5', usage: { input_tokens: 5 } } })
+  const boundary = line({ type: 'system', subtype: 'compact_boundary', compactMetadata: { preTokens: 107800, postTokens: 6000 } })
+  const summary = line({ type: 'user', isCompactSummary: true, message: { content: 'what a "usage" was' } })
+  assert.equal(claudeTokensSinceCompaction([reply, boundary, summary, '']), 6000)
+  // A reply since: its own count is the one that holds. A failed request or a subagent's is no reply.
+  assert.equal(claudeTokensSinceCompaction([boundary, reply]), null)
+  const failed = line({ type: 'assistant', message: { model: '<synthetic>', usage: { input_tokens: 0 } } })
+  const side = line({ type: 'assistant', isSidechain: true, message: { model: 'claude-haiku-5-5', usage: { input_tokens: 5 } } })
+  assert.equal(claudeTokensSinceCompaction([boundary, failed, side]), 6000)
+  // Neither in what was read: earlier lines are to be read.
+  assert.equal(claudeTokensSinceCompaction([summary]), undefined)
+  // An older Claude Code says only what was there before.
+  assert.equal(claudeTokensSinceCompaction([line({ type: 'system', subtype: 'compact_boundary', compactMetadata: { preTokens: 1 } })]), null)
+
+  assert.deepEqual(compactedContextUsage(6000, 200000), { used: 6000, size: 200000, percent: 3, compacted: true })
 })
