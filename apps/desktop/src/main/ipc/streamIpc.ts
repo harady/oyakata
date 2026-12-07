@@ -1,5 +1,4 @@
 import { app, type IpcMain } from 'electron'
-import { isAbsolute } from 'node:path'
 import { type ChatAttachment, cleanCodexTurnOverrides, cleanStartingPoint, isPersonsPrompt, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
 import type { CodexSideQuestion } from '../../shared/api'
 import { acpCancel, acpSend, isAcpSession } from '../acpSessions'
@@ -9,11 +8,12 @@ import { streamInterrupt, streamSend, streamSetOptions, streamStopTask, streamTa
 import { codexFollowUps, codexPlanMode, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexTurnDiff, editCodexFollowUp, isCodexServerSession } from '../codexAppServerSessions'
 import { askCodexSideQuestion, cancelCodexSideQuestion } from '../codexSideQuestion'
 import { movingCodex, unconfirmedCodex } from '../mainContext'
+import { isFullPath } from '../pathChecks'
 
 export function registerStreamIpc(ipcMain: IpcMain): void {
   const cleanChatAttachments = (attachments: unknown): ChatAttachment[] => {
     const files = Array.isArray(attachments)
-      ? attachments.filter((a): a is ChatAttachment => !!a && typeof a === 'object' && typeof a.path === 'string' && isAbsolute(a.path)).slice(0, 32)
+      ? attachments.filter((a): a is ChatAttachment => !!a && typeof a === 'object' && isFullPath(a.path)).slice(0, 32)
       : []
     return files.map((a) => ({ path: a.path, image: a.image === true }))
   }

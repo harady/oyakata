@@ -1,24 +1,24 @@
 import type { IpcMain } from 'electron'
-import { isAbsolute } from 'node:path'
-import { applyStatePatch, isNetworkPath, isValidVendorSessionId, sameLaunchOptions, type Session, startLaunchOptions, type StatePatch, usesCodexAppServer, vendorCommand, vendorEnv } from '@oyakata/core'
+import { applyStatePatch, isValidVendorSessionId, sameLaunchOptions, type Session, startLaunchOptions, type StatePatch, usesCodexAppServer, vendorCommand, vendorEnv } from '@oyakata/core'
 import type { CodexWorktreeResult, SpawnReply } from '../shared/api'
 import { pendingApprovals } from './approvals'
 import { appState, keepState, savedSettings, sessionById } from './appState'
 import { codexServerIdle } from './codexAppServerSessions'
 import { movingCodex, openWindows, ptys, sessionFolders, statuses, stops, unconfirmedCodex } from './mainContext'
+import { isLocalPath } from './pathChecks'
 import { type SessionRuntime, stopCodexProcess } from './sessionRuntime'
 import { codexWorktreePlan, sameFolder } from './worktrees'
 
 /** Moves a Codex conversation to another work area: stopped where it was, reopened in the other. */
 export function registerCodexHandoffIpc(ipcMain: IpcMain, { startCodexServer }: { startCodexServer: SessionRuntime['startCodexServer'] }): void {
   ipcMain.handle('codex:worktree-plan', (_e, id: unknown, target: unknown) => {
-    if (typeof id !== 'string' || typeof target !== 'string' || !isAbsolute(target) || isNetworkPath(target)) return null
+    if (typeof id !== 'string' || !isLocalPath(target)) return null
     const session = handoffSession(id)
     return session ? codexWorktreePlan(session.cwd, target) : null
   })
 
   ipcMain.handle('codex:move-worktree', (_e, id: unknown, target: unknown, revision: unknown): CodexWorktreeResult | Promise<CodexWorktreeResult> => {
-    if (typeof id !== 'string' || typeof target !== 'string' || !isAbsolute(target) || isNetworkPath(target) || typeof revision !== 'string') {
+    if (typeof id !== 'string' || !isLocalPath(target) || typeof revision !== 'string') {
       return { ok: false, error: 'The worktree could not be verified.' }
     }
     if (movingCodex.has(id)) return { ok: false, error: 'This conversation is already moving.' }

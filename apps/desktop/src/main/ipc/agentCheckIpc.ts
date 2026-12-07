@@ -1,9 +1,9 @@
 import type { IpcMain } from 'electron'
 import { homedir } from 'node:os'
-import { isAbsolute } from 'node:path'
 import { cleanCommand, hasLaunchOptions, type VendorId } from '@oyakata/core'
 import { checkAgent, defaultPermission, findCommands } from '../agentCheck'
 import { isTestRun } from '../hiddenRun'
+import { isFullPath } from '../pathChecks'
 import { refreshWindowsPath } from '../windowsPath'
 
 export function registerAgentCheckIpc(ipcMain: IpcMain): void {
@@ -13,12 +13,12 @@ export function registerAgentCheckIpc(ipcMain: IpcMain): void {
     // Asked again: it may have been installed since the app started.
     if (force === true && process.platform === 'win32' && !isTestRun()) await refreshWindowsPath()
     if (!hasLaunchOptions(vendor)) return { vendor, command: '', installed: null, signIn: 'unknown', models: [], defaults: {} }
-    const folder = typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined
+    const folder = isFullPath(cwd) ? cwd : undefined
     return checkAgent(vendor, cleanCommand(command) ?? '', force, folder, light === true)
   })
   // Where a terminal for setting an agent up starts when no folder is chosen yet.
   ipcMain.handle('agent:home-folder', () => homedir())
   ipcMain.handle('agent:default-permission', (_e, vendor: VendorId, cwd: unknown) =>
-    hasLaunchOptions(vendor) && typeof cwd === 'string' && isAbsolute(cwd) ? defaultPermission(vendor, cwd) : {},
+    hasLaunchOptions(vendor) && isFullPath(cwd) ? defaultPermission(vendor, cwd) : {},
   )
 }
