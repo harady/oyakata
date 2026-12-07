@@ -1,0 +1,111 @@
+// End-to-end check of `oyakata schedule`: a task added by a command is on the Scheduled page, runs at
+// its time and keeps to its check, and is gone when removed. Drives a build of the app with Playwright.
+//
+//   pnpm build && pnpm e2e
+//
+// The session giving the commands is a stand-in for Claude Code in a mode that never asks, which tells
+// the test where the app's command answers; the test posts there what the `oyakata` command would.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tomorrowAt } from './scheduledTime.mjs'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const userData = tempFolder()
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const work = join(userData, 'work')
+mkdirSync(work)
+
+let failures = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+  if (!ok) failures++
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const until = async (fn, ms = 20_000) => {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    if (await fn()) return true
+    await sleep(200)
+  }
+  return false
+}
+
+const where = join(userData, 'where.json')
+const standIn = join(userData, 'stand-in.mjs')
+writeFileSync(
+  standIn,
+  `import { writeFileSync } from 'node:fs'
+if (process.env.OYAKATA_CLI_URL) writeFileSync(${JSON.stringify(where)}, JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
+process.stdout.write('stand-in ready\\r\\n> ')
+setInterval(() => {}, 1000)
+`,
+)
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [{ id: 's_asks', vendor: 'claude', cwd: work, title: 'Caller', createdAt: Date.now(), launch: { permission: 'bypassPermissions' }, chosenPermission: 'bypassPermissions' }],
+    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_asks' } }],
+    activeWorkbenchId: 'wb',
+    settings: { commands: { claude: `node "${standIn}"` } },
+  }),
+)
+
+const saved = () => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8'))
+const taskNamed = (name) => saved().tasks.find((t) => t.name === name)
+const runsOf = (name) => saved().runs[taskNamed(name)?.id] ?? []
+const lines = (file) => (existsSync(join(work, file)) ? readFileSync(join(work, file), 'utf8').split('\n').filter(Boolean).length : 0)
+const writes = (file) => `node -e "require('fs').appendFileSync('${file}','run\\n')"`
+
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_') && !k.startsWith('OYAKATA_')))
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home') },
+})
+try {
+  const page = await app.firstWindow({ timeout: 20_000 })
+  await page.locator('.sidebar').waitFor({ timeout: 20_000 })
+  check('the calling session is running', await until(() => existsSync(where)))
+  const { url, session } = JSON.parse(readFileSync(where, 'utf8'))
+  const oyakata = async (...args) => (await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session, args, cwd: work }) })).json()
+
+  const added = await oyakata('schedule', 'add', '--name', 'By command', '--agent', 'shell', '--hourly', '0', '--prompt', writes('ran.txt'))
+  check('add answers with the task', added.ok && /By command/.test(added.message), added.message)
+  const gate = await oyakata('schedule', 'add', '--name', 'Gated by command', '--agent', 'shell', '--hourly', '0', '--prompt', writes('gated.txt'), '--precheck', 'node -e "process.exit(3)"')
+  check('and takes a check', gate.ok && taskNamed('Gated by command')?.precheck === 'node -e "process.exit(3)"', gate.message)
+  check('saved in the form the page saves', taskNamed('By command')?.cwd === work && taskNamed('By command')?.vendor === 'shell' && taskNamed('By command')?.enabled === true, JSON.stringify(taskNamed('By command')))
+  const again = await oyakata('schedule', 'add', '--name', 'by command', '--agent', 'shell', '--manual', '--prompt', 'x')
+  check('a name already taken is refused', !again.ok, again.message)
+
+  await page.locator('.sidebar .side-nav', { hasText: 'Scheduled' }).click()
+  check('the task is on the page', await until(async () => (await page.locator('.scheduled-page .scheduled-item', { hasText: 'By command' }).count()) >= 1))
+  const listed = await oyakata('schedule', 'list')
+  check('and in the list', listed.ok && /By command\n {2}hourly at :00 · shell/.test(listed.message), listed.message)
+
+  await app.evaluate((_e, at) => globalThis.oyakataLookAtScheduled(at), tomorrowAt(10, 0, 20))
+  check('at its time it runs', await until(() => lines('ran.txt') === 1), String(lines('ran.txt')))
+  // The hours between now and then are recorded as missed before it.
+  check('the one whose check fails is skipped', await until(() => runsOf('Gated by command').at(-1)?.status === 'skipped-check') && lines('gated.txt') === 0, JSON.stringify(runsOf('Gated by command').at(-1)))
+
+  const paused = await oyakata('schedule', 'pause', 'By command')
+  check('pause', paused.ok && taskNamed('By command')?.enabled === false, paused.message)
+  const resumed = await oyakata('schedule', 'resume', 'By command')
+  check('resume', resumed.ok && taskNamed('By command')?.enabled === true, resumed.message)
+  const ran = await oyakata('schedule', 'run', 'Gated by command')
+  check('run starts it now, without its check', ran.ok && (await until(() => lines('gated.txt') === 1)), ran.message)
+
+  const removed = await oyakata('schedule', 'remove', 'By command')
+  check('remove takes it away', removed.ok && !taskNamed('By command'), removed.message)
+  check('from the page too', await until(async () => (await page.locator('.scheduled-page .scheduled-item', { hasText: /^By command/ }).count()) === 0))
+} finally {
+  await app.close().catch(() => {})
+}
+console.log(failures ? `${failures} failed` : 'all passed')
+process.exit(failures ? 1 : 0)

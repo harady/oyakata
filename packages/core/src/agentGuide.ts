@@ -105,6 +105,17 @@ why. Leave keeping one and removing the others to the person. At most 3 sessions
 
 It reads files but changes none, and its answer is printed.
 
+## Run a task at set times
+
+    oyakata schedule list
+    oyakata schedule add --name "<name>" --agent <claude|codex|grok|antigravity|shell> --weekdays 09:00 --prompt "<task>"
+    oyakata schedule pause|resume|remove|run "<name or ID>"
+
+The same tasks as the app's Scheduled page: an agent started at set times (--hourly, --daily,
+--weekdays, --weekly, --cron or --manual) while the app runs. A task never gets a looser permission
+mode than this session's; a --precheck command, and a task for a shell or Antigravity, are only from
+a session that never asks. Add one only when the person asked for work to be repeated or done later.
+
 ## Say what you are doing now
 
     oyakata session note "<what you are doing; what comes next>"

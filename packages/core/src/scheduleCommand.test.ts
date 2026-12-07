@@ -1,0 +1,113 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  findScheduledTask,
+  parseCliArgs,
+  scheduleAddPermission,
+  scheduleListText,
+  scheduleStartRefusal,
+  type ScheduleCaller,
+  type ScheduledTask,
+} from './index.ts'
+
+const add = (...extra: string[]) => parseCliArgs(['schedule', 'add', '--name', 'Check', '--agent', 'claude', ...extra])
+
+test('schedule add reads each way of saying when', () => {
+  const when = (...flags: string[]) => {
+    const read = add(...flags, '--prompt', 'Look')
+    return 'kind' in read && read.kind === 'schedule' && read.action === 'add' ? read.schedule : read
+  }
+  assert.deepEqual(when('--hourly', '5'), { kind: 'hourly', minute: 5 })
+  assert.deepEqual(when('--daily', '9:30'), { kind: 'daily', hour: 9, minute: 30 })
+  assert.deepEqual(when('--weekdays', '09:00'), { kind: 'weekdays', hour: 9, minute: 0 })
+  assert.deepEqual(when('--weekly', 'thu,mon 18:00'), { kind: 'weekly', days: [1, 4], hour: 18, minute: 0 })
+  assert.deepEqual(when('--cron', '0 */2 * * *'), { kind: 'cron', expression: '0 */2 * * *' })
+  assert.deepEqual(when('--manual'), { kind: 'manual' })
+})
+
+test('schedule add refuses what it cannot take, and says so', () => {
+  for (const args of [
+    ['--prompt', 'Look'],
+    ['--daily', '25:00', '--prompt', 'Look'],
+    ['--hourly', '', '--prompt', 'Look'],
+    ['--weekly', 'someday 09:00', '--prompt', 'Look'],
+    ['--daily', '09:00', '--manual', '--prompt', 'Look'],
+    ['--manual'],
+    ['--manual', '--prompt', 'Look', '--file', 'task.md'],
+    ['--manual', '--prompt', 'Look', '--model', 'a b;c'],
+  ]) {
+    const read = add(...args)
+    assert.equal('ok' in read && read.ok, false, args.join(' '))
+  }
+  const extra = parseCliArgs(['schedule', 'add', '--name', 'x', '--agent', 'aider', '--manual', '--prompt', 'p'])
+  assert.equal('ok' in extra && extra.ok, false)
+})
+
+test('the other schedule commands name one task', () => {
+  assert.deepEqual(parseCliArgs(['schedule', 'run', 'Check']), { kind: 'schedule', action: 'run', task: 'Check' })
+  assert.deepEqual(parseCliArgs(['schedule', 'list', '--json']), { kind: 'schedule', action: 'list', json: true })
+  const none = parseCliArgs(['schedule', 'remove'])
+  assert.equal('ok' in none && none.ok, false)
+})
+
+const task = (patch: Partial<ScheduledTask> = {}): ScheduledTask => ({
+  id: 't1',
+  name: 'Check',
+  enabled: true,
+  schedule: { kind: 'daily', hour: 9, minute: 0 },
+  vendor: 'claude',
+  cwd: '/work',
+  prompt: 'Look',
+  createdAt: 0,
+  ...patch,
+})
+
+test('a task is found by ID or by name, and not when two share the name', () => {
+  const tasks = [task(), task({ id: 't2', name: 'Other' }), task({ id: 't3', name: 'other' })]
+  assert.equal((findScheduledTask(tasks, 'check') as ScheduledTask).id, 't1')
+  assert.equal((findScheduledTask(tasks, 't3') as ScheduledTask).id, 't3')
+  assert.ok('error' in findScheduledTask(tasks, 'Other'))
+  assert.ok('error' in findScheduledTask(tasks, 'nothing'))
+})
+
+test('the list says when each task runs next and whether it is paused', () => {
+  const now = new Date(2030, 0, 1, 8, 0).getTime()
+  assert.match(scheduleListText([task({ precheck: 'git fetch' })], {}, now, false), /^Check\n {2}daily 09:00 · claude · \/work\n {2}ID t1 · next 2030-01-01 09:00\n {2}check: git fetch$/)
+  assert.match(scheduleListText([task({ enabled: false })], {}, now, false), /^Check \(paused\)/)
+  assert.equal(scheduleListText([], {}, now, false), 'No scheduled tasks')
+  assert.equal(JSON.parse(scheduleListText([task()], {}, now, true))[0].nextAt, new Date(2030, 0, 1, 9, 0).getTime())
+})
+
+const caller = (permission: string): ScheduleCaller => ({
+  session: { vendor: 'claude', launch: { permission }, chosenPermission: permission },
+  ended: false,
+  defaults: {},
+  agentDefaults: {},
+  allowSkipping: true,
+})
+
+test('a session cannot schedule more than it may do itself', () => {
+  const asks = caller('manual')
+  const never = caller('bypassPermissions')
+  assert.ok('error' in scheduleAddPermission(asks, { agent: 'claude', prompt: 'Look', permission: 'bypassPermissions' }))
+  assert.ok('error' in scheduleAddPermission(asks, { agent: 'claude', prompt: 'Look', precheck: 'git fetch' }))
+  assert.ok('error' in scheduleAddPermission(asks, { agent: 'shell', prompt: 'make' }))
+  assert.ok('error' in scheduleAddPermission(asks, { agent: 'antigravity', prompt: 'Look' }))
+  // The mode a task keeps is never looser than the caller's.
+  assert.deepEqual(scheduleAddPermission(asks, { agent: 'claude', prompt: 'Look', permission: 'manual' }), { permission: 'manual' })
+  assert.deepEqual(scheduleAddPermission(never, { agent: 'shell', prompt: 'make', precheck: 'git fetch' }), {})
+})
+
+test('a session starts or resumes only a task that may do no more than it', () => {
+  const asks = caller('manual')
+  const never = caller('bypassPermissions')
+  const loose = task({ launch: { permission: 'bypassPermissions' } })
+  assert.ok(scheduleStartRefusal(asks, loose, false))
+  assert.equal(scheduleStartRefusal(never, loose, false), null)
+  assert.equal(scheduleStartRefusal(asks, task({ launch: { permission: 'manual' } }), false), null)
+  // Resuming lets its check run again; running it now does not look at the check.
+  const checked = task({ launch: { permission: 'manual' }, precheck: 'git fetch' })
+  assert.ok(scheduleStartRefusal(asks, checked, true))
+  assert.equal(scheduleStartRefusal(asks, checked, false), null)
+  assert.ok(scheduleStartRefusal(asks, task({ vendor: 'shell' }), false))
+})
