@@ -33,6 +33,8 @@ if (kind === 'claude') {
   let box = ${JSON.stringify(left)}
   const draw = () => process.stdout.write('\x1b[2J\x1b[H\x1b[?2004hReceiver ready\r\n' + rule + '\r\n❯ ' +
     (box ? box.match(/.{1,40}/g).join('\r\n  ') :'\x1b[2mTry "fix lint errors"\x1b[22m') + '\r\n' + rule + '\r\n  [model]\r\n')
+  // Raw from before anything can be typed: a terminal still reading by lines would turn Enter into \n.
+  process.stdin.setRawMode?.(true)
   draw()
   const settings = args[args.indexOf('--settings') + 1]
   const hooks = JSON.parse(readFileSync(settings, 'utf8')).hooks
@@ -46,7 +48,6 @@ if (kind === 'claude') {
   // Reads, and so draws again, only after they have finished typing, as a program busy for a while
   // does: the screen still shows the message through every key, and only one Enter may go ahead.
   await new Promise((done) => setTimeout(done, 5000))
-  process.stdin.setRawMode?.(true)
   let input = ''
   process.stdin.on('data', async (chunk) => {
     input += chunk.toString()
