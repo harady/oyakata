@@ -25,7 +25,7 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | GitHub Copilot | `copilot` | Terminal only | [Install](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) |
 | OpenCode | `opencode` | Terminal only | [Docs](https://opencode.ai/docs/) |
 | Gemini CLI | `gemini` | Terminal only | [Repository](https://github.com/google-gemini/gemini-cli) |
-| Cursor CLI | `cursor-agent` | Terminal only | [Cursor CLI](https://cursor.com/cli) |
+| Cursor CLI | `cursor-agent` | Terminal only | [Grok Build overview](https://docs.grok.com/build/overview) (see the note) |
 | Goose | `goose` | Terminal only | [Repository](https://github.com/block/goose) |
 | Kilo Code | `kilo` | Terminal only | [CLI docs](https://kilo.ai/docs/code-with-ai/platforms/cli) |
 | Qwen Code | `qwen` | Terminal only | [Repository](https://github.com/QwenLM/qwen-code) |
@@ -51,7 +51,7 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 Notes:
 
 - **Gemini CLI.** Its free sign-in moved to Antigravity, so Antigravity is listed first. Gemini CLI keeps working with an API key.
-- **Cursor CLI.** The editor's agent is a product of its own now, so the name says this is the command-line one.
+- **Cursor CLI** has become Grok Build. For a new install, use Grok Build; this row is for a `cursor-agent` already on this computer.
 - **Kimi Code** replaces the earlier `kimi-cli`; both start with `kimi`.
 - **Muse Code.** Another program is also named `muse`. If a different one starts, check which `muse` your path finds first.
 - **Mistral Vibe** runs on Windows, though its makers support Linux and macOS first.

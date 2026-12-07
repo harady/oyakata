@@ -85,7 +85,8 @@ export const VENDORS: readonly Vendor[] = [
   { id: 'opencode', label: 'OpenCode', command: 'opencode', extra: true },
   // Its free sign-in moved to Antigravity (listed before the other CLIs); it keeps working with an API key.
   { id: 'gemini', label: 'Gemini CLI', command: 'gemini', extra: true },
-  // The editor's agent is now a product of its own, so the name says it is the command-line one.
+  // Its maker's command-line agent has become Grok Build, so no setup page or install command is
+  // offered: this entry is for a `cursor-agent` already here.
   { id: 'cursor', label: 'Cursor CLI', command: 'cursor-agent', extra: true },
   { id: 'goose', label: 'Goose', command: 'goose', extra: true },
   { id: 'kilo', label: 'Kilo Code', command: 'kilo', extra: true },
