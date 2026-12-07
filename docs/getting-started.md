@@ -17,7 +17,7 @@ Oyakata does not bundle the agents. It starts the official command-line program 
 | Agent | Install | Sign in |
 | --- | --- | --- |
 | Claude (Claude Code) | [Setup](https://code.claude.com/docs/en/setup) | run `claude` |
-| Codex | [Codex CLI](https://developers.openai.com/codex/cli/) | run `codex login` |
+| Codex | [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) | run `codex login` |
 | Grok Build | [Overview](https://docs.grok.com/build/overview) | run `grok` |
 | Antigravity | [Install](https://antigravity.google/docs/cli/install) | run `agy` |
 

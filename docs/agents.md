@@ -19,13 +19,13 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | Agent | Command | Level | Install and sign in |
 | --- | --- | --- | --- |
 | Claude (Claude Code) | `claude` | Chat and terminal | [Setup](https://code.claude.com/docs/en/setup) · sign in with `claude` |
-| Codex | `codex` | Chat and terminal | [Codex CLI](https://developers.openai.com/codex/cli/) · `codex login` |
+| Codex | `codex` | Chat and terminal | [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) · `codex login` |
 | Grok Build | `grok` | Chat or terminal | [Overview](https://docs.grok.com/build/overview) · sign in with `grok` |
 | Antigravity | `agy` | Chat or terminal | [Install](https://antigravity.google/docs/cli/install) · sign in with `agy` |
-| GitHub Copilot | `copilot` | Terminal only | [Getting started](https://docs.github.com/en/copilot/how-tos/copilot-cli/cli-getting-started) |
+| GitHub Copilot | `copilot` | Terminal only | [Install](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) |
 | OpenCode | `opencode` | Terminal only | [Docs](https://opencode.ai/docs/) |
 | Gemini CLI | `gemini` | Terminal only | [Repository](https://github.com/google-gemini/gemini-cli) |
-| Cursor CLI | `cursor-agent` | Terminal only | The vendor's own page |
+| Cursor CLI | `cursor-agent` | Terminal only | [Cursor CLI](https://cursor.com/cli) |
 | Goose | `goose` | Terminal only | [Repository](https://github.com/block/goose) |
 | Kilo Code | `kilo` | Terminal only | [CLI docs](https://kilo.ai/docs/code-with-ai/platforms/cli) |
 | Qwen Code | `qwen` | Terminal only | [Repository](https://github.com/QwenLM/qwen-code) |

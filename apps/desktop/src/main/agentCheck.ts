@@ -35,6 +35,7 @@ import {
 import type { AgentCheck } from '../shared/api'
 import { canStart, isTestRun, runHidden } from './hiddenRun'
 import { keptAnswers } from './keptAnswers'
+import { lookupLine, readLookup } from './programLookup'
 import { claudeHome, codexHome, grokHome } from './vendorHome.ts'
 
 const CHECK_TIMEOUT_MS = 20_000
@@ -194,14 +195,24 @@ export function findCommands(commands: readonly unknown[], force = false): Promi
   if (force) found.delete(key)
   let result = found.get(key)
   if (!result) {
-    const line =
-      process.platform === 'win32'
-        ? `@(${names.map((n) => `'${n}'`).join(',')}) | Where-Object { Get-Command $_ -ErrorAction SilentlyContinue } | ForEach-Object { "found:$_" }`
-        : `for c in ${names.join(' ')}; do command -v "$c" >/dev/null 2>&1 && echo "found:$c"; done`
-    result = runInShell(line).then(({ output }) => names.filter((n) => output.split(/\r?\n/).includes(`found:${n}`)))
+    result = runInShell(lookupLine(names)).then(async ({ output }) => {
+      const here = readLookup(output, names)
+      const behind = await Promise.all(here.map(({ name, shim }) => !shim || programBehind(name)))
+      return here.filter((_, i) => behind[i]).map(({ name }) => name)
+    })
     found.set(key, result)
   }
   return result
+}
+
+/**
+ * Whether an editor's launcher has its program behind it: only an answer that it is not found says
+ * no. A test run asks nothing (see isTestRun).
+ */
+async function programBehind(name: string): Promise<boolean> {
+  if (isTestRun()) return true
+  const { output, code } = await runAgentCommand(`${name} --version`)
+  return !looksNotFound(output, code)
 }
 
 /** Runs an agent's own command, its output and errors together, with no window ever showing (see hiddenRun.ts). */
