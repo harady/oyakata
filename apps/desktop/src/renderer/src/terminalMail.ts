@@ -160,7 +160,10 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
       if (empty >= 2) return end(true)
       // Just pressed: given a moment to go before Enter is pressed again.
       const going = entered > 0 && Date.now() - enteredAt < SUBMIT_CHECK_MS
-      seen = box === false && !open && !going ? seen + 1 : 0
+      // With a prompt waiting for the message, Enter is pressed once only: a screen drawn late still
+      // shows it waiting after the words went, and another Enter would answer the prompt.
+      const spent = entered > 0 && (waits || letThrough)
+      seen = box === false && !open && !going && !spent ? seen + 1 : 0
       // Seen so twice in a row, so the paste has been taken in whole. Pressed again once, should
       // the first Enter have come too soon.
       if (seen >= 2) {

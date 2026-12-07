@@ -134,6 +134,8 @@ process.stdin.on('data', (d) => {
   // Its screen over the box: '1' picks a choice and the box is back as it was; keys after it go
   // into the box, as usual.
   if (menuUp) {
+    // Enter there would pick the choice the screen has marked: counted, as none should come.
+    if (buf.includes('\\r')) appendFileSync(out('entered-over'), 'enter\\n')
     const at = buf.indexOf('1')
     if (at < 0) {
       buf = ''
@@ -197,7 +199,9 @@ process.stdin.on('data', (d) => {
     asking = false
     appendFileSync(out('queued'), last + '\\n----\\n')
     menuUp = true
-    menu()
+    // Drawn late, as by an agent on a busy computer: meanwhile the screen still shows the prompt
+    // waiting for the words, longer than the app waits before pressing Enter again.
+    setTimeout(menu, 5000)
     return
   }
   // Sent while it works: queued, taken into the turn under way (no turn of its own), as Claude
@@ -638,7 +642,9 @@ try {
   check('a message a permission prompt waits for is sent', aheadSent, aheadSent ? '' : await leadFacts())
   const aheadReply = await ahead
   check('its sender is told it went into the turn', aheadReply.ok && aheadReply.message === 'Sent to "Lead", into the turn it is working on', JSON.stringify(aheadReply))
-  check('with one Enter, the prompt left to be answered', enters() === aheadFrom + 1 && !read('claude', 'answered'), String(enters() - aheadFrom))
+  // The prompt can be answered from the moment the words went, its screen drawn only later.
+  await sleep(2000)
+  check('with one Enter, the prompt left to be answered', enters() === aheadFrom + 1 && !read('claude', 'entered-over') && !read('claude', 'answered'), `${enters() - aheadFrom}; over the prompt: ${read('claude', 'entered-over')}`)
   cue('claude', 'answered-elsewhere')
   await until(() => !existsSync(out('claude', 'cue')), 5_000)
   cue('claude', 'work')
