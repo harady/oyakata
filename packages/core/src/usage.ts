@@ -126,16 +126,25 @@ export function parseCodexRateLimits(result: unknown, account: unknown, readAt: 
 }
 
 /**
+ * The plan's name as `claude auth status --text` words it ("Login method: Claude Ultra account"),
+ * or undefined. No other line of the answer is read: they name the account.
+ */
+export function parseClaudePlanText(output: string): string | undefined {
+  return /^Login method:[ \t]*Claude ([\w+][\w+ .-]{0,38}?) account\s*$/m.exec(output)?.[1]
+}
+
+/**
  * Claude Code's plan, from the two fields of its sign-in record that name it ("max" and
- * "default_claude_max_20x"). Nothing else of the record is read.
+ * "default_claude_max_20x"), for when Claude Code does not word it itself (parseClaudePlanText).
+ * Nothing else of the record is read.
  */
 export function claudePlanName(subscriptionType: unknown, rateLimitTier: unknown): string | undefined {
   if (typeof subscriptionType !== 'string' || !subscriptionType) return undefined
   const type = subscriptionType.toLowerCase()
   const tier = typeof rateLimitTier === 'string' ? rateLimitTier.toLowerCase() : ''
   if (type === 'max') {
-    const times = /max_(\d+)x/.exec(tier)?.[1]
-    return times ? `Max ${times}x` : 'Max'
+    // The larger of the two tiers of this kind has a name of its own.
+    return /max_20x/.test(tier) ? 'Ultra' : 'Max'
   }
   const known: Record<string, string> = { pro: 'Pro', free: 'Free', team: 'Team', enterprise: 'Enterprise' }
   return known[type] ?? subscriptionType
