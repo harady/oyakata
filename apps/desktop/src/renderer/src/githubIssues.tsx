@@ -31,7 +31,7 @@ export function GitHubIssuesDialog({ folder, onClose }: { folder: string; onClos
   >
     <header className="modal-head">
       <h1 id={title}>{t('GitHub issues')}</h1>
-      <button type="button" className="mini" aria-label={t('Close')} onClick={close} autoFocus>×</button>
+      <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={close} autoFocus>×</button>
     </header>
     {result?.ok ? <section className="pr-activity-section">
       <div className="github-issue-filters">

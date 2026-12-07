@@ -203,7 +203,7 @@ export function ChatView(props: {
   const showEmpty = (items.length === 0 || !loaded) && !streamingText.length && !begun.length
   const showWorking = busy || compacting || streaming.compactingSince !== undefined
   const compactionError = streaming.compactionError
-  const { listRef, beforeRef, afterRef, atEnd, followLatest, onScroll, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow } = useChatWindow({
+  const { listRef, beforeRef, afterRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow } = useChatWindow({
     session,
     blocks,
     conversation: { loaded, before, after, reading: readingFile, outline, landed },
@@ -280,6 +280,7 @@ export function ChatView(props: {
         role="log"
         aria-label={t('Conversation with {agent}', { agent: label })}
         onScroll={onScroll}
+        onMouseDown={onMouseDown}
       >
         {showEmpty ? (
           // The first message on its way: the agent is starting, not waiting to be written to.

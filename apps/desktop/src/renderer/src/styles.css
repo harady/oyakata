@@ -1062,6 +1062,8 @@ button.p-branch:hover { text-decoration: underline; }
 .usage-card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
 .usage-plan { border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; font-size: 11px; color: var(--muted); }
 .usage-read { margin-left: auto; color: var(--muted); font-size: 11px; }
+.usage-page { border: 0; background: none; padding: 0 4px; border-radius: 4px; color: var(--muted); cursor: pointer; }
+.usage-page:hover { color: var(--ink); background: var(--line); }
 .usage-row { display: grid; grid-template-columns: 112px 1fr 74px; align-items: center; column-gap: 8px; row-gap: 1px; padding: 3px 0; }
 /* A window's name, and when it resets on a line of its own under its meter, never broken. */
 .usage-row-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

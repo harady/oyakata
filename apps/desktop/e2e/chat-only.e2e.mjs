@@ -292,6 +292,7 @@ if (!args.includes('-p')) {
         await waitForSignal(${JSON.stringify(finishCompact)})
         record({ type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', uuid: 'c' + ++n, compactMetadata: { trigger: 'manual', preTokens: 107800 } })
         record({ type: 'user', isCompactSummary: true, uuid: 'cs' + n, message: { role: 'user', content: 'This session is being continued from a previous conversation that ran out of context.' } })
+        out({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 107800, post_tokens: 6000 } })
         out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
         await hook('Stop')
       } else if (text === 'slow') {
@@ -459,6 +460,10 @@ try {
   await box.fill('')
   await box.dispatchEvent('keydown', { key: 'ArrowUp', isComposing: true })
   check('Up does not recall a prompt while an input method is composing', (await box.inputValue()) === '')
+  // An input method that is on but composing nothing can hand Up over as its own key.
+  await box.dispatchEvent('keydown', { key: 'Process', code: 'ArrowUp', keyCode: 229 })
+  check('Up recalls it too when an input method that composes nothing hands the key over', await until(async () => (await box.inputValue()) === 'hello'), await box.inputValue())
+  await box.fill('')
   // What it thought: asked for, as its version takes it, and shown as one folded row that opens to it.
   check('it was asked to write what it thinks, its version taking it', first.includes('--thinking-display') && first[first.indexOf('--thinking-display') + 1] === 'summarized', JSON.stringify(first))
   check('nothing but its launch was asked of it: its version, once, is not a session', launches().filter((a) => a.includes('--version')).length === 0, JSON.stringify(launches()))
@@ -644,6 +649,7 @@ try {
   writeFileSync(finishCompact, '')
   const compacted = page.locator('.chat-compaction')
   check('once done, one line says where it compacted, from how many tokens', await until(async () => (await compacted.count()) === 1 && (await compacted.innerText()) === 'Session compacted · compacted from 108K tokens'), (await compacted.allInnerTexts()).join('|'))
+  check('the context chip shows what the compaction left, before any reply', await until(async () => (await contextChip.innerText()).trim() === '3%'), await contextChip.innerText().catch(() => 'none'))
   check('the summary it goes on from is not shown as the user’s', !(await page.locator('.chat-list').innerText()).includes('continued from a previous conversation'))
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-compacted.png') })
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)

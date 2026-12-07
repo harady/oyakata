@@ -265,6 +265,17 @@ const compactingNow = new Map<string, { at: number; left: boolean }>()
 const resting = new Map<string, { since: number; timer: ReturnType<typeof setTimeout> }>()
 /** How full each session was when the app last compacted it at rest: not again till its agent says otherwise. */
 const compactedAt = new Map<string, number>()
+/**
+ * Sessions that began a compaction and have not changed status since: one that compacted by itself
+ * while it waits. Not compacted again then, whatever size its agent last said.
+ */
+const justCompacted = new Set<string>()
+
+/** A session's agent began compacting its conversation (its PreCompact hook). */
+export function mailCompacting(sessionId: string): void {
+  justCompacted.add(sessionId)
+  if (compactions.get(sessionId)?.idle) compactions.delete(sessionId)
+}
 
 /**
  * A session `oyakata session new` started: one started with --report reports to the one that started
@@ -445,7 +456,7 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   // once that is over. One at work, or with little in it, is sent to as usual.
   const asked = compactions.get(target.id)
   const compactFirst =
-    !!request.compact && ahead === 0 && atRest(p.status(target.id)) && (!asked || !!asked.idle) && compactsBeforeMail(target.vendor, p.context?.(target.id))
+    !!request.compact && ahead === 0 && atRest(p.status(target.id)) && (!asked || !!asked.idle) && !justCompacted.has(target.id) && compactsBeforeMail(target.vendor, p.context?.(target.id))
   if (compactFirst) compactions.set(target.id, { from: { id: caller.id, title: caller.title }, text: sessionCompactCommand(target, caller, ''), first: true })
   let typed: 'at rest' | 'mid-turn' | null = null
   let answer: () => void = () => {}
@@ -759,6 +770,7 @@ export function mailStatusChanged(sessionId: string, status: SessionStatus): voi
   else if (compacting && (compacting.left || Date.now() - compacting.at > TURN_START_MS)) compactingNow.delete(sessionId)
   // The app's own compaction for one at rest is let go once it works again: someone came back to it.
   if (!atRest(status) && compactions.get(sessionId)?.idle) compactions.delete(sessionId)
+  justCompacted.delete(sessionId)
   restingChanged(sessionId, status)
   // What kept a message back while it was at rest is looked at afresh once it rests again.
   if (!atRest(status)) notNow.delete(sessionId)
@@ -809,7 +821,7 @@ function restedLong(sessionId: string): void {
   const session = p.state()?.sessions.find((s) => s.id === sessionId)
   const context = p.context?.(sessionId)
   if (!session || !compactsAtRest(session.vendor, context, Date.now() - rest.since + IDLE_COMPACT_AFTER_MS - RESTED_LONG_MS)) return
-  if (compactions.has(sessionId) || held.get(sessionId)?.length || compactedAt.get(sessionId) === context!.used) return
+  if (compactions.has(sessionId) || held.get(sessionId)?.length || compactedAt.get(sessionId) === context!.used || justCompacted.has(sessionId)) return
   compactedAt.set(sessionId, context!.used)
   compactions.set(sessionId, { text: IDLE_COMPACT_COMMAND, idle: true })
   console.log(`Compacting "${session.title}" at rest: ${context!.used} tokens`)
@@ -844,6 +856,7 @@ export function mailSessionStopped(sessionId: string): void {
   lastStatus.delete(sessionId)
   compactingNow.delete(sessionId)
   compactedAt.delete(sessionId)
+  justCompacted.delete(sessionId)
   clearTimeout(resting.get(sessionId)?.timer)
   resting.delete(sessionId)
   waitsForStart.delete(sessionId)

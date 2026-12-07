@@ -283,6 +283,37 @@ function leftoverAppWords(sessionId: string, e: NonNullable<ReturnType<typeof en
   leftoverEnterAt.set(sessionId, Date.now())
 }
 
+/**
+ * Someone is about to type into Claude Code's box, and it holds a message of the app's own that
+ * never went (typed into a turn while its screen could not be read, as during a compaction, and
+ * left there when the wait ran out): their words would go with it as one message. Enter is pressed
+ * first, so the message goes on its own, and true is returned: the caller holds their keys back a
+ * moment (LEFTOVER_KEY_DELAY_MS). Nothing is done when keys were pressed there since the app's own
+ * last input (the words may be theirs), when a send of the app's is under way, or when the box
+ * cannot be read now.
+ */
+export function sendLeftoverMailFirst(sessionId: string): boolean {
+  const e = entries.get(sessionId)
+  const d = e?.drawing
+  if (!e || !d?.opened || e.vendor !== 'claude' || e.stream || replaying(d)) return false
+  if (mailHolds.has(sessionId) || intoTurnPending.has(sessionId) || e.status === 'needs-approval' || e.status === 'exited') return false
+  if ((lastInputAt.get(sessionId) ?? 0) > Math.max(leftoverEnterAt.get(sessionId) ?? 0, ownMailInputAt.get(sessionId) ?? 0)) return false
+  const lines = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
+  if (selectorOpen(lines)) return false
+  const typed = claudeInputTyped(lines)
+  // A long message shows as a label: ours when this run typed a message there and no key came since.
+  const ours = typed?.trimStart().startsWith('[Oyakata:') || (ownMailInputAt.has(sessionId) && /^\[Pasted text #\d+[^\]]*\]$/.test(typed?.trim() ?? ''))
+  if (!ours) return false
+  console.warn(`${FOR_THE_LOG}Mail: ${sessionId}: pressing Enter on the app's own message left in the box before someone types there`)
+  // Not noted as an Enter of the app's own (leftoverEnterAt): someone is typing now, so from here the
+  // box counts as holding their words. A screen not yet drawn again gets no second Enter.
+  d.term.input('\r', true)
+  return true
+}
+
+/** How long the first keys wait after Enter was pressed on a message left in the box (see sendLeftoverMailFirst). */
+export const LEFTOVER_KEY_DELAY_MS = 600
+
 /** How long held mail may find words in the input box before the log is told what shape they have. */
 const DRAFT_TELL_MS = 60_000
 

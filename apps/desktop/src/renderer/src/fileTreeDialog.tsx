@@ -106,7 +106,7 @@ export function FileTreeDialog(props: {
   >
     <header className="modal-head">
       <h1 id={title}>{t(TITLES[props.action])}</h1>
-      <button type="button" className="mini" aria-label={t('Close')} disabled={busy} onClick={close}>×</button>
+      <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} disabled={busy} onClick={close}>×</button>
     </header>
     <p className="hint" title={props.folder}>{props.sub || props.folder}</p>
     <form className="file-tree-form" onSubmit={(event) => void submit(event)}>

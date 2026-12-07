@@ -17,6 +17,7 @@ import {
   permissionReply,
   planLaunch,
   type AppState,
+  claudeContextUsageLine,
   claudeStreamLiveChange,
   claudeStreamLiveChangeLines,
   claudeStreamPlan,
@@ -219,6 +220,17 @@ test('what a terminal’s status line would say comes from the stream: the model
   // Read as the status line's would be.
   assert.deepEqual(parseClaudeStatusLineInfo(payloads[2])?.context, { used: 39033, size: 1000000, percent: 4 })
   assert.deepEqual(parseClaudeStatusLineUsage(payloads[3], 0)?.windows, [{ label: 'Week', usedPercent: 38, resetsAt: 1796436000000 }])
+})
+
+test('how full the context is counts against the window it compacts at, as the status line does', () => {
+  const answer = one('{"type":"control_response","response":{"subtype":"success","request_id":"context-1","response":{"totalTokens":24261,"maxTokens":400000,"rawMaxTokens":400000,"percentage":6}}}')
+  assert.deepEqual(answer, { kind: 'control-response', requestId: 'context-1', ok: true, autoCompactWindow: 400000 })
+  const told = claudeStreamStatusLine({ model: 'm', usedTokens: 100000, contextWindow: 1000000 }, answer)
+  assert.deepEqual(parseClaudeStatusLineInfo(told.payload)?.context, { used: 100000, size: 1000000, percent: 25 })
+  // A Claude Code that does not answer: counted against the model's window, as before.
+  const refused = one('{"type":"control_response","response":{"subtype":"error","request_id":"context-2","error":"Unsupported"}}')
+  assert.equal(claudeStreamStatusLine({ usedTokens: 100000, contextWindow: 1000000 }, refused).payload, null)
+  assert.deepEqual(JSON.parse(claudeContextUsageLine('context-3')).request, { subtype: 'get_context_usage' })
 })
 
 test('gives the status events the hooks leave out', () => {
@@ -526,4 +538,13 @@ test('a chat taken back to before one of its messages goes on in a copy of its c
   const noConversation = { ...state, sessions: [{ ...base }] }
   assert.equal(rewindConversation(noConversation, 's', at), noConversation)
   assert.equal(rewindConversation(state, 's', 'not an id'), state)
+})
+
+test('a compaction says what is left of the context, until a reply counts it all', () => {
+  const [left] = parseClaudeStreamLine('{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":41408,"post_tokens":9033}}')
+  assert.deepEqual(left, { kind: 'context', usedTokens: 9033, compacted: true })
+  const after = claudeStreamStatusLine({ model: 'claude-haiku-5-5', usedTokens: 41000, contextWindow: 1000000 }, left!)
+  assert.deepEqual(after.payload?.context_window, { context_window_size: 1000000, current_usage: { input_tokens: 9033 }, compacted: true })
+  const replied = claudeStreamStatusLine(after.status, { kind: 'context', usedTokens: 30000 })
+  assert.deepEqual(replied.payload?.context_window, { context_window_size: 1000000, current_usage: { input_tokens: 30000 } })
 })

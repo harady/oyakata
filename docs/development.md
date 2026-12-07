@@ -1,0 +1,50 @@
+# Development
+
+Requirements: Node.js 22 or later and pnpm 10.
+
+```bash
+pnpm install
+pnpm dev          # run the app with hot reload
+pnpm test         # unit tests
+pnpm typecheck
+pnpm build
+pnpm dist         # build the Windows installer into apps/desktop/dist (publishes nothing)
+pnpm dist:mac     # on a Mac: an unsigned dmg and zip (Apple silicon and Intel); not tried yet
+pnpm dist:linux   # on Linux: an AppImage; build node-pty first (see release.yml); not tried yet
+pnpm e2e          # drive a build through every end-to-end check with Playwright (run pnpm build first)
+pnpm e2e chat     # only some checks, by name
+```
+
+`pnpm e2e` runs the app off screen: no window appears, focus is never taken and the real mouse is not used, so it can run while you work. Screenshots go to `.scratch/e2e/`. It runs every `apps/desktop/e2e/*.e2e.mjs` in turn (a new check needs only its file), goes on past a check that fails, and lists those that failed at the end.
+
+`pnpm dev` runs as **Oyakata Dev**: a separate data folder, its own window title and a **Dev** mark in the top bar. It can run beside an installed Oyakata, and it never checks for updates.
+
+Releases: set `version` in `apps/desktop/package.json`, then push a matching tag (`v0.0.3`). The release workflow builds the Windows and Linux installers and adds them to a draft GitHub Release; the Mac that signs the macOS app adds its files with `pnpm --filter @oyakata/desktop release:mac:signed` (run from the repository root) (see the top of `.github/workflows/release.yml`). Once all are in, publish the draft, and installed copies find it. Run by hand, it only builds, for the systems chosen, and keeps the files with the run.
+
+If the app fails to start because the Electron binary is missing, run `node apps/desktop/node_modules/electron/install.js` once.
+
+The agent CLIs are not bundled. Install and sign in to the ones you want (`claude`, `codex`, `grok`, ...) so that they run from a normal terminal first.
+
+Environment variables for development and testing:
+
+| Variable | Effect |
+|---|---|
+| `OYAKATA_USER_DATA` | Use a separate data folder instead of your real one. |
+| `OYAKATA_SCREENSHOT` | Save a PNG of the window a few seconds after load, then quit. |
+| `OYAKATA_SCREENSHOT_CLICK` | Before the screenshot, click the button whose label starts with this text. |
+| `OYAKATA_HIDDEN=1` | Keep the window off screen, out of the taskbar and unable to take focus (for automated checks). |
+| `OYAKATA_UPDATE_URL` | Installed app only: check this server for updates instead of GitHub Releases (a folder with electron-builder's `latest.yml` and installer). |
+| `OYAKATA_LANGUAGE` | Use this language tag as the system's (for example `en` or `ja-JP`). The e2e tests set `en`. |
+
+## Comparing performance
+
+`pnpm perf:compare --previous <release-tag>` builds the tag and `HEAD` in temporary Git working trees. Use `--candidate <ref>` to choose another commit or `--runs <count>` to change the default of two samples per build. To compare unpacked Windows distributions, give `--previous-exe <path>` and `--candidate-exe <path>` instead, pointing to the two executables in their unpacked directories. The comparison drives them through Node's debugger, which release builds do not open, so pack both with `-c.electronFuses.enableNodeCliInspectArguments=true`.
+
+The comparison drives both builds through the same hidden fixtures, alternating previous and candidate samples. Before each sample, the test gate waits for 30 seconds below 35% CPU with enough free memory (8 GiB by default, or a quarter of memory on smaller machines). The table shows the medians and percentage changes and marks changes over 20%. It leaves the saved performance baselines in place.
+
+## Layout
+
+```
+apps/desktop/        Electron app: main (processes, storage), preload (bridge), renderer (UI)
+packages/core/       Sessions, workbenches and the layout tree. Pure functions, unit tested.
+```

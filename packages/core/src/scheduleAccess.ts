@@ -1,0 +1,62 @@
+// What a session may set to run with `oyakata schedule`. A task runs later with nobody asking, so a
+// session may never use one to do more than it may now: the rules are those of `oyakata session new`
+// (see sessionNewPermission), and a task's check, a shell command, counts as a shell's command does.
+
+import { chatInput } from './chat.ts'
+import { sessionNewPermission, sessionPermissionLevel, type DefaultPermission } from './cli.ts'
+import type { Session, VendorId } from './index.ts'
+import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
+import type { ScheduledTask } from './scheduled.ts'
+
+/** What the session running a command may do, and where the task would run. */
+export interface ScheduleCaller {
+  session: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>
+  /** Its agent has ended, its shell left open. */
+  ended: boolean
+  /** The options the app starts the task's agent with. */
+  defaults: LaunchOptions
+  agentDefaults: { caller?: DefaultPermission; started?: DefaultPermission }
+  allowSkipping: boolean
+}
+
+const ended = (caller: ScheduleCaller) => (caller.ended ? { callerEnded: true as const } : {})
+
+/** Whether the session may set something to run that asks nobody (a shell's command). */
+function mayRunUnasked(caller: ScheduleCaller): boolean {
+  return !('error' in sessionNewPermission(caller.session, { agent: 'shell', message: 'x', ...ended(caller) }, {}, caller.agentDefaults, caller.allowSkipping))
+}
+
+const UNASKED = 'runs without asking, so only a session that never asks can'
+
+/** The permission mode a task being added keeps (none for a shell), or why it may not be added. */
+export function scheduleAddPermission(
+  caller: ScheduleCaller,
+  task: { agent: VendorId; prompt: string; permission?: string; precheck?: string },
+): { permission?: string; note?: string } | { error: string } {
+  if (task.precheck && !mayRunUnasked(caller)) return { error: `oyakata: --precheck ${UNASKED} give one` }
+  // A shell, or an agent whose modes the app does not know, takes the prompt unasked.
+  if (!permissionChoices(task.agent).length && !task.permission && !mayRunUnasked(caller)) return { error: `oyakata: a task for ${task.agent} ${UNASKED} add one` }
+  return sessionNewPermission(
+    caller.session,
+    { agent: task.agent, message: task.prompt, ...(task.permission ? { permission: task.permission } : {}), ...ended(caller) },
+    caller.defaults,
+    caller.agentDefaults,
+    caller.allowSkipping,
+  )
+}
+
+/**
+ * Why a session may not start a task there already (`run`, or `resume` with its check too), or null.
+ * Looked at as it would start: its own permission mode, else the app's, else the agent's.
+ */
+export function scheduleStartRefusal(caller: ScheduleCaller, task: Pick<ScheduledTask, 'name' | 'vendor' | 'launch' | 'prompt' | 'precheck'>, withCheck: boolean): string | null {
+  const refusal = `oyakata: "${task.name}" may do more than this session may, so it cannot start it`
+  if (withCheck && task.precheck && !mayRunUnasked(caller)) return refusal
+  const mode = task.launch?.permission ?? caller.defaults.permission ?? caller.agentDefaults.started?.runs ?? VENDOR_DEFAULT_PERMISSION[task.vendor]
+  const level = permissionChoices(task.vendor).length && mode !== undefined ? PERMISSION_LEVELS[mode] : undefined
+  // A mode not known, or a prompt a chat would run as a shell command: as much as anything may do.
+  if (level === undefined || chatInput(task.prompt)?.trimStart().startsWith('!')) return mayRunUnasked(caller) ? null : refusal
+  const own = sessionPermissionLevel(caller.session, caller.agentDefaults.caller)
+  const limit = Math.min(caller.ended ? Math.min(own, 1) : own, caller.allowSkipping ? 4 : 3)
+  return level <= limit ? null : refusal
+}

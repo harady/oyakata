@@ -5,27 +5,26 @@
 //   The last reading is kept on disk, so the bar has something to show after
 //   a restart, before a session replies again.
 // - Codex: `codex app-server` is started for a moment and asked
-//   `account/rateLimits/read`, at most every few minutes. It only reads.
+//   `account/rateLimits/read`. It only reads.
 // - Antigravity: its CLI reports quota to the foreground workbench.
 // - Grok Build: its billing (cli-chat-proxy.grok.com/v1/billing), asked with the token Grok Build
-//   saved (~/.grok/auth.json), at most every 15 minutes. The token goes only there.
-// - Claude Code's plan: from `claude auth status`, the answer of its sign-in check.
+//   saved (~/.grok/auth.json). The token goes only there.
+// - Claude Code's plan: named as `claude auth status --text` names it.
+//
+// When Codex, Antigravity and Grok Build are asked is in usageSources.ts.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { signInAnswer } from './agentCheck'
-import { readAgyUsage } from './agyUsage'
+import { claudePlanText, signInAnswer } from './agentCheck'
+import { agySaidSignedOut, askAgy } from './agyUsage'
 import { isTestRun, runHidden } from './hiddenRun'
+import { USAGE_SOURCES, usageAsker, type AskedVendor } from './usageSources'
 import { claudePlanName, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, vendorById, type VendorId, type VendorUsage } from '@oyakata/core'
 
 const CODEX_TIMEOUT_MS = 20_000
 /** How long Codex is given to end once its input is closed, before it is stopped. */
 const CODEX_END_WAIT_MS = 3_000
-/** Codex is asked again only after this long, unless the user presses refresh. */
-const CODEX_MAX_AGE_MS = 5 * 60_000
-/** A refresh press is not repeated more often than this. */
-const CODEX_MIN_GAP_MS = 10_000
 
 let file = ''
 const readings = new Map<VendorId, VendorUsage>()
@@ -97,10 +96,26 @@ export function recordCodexRateLimits(rateLimits: unknown): void {
   store(old?.plan ? { ...u, plan: old.plan } : u)
 }
 
+const ask = usageAsker(
+  {
+    antigravity: {
+      read: async (command, inFront) => {
+        const reading = await askAgy(command, inFront)
+        return reading?.state === 'unavailable' ? stale('antigravity', 'The last reading could not be taken.') : reading
+      },
+      waitsForPress: agySaidSignedOut,
+    },
+    codex: { read: (command) => askCodex(command) },
+    grok: { read: () => readGrok() },
+  },
+  (vendor) => readings.get(vendor)?.readAt,
+  store,
+)
+
 /**
- * The readings for the bar. Codex is asked again when its reading is old (or
- * on `force`); `commands` says how each CLI is started, and a vendor without
- * a command is not asked. A fixture file can stand in for live readings
+ * The readings for the bar, asking first the vendors whose turn it is (usageSources.ts; `force` is a
+ * press of refresh). `commands` says how each CLI is started, and a vendor without a command is
+ * not asked. A fixture file can stand in for live readings
  * (`OYAKATA_USAGE_FIXTURE`, for the screen checks).
  */
 export async function readUsage(
@@ -111,35 +126,19 @@ export async function readUsage(
 ): Promise<VendorUsage[]> {
   const fixture = process.env.OYAKATA_USAGE_FIXTURE
   if (fixture) return fixtureReadings(fixture)
-  const due = (vendor: VendorId, maxAge: number) => {
-    const old = readings.get(vendor)
-    const age = old ? Date.now() - old.readAt : Infinity
-    return age > maxAge || (force && age > CODEX_MIN_GAP_MS)
-  }
   // A test run asks only stand-ins, never an agent's own CLI or its sign-in (see isTestRun).
   const own = (vendor: VendorId, command: string | undefined) => isTestRun() && command === vendorById(vendor).command
-  const codex = own('codex', commands.codex?.trim()) ? undefined : commands.codex?.trim()
-  const agy = commands.antigravity?.trim()
-  if (agy && !own('antigravity', agy)) {
-    void readAgyUsage(agy, force || refreshAgy, foreground)?.then((reading) => {
-      if (reading?.state === 'unavailable') store(stale('antigravity', 'The last reading could not be taken.'))
-      else if (reading) store(reading)
-    })
+  const waits: Promise<void>[] = []
+  for (const source of Object.values(USAGE_SOURCES)) {
+    const command = commands[source.vendor]?.trim()
+    // Where none is asked in a test run, it is because its home folder is the user's: stand-ins have no sign-in of their own.
+    if (!command || (source.inTests === 'never' ? isTestRun() : own(source.vendor, command))) continue
+    if (source.vendor === 'codex') codexCommand = command
+    const pressed = force || (source.vendor === 'antigravity' && refreshAgy)
+    const run = ask(source.vendor, command, pressed ? 'onPress' : 'onItsOwn', foreground)
+    if (run && source.waited) waits.push(run)
   }
-  const asks: Promise<void>[] = []
-  if (codex) {
-    codexCommand = codex
-    if (due('codex', CODEX_MAX_AGE_MS)) asks.push(readCodex(codex).then(store))
-  }
-  // Grok's sign-in is read only for the user's own Grok Build, never in a test run (whose home
-  // folder is the user's: its stand-ins have no sign-in of their own).
-  if (commands.grok?.trim() && !isTestRun() && due('grok', OTHERS_MAX_AGE_MS))
-    asks.push(
-      readGrok().then((u) => {
-        if (u) store(u)
-      }),
-    )
-  await Promise.all(asks)
+  await Promise.all(waits)
   // Claude Code's plan, as its sign-in check says it, beside the usage its sessions report.
   const claude = readings.get('claude')
   const claudeCommand = own('claude', commands.claude?.trim()) ? undefined : commands.claude?.trim()
@@ -149,23 +148,23 @@ export async function readUsage(
   return list()
 }
 
-/** Grok is asked again only after this long, unless the user presses refresh. */
-const OTHERS_MAX_AGE_MS = 15 * 60_000
-
 /** The last reading of a vendor, marked as not current, when a new one cannot be had. */
-function stale(vendor: VendorId, detail: string): VendorUsage {
+function stale(vendor: AskedVendor, detail: string): VendorUsage {
   const old = readings.get(vendor)
   return { vendor, state: 'unavailable', windows: old?.windows ?? [], readAt: Date.now(), detail, ...(old?.plan ? { plan: old.plan } : {}) }
 }
 
 /**
- * Claude Code's plan, as `claude auth status` says it (its subscription and plan tier): the same
- * command the sign-in check runs, whose answer is shared. Its sign-in record is never read.
+ * Claude Code's plan, in the words of `claude auth status --text`; when that has no name to give (an
+ * older version, or a changed wording), from the subscription and tier of the sign-in check, whose
+ * answer is shared. Its sign-in record is never read.
  */
 async function claudePlan(command: string): Promise<string | undefined> {
   try {
     const status = JSON.parse(await signInAnswer('claude', command)) as { subscriptionType?: unknown; planTier?: unknown }
-    return claudePlanName(status.subscriptionType, status.planTier)
+    // Signed out, or not on a subscription: there is no plan to name, so nothing more is run.
+    if (typeof status.subscriptionType !== 'string' || !status.subscriptionType) return undefined
+    return (await claudePlanText(command)) ?? claudePlanName(status.subscriptionType, status.planTier)
   } catch {
     return undefined
   }
@@ -220,11 +219,10 @@ async function readGrok(): Promise<VendorUsage | null> {
 /** The Codex command the bar last asked with. */
 let codexCommand = ''
 
-/** A Codex session finished a turn: its usage has moved, so read it again (at most once a minute). */
+/** A Codex session finished a turn: its usage has moved, so read it again (not too often: usageSources.ts). */
 export function codexTurnEnded(): void {
-  const old = readings.get('codex')
-  if (!codexCommand || process.env.OYAKATA_USAGE_FIXTURE || (old && Date.now() - old.readAt < 60_000)) return
-  void readCodex(codexCommand).then(store)
+  if (!codexCommand || process.env.OYAKATA_USAGE_FIXTURE) return
+  void ask('codex', codexCommand, 'afterTurn', () => false)
 }
 
 function fixtureReadings(path: string): VendorUsage[] {
@@ -244,22 +242,9 @@ function fixtureReadings(path: string): VendorUsage[] {
   }
 }
 
-let codexRun: Promise<VendorUsage> | null = null
-
-/** Asks `codex app-server` once; concurrent asks share one run. */
-function readCodex(command: string): Promise<VendorUsage> {
-  codexRun ??= askCodex(command).finally(() => {
-    codexRun = null
-  })
-  return codexRun
-}
-
+/** Asks `codex app-server` once. */
 function askCodex(command: string): Promise<VendorUsage> {
-  const unavailable = (detail: string): VendorUsage => {
-    const old = readings.get('codex')
-    // Keep the last numbers on screen, marked as not current.
-    return { vendor: 'codex', state: 'unavailable', windows: old?.windows ?? [], readAt: Date.now(), detail, ...(old?.plan ? { plan: old.plan } : {}) }
-  }
+  const unavailable = (detail: string) => stale('codex', detail)
   return new Promise((resolve) => {
     // The user's shell resolves the command as for sessions (npm shims on Windows need one).
     const child = runHidden(`${command} app-server`, { input: true, env: sessionEnv(process.env) })

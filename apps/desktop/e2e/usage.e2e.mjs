@@ -43,9 +43,27 @@ const codex = (state = 'ok') => ({
 writeFileSync(fixture, JSON.stringify([claude, codex()]))
 // Claude Code's settings folder is a temporary one, so a stand-in answers the sign-in check as signed in.
 const fakeClaude = join(userData, 'fake-claude.mjs')
-writeFileSync(fakeClaude, `process.stdout.write(JSON.stringify({ loggedIn: true }) + '\\n')\n`)
+// Asked for text, it names the plan in its own words (a name the app does not know), beside the account.
+writeFileSync(fakeClaude, `process.stdout.write(process.argv.includes('--text')
+  ? 'Login method: Claude Orbit account\\nEmail: someone@example.com\\n'
+  : JSON.stringify({ loggedIn: true, subscriptionType: 'max' }) + '\\n')\n`)
 const fakeCodex = join(userData, 'fake-codex.mjs')
-writeFileSync(fakeCodex, `process.stdout.write('Logged in using ChatGPT\\n')\n`)
+// Asked as `app-server`, it answers the usage questions and records that it was started.
+const codexRan = join(userData, 'codex-ran')
+writeFileSync(fakeCodex, `
+import { appendFileSync } from 'node:fs'
+import { createInterface } from 'node:readline'
+if (process.argv[2] !== 'app-server') process.stdout.write('Logged in using ChatGPT\\n')
+else {
+  appendFileSync(${JSON.stringify(codexRan)}, 'run\\n')
+  const results = { 1: {}, 2: { account: { planType: 'plus' } }, 3: { rateLimits: { primary: { usedPercent: 61, windowDurationMins: 10080 } } } }
+  createInterface({ input: process.stdin }).on('line', (line) => {
+    const { id } = JSON.parse(line)
+    if (id) console.log(JSON.stringify({ id, result: results[id] }))
+  }).on('close', () => process.exit(0))
+}
+`)
+const codexRuns = () => (existsSync(codexRan) ? readFileSync(codexRan, 'utf8').trim().split('\n').length : 0)
 // Grok Build and Antigravity are here and signed in. Grok's check runs \`grok models\`; Antigravity's
 // stand-in records the calls from live reads, outside the usage fixture.
 const fakeGrok = join(userData, 'fake-grok.mjs')
@@ -156,6 +174,15 @@ try {
   check('the reset time is on one line', await claudeCard.locator('.usage-reset').first().evaluate((el) => el.getClientRects().length === 1 && getComputedStyle(el).whiteSpace === 'nowrap'))
   check('the plan is shown', (await text(panel.locator('.usage-card[data-vendor="codex"] .usage-plan'))) === 'Plus')
   await shot('usage-2-panel.png')
+  await claudeCard.getByRole('button', { name: 'Open the Claude usage page in your browser' }).click()
+  // A hidden run records what would have been opened instead of handing it to the browser.
+  let opened
+  for (let i = 0; i < 30 && !opened; i++) {
+    opened = await app.evaluate(() => globalThis.oyakataTestOpened)
+    if (!opened) await page.waitForTimeout(100)
+  }
+  check('the card opens the vendor’s own usage page', opened === 'https://claude.ai/code#settings/usage', String(opened))
+  check('and the list stays open', (await panel.count()) === 1)
 
   await panel.getByRole('button', { name: 'Left' }).click()
   check('Left puts the tick at the time left', Math.abs((await claudeCard.locator('.usage-row').nth(1).locator('.usage-tick').evaluate((el) => parseFloat(el.style.left))) - 31.5) < 1)
@@ -242,6 +269,14 @@ try {
   check('Grok Build’s plan is shown', (await text(panel.locator('.usage-card[data-vendor="grok"] .usage-plan'))) === 'SuperGrok')
   const agyPart = bar.locator('.usage-vendor[data-vendor="antigravity"]')
   check('Antigravity follows Used like the other vendors: the tightest group', (await text(agyPart)) === 'Antigravity Claude/GPT ! 88%', await text(agyPart))
+  check('Antigravity has a pace tick and title in the bar', (await agyPart.locator('.usage-tick').count()) === 1 &&
+    (await agyPart.locator('.usage-win').getAttribute('title')) === '88% used · Claude/GPT · Week: 43% elapsed',
+    String(await agyPart.locator('.usage-win').getAttribute('title')))
+  const agyCard = panel.locator('.usage-card[data-vendor="antigravity"]')
+  const agyResets = await agyCard.locator('.usage-reset').allTextContents()
+  check('Antigravity detail shows ticks and elapsed percentage for each window',
+    (await agyCard.locator('.usage-tick').count()) === 4 &&
+    agyResets.length === 4 && agyResets.every((r) => /· \d+% elapsed$/.test(r)), agyResets.join(' | '))
   await panel.getByRole('button', { name: 'Compact' }).click()
   const agyRows = await panel.locator('.usage-card[data-vendor="antigravity"] .usage-row-label').allTextContents()
   check('Antigravity detail shows the four windows even in compact mode', agyRows.join(',') === 'Gemini · 5h,Gemini · Week,Claude/GPT · 5h,Claude/GPT · Week', agyRows.join(','))
@@ -252,6 +287,8 @@ try {
     (await panel.locator('.usage-card[data-vendor="antigravity"] .usage-pct').allTextContents()).join(',') === '75% left,70% left,55% left,12% left')
   await panel.getByRole('button', { name: 'Used' }).click()
   await panel.getByRole('button', { name: 'Detailed' }).click()
+  const pageButtons = await panel.locator('.usage-card').evaluateAll((cs) => cs.map((c) => `${c.dataset.vendor}:${c.querySelectorAll('.usage-page').length}`).sort().join(','))
+  check('each vendor with a usage page on the web has the button', pageButtons === 'antigravity:0,claude:1,codex:1,grok:1', pageButtons)
   check('the usage fixture does not run the Antigravity CLI', !existsSync(agyRan))
   await shot('usage-4-more.png')
 
@@ -302,6 +339,15 @@ try {
   const agyUnavailable = signedOut.locator('.usage-vendor[data-vendor="antigravity"]')
   await agyUnavailable.waitFor({ timeout: 15000 })
   check('no CLI starts when the account is signed out', (await text(agyUnavailable)).includes('Not signed in') && !existsSync(agyRan))
+  const codexSaved = () => {
+    try { return JSON.parse(readFileSync(join(userData, 'usage.json'), 'utf8')).find((r) => r.vendor === 'codex') } catch { return undefined }
+  }
+  for (let i = 0; i < 200 && codexSaved()?.state !== 'ok'; i++) await signedOut.waitForTimeout(100)
+  check('Codex is asked for its usage through its app-server', codexSaved()?.windows[0]?.usedPercent === 61 && codexRuns() === 1, `${codexRuns()} ${JSON.stringify(codexSaved())}`)
+  const usageFile = () => readFileSync(join(userData, 'usage.json'), 'utf8')
+  for (let i = 0; i < 200 && !usageFile().includes('Orbit'); i++) await signedOut.waitForTimeout(100)
+  check("the plan is named in Claude Code's own words", JSON.parse(usageFile()).find((r) => r.vendor === 'claude')?.plan === 'Orbit', usageFile())
+  check('and nothing else of that answer is kept', !usageFile().includes('example.com'))
   await app.close()
 
   writeFileSync(join(agyHome, 'antigravity-oauth-token'), '')
@@ -321,6 +367,7 @@ try {
     check('the completed usage command leaves no detached helper', !helperAlive())
     if (helperAlive()) process.kill(helperPid)
   }
+  check('a Codex reading saved moments ago is not asked for again after a restart', codexRuns() === 1, String(codexRuns()))
   await live.locator('.usage-summary').click()
   await live.getByRole('button', { name: 'Refresh' }).click()
   await live.waitForTimeout(400)
@@ -349,6 +396,10 @@ try {
   await live.getByText('88%').first().waitFor()
   for (let i = 0; i < 50 && callCount() < 3; i++) await live.waitForTimeout(100)
   check('a manual refresh after five minutes reuses the checked CLI version', callCount() === 3)
+  // The clock is ten minutes on by now, so whatever Codex said before is old.
+  const codexBefore = codexRuns()
+  await live.evaluate((command) => Promise.all([1, 2].map(() => window.oyakata.readUsage({ codex: command }))), `node "${fakeCodex}"`)
+  check('an old Codex reading is asked for again, once for two askers', codexRuns() === codexBefore + 1, `${codexBefore} -> ${codexRuns()}`)
   const savedUsage = JSON.parse(readFileSync(join(userData, 'usage.json'), 'utf8'))
   check('the last Antigravity reading is saved like the others', savedUsage.some((r) => r.vendor === 'antigravity' && r.state === 'ok'), JSON.stringify(savedUsage.map((r) => r.vendor)))
   await app.close()
@@ -356,7 +407,9 @@ try {
   app = await launch('', '1.1.10')
   const old = await app.firstWindow()
   for (let i = 0; i < 180 && callCount() < 4; i++) await old.waitForTimeout(100)
-  await old.waitForTimeout(1000)
+  // The version check's shell can take a while to end on a busy computer, and nothing else is asked
+  // while it is under way.
+  await old.waitForTimeout(4000)
   check('the saved Antigravity reading is on the bar right after a restart',
     (await old.locator('.usage-vendor[data-vendor="antigravity"]').first().textContent().catch(() => '')).includes('88%'))
   check('a CLI older than 1.1.11 is never asked for quota', callCount() === 4 &&

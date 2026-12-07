@@ -17,7 +17,7 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 You do not have to wait for a turn to finish. What happens to a message sent in the middle of a turn depends on the agent (see the table below). For Claude Code:
 
 - The message appears in a list above the box as **Queued**, and the agent reads it after its current step.
-- Select **×** to cancel a queued message before it is sent. **Copy** puts its text on the clipboard.
+- Select **×** to cancel a queued message before it is sent. Its text goes back into the box, in front of anything you have typed, so you can change it and send it again. **Up** on the first line of the box does the same with the last queued message. **Copy** puts a message's text on the clipboard.
 - Select **Send now** (or press **Ctrl+Shift+Enter**) to stop the current step so the agent reads the queued messages right away. **Ctrl+Enter** sends the message in the box and does the same.
 - A message the conversation never shows is marked **Not delivered?**. Select **Put back in the box** to send it again, or **×** to drop it.
 

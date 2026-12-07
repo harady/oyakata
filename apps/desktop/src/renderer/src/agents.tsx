@@ -391,7 +391,7 @@ function ContextChip(props: { session: Session; context?: ContextUsage; openRequ
       {(close) => (
         <MenuList>
           <p className="menu-note">
-            {context ? t('{used} of {size} tokens of context used', { used: tokenCount(context.used), size: tokenCount(context.size) }) : t('Context usage has not been reported yet')}
+            {context ? t(context.compacted ? 'About {used} of {size} tokens after compacting. The next reply gives the full count.' : '{used} of {size} tokens of context used', { used: tokenCount(context.used), size: tokenCount(context.size) }) : t('Context usage has not been reported yet')}
           </p>
           {codex && <CodexContextDetails conversationId={session.vendorSessionId} />}
           {commands && (

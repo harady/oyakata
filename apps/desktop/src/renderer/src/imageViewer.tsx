@@ -233,7 +233,7 @@ export function ImageViewer() {
               {t('Open in another app')}
             </button>
           )}
-          <button ref={closeButton} className="mini" aria-label={t('Close')} onClick={close}>
+          <button ref={closeButton} className="mini" aria-label={t('Close')} title={t('Close')} onClick={close}>
             ×
           </button>
         </header>
