@@ -61,7 +61,7 @@ const box = (typed = '', byHand = '') => {
     process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H')
     box(typed, byHand)
   }
-  const width = process.stdout.getWindowSize?.()[0] || process.stdout.columns || 80
+  const width = process.stdout.columns || 80
   const rule = '\\u2500'.repeat(width)
   const inside = typed || byHand ? typed.split(/[\\r\\n]/)[0].slice(0, Math.max(0, width - 4 - byHand.length)) + byHand : '\\x1b[2mTry "fix typecheck errors"\\x1b[22m'
   process.stdout.write('\\r\\n' + rule + '\\u276f ' + inside + '\\r\\n' + rule + '  [model]\\r\\n')
@@ -69,22 +69,17 @@ const box = (typed = '', byHand = '') => {
 // A notice with choices of its own in place of its input box, as Claude Code shows one.
 const menu = () => {
   redraw = menu
-  const width = process.stdout.getWindowSize?.()[0] || process.stdout.columns || 80
+  const width = process.stdout.columns || 80
   process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H' + '\\u2500'.repeat(Math.max(0, width - 30)) + '  A new default for you\\r\\n\\r\\n  Something changed; pick one.\\r\\n\\r\\n  \\u276f Apply\\r\\n    Keep as it is\\r\\n\\r\\n  Enter to confirm \\u00b7 Esc to close\\r\\n')
 }
 process.stdout.write('\\x1b[?2004h' + who + ' stand-in ready\\r\\n')
 if (who === 'claude') box()
 else process.stdout.write('› ')
-// Its size is read again and again: a program in a pseudoconsole on Windows is not always told of a
-// resize, and Node's columns are updated only when it is.
-let drawnFor = process.stdout.getWindowSize?.()[0]
-setInterval(() => {
-  const columns = process.stdout.getWindowSize?.()[0]
-  if (columns && columns !== drawnFor) {
-    drawnFor = columns
-    redraw()
-  }
-}, 250).unref()
+// Asked for its size again and again: a program in a pseudoconsole on Windows is not always told of
+// a resize, and Node reads the size only when it is (getWindowSize() and columns give what it read
+// last). Asking again (_refreshSize) sets columns and emits 'resize' when the size has changed.
+process.stdout.on('resize', () => redraw())
+setInterval(() => process.stdout._refreshSize?.(), 250).unref()
 let buf = ''
 let working = false
 let dieOnPaste = false
