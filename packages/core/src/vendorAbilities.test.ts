@@ -33,6 +33,18 @@ test('an agent only started in a terminal, a shell and a custom agent can do non
   }
 })
 
+test('the agents added later are offered in a terminal once their command is found, before Shell', () => {
+  const commands = { pi: 'pi', vibe: 'vibe', codebuddy: 'codebuddy', devin: 'devin', junie: 'junie', qoder: 'qoder', minimax: 'mcode', mimo: 'mimo' }
+  const shell = VENDORS.findIndex((v) => v.id === 'shell')
+  for (const [id, command] of Object.entries(commands)) {
+    const at = VENDORS.findIndex((v) => v.id === id)
+    assert.ok(at >= 0 && at < shell, id)
+    assert.equal(VENDORS[at].command, command, id)
+    assert.equal(VENDORS[at].extra, true, id)
+    assert.equal(vendorAbilities(VENDORS[at].id), undefined, id)
+  }
+})
+
 test('each known agent says where it keeps its files', () => {
   assert.deepEqual(vendorAbilities('codex')?.home, { env: 'CODEX_HOME', dir: ['.codex'] })
   assert.deepEqual(vendorAbilities('antigravity')?.home.dir, ['.gemini', 'antigravity-cli'])
