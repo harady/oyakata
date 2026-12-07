@@ -330,6 +330,23 @@ const waitForConsole = (pattern, timeout = 20_000) =>
   page
     .waitForFunction((source) => new RegExp(source).test(document.querySelectorAll('.pane .xterm-rows')[0]?.textContent ?? ''), pattern.source, { timeout })
     .then(() => true, () => false)
+/** Waits until the first pane's terminal has kept its size (columns and rows) for a second. */
+const consoleSettled = async (timeout = 15_000) => {
+  const size = () => page.evaluate(() => {
+    const screen = document.querySelector('.pane .xterm-screen')
+    const rows = document.querySelectorAll('.pane .xterm-rows')[0]
+    return `${screen?.clientWidth ?? 0}x${screen?.clientHeight ?? 0}:${rows?.childElementCount ?? 0}`
+  })
+  let last = await size()
+  let since = Date.now()
+  for (const end = Date.now() + timeout; Date.now() < end; ) {
+    await new Promise((r) => setTimeout(r, 200))
+    const now = await size()
+    if (now !== last) [last, since] = [now, Date.now()]
+    else if (Date.now() - since >= 1000) return true
+  }
+  return false
+}
 const run = async (command) => {
   await page.locator('.pane .xterm').first().click()
   await page.keyboard.type(command)
@@ -412,6 +429,12 @@ try {
   check('a file that is not there is refused', missing.ok === false && /not a file that is there/.test(missing.message), JSON.stringify(missing))
 
   // What a session is doing now, as it says: a mark on its row, the words in the row's tooltip and the list.
+  // The file's tab above changed the pane, so the shell's screen may still be redrawn at its new size;
+  // its reply written meanwhile can be drawn over. Wait for the size to hold, then start on a clear screen.
+  await consoleSettled()
+  await run(process.platform === 'win32' ? 'Clear-Host' : 'clear')
+  // Only the prompt is left on the screen (not the earlier output, which also ends at one).
+  await waitForConsole(process.platform === 'win32' ? /^\s*PS [^>]*>\s*$/ : /^\s*[^$]*\$\s*$/)
   await run('oyakata session note "Reproducing the bug; trying a fix next"')
   check('session note says it noted', await waitForConsole(/Noted on "Console": Reproducing the bug; trying a fix next/), (await consoleText()).slice(-300))
   const consoleRow = page.locator('.sidebar .session', { hasText: 'Console' }).first()
