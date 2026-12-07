@@ -100,6 +100,33 @@ try {
   await first.waitForSelector('.sidebar')
   // The app's page runs in a sandboxed process: its preload uses only the electron module, so a page that went wrong could not reach Node.
   check('the app page runs sandboxed, isolated and without Node', await app.evaluate(({ BrowserWindow }) => { const p = BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences(); return p.sandbox === true && p.contextIsolation === true && !p.nodeIntegration }))
+  // The main process listens only to the app's page, in the top frame of one of its windows: a
+  // window with the app's preload that the app did not make, showing another page, is answered
+  // with an error, and what it sends reaches no handler.
+  const probeFolder = join(userData, 'probe-folder')
+  const otherPage = join(userData, 'other-page.html')
+  writeFileSync(otherPage, '<!doctype html><p>Another page</p>')
+  await app.evaluate(({ ipcMain }, folder) => {
+    globalThis.testUnwatched = 0
+    ipcMain.on('files:unwatch', (_e, f) => { if (f === folder) globalThis.testUnwatched++ })
+  }, probeFolder)
+  const askBoth = `(async (folder) => {
+    window.oyakata.unwatchFolder(folder)
+    return await window.oyakata.windowMaximized().then(() => 'answered', () => 'refused')
+  })`
+  const fromOther = await app.evaluate(async ({ BrowserWindow }, { preload, page, ask, folder }) => {
+    const w = new BrowserWindow({ show: false, x: -32000, y: -32000, skipTaskbar: true, focusable: false, webPreferences: { preload, sandbox: true, contextIsolation: true } })
+    try {
+      await w.loadFile(page)
+      return await w.webContents.executeJavaScript(`typeof window.oyakata === 'object' ? ${ask}(${JSON.stringify(folder)}) : 'no preload'`)
+    } finally {
+      w.destroy()
+    }
+  }, { preload: join(appDir, 'out', 'preload', 'index.js'), page: otherPage, ask: askBoth, folder: probeFolder })
+  const fromApp = await first.evaluate(`${askBoth}(${JSON.stringify(probeFolder)})`)
+  check('a page the app did not make is refused, though it has the preload; the app’s page is answered', fromOther === 'refused' && fromApp === 'answered', `${fromOther} / ${fromApp}`)
+  const unwatched = () => app.evaluate(() => globalThis.testUnwatched)
+  check('what that page sends reaches no handler; what the app’s page sends does', await until(async () => (await unwatched()) === 1) && (await first.waitForTimeout(300), (await unwatched()) === 1), String(await unwatched()))
   check('the first window draws its workbench’s session', await until(async () => (await termText(first)).includes('shell-ready s_one')), JSON.stringify((await termText(first)).slice(0, 300)))
 
   // An auxiliary terminal window moves the drawing itself. Input and output remain in the
