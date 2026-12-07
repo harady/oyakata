@@ -84,6 +84,7 @@ import {
   codexSessions,
   leadWindow,
   movingCodex,
+  exitedSessions,
   openWindows,
   ptys,
   send,
@@ -384,6 +385,7 @@ app.whenReady().then(async () => {
       // it up to type in it.
       status: (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
       agentEnded: agentEndedHere,
+      exited: (id) => exitedSessions.has(id),
       type: (id, text) => actInWindow(id, { kind: 'mail', text }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
       startCodex: async (id, text, beforeSend, later) => {
         const ready = await actInWindow(id, { kind: 'mail', text: '', checkOnly: true }, PHONE_ACT_MS, (why) => mailNotTaken(id, why))
@@ -423,6 +425,7 @@ app.whenReady().then(async () => {
     if (ptys.has(id)) return
     const before = statuses.get(id)?.status ?? 'not-started'
     statuses.set(id, status)
+    if (status.status === 'exited' && !runsHere(id)) exitedSessions.add(id)
     send('agent:status', id, status.status, status.source)
     noteWorking(id, status.status)
     noteStatus(id, before, status.status)
