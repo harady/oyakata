@@ -265,6 +265,8 @@ class HostConnection {
   private rest = ''
   private nextRid = 1
   private readonly asked = new Map<number, { id: string; source: StatusSource; done: (t: HostedTerminal | Error) => void; timer: ReturnType<typeof setTimeout> }>()
+  /** Starts given up on (see SPAWN_MS): which session each was for, and when, for the log if the host answers after all. */
+  private readonly givenUp = new Map<number, { id: string; at: number }>()
   /** Each terminal by its session and process. */
   private readonly running = new Map<string, HostedTerminal>()
   /** The terminals the host ran before this app came, until each is taken up. */
@@ -310,6 +312,9 @@ class HostConnection {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.asked.delete(rid)
+        if (this.givenUp.size >= 100) this.givenUp.clear()
+        this.givenUp.set(rid, { id, at: Date.now() })
+        console.warn(`The session host did not start ${id} within ${SPAWN_MS / 1000} s`)
         reject(new Error('The session host did not start the terminal'))
       }, SPAWN_MS)
       this.asked.set(rid, { id, source: spawn.statusSource ?? 'none', done: (t) => (t instanceof Error ? reject(t) : resolve(t)), timer })
@@ -337,7 +342,12 @@ class HostConnection {
     switch (m.t) {
       case 'spawned': {
         const asked = this.asked.get(m.rid)
-        if (!asked) return
+        if (!asked) {
+          const late = this.givenUp.get(m.rid)
+          this.givenUp.delete(m.rid)
+          if (late) console.warn(`The session host answered about ${late.id} ${Math.round((Date.now() - late.at) / 1000)} s after the app stopped waiting: ${m.ok ? `started, process ${m.pid}` : 'not started'}`)
+          return
+        }
         this.asked.delete(m.rid)
         clearTimeout(asked.timer)
         if (!m.ok) {
@@ -807,7 +817,10 @@ async function host(): Promise<HostConnection | null> {
       // marked unavailable: a session started then (a chat-only one, which waits for nothing else)
       // waits for the new one, rather than being told there is none.
       connection = found
+      const ending = Date.now()
+      const sessions = found.found.size
       await endHost(5000)
+      console.warn(`Replaced a session host of other code: it ran ${sessions} terminals and took ${((Date.now() - ending) / 1000).toFixed(1)} s to end`)
       // Tests: an old host slow to end, as one with many agents' processes to end is.
       const slow = Number(process.env.OYAKATA_TEST_HOST_STOP_MS)
       if (slow > 0) await new Promise((done) => setTimeout(done, slow))

@@ -25,6 +25,7 @@ import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
 import { adoptTerminal, endFound, foundTerminal, hostHookKeys, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { mailSessionStopped, mailStatusChanged } from './sessionMail'
 import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, readText, removeHookSettings, sessionEnvWithCli, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
+import { quitState } from './quit'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
 import { terminalOutput } from './viewers'
@@ -341,6 +342,8 @@ export function createSessionRuntime() {
             )
           : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)
       ptys.set(req.sessionId, p)
+      const startedAt = Date.now()
+      const stopsAtStart = stops.get(req.sessionId) ?? 0
       exitedSessions.delete(req.sessionId)
       // Started at the page's size; one taken up from the session host is at the size it had.
       if (req.adopt) terminalSizes.delete(req.sessionId)
@@ -392,6 +395,11 @@ export function createSessionRuntime() {
         else if (streamed) streamEnded(req.sessionId, p)
         // A restart may already have replaced this process; only clean up our own.
         if (ptys.get(req.sessionId) !== p) return
+        // An agent that ended without being asked to: kept for when it is asked about later (its
+        // pane shows why only while it is open).
+        if (req.vendor !== 'shell' && !quitState.agreed && (stops.get(req.sessionId) ?? 0) === stopsAtStart) {
+          console.warn(`${req.sessionId} (${req.vendor}${req.stream ? ', chat' : ''}) ended after ${Math.round((Date.now() - startedAt) / 1000)} s, code ${exitCode}${error ? `: ${error}` : ''}`)
+        }
         ptys.delete(req.sessionId)
         forgetSession(req.sessionId)
         exitedSessions.add(req.sessionId)

@@ -465,7 +465,11 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     starting.set(req.sessionId, started)
     exitedSessions.delete(req.sessionId)
     void started.then((r) => {
-      if (!r.ok && !ptys.has(req.sessionId) && (stops.get(req.sessionId) ?? 0) === stopsAt) exitedSessions.add(req.sessionId)
+      if (!r.ok && !ptys.has(req.sessionId) && (stops.get(req.sessionId) ?? 0) === stopsAt) {
+        exitedSessions.add(req.sessionId)
+        // Shown in its pane only: kept for when it is asked about later.
+        console.warn(`${req.sessionId} (${req.vendor}${req.stream ? ', chat' : ''}${req.adopt ? ', taken up' : ''}) did not start: ${r.error ?? 'no reason given'}`)
+      }
     })
     countAgentStart(req.vendor, !!req.stream, req.freshStart, started)
     return started
