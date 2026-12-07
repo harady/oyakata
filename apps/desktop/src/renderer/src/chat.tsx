@@ -334,7 +334,7 @@ export function ChatView(props: {
           {t('Drop to attach')}
         </div>
       )}
-      {session.vendor === 'claude' && chatOnly && !chatTerminal().remote && <ChatTasks key={session.id} sessionId={session.id} />}
+      {(session.vendor === 'claude' || usesCodexAppServer(session)) && chatOnly && !chatTerminal().remote && <ChatTasks key={session.id} sessionId={session.id} />}
       {props.commandPreviews}
       <Composer
         session={session}

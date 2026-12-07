@@ -12,6 +12,7 @@ import { type AttentionNote, seen } from './attention'
 import { guardWebviews } from './browser'
 import { unwatchChatsOf } from './chatWatch'
 import { agentVersionLines, saveDiagnosticBundle } from './diagnostics'
+import { appPage } from './ipcGuard'
 import { type AppWindow, appWindows, baseWindowTitle, closesToTray, hiddenWindow, leadWindow, openWindows, phoneActs, productName, ptys, say, send, statuses, terminalWindows, ui, viewers } from './mainContext'
 import { openLocalPath, openUrl } from './outsideApp'
 import { askToQuit, confirmDiscardFileEdits, finishFileSaves, forgetQuitQuestion, quitNow, quitState } from './quit'
@@ -100,12 +101,13 @@ function loadPage(win: BrowserWindow): void {
   const theme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
   // A test run's page asks its questions without windows of the system's (see main.tsx).
   const query: Record<string, string> = hiddenWindow ? { theme, test: '1' } : { theme }
-  if (process.env.ELECTRON_RENDERER_URL) {
-    const url = new URL(process.env.ELECTRON_RENDERER_URL)
+  // The page the main process listens to (see ipcGuard.ts).
+  if (appPage.devServer) {
+    const url = new URL(appPage.devServer)
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value)
     void win.loadURL(url.toString())
   } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'), { query })
+    void win.loadFile(appPage.file, { query })
   }
 }
 
