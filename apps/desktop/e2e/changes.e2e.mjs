@@ -16,6 +16,9 @@ import { advancePageTime } from './testClock.mjs'
 import { captureWindow } from './captureWindow.mjs'
 import { tempFolder } from './testData.mjs'
 
+// The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
+const RECENT = Date.now() - 3_600_000
+
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
 const userData = tempFolder()
@@ -110,11 +113,11 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     sessions: [
-      { id: 's_tree', vendor: 'shell', cwd: tree, title: 'In the worktree', createdAt: 1, lastActiveAt: 3, existingWorktree: { root: repo, path: tree, branch: 'feature/changes' } },
-      { id: 's_repo', vendor: 'shell', cwd: repo, title: 'In the repository', createdAt: 2, lastActiveAt: 2 },
-      { id: 's_local', vendor: 'shell', cwd: localTree, title: 'No remote', createdAt: 3, lastActiveAt: 1, existingWorktree: { root: local, path: localTree, branch: 'side' } },
-      { id: 's_nested', vendor: 'shell', cwd: nestedRepo, title: 'Nested repository', createdAt: 4, lastActiveAt: 1 },
-      { id: 's_legacy', vendor: 'shell', cwd: legacyFolder, title: 'Legacy session', createdAt: 5, lastActiveAt: 1 },
+      { id: 's_tree', vendor: 'shell', cwd: tree, title: 'In the worktree', createdAt: 1, lastActiveAt: RECENT + 3, existingWorktree: { root: repo, path: tree, branch: 'feature/changes' } },
+      { id: 's_repo', vendor: 'shell', cwd: repo, title: 'In the repository', createdAt: 2, lastActiveAt: RECENT + 2 },
+      { id: 's_local', vendor: 'shell', cwd: localTree, title: 'No remote', createdAt: 3, lastActiveAt: RECENT + 1, existingWorktree: { root: local, path: localTree, branch: 'side' } },
+      { id: 's_nested', vendor: 'shell', cwd: nestedRepo, title: 'Nested repository', createdAt: 4, lastActiveAt: RECENT + 1 },
+      { id: 's_legacy', vendor: 'shell', cwd: legacyFolder, title: 'Legacy session', createdAt: 5, lastActiveAt: RECENT + 1 },
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_tree', tabs: ['s_tree', 's_repo', 's_local'] } }],
     activeWorkbenchId: 'wb_main',

@@ -18,6 +18,9 @@ import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 import { perfTarget } from './perf-target.mjs'
 
+// The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
+const RECENT = Date.now() - 3_600_000
+
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const baselineFile = join(appDir, 'e2e', 'perf-big-baseline.json')
 const save = process.argv.includes('--save')
@@ -73,7 +76,7 @@ async function runOnce(fixture) {
     const work = join(fixture, 'work')
     const fake = join(userData, 'fake-agent.mjs')
     writeFileSync(fake, "process.stdout.write('stand-in agent\\r\\n> ')\nprocess.stdin.resume()\n")
-    const sessions = [{ id: 's0', vendor: 'claude', cwd: work, title: 'Big conversation', createdAt: 1, lastActiveAt: 1, vendorSessionId: id, view: 'chat' }]
+    const sessions = [{ id: 's0', vendor: 'claude', cwd: work, title: 'Big conversation', createdAt: 1, lastActiveAt: RECENT + 1, vendorSessionId: id, view: 'chat' }]
     const layout = { kind: 'pane', id: 'p0', sessionId: 's0' }
     writeFileSync(join(userData, 'state.json'), JSON.stringify({ version: 2, chosenPermissions: true, sessions, workbenches: [{ id: 'wb', name: 'Main', layout }], activeWorkbenchId: 'wb', settings: { commands: { claude: `node '${fake}'` } } }))
     const target = perfTarget(appDir, userData)

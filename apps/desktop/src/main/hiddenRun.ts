@@ -17,7 +17,7 @@ import { randomBytes } from 'node:crypto'
 import { createServer, type Server, type Socket } from 'node:net'
 import { EventEmitter } from 'node:events'
 import { accessSync, constants, statSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { constants as os, homedir, setPriority } from 'node:os'
 import { join } from 'node:path'
 
 export interface HiddenRun {
@@ -97,6 +97,16 @@ export interface HiddenRunOptions {
   input?: boolean
   /** Its error output: with its output (a sign-in check reads both), apart, or left out (unset). */
   stderr?: boolean | 'apart'
+  /** Nobody waits for it: it, and what it starts, run below normal priority. */
+  background?: boolean
+}
+
+function lowerPriority(pid: number | undefined): void {
+  try {
+    if (pid) setPriority(pid, os.priority.PRIORITY_BELOW_NORMAL)
+  } catch {
+    // Ended already, or not allowed: it runs at the usual priority.
+  }
 }
 
 /**
@@ -132,6 +142,7 @@ function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
     // Its own process group, ended as one (see killTree).
     detached: true,
   })
+  if (options.background) lowerPriority(child.pid)
   child.stdout?.on('data', (d: Buffer) => events.emit('data', d))
   child.stderr?.on('data', (d: Buffer) => events.emit(options.stderr === 'apart' ? 'error-data' : 'data', d))
   children.add(child)
@@ -228,6 +239,7 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
         cwd: options.cwd,
         env: options.env as Record<string, string>,
       })
+      if (options.background) lowerPriority(term.pid)
       // What it draws is not read: its output comes through the pipe.
       term.onData(() => {})
       term.onExit(({ exitCode: code }) => {

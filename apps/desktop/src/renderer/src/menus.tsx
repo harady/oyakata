@@ -212,6 +212,8 @@ export function SessionRowMenu(props: {
   onToggleRead: () => void
   onTakeOut?: () => void
   onTogglePin: () => void
+  /** Putting it behind its project's "Show more", or back in the list. */
+  more?: { behind: boolean; toggle: () => void }
   onSleepWorktree?: () => void
   onArchive: () => void
   onRemove: () => void
@@ -244,6 +246,7 @@ export function SessionRowMenu(props: {
         {!session.archived && <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />}
         {!session.archived && <MenuItem label={session.unread ? t('Mark as read') : t('Mark as unread')} onPick={pick(props.onToggleRead)} />}
         {!session.archived && <MenuItem label={session.pinned ? t('Unpin') : t('Pin to the top')} onPick={pick(props.onTogglePin)} />}
+        {props.more && <MenuItem label={props.more.behind ? t('Return to the list') : t('Move to “Show more”')} onPick={pick(props.more.toggle)} />}
         {props.onTakeOut && <MenuItem label={t('Make top-level')} onPick={pick(props.onTakeOut)} />}
         {!session.archived && <MenuItem label={t('Open in split view')} hint={t(window.oyakata.platform === 'darwin' ? 'Option+click' : 'Alt+click')} onPick={pick(props.onSplit)} />}
         {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}

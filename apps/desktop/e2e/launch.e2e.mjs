@@ -255,6 +255,31 @@ try {
     p.style.width = ''
     p.style.flex = ''
   })
+  // The same with two panes side by side in the narrowest window the app allows.
+  await page.locator('.pane').first().locator('button[aria-label="Pane options"]').click()
+  await page.getByRole('menuitem', { name: 'Split right' }).click()
+  await app.evaluate(({ BrowserWindow }, h) => BrowserWindow.getAllWindows()[0].setSize(800, h), windowSize[1])
+  await page.waitForTimeout(500)
+  const halved = await page.evaluate(() => {
+    const foot = document.querySelector('.pane-foot')
+    const pane = foot.closest('.pane').getBoundingClientRect()
+    const chips = [...foot.querySelectorAll('button')]
+    return {
+      paneWidth: Math.round(pane.width),
+      count: chips.length,
+      cut: chips
+        .filter((c) => {
+          const r = c.getBoundingClientRect()
+          return c.scrollWidth > c.clientWidth || r.left < pane.left || r.right > pane.right || r.bottom > pane.bottom
+        })
+        .map((c) => c.textContent),
+    }
+  })
+  await shot('launch-2-session-halved.png')
+  check('in half of the narrowest window every chip is shown whole', halved.paneWidth < 600 && halved.count >= 2 && halved.cut.length === 0, JSON.stringify(halved))
+  await page.locator('.pane').nth(1).getByRole('button', { name: 'Close pane' }).click()
+  await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].setSize(s[0], s[1]), windowSize)
+  await page.waitForTimeout(500)
   const termLines = async () => (await page.locator('.pane .xterm-rows').innerText()).split('\n').map((l) => l.trim())
   const waitForLine = (text) =>
     page.waitForFunction((t) => [...document.querySelectorAll('.pane .xterm-rows > div')].some((r) => r.textContent.trim() === t), text, { timeout: 30_000 })

@@ -24,6 +24,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 - Claude Code, Codex and Grok Build sessions show whether they are working, need approval or are waiting for you; Antigravity sessions show an estimate from terminal activity (and start with the model, effort and mode chosen, continuing the folder's latest conversation after a restart); subagents an agent runs are listed under its session while they work.
 - When an agent finishes or waits for you while you look elsewhere, the system shows a notification, the session turns bold as unread, and the taskbar button counts the unread ones.
 - Sessions can be pinned to the top of the list or archived (stopped and put away, conversation kept).
+- In each project, sessions with no exchange for a week are kept behind "Show more" (pinned, unread and busy ones stay). A session can also be put there from its menu; a new exchange brings it back.
 
 ## Chat
 

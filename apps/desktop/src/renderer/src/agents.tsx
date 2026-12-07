@@ -100,6 +100,13 @@ export function useAgentCheck(
     const timer = setTimeout(reread, AGAIN_AFTER_TIMEOUT_MS)
     return () => clearTimeout(timer)
   }, [check, reread])
+  // An old model list is being asked for again behind the screen: read it once it is in, so the
+  // menu that is open shows it.
+  useEffect(() => {
+    if (!check?.renewing) return
+    const timer = setTimeout(reread, 2_000)
+    return () => clearTimeout(timer)
+  }, [check, reread])
   return { check, recheck: useCallback(() => setRound((r) => r + 1), []), reread }
 }
 
