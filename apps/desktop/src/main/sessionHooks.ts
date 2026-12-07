@@ -5,10 +5,10 @@ import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
-import { type AgentHookEvent, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_RUNTIME_VAR, CLI_SESSION_VAR, CLI_URL_VAR, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, quoteShellArg, sessionEnv, allVendors, withCliEnv } from '@oyakata/core'
-import { hookEndpoints, type HookServer } from '../host/hookServer'
+import { type AgentHookEvent, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_PORT_FILE, CLI_PORT_FILE_VAR, CLI_RUNTIME_VAR, CLI_SESSION_VAR, CLI_TOKENS_DIR, CLI_URL_VAR, cliTokensFileName, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, parseState, quoteShellArg, sessionEnv, allVendors, withCliEnv, withCliTokenHash } from '@oyakata/core'
+import { cliTokenHash, hookEndpoints, type HookServer } from '../host/hookServer'
 import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
-import { savedSettings, sessionById } from './appState'
+import { appState, savedSettings, sessionById } from './appState'
 import { readClaudeCompacted, readCodexInfo } from './chatWatch'
 import { claudeSessions, codexSessions, hiddenWindow, lastAgentInfo, ptys, send } from './mainContext'
 import { hostHookKeys } from './sessionHost'
@@ -310,7 +310,53 @@ export function sessionEnvWithCli(sessionId: string): Record<string, string> {
   delete env[CLI_SESSION_VAR]
   delete env[CLI_URL_VAR]
   delete env[CLI_RUNTIME_VAR]
+  delete env[CLI_PORT_FILE_VAR]
   const hookServer = hooks()
   if (!hookServer || !hookSetup.cliBinDir) return env
-  return withCliEnv(env, { sessionId, url: hookServer.cliEndpoint(sessionId), runtime: process.execPath, binDir: hookSetup.cliBinDir, delimiter })
+  const url = hookServer.cliEndpoint(sessionId)
+  return withCliEnv(env, { sessionId, url, runtime: process.execPath, binDir: hookSetup.cliBinDir, delimiter, portFile: rememberCliAddress(sessionId, url) })
+}
+
+/** Where the hashes of the tokens the sessions' `oyakata` commands were given are kept (see CLI_TOKENS_DIR). */
+export function cliTokensDir(): string {
+  return join(app.getPath('userData'), CLI_TOKENS_DIR)
+}
+
+/**
+ * Keeps what a program the session starts needs to reach the app after it starts again (see
+ * CLI_PORT_FILE_VAR): the port its command's address is on now, and the hash of its token, so the
+ * app started again takes that token still. Neither gives the token. Returns the port's file, or
+ * undefined when they cannot be written; the command then only has the address it started with.
+ */
+function rememberCliAddress(sessionId: string, url: string): string | undefined {
+  const { port, pathname } = new URL(url)
+  const token = pathname.split('/')[2] ?? ''
+  const portFile = join(app.getPath('userData'), CLI_PORT_FILE)
+  const tokensFile = join(cliTokensDir(), cliTokensFileName(sessionId))
+  try {
+    mkdirSync(cliTokensDir(), { recursive: true })
+    writeFileSync(tokensFile, withCliTokenHash(readText(tokensFile), cliTokenHash(token)), { encoding: 'utf8', mode: 0o600 })
+    writeFileSync(portFile, port, { encoding: 'utf8', mode: 0o600 })
+    return portFile
+  } catch (err) {
+    console.warn('Oyakata could not keep the address of the oyakata command:', err)
+    return undefined
+  }
+}
+
+/**
+ * Takes away the token hashes of sessions no longer in the app (see CLI_TOKENS_DIR). Only when the
+ * state could be read: otherwise every session's would go, and none could be told apart.
+ */
+export function forgetEndedCliTokens(): void {
+  const state = parseState(appState())
+  if (!state) return
+  const kept = new Set(state.sessions.map((s) => cliTokensFileName(s.id)))
+  let names: string[]
+  try {
+    names = readdirSync(cliTokensDir())
+  } catch {
+    return
+  }
+  for (const name of names) if (!kept.has(name)) removeQuietly(join(cliTokensDir(), name))
 }
