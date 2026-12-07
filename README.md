@@ -59,7 +59,7 @@ Oyakata updates itself. When a new version is ready, **Update x.y.z ready · Res
 
 Oyakata starts each agent's official CLI in the session's folder, unmodified. Your sign-in stays with each CLI. Oyakata never asks for an API key, never resells tokens and never proxies a vendor's API.
 
-To know what an agent is doing, Oyakata gives each Claude Code and Codex session hooks of its own on the command line, so your settings files are not changed. Grok Build reads hooks only from files, so Oyakata adds its own hook files to Grok's hooks folder. [How agents are run](docs/how-agents-run.md) has the details, and how to resume conversations from your shell.
+To know what an agent is doing, Oyakata gives each Claude Code and Codex session hooks of its own on the command line, so your settings files are not changed. For Grok Build, it reads the record Grok keeps of each conversation, and puts nothing in Grok's settings. [How agents are run](docs/how-agents-run.md) has the details, and how to resume conversations from your shell.
 
 A release built to send usage counts shares a few daily counts by default, such as how many agents of each kind started and how many times something failed. Each record also carries the app's version, the OS family and a random ID made for this installation. They never include your prompts, replies, files, paths or names. Turn them off in **Settings → General → Privacy**; [Usage counts](docs/telemetry.md) lists exactly what is sent.
 

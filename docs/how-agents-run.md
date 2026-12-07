@@ -10,9 +10,9 @@ To know whether a Claude Code session is working, needs approval or is waiting f
 
 Codex sessions get the same status through Codex's own hooks. Codex only runs command hooks, so Oyakata writes a small relay script for each session that posts the hook's JSON to the same local endpoint with `curl`. The hooks, and Codex's trust record for exactly these hooks, are passed as `-c` options on the command line. Nothing is written to `~/.codex`, and your own and your projects' hooks are still checked by Codex as usual. Codex prints a startup note that `-c` options make it run without its shared background server; the session itself works as usual.
 
-Grok Build reads hooks only from files, so the first time you start a Grok Build session, Oyakata installs `oyakata-status.json` and a relay script (`oyakata-status-relay.cmd` or `.sh`) in `~/.grok/hooks` (or `$GROK_HOME/hooks`). The relay posts to Oyakata only while the app runs: each running Oyakata writes its local endpoint to its own `oyakata-endpoint-<tag>.txt` beside it and deletes that file when it quits, and the relay posts each event to every such file. Without one, the relay exits at once and Grok carries on. Grok runs your own hooks only in folders you have trusted, and while you have such a hook it asks about folder trust in each new folder. To remove the hooks, delete the `oyakata-*` files there.
+Grok Build's status in a terminal is read from the record it keeps of the conversation, under `~/.grok/sessions` (or `$GROK_HOME/sessions`). Nothing is placed in Grok's own settings, and nothing runs inside Grok. Earlier versions of Oyakata installed `oyakata-*` hook files in `~/.grok/hooks`; the installed app removes them when it starts.
 
-Antigravity has not been checked yet, so its status is estimated from the terminal: **Working** after you press Enter, and **Quiet** once the output has stopped for a few seconds. Quiet means the agent stopped; it may be done or asking you something. Grok Build sessions use the same estimate until their first hook arrives.
+Antigravity has not been checked yet, so its status is estimated from the terminal: **Working** after you press Enter, and **Quiet** once the output has stopped for a few seconds. Quiet means the agent stopped; it may be done or asking you something. Grok Build sessions use the same estimate until their record says more.
 
 ## Resume
 
