@@ -377,14 +377,15 @@ export function handOffSession(
 export function shellBeside(
   state: AppState,
   fromSessionId: string,
-  options: { title?: string; id?: string; asTab?: boolean; split?: { side: 'right' | 'bottom'; paneId: string }; windowsShell?: WindowsShellPreset } = {},
+  options: { title?: string; id?: string; asTab?: boolean; split?: { side: 'right' | 'bottom'; paneId: string }; windowsShell?: WindowsShellPreset; cwd?: string } = {},
 ): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
   if (!from) return null
   const pane = paneHolding(activeWorkbench(state).layout, from.id)
-  const { id = newId('s'), title = defaultTitle('shell', from.cwd), asTab, split } = options
-  if ((asTab || split) && (!pane || from.draft || !from.cwd)) return null
-  const session: Session = { id, vendor: 'shell', cwd: from.cwd, title, createdAt: Date.now(), ...(from.worktree ? { worktree: from.worktree } : {}) }
+  // `cwd`: the shell's own folder, for one beside a page that has not chosen a folder yet.
+  const { id = newId('s'), cwd = from.cwd, title = defaultTitle('shell', cwd), asTab, split } = options
+  if ((asTab || split) && (!pane || !cwd || (from.draft && !options.cwd))) return null
+  const session: Session = { id, vendor: 'shell', cwd, title, createdAt: Date.now(), ...(from.worktree ? { worktree: from.worktree } : {}) }
   if (options.windowsShell) session.windowsShell = options.windowsShell
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const place = (layout: LayoutNode) => {

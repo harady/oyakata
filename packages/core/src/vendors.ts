@@ -51,15 +51,28 @@ export interface Vendor {
   usageUrl?: string
   /** What a person types in a terminal to sign in (the app never runs it). */
   signIn?: string
+  /**
+   * The vendor's own command that installs its CLI, for PowerShell on Windows and a shell
+   * elsewhere. The app types it in a terminal and never presses Enter.
+   */
+  install?: { windows: string; others: string }
 }
 
 export const VENDORS: readonly Vendor[] = [
   // Shown as Claude in either way it runs (a terminal, or chat only through the Agent SDK's
   // stream mode, whose branding guidelines keep the name Claude Code for Anthropic's own product).
-  { id: 'claude', label: 'Claude', program: 'Claude Code', command: 'claude', setupUrl: 'https://code.claude.com/docs/en/setup', usageUrl: 'https://claude.ai/code#settings/usage', signIn: 'claude' },
-  { id: 'codex', label: 'Codex', command: 'codex', setupUrl: 'https://developers.openai.com/codex/cli/', usageUrl: 'https://chatgpt.com/codex/settings/usage', signIn: 'codex login' },
-  { id: 'grok', label: 'Grok Build', command: 'grok', setupUrl: 'https://docs.grok.com/build/overview', usageUrl: 'https://grok.com/dashboard', signIn: 'grok' },
-  { id: 'antigravity', label: 'Antigravity', command: 'agy', setupUrl: 'https://antigravity.google/docs/cli/install', signIn: 'agy' },
+  { id: 'claude', label: 'Claude', program: 'Claude Code', command: 'claude', setupUrl: 'https://code.claude.com/docs/en/setup', usageUrl: 'https://claude.ai/code#settings/usage', signIn: 'claude',
+    // https://code.claude.com/docs/en/setup
+    install: { windows: 'irm https://claude.ai/install.ps1 | iex', others: 'curl -fsSL https://claude.ai/install.sh | bash' } },
+  { id: 'codex', label: 'Codex', command: 'codex', setupUrl: 'https://developers.openai.com/codex/cli/', usageUrl: 'https://chatgpt.com/codex/settings/usage', signIn: 'codex login',
+    // https://learn.chatgpt.com/docs/codex/cli
+    install: { windows: 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"', others: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh' } },
+  { id: 'grok', label: 'Grok Build', command: 'grok', setupUrl: 'https://docs.grok.com/build/overview', usageUrl: 'https://grok.com/dashboard', signIn: 'grok',
+    // https://docs.grok.com/build/overview
+    install: { windows: 'irm https://x.ai/cli/unified/install.ps1 | iex', others: 'curl -fsSL https://x.ai/cli/unified/install.sh | bash' } },
+  { id: 'antigravity', label: 'Antigravity', command: 'agy', setupUrl: 'https://antigravity.google/docs/cli/install', signIn: 'agy',
+    // https://antigravity.google/docs/getting-started?tab=cli
+    install: { windows: 'irm https://antigravity.google/cli/install.ps1 | iex', others: 'curl -fsSL https://antigravity.google/cli/install.sh | bash' } },
   { id: 'copilot', label: 'GitHub Copilot', command: 'copilot', extra: true },
   { id: 'opencode', label: 'OpenCode', command: 'opencode', extra: true },
   // Its free sign-in moved to Antigravity (listed before the other CLIs); it keeps working with an API key.

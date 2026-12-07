@@ -4,6 +4,8 @@ import {
   defaultSessionView,
   handOffSession,
   shellBeside,
+  setupLine,
+  type SetupStep,
   setupLaunch,
   shellLaunch,
   windowsShellPreset,
@@ -936,6 +938,20 @@ export function App() {
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
     onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
     onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
+    // A step of setting the agent up, in a terminal tab beside the page: typed, never entered.
+    onDraftSetup: async (session: Session, step: SetupStep) => {
+      const line = setupLine(session.vendor, step, window.oyakata.platform, vendorCommand(stateRef.current?.settings, session.vendor))
+      if (!line) return
+      const cwd = session.cwd || (await window.oyakata.homeFolder())
+      const id = newId('s')
+      const agent = vendorById(session.vendor).label
+      const title = step === 'install' ? t('Install {agent}', { agent }) : t('Sign in to {agent}', { agent })
+      // The Windows installers are PowerShell commands, whatever shell is set.
+      const windowsShell = step === 'install' && window.oyakata.platform === 'win32' ? ('powershell' as const) : undefined
+      update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true })?.state ?? s)
+      terminals.typeWhenReady(id, line)
+      setTimeout(() => terminals.focusSession(id), 0)
+    },
     folderGone,
     onRemove: (session: Session) => {
       if (confirm(removeQuestion(state, session))) void removeWithWorktree(session.id)

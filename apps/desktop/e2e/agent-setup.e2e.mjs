@@ -1,0 +1,108 @@
+// End-to-end check of the Install and Sign in buttons of the New session page: each opens a
+// terminal tab with the command typed and not run, and the page asks about the agent again when
+// it is come back to. Drives a build of the app with Playwright.
+//
+//   pnpm build && node e2e/agent-setup.e2e.mjs
+//
+// Runs hidden like layout.e2e.mjs.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const root = tempFolder()
+const userData = join(root, 'data')
+const work = join(root, 'work')
+mkdirSync(userData)
+mkdirSync(work)
+const windows = process.platform === 'win32'
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok || !detail ? '' : ` (${detail})`}`)
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const until = async (test, ms = 20_000) => {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    if (await test()) return true
+    await sleep(200)
+  }
+  return false
+}
+
+const standIn = (name, body) => {
+  const file = join(root, `${name}.mjs`)
+  writeFileSync(file, body)
+  return file
+}
+const codexSignedOut = `node "${standIn('codex-signed-out', `if (process.argv.slice(2).join(' ') === 'login status') { console.log('Not logged in'); process.exit(1) }\n`)}"`
+// A Claude Code that is not there until `install` below writes it.
+const claudeLater = join(root, windows ? 'claude-later.cmd' : 'claude-later')
+const install = () => {
+  const script = standIn('claude-later-body', `if (process.argv.slice(2).join(' ') === 'auth status') { console.log(JSON.stringify({ loggedIn: false })); process.exit(1) }\n`)
+  writeFileSync(claudeLater, windows ? `@node "${script}" %*\r\n` : `#!/bin/sh\nexec node "${script}" "$@"\n`)
+  if (!windows) chmodSync(claudeLater, 0o755)
+}
+
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [{ id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 }],
+    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_one' } }],
+    activeWorkbenchId: 'wb',
+    settings: { commands: { claude: claudeLater, codex: codexSignedOut } },
+  }),
+)
+
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+try {
+  const page = await app.firstWindow({ timeout: 20_000 })
+  await page.waitForSelector('.pane .xterm')
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  const agents = page.locator('.new-page').getByRole('radiogroup', { name: 'Agent' })
+  const next = page.locator('.new-page .agent-next')
+  // The terminal in front, its wrapped lines joined.
+  const screen = async () => (await page.locator('.pane .xterm-rows:visible').first().innerText().catch(() => '')).replace(/\n/g, '').trimEnd()
+  const backToPage = () => page.locator('.pane [role="tab"]', { hasText: 'New session' }).click()
+
+  await agents.getByRole('radio', { name: /Claude/ }).click()
+  const installButton = next.getByRole('button', { name: 'Install', exact: true })
+  check('an agent not installed here has an Install button', await until(async () => (await installButton.count()) === 1))
+  await installButton.click()
+  const installLine = windows ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash'
+  check('a terminal tab opens with the installer typed', await until(async () => (await screen()).endsWith(installLine)), (await screen()).slice(-300))
+  await sleep(2000)
+  check('and it is not run: Enter is left to the person', (await screen()).endsWith(installLine), (await screen()).slice(-300))
+  check('the tab says what it is for', (await page.locator('.pane [role="tab"]', { hasText: 'Install Claude' }).count()) === 1)
+
+  install()
+  // Asked again at most every ten seconds.
+  await sleep(9000)
+  await backToPage()
+  const signInButton = next.getByRole('button', { name: 'Sign in', exact: true })
+  check('back on the page, it is asked again: installed, it now needs signing in', await until(async () => (await signInButton.count()) === 1), await next.innerText().catch(() => ''))
+
+  await agents.getByRole('radio', { name: /Codex/ }).click()
+  check('an agent signed out has a Sign in button', await until(async () => (await signInButton.count()) === 1))
+  await signInButton.click()
+  const signInLine = `${codexSignedOut} login`
+  check('a terminal tab opens with the sign-in typed', await until(async () => (await screen()).endsWith(signInLine)), (await screen()).slice(-300))
+  await sleep(2000)
+  check('and it is not run either', (await screen()).endsWith(signInLine), (await screen()).slice(-300))
+} catch (error) {
+  failed++
+  console.error(error)
+} finally {
+  await app.close().catch(() => {})
+}
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)
