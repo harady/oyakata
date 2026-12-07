@@ -10,6 +10,7 @@ import { createRequire } from 'node:module'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tomorrowAt } from './scheduledTime.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -25,7 +26,7 @@ const check = (name, ok, detail = '') => {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-const created = new Date(2026, 11, 7, 9, 30).getTime()
+const created = tomorrowAt(9, 30)
 // Their check passes, but only after a few seconds.
 const task = (id) => ({ id, name: id, enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'shell', cwd: work, prompt: 'echo hi', precheck: 'node -e "setTimeout(() => {}, 4000)"', createdAt: created })
 writeFileSync(
@@ -49,7 +50,7 @@ try {
   const page = await app.firstWindow({ timeout: 20_000 })
   await page.locator('.sidebar').waitFor({ timeout: 20_000 })
 
-  const looking = app.evaluate((_e, at) => globalThis.oyakataLookAtScheduled(at), new Date(2026, 11, 7, 10, 0, 20).getTime())
+  const looking = app.evaluate((_e, at) => globalThis.oyakataLookAtScheduled(at), tomorrowAt(10, 0, 20))
   // The first task's check is running now: pause it; the second's comes after, remove that one.
   await sleep(1500)
   await page.evaluate((t) => window.oyakata.saveScheduledTask({ ...t, enabled: false }), task('t-paused'))

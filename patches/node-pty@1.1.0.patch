@@ -99,7 +99,7 @@ index 1be15ca061370127d2e24e943067538ab395a566..facba230c979eb33111ee33dabd2cde4
                          _a.sent();
                          return [2 /*return*/];
 diff --git a/lib/windowsPtyAgent.js b/lib/windowsPtyAgent.js
-index a358ffb177357e177661033c1b092f9c9d0e5f5a..e815b1f214ed832f5f22ae7718f8855cae5e890e 100644
+index a358ffb177357e177661033c1b092f9c9d0e5f5a..186c0937d96dba497ff7b9e8878f0418c448f143 100644
 --- a/lib/windowsPtyAgent.js
 +++ b/lib/windowsPtyAgent.js
 @@ -181,7 +181,7 @@ var WindowsPtyAgent = /** @class */ (function () {
@@ -111,6 +111,18 @@ index a358ffb177357e177661033c1b092f9c9d0e5f5a..e815b1f214ed832f5f22ae7718f8855c
              agent.on('message', function (message) {
                  clearTimeout(timeout);
                  resolve(message.consoleProcessList);
+@@ -243,6 +243,11 @@ var WindowsPtyAgent = /** @class */ (function () {
+         this._inSocket.readable = false;
+         this._outSocket.readable = false;
+         this._outSocket.destroy();
++        // The program ended by itself, so kill() never closes the pseudoconsole (the native side
++        // has forgotten it). While the input pipe stays open its console host stays too.
++        this._inSocket.destroy();
++        // Its part of the worker that reads the output is let go of too (safe to ask for twice).
++        this._conoutSocketWorker.dispose();
+     };
+     return WindowsPtyAgent;
+ }());
 diff --git a/lib/worker/conoutSocketWorker.js b/lib/worker/conoutSocketWorker.js
 index 0451e2c6b36df6c94a474efdce7d42c2ef2c9388..838c5b1790f9c8836f4317735b67e645ba0ebeca 100644
 --- a/lib/worker/conoutSocketWorker.js

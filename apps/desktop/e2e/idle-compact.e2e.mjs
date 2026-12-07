@@ -47,9 +47,9 @@ writeFileSync(out('url'), process.env.OYAKATA_CLI_URL ?? '')
 const settingsAt = args.indexOf('--settings')
 const settings = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')) : {}
 const hooks = settings.hooks ?? {}
-const hook = (name) => {
+const hook = (name, more = {}) => {
   const url = hooks[name]?.[0]?.hooks?.[0]?.url
-  return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in-' + who }) }).catch(() => {}) : Promise.resolve()
+  return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in-' + who, ...more }) }).catch(() => {}) : Promise.resolve()
 }
 // The status line's address is in the script the app wrote for this session.
 const script = /'([^']+)'/.exec(settings.statusLine?.command ?? '')?.[1]
@@ -107,6 +107,8 @@ setInterval(() => {
   if (what.startsWith('size:')) void size(Number(what.slice(5)))
   // A short turn: what rests starts to rest afresh.
   if (what === 'turn') void hook('UserPromptSubmit').then(() => setTimeout(() => void hook('Stop'), 300))
+  // Compacting while it waits, as Claude Code does by itself: no turn, and no Stop after it.
+  if (what === 'compacts-idle') void hook('PreCompact', { trigger: 'auto' }).then(() => hook('PostCompact', { trigger: 'auto' }))
 }, 100)
 `,
 )
@@ -211,6 +213,30 @@ try {
   const lead = pastes('s_lead')
   check('the message went in after the compaction was over', lead.indexOf('#over') >= 0 && lead.findIndex((p) => p.includes('the next task')) > lead.indexOf('#over'), JSON.stringify(lead.map((p) => p.slice(0, 40))))
   check('its sender is told it went in', await until(() => read('s_other', 'paste').includes('your message to the session "Lead"'), 30_000), read('s_other', 'paste').slice(-300))
+
+  // A compaction the agent begins by itself while it waits ends with no Stop: it still rests, and
+  // a message for it goes straight in.
+  await until(async () => rests('Small'), 20_000)
+  cue('s_small', 'compacts-idle')
+  await sleep(1500)
+  check('compacting by itself while it waits, it is not shown as working', await rests('Small'), String(await statusOf('Small')))
+  const after = await as('s_other', 'session', 'send', '--to', 'Small', '--message', 'after the idle compaction')
+  check('and a message goes straight in', after.ok && after.message === 'Sent to "Small"', JSON.stringify(after))
+
+  // One it began by itself while it waited is not followed by the app's own /compact, though the
+  // size it last said is still the large one.
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await modal.getByRole('button', { name: 'Agents', exact: true }).click()
+  await setting.check()
+  await page.keyboard.press('Escape')
+  const compactions = () => entered('s_other').filter((p) => p.startsWith('/compact')).length
+  cue('s_other', 'turn')
+  await sleep(1500)
+  cue('s_other', 'size:400000')
+  await sleep(300)
+  cue('s_other', 'compacts-idle')
+  await sleep(RESTED_LONG_MS * 2 + 2000)
+  check('after compacting by itself, the app does not compact it again', compactions() === 0, JSON.stringify(entered('s_other').map((p) => p.slice(0, 40))))
 
   // A small one is sent to as usual.
   await sleep(1500)

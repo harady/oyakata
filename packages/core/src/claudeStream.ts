@@ -93,7 +93,8 @@ export type ClaudeStreamEvent =
   /** A reply of the session's own (not a subagent's) came: what it sent in fills the context. */
   | { kind: 'context'; model?: string; usedTokens: number }
   /** The answer to a request the app sent. */
-  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string }
+  /** `autoCompactWindow` comes with the answer about the context (see claudeContextUsageLine). */
+  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; autoCompactWindow?: number }
 
 const MAX_LINE = 4_000_000
 
@@ -191,7 +192,11 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
   if (!isRecord(r)) return []
   const requestId = str(r.request_id)
   if (!requestId) return []
-  if (r.subtype === 'success') return [{ kind: 'control-response', requestId, ok: true }]
+  if (r.subtype === 'success') {
+    // The answer about the context: the window Claude Code counts "how full" against is its `maxTokens`.
+    const window = isRecord(r.response) && num(r.response.rawMaxTokens) ? num(r.response.maxTokens) : undefined
+    return [{ kind: 'control-response', requestId, ok: true, ...(window ? { autoCompactWindow: window } : {}) }]
+  }
   return [{ kind: 'control-response', requestId, ok: false, error: str(r.error) ?? 'Failed' }]
 }
 
@@ -424,6 +429,8 @@ const controlLine = (requestId: string, request: Record<string, unknown>): strin
 export const claudeInitializeLine = (requestId: string): string => controlLine(requestId, { subtype: 'initialize' })
 /** Stops the turn, as Esc does in the terminal. */
 export const claudeInterruptLine = (requestId: string): string => controlLine(requestId, { subtype: 'interrupt' })
+/** Asks how full the context is, as /context does. */
+export const claudeContextUsageLine = (requestId: string): string => controlLine(requestId, { subtype: 'get_context_usage' })
 export const claudeSetPermissionModeLine = (requestId: string, mode: string): string =>
   controlLine(requestId, { subtype: 'set_permission_mode', mode })
 export const claudeSetModelLine = (requestId: string, model: string): string => controlLine(requestId, { subtype: 'set_model', model })
@@ -595,6 +602,10 @@ export interface ClaudeStreamStatus {
   model?: string
   usedTokens?: number
   contextWindow?: number
+  /** The window the context is compacted at, which can be smaller than the model's. */
+  autoCompactWindow?: number
+  /** The model of its last reply, as the reply names it (the start of a turn may name it differently). */
+  repliedModel?: string
 }
 
 /**
@@ -606,7 +617,8 @@ export interface ClaudeStreamStatus {
 export function claudeStreamStatusLine(status: ClaudeStreamStatus, event: ClaudeStreamEvent): { status: ClaudeStreamStatus; payload: Record<string, unknown> | null } {
   let next = status
   if (event.kind === 'init' && event.model) next = { ...status, model: event.model }
-  else if (event.kind === 'context') next = { ...status, usedTokens: event.usedTokens, ...(event.model ? { model: event.model } : {}) }
+  else if (event.kind === 'context') next = { ...status, usedTokens: event.usedTokens, ...(event.model ? { model: event.model, repliedModel: event.model } : {}) }
+  else if (event.kind === 'control-response' && event.autoCompactWindow) next = { ...status, autoCompactWindow: event.autoCompactWindow }
   else if (event.kind === 'turn-end' && event.contextWindow) next = { ...status, contextWindow: event.contextWindow }
   else if (event.kind === 'rate-limit') {
     if (!event.windows.length) return { status, payload: null }
@@ -618,7 +630,9 @@ export function claudeStreamStatusLine(status: ClaudeStreamStatus, event: Claude
   const payload: Record<string, unknown> = {}
   if (next.model) payload.model = { id: next.model }
   if (next.usedTokens !== undefined && next.contextWindow) {
-    payload.context_window = { context_window_size: next.contextWindow, current_usage: { input_tokens: next.usedTokens } }
+    // As the status line counts it: the share is of the window it compacts at, the size the model's.
+    const share = next.autoCompactWindow ? { used_percentage: (next.usedTokens / next.autoCompactWindow) * 100 } : {}
+    payload.context_window = { context_window_size: next.contextWindow, current_usage: { input_tokens: next.usedTokens }, ...share }
   }
   return { status: next, payload: Object.keys(payload).length ? payload : null }
 }

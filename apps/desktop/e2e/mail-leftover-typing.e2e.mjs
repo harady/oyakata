@@ -1,6 +1,6 @@
 // A message of the app's own is left unsent in Claude Code's box (typed while its screen could not be
 // read), and then someone types there: Enter goes first, so the message is sent on its own, and their
-// words stay in the box apart from it.
+// words stay in the box apart from it, even when the program is slow to draw its screen again.
 import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -43,6 +43,9 @@ if (kind === 'claude') {
   }
   await hook('SessionStart')
   await hook('Stop')
+  // Reads, and so draws again, only after they have finished typing, as a program busy for a while
+  // does: the screen still shows the message through every key, and only one Enter may go ahead.
+  await new Promise((done) => setTimeout(done, 5000))
   process.stdin.setRawMode?.(true)
   let input = ''
   process.stdin.on('data', async (chunk) => {
@@ -61,15 +64,22 @@ if (kind === 'claude') {
       input = ''
       return draw()
     }
-    const parts = input.split('\r')
+    // One read can hold several keys: the words before an Enter are in the box when it is pressed.
+    const parts = input.replace(/\x1b\[[IO]/g, '').split('\r')
     input = ''
-    for (const [i, part] of parts.entries()) {
-      if (i === parts.length - 1) break
+    const after = parts.pop()
+    let sent = 0
+    for (const part of parts) {
+      box += part
       appendFileSync('enters', 'enter\n')
       if (!box) continue
       appendFileSync('submitted', box + '\n---\n')
       box = ''
-      draw()
+      sent++
+    }
+    box += after
+    draw()
+    for (; sent > 0; sent--) {
       await hook('UserPromptSubmit')
       await hook('Stop')
     }
