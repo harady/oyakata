@@ -1,7 +1,5 @@
 import type { IpcMain } from 'electron'
-import { isAcpSession } from '../acpSessions'
-import { isStreamSession } from '../claudeStreamSessions'
-import { isCodexServerSession } from '../codexAppServerSessions'
+import { chatKind } from '../sessionKind'
 import { ending, ptys, terminalSizes, terminalWindows, viewers, windowOf } from '../mainContext'
 
 /** What the terminals' ipc needs of index.ts: stopping a session, and letting a hidden worktree's terminals sleep. */
@@ -30,7 +28,7 @@ export function registerPtyIpc(ipcMain: IpcMain, { hiddenWindow, killSession, sl
   })
   ipcMain.on('pty:write', (_e, sessionId: string, data: string) => {
     // A stream-mode session takes lines only from the app itself, never keys from the page.
-    if (!isStreamSession(sessionId) && !isCodexServerSession(sessionId) && !isAcpSession(sessionId)) ptys.get(sessionId)?.write(data)
+    if (chatKind(sessionId) === null) ptys.get(sessionId)?.write(data)
   })
   // Windows drawing a terminal at different sizes: the last to say (the one in front) sets it,
   // and the size it has already is not set again (a terminal set to its size redraws).
