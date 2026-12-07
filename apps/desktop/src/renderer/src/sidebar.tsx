@@ -396,7 +396,7 @@ export function Sidebar(props: {
           {t('Scheduled')}
         </button>
         <button className="wb-twisty chevron" aria-expanded={showScheduledTasks}
-          aria-label={t(showScheduledTasks ? 'Hide scheduled tasks' : 'Show scheduled tasks')}
+          aria-label={t(showScheduledTasks ? 'Hide scheduled tasks' : 'Show scheduled tasks')} title={t(showScheduledTasks ? 'Hide scheduled tasks' : 'Show scheduled tasks')}
           onClick={() => setShowScheduledTasks(!showScheduledTasks)}>
           {showScheduledTasks ? '⌄' : '›'}
         </button>
@@ -704,7 +704,7 @@ export function Sidebar(props: {
                           <li className={startedDepth ? "started-here" : undefined} style={startedDepth ? ({ "--depth": startedDepth } as CSSProperties) : undefined}>
                             {children.length > 0 && (
                               <button type="button" className="row-action subagent-toggle" aria-expanded={childrenOpen}
-                                aria-label={t('Subagents for {title}', { title: s.title })}
+                                aria-label={t('Subagents for {title}', { title: s.title })} title={t('Subagents for {title}', { title: s.title })}
                                 onClick={() => setFoldedChildren((previous) => {
                                   const next = new Set(previous)
                                   if (next.has(s.id)) next.delete(s.id)

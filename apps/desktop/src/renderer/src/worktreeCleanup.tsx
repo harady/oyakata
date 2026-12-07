@@ -44,7 +44,7 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
       onCancel={(event) => { event.preventDefault(); if (!removing) close() }}>
       <header className="modal-head">
         <h1 id={title}>{t('Clean up archived worktrees')}</h1>
-        <button type="button" className="mini" aria-label={t('Close')} onClick={close} disabled={removing} autoFocus>×</button>
+        <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={close} disabled={removing} autoFocus>×</button>
       </header>
       <p className="hint">{t('Only clean worktrees archived for at least 30 days with commits known to a remote are listed. Their branches and conversations are kept.')}</p>
       {waiting ? <p className="hint" role="status">{t('Checking archived worktrees…')}</p> :
