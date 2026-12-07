@@ -90,8 +90,11 @@ export type ClaudeStreamEvent =
       /** Every window it reports (`five_hour`, `seven_day`…): how much of it is used (0 to 1), and when it resets (ms). */
       windows: { key: string; utilization: number; resetsAt?: number }[]
     }
-  /** A reply of the session's own (not a subagent's) came: what it sent in fills the context. */
-  | { kind: 'context'; model?: string; usedTokens: number }
+  /**
+   * A reply of the session's own (not a subagent's) came: what it sent in fills the context. Or its
+   * conversation was compacted (`compacted`): what is left of it, until a reply counts it all.
+   */
+  | { kind: 'context'; model?: string; usedTokens: number; compacted?: true }
   /** The answer to a request the app sent. */
   /** `autoCompactWindow` comes with the answer about the context (see claudeContextUsageLine). */
   | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; autoCompactWindow?: number }
@@ -114,6 +117,7 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
   if (!isRecord(o)) return []
   switch (o.type) {
     case 'system':
+      if (o.subtype === 'compact_boundary') return compactedEvent(o)
       return o.subtype === 'init' ? initEvent(o) : claudeTaskSystemEvents(o)
     case 'stream_event':
       return o.parent_tool_use_id ? [] : streamEvent(o.event)
@@ -240,6 +244,12 @@ function contextEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {
   const usedTokens = input + (num(m.usage.cache_read_input_tokens) ?? 0) + (num(m.usage.cache_creation_input_tokens) ?? 0)
   const model = str(m.model)
   return [model ? { kind: 'context', model, usedTokens } : { kind: 'context', usedTokens }]
+}
+
+function compactedEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {
+  if (o.parent_tool_use_id) return []
+  const left = isRecord(o.compact_metadata) ? num(o.compact_metadata.post_tokens) : undefined
+  return left === undefined ? [] : [{ kind: 'context', usedTokens: left, compacted: true }]
 }
 
 function rateLimit(info: unknown): ClaudeStreamEvent[] {
@@ -601,6 +611,8 @@ export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRe
 export interface ClaudeStreamStatus {
   model?: string
   usedTokens?: number
+  /** `usedTokens` is what a compaction left, not yet counted by a reply. */
+  compacted?: true
   contextWindow?: number
   /** The window the context is compacted at, which can be smaller than the model's. */
   autoCompactWindow?: number
@@ -617,7 +629,7 @@ export interface ClaudeStreamStatus {
 export function claudeStreamStatusLine(status: ClaudeStreamStatus, event: ClaudeStreamEvent): { status: ClaudeStreamStatus; payload: Record<string, unknown> | null } {
   let next = status
   if (event.kind === 'init' && event.model) next = { ...status, model: event.model }
-  else if (event.kind === 'context') next = { ...status, usedTokens: event.usedTokens, ...(event.model ? { model: event.model, repliedModel: event.model } : {}) }
+  else if (event.kind === 'context') next = { ...status, usedTokens: event.usedTokens, compacted: event.compacted, ...(event.model ? { model: event.model, repliedModel: event.model } : {}) }
   else if (event.kind === 'control-response' && event.autoCompactWindow) next = { ...status, autoCompactWindow: event.autoCompactWindow }
   else if (event.kind === 'turn-end' && event.contextWindow) next = { ...status, contextWindow: event.contextWindow }
   else if (event.kind === 'rate-limit') {
@@ -632,7 +644,7 @@ export function claudeStreamStatusLine(status: ClaudeStreamStatus, event: Claude
   if (next.usedTokens !== undefined && next.contextWindow) {
     // As the status line counts it: the share is of the window it compacts at, the size the model's.
     const share = next.autoCompactWindow ? { used_percentage: (next.usedTokens / next.autoCompactWindow) * 100 } : {}
-    payload.context_window = { context_window_size: next.contextWindow, current_usage: { input_tokens: next.usedTokens }, ...share }
+    payload.context_window = { context_window_size: next.contextWindow, current_usage: { input_tokens: next.usedTokens }, ...share, ...(next.compacted ? { compacted: true } : {}) }
   }
   return { status: next, payload: Object.keys(payload).length ? payload : null }
 }

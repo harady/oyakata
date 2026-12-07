@@ -29,7 +29,7 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const agent = join(userData, 'stand-in-claude.mjs')
 writeFileSync(
   agent,
-  `import { readFileSync } from 'node:fs'
+  `import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
 const args = process.argv.slice(2)
 // The sign-in and version checks get an answer at once.
 if (args[0] === 'auth' || args.includes('--version')) {
@@ -75,6 +75,14 @@ process.stdin.on('data', (d) => {
   if (!line.includes('\\r')) return
   const said = line.trim()
   line = ''
+  // 'compacted' stands for /compact: the record says what is left, and the status line counts nothing.
+  if (said === 'compacted') {
+    const dir = process.env.CLAUDE_CONFIG_DIR + '/projects/stand-in'
+    const id = '7d3f0c1a-5b2e-4c8d-9a41-6e0b2f9c4d17'
+    mkdirSync(dir, { recursive: true })
+    appendFileSync(dir + '/' + id + '.jsonl', JSON.stringify({ type: 'system', subtype: 'compact_boundary', uuid: 'c1', compactMetadata: { trigger: 'manual', preTokens: 150000, postTokens: 2000 } }) + '\\n')
+    void fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: id, model: { id: 'claude-opus-5-5', display_name: 'Opus 5.5' }, context_window: { context_window_size: 200000, current_usage: null, used_percentage: null } }) }).catch(() => {})
+  }
   // 'switch' stands for /model, /effort and /fast run inside the agent.
   if (said === 'switch') void report('claude-sonnet-5', 'Sonnet 5', 'high', true, 30000)
   // 'shift-tab' and 'plan-mode' stand for Shift+Tab: the next mode, drawn under the input box.
@@ -327,6 +335,13 @@ try {
   await contextChip.click()
   const contextNote = await page.locator('.options-menu .menu-note').innerText()
   check('its menu says how many tokens, and offers to compact', contextNote === '8,000 of 200k tokens of context used' && (await page.locator('.options-menu .menu-item', { hasText: 'Compact the conversation' }).count()) === 1, contextNote)
+  await page.keyboard.press('Escape')
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type('compacted\r')
+  check('after compacting, the chip shows what is left before any reply', await until(page, async () => (await contextChip.innerText()).trim() === '1%'), await contextChip.innerText().catch(() => 'none'))
+  await contextChip.click()
+  const leftNote = await page.locator('.options-menu .menu-note').innerText()
+  check('and its menu says it is not the full count yet', leftNote === 'About 2,000 of 200k tokens after compacting. The next reply gives the full count.', leftNote)
   await page.keyboard.press('Escape')
   await page.locator('.pane .xterm').first().click()
   await page.keyboard.type('switch\r')

@@ -373,6 +373,7 @@ export const ja: Readonly<Record<string, string>> = {
   Fast: '高速',
   Context: 'コンテキスト',
   '{used} of {size} tokens of context used': 'コンテキストを {used} / {size} トークン使っています',
+  'About {used} of {size} tokens after compacting. The next reply gives the full count.': '圧縮後はおよそ {used} / {size} トークンです。全体の数は次の返事で出ます',
   'Compact the conversation': '会話を圧縮する',
   'Could not compact the conversation: {error}': '会話を圧縮できませんでした：{error}',
   'Wait for Codex to open the conversation, then try again.': 'Codex が会話を開いてから、もう一度お試しください。',
