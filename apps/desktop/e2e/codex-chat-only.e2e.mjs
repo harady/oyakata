@@ -259,6 +259,8 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         const item = (phase, value, thread = threadId, turnId = turn) => out({ method: 'item/' + phase, params: { threadId: thread, turnId, item: value } })
         item('started', { type: 'commandExecution', id: 'exec-bg', processId: 'p-bg', source: 'unifiedExecStartup', command: 'watch tests', commandActions: [{ type: 'unknown', command: 'watch tests' }], status: 'inProgress' })
         out({ method: 'item/commandExecution/outputDelta', params: { threadId, turnId: turn, itemId: 'exec-bg', delta: 'tick 1\\n' } })
+        // Codex waits a few seconds for a command before it goes on without it.
+        await new Promise((r) => setTimeout(r, 2500))
         const agent = { type: 'subAgentActivity', agentThreadId: 'agent-thread-1', agentPath: '/root/helper' }
         item('started', { ...agent, id: 'call-1', kind: 'started' })
         out({ method: 'turn/started', params: { threadId: 'agent-thread-1', turn: { id: 'agent-turn-1', rootTurnId: turn, status: 'inProgress' } } })
