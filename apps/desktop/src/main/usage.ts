@@ -9,14 +9,14 @@
 // - Antigravity: its CLI reports quota to the foreground workbench.
 // - Grok Build: its billing (cli-chat-proxy.grok.com/v1/billing), asked with the token Grok Build
 //   saved (~/.grok/auth.json). The token goes only there.
-// - Claude Code's plan: from `claude auth status`, the answer of its sign-in check.
+// - Claude Code's plan: named as `claude auth status --text` names it.
 //
 // When Codex, Antigravity and Grok Build are asked is in usageSources.ts.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { signInAnswer } from './agentCheck'
+import { claudePlanText, signInAnswer } from './agentCheck'
 import { agySaidSignedOut, askAgy } from './agyUsage'
 import { isTestRun, runHidden } from './hiddenRun'
 import { USAGE_SOURCES, usageAsker, type AskedVendor } from './usageSources'
@@ -155,13 +155,16 @@ function stale(vendor: AskedVendor, detail: string): VendorUsage {
 }
 
 /**
- * Claude Code's plan, as `claude auth status` says it (its subscription and plan tier): the same
- * command the sign-in check runs, whose answer is shared. Its sign-in record is never read.
+ * Claude Code's plan, in the words of `claude auth status --text`; when that has no name to give (an
+ * older version, or a changed wording), from the subscription and tier of the sign-in check, whose
+ * answer is shared. Its sign-in record is never read.
  */
 async function claudePlan(command: string): Promise<string | undefined> {
   try {
     const status = JSON.parse(await signInAnswer('claude', command)) as { subscriptionType?: unknown; planTier?: unknown }
-    return claudePlanName(status.subscriptionType, status.planTier)
+    // Signed out, or not on a subscription: there is no plan to name, so nothing more is run.
+    if (typeof status.subscriptionType !== 'string' || !status.subscriptionType) return undefined
+    return (await claudePlanText(command)) ?? claudePlanName(status.subscriptionType, status.planTier)
   } catch {
     return undefined
   }

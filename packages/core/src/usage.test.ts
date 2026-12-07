@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   claudePlanName,
+  parseClaudePlanText,
   claudeStatusLineRelay,
   currentWindows,
   formatAgo,
@@ -144,11 +145,23 @@ test("the relay runs the user's status line, then forwards every payload to the 
 })
 
 test("Claude Code's plan comes from the two fields of its sign-in record that name it", () => {
-  assert.equal(claudePlanName('max', 'default_claude_max_20x'), 'Max 20x')
-  assert.equal(claudePlanName('max', 'default_claude_max_5x'), 'Max 5x')
+  assert.equal(claudePlanName('max', 'default_claude_max_20x'), 'Ultra')
+  assert.equal(claudePlanName('max', 'default_claude_max_5x'), 'Max')
   assert.equal(claudePlanName('max', undefined), 'Max')
   assert.equal(claudePlanName('pro', 'default_claude_ai'), 'Pro')
   assert.equal(claudePlanName(undefined, 'x'), undefined)
+})
+
+test("Claude Code's own name for the plan is read from its status text, and nothing else", () => {
+  const text = (method: string) => `Login method: ${method}\r\nOrganization: Someone's Organization\r\nEmail: someone@example.com\r\n`
+  assert.equal(parseClaudePlanText(text('Claude Ultra account')), 'Ultra')
+  assert.equal(parseClaudePlanText(text('Claude Max account')), 'Max')
+  // A name not known here is shown as it is.
+  assert.equal(parseClaudePlanText(text('Claude Team Premium account')), 'Team Premium')
+  // Another wording, or an older version that does not take --text: the caller falls back to the fields.
+  assert.equal(parseClaudePlanText(text('API key')), undefined)
+  assert.equal(parseClaudePlanText(text('Claude account')), undefined)
+  assert.equal(parseClaudePlanText("error: unknown option '--text'"), undefined)
 })
 
 test("Grok's billing gives the week's credits and the month's spending, and the plan", () => {
