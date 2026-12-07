@@ -560,40 +560,51 @@ try {
   const turnEnded = () => until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
   await turnEnded()
 
+  const tasks = page.locator('.chat-tasks')
+  check('with no work running, nothing of background work shows', (await tasks.count()) === 0)
   await box.fill('background work')
   await box.press('Enter')
-  const tasks = page.locator('.chat-tasks')
   const taskToggle = tasks.getByRole('button', { name: 'Background tasks (2 running)', exact: true })
   await taskToggle.click()
   check('the parent can finish while two tasks remain active', await until(async () => (await page.locator('.chat-list').innerText()).includes('The parent is done.') && (await taskToggle.count()) === 1))
   const shell = tasks.locator('.chat-task', { hasText: 'Check build' })
   const child = tasks.locator('.chat-task', { hasText: 'Review notes' })
+  const taskOutput = (id) => page.evaluate((taskId) => window.oyakata.streamTaskOutput('s_chat', taskId), id)
+  check('only the tasks running are listed: one that failed is not', (await tasks.locator('.chat-task').count()) === 2 && (await tasks.locator('.chat-task', { hasText: 'Other shell' }).count()) === 0)
+  // A small chip over the left of the composer's column, with no line across the pane.
+  const column = await page.locator('.chat .composer-box').boundingBox()
+  const bar = await tasks.boundingBox()
+  check('the chip lines up with the composer’s column, with no line above it', !!column && !!bar && Math.abs(bar.x - column.x) <= 1 && Math.abs(bar.width - column.width) <= 1 &&
+    await tasks.evaluate((el) => getComputedStyle(el).borderTopStyle === 'none'), JSON.stringify({ bar, column }))
   await shell.getByRole('button', { name: /Check build.*Shell command/ }).click()
   check('the running shell output is displayed', await until(async () => (await shell.locator('pre').innerText()).includes('Shell output, still running')))
   const stopTask = shell.getByRole('button', { name: 'Stop task Check build' })
   await stopTask.click()
   check('a failed stop leaves the task running and allows retry', await until(async () => (await shell.getByRole('alert').count()) === 1 && await stopTask.isEnabled()))
   await stopTask.click()
-  check('only the selected task stops, by its Claude task ID', await until(async () => {
+  check('only the selected task stops, by its Claude task ID, and leaves the list', await until(async () => {
     const stoppedIds = controls().filter((c) => c.subtype === 'stop_task').map((c) => c.task_id)
-    return (await shell.innerText()).includes('Stopped') && (await child.innerText()).includes('Running') && stoppedIds.join(',') === 'shell-proof,shell-proof'
+    return (await shell.count()) === 0 && (await child.count()) === 1 && stoppedIds.join(',') === 'shell-proof,shell-proof' &&
+      (await tasks.getByRole('button', { name: 'Background tasks (1 running)', exact: true }).count()) === 1
   }))
-  check('stopping the task preserves its output', await until(async () => (await shell.locator('pre').innerText()).includes('Shell output, still running')))
-  const outside = tasks.locator('.chat-task', { hasText: 'Other shell' })
-  await outside.getByRole('button', { name: /Other shell.*Shell command/ }).click()
-  check('a path outside the owning task directory is excluded', await until(async () => (await outside.innerText()).includes('No output available.')))
+  check('stopping the task preserves its output', ((await taskOutput('shell-proof')) ?? '').includes('Shell output, still running'))
+  check('a path outside the owning task directory is excluded', (await taskOutput('outside-proof')) === null)
   await child.getByRole('button', { name: /Review notes.*Subagent/ }).click()
   check('the subagent output appears only in its task', await until(async () => (await child.locator('pre').innerText()).includes('Subagent found a result') && !(await page.locator('.chat-list').innerText()).includes('Subagent found a result')))
-  const taskShot = await app.evaluate(async ({ BrowserWindow }) => {
-    const contents = BrowserWindow.getAllWindows()[0].webContents
-    contents.invalidate()
-    return (await contents.capturePage()).toPNG().toString('base64')
-  })
-  writeFileSync(join(shotsDir, 'chat-background-tasks.png'), Buffer.from(taskShot, 'base64'))
+  const shotTasks = async (name) => {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents
+      contents.invalidate()
+      // A frame drawn after the change (an off-screen window draws when asked).
+      await new Promise((r) => setTimeout(r, 300))
+      return (await contents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
+  }
+  await shotTasks('chat-background-tasks.png')
   await box.fill('finish review')
   await box.press('Enter')
-  check('the parent accepts another message and the other task completes via a status update', await until(async () => (await child.innerText()).includes('Completed') && (await page.locator('.chat-list').innerText()).includes('The parent also received this message.')))
-  await tasks.getByRole('button', { name: 'Background tasks', exact: true }).click()
+  check('the parent accepts another message, and once the other task completes nothing of background work shows', await until(async () => (await tasks.count()) === 0 && (await page.locator('.chat-list').innerText()).includes('The parent also received this message.')))
   await turnEnded()
 
   await box.fill('fill finished tasks')
@@ -604,14 +615,19 @@ try {
     return list.find((task) => task.id === 'long-completed')?.output === 'The long review is done' &&
       list.filter((task) => task.status !== 'running').length === 30 && !list.some((task) => task.id === 'short-0')
   }))
-  await tasks.getByRole('button', { name: 'Background tasks (1 running)', exact: true }).click()
+  // Left open when the last work ended, the list starts closed again with the next.
+  const oneRunning = tasks.getByRole('button', { name: 'Background tasks (1 running)', exact: true })
+  check('work starting again shows the chip closed, and only what runs', await until(async () => (await oneRunning.getAttribute('aria-expanded')) === 'false') && (await tasks.locator('.chat-task').count()) === 0)
+  await shotTasks('chat-background-tasks-closed.png')
+  await oneRunning.click()
+  check('opened, it lists the one task running, none of the finished ones kept',(await tasks.locator('.chat-task').allInnerTexts()).map((text) => text.split('\n')[0]).join(',') === 'Long check', (await tasks.locator('.chat-task').allInnerTexts()).join(' | '))
   await tasks.getByRole('button', { name: 'Stop task Long check', exact: true }).click()
   check('a newly stopped task is retained and evicts the earliest completed row', await until(async () => {
     const list = await listedTasks()
     return list.find((task) => task.id === 'long-stopped')?.status === 'stopped' &&
       list.length === 30 && !list.some((task) => task.id === 'short-1')
   }))
-  await tasks.getByRole('button', { name: 'Background tasks', exact: true }).click()
+  check('and with nothing running, the chip goes', await until(async () => (await tasks.count()) === 0))
   await turnEnded()
 
   // Two questions: one at a time, the way between them at the top.
