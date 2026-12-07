@@ -187,6 +187,9 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       }
       const signal = fails ? ${JSON.stringify(finishFailedCompaction)} : ${JSON.stringify(finishFirstCompaction)}
       void waitForSignal(signal).then(finish)
+    } else if (m.method === 'thread/backgroundTerminals/terminate') {
+      out({ id: m.id, result: { terminated: m.params.processId === 'p-bg' } })
+      out({ method: 'item/completed', params: { threadId, turnId: 'bg-turn', item: { type: 'commandExecution', id: 'exec-bg', processId: 'p-bg', source: 'unifiedExecStartup', command: 'watch tests', commandActions: [{ type: 'unknown', command: 'watch tests' }], status: 'failed', exitCode: -1, aggregatedOutput: 'tick 1\\nstopped' } } })
     } else if (m.method === 'turn/interrupt') {
       out({ id: m.id, result: {} })
       if (held) {
@@ -249,6 +252,20 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       } else if (text === 'No files need changing' && previousDiffTurn) {
         out({ method: 'turn/diff/updated', params: { threadId, turnId: previousDiffTurn, diff: 'A stale snapshot.' } })
         await reply('No edits in this turn.')
+      } else if (text === 'background') {
+        // As codex-cli 0.173.0 sends them: a command left running, and an agent it starts, whose
+        // turn names the turn it came from and whose words are not the chat's.
+        const item = (phase, value, thread = threadId, turnId = turn) => out({ method: 'item/' + phase, params: { threadId: thread, turnId, item: value } })
+        item('started', { type: 'commandExecution', id: 'exec-bg', processId: 'p-bg', source: 'unifiedExecStartup', command: 'watch tests', commandActions: [{ type: 'unknown', command: 'watch tests' }], status: 'inProgress' })
+        out({ method: 'item/commandExecution/outputDelta', params: { threadId, turnId: turn, itemId: 'exec-bg', delta: 'tick 1\\n' } })
+        const agent = { type: 'subAgentActivity', agentThreadId: 'agent-thread-1', agentPath: '/root/helper' }
+        item('started', { ...agent, id: 'call-1', kind: 'started' })
+        out({ method: 'turn/started', params: { threadId: 'agent-thread-1', turn: { id: 'agent-turn-1', rootTurnId: turn, status: 'inProgress' } } })
+        out({ method: 'item/agentMessage/delta', params: { threadId: 'agent-thread-1', turnId: 'agent-turn-1', itemId: 'msg-agent', delta: 'Words of the helper' } })
+        item('completed', { type: 'agentMessage', id: 'msg-agent', text: 'Words of the helper', phase: 'final_answer' }, 'agent-thread-1', 'agent-turn-1')
+        out({ method: 'turn/completed', params: { threadId: 'agent-thread-1', turn: { id: 'agent-turn-1', rootTurnId: turn, status: 'completed', error: null } } })
+        item('started', { ...agent, id: 'done-1', kind: 'completed' })
+        await reply('Started them.')
       } else if (text === 'run') {
         asked.set(100 + n, 'run')
         out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })
@@ -589,6 +606,29 @@ try {
   check('and no terminal to show', (await allow.getByText('Show terminal').count()) === 0)
   await allow.getByRole('button', { name: 'Yes', exact: true }).click()
   check('allowing it goes back by its ID', await until(async () => (await page.locator('.chat-list').innerText()).includes('Ran it: accept.')))
+  await settled(page)
+
+  await box.fill('background')
+  await box.press('Enter')
+  const tasksToggle = page.locator('.chat-tasks-toggle')
+  check('a command left running and an agent it started are its background tasks', await until(async () =>
+    (await tasksToggle.count()) === 1 && (await tasksToggle.innerText()).includes('1 running')))
+  check('the agent’s words stay out of the chat, and its reply comes in full', await until(async () => {
+    const chat = await page.locator('.chat-list').innerText()
+    return chat.includes('Started them.') && !chat.includes('Words of the helper')
+  }), await page.locator('.chat-list').innerText())
+  await tasksToggle.click()
+  const taskRow = (name) => page.locator('.chat-task').filter({ has: page.locator('.chat-task-name-text', { hasText: name }) })
+  check('the agent is listed by its name, ended, with what it wrote', await until(async () =>
+    (await taskRow('helper').innerText()).includes('Subagent · Completed')))
+  await taskRow('helper').locator('.chat-task-name').click()
+  check('…which opens under it', await until(async () => (await taskRow('helper').innerText()).includes('Words of the helper')))
+  await taskRow('watch tests').locator('.chat-task-name').click()
+  check('the command shows what it printed', await until(async () => (await taskRow('watch tests').innerText()).includes('tick 1')))
+  await taskRow('watch tests').getByRole('button', { name: 'Stop task watch tests' }).click()
+  check('and stops by its process', await until(async () => (await taskRow('watch tests').innerText()).includes('Shell command · Stopped')))
+  check('asked of Codex as the protocol says', sent().some((m) => m.method === 'thread/backgroundTerminals/terminate' && m.params.processId === 'p-bg' && m.params.threadId))
+  await tasksToggle.click()
   await settled(page)
 
   await box.fill('ask')
