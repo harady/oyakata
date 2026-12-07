@@ -107,7 +107,7 @@ function PublishDialog({ folder, action, onClose, onDone }: {
     <form onSubmit={(event) => void submit(event)}>
       <header className="modal-head">
         <h1 id={title}>{t(TEXT[action].title)}</h1>
-        <button type="button" className="mini" aria-label={t('Close')} onClick={onClose} disabled={busy}>×</button>
+        <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={onClose} disabled={busy}>×</button>
       </header>
       {!state && !error && <p role="status">{t('Loading…')}</p>}
       {state && action === 'commit' && state.commitRevision && <>

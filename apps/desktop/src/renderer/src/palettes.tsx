@@ -289,7 +289,7 @@ export function ShortcutSheet(props: { choices?: ShortcutKeyChoices; onChoose: (
     >
       <div className="palette-head">
         <h1>{t('Keyboard shortcuts')}</h1>
-        <button className="mini" aria-label={t('Close')} onClick={props.onClose}>
+        <button className="mini" aria-label={t('Close')} title={t('Close')} onClick={props.onClose}>
           ×
         </button>
       </div>

@@ -29,6 +29,7 @@ import { createReadStream, readFileSync, statSync, watch, type FSWatcher } from 
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { basename, join } from 'node:path'
+import { isLocalHost } from '@oyakata/core'
 import type { UpdateStatus } from '../shared/api'
 import { mayCheck, onAvailable, onDownloaded, onFailed, onNothingNewer, onProgress, whileChecking } from './updateState'
 
@@ -117,6 +118,10 @@ function serveFolder(dir: string): Promise<string> {
   if (folderServer?.folder === dir) return Promise.resolve(folderServer.url)
   closeFolderServer()
   const server = createServer((req, res) => {
+    if (!isLocalHost(req.headers.host)) {
+      res.writeHead(403).end()
+      return
+    }
     const name = basename(decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname))
     const file = join(dir, name)
     let size: number

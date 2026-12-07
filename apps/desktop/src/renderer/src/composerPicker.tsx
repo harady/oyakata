@@ -234,7 +234,7 @@ export function PlusMenu(props: {
   const addFolder = props.onAddFolder && choose(props.onAddFolder)
   return (
     <div className="plus" ref={root}>
-      <button type="button" className="plus-button" disabled={props.disabled} aria-label={t('Add')} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="plus-button" disabled={props.disabled} aria-label={t('Add')} title={t('Add')} aria-expanded={open} onClick={() => setOpen(!open)}>
         +
       </button>
       {open && (

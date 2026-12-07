@@ -54,7 +54,7 @@ export function SessionResources(props: {
         <div className="session-resource-actions">
           <button type="button" className="mini" onClick={() => void stopAll()} disabled={busy || stopping || !running.length}>{t('Stop all')}</button>
           <button type="button" className="mini" onClick={() => setRead(read + 1)} disabled={busy}>{t('Refresh')}</button>
-          <button type="button" className="mini" onClick={close} autoFocus aria-label={t('Close')}>×</button>
+          <button type="button" className="mini" onClick={close} autoFocus aria-label={t('Close')} title={t('Close')}>×</button>
         </div>
       </header>
       {room && (

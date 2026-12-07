@@ -173,6 +173,7 @@ export function WorkbenchRowMenu(props: {
               role="radio"
               aria-checked={props.color === c}
               aria-label={t(c)}
+              title={t(c)}
               className="wb-dot wb-swatch"
               data-color={c}
               onClick={() => {
