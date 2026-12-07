@@ -2035,17 +2035,31 @@ try {
   check('the name is sent again to a conversation resumed after a restart', renames().slice(renamesBeforeSecondRestart).join('|') === 'Asked', renames().join('|'))
   check('only the tab\'s name, never another', renames().slice(renamesBeforeRestart).every((r) => r === 'Asked'), renames().join('|'))
   check('the tab keeps its name through the restarts', saved().sessions[0].title === 'Asked', saved().sessions[0].title)
-  // /clear: the chat shows nothing at once, not the old conversation until the next message.
+  // /clear: the chat shows at once the /clear and a line saying the context was cleared, and
+  // nothing of the old conversation (not it until the next message).
   const shownNow = () => page.locator('.chat .chat-list .md, .chat .chat-user-text').count()
   check('the conversation is shown before /clear', (await shownNow()) > 0)
   const clearBox = page.locator('.chat').getByRole('textbox')
   await clearBox.fill('/clear')
   await clearBox.press('Enter')
-  check('/clear empties the chat at once', await page.waitForFunction(() => document.querySelectorAll('.chat .chat-list .md, .chat .chat-user-text').length === 0, null, { timeout: 10_000 }).then(() => true, () => false), String(await shownNow()))
+  const clearedShown = () => page.evaluate(() => {
+    const list = document.querySelector('.chat .chat-list')
+    return JSON.stringify({
+      said: [...(list?.querySelectorAll('.chat-user-text') ?? [])].map((e) => e.textContent),
+      replies: list?.querySelectorAll('.md').length ?? -1,
+      lines: [...(list?.querySelectorAll('.chat-compaction') ?? [])].map((e) => e.textContent),
+    })
+  })
+  const onlyCleared = JSON.stringify({ said: ['/clear'], replies: 0, lines: ['Context cleared'] })
+  check('/clear shows only the /clear and that the context was cleared, at once', await soon(async () => (await clearedShown()) === onlyCleared, 10_000), await clearedShown())
+  const clearedBox = await page.locator('.chat .chat-list .chat-compaction', { hasText: 'Context cleared' }).boundingBox()
+  const clearBubble = await page.locator('.chat .chat-list .chat-user', { hasText: '/clear' }).boundingBox()
+  check('the line saying so is under the /clear', !!clearedBox && !!clearBubble && clearedBox.y >= clearBubble.y + clearBubble.height - 1, JSON.stringify({ clearedBox, clearBubble }))
+  await shot('chat-cleared.png')
   // /resume back to it: the conversation is shown again, not left empty.
   await clearBox.fill('resume the cleared one')
   await clearBox.press('Enter')
-  check('/resume after /clear brings the conversation back', await page.waitForFunction(() => document.querySelectorAll('.chat .chat-list .md, .chat .chat-user-text').length > 0, null, { timeout: 10_000 }).then(() => true, () => false), String(await shownNow()))
+  check('/resume after /clear brings the conversation back', await page.waitForFunction(() => document.querySelectorAll('.chat .chat-list .md').length > 0 && ![...document.querySelectorAll('.chat .chat-list .chat-compaction')].some((e) => e.textContent === 'Context cleared'), null, { timeout: 10_000 }).then(() => true, () => false), await clearedShown())
   await app.close()
   const unhookedFrom = renames().length
   app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })

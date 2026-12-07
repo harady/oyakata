@@ -1232,6 +1232,7 @@ export const ja: Readonly<Record<string, string>> = {
   Interrupted: '中断',
   'Session compacted': 'セッションを圧縮しました',
   'Session compacted · compacted from {tokens} tokens': 'セッションを圧縮しました・{tokens} トークンから圧縮',
+  'Context cleared': 'コンテキストをクリアしました',
   'Compacting the session': 'セッションを圧縮中',
   'usually 1–2 min': '通常 1〜2 分',
   '1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.': '1 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に親方を起動したときに、続きを頼みます。',
