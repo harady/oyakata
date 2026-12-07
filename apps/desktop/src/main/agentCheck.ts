@@ -47,8 +47,21 @@ interface Probe {
   output: string
 }
 
-/** Results by vendor and command, until the user asks to check again. */
+/** Results by vendor and command, until the user asks to check again. One with no answer in time is not kept. */
 const cache = new Map<string, Promise<Probe>>()
+
+/**
+ * Runs the check and keeps its result, unless it timed out: that says the computer was too busy to
+ * answer, not what the agent is, so the next one to ask runs it again.
+ */
+function probeAndKeep(vendor: VendorId, command: string, key: string): Promise<Probe> {
+  const result: Promise<Probe> = runProbe(vendor, command).then((probe) => {
+    if (probe.timedOut && cache.get(key) === result) cache.delete(key)
+    return probe
+  })
+  cache.set(key, result)
+  return result
+}
 
 /**
  * Agents whose own CLI is run for a check only when the user picks or opens one of them, not to
@@ -77,8 +90,7 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
     result = Promise.resolve(presence(vendor, command))
     notRun = true
   } else if (!result) {
-    result = runProbe(vendor, command)
-    cache.set(key, result)
+    result = probeAndKeep(vendor, command, key)
   }
   const probe = await result
   const { models, defaults } = readVendorFiles(vendor, probe.output, cwd)
@@ -104,12 +116,7 @@ export async function agentVersion(vendor: VendorId, command: string): Promise<s
 /** What the vendor's sign-in check printed (`claude auth status`, say), shared with the checks: '' when it did not run. */
 export async function signInAnswer(vendor: VendorId, command: string): Promise<string> {
   const key = `${vendor}\n${command}`
-  let result = cache.get(key)
-  if (!result) {
-    result = runProbe(vendor, command)
-    cache.set(key, result)
-  }
-  return (await result).output
+  return (await (cache.get(key) ?? probeAndKeep(vendor, command, key))).output
 }
 
 async function runProbe(vendor: VendorId, command: string): Promise<Probe> {

@@ -61,6 +61,10 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
   const agy = useAgentCheck('antigravity', vendorCommand(props.state.settings, 'antigravity'), undefined, true)
   const checks: Partial<Record<VendorId, typeof claude.check>> = { claude: claude.check, codex: codex.check, grok: grok.check, antigravity: agy.check }
   const hidden = useHiddenUsageVendors()
+  // A check that gave no answer in time (a busy computer) is asked again as the user looks at usage.
+  const askAgain = () => {
+    for (const agent of [claude, codex, grok, agy]) if (agent.check?.timedOut) agent.reread()
+  }
   // The Antigravity presence check does not run the CLI. The main process gates quota on focus.
   const ask = (vendor: VendorId, installed: boolean | null | undefined) => (installed === false ? '' : vendorCommand(props.state.settings, vendor))
   const commands: Partial<Record<VendorId, string>> = {
@@ -211,6 +215,7 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
           title={t('Subscription usage. Click for details.')}
           onClick={() => {
             if (!open && commands.antigravity) refresh(false, true)
+            if (!open) askAgain()
             setOpen(!open)
           }}
         >
@@ -256,7 +261,15 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
                 {t('Left')}
               </button>
             </span>
-            <button className="mini" disabled={busy} onClick={() => refresh(true)} title={t('Read the usage again now')}>
+            <button
+              className="mini"
+              disabled={busy}
+              onClick={() => {
+                askAgain()
+                refresh(true)
+              }}
+              title={t('Read the usage again now')}
+            >
               {busy ? t('Refreshing…') : t('Refresh')}
             </button>
           </div>
