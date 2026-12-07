@@ -140,7 +140,8 @@ export function pushChangesBranch(folder: unknown, revision: unknown): Promise<P
       'push', '--no-force', '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${state.head.oid}:refs/heads/${state.head.branch}`])
     if (result.ok) return { ok: true }
     if (/non-fast-forward|fetch first|stale info/i.test(result.err)) return failed('Origin has different commits. Integrate them before pushing.')
-    const detail = gitFailureLines(result.err)
+    // A local hook may give its reason on standard output.
+    const detail = gitFailureLines(`${result.out}\n${result.err}`)
     return { ...failed('Git could not push the branch to origin. Check the connection, permissions, and Git hooks.'), ...(detail ? { detail } : {}) }
   })
 }
