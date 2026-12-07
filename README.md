@@ -70,9 +70,11 @@ A release built to send usage counts shares a few daily counts by default, such 
 - [Install and update](docs/install-and-update.md): updates, and installing builds of your own
 - [Troubleshooting on Windows](docs/troubleshooting.md): memory, logs and problem reports
 - [Using Oyakata with WSL](docs/wsl.md): what works with agents inside a WSL distribution
+- [Privacy](docs/privacy.md): everything the app sends over the network, and what stays on your computer
 - [Usage counts](docs/telemetry.md): what the app counts, and how to turn it off
 - [Requirements](docs/requirements.md) and [Roadmap](docs/roadmap.md): what Oyakata aims to be
 - [Development](docs/development.md): building, testing and releasing
+- [Code signing policy](docs/code-signing-policy.md): what is signed, and who approves each signing
 
 ## Development
 
@@ -85,6 +87,10 @@ pnpm test         # unit tests
 ```
 
 [docs/development.md](docs/development.md) has the rest: the end-to-end checks, building the installer, and the environment variables for testing.
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open an issue or a pull request. To report a security problem, follow [SECURITY.md](SECURITY.md) instead of opening an issue.
 
 ## License
 
