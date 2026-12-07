@@ -109,6 +109,7 @@ import {
   keepState,
   noteWorking,
   savedSettings,
+  sessionById,
   workingNow,
 } from './appState'
 
@@ -360,7 +361,7 @@ app.whenReady().then(async () => {
           return true
         },
         agentEndedHere,
-        (id) => sessionFolders.get(id) ?? (foundTerminal(id) ? parseState(appState())?.sessions.find((s) => s.id === id)?.cwd : undefined),
+        (id) => sessionFolders.get(id) ?? (foundTerminal(id) ? sessionById(id)?.cwd : undefined),
         sessionsCommand,
         sessionStarted,
         (seconds) => startProfile(seconds, logsFolder(), () => BrowserWindow.getAllWindows().map((w) => w.webContents)),
@@ -396,7 +397,7 @@ app.whenReady().then(async () => {
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window
       // needed. So does Claude Code, as it does one a person sends while it works: written to its
       // stream as a chat, typed into its input box (by the window) in a terminal.
-      midTurn: (id) => codexServerTurnUnderWay(id) || parseState(appState())?.sessions.find((s) => s.id === id)?.vendor === 'claude',
+      midTurn: (id) => codexServerTurnUnderWay(id) || sessionById(id)?.vendor === 'claude',
       steer: (id, text, later) => {
         if (isCodexServerSession(id)) return codexServerSteer(id, text, later)
         if (isStreamSession(id)) return Promise.resolve(streamSend(id, text, []) ? 'taken' : 'refused')
@@ -501,7 +502,7 @@ app.whenReady().then(async () => {
     snapshot: phoneSnapshot,
     hooks: {
       watchChat: (key, sessionId, from, sendEntries) => {
-        const s = parseState(appState())?.sessions.find((x) => x.id === sessionId)
+        const s = sessionById(sessionId)
         if (!s || (s.vendor !== 'claude' && s.vendor !== 'codex') || !s.vendorSessionId) return false
         return watchChat(key, s.vendor, s.vendorSessionId, sendEntries, from, () => sessionFolders.get(sessionId))
       },

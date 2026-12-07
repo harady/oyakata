@@ -5,10 +5,10 @@ import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
-import { type AgentHookEvent, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_RUNTIME_VAR, CLI_SESSION_VAR, CLI_URL_VAR, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, parseState, peerNameFor, pickClaudeStatusLine, quoteShellArg, sessionEnv, allVendors, withCliEnv } from '@oyakata/core'
+import { type AgentHookEvent, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_RUNTIME_VAR, CLI_SESSION_VAR, CLI_URL_VAR, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, quoteShellArg, sessionEnv, allVendors, withCliEnv } from '@oyakata/core'
 import { hookEndpoints, type HookServer } from '../host/hookServer'
 import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
-import { appState, savedSettings } from './appState'
+import { savedSettings, sessionById } from './appState'
 import { readClaudeCompacted, readCodexInfo } from './chatWatch'
 import { claudeSessions, codexSessions, hiddenWindow, lastAgentInfo, ptys, send } from './mainContext'
 import { hostHookKeys } from './sessionHost'
@@ -77,7 +77,7 @@ export const lastContext = new Map<string, ContextUsage>()
 export function contextOf(sessionId: string): ContextUsage | undefined {
   const said = lastContext.get(sessionId)
   if (said) return said
-  const session = parseState(appState())?.sessions.find((s) => s.id === sessionId)
+  const session = sessionById(sessionId)
   return session?.vendor === 'codex' && session.vendorSessionId ? readCodexInfo(session.vendorSessionId)?.context : undefined
 }
 

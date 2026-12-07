@@ -7,7 +7,7 @@ import { acpAgentArgs, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { pendingApprovals, releaseSession } from './approvals'
-import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings } from './appState'
+import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, sessionById } from './appState'
 import { delegated, noteStatus } from './attention'
 import { refreshChatFolders } from './chatWatch'
 import { streamEnded, streamStarted } from './claudeStreamSessions'
@@ -294,7 +294,7 @@ export function createSessionRuntime() {
 
   function retainedCodexThread(req: SpawnRequest): { id: string; cwd: string } | undefined {
     if (!req.adopt) return undefined
-    const saved = parseState(appState())?.sessions.find((s) => s.id === req.sessionId)
+    const saved = sessionById(req.sessionId)
     if (!saved || !sameFolder(saved.cwd, req.cwd) || !isValidVendorSessionId(saved.vendorSessionId)) return undefined
     return { id: saved.vendorSessionId, cwd: req.cwd }
   }
