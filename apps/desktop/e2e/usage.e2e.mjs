@@ -269,6 +269,14 @@ try {
   check('Grok Build’s plan is shown', (await text(panel.locator('.usage-card[data-vendor="grok"] .usage-plan'))) === 'SuperGrok')
   const agyPart = bar.locator('.usage-vendor[data-vendor="antigravity"]')
   check('Antigravity follows Used like the other vendors: the tightest group', (await text(agyPart)) === 'Antigravity Claude/GPT ! 88%', await text(agyPart))
+  check('Antigravity has a pace tick and title in the bar', (await agyPart.locator('.usage-tick').count()) === 1 &&
+    (await agyPart.locator('.usage-win').getAttribute('title')) === '88% used · Claude/GPT · Week: 43% elapsed',
+    String(await agyPart.locator('.usage-win').getAttribute('title')))
+  const agyCard = panel.locator('.usage-card[data-vendor="antigravity"]')
+  const agyResets = await agyCard.locator('.usage-reset').allTextContents()
+  check('Antigravity detail shows ticks and elapsed percentage for each window',
+    (await agyCard.locator('.usage-tick').count()) === 4 &&
+    agyResets.length === 4 && agyResets.every((r) => /· \d+% elapsed$/.test(r)), agyResets.join(' | '))
   await panel.getByRole('button', { name: 'Compact' }).click()
   const agyRows = await panel.locator('.usage-card[data-vendor="antigravity"] .usage-row-label').allTextContents()
   check('Antigravity detail shows the four windows even in compact mode', agyRows.join(',') === 'Gemini · 5h,Gemini · Week,Claude/GPT · 5h,Claude/GPT · Week', agyRows.join(','))
