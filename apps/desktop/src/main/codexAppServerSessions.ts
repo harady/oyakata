@@ -11,7 +11,9 @@
 //     shape Claude Code's stream gives them, so the chat follows both the same way);
 //   - commands, file changes, additional permissions and questions become the chat's approvals, and the
 //     user's answer goes back by the request's ID; anything else Codex asks is declined at once;
-//   - the plan's limits go to the usage bar.
+//   - the plan's limits go to the usage bar;
+//   - commands left running and the agents it starts are its background tasks (codexTasks.ts).
+//     Those agents' turns and messages come on the same server: they are not the chat's.
 
 import { randomBytes } from 'node:crypto'
 import {
@@ -32,6 +34,7 @@ import {
   type LaunchOptions,
 } from '@oyakata/core'
 import { holdStreamApproval, pendingApprovals, releaseSession } from './approvals'
+import { CodexTasks } from './codexTasks'
 import type { Terminal } from './sessionHost'
 import { sameFolder } from './worktrees'
 import type { CodexFollowUp, CodexFollowUpEdit, CodexReviewResult, CodexTurnDiff } from '../shared/api'
@@ -85,6 +88,9 @@ interface CodexSession {
   reportFollowUps: () => void
   /** A follow-up the person queued was sent: into the turn under way, or as the next one. */
   followUpSent: () => void
+  tasks: CodexTasks
+  /** Requests about its tasks waiting for their answers: they never keep it busy. */
+  taskAsks: Set<number>
 }
 
 const sessions = new Map<string, CodexSession>()
@@ -153,8 +159,19 @@ export function codexServerStarted(
     advanceFollowUps: false,
     reportFollowUps,
     followUpSent: onFollowUpSent,
+    tasks: new CodexTasks((method, params, then) => {
+      const id = s.nextId
+      s.taskAsks.add(id)
+      request(method, params, (result, error) => {
+        s.taskAsks.delete(id)
+        then(result, error)
+      })
+    }, (list) => page('stream:tasks', sessionId, list)),
+    taskAsks: new Set(),
   }
+  sessions.get(sessionId)?.tasks.end()
   sessions.set(sessionId, s)
+  if (s.threadId) s.tasks.setThread(s.threadId)
   const write = (line: string) => p.write(line + '\n')
   const request = (method: string, params: Record<string, unknown>, then: (result: unknown, error?: string) => void) => {
     const id = s.nextId++
@@ -196,6 +213,9 @@ export function codexServerStarted(
     }
     s.threadId = threadId
     s.threadOpened = true
+    s.tasks.setThread(threadId)
+    // Taken up: the commands it left running started before this app was attached.
+    if (s.adopted) s.tasks.recover()
     onThread(threadId)
     drainChatQueue(sessionId, s)
   }
@@ -248,8 +268,13 @@ export function codexServerStarted(
   }
   return (data) => {
     if (sessions.get(sessionId) !== s) return
+    let tasksChanged = false
     for (const line of s.lines.push(data)) {
       for (const event of parseCodexServerLine(line)) {
+        if (s.tasks.accept(event)) tasksChanged = true
+        // An agent it started: its turns and its reply are its task's, not the chat's.
+        if ((event.kind === 'turn-start' || event.kind === 'turn-end') && event.subagent) continue
+        if (event.kind === 'text-delta' && event.threadId && s.threadId && event.threadId !== s.threadId) continue
         switch (event.kind) {
           case 'response': {
             const then = s.answers.get(event.id)
@@ -338,6 +363,7 @@ export function codexServerStarted(
         }
       }
     }
+    if (tasksChanged && sessions.get(sessionId) === s) page('stream:tasks', sessionId, s.tasks.list())
   }
 }
 
@@ -346,6 +372,7 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
   const s = sessions.get(sessionId)
   if (s?.p !== p) return
   sessions.delete(sessionId)
+  s.tasks.end()
   if (s.turnDiff) s.reportTurnDiff()
   if (s.followUps.length) {
     s.followUps = []
@@ -364,7 +391,8 @@ export async function codexServerIdle(sessionId: string, threadId: string, cwd: 
   const s = sessions.get(sessionId)
   if (!s) return false
   // A follow-up can return to the queue if its server reply is still pending.
-  const idle = () => !s.turnId && !s.startingTurn && !s.reviewTurnId && !s.compaction && !s.queued.length && !s.followUps.length && !s.answers.size
+  const idle = () => !s.turnId && !s.startingTurn && !s.reviewTurnId && !s.compaction && !s.queued.length && !s.followUps.length &&
+    [...s.answers.keys()].every((id) => typeof id === 'number' && s.taskAsks.has(id))
   if (!idle()) return false
   if (!s.adopted) return s.threadId === threadId
   return (await readIdleThread(sessionId, s, threadId, cwd)) && idle()
@@ -392,6 +420,19 @@ function readIdleThread(sessionId: string, s: CodexSession, threadId: string, cw
       done(false)
     }
   })
+}
+
+/** Its background tasks (codexTasks.ts), as a Claude chat's are listed. */
+export function codexTasks(sessionId: string) {
+  return sessions.get(sessionId)?.tasks.list() ?? []
+}
+
+export function codexTaskOutput(sessionId: string, id: string) {
+  return sessions.get(sessionId)?.tasks.shellOutput(id) ?? null
+}
+
+export function codexStopTask(sessionId: string, id: string) {
+  return sessions.get(sessionId)?.tasks.stop(id) ?? false
 }
 
 export function codexFollowUps(sessionId: string): CodexFollowUp[] {

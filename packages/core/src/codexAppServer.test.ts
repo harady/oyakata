@@ -61,11 +61,43 @@ test('reads answers to the app’s requests', () => {
 
 test('reads a turn, the reply as it is written, the context and the limits', () => {
   assert.deepEqual(one(TURN_STARTED), { kind: 'turn-start', threadId: 't-1', turnId: 'u-1' })
-  assert.deepEqual(one(DELTA), { kind: 'text-delta', itemId: 'msg_1', text: 'do' })
+  assert.deepEqual(one(DELTA), { kind: 'text-delta', threadId: 't-1', itemId: 'msg_1', text: 'do' })
   assert.deepEqual(one(TOKENS), { kind: 'context', usedTokens: 21087, contextWindow: 258400 })
   assert.equal(one(LIMITS).kind, 'rate-limits')
   assert.deepEqual(one(TURN_DONE), { kind: 'turn-end', threadId: 't-1', turnId: 'u-1', status: 'completed' })
   assert.deepEqual(one(TURN_FAILED), { kind: 'turn-end', threadId: 't-1', turnId: 'u-2', status: 'failed', error: 'The model is not supported' })
+})
+
+test('a subagent’s turn is told apart, and leaves the status alone', () => {
+  // As codex-cli 0.173.0 sends them: a subagent's turn names the turn it came from.
+  const started = one('{"method":"turn/started","params":{"threadId":"t-2","turn":{"id":"a-1","rootTurnId":"u-1","status":"inProgress"}}}')
+  const ended = one('{"method":"turn/completed","params":{"threadId":"t-2","turn":{"id":"a-1","rootTurnId":"u-1","status":"completed","error":null}}}')
+  assert.deepEqual(started, { kind: 'turn-start', threadId: 't-2', turnId: 'a-1', subagent: true })
+  assert.deepEqual(ended, { kind: 'turn-end', threadId: 't-2', turnId: 'a-1', status: 'completed', subagent: true })
+  assert.equal(codexServerStatusEvent(started), null)
+  assert.equal(codexServerStatusEvent(ended), null)
+  // Its own turn names itself.
+  assert.deepEqual(one('{"method":"turn/started","params":{"threadId":"t-1","turn":{"id":"u-1","rootTurnId":"u-1"}}}'), { kind: 'turn-start', threadId: 't-1', turnId: 'u-1' })
+})
+
+test('reads commands, their output, subagents and whole messages from items', () => {
+  const item = (phase: string, item: Record<string, unknown>, threadId = 't-1') => parseCodexServerLine(JSON.stringify({ method: `item/${phase}`, params: { threadId, turnId: 'u-1', item } }))
+  const exec = { type: 'commandExecution', id: 'exec-1', command: '"pwsh.exe" -Command \'ping x\'', processId: '7', source: 'unifiedExecStartup', status: 'inProgress', commandActions: [{ type: 'unknown', command: 'ping x' }], aggregatedOutput: null, exitCode: null }
+  assert.deepEqual(item('started', exec), [
+    { kind: 'item-start', threadId: 't-1', itemId: 'exec-1' },
+    { kind: 'command', ended: false, threadId: 't-1', itemId: 'exec-1', processId: '7', canRunOn: true, command: 'ping x', status: 'inProgress' },
+  ])
+  assert.deepEqual(item('completed', { ...exec, source: 'agent', processId: null, commandActions: [], status: 'failed', exitCode: 2, aggregatedOutput: 'no' }), [
+    { kind: 'command', ended: true, threadId: 't-1', itemId: 'exec-1', canRunOn: false, command: '"pwsh.exe" -Command \'ping x\'', status: 'failed', exitCode: 2, output: 'no' },
+  ])
+  assert.deepEqual(one('{"method":"item/commandExecution/outputDelta","params":{"threadId":"t-1","turnId":"u-1","itemId":"exec-1","delta":"hi"}}'), { kind: 'command-output', threadId: 't-1', itemId: 'exec-1', text: 'hi' })
+  assert.deepEqual(item('completed', { type: 'subAgentActivity', id: 'c-1', kind: 'started', agentThreadId: 't-2', agentPath: '/root/reviewer' }), [
+    { kind: 'subagent', threadId: 't-1', agentThreadId: 't-2', name: 'reviewer', activity: 'started' },
+  ])
+  assert.deepEqual(item('completed', { type: 'subAgentActivity', id: 'c-2', kind: 'interacted', agentThreadId: 't-2', agentPath: '/root/reviewer' }), [])
+  assert.deepEqual(item('completed', { type: 'agentMessage', id: 'm-1', text: 'hello', phase: 'final_answer' }, 't-2'), [{ kind: 'agent-message', threadId: 't-2', text: 'hello' }])
+  assert.deepEqual(item('started', { type: 'agentMessage', id: 'm-1', text: '' }, 't-2'), [{ kind: 'item-start', threadId: 't-2', itemId: 'm-1' }])
+  assert.deepEqual(item('started', { type: 'contextCompaction', id: 'c-9' }), [{ kind: 'compacting', on: true }])
 })
 
 test('skips what it cannot read, and what the app has no use for', () => {
