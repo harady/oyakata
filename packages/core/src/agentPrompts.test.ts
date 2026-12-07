@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { askAnswered, askAnswerKeys, claudeInputEmpty, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, screenShape, selectorOpen } from './index.ts'
+import { askAnswered, askAnswerKeys, claudeAsksAfterBox, claudeInputEmpty, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, screenShape, selectorOpen } from './index.ts'
 
 const color = { question: 'Which color?', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }
 const toppings = { question: 'Which toppings?', options: [{ label: 'Egg' }, { label: 'Leek' }, { label: 'Pork' }], multiSelect: true }
@@ -313,4 +313,16 @@ test('the conversation above the input box never counts as a selector', () => {
   // While the agent works, its input box stays, and "esc to interrupt" is not a selector's key.
   assert.equal(selectorOpen(['✻ Working… (12s · esc to interrupt)', '', ...inputBox()]), false)
   assert.equal(selectorOpen(['✻ Working… (12s · esc to interrupt)']), false)
+})
+
+test('a prompt Claude Code holds back until the box is sent or cleared says so above the box', () => {
+  const rule = '─'.repeat(60)
+  const held = ['  3. No', '', '  Send or clear your message to answer · ctrl+s to stash', '', rule, '❯ also say hello', rule, '  [model]']
+  assert.equal(claudeAsksAfterBox(held), true)
+  assert.equal(claudeInputTyped(held), 'also say hello')
+  assert.equal(claudeAsksAfterBox(['  Send or clear your message to an', 'swer · ctrl+s to stash', rule, '❯ hello', rule]), true)
+  // Answering it, the box is gone; and the words alone, far above the box, are only words.
+  assert.equal(claudeAsksAfterBox([' Do you want to create note.txt?', ' ❯ 1. Yes', '   2. No', ' Esc to cancel']), false)
+  assert.equal(claudeAsksAfterBox(['Send or clear your message to answer', 'one', 'two', 'three', rule, '❯ hello', rule]), false)
+  assert.equal(claudeAsksAfterBox(['', rule, '❯ Send or clear your message to answer', rule]), false)
 })
