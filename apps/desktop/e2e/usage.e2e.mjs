@@ -426,6 +426,33 @@ try {
   for (let i = 0; i < 100 && callCount() < 6; i++) await old.waitForTimeout(100)
   const afterUpdate = readFileSync(agyRan, 'utf8').trim().split('\n').slice(4).map((line) => JSON.parse(line).args[0])
   check('a CLI updated in place without a restart is checked again and asked for quota', afterUpdate.join(',') === '--version,-p', afterUpdate.join(','))
+  await app.close()
+
+  // The first check of Grok Build gives no answer (a computer too busy to run it). It is not taken
+  // as what Grok Build is: looking at usage checks it again, and it comes back to the bar.
+  const hung = join(userData, 'grok-hung')
+  writeFileSync(fakeGrok, `
+import { existsSync, writeFileSync } from 'node:fs'
+if (existsSync(${JSON.stringify(hung)})) process.stdout.write('You are logged in with grok.com.\\n')
+else {
+  writeFileSync(${JSON.stringify(hung)}, '')
+  setInterval(() => {}, 1000)
+}
+`)
+  writeFileSync(fixture, JSON.stringify([claude, codex(), { vendor: 'grok', state: 'ok', readAt: -MIN, windows: [{ label: 'Week', usedPercent: 40, resetsAt: 1440 * MIN }] }]))
+  app = await launch()
+  const busy = await app.firstWindow()
+  await busy.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('oyakata.usageHidden')).forEach((key) => localStorage.removeItem(key)))
+  await busy.reload()
+  const busyBar = busy.locator('footer.usage-bar')
+  await busyBar.locator('.usage-vendor[data-vendor="claude"]').waitFor()
+  for (let i = 0; i < 100 && !existsSync(hung); i++) await busy.waitForTimeout(100)
+  // The check is given up on after twenty seconds.
+  await busy.waitForTimeout(23_000)
+  const busyGrok = busyBar.locator('.usage-vendor[data-vendor="grok"]')
+  check('while its check gave no answer, Grok Build is not on the bar', existsSync(hung) && (await busyGrok.count()) === 0)
+  await busyBar.locator('.usage-summary').click()
+  check('looking at usage checks it again, and it is on the bar', await busyGrok.waitFor({ timeout: 15_000 }).then(() => true, () => false))
 } finally {
   await app.close().catch(() => {})
 }

@@ -53,8 +53,11 @@ export function useAgentInfo(sessionId: string): AgentInfo | undefined {
   return info
 }
 
+/** How long after a check that gave no answer in time it is asked again. */
+const AGAIN_AFTER_TIMEOUT_MS = 3 * 60_000
+
 /**
- * Checks a vendor CLI once per command; `recheck` asks again. `reread` only
+ * Checks a vendor CLI once per command (again by itself after one that timed out); `recheck` asks again. `reread` only
  * reads the model lists and default settings again (cheap; no command runs),
  * keeping the current result on screen meanwhile. `cwd` adds that folder's own settings.
  * `light`: for a row of a list of the agents, not one the user picked (see agentCheck.ts); a
@@ -90,7 +93,13 @@ export function useAgentCheck(
     }
     // Only a new request reads again; the effect above covers the rest.
   }, [reads])
-  return { check, recheck: useCallback(() => setRound((r) => r + 1), []), reread: useCallback(() => setReads((r) => r + 1), []) }
+  const reread = useCallback(() => setReads((r) => r + 1), [])
+  useEffect(() => {
+    if (!check?.timedOut) return
+    const timer = setTimeout(reread, AGAIN_AFTER_TIMEOUT_MS)
+    return () => clearTimeout(timer)
+  }, [check, reread])
+  return { check, recheck: useCallback(() => setRound((r) => r + 1), []), reread }
 }
 
 /** A model ID or alias by the vendor's own name for it ("opus" → "Opus 5.5"), or as it is when unknown. */

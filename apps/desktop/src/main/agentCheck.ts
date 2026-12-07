@@ -37,6 +37,8 @@ import type { AgentCheck } from '../shared/api'
 import { canStart, isTestRun, runHidden } from './hiddenRun'
 
 const CHECK_TIMEOUT_MS = 20_000
+/** How long a check with no answer in time is told as it is, before the next one to ask runs it again. */
+const TIMEOUT_KEPT_MS = 60_000
 
 /** What running the vendor's command told. The files are read again on every check, so changes show up. */
 interface Probe {
@@ -49,8 +51,24 @@ interface Probe {
   output: string
 }
 
-/** Results by vendor and command, until the user asks to check again. */
+/** Results by vendor and command, until the user asks to check again. One with no answer in time is kept only briefly. */
 const cache = new Map<string, Promise<Probe>>()
+
+/**
+ * Runs the check and keeps its result. A timeout says the computer was too busy to answer, not what
+ * the agent is, so it is dropped after a while; meanwhile choosing the agent shows it at once.
+ */
+function probeAndKeep(vendor: VendorId, command: string, key: string): Promise<Probe> {
+  const result: Promise<Probe> = runProbe(vendor, command).then((probe) => {
+    if (probe.timedOut)
+      setTimeout(() => {
+        if (cache.get(key) === result) cache.delete(key)
+      }, TIMEOUT_KEPT_MS).unref()
+    return probe
+  })
+  cache.set(key, result)
+  return result
+}
 
 /**
  * Agents whose own CLI is run for a check only when the user picks or opens one of them, not to
@@ -80,8 +98,7 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
     result = Promise.resolve(presence(vendor, command))
     notRun = true
   } else if (!result) {
-    result = runProbe(vendor, command)
-    cache.set(key, result)
+    result = probeAndKeep(vendor, command, key)
   }
   const probe = await result
   const { models, defaults } = readVendorFiles(vendor, probe.output, cwd)
@@ -107,12 +124,7 @@ export async function agentVersion(vendor: VendorId, command: string): Promise<s
 /** What the vendor's sign-in check printed (`claude auth status`, say), shared with the checks: '' when it did not run. */
 export async function signInAnswer(vendor: VendorId, command: string): Promise<string> {
   const key = `${vendor}\n${command}`
-  let result = cache.get(key)
-  if (!result) {
-    result = runProbe(vendor, command)
-    cache.set(key, result)
-  }
-  return (await result).output
+  return (await (cache.get(key) ?? probeAndKeep(vendor, command, key))).output
 }
 
 /** What Claude Code calls the plan, by command. Only the name is kept: the rest of the answer names the account. */
