@@ -17,6 +17,8 @@
 // - A folder is watched: a new `latest.yml` there is checked within seconds,
 //   not at the next timed check.
 // - Development builds never check.
+// - electron-updater is loaded only for the first check, a few seconds after launch: loading it
+//   takes a good part of the main process's own start, which nothing else there waits for.
 // - Automated test runs (OYAKATA_HIDDEN=1) check and download but never
 //   install: the installer always writes to the real install folder, so a test
 //   copy that quit with an update downloaded would replace the installed app.
@@ -24,7 +26,7 @@
 //   electron-builder's `latest.yml` and installer (for testing or self-hosting).
 
 import { app } from 'electron'
-import { autoUpdater } from 'electron-updater'
+import type { AppUpdater } from 'electron-updater'
 import { createReadStream, readFileSync, statSync, watch, type FSWatcher } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -34,6 +36,8 @@ import type { UpdateStatus } from '../shared/api'
 import { mayCheck, onAvailable, onDownloaded, onFailed, onNothingNewer, onProgress, whileChecking } from './updateState'
 
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000
+/** Long enough for the window and its sessions to be there first. */
+const FIRST_CHECK_AFTER_MS = 5_000
 const isTestRun = process.env.OYAKATA_HIDDEN === '1'
 
 let status: UpdateStatus = { kind: 'none' }
@@ -49,6 +53,19 @@ let checking = false
 let watcher: { watcher: FSWatcher; folder: string } | null = null
 let watchTimer: ReturnType<typeof setTimeout> | undefined
 let builtIn: string | null | undefined
+/** electron-updater's, once loaded (see loadUpdater). */
+let loaded: AppUpdater | undefined
+/** The first check, while it is still to come. */
+let firstCheck: ReturnType<typeof setTimeout> | undefined
+
+/** Sets the first check, or puts it off by as long again. */
+function scheduleFirstCheck(): void {
+  clearTimeout(firstCheck)
+  firstCheck = setTimeout(() => {
+    firstCheck = undefined
+    void checkForUpdates()
+  }, FIRST_CHECK_AFTER_MS).unref()
+}
 
 /** The update folder this build was made with, if any (see the top of this file). */
 export function builtInUpdateFolder(): string | undefined {
@@ -151,7 +168,28 @@ function closeFolderServer(): void {
   folderServer = null
 }
 
-async function useSource(): Promise<void> {
+/** electron-updater, set up the first time it is asked for. */
+async function loadUpdater(): Promise<AppUpdater> {
+  if (loaded) return loaded
+  // CommonJS, its autoUpdater a getter: on the default export when imported.
+  const imported = await import('electron-updater')
+  const { autoUpdater } = imported.default ?? imported
+  autoUpdater.autoDownload = true
+  autoUpdater.autoInstallOnAppQuit = installOnQuit && !isTestRun
+  autoUpdater.on('update-available', (info) => set(onAvailable(status, info.version)))
+  autoUpdater.on('download-progress', (p) => {
+    if (status.kind === 'downloading') set(onProgress(status, p.percent))
+  })
+  autoUpdater.on('update-downloaded', (info) => set(onDownloaded(status, info.version)))
+  autoUpdater.on('error', (err) => {
+    console.error('Update failed:', err.message)
+    if (status.kind === 'downloading') set(onFailed(status, shortReason(err)))
+  })
+  loaded = autoUpdater
+  return autoUpdater
+}
+
+async function useSource(autoUpdater: AppUpdater): Promise<void> {
   const url = process.env.OYAKATA_UPDATE_URL
   const dir = sourceFolder()
   watchFolder(url ? undefined : dir)
@@ -173,7 +211,8 @@ export async function checkForUpdates(): Promise<void> {
   checking = true
   set(whileChecking(current()))
   try {
-    await useSource()
+    const autoUpdater = await loadUpdater()
+    await useSource(autoUpdater)
     const result = await autoUpdater.checkForUpdates()
     // A newer version starts downloading; its progress and end arrive as events. (One ready is
     // found again as newer than the app: it is downloaded already, and comes back ready at once.)
@@ -202,7 +241,7 @@ export function setUpdateFolder(next: string | undefined): void {
 /** The "Install updates when quitting" setting. The Restart button works either way. */
 export function setInstallOnQuit(on: boolean): void {
   installOnQuit = on
-  if (started) autoUpdater.autoInstallOnAppQuit = on && !isTestRun
+  if (loaded) loaded.autoInstallOnAppQuit = on && !isTestRun
 }
 
 export function startUpdater(
@@ -215,18 +254,12 @@ export function startUpdater(
   notify = onStatus
   folder = initialFolder
   started = true
-  autoUpdater.autoDownload = true
-  autoUpdater.autoInstallOnAppQuit = installOnQuit && !isTestRun
-  autoUpdater.on('update-available', (info) => set(onAvailable(status, info.version)))
-  autoUpdater.on('download-progress', (p) => {
-    if (status.kind === 'downloading') set(onProgress(status, p.percent))
+  scheduleFirstCheck()
+  // Asked to quit before it: not begun while the app waits for what it ends. A quit that is called
+  // off still gets its check, a little later.
+  app.on('before-quit', () => {
+    if (firstCheck) scheduleFirstCheck()
   })
-  autoUpdater.on('update-downloaded', (info) => set(onDownloaded(status, info.version)))
-  autoUpdater.on('error', (err) => {
-    console.error('Update failed:', err.message)
-    if (status.kind === 'downloading') set(onFailed(status, shortReason(err)))
-  })
-  void checkForUpdates()
   setInterval(() => void checkForUpdates(), CHECK_EVERY_MS).unref()
 }
 
@@ -238,10 +271,13 @@ export function updateReady(): boolean {
 /** Quits, installs the downloaded update and starts the new version. */
 export function restartToUpdate(): void {
   if (status.kind !== 'ready' || isTestRun) return
-  autoUpdater.quitAndInstall(true, true)
+  // Ready only once loaded: what is ready was downloaded by it.
+  loaded?.quitAndInstall(true, true)
 }
 
 export function stopUpdater(): void {
+  clearTimeout(firstCheck)
+  firstCheck = undefined
   clearTimeout(watchTimer)
   watchFolder(undefined)
   closeFolderServer()

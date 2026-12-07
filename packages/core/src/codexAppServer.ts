@@ -35,11 +35,24 @@ export function isCodexPlanCommand(text: string, attachmentCount: number): boole
 /** What one line from `codex app-server` says, as far as the app needs. */
 export type CodexServerEvent =
   | { kind: 'response'; id: RpcId; result?: unknown; error?: string }
-  | { kind: 'turn-start'; threadId: string; turnId: string }
+  /** `subagent`: the turn of an agent this conversation started, not of the conversation itself. */
+  | { kind: 'turn-start'; threadId: string; turnId: string; subagent?: true }
   | { kind: 'line-too-large' }
   | { kind: 'turn-diff'; threadId: string; turnId: string; diff: string | null }
-  | { kind: 'turn-end'; threadId: string; turnId: string; status: 'completed' | 'interrupted' | 'failed'; error?: string; signInFailed?: true }
-  | { kind: 'text-delta'; itemId: string; text: string }
+  | { kind: 'turn-end'; threadId: string; turnId: string; status: 'completed' | 'interrupted' | 'failed'; error?: string; signInFailed?: true; subagent?: true }
+  | { kind: 'text-delta'; threadId?: string; itemId: string; text: string }
+  /** Any item began, in any conversation: one after a command shows the command left running (see codexTasks.ts). */
+  | { kind: 'item-start'; threadId: string; itemId: string }
+  /**
+   * A command Codex runs. `canRunOn`: one that may go on running once Codex stops waiting for it
+   * (started through its unified exec, with a process to stop).
+   */
+  | { kind: 'command'; ended: boolean; threadId: string; itemId: string; processId?: string; canRunOn: boolean; command: string; status: string; exitCode?: number; output?: string }
+  | { kind: 'command-output'; threadId: string; itemId: string; text: string }
+  /** An agent this conversation started (`agentThreadId`, its own conversation) began, or ended. */
+  | { kind: 'subagent'; threadId: string; agentThreadId: string; name: string; activity: 'started' | 'completed' | 'interrupted' }
+  /** A whole message an agent wrote, in any conversation. */
+  | { kind: 'agent-message'; threadId: string; text: string }
   /** A command or a file change to allow. */
   | { kind: 'approval'; rpcId: RpcId; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string }
   | { kind: 'permissions'; rpcId: RpcId; threadId: string; turnId: string; reason: string; permissions: CodexPermissionGrant; preview: TurnPermissions }
@@ -119,7 +132,7 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
     case 'turn/started': {
       const turnId = isRecord(p.turn) ? str(p.turn.id) : undefined
       const threadId = str(p.threadId)
-      return turnId && threadId ? [{ kind: 'turn-start', threadId, turnId }] : []
+      return turnId && threadId ? [{ kind: 'turn-start', threadId, turnId, ...(subagentTurn(p.turn, turnId) ? { subagent: true as const } : {}) }] : []
     }
     case 'turn/diff/updated': {
       const threadId = str(p.threadId)
@@ -136,18 +149,28 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
       if (!turnId || !threadId || (status !== 'completed' && status !== 'interrupted' && status !== 'failed')) return []
       const error = turn && isRecord(turn.error) ? str(turn.error.message) : undefined
       const signInFailed = turn && isRecord(turn.error) && turn.error.codexErrorInfo === 'unauthorized'
-      return [{ kind: 'turn-end', threadId, turnId, status, ...(error ? { error } : {}), ...(signInFailed ? { signInFailed: true as const } : {}) }]
+      return [{
+        kind: 'turn-end', threadId, turnId, status,
+        ...(error ? { error } : {}),
+        ...(signInFailed ? { signInFailed: true as const } : {}),
+        ...(subagentTurn(turn, turnId) ? { subagent: true as const } : {}),
+      }]
     }
     case 'item/started':
-    case 'item/completed': {
-      const item = isRecord(p.item) ? str(p.item.type) : undefined
-      return item === 'contextCompaction' ? [{ kind: 'compacting', on: method === 'item/started' }] : []
+    case 'item/completed':
+      return itemEvents(method === 'item/completed', p)
+    case 'item/commandExecution/outputDelta': {
+      const threadId = str(p.threadId)
+      const itemId = str(p.itemId)
+      const text = str(p.delta)
+      return threadId && itemId && text ? [{ kind: 'command-output', threadId, itemId, text: text.slice(-TASK_TEXT) }] : []
     }
     case 'item/plan/delta':
     case 'item/agentMessage/delta': {
       const itemId = str(p.itemId)
       const text = str(p.delta)
-      return itemId && text ? [{ kind: 'text-delta', itemId, text }] : []
+      const threadId = str(p.threadId)
+      return itemId && text ? [{ kind: 'text-delta', ...(threadId ? { threadId } : {}), itemId, text }] : []
     }
     case 'thread/tokenUsage/updated': {
       const usage = isRecord(p.tokenUsage) ? p.tokenUsage : null
@@ -166,6 +189,56 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
     default:
       return []
   }
+}
+
+/** The most of a command's output or an agent's message kept for its task (see codexTasks.ts). */
+const TASK_TEXT = 16_384
+
+/** A turn an agent started by the conversation runs: it names the turn of the conversation it came from. */
+function subagentTurn(turn: unknown, turnId: string): boolean {
+  const root = isRecord(turn) ? str(turn.rootTurnId) : undefined
+  return !!root && root !== turnId
+}
+
+/** An item began or ended: compaction, commands, agents started and what agents wrote. */
+function itemEvents(ended: boolean, p: Record<string, unknown>): CodexServerEvent[] {
+  const item = isRecord(p.item) ? p.item : null
+  const type = item ? str(item.type) : undefined
+  if (!item || !type) return []
+  if (type === 'contextCompaction') return [{ kind: 'compacting', on: !ended }]
+  const threadId = str(p.threadId)
+  const itemId = str(item.id)
+  if (!threadId || !itemId) return []
+  const events: CodexServerEvent[] = ended ? [] : [{ kind: 'item-start', threadId, itemId }]
+  if (type === 'commandExecution') {
+    const processId = str(item.processId)
+    // What it runs as the agent wrote it, without the shell Codex wraps it in.
+    const actions = Array.isArray(item.commandActions) ? item.commandActions.flatMap((a) => isRecord(a) && typeof a.command === 'string' ? [a.command] : []) : []
+    const command = (actions.length ? actions.join('; ') : str(item.command) ?? '').slice(0, 512)
+    const exitCode = num(item.exitCode)
+    const output = str(item.aggregatedOutput)
+    events.push({
+      kind: 'command', ended, threadId, itemId,
+      ...(processId ? { processId } : {}),
+      canRunOn: !!processId && item.source === 'unifiedExecStartup',
+      command,
+      status: str(item.status) ?? '',
+      ...(exitCode !== undefined ? { exitCode } : {}),
+      ...(output ? { output: output.slice(-TASK_TEXT) } : {}),
+    })
+  } else if (type === 'subAgentActivity') {
+    const agentThreadId = str(item.agentThreadId)
+    const activity = item.kind
+    if (agentThreadId && (activity === 'started' || activity === 'completed' || activity === 'interrupted')) {
+      // Its path names it as the agent that started it did: `/root/reviewer`.
+      const name = (str(item.agentPath) ?? '').split('/').filter(Boolean).pop() ?? ''
+      events.push({ kind: 'subagent', threadId, agentThreadId, name: name.slice(0, 512), activity })
+    }
+  } else if (type === 'agentMessage' && ended) {
+    const text = str(item.text)
+    if (text) events.push({ kind: 'agent-message', threadId, text: text.slice(-TASK_TEXT) })
+  }
+  return events
 }
 
 function approval(id: RpcId, method: string, p: Record<string, unknown>): CodexServerEvent[] {
@@ -257,6 +330,8 @@ function codexQuestions(raw: unknown): CodexQuestion[] {
 
 /** The status event a protocol event stands for, in the shape the hooks report (see claudeStream.ts). */
 export function codexServerStatusEvent(event: CodexServerEvent): AgentHookEvent | null {
+  // An agent it started ending its turn leaves the conversation's own turn going.
+  if ((event.kind === 'turn-start' || event.kind === 'turn-end') && event.subagent) return null
   if (event.kind === 'turn-start') return { name: 'UserPromptSubmit' }
   if (event.kind === 'turn-end') return { name: event.status === 'interrupted' ? 'Interrupt' : event.status === 'failed' ? 'StopFailure' : 'Stop' }
   if (event.kind === 'approval' || event.kind === 'permissions') return { name: 'Notification', notificationType: 'permission_prompt' }
