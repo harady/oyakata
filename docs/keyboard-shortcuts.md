@@ -73,6 +73,7 @@ Ctrl+[ and Ctrl+] are control input in a terminal, so a terminal that has the ke
 | Shift+Enter | New line |
 | Ctrl+Enter or Cmd+Enter | Send, and have the agent read it now |
 | Ctrl+Shift+Enter | Have the agent read the queued messages now |
+| Up | On the first line, take the last queued message back; in an empty box with none queued, bring back the previous prompt |
 | Esc | Stop the agent |
 | / | Open the list of commands and skills |
 | @ | Mention a file in the folder |

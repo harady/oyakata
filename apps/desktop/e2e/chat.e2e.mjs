@@ -746,10 +746,36 @@ try {
   // A held message can be cancelled: it is not handed over, so it never reaches the agent.
   await box.fill('Cancel me')
   await box.press('Enter')
-  const cancelCard = chat.locator('.chat-sent-card', { hasText: 'Cancel me' })
+  const queuedCard = (text) => chat.locator('.chat-sent-card', { hasText: text })
+  const cancelCard = queuedCard('Cancel me')
   await cancelCard.waitFor({ timeout: 5_000 })
   await cancelCard.getByRole('button', { name: 'Cancel queued message' }).click()
   check('a queued message can be cancelled', await cancelCard.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false) && (await chat.locator('.chat-sent-card').count()) === 1)
+  const caret = () => box.evaluate((el) => el.selectionStart)
+  check('and its text goes back into the box', await soon(async () => (await box.inputValue()) === 'Cancel me' && (await caret()) === 'Cancel me'.length), await box.inputValue())
+  // With something typed since: the message goes in front of it, the cursor at the message's end.
+  await box.fill('Cancel me too')
+  await box.press('Enter')
+  await queuedCard('Cancel me too').waitFor({ timeout: 5_000 })
+  await box.fill('half typed')
+  await queuedCard('Cancel me too').getByRole('button', { name: 'Cancel queued message' }).click()
+  check('what was typed since stays, after the message taken back', await soon(async () => (await box.inputValue()) === 'Cancel me too\nhalf typed' && (await caret()) === 'Cancel me too'.length), JSON.stringify(await box.inputValue()))
+  // Up takes the last queued message back from the first line only.
+  await box.fill('Cancel me by key')
+  await box.press('Enter')
+  await queuedCard('Cancel me by key').waitFor({ timeout: 5_000 })
+  await box.fill('one\ntwo')
+  await box.press('ArrowUp')
+  check('Up below the first line only moves the cursor', (await box.inputValue()) === 'one\ntwo' && (await queuedCard('Cancel me by key').count()) === 1 && (await caret()) <= 3, JSON.stringify(await box.inputValue()))
+  // A long line that wraps: its second row is not the first line either.
+  const long = 'word '.repeat(80).trim()
+  await box.fill(long)
+  await box.press('ArrowUp')
+  check('nor does Up on a later row of a wrapped line', (await box.inputValue()) === long && (await queuedCard('Cancel me by key').count()) === 1, JSON.stringify((await box.inputValue()).slice(0, 40)))
+  await box.fill('')
+  await box.press('ArrowUp')
+  check('Up in the box takes the last queued message back, not the previous prompt', await soon(async () => (await box.inputValue()) === 'Cancel me by key' && (await queuedCard('Cancel me by key').count()) === 0 && (await chat.locator('.chat-sent-card').count()) === 1), JSON.stringify(await box.inputValue()))
+  await box.fill('')
   // Pressed at once, before the message can have reached the agent: the stop waits for it.
   await sendNow.click()
   await shot('chat-10-send-now.png')
@@ -761,7 +787,7 @@ try {
   check('Send now’s interruption is not shown', (await interruptions()) === 0, String(await interruptions()))
   const sentNowMessage = chat.locator('.chat-user.sent-now', { hasText: 'Change of plan' })
   check('the message it brought in is marked as sent now', (await sentNowMessage.locator('.chat-sent-now-label').innerText().catch(() => '')) === 'Sent now')
-  check('the cancelled message never reached the agent', (await chat.getByText('Cancel me').count()) === 0)
+  check('the cancelled messages never reached the agent', (await chat.locator('.chat-user-text', { hasText: 'Cancel me' }).count()) === 0 && (await chat.getByText(/Echo: Cancel me|Steered in: Cancel me/).count()) === 0)
   await shot('chat-26-sent-now.png')
 
   // A compaction asked for: the /compact shows as sent while it goes on (the conversation gets
