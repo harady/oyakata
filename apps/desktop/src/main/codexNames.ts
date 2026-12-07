@@ -1,8 +1,8 @@
 import { watchFile, unwatchFile } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { codexThreadNames } from '@oyakata/core'
+import { codexHome } from './vendorHome'
 
 let names: [string, string][] = []
 let stop: (() => void) | undefined
@@ -15,7 +15,7 @@ export function currentCodexNames(): [string, string][] {
 export function watchCodexNames(onChange: (names: [string, string][]) => void): void {
   stopWatchingCodexNames()
   if (process.env.OYAKATA_HIDDEN === '1' && !process.env.CODEX_HOME) return
-  const file = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'session_index.jsonl')
+  const file = join(codexHome(), 'session_index.jsonl')
   let generation = 0
   const refresh = async () => {
     const reading = ++generation

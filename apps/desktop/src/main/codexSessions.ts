@@ -8,9 +8,9 @@
 // until the first prompt.
 
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseCodexSessionMeta, pickCodexSession, type CodexSessionMeta } from '@oyakata/core'
+import { codexHome } from './vendorHome'
 
 const POLL_MS = 3000
 const MAX_FIRST_LINE = 4 * 1024 * 1024
@@ -25,7 +25,7 @@ interface Watch {
 const watches = new Map<string, Watch>()
 
 function sessionsRoot(): string {
-  return join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions')
+  return join(codexHome(), 'sessions')
 }
 
 /** Local-date folders Codex may have written to since `since`. */

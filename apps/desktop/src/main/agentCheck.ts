@@ -8,7 +8,6 @@ import { killTree, withDeadline } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
   agentReadiness,
@@ -35,6 +34,7 @@ import {
 } from '@oyakata/core'
 import type { AgentCheck } from '../shared/api'
 import { canStart, isTestRun, runHidden } from './hiddenRun'
+import { claudeHome, codexHome, grokHome } from './vendorHome'
 
 const CHECK_TIMEOUT_MS = 20_000
 
@@ -242,11 +242,11 @@ function readJson(file: string): unknown {
 /** The models to offer and what the agent starts with by default. */
 function readVendorFiles(vendor: VendorId, output: string, cwd: string | undefined): { models: ModelChoice[]; defaults: AgentDefaults } {
   if (vendor === 'codex') {
-    const home = process.env.CODEX_HOME || join(homedir(), '.codex')
+    const home = codexHome()
     return { models: parseCodexModelsCache(readText(join(home, 'models_cache.json'))), defaults: codexDefaults(readText(join(home, 'config.toml'))) }
   }
   if (vendor === 'grok') {
-    const home = process.env.GROK_HOME || join(homedir(), '.grok')
+    const home = grokHome()
     return { models: parseGrokModelsCache(readText(join(home, 'models_cache.json'))), defaults: grokDefaults(output) }
   }
   if (vendor === 'claude') return readClaude(output, cwd)
@@ -255,14 +255,10 @@ function readVendorFiles(vendor: VendorId, output: string, cwd: string | undefin
   return { models: builtInModels(vendor), defaults: {} }
 }
 
-function claudeConfigDir(): string {
-  return process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
-}
-
 /** Claude Code's model catalog for the signed-in organization, its settings files and the session's environment. */
 function readClaude(authOutput: string, cwd: string | undefined): { models: ModelChoice[]; defaults: AgentDefaults } {
   const auth = parseClaudeAuth(authOutput)
-  const catalogFile = claudeCatalogFile(join(claudeConfigDir(), 'cache', 'model-catalog'), auth.orgId)
+  const catalogFile = claudeCatalogFile(join(claudeHome(), 'cache', 'model-catalog'), auth.orgId)
   // Without a catalog (Claude Code has not run yet), the aliases are offered as they are.
   const catalog = catalogFile ? parseClaudeModelCatalog(readText(catalogFile), auth.apiProvider) : null
   const models = catalog?.models.length ? catalog.models : builtInModels('claude')
@@ -325,7 +321,7 @@ export async function defaultPermission(vendor: VendorId, cwd: string): Promise<
   }
   if (vendor === 'codex') {
     // Only its own config.toml is read, not a folder's: the same for both.
-    const home = process.env.CODEX_HOME || join(homedir(), '.codex')
+    const home = codexHome()
     const permission = codexDefaults(await readFile(join(home, 'config.toml'), 'utf8').catch(() => '')).permission
     return { runs: permission, own: permission }
   }
@@ -340,5 +336,5 @@ function claudeSettingsFiles(cwd: string | undefined): string[] {
         ? ['/Library/Application Support/ClaudeCode/managed-settings.json']
         : ['/etc/claude-code/managed-settings.json']
   const project = cwd ? [join(cwd, '.claude', 'settings.local.json'), join(cwd, '.claude', 'settings.json')] : []
-  return [...managed, ...project, join(claudeConfigDir(), 'settings.json')]
+  return [...managed, ...project, join(claudeHome(), 'settings.json')]
 }
