@@ -17,7 +17,7 @@ import {
   type ScheduleRequest,
   type VendorId,
 } from '@oyakata/core'
-import { appState } from './appState'
+import { appState, sessionById } from './appState'
 import { defaultPermission } from './agentCheck'
 import { removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks } from './scheduledTasks'
 
@@ -35,7 +35,7 @@ function counted(by: string): string | null {
 }
 
 async function callerFor(sessionId: string, ended: boolean, vendor: VendorId, cwd: string): Promise<ScheduleCaller | null> {
-  const asking = parseState(appState())?.sessions.find((s) => s.id === sessionId)
+  const asking = sessionById(sessionId)
   if (!asking) return null
   const [caller, started] = await Promise.all([defaultPermission(asking.vendor, asking.cwd), defaultPermission(vendor, cwd)])
   // Taken after the wait, so a setting changed meanwhile counts.

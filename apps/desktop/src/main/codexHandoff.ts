@@ -1,9 +1,9 @@
 import type { IpcMain } from 'electron'
 import { isAbsolute } from 'node:path'
-import { applyStatePatch, isNetworkPath, isValidVendorSessionId, parseState, sameLaunchOptions, type Session, startLaunchOptions, type StatePatch, usesCodexAppServer, vendorCommand, vendorEnv } from '@oyakata/core'
+import { applyStatePatch, isNetworkPath, isValidVendorSessionId, sameLaunchOptions, type Session, startLaunchOptions, type StatePatch, usesCodexAppServer, vendorCommand, vendorEnv } from '@oyakata/core'
 import type { CodexWorktreeResult, SpawnReply } from '../shared/api'
 import { pendingApprovals } from './approvals'
-import { appState, keepState, savedSettings } from './appState'
+import { appState, keepState, savedSettings, sessionById } from './appState'
 import { codexServerIdle } from './codexAppServerSessions'
 import { movingCodex, openWindows, ptys, sessionFolders, statuses, stops, unconfirmedCodex } from './mainContext'
 import { type SessionRuntime, stopCodexProcess } from './sessionRuntime'
@@ -28,7 +28,7 @@ export function registerCodexHandoffIpc(ipcMain: IpcMain, { startCodexServer }: 
   })
 
   function handoffSession(id: string): (Session & { vendorSessionId: string }) | null {
-    const session = parseState(appState())?.sessions.find((s) => s.id === id)
+    const session = sessionById(id)
     if (!session || !usesCodexAppServer(session) || session.draft || session.archived || !isValidVendorSessionId(session.vendorSessionId)) return null
     return { ...session, vendorSessionId: session.vendorSessionId! }
   }
