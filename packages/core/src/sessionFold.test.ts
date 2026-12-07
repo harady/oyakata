@@ -20,11 +20,12 @@ test('a week with no exchange puts a session behind "Show more"', () => {
 })
 
 test('pinned, unread and busy sessions stay in the list', () => {
-  const sessions = ['pinned', 'unread', 'working', 'background', 'approval', 'running', 'idle'].map((id) =>
+  const sessions = ['pinned', 'unread', 'working', 'background', 'approval', 'idle', 'resumed'].map((id) =>
     session(id, { lastActiveAt: old, ...(id === 'pinned' ? { pinned: true } : {}), ...(id === 'unread' ? { unread: true } : {}) }))
   const statusOf = (id: string) =>
-    id === 'working' || id === 'background' || id === 'running' ? id : id === 'approval' ? 'needs-approval' : 'waiting'
-  assert.deepEqual(behind(sessions, statusOf), ['idle'])
+    id === 'working' || id === 'background' ? id : id === 'approval' ? 'needs-approval' : id === 'resumed' ? 'running' : 'waiting'
+  // 'running' has reported nothing since it was started: a week-old one is as quiet as any other.
+  assert.deepEqual(behind(sessions, statusOf), ['idle', 'resumed'])
 })
 
 test('one put there by hand stays until something happens in it', () => {

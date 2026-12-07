@@ -7,8 +7,11 @@ import type { AppState, Session, SessionStatus } from './index.ts'
 /** A session with no exchange for this long goes behind "Show more". */
 export const QUIET_SESSION_MS = 7 * 24 * 60 * 60 * 1000
 
-/** Statuses of a session that is, or may be, at work or waiting on the user: it stays in the list. */
-const BUSY: readonly SessionStatus[] = ['working', 'background', 'needs-approval', 'running']
+/**
+ * Statuses of a session at work or waiting for an approval: it stays in the list. Not 'running', which
+ * is a process that has reported nothing, as an agent resumed at start up that waits at its prompt.
+ */
+const BUSY: readonly SessionStatus[] = ['working', 'background', 'needs-approval']
 
 /** Whether a session has to stay in the list, however long it has been quiet. */
 export function staysListed(session: Session, status: SessionStatus): boolean {
