@@ -4,8 +4,8 @@ import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme } from 'e
 import { existsSync, readFileSync, type Stats } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { freemem, totalmem } from 'node:os'
-import { isAbsolute, join } from 'node:path'
-import { allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, isNetworkPath, isStatePatch, keepAwakeMode, parseSettings, rememberModel, type StatePatch, type VendorId } from '@oyakata/core'
+import { join } from 'node:path'
+import { allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, isStatePatch, keepAwakeMode, parseSettings, rememberModel, type StatePatch, type VendorId } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -31,7 +31,7 @@ import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
 import { type AppWindow, appWindows, closesToTray, ending, hiddenWindow, isDevBuild, mobilePort, movingCodex, openWindows, phoneActs, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf } from '../mainContext'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
 import { scheduledDone, scheduledQueue } from '../pageActs'
-import { previewProjectRoot, sessionPath } from '../pathChecks'
+import { isFullPath, isLocalPath, previewProjectRoot, sessionPath } from '../pathChecks'
 import { pipeCommand } from '../pipeCommand'
 import { projectPreviews } from '../projectPreviews'
 import { projectTools } from '../projectTools'
@@ -337,9 +337,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     }
   })
   registerHistoryIpc(ipcMain)
-  ipcMain.handle('folder:head', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) ? gitHead(folder) : null))
+  ipcMain.handle('folder:head', (_e, folder: unknown) => (isLocalPath(folder) ? gitHead(folder) : null))
   ipcMain.handle('folder:missing', (_e, folders: unknown) =>
-    Array.isArray(folders) ? missingFolders(folders.filter((f): f is string => typeof f === 'string' && isAbsolute(f)).slice(0, 500)) : [],
+    Array.isArray(folders) ? missingFolders(folders.filter(isFullPath).slice(0, 500)) : [],
   )
   // Opens a file a session names (a file the chat lists, a link in a terminal) in the app the
   // system has for it. A file that would run when opened (a program, a script, a shortcut) is

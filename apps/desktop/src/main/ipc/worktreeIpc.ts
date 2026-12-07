@@ -1,31 +1,31 @@
 import type { IpcMain } from 'electron'
-import { isAbsolute } from 'node:path'
-import { archivedWorktreesToRemove, isNetworkPath, parseState, repositoryPreference, worktreeToDelete } from '@oyakata/core'
+import { archivedWorktreesToRemove, parseState, repositoryPreference, worktreeToDelete } from '@oyakata/core'
 import { appState } from '../appState'
 import { ending, ptys, starting } from '../mainContext'
 import { viewPullRequest } from '../pullRequests'
+import { isFullPath, isLocalPath } from '../pathChecks'
 import { foundTerminal } from '../sessionHost'
 import { cleanArchivedWorktree, cleanArchivedWorktreeHead, createWorktree, createWorktreeForPullRequest, listWorktrees, madeWorktree, makeWorktreeAgain, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
 
 export function registerWorktreeIpc(ipcMain: IpcMain): void {
   // Worktrees for sessions (see worktrees.ts).
-  ipcMain.handle('worktree:root', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? repositoryRoot(folder) : null))
+  ipcMain.handle('worktree:root', (_e, folder: unknown) => (isFullPath(folder) ? repositoryRoot(folder) : null))
   const preferredWorktreeBase = (root: string) => repositoryPreference(parseState(appState())?.settings, root, process.platform)?.base
   ipcMain.handle('worktree:create', async (_e, folder: unknown, options: unknown) => {
-    if (typeof folder !== 'string' || !isAbsolute(folder)) return { ok: false, error: 'No folder' }
+    if (!isFullPath(folder)) return { ok: false, error: 'No folder' }
     const chosen = worktreeOptionsFrom(options)
     if (chosen.pullRequest === undefined) return createWorktree(folder, chosen, preferredWorktreeBase)
     // On a pull request's branch: looked up here again, as GitHub has it now (the page's copy is not trusted).
     const found = await viewPullRequest(folder, chosen.pullRequest)
     return found.ok ? createWorktreeForPullRequest(folder, found.pullRequest, chosen) : found
   })
-  ipcMain.handle('worktree:list', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? listWorktrees(folder) : null))
+  ipcMain.handle('worktree:list', (_e, folder: unknown) => (isFullPath(folder) ? listWorktrees(folder) : null))
   ipcMain.handle('worktree:from', (_e, folder: unknown) =>
-    typeof folder === 'string' && isAbsolute(folder) ? startingPoints(folder, preferredWorktreeBase) : null,
+    isFullPath(folder) ? startingPoints(folder, preferredWorktreeBase) : null,
   )
   // A pull request named by a number, its page or `gh pr checkout`: as GitHub has it, to show before a worktree is made on it.
   ipcMain.handle('worktree:pull-request', (_e, folder: unknown, text: unknown) => viewPullRequest(folder, text))
-  ipcMain.handle('worktree:of', (_e, folder: unknown) => (typeof folder === 'string' && isAbsolute(folder) ? worktreeOf(folder) : null))
+  ipcMain.handle('worktree:of', (_e, folder: unknown) => (isFullPath(folder) ? worktreeOf(folder) : null))
   // Only a worktree of the app's own, in the repository's worktree folder, on a branch of the app's own.
   const sessionWorktree = madeWorktree
   const cleanupCandidates = () => {
@@ -55,8 +55,7 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     )) : false
   })
   ipcMain.handle('worktree:has-changes', (_e, root: unknown, path: unknown) => {
-    if (typeof root !== 'string' || typeof path !== 'string' || !isAbsolute(root) || !isAbsolute(path) ||
-      isNetworkPath(root) || isNetworkPath(path)) return false
+    if (!isLocalPath(root) || !isLocalPath(path)) return false
     return worktreeHasChanges(root, path)
   })
   ipcMain.handle('worktree:state', (_e, root: unknown, path: unknown, branch: unknown) => {
