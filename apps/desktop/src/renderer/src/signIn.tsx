@@ -30,7 +30,7 @@ export function SignInBar(props: { session: Session; status: SessionStatus; onSi
     <div className={`sign-in-bar ${state}`} role="status">
       <span>
         {state === 'expired'
-          ? t('{agent} could not sign in: its sign-in has expired.', { agent })
+          ? t('{agent} is not signed in.', { agent })
           : state === 'signed-in'
             ? t('Signed in to {agent}.', { agent })
             : runsChatOnly(props.session)

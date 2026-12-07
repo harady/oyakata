@@ -1062,7 +1062,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Start the agent after setup': '準備が終わってから起動する',
   'Not delivered?': '届いていないようです',
   // A sign-in that no longer works.
-  '{agent} could not sign in: its sign-in has expired.': '{agent} のサインインが切れました。',
+  '{agent} is not signed in.': '{agent} にサインインしていません。',
   'Signed in to {agent}.': '{agent} にサインインしました。',
   'Finish signing in in the terminal beside this one.': '隣のターミナルでサインインを進めてください。',
   'Finish signing in in the terminal.': 'ターミナルでサインインを進めてください。',

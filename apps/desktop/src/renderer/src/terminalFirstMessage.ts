@@ -1,8 +1,8 @@
 import { claudeInputEmpty, selectorOpen, type ChatAttachment } from '@oyakata/core'
 import { t } from './i18n'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
-import { entries, firstMessages, lastInputAt, mailHolds, isHeld, inputWithin } from './terminalState'
-import type { FirstMessage } from './terminalTypes'
+import { entries, firstMessages, lastInputAt, mailHolds, isHeld, inputWithin, untrusted } from './terminalState'
+import type { Entry, FirstMessage } from './terminalTypes'
 import { replaying, screenLines } from './terminalScreen'
 import { sendMessage } from './terminalSend'
 
@@ -12,6 +12,15 @@ export const READY_AFTER_QUIET_MS = 1500
 export const PROMPT_SETTLE_MS = 300
 /** Give up on a first message if the agent is not ready by then. */
 export const FIRST_MESSAGE_TIMEOUT_MS = 90_000
+
+/**
+ * Whether a session ended and will take no message. A chat whose folder the person is asked to
+ * trust has only not started yet; started once trusted, it still says exited until its new process
+ * says otherwise.
+ */
+function endedForGood(sessionId: string, e: Entry | undefined): boolean {
+  return e?.status === 'exited' && !(e.stream && (e.starting || untrusted.has(sessionId)))
+}
 
 /**
  * Sends a session's first message (a handoff brief, or what was written on the New session
@@ -36,9 +45,10 @@ export function sendWhenReady(
     const timer = setInterval(() => {
       const e = entries.get(sessionId)
       const running = !!e && e.status !== 'not-started' && e.status !== 'exited'
-      // Waiting for its worktree's setup: the time to get ready has not begun.
-      if (isHeld(sessionId)) since = Date.now()
-      if (!running && Date.now() - since < FIRST_MESSAGE_TIMEOUT_MS && e?.status !== 'exited') return
+      // Waiting for its worktree's setup, or for the person to trust its folder: the time to get
+      // ready has not begun.
+      if (isHeld(sessionId) || (e && untrusted.has(sessionId))) since = Date.now()
+      if (!running && Date.now() - since < FIRST_MESSAGE_TIMEOUT_MS && !endedForGood(sessionId, e)) return
       clearInterval(timer)
       firstMessageDone(sessionId)
       void Promise.resolve(running && sendMessage(sessionId, text, files.vendor, files.attachments)).then((sent) => onDone?.(sent))
@@ -63,11 +73,12 @@ export function sendWhenReady(
         firstMessageDone(sessionId)
         void Promise.resolve(sent).then((went) => onDone?.(went))
       }
-      // Waiting for its worktree's setup: the time to get ready has not begun.
+      // Waiting for its worktree's setup, or for the person to trust its folder: the time to get
+      // ready has not begun.
       // A go-on for a tab not shown yet likewise: nothing is drawn there to be ready, so it is not
       // given up, and counts from when the tab is shown.
-      if (isHeld(sessionId) || (turnCome && !d?.opened)) m.since = now
-      if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || e?.status === 'exited') {
+      if (isHeld(sessionId) || (e && untrusted.has(sessionId)) || (turnCome && !d?.opened)) m.since = now
+      if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || endedForGood(sessionId, e)) {
         d?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the first message: the agent did not get ready')}]\x1b[0m\r\n`)
         finish(false)
         return
@@ -75,7 +86,7 @@ export function sendWhenReady(
       // A session started a moment ago is known to run in the stream mode only once its pane has
       // made its entry: then it takes the message as soon as it runs, with no screen to wait for.
       if (e?.stream) {
-        if (e.status !== 'not-started') finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
+        if (e.status !== 'not-started' && e.status !== 'exited') finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
         return
       }
       if (!e || !d?.opened || replaying(d) || e.status === 'not-started' || !m.lastOutputAt) return

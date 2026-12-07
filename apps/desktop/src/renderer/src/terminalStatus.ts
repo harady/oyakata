@@ -12,10 +12,11 @@ function readCodexInfo(id: string): void {
   void window.oyakata.readCodexInfo(vendorSessionId).then((info) => info && entries.has(id) && mergeInfo(id, info))
 }
 
-/** A session that could not start: there is no process to keep its status. */
+/**
+ * A session that could not start: there is no process to keep its status. Said also of one that
+ * already read as exited (a start tried again): it is no longer starting, and why may have changed.
+ */
 export function notStarted(id: string): void {
-  const e = entries.get(id)
-  if (!e || e.status === 'exited') return
   setStatus(id, 'exited')
 }
 
