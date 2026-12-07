@@ -370,7 +370,15 @@ const leadFacts = async () => {
     }
   })()
   const drawn = read('claude', 'drawn').split('\n').filter(Boolean).slice(-5)
-  return `Lead ${await statusOf('Lead')}; drawn for ${JSON.stringify(drawn)}; rows ${JSON.stringify(shown)}; log ${JSON.stringify(log)}`
+  // The sizes the app set Lead's terminal to, in order, and the size its view draws at.
+  const set = await app.evaluate(() => globalThis.oyakataTestTerminalSizes?.s_lead ?? []).catch(() => [])
+  const view = await leadTerminal.locator('.xterm-screen').evaluate((el) => `${el.clientWidth}x${el.clientHeight}`).catch(() => '?')
+  const charWidth = await leadTerminal.locator('.xterm-rows > div').first().evaluate((el) => {
+    const r = document.createRange()
+    r.selectNodeContents(el)
+    return (r.getBoundingClientRect().width / Math.max(1, el.textContent?.length ?? 1)).toFixed(1)
+  }).catch(() => '?')
+  return `Lead ${await statusOf('Lead')}; set to ${JSON.stringify(set)}; view ${view} px, ${charWidth} px a character; drawn for ${JSON.stringify(drawn)}; rows ${JSON.stringify(shown)}; log ${JSON.stringify(log)}`
 }
 /** Waits until the first pane's terminal has kept its size (columns and rows) for a second. */
 const consoleSettled = async (timeout = 15_000) => {
