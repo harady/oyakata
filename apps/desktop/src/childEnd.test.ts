@@ -1,0 +1,68 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { killTree, withDeadline } from './shared/childEnd.ts'
+import { spawnHidden } from './shared/hiddenChild.ts'
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+const until = async (ok: () => boolean, ms: number) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (ok()) return true
+  return ok()
+}
+
+// A program that starts another, says its number, and waits: as a shell or an npm shim does. On
+// Windows, Node itself would end the one it started with it (libuv keeps its children in a job),
+// which PowerShell or cmd.exe do not: `detached` keeps it out of that, as theirs are.
+const parent = `
+const { spawn } = require('node:child_process')
+const kid = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore', windowsHide: true, detached: process.platform === 'win32' })
+process.stdout.write(String(kid.pid) + '\\n')
+setTimeout(() => {}, 60000)
+`
+
+test('ending a program ends what it started too', async () => {
+  // Elsewhere than Windows the tree is its process group, so it is started as one.
+  const child = spawnHidden(process.execPath, ['-e', parent], { stdio: ['ignore', 'pipe', 'ignore'], detached: process.platform !== 'win32' })
+  const kid = await new Promise<number>((resolve) => child.stdout!.once('data', (d: Buffer) => resolve(Number(String(d).trim()))))
+  let leftKid = true
+  try {
+    assert.ok(alive(kid))
+    const ended = new Promise((r) => child.once('exit', r))
+    killTree(child, { group: true })
+    await ended
+    leftKid = !(await until(() => !alive(kid), 10_000))
+    assert.equal(leftKid, false, 'the program it started is left running')
+  } finally {
+    if (leftKid && alive(kid)) process.kill(kid, 'SIGKILL')
+  }
+})
+
+test('a program that has ended is not looked for again', async () => {
+  const child = spawnHidden(process.execPath, ['-e', 'process.exit(0)'], { stdio: 'ignore' })
+  await new Promise((r) => child.once('exit', r))
+  // Nothing to end, and nothing thrown.
+  killTree(child)
+  killTree(child, { group: true, signal: 'SIGTERM' })
+})
+
+test('a deadline stops only what does not end in time', async () => {
+  let stopped = 0
+  const late = withDeadline(50, () => stopped++)
+  await new Promise((r) => setTimeout(r, 120))
+  assert.equal(late.timedOut(), true)
+  assert.equal(stopped, 1)
+  late.cancel()
+
+  const early = withDeadline(50, () => stopped++)
+  early.cancel()
+  await new Promise((r) => setTimeout(r, 120))
+  assert.equal(early.timedOut(), false)
+  assert.equal(stopped, 1)
+})

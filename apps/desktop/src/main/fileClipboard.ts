@@ -11,6 +11,7 @@
 import { statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { killTree, withDeadline } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
 
 /** How long the helper has to put it there. */
@@ -29,16 +30,16 @@ function run(file: string, args: readonly string[], env: NodeJS.ProcessEnv, inpu
     } catch {
       return resolve(false)
     }
-    const timer = setTimeout(() => {
-      child.kill()
+    const deadline = withDeadline(TIMEOUT_MS, () => {
+      killTree(child, { signal: 'SIGTERM' })
       resolve(false)
-    }, TIMEOUT_MS)
+    })
     child.once('error', () => {
-      clearTimeout(timer)
+      deadline.cancel()
       resolve(false)
     })
     child.once('exit', (code) => {
-      clearTimeout(timer)
+      deadline.cancel()
       resolve(code === 0)
     })
     if (input !== undefined) child.stdin?.end(input)

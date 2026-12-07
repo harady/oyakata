@@ -5,6 +5,7 @@
 // is there (an npm-installed CLI is a script the system cannot start by itself); the question
 // never reaches the shell. The vendor's sign-in is its own: nothing of it is read here.
 
+import { withDeadline } from '../shared/childEnd'
 import { canStart, runHidden, type HiddenRun } from './hiddenRun'
 import { askCommand, askRefusal, sessionEnv, type AskRequest, type CliReply } from '@oyakata/core'
 
@@ -42,15 +43,11 @@ function run(line: string, input: string, cwd: string, timeoutMs: number): Promi
   return new Promise((resolve) => {
     let stdout = ''
     let stderr = ''
-    let timedOut = false
     // The app's own variables are left out, as for the sessions (one that says it runs inside
     // another agent would change how the vendor's CLI behaves). No window shows (see hiddenRun.ts).
     const child = runHidden(line, { cwd, input: true, stderr: 'apart', env: { ...sessionEnv(process.env), NO_COLOR: '1' } })
     running.add(child)
-    const timer = setTimeout(() => {
-      timedOut = true
-      child.kill()
-    }, timeoutMs)
+    const deadline = withDeadline(timeoutMs, () => child.kill())
     child.onData((d) => {
       if (stdout.length < OUTPUT_MAX) stdout += d.toString('utf8')
     })
@@ -58,10 +55,10 @@ function run(line: string, input: string, cwd: string, timeoutMs: number): Promi
       if (stderr.length < OUTPUT_MAX) stderr += d.toString('utf8')
     })
     child.onExit((code) => {
-      clearTimeout(timer)
+      deadline.cancel()
       running.delete(child)
       const notFound = code !== 0 && /is not recognized as (the )?name of a cmdlet|CommandNotFoundException|command not found/i.test(stderr)
-      resolve({ stdout, stderr, timedOut, notFound })
+      resolve({ stdout, stderr, timedOut: deadline.timedOut(), notFound })
     })
     child.write(input)
     child.end()

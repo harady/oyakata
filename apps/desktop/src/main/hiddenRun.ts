@@ -11,6 +11,7 @@
 //
 // Elsewhere, and for a command that needs neither, it is a plain child process.
 
+import { killTree } from '../shared/childEnd.ts'
 import { spawnHidden } from '../shared/hiddenChild.ts'
 import { randomBytes } from 'node:crypto'
 import { createServer, type Server, type Socket } from 'node:net'
@@ -128,22 +129,8 @@ const children = new Set<ReturnType<typeof spawnHidden>>()
 export function stopHiddenRuns(): void {
   // Killed outright, with whatever they started (a wrapper's own programs): the app is going, and
   // a killed process group is gone at once, with nothing to wait for.
-  for (const child of children) killGroup(child, 'SIGKILL')
+  for (const child of children) killTree(child, { group: true })
   children.clear()
-}
-
-/**
- * Ends a command and every program it started: each runs as its own process group (see
- * runAsChild), so a wrapper (an npm shim, a script) does not leave its programs behind.
- */
-function killGroup(child: ReturnType<typeof spawnHidden>, signal: NodeJS.Signals): void {
-  try {
-    if (child.pid) process.kill(-child.pid, signal)
-    else child.kill(signal)
-  } catch {
-    // Ended already, or its group is: the process itself, if it is still there.
-    child.kill(signal)
-  }
 }
 
 function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
@@ -152,7 +139,7 @@ function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
     cwd: options.cwd,
     env: options.env,
     stdio: [options.input ? 'pipe' : 'ignore', 'pipe', options.stderr ? 'pipe' : 'ignore'],
-    // Its own process group, ended as one (see killGroup).
+    // Its own process group, ended as one (see killTree).
     detached: true,
   })
   if (options.background) lowerPriority(child.pid)
@@ -173,7 +160,8 @@ function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
     onExit: (l) => void events.once('exit', l),
     write: (text) => void child.stdin?.write(text),
     end: () => void child.stdin?.end(),
-    kill: () => killGroup(child, 'SIGTERM'),
+    // SIGTERM: a CLI asked to end writes what it keeps first.
+    kill: () => killTree(child, { signal: 'SIGTERM', group: true }),
   }
 }
 
