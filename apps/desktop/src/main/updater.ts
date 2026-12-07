@@ -55,6 +55,17 @@ let watchTimer: ReturnType<typeof setTimeout> | undefined
 let builtIn: string | null | undefined
 /** electron-updater's, once loaded (see loadUpdater). */
 let loaded: AppUpdater | undefined
+/** The first check, while it is still to come. */
+let firstCheck: ReturnType<typeof setTimeout> | undefined
+
+/** Sets the first check, or puts it off by as long again. */
+function scheduleFirstCheck(): void {
+  clearTimeout(firstCheck)
+  firstCheck = setTimeout(() => {
+    firstCheck = undefined
+    void checkForUpdates()
+  }, FIRST_CHECK_AFTER_MS).unref()
+}
 
 /** The update folder this build was made with, if any (see the top of this file). */
 export function builtInUpdateFolder(): string | undefined {
@@ -243,7 +254,12 @@ export function startUpdater(
   notify = onStatus
   folder = initialFolder
   started = true
-  setTimeout(() => void checkForUpdates(), FIRST_CHECK_AFTER_MS).unref()
+  scheduleFirstCheck()
+  // Asked to quit before it: not begun while the app waits for what it ends. A quit that is called
+  // off still gets its check, a little later.
+  app.on('before-quit', () => {
+    if (firstCheck) scheduleFirstCheck()
+  })
   setInterval(() => void checkForUpdates(), CHECK_EVERY_MS).unref()
 }
 
@@ -260,6 +276,8 @@ export function restartToUpdate(): void {
 }
 
 export function stopUpdater(): void {
+  clearTimeout(firstCheck)
+  firstCheck = undefined
   clearTimeout(watchTimer)
   watchFolder(undefined)
   closeFolderServer()
