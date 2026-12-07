@@ -14,6 +14,7 @@ import { claudeSessions, codexSessions, hiddenWindow, lastAgentInfo, ptys, send 
 import { hostHookKeys } from './sessionHost'
 import { hasPosixShellForClaude } from './shellLaunch'
 import { recordClaudeStatusLine } from './usage'
+import { claudeHome, codexHome, grokHome } from './vendorHome.ts'
 
 /**
  * What the app sets as it gets ready (see whenReady):
@@ -89,8 +90,8 @@ export function onStatusLine(payload: unknown, sessionId: string): void {
   if (!sessionId || !ptys.has(sessionId)) return
   const info = parseClaudeStatusLineInfo(payload)
   if (!info) return
-  const said = (statusLines.get(sessionId) ?? 0) + 1
-  statusLines.set(sessionId, said)
+  const said = ++statusLinesSaid
+  lastStatusLine.set(sessionId, said)
   const uncounted = claudeStatusLineUncounted(payload)
   if (!uncounted) return tellAgentInfo(sessionId, info)
   // After a compaction it counts nothing until the next reply: its record says what is left.
@@ -98,14 +99,19 @@ export function onStatusLine(payload: unknown, sessionId: string): void {
     .catch(() => null)
     .then((left) => {
       // A later status line has said more meanwhile, or the session is gone.
-      if (statusLines.get(sessionId) !== said || !ptys.has(sessionId)) return
+      if (lastStatusLine.get(sessionId) !== said || !ptys.has(sessionId)) return
       const context = left === null ? undefined : compactedContextUsage(left, uncounted.size)
       tellAgentInfo(sessionId, context ? { ...info, context } : info)
     })
 }
 
-/** How many status lines each session has sent, to tell a reading that is out of date. */
-const statusLines = new Map<string, number>()
+/**
+ * Status lines numbered as they come, from every session: each session's latest, to tell a reading
+ * that is out of date. Counted across sessions, so that one forgotten when its session ended and
+ * started again under the same ID never matches a reading from before.
+ */
+let statusLinesSaid = 0
+export const lastStatusLine = new Map<string, number>()
 
 function tellAgentInfo(sessionId: string, info: AgentInfo): void {
   if (info.context) lastContext.set(sessionId, info.context)
@@ -125,7 +131,7 @@ export const readText = (file: string): string | null => {
 
 /** The name other Claude Code sessions send messages to for this conversation, from Claude Code's session files. */
 export function claudeMessageName(vendorSessionId: string): string | null {
-  const dir = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'sessions')
+  const dir = join(claudeHome(), 'sessions')
   let files: string[]
   try {
     files = readdirSync(dir).filter((f) => f.endsWith('.json'))
@@ -150,7 +156,7 @@ export function claudeMessageName(vendorSessionId: string): string | null {
 function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd: string, sessionId: string): void {
   const hookServer = hooks()
   if (!hookServer || !hasPosixShellForClaude()) return
-  const configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+  const configDir = claudeHome()
   const user = pickClaudeStatusLine([
     readText(join(configDir, 'settings.json')),
     readText(join(cwd, '.claude', 'settings.json')),
@@ -172,7 +178,7 @@ function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd:
  */
 export function codexGuidePointer(cwd: string): string | null {
   if (!hookSetup.cliBinDir) return null
-  const home = process.env.CODEX_HOME || join(homedir(), '.codex')
+  const home = codexHome()
   const files = [join(home, 'config.toml')]
   for (let dir = cwd, up = dirname(cwd); ; dir = up, up = dirname(up)) {
     files.push(join(dir, '.codex', 'config.toml'))
@@ -276,7 +282,7 @@ export function grokRecordSaid(sessionId: string, hook: AgentHookEvent): void {
 
 export function removeOldGrokHooks(): void {
   if (!app.isPackaged || hiddenWindow) return
-  const dir = join(process.env.GROK_HOME || join(homedir(), '.grok'), 'hooks')
+  const dir = join(grokHome(), 'hooks')
   let names: string[]
   try {
     names = readdirSync(dir)

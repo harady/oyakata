@@ -36,6 +36,7 @@ import {
 } from '@oyakata/core'
 import type { FileHandle } from 'node:fs/promises'
 import type { HistoryRequest, HistoryResponse, PastConversationList } from './history'
+import { claudeHome, codexHome, grokHome } from './vendorHome.ts'
 
 const DEFAULT_LIMIT = 32
 const HISTORY_MAX = 5000
@@ -73,9 +74,6 @@ interface Found {
   listed?: AntigravityListed
 }
 
-const claudeHome = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
-const codexHome = () => process.env.CODEX_HOME || join(homedir(), '.codex')
-const grokHome = () => process.env.GROK_HOME || join(homedir(), '.grok')
 /** Antigravity's CLI keeps its own beside its editor's, in `~/.gemini` (a test points it at its own). */
 const antigravityHome = () => process.env.OYAKATA_ANTIGRAVITY_HOME || join(homedir(), '.gemini', 'antigravity-cli')
 

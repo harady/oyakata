@@ -1,8 +1,8 @@
 // The local Claude Code conversation chosen by the person who starts the desktop executable.
 import { readdir } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { readBoundedFile } from './readBoundedFile'
+import { claudeHome } from './vendorHome.ts'
 
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -17,7 +17,7 @@ export function claudeResumeArg(args: readonly string[]): { id: string | null } 
 
 /** Claude Code registers live local sessions by process ID and removes their records on exit. */
 export async function claudeConversationInUse(id: string): Promise<boolean> {
-  const folder = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'sessions')
+  const folder = join(claudeHome(), 'sessions')
   let names: string[]
   try {
     names = await readdir(folder)

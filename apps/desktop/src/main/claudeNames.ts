@@ -4,9 +4,9 @@
 // another (see `claudeNames` in @oyakata/core).
 
 import { readdirSync, readFileSync, watch, type FSWatcher } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { claudeNames, type ClaudeNames } from '@oyakata/core'
+import { claudeHome } from './vendorHome.ts'
 
 const SETTLE_MS = 400
 const RETRY_MS = 30_000
@@ -19,7 +19,7 @@ let last: ClaudeNames = NONE
 let lastKey = JSON.stringify(NONE)
 
 function sessionsDir(): string {
-  return join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'sessions')
+  return join(claudeHome(), 'sessions')
 }
 
 function readNames(): ClaudeNames {

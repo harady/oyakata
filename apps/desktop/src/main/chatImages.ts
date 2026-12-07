@@ -14,9 +14,9 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, unlinkSync, utimesSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import type { ChatEntry } from '@oyakata/core'
+import { codexHome } from './vendorHome.ts'
 
 export const CHAT_IMAGE_SCHEME = 'oyakata-image'
 
@@ -86,7 +86,7 @@ export function chatImageAddress(url: string): string | null {
 
 /** Where Codex saves the images it makes. */
 function codexImagesFolder(): string {
-  return join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'generated_images')
+  return join(codexHome(), 'generated_images')
 }
 
 /**

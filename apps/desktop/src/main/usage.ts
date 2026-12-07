@@ -14,13 +14,13 @@
 // When Codex, Antigravity and Grok Build are asked is in usageSources.ts.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { claudePlanText, signInAnswer } from './agentCheck'
 import { agySaidSignedOut, askAgy } from './agyUsage'
 import { isTestRun, runHidden } from './hiddenRun'
 import { USAGE_SOURCES, usageAsker, type AskedVendor } from './usageSources'
 import { claudePlanName, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, vendorById, type VendorId, type VendorUsage } from '@oyakata/core'
+import { grokHome } from './vendorHome.ts'
 
 const CODEX_TIMEOUT_MS = 20_000
 /** How long Codex is given to end once its input is closed, before it is stopped. */
@@ -183,7 +183,7 @@ async function readGrok(): Promise<VendorUsage | null> {
   let token = ''
   let userId = ''
   try {
-    const all = JSON.parse(readFileSync(join(process.env.GROK_HOME || join(homedir(), '.grok'), 'auth.json'), 'utf8')) as Record<string, { key?: unknown; user_id?: unknown }>
+    const all = JSON.parse(readFileSync(join(grokHome(), 'auth.json'), 'utf8')) as Record<string, { key?: unknown; user_id?: unknown }>
     const issuer = Object.keys(all).find((k) => k === 'https://auth.x.ai' || k.startsWith('https://auth.x.ai::')) ?? Object.keys(all)[0]
     const entry = issuer ? all[issuer] : undefined
     token = typeof entry?.key === 'string' ? entry.key : ''
