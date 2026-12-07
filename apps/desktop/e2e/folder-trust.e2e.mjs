@@ -158,5 +158,26 @@ try {
   await app.close().catch(() => {})
 }
 
+// Trusted, but the agent cannot start: said at once, with why, and the message is kept.
+const noAgent = join(userData, 'no-agent')
+mkdirSync(noAgent)
+writeFileSync(join(userData, 'state.json'), JSON.stringify({ ...saved(), settings: { commands: { claude: 'no-such-agent-here' } }, sessions: [{ id: 's_chat', vendor: 'claude', cwd: strange, title: 'Trust check', createdAt: 1, view: 'chat', chatOnly: true }] }))
+;({ app, page } = await launch())
+try {
+  await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }) }, noAgent)
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  const form = page.locator('.new-page')
+  await form.getByText('Choose a folder…').click()
+  await form.locator('textarea').fill('words with nobody to hear')
+  await form.locator('textarea').press('Enter')
+  const card = page.getByRole('alertdialog', { name: 'Trust this folder?' })
+  await until(() => card.isVisible())
+  await card.getByRole('button', { name: 'Trust this folder' }).click()
+  check('a start that fails after trusting says the message was not delivered', await until(() => page.getByText('Not delivered?').isVisible()))
+  check('and says why it did not start', await until(() => page.locator('.composer-error').isVisible()))
+} finally {
+  await app.close().catch(() => {})
+}
+
 console.log(failed ? `${failed} FAILED` : 'all passed')
 process.exit(failed ? 1 : 0)
