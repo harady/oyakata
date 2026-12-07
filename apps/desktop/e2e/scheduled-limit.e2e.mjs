@@ -11,6 +11,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tomorrowAt } from './scheduledTime.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -51,7 +52,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   }, 200)
 })
 `)
-const created = new Date(2026, 11, 7, 9, 30).getTime()
+const created = tomorrowAt(9, 30)
 const manual = (id) => ({ id, name: id, enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: work, prompt: 'Hold', createdAt: created })
 const task = (id) => ({ id, name: id, enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'claude', cwd: work, prompt: 'Hold', createdAt: created })
 writeFileSync(
@@ -81,17 +82,17 @@ try {
   await page.evaluate(() => window.oyakata.runScheduledTaskNow('t-m1'))
   await page.evaluate(() => window.oyakata.runScheduledTaskNow('t-m2'))
   check('two run by hand start', started('t-m1') === 1 && started('t-m2') === 1)
-  await lookAt(new Date(2026, 11, 7, 10, 0, 20).getTime())
+  await lookAt(tomorrowAt(10, 0, 20))
   check('two start', await until(() => started('t-a') === 1 && started('t-b') === 1), JSON.stringify([runsOf('t-a'), runsOf('t-b')]))
   await sleep(2000)
   check('the third waits, with nothing recorded for it', runsOf('t-c').length === 0, JSON.stringify(runsOf('t-c')))
   // Looked at again while those two still work: it still waits, and is not made up as missed.
-  await lookAt(new Date(2026, 11, 7, 10, 0, 50).getTime())
+  await lookAt(tomorrowAt(10, 0, 50))
   check('still waiting while they work', runsOf('t-c').length === 0 && started('t-a') === 1, JSON.stringify(runsOf('t-c')))
 
   // One of the two at work is removed: its session still works, so it still holds its place.
   await page.evaluate(() => window.oyakata.removeScheduledTask('t-a'))
-  await lookAt(new Date(2026, 11, 7, 10, 1, 0).getTime())
+  await lookAt(tomorrowAt(10, 1, 0))
   await sleep(1500)
   check('a removed task at work still holds its place', runsOf('t-c').length === 0, JSON.stringify(runsOf('t-c')))
 
@@ -102,19 +103,19 @@ try {
   await page.evaluate((t) => window.oyakata.saveScheduledTask(t), task('t-c'))
   check('and resumed, it does not wait for that run again', !('t-c' in waiting()))
   // Waiting again for the time it missed, it is given another schedule: the run it waited for is dropped.
-  await lookAt(new Date(2026, 11, 7, 10, 1, 5).getTime())
+  await lookAt(tomorrowAt(10, 1, 5))
   check('it waits again', await until(async () => 't-c' in waiting(), 5000))
   await page.evaluate((t) => window.oyakata.saveScheduledTask({ ...t, schedule: { kind: 'hourly', minute: 30 } }), task('t-c'))
   check('with another schedule, it no longer waits for the old run', !('t-c' in waiting()))
 
   writeFileSync(release, '')
-  await lookAt(new Date(2026, 11, 7, 10, 1, 20).getTime())
+  await lookAt(tomorrowAt(10, 1, 20))
   await sleep(5000)
-  await lookAt(new Date(2026, 11, 7, 10, 1, 40).getTime())
+  await lookAt(tomorrowAt(10, 1, 40))
   await sleep(1500)
   check('and the other ran once', started('t-b') === 1, JSON.stringify(started('t-b')))
   check('at its next time, it starts', await until(async () => {
-    await lookAt(new Date(2026, 11, 7, 11, 0, 20).getTime())
+    await lookAt(tomorrowAt(11, 0, 20))
     return started('t-c') === 1
   }, 60_000), JSON.stringify(runsOf('t-c')))
 } finally {
