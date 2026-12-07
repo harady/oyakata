@@ -147,6 +147,14 @@ try {
     (await selectedTask.innerText()) === 'Hourly check' && (await searchFocused()))
   await searchTasks.press('ArrowDown')
   check('the next visible row can be chosen before the page is closed', (await selectedTask.innerText()) === 'Chat check')
+  const scheduledTabBox = await page.locator('.pane .scheduled-tab.on').evaluate((el) => {
+    const tab = el.getBoundingClientRect()
+    const x = el.querySelector('.tab-x').getBoundingClientRect()
+    return { gap: Math.round((tab.right - x.right) * 10) / 10, width: Math.round(tab.width * 10) / 10 }
+  })
+  check('the Scheduled tab puts its close button at the right edge',
+    scheduledTabBox.width >= 143 && scheduledTabBox.gap >= 4 && scheduledTabBox.gap <= 10,
+    JSON.stringify(scheduledTabBox))
   await page.getByRole('button', { name: 'Close tab Scheduled', exact: true }).click()
 
   const sidebarTasks = sidebar.getByRole('list', { name: 'Scheduled tasks' })
