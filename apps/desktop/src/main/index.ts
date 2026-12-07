@@ -72,7 +72,7 @@ import {
 import { electronRuntime } from './hostFiles'
 import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamSend } from './claudeStreamSessions'
-import { isAcpSession } from './acpSessions'
+import { chatKind } from './sessionKind'
 import {
   codexServerStartMail,
   codexServerSteer,
@@ -369,7 +369,7 @@ app.whenReady().then(async () => {
           const id = session.id
           if (!runsHere(id)) return undefined
           const terminal = ptys.has(id)
-            ? !isStreamSession(id) && !isCodexServerSession(id) && !isAcpSession(id)
+            ? chatKind(id) === null
             : !session.chatOnly
           return { folder: sessionFolders.get(id) ?? session.cwd, terminal }
         }),
