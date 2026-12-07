@@ -37,11 +37,11 @@ test('the agents added later are offered in a terminal once their command is fou
   const commands = { pi: 'pi', vibe: 'vibe', codebuddy: 'codebuddy', devin: 'devin', junie: 'junie', qoder: 'qoder', minimax: 'mcode', mimo: 'mimo' }
   const shell = VENDORS.findIndex((v) => v.id === 'shell')
   for (const [id, command] of Object.entries(commands)) {
-    const at = VENDORS.findIndex((v) => v.id === id)
-    assert.ok(at >= 0 && at < shell, id)
-    assert.equal(VENDORS[at].command, command, id)
-    assert.equal(VENDORS[at].extra, true, id)
-    assert.equal(vendorAbilities(VENDORS[at].id), undefined, id)
+    const vendor = VENDORS.find((v) => v.id === id)
+    assert.ok(vendor && VENDORS.indexOf(vendor) < shell, id)
+    assert.equal(vendor.command, command, id)
+    assert.equal(vendor.extra, true, id)
+    assert.equal(vendorAbilities(vendor.id), undefined, id)
   }
 })
 
