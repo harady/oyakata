@@ -17,6 +17,7 @@ import { extname } from 'node:path'
 import {
   JsonLineSplitter,
   chatInput,
+  claudeContextUsageLine,
   claudeDenyLine,
   claudeInterruptLine,
   claudeStreamAnswerLine,
@@ -38,6 +39,8 @@ interface StreamSession {
   lines: JsonLineSplitter
   /** What it has said of its model and context, for what a status line would say. */
   status: ClaudeStreamStatus
+  /** The model it was last asked about its context for. */
+  contextAskedFor?: string
   tasks: ClaudeTasks
 }
 
@@ -98,6 +101,11 @@ export function streamStarted(
         if (told.payload) statusLine(told.payload)
         // The turn ended (or was stopped): what it asked and was not answered goes with it.
         if (event.kind === 'turn-end') releaseSession(sessionId)
+        // The window it compacts at goes with the model, so it is asked once for each.
+        if (event.kind === 'turn-end' && s.status.repliedModel && s.contextAskedFor !== s.status.repliedModel) {
+          s.contextAskedFor = s.status.repliedModel
+          p.write(claudeContextUsageLine(`context-${randomBytes(6).toString('hex')}`) + '\n')
+        }
         if (event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission') {
           const request = claudeStreamApproval(`stream-${randomBytes(8).toString('hex')}`, sessionId, event)
           if (!request) {
