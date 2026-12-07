@@ -61,9 +61,9 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
   const agy = useAgentCheck('antigravity', vendorCommand(props.state.settings, 'antigravity'), undefined, true)
   const checks: Partial<Record<VendorId, typeof claude.check>> = { claude: claude.check, codex: codex.check, grok: grok.check, antigravity: agy.check }
   const hidden = useHiddenUsageVendors()
-  // A check that gave no answer in time (a busy computer) is asked again as the user looks at usage.
+  // A check that gave no answer in time (a busy computer) is run again as the user looks at usage.
   const askAgain = () => {
-    for (const agent of [claude, codex, grok, agy]) if (agent.check?.timedOut) agent.reread()
+    for (const agent of [claude, codex, grok, agy]) if (agent.check?.timedOut) agent.recheck()
   }
   // The Antigravity presence check does not run the CLI. The main process gates quota on focus.
   const ask = (vendor: VendorId, installed: boolean | null | undefined) => (installed === false ? '' : vendorCommand(props.state.settings, vendor))

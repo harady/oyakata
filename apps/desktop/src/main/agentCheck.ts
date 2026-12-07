@@ -35,6 +35,8 @@ import type { AgentCheck } from '../shared/api'
 import { canStart, isTestRun, runHidden } from './hiddenRun'
 
 const CHECK_TIMEOUT_MS = 20_000
+/** How long a check with no answer in time is told as it is, before the next one to ask runs it again. */
+const TIMEOUT_KEPT_MS = 60_000
 
 /** What running the vendor's command told. The files are read again on every check, so changes show up. */
 interface Probe {
@@ -47,16 +49,19 @@ interface Probe {
   output: string
 }
 
-/** Results by vendor and command, until the user asks to check again. One with no answer in time is not kept. */
+/** Results by vendor and command, until the user asks to check again. One with no answer in time is kept only briefly. */
 const cache = new Map<string, Promise<Probe>>()
 
 /**
- * Runs the check and keeps its result, unless it timed out: that says the computer was too busy to
- * answer, not what the agent is, so the next one to ask runs it again.
+ * Runs the check and keeps its result. A timeout says the computer was too busy to answer, not what
+ * the agent is, so it is dropped after a while; meanwhile choosing the agent shows it at once.
  */
 function probeAndKeep(vendor: VendorId, command: string, key: string): Promise<Probe> {
   const result: Promise<Probe> = runProbe(vendor, command).then((probe) => {
-    if (probe.timedOut && cache.get(key) === result) cache.delete(key)
+    if (probe.timedOut)
+      setTimeout(() => {
+        if (cache.get(key) === result) cache.delete(key)
+      }, TIMEOUT_KEPT_MS).unref()
     return probe
   })
   cache.set(key, result)
