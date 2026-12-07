@@ -280,11 +280,18 @@ export function useChatWindow(props: {
   }, [landed, blocks, start, end, loaded, letGoes])
 
   // Rows drawn as the view passes are not as tall as the room estimated for them: while the
-  // scrollbar is held, the room (below the rows, else above) gives or takes the difference.
+  // scrollbar is held, the room below the rows, then above, gives or takes the difference. Their
+  // flex basis, which stands in for the height set as they are drawn until it is cleared. (A
+  // negative margin would not do: the list goes no shorter than where its last box ends.)
   const keepHeight = (el: HTMLElement) => {
-    const room = afterRef.current ?? beforeRef.current
-    const off = heldHeight.current - el.scrollHeight
-    if (room && off) room.style.marginBottom = `${(parseFloat(room.style.marginBottom) || 0) + off}px`
+    let off = heldHeight.current - el.scrollHeight
+    for (const room of [afterRef.current, beforeRef.current]) {
+      if (!room || !off) continue
+      const was = room.offsetHeight
+      const next = Math.max(0, was + off)
+      room.style.flexBasis = `${next}px`
+      off -= next - was
+    }
   }
   // When the conversation changes: the newest in view while following the end; else the block
   // being read where it was.
@@ -546,7 +553,7 @@ export function useChatWindow(props: {
   letGo.current = () => {
     const el = listRef.current
     if (el && loaded && !stick.current) readAtScroll(el)
-    for (const room of [beforeRef.current, afterRef.current]) if (room) room.style.marginBottom = ''
+    for (const room of [beforeRef.current, afterRef.current]) if (room) room.style.flexBasis = ''
     keepViewNow.current()
     setLetGoes((n) => n + 1)
   }
