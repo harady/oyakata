@@ -71,7 +71,9 @@ export function turnDiffFiles(diff: string): {
       continue
     }
     const oldPath = metadata?.oldPath ?? (before && after && before !== after ? before : undefined)
-    files.push({ path, added: patch?.added ?? 0, removed: patch?.removed ?? 0, ...(oldPath ? { oldPath } : {}) })
+    // An added file with no lines is already said so by its operation.
+    const created = !!patch && headers.some((line) => /^new file mode [0-7]{6}\r?$/.test(line))
+    files.push({ path, added: patch?.added ?? 0, removed: patch?.removed ?? 0, ...(oldPath ? { oldPath } : {}), ...(created ? { created: true as const } : {}) })
     patches.set(path, patch)
     if (metadata) operations.set(path, metadata.operation)
   }

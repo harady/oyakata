@@ -13,6 +13,20 @@ test("git's numstat gives each file, renamed and binary ones too", () => {
   assert.deepEqual(parseNumstat(''), [])
 })
 
+test("with git's raw entries, an added file is told apart from an edited one", () => {
+  const out = [
+    ':000000 100644 0000000 1111111 A', 'src/new.ts',
+    ':100644 100644 2222222 3333333 M', 'src/a.ts',
+    ':100644 100644 4444444 4444444 R100', 'old/b.ts', 'new/b.ts',
+    '3\t0\tsrc/new.ts', '1\t1\tsrc/a.ts', '0\t0\t', 'old/b.ts', 'new/b.ts', '',
+  ].join('\0')
+  assert.deepEqual(parseNumstat(out), [
+    { path: 'src/new.ts', added: 3, removed: 0, created: true },
+    { path: 'src/a.ts', added: 1, removed: 1 },
+    { path: 'new/b.ts', oldPath: 'old/b.ts', added: 0, removed: 0 },
+  ])
+})
+
 test("a file's diff keeps the lines' numbers and parts it apart", () => {
   const diff = [
     'diff --git a/a.ts b/a.ts',
