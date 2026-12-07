@@ -1,0 +1,78 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import type { VendorUsage } from '@oyakata/core'
+import { usageAsker, type AskedVendor } from './main/usageSources.ts'
+
+const MINUTE = 60_000
+
+/** An asker over stand-in readers that answer when told to, on a clock set by hand. */
+function bench(t: { mock: { method: (object: DateConstructor, name: 'now', value: () => number) => unknown } }) {
+  let now = 1_000_000
+  t.mock.method(Date, 'now', () => now)
+  const asked: AskedVendor[] = []
+  const answers: (() => void)[] = []
+  const kept = new Map<AskedVendor, number>()
+  let signedOut = false
+  const reader = (vendor: AskedVendor, reading: boolean) => ({
+    read: () => {
+      asked.push(vendor)
+      return new Promise<VendorUsage | null>((resolve) => answers.push(() => resolve(reading ? { vendor, state: 'ok', windows: [], readAt: now } : null)))
+    },
+  })
+  const ask = usageAsker(
+    { antigravity: { ...reader('antigravity', false), waitsForPress: () => signedOut }, codex: reader('codex', true), grok: reader('grok', true) },
+    (vendor) => kept.get(vendor),
+    (reading) => kept.set(reading.vendor as AskedVendor, reading.readAt),
+  )
+  return {
+    ask,
+    asked,
+    answer: async (run: Promise<void> | undefined) => {
+      for (const done of answers.splice(0)) done()
+      await run
+    },
+    later: (ms: number) => (now += ms),
+    signOut: () => (signedOut = true),
+  }
+}
+
+const front = () => true
+
+test('each vendor is asked again when its last one is old enough for the reason', async (t) => {
+  const b = bench(t)
+  await b.answer(b.ask('codex', 'codex', 'onItsOwn', front))
+  b.later(9_000)
+  assert.equal(b.ask('codex', 'codex', 'onPress', front), undefined)
+  b.later(2_000)
+  assert.equal(b.ask('codex', 'codex', 'onItsOwn', front), undefined)
+  await b.answer(b.ask('codex', 'codex', 'onPress', front))
+  b.later(MINUTE)
+  await b.answer(b.ask('codex', 'codex', 'afterTurn', front))
+  b.later(5 * MINUTE)
+  await b.answer(b.ask('codex', 'codex', 'onItsOwn', front))
+  assert.equal(b.asked.length, 4)
+  assert.equal(b.ask('grok', 'grok', 'afterTurn', front), undefined)
+})
+
+test('one reading is under way at a time, and later askers share it', async (t) => {
+  const b = bench(t)
+  const first = b.ask('grok', 'grok', 'onItsOwn', front)
+  assert.equal(b.ask('grok', 'grok', 'onPress', front), first)
+  await b.answer(first)
+  assert.deepEqual(b.asked, ['grok'])
+})
+
+test('Antigravity counts from the last try, only in front, and waits for a press once signed out', async (t) => {
+  const b = bench(t)
+  assert.equal(b.ask('antigravity', 'agy', 'onPress', () => false), undefined)
+  await b.answer(b.ask('antigravity', 'agy', 'onItsOwn', front))
+  b.later(14 * MINUTE)
+  assert.equal(b.ask('antigravity', 'agy', 'onItsOwn', front), undefined)
+  // Another command has had no try yet.
+  await b.answer(b.ask('antigravity', 'other', 'onItsOwn', front))
+  b.later(20 * MINUTE)
+  b.signOut()
+  assert.equal(b.ask('antigravity', 'other', 'onItsOwn', front), undefined)
+  await b.answer(b.ask('antigravity', 'other', 'onPress', front))
+  assert.equal(b.asked.length, 3)
+})
