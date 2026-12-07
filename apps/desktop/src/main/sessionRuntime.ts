@@ -24,7 +24,7 @@ import { pipeCommand, wordsCommand } from './pipeCommand'
 import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
 import { adoptTerminal, endFound, foundTerminal, hostHookKeys, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { mailSessionStopped, mailStatusChanged } from './sessionMail'
-import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, onStatusLine, readText, removeHookSettings, sessionEnvWithCli, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
+import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, readText, removeHookSettings, sessionEnvWithCli, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
 import { terminalOutput } from './viewers'
@@ -456,6 +456,7 @@ function forgetSession(sessionId: string): void {
   claudeSessions.delete(sessionId)
   lastAgentInfo.delete(sessionId)
   lastContext.delete(sessionId)
+  lastStatusLine.delete(sessionId)
   codexSessions.delete(sessionId)
   releaseSession(sessionId)
   removeHookSettings(sessionId)

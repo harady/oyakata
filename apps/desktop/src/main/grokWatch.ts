@@ -7,9 +7,9 @@
 // its first turn), then reads what was added to it, from where it ended when the watch began.
 
 import { closeSync, openSync, readSync, readdirSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { GROK_EVENTS_FILE, grokEventHook, type AgentHookEvent } from '@oyakata/core'
+import { grokHome } from './vendorHome.ts'
 
 /** How often the record is looked at. */
 const EVERY_MS = 1000
@@ -19,7 +19,7 @@ const MAX_READ = 256 * 1024
 const watches = new Map<string, () => void>()
 
 function sessionsRoot(): string {
-  return join(process.env.GROK_HOME || join(homedir(), '.grok'), 'sessions')
+  return join(grokHome(), 'sessions')
 }
 
 /** The conversation's record, in whichever folder Grok keeps it; null until there is one. */

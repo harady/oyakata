@@ -11,12 +11,12 @@
 // matter. It may not exist yet when a session has just started.
 
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { claudeTokensSinceCompaction, codexRolloutInfo, isValidVendorSessionId, parseClaudeTranscriptLine, parseCodexRolloutLine, type AgentInfo, type ChatEntry } from '@oyakata/core'
 import type { ChatPart } from '../shared/api'
 import { withImageAddresses } from './chatImages.ts'
+import { claudeHome, codexHome } from './vendorHome.ts'
 
 export type ChatVendor = 'claude' | 'codex'
 
@@ -61,20 +61,16 @@ export function newReading(vendor: ChatVendor, vendorSessionId: string, from: nu
 /** Where the reading has got to: the end of the last whole line. */
 export const readingAt = (r: Reading): number => r.offset - r.partial.length
 
-function claudeConfigDir(): string {
-  return process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
-}
-
 /**
  * Where Claude Code keeps the conversations of a folder: under its projects, the folder's path
  * with every character other than a letter or a digit made a dash.
  */
 function claudeProjectFile(cwd: string, vendorSessionId: string): string {
-  return join(claudeConfigDir(), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${vendorSessionId}.jsonl`)
+  return join(claudeHome(), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${vendorSessionId}.jsonl`)
 }
 
 function findClaudeTranscript(vendorSessionId: string): string | null {
-  const projects = join(claudeConfigDir(), 'projects')
+  const projects = join(claudeHome(), 'projects')
   let folders: string[]
   try {
     folders = readdirSync(projects)
@@ -97,7 +93,7 @@ function list(dir: string): string[] {
 }
 
 function findCodexRollout(vendorSessionId: string): string | null {
-  const root = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions')
+  const root = join(codexHome(), 'sessions')
   const suffix = `-${vendorSessionId}.jsonl`
   // Newest day first: a session being watched is usually recent.
   for (const year of list(root))

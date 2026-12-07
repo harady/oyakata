@@ -6,12 +6,12 @@ import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { realpath, stat } from 'node:fs/promises'
 import { readBoundedFile } from './readBoundedFile'
-import { homedir } from 'node:os'
 import { basename, join, relative, sep } from 'node:path'
 import { insidePath, isNetworkPath, readFrontMatter, type CommandItem } from '@oyakata/core'
 import { git, GIT_LEFT_OUT } from './worktrees'
 import { folderOk } from './changes'
 import type { FileContentMatch, FileContentSearch } from '../shared/api'
+import { claudeHome, codexHome } from './vendorHome.ts'
 
 function readText(file: string): string | null {
   try {
@@ -51,7 +51,7 @@ function skillFolders(dir: string): CommandItem[] {
 /** The commands and skills an agent has on disk, for the user and for the session's folder. */
 export function discoveredCommands(vendor: string, cwd: string): CommandItem[] {
   if (vendor === 'claude') {
-    const home = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+    const home = claudeHome()
     return [
       ...commandFiles(join(cwd, '.claude', 'commands')),
       ...skillFolders(join(cwd, '.claude', 'skills')),
@@ -60,7 +60,7 @@ export function discoveredCommands(vendor: string, cwd: string): CommandItem[] {
     ]
   }
   if (vendor === 'codex') {
-    const home = process.env.CODEX_HOME || join(homedir(), '.codex')
+    const home = codexHome()
     return commandFiles(join(home, 'prompts'), 'prompts:')
   }
   return []

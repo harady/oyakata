@@ -8,8 +8,8 @@ import { homedir } from 'node:os'
 import { join, normalize } from 'node:path'
 import { antigravityListed, isValidVendorSessionId, type HistoryVendor, type Session } from '@oyakata/core'
 import { conversationFile } from './chatRead.ts'
+import { grokHome } from './vendorHome.ts'
 
-const grokHome = () => process.env.GROK_HOME || join(homedir(), '.grok')
 const antigravityHome = () => process.env.OYAKATA_ANTIGRAVITY_HOME || join(homedir(), '.gemini', 'antigravity-cli')
 
 /** The conversation list is read only up to this size, as the History tab reads it. */
