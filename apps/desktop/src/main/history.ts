@@ -1,6 +1,7 @@
-import { join } from 'node:path'
+import { stat } from 'node:fs/promises'
+import { isAbsolute, join } from 'node:path'
 import { Worker } from 'node:worker_threads'
-import type { PastConversation, PastConversationDetails, PastTranscript } from '@oyakata/core'
+import { foldersOfConversations, isNetworkPath, type PastConversation, type PastConversationDetails, type PastTranscript } from '@oyakata/core'
 
 export interface PastConversationList {
   conversations: PastConversation[]
@@ -81,4 +82,20 @@ export async function launchParentOf(vendorSessionId: unknown): Promise<string |
 export async function pastTranscript(file: unknown, vendor: unknown): Promise<PastTranscript | null> {
   const result = await ask({ kind: 'transcript', file, vendor })
   return result && 'truncated' in result ? result : null
+}
+
+/**
+ * Folders the agents' recent conversations were begun in that are still there, newest first, for
+ * the New session page (read only). Not a folder on another computer: Windows would connect to it.
+ */
+export async function recentAgentFolders(limit = 8): Promise<string[]> {
+  const { conversations } = await listPastConversations(150, false, ['claude', 'codex'])
+  const out: string[] = []
+  for (const folder of foldersOfConversations(conversations)) {
+    if (!isAbsolute(folder) || isNetworkPath(folder)) continue
+    if (!(await stat(folder).then((s) => s.isDirectory(), () => false))) continue
+    out.push(folder)
+    if (out.length === limit) break
+  }
+  return out
 }

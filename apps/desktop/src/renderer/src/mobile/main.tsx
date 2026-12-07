@@ -10,6 +10,7 @@ import { STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type Sessi
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ChatView } from '../chat'
 import { setLanguage, t } from '../i18n'
+import { loadItem, saveItem } from '../storage'
 import '../styles.css'
 import './mobile.css'
 
@@ -19,20 +20,11 @@ installPhoneBridge()
 const TOKEN_KEY = 'oyakata-phone-token'
 
 function savedToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_KEY)
-  } catch {
-    return null
-  }
+  return loadItem(TOKEN_KEY)
 }
 
 function saveToken(token: string | null): void {
-  try {
-    if (token) localStorage.setItem(TOKEN_KEY, token)
-    else localStorage.removeItem(TOKEN_KEY)
-  } catch {
-    // Kept for this visit only.
-  }
+  saveItem(TOKEN_KEY, token || null)
 }
 
 /** Trades the pairing code in the address for this phone's token, and takes the code out of the address. */

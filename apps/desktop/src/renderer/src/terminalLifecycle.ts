@@ -32,6 +32,7 @@ import {
 import { TERMINAL_WINDOW_PREFIX } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
+import { clearConversation, restoreConversation } from './chatConversation'
 import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
@@ -120,6 +121,11 @@ function wireIpc(): void {
     // The conversation ID, once a prompt has created it (and again after /clear).
     const conversationId = conversationIdFromHook(event)
     if (conversationId) emitVendorSession(id, conversationId)
+    // `/clear`: the chat shows nothing at once; the new conversation is known with the next message.
+    if (session && event.name === 'SessionEnd' && event.reason === 'clear' && session.vendor === 'claude') clearConversation(session)
+    // `/resume` back to the conversation just cleared: a hook that names it says so. One that ends the empty
+    // conversation (`SessionEnd`, reason `resume`) does not say where it went, so it is not taken for it.
+    if (session?.vendor === 'claude' && conversationId) restoreConversation(session, conversationId)
   })
   window.oyakata.onAgentChildDescribed((id, agentId, description) => setChildren(id, describeChild(childrenOf(id), agentId, description)))
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
@@ -285,7 +291,6 @@ async function startStream(session: Session, e: Entry): Promise<void> {
   const plan = named
     ? { start: { resume: conversation, fork, beforeTurn, options }, resumed: !!conversation }
     : claudeStreamPlan(session, crypto.randomUUID())
-  if ('assignedId' in plan && plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   const res = await window.oyakata.spawn({
     sessionId: session.id,
     vendor: session.vendor,
@@ -300,6 +305,9 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     folderTrusted: folderTrustedHere(settingsSource(), session.cwd) || trustedNow.has(session.cwd),
   })
   if (res.ok) {
+    // Kept only once it started: a start refused (the folder is not trusted yet, say) leaves no
+    // conversation behind, and the next start must be a new one, not a resume of an ID nobody made.
+    if ('assignedId' in plan && plan.assignedId) emitVendorSession(session.id, plan.assignedId)
     e.statusSource = res.statusSource
     refusedForFolder.delete(session.id)
     // Its turn was cut short when the app went away: asked to go on when its turn has come, as a

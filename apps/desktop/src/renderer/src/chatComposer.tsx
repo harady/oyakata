@@ -19,7 +19,7 @@ import * as approvals from './approvals'
 import { AttachmentList, type PendingAttachment } from './attachments'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { CHAT_DRAFT_EVENT, draftCaret, draftText, isDraftQueueing, saveDraftText, setDraftCaret, setDraftQueueing, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
-import { MessageText } from './chatMarkdown'
+import { CopyTextButton, MessageText } from './chatMarkdown'
 import { chatTerminal, OPEN_CHIP_EVENT } from './chatTerminal'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import { isCompacting, useCompacting } from './compacting'
@@ -27,6 +27,7 @@ import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { t } from './i18n'
 import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
+import { heldOf, type HeldMessage } from './heldMessages'
 import { recordSteer } from './steers'
 
 export const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
@@ -46,6 +47,12 @@ export function Composer(props: {
   onSent: (text: string, files: number) => void
   /** Takes a message off the list of those not shown yet. */
   onDropSent: (id: number) => void
+  /** Messages kept back while the agent works (Claude Code cannot take one back once it has it). */
+  held: readonly HeldMessage[]
+  onHold: (text: string) => void
+  onDropHeld: (id: number) => void
+  /** Hands the held messages to the agent now. */
+  onReleaseHeld: () => Promise<void>
   attachments: readonly PendingAttachment[]
   onAddFiles: (files: readonly File[]) => void
   onAddPaths: (paths: readonly string[]) => void
@@ -240,6 +247,7 @@ export function Composer(props: {
       putInComposer(`/add-dir ${folder}`)
     }
     : undefined
+  const hold = session.vendor === 'claude' && (status === 'working' || status === 'needs-approval') && !chatTerminal().remote && !props.attachmentsLoading
   const canSend = hasMessage && (!choosing || !!codexSideDraft)
   const showStatus = codex && attachments.length === 0 && text.trim() === '/status'
   const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
@@ -332,6 +340,15 @@ export function Composer(props: {
       }, () => setPlanError('Could not change plan mode.')).finally(() => { changingMode.current = false })
       return false
     }
+    // Claude Code takes a message into its own queue and cannot give one back, so while it works the
+    // app keeps the message itself: it can be cancelled, and goes when the turn ends or on Send now.
+    if (hold && !attachments.length && !claudeSideDraft) {
+      props.onHold(text.trim())
+      dropPromptSuggestion(session.id)
+      setText('')
+      setFailed(false)
+      return true
+    }
     sending.current = true
     let accepted = false
     try {
@@ -403,6 +420,14 @@ export function Composer(props: {
     if (wait > 0) setTimeout(press, wait)
     else press()
   }
+  // Held messages go to the agent first, then the step is stopped so it reads them.
+  const steerNow = () => {
+    if (heldOf(session.id).length) {
+      void props.onReleaseHeld()
+      lastSentAt.current = Date.now()
+    }
+    steer()
+  }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (picker.onKeyDown(e)) return
     // Leave conversion keys with the input method, including Enter and the arrow keys.
@@ -414,7 +439,7 @@ export function Composer(props: {
       setText(suggestion)
       return
     }
-    if (e.key === 'ArrowUp' && session.vendor === 'codex' && !chatTerminal().remote &&
+    if (e.key === 'ArrowUp' && !chatTerminal().remote &&
         !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey &&
         e.currentTarget.value === '' && !attachments.length && !props.attachmentsLoading) {
       const prompt = props.previousPrompt()
@@ -429,13 +454,13 @@ export function Composer(props: {
     if (chord && e.shiftKey) {
       // Ctrl+Shift+Enter: the queued messages go now, whatever the box holds.
       e.preventDefault()
-      if (working && props.sent.some((m) => !m.lost)) steer()
+      if (working && (heldOf(session.id).length || props.sent.some((m) => !m.lost))) steerNow()
       return
     }
     if (e.shiftKey) return
     e.preventDefault()
     // Codex already steers a running turn on send. Other agents can need an explicit steer.
-    void send().then((sent) => { if (sent && chord && working && !codex) steer() })
+    void send().then((sent) => { if (sent && chord && working && !codex) steerNow() })
   }
 
   // A message that did not arrive goes back into the box, after anything typed since.
@@ -530,8 +555,23 @@ export function Composer(props: {
       )}
       {failed && running && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
       {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}
-      {props.sent.length > 0 && (
+      {(props.sent.length > 0 || props.held.length > 0) && (
         <ul className="chat-sent" aria-label={t('Sent messages')}>
+          {props.held.map((m, index) => (
+            <li key={`held-${m.id}`} className="chat-sent-card">
+              <span className="chat-sent-state">{t('Queued')}</span>
+              <span className="chat-sent-text">{m.text}</span>
+              <CopyTextButton label="Copy message" read={() => m.text} />
+              <button type="button" className="mini" aria-label={t('Cancel queued message')} title={t('Cancel queued message')} onClick={() => props.onDropHeld(m.id)}>
+                ×
+              </button>
+              {index === 0 && working && !compacting && (
+                <button type="button" className="mini chat-sent-now" title={t('Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)')} onClick={steerNow}>
+                  {t('Send now')}
+                </button>
+              )}
+            </li>
+          ))}
           {props.sent.map((m) => (
             <li key={m.id} className={`chat-sent-card${m.lost ? ' lost' : ''}`}>
               <span className="chat-sent-state">{m.lost ? t('Not delivered?') : status === 'working' || status === 'needs-approval' ? t('Queued') : t('Sending…')}</span>
@@ -546,7 +586,8 @@ export function Composer(props: {
                   </button>
                 </>
               )}
-              {m === firstQueued && working && !compacting && (
+              {!m.lost && !chatTerminal().remote && m.text && <CopyTextButton label="Copy message" read={() => m.text} />}
+              {m === firstQueued && !props.held.length && working && !compacting && (
                 <button
                   type="button"
                   className="mini chat-sent-now"
@@ -573,7 +614,7 @@ export function Composer(props: {
           event.stopPropagation()
           closeSide()
         }}>
-          <header><strong>{t('Side question')}</strong><button type="button" className="mini" aria-label={t('Close side question')} onClick={closeSide}>×</button></header>
+          <header><strong>{t('Side question')}</strong><button type="button" className="mini" aria-label={t('Close side question')} title={t('Close side question')} onClick={closeSide}>×</button></header>
           <form onSubmit={(event) => { event.preventDefault(); void askSide(sideText) }}>
             <textarea
               aria-label={t('Ask a side question')}
@@ -649,7 +690,7 @@ export function Composer(props: {
             ■
           </button>
         ) : (
-          <button className="primary send" disabled={!running || !canSend || queueing} onClick={() => send()} aria-label={t('Send')}>
+          <button className="primary send" disabled={!running || !canSend || queueing} onClick={() => send()} aria-label={t('Send')} title={t('Send')}>
             ↑
           </button>
         )}

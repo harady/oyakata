@@ -14,7 +14,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { hookTokenInput, parseClaudeHookPayload, readHookPath, sessionHookPath, sharedHookPath, type CliReply, type HookKind } from '@oyakata/core'
+import { hookTokenInput, isLocalHost, parseClaudeHookPayload, readHookPath, sessionHookPath, sharedHookPath, type CliReply, type HookKind } from '@oyakata/core'
 import type { AgentEvent } from '../shared/api'
 
 const MAX_BODY = 1024 * 1024
@@ -85,6 +85,11 @@ export async function startHookServer(
   const sharedKey = randomBytes(16).toString('hex')
   const token = (kind: HookKind, sessionId: string) => tokenFrom(secret, kind, sessionId)
   const server: Server = createServer((req, res) => {
+    // The addresses given out are all 127.0.0.1 (see hostHeader.ts in @oyakata/core).
+    if (!isLocalHost(req.headers.host)) {
+      res.writeHead(403).end()
+      return
+    }
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     const who = req.method === 'POST' ? readHookPath(url.pathname, url.searchParams, sharedKey, token, same) : null
     if (!who) {

@@ -14,3 +14,6 @@ coverage/
 
 # Private, per-machine instructions for Claude Code. Never commit.
 CLAUDE.local.md
+
+# The app icons, made by `pnpm icons` from apps/desktop/branding/ and kept in git
+!apps/desktop/build/

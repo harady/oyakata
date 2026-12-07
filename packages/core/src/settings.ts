@@ -7,13 +7,14 @@
 //   Agents        the command each agent starts with
 
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
-import { VENDORS, hasChatView, vendorById } from './index.ts'
+import { VENDORS, hasChatView, isCustomAgentId, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
 import { parseRepositoryPreferences, type RepositoryPreference } from './repositoryPreferences.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
 import { parseQuickCommands, type QuickCommand } from './quickCommands.ts'
+import { validShortcutKeyChoices, type ShortcutKeyChoices } from './keyboardShortcuts.ts'
 import { cleanTerminalPalette, type TerminalPalette } from './terminalPalette.ts'
 
 export type ThemeSetting = 'system' | 'light' | 'dark'
@@ -192,6 +193,8 @@ export interface AppSettings {
   terminalClipboardWrites?: false
   /** The unmodified Japanese Yen key sends a backslash in macOS terminals. */
   terminalYenBackslash?: true
+  /** Put a session away once the pull request of its branch is merged or closed. Off unless turned on; only `true` is stored. */
+  archiveFinishedPullRequests?: true
   /** Open web links from desktop chats and terminals in the app by default. */
   browserLinksInApp?: true
   /** What an unmodified click on an HTTP(S) link in a terminal does. Omit for the actions menu. */
@@ -216,6 +219,8 @@ export interface AppSettings {
   agentEnv?: Partial<Record<VendorId, string>>
   /** Agents left out of the new session list (found here, not used). Never a shell. */
   hiddenAgents?: VendorId[]
+  /** Programs added by the person, started in a terminal like the other extra agents. */
+  customAgents?: CustomAgent[]
   /**
    * The shell a Shell session starts, with its arguments, as one command line (`pwsh -NoLogo`,
    * `"C:\Program Files\Git\bin\bash.exe" --login -i`). Missing means the default one.
@@ -251,6 +256,8 @@ export interface AppSettings {
   notifyFinished?: false | 'sound'
   /** When an agent needs the user: absent means the OS notification, false means the unread mark only. */
   notifyNeedsYou?: false | 'sound'
+  /** Keys chosen for shortcuts in place of the ones the list gives. Missing means none were changed. */
+  shortcutKeys?: ShortcutKeyChoices
   /** Serve the phone's page (see mobile.ts). Missing means no: it is opened only when asked. */
   mobile?: true
 }
@@ -284,7 +291,7 @@ export function cleanFolder(value: unknown): string | undefined {
 }
 
 function isVendorId(value: unknown): value is VendorId {
-  return typeof value === 'string' && VENDORS.some((v) => v.id === value)
+  return typeof value === 'string' && (VENDORS.some((v) => v.id === value) || isCustomAgentId(value))
 }
 
 export function themeSetting(settings: AppSettings | undefined): ThemeSetting {
@@ -365,6 +372,11 @@ export function allowsSkippingPermissions(settings: AppSettings | undefined): bo
 /** Whether the file editor wraps long lines (see AppSettings.editorWordWrap). */
 export function editorWordWrap(settings: AppSettings | undefined): boolean {
   return settings?.editorWordWrap !== false
+}
+
+/** Whether a session whose pull request is merged or closed is put away by itself (see AppSettings.archiveFinishedPullRequests). */
+export function archivesFinishedPullRequests(settings: AppSettings | undefined): boolean {
+  return settings?.archiveFinishedPullRequests === true
 }
 
 /** Whether a program in a terminal may put text on the clipboard (see AppSettings.terminalClipboardWrites). */
@@ -495,6 +507,11 @@ export function updateSettings(
     notifyFinished?: boolean | 'sound'
     terminalClipboardWrites?: boolean
     terminalYenBackslash?: boolean
+    archiveFinishedPullRequests?: boolean
+    /** Replaces all the chosen keys; empty or missing removes them. */
+    shortcutKeys?: ShortcutKeyChoices
+    /** Replaces the whole list; empty or missing removes it. */
+    customAgents?: CustomAgent[]
     browserLinksInApp?: boolean
     terminalUrlClick?: 'menu' | NonNullable<AppSettings['terminalUrlClick']>
     cleanBrowserUserAgent?: boolean
@@ -625,6 +642,20 @@ export function updateSettings(
   if ('terminalClipboardWrites' in patch) {
     if (patch.terminalClipboardWrites === false) next.terminalClipboardWrites = false
     else delete next.terminalClipboardWrites
+  }
+  if ('shortcutKeys' in patch) {
+    const shortcutKeys = validShortcutKeyChoices(patch.shortcutKeys)
+    if (shortcutKeys) next.shortcutKeys = shortcutKeys
+    else delete next.shortcutKeys
+  }
+  if ('customAgents' in patch) {
+    const customAgents = validCustomAgents(patch.customAgents)
+    if (customAgents) next.customAgents = customAgents
+    else delete next.customAgents
+  }
+  if ('archiveFinishedPullRequests' in patch) {
+    if (patch.archiveFinishedPullRequests === true) next.archiveFinishedPullRequests = true
+    else delete next.archiveFinishedPullRequests
   }
   if ('terminalYenBackslash' in patch) {
     if (patch.terminalYenBackslash === true) next.terminalYenBackslash = true
@@ -901,6 +932,11 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.notifyFinished === false || r.notifyFinished === 'sound') settings.notifyFinished = r.notifyFinished
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
   if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
+  if (r.archiveFinishedPullRequests === true) settings.archiveFinishedPullRequests = true
+  const shortcutKeys = validShortcutKeyChoices(r.shortcutKeys)
+  if (shortcutKeys) settings.shortcutKeys = shortcutKeys
+  const customAgents = validCustomAgents(r.customAgents)
+  if (customAgents) settings.customAgents = customAgents
   if (r.browserLinksInApp === true) settings.browserLinksInApp = true
   if (r.terminalUrlClick === 'open' || r.terminalUrlClick === 'modifier') settings.terminalUrlClick = r.terminalUrlClick
   if (r.cleanBrowserUserAgent === true) settings.cleanBrowserUserAgent = true

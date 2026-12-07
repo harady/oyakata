@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { browserKeyFor, type BrowserInput } from './main/browserKeys.ts'
+
+const press = (key: string, mods: Partial<BrowserInput> = {}): BrowserInput => ({
+  type: 'keyDown', key, code: `Key${key.toUpperCase()}`, control: true, shift: false, alt: false, meta: false, ...mods,
+})
+
+test('a page of the browser answers to the usual keys when none are chosen', () => {
+  assert.equal(browserKeyFor(press('f'), undefined, 'win32'), 'find')
+  assert.equal(browserKeyFor(press('l'), undefined, 'win32'), 'address')
+  assert.equal(browserKeyFor(press('t'), undefined, 'win32'), 'new-tab')
+  assert.equal(browserKeyFor(press('T', { shift: true }), undefined, 'win32'), 'reopen')
+  assert.equal(browserKeyFor(press('S', { shift: true }), undefined, 'win32'), 'annotate')
+  assert.equal(browserKeyFor(press('C', { shift: true }), undefined, 'win32'), 'copy-url')
+  assert.equal(browserKeyFor(press('f', { control: false, meta: true }), undefined, 'darwin'), 'find')
+  assert.equal(browserKeyFor(press('x'), undefined, 'win32'), null)
+})
+
+test('a page of the browser answers to the chosen keys, and no longer to the first ones', () => {
+  const choices = { findInTerminal: 'Ctrl+Alt+K', annotateBrowser: 'Ctrl+Shift+K' }
+  assert.equal(browserKeyFor(press('k', { alt: true }), choices, 'win32'), 'find')
+  assert.equal(browserKeyFor(press('f'), choices, 'win32'), null)
+  assert.equal(browserKeyFor(press('K', { shift: true }), choices, 'win32'), 'annotate')
+  assert.equal(browserKeyFor(press('S', { shift: true }), choices, 'win32'), null)
+  assert.equal(browserKeyFor(press('l'), choices, 'win32'), 'address')
+})
+
+test('a page keeps a key that is not a shortcut, a key release and a composing key', () => {
+  const choices = { newTerminalTab: 'F5' }
+  assert.equal(browserKeyFor({ ...press('F5', { control: false }), code: 'F5' }, choices, 'win32'), 'new-tab')
+  assert.equal(browserKeyFor(press('t'), choices, 'win32'), null)
+  assert.equal(browserKeyFor({ ...press('f'), type: 'keyUp' }, undefined, 'win32'), null)
+  assert.equal(browserKeyFor({ ...press('f'), isComposing: true }, undefined, 'win32'), null)
+})

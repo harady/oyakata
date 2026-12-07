@@ -30,12 +30,14 @@ import {
   acpLoadSessionLine,
   acpNewSessionLine,
   acpPromptLine,
+  acpSetConfigLine,
   acpSetModeLine,
   acpTurnEndStatus,
   chatInput,
   parseAcpLine,
   reduceAcpChat,
   type AcpChat,
+  type AcpConfigChange,
   type AgentInfo,
   type ChatAttachment,
   type ChatEntry,
@@ -88,6 +90,8 @@ export interface AcpStart {
   resume?: string
   /** Set with `session/set_mode` once the session is open, before any prompt. */
   mode?: string
+  /** Set with `session/set_config_option` once the session is open, before any prompt: the model and effort. */
+  config?: AcpConfigChange[]
   version: string
 }
 
@@ -133,6 +137,9 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     const go = () => {
       s.acpSessionId = acpSessionId
       on.onSession(acpSessionId)
+      // The model and effort, told before any prompt (the agent reads its lines in order). An
+      // answer that refuses one is let be: the session goes on with what the agent has.
+      for (const c of start.config ?? []) request((id) => acpSetConfigLine(id, acpSessionId, c.configId, c.value), () => {})
       for (const m of s.queued.splice(0)) prompt(sessionId, m.text, m.images)
     }
     // Until the mode is set, prompts stay queued: the first message must not run in the

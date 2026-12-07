@@ -135,9 +135,9 @@ export function DocumentFind({ body, viewport, request, revision, onClose }: {
           step(event.shiftKey ? -1 : 1)
         }} />
       <span className="ts-count" aria-live="polite">{query.trim() ? active ? `${selected + 1} / ${matches.length}` : t('No results') : ''}</span>
-      <button className="mini" aria-label={t('Previous match')} disabled={!active} onClick={() => step(-1)}>↑</button>
-      <button className="mini" aria-label={t('Next match')} disabled={!active} onClick={() => step(1)}>↓</button>
-      <button className="mini" aria-label={t('Close')} onClick={onClose}>×</button>
+      <button className="mini" aria-label={t('Previous match')} title={t('Previous match')} disabled={!active} onClick={() => step(-1)}>↑</button>
+      <button className="mini" aria-label={t('Next match')} title={t('Next match')} disabled={!active} onClick={() => step(1)}>↓</button>
+      <button className="mini" aria-label={t('Close')} title={t('Close')} onClick={onClose}>×</button>
     </div>
   )
 }

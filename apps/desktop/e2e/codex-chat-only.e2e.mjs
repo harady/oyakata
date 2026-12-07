@@ -695,7 +695,7 @@ try {
   const resumes = () => sent().filter((m) => m.method === 'thread/resume' && m.params.threadId === THREAD)
   const beforeMove = resumes().length
   await moveButton.click()
-  check('a change made after preview is found before stopping Codex', await until(() => worktreeDialog.getByText('The work areas changed. Review them again before moving.').isVisible()) && resumes().length === beforeMove && currentChat()?.cwd === work)
+  check('a change made after preview is found before stopping Codex', await until(() => worktreeDialog.getByText('The worktrees changed. Review them again before moving.').isVisible()) && resumes().length === beforeMove && currentChat()?.cwd === work)
   await worktreeDialog.getByRole('button', { name: 'Cancel' }).click()
   rmSync(dirty)
 

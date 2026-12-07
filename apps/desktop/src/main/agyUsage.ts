@@ -9,8 +9,6 @@ import { pipeCommand } from './pipeCommand'
 const USAGE_ARGS = ['-p', '/usage', '--output-format', 'json', '--print-timeout', '20s']
 const OUTPUT_LIMIT = 512 * 1024
 const CREDENTIAL_NAME = 'gemini:antigravity'
-const MIN_GAP = 5 * 60_000
-const REFRESH_AGE = 15 * 60_000
 
 /** The hidden shell joins a kill-on-close job before it starts the CLI. The job includes helpers
  * even if the CLI exits first or a helper opens its own console. The job handle stays in this shell. */
@@ -143,24 +141,16 @@ function probe(program: Program, extra: string[], env: NodeJS.ProcessEnv, timeou
   })
 }
 
-let lastAttempt: { command: string; at: number } | undefined
-let active: Promise<VendorUsage | null> | undefined
 let checked: { fingerprint: string; supported: boolean } | undefined
 let needsSignIn: string | undefined
 
-/** One foreground refresh at a time. The minimum applies to attempts, including failed ones. */
-export function readAgyUsage(command: string, force: boolean, inFront: () => boolean): Promise<VendorUsage | null> | undefined {
-  if (!inFront()) return
-  if (active) return
-  const now = Date.now()
-  if (lastAttempt?.command === command && now - lastAttempt.at < (force ? MIN_GAP : REFRESH_AGE)) return
-  if (needsSignIn === command && !force) return
-  lastAttempt = { command, at: now }
-  active = ask(command, inFront).finally(() => { active = undefined })
-  return active
+/** The CLI itself said it is signed out: it is not started again until the user presses refresh. */
+export function agySaidSignedOut(command: string): boolean {
+  return needsSignIn === command
 }
 
-async function ask(command: string, inFront: () => boolean): Promise<VendorUsage | null> {
+/** Reads the quota once (when it is asked is in usageSources.ts); null when there is nothing to keep. */
+export async function askAgy(command: string, inFront: () => boolean): Promise<VendorUsage | null> {
   const env = { ...sessionEnv(process.env), AGY_CLI_DISABLE_AUTO_UPDATE: 'true', NO_COLOR: '1' }
   const empty = (state: VendorUsage['state']): VendorUsage => ({ vendor: 'antigravity', state, windows: [], readAt: Date.now() })
   try {

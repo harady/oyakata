@@ -1,0 +1,66 @@
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { activeWorkbench, createInitialState, findPane, parseState, savedState, StateFollower, type AppState } from '@oyakata/core'
+import type { ConversationVisits } from '../conversationVisits'
+import { restoreChatViews } from '../chatViewState'
+import { STATE_SEND_MS } from '../appHelpers'
+
+export function useStateSync(state: AppState | null, setState: Dispatch<SetStateAction<AppState | null>>, visits: ConversationVisits, setFocusedPaneId: Dispatch<SetStateAction<string | null>>) {
+  // The state is the main process's, and each window shows it: loaded once, then each change
+  // made here goes to it as a patch at once (a burst of changes once), and the changes other
+  // windows make come from it (see core's StateFollower). A page loaded after one was folded (its
+  // window closed to its icon a while) first takes back where each chat was being read.
+  const follower = useRef<StateFollower<unknown> | null>(null)
+  // The workbenches other windows show: choosing one brings that window to the front.
+  const [elsewhere, setElsewhere] = useState<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    void window.oyakata.workbenchesElsewhere().then((ids) => setElsewhere(new Set(ids)))
+    return window.oyakata.onWorkbenchesElsewhere((ids) => setElsewhere(new Set(ids)))
+  }, [])
+  useEffect(() => {
+    const kept = window.oyakata.foldedView().catch(() => null)
+    void Promise.all([window.oyakata.loadState(), kept]).then(([raw, value]) => {
+      const read = parseState(raw, { drafts: true })
+      const view = value as { chats?: unknown; visits?: unknown; focusedPaneId?: unknown } | null
+      if (view) {
+        restoreChatViews(view.chats)
+        visits.restore(view.visits)
+        const paneId = view.focusedPaneId
+        // Restore focus before recording what is shown, so the first pane does not make a new visit.
+        if (read && typeof paneId === 'string' && findPane(activeWorkbench(read).layout, paneId)) setFocusedPaneId(paneId)
+      }
+      // A session host left running ends the terminals of sessions this state does not have; a
+      // state that could not be read says nothing about them.
+      if (read) window.oyakata.keepOnlySessions(read.sessions.map((s) => s.id))
+      follower.current = new StateFollower<unknown>(read ? raw : null)
+      setState(read ?? createInitialState())
+    })
+  }, [visits])
+  useEffect(() => {
+    const offApplied = window.oyakata.onStateApplied((n) => follower.current?.applied(n))
+    const offPatched = window.oyakata.onStatePatched((patch, n) => {
+      // Worked out once, though React may ask again for the same state.
+      let done: { from: AppState; to: AppState } | null = null
+      setState((s) => {
+        const f = follower.current
+        if (!s || !f) return s
+        if (done?.from === s) return done.to
+        const to = parseState(f.received(patch, n, savedState(s)), { drafts: true }) ?? s
+        done = { from: s, to }
+        return to
+      })
+    })
+    return () => {
+      offApplied()
+      offPatched()
+    }
+  }, [])
+  useEffect(() => {
+    if (!state) return
+    const timer = setTimeout(() => {
+      const out = follower.current?.sending(savedState(state))
+      if (out) window.oyakata.sendStatePatch(out.n, out.patch)
+    }, STATE_SEND_MS)
+    return () => clearTimeout(timer)
+  }, [state])
+  return { elsewhere }
+}

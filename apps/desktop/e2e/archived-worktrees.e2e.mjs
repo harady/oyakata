@@ -121,7 +121,7 @@ try {
     await choose('s_unselected').isVisible() && await choose('s_stale').isVisible() && await choose('s_cached_stale').isVisible())
   check('worktrees whose Git index can hide changes are left out of the preview',
     await choose('s_assumed').count() === 0 && await choose('s_skipped').count() === 0)
-  const remove = cleanup.getByRole('button', { name: 'Remove selected checkouts' })
+  const remove = cleanup.getByRole('button', { name: 'Remove selected worktrees' })
   check('preview keeps the checkouts and requires a selection',
     await remove.isDisabled() && [done, unselected, stale].every((worktree) => existsSync(worktree.path)))
   await choose('s_done').check()

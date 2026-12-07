@@ -1,13 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   activeWorkbench,
   defaultSessionView,
-  newSessionView,
-  canHandOffFrom,
   handOffSession,
   shellBeside,
-  worktreeSetup,
-  githubWorkItem,
   setupLaunch,
   shellLaunch,
   windowsShellPreset,
@@ -60,15 +56,12 @@ import {
   editDiffNote,
   markDiffNotesSent,
   removeDiffNotes,
-  canResume,
   addWorkbench,
   closePane,
   evenLayout,
-  createInitialState,
   dropSession,
   dropSessionAtEdge,
   findPane,
-  folderName,
   activateTab,
   htmlPreviewPath,
   htmlPreviewTabId,
@@ -81,7 +74,7 @@ import {
   closeEditorTabs,
   closeOtherTabs,
   closeTab,
-  archiveSession,
+  archivesFinishedPullRequests,
   closeTabsBeside,
   setSessionPinned,
   setSessionUnread,
@@ -94,15 +87,12 @@ import {
   moveTab,
   paneHolding,
   tabsOf,
-  matchShortcut,
   type JumpItem,
-  type SessionWorktree,
   type ShortcutId,
   defaultVendor,
   hasChatView,
   hasLaunchOptions,
   newSessionDefaults,
-  FILE_PATH_DRAG,
   resolvedLanguage,
   setLaunchOptions,
   setSessionView,
@@ -112,52 +102,27 @@ import {
   editorWordWrap,
   updateSettings,
   vendorCommand,
-  vendorEnv,
   agentShown,
-  worktreeOptions,
   type LaunchOptions,
   panesOf,
-  parseState,
   removeSession,
   moveSession,
-  savedState,
-  StateFollower,
-  worktreeToDelete,
   removeWorkbench,
   renameSession,
-  cleanName,
   allowsSkippingPermissions,
-  launchToStartAfterReading,
-  addFileTab,
-  workbenchForSession,
-  applyCliRequest,
-  addStartedSession,
-  isFolderIn,
-  permissionChoices,
-  sessionNewPermission,
-  sessionNewRefusal,
-  type CliReply,
-  type SessionNewRequest,
-  type ScheduledTask,
   applyChosenNames,
-  applyCodexThreadNames,
-  type ClaudeNames,
   resizeSplit,
   setActiveWorkbench,
   wakeWorkbench,
   setPaneSession,
   setVendorSessionId,
   setLaunchParent,
-  rewindConversation,
   splitPane,
   updateLayout,
   openDraft,
   pruneDrafts,
   recentFolders,
-  startDraft,
   updateDraft,
-  STATUS_LABEL,
-  pullRequestAsked,
   vendorById,
   sessionsInLayout,
   type AppState,
@@ -165,58 +130,59 @@ import {
   type LayoutNode,
   type ChatAttachment,
   type PullRequest,
-  type PullRequestCheck,
   type Session,
   type Workbench,
-  type MobileAct,
-  type SessionMailAct,
-  type SessionCommandAct,
   type SessionStatus,
   type VendorId,
 } from '@oyakata/core'
-import { insidePath, type FileLinkPosition } from '@oyakata/core'
+import { insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
-import { isCompacting } from './compacting'
-import { OPEN_CHIP_EVENT, SessionOptionsChips, setSkippingAllowed } from './agents'
-import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
-import { AgentMark } from './agentMark'
+import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
 import { useAppShortcuts } from './appMenu'
+import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { ConversationVisits } from './conversationVisits'
-import { BrowserBar, BrowserDownloadShelf, BrowserLayer, BrowserSlot, usePageTabTitle } from './browser'
+import { BrowserLayer } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
-import { AnnotateButton, PageNotesTray, togglePagePick, type PageNotesActions } from './pageNotes'
-import { pathsOf, TerminalLinkMenu, TerminalSearch } from './terminalSearch'
+import { togglePagePick, type PageNotesActions } from './pageNotes'
+import { pathsOf, TerminalLinkMenu } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
 import { openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
-import { ChatView, type RewindRequest } from './chat'
-import { cycleTranscriptView, keptChatViews, restoreChatViews } from './chatViewState'
+import { cycleTranscriptView, keptChatViews } from './chatViewState'
 import { addToChatDraft, insertChatReference } from './chatDraft'
 import { attachDroppedFiles } from './draftAttachments'
 import { UsageBar } from './usage'
-import { buildHandoff, handOffTargets } from './handoff'
+import { buildHandoff } from './handoff'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { RequestedChangeContext } from './requestedChange'
-import { RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide, showSideTab } from './rightSidebar'
+import { RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { hasFileEdits, setEditorFinalNewline } from './editorDocument'
-import { HtmlPreview } from './htmlPreview'
-import { EditorJumpContext, FileEditor, setEditorLook, type EditorJump } from './fileEditor'
-import { ScheduledPage } from './scheduled'
-import { SignInBar } from './signIn'
-import { WorktreeSetupBar } from './worktreeSetupBar'
-import { ClockIcon, TabStatus } from './badges'
+import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { useAppearance } from './appearance'
-import { canStopCommandPreview, CHECKS_RUNNING_LOOK_MS, closeFileTabs, countBadge, fileList, openPullRequests, PULL_REQUEST_LOOK_MS, removeQuestion, sessionFolder, showsChat, STATE_SEND_MS, wakesOnOpen, WORKTREE_LOOK_MS, type CommandPreview } from './appHelpers'
-import { Divider, loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
-import { DRAG_TYPE, type ContinueIn, type DragSource, type NewTabSearch, type PaneMenuTarget } from './appTypes'
-import { PaneActionsMenu, TabMenu } from './menus'
+import { useArchiveFinishedPullRequests } from './archiveFinished'
+import { canStopCommandPreview, closeFileTabs, countBadge, removeQuestion, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
+import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
+import type { ContinueIn, DragSource, NewTabSearch } from './appTypes'
 import { Sidebar } from './sidebar'
+import { LayoutView, markPanesShown, Pane } from './pane'
+import { setUpWorktree } from './appHooks/setUpWorktree'
+import { useGoneFolders } from './appHooks/useGoneFolders'
+import { usePullRequests } from './appHooks/usePullRequests'
+import { useHeldRelease } from './appHooks/useHeldRelease'
+import { useScheduledStarts } from './appHooks/useScheduledStarts'
+import { usePhoneActs } from './appHooks/usePhoneActs'
+import { useCliRequests } from './appHooks/useCliRequests'
+import { useAgentNames } from './appHooks/useAgentNames'
+import { useStateSync } from './appHooks/useStateSync'
+import { createSessionRemoval } from './appHooks/sessionRemoval'
+import { createDraftStart } from './appHooks/draftStart'
+import { createRewind } from './appHooks/rewind'
 
 // The chat view talks to the terminals drawn in this window.
 setChatTerminal(terminals)
@@ -365,67 +331,11 @@ export function App() {
   }, [beforeBrowser, workbenchesForBrowser])
   useAppShortcuts(shortcutActions)
 
-  // The state is the main process's, and each window shows it: loaded once, then each change
-  // made here goes to it as a patch at once (a burst of changes once), and the changes other
-  // windows make come from it (see core's StateFollower). A page loaded after one was folded (its
-  // window closed to its icon a while) first takes back where each chat was being read.
-  const follower = useRef<StateFollower<unknown> | null>(null)
-  // The workbenches other windows show: choosing one brings that window to the front.
-  const [elsewhere, setElsewhere] = useState<ReadonlySet<string>>(new Set())
-  useEffect(() => {
-    void window.oyakata.workbenchesElsewhere().then((ids) => setElsewhere(new Set(ids)))
-    return window.oyakata.onWorkbenchesElsewhere((ids) => setElsewhere(new Set(ids)))
-  }, [])
-  useEffect(() => {
-    const kept = window.oyakata.foldedView().catch(() => null)
-    void Promise.all([window.oyakata.loadState(), kept]).then(([raw, value]) => {
-      const read = parseState(raw, { drafts: true })
-      const view = value as { chats?: unknown; visits?: unknown; focusedPaneId?: unknown } | null
-      if (view) {
-        restoreChatViews(view.chats)
-        visits.restore(view.visits)
-        const paneId = view.focusedPaneId
-        // Restore focus before recording what is shown, so the first pane does not make a new visit.
-        if (read && typeof paneId === 'string' && findPane(activeWorkbench(read).layout, paneId)) setFocusedPaneId(paneId)
-      }
-      // A session host left running ends the terminals of sessions this state does not have; a
-      // state that could not be read says nothing about them.
-      if (read) window.oyakata.keepOnlySessions(read.sessions.map((s) => s.id))
-      follower.current = new StateFollower<unknown>(read ? raw : null)
-      setState(read ?? createInitialState())
-    })
-  }, [visits])
-  useEffect(() => {
-    const offApplied = window.oyakata.onStateApplied((n) => follower.current?.applied(n))
-    const offPatched = window.oyakata.onStatePatched((patch, n) => {
-      // Worked out once, though React may ask again for the same state.
-      let done: { from: AppState; to: AppState } | null = null
-      setState((s) => {
-        const f = follower.current
-        if (!s || !f) return s
-        if (done?.from === s) return done.to
-        const to = parseState(f.received(patch, n, savedState(s)), { drafts: true }) ?? s
-        done = { from: s, to }
-        return to
-      })
-    })
-    return () => {
-      offApplied()
-      offPatched()
-    }
-  }, [])
-  useEffect(() => {
-    if (!state) return
-    const timer = setTimeout(() => {
-      const out = follower.current?.sending(savedState(state))
-      if (out) window.oyakata.sendStatePatch(out.n, out.patch)
-    }, STATE_SEND_MS)
-    return () => clearTimeout(timer)
-  }, [state])
+  const { elsewhere } = useStateSync(state, setState, visits, setFocusedPaneId)
   // Once the first panes are up, a pane not seen before is a new one (see Pane).
   const loaded = state !== null
   useEffect(() => {
-    if (loaded) panesShown = true
+    if (loaded) markPanesShown()
   }, [loaded])
   // A notification clicked while the window was folded, or a conversation opened from the command
   // line as the page loaded: its session is shown once the page is up.
@@ -439,17 +349,9 @@ export function App() {
   }, [toShow, state])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
-  // A new worktree's setup command, when its project has one: run in a shell beside the session
-  // that works there (see terminals.runSetup).
-  const setUpWorktree = (sessionId: string, tree: SessionWorktree, from?: string) => {
-    const settings = stateRef.current?.settings
-    const setup = worktreeSetup(settings, from ? [tree.root, from] : [tree.root], window.oyakata.platform)
-    if (!setup) return
-    const shellId = newId('s')
-    const launch = setupLaunch(setup.command, window.oyakata.platform, shellLaunch(settings))
-    terminals.runSetup(sessionId, shellId, { ...launch, worktree: tree }, setup.wait === true)
-    update((s) => shellBeside(s, sessionId, { title: t('Setup: {branch}', { branch: tree.branch }), id: shellId })?.state ?? s)
-  }
+  // Remember each session's vendor conversation so the next launch resumes it.
+  const stateRef = useRef<AppState | null>(null)
+  stateRef.current = state
   // Succeeded: its shell has nothing more to show.
   useEffect(
     () =>
@@ -459,113 +361,8 @@ export function App() {
       }),
     [update],
   )
-  // Sessions' folders that are not there: a worktree taken away outside the app (`git worktree
-  // remove`), a folder moved or renamed, a drive not connected. Looked for at the start,
-  // whenever the window comes back to the front, and every few seconds.
-  const [goneFolders, setGoneFolders] = useState<ReadonlySet<string>>(new Set())
-  const folderPaths = state ? [...new Set(state.sessions.flatMap((s) => (s.draft || s.archived ? [] : [sessionFolder(s)])))].sort().join('\n') : ''
-  useEffect(() => {
-    const paths = folderPaths ? folderPaths.split('\n') : []
-    let live = true
-    // One look at a time; none while the window is hidden (it looks again when it comes back).
-    let looking = false
-    const look = () => {
-      if (looking || document.hidden) return
-      looking = true
-      void window.oyakata.missingFolders(paths).then((gone) => {
-        looking = false
-        if (!live) return
-        setGoneFolders((before) => (before.size === gone.length && gone.every((g) => before.has(g)) ? before : new Set(gone)))
-      })
-    }
-    look()
-    if (!paths.length) return
-    const timer = setInterval(look, WORKTREE_LOOK_MS)
-    window.addEventListener('focus', look)
-    document.addEventListener('visibilitychange', look)
-    const stop = terminals.onStatus((_id, status) => status === 'exited' && look())
-    return () => {
-      live = false
-      clearInterval(timer)
-      window.removeEventListener('focus', look)
-      document.removeEventListener('visibilitychange', look)
-      stop()
-    }
-  }, [folderPaths])
-  const folderGone = useCallback((s: Session) => !s.draft && goneFolders.has(sessionFolder(s)), [goneFolders])
-  // A session whose folder comes back (a drive connected again, a folder put back) starts
-  // again, as it would have: its start was refused while the folder was not there.
-  const wasGone = useRef<ReadonlySet<string>>(new Set())
-  useEffect(() => {
-    const before = wasGone.current
-    wasGone.current = goneFolders
-    if (!state) return
-    for (const s of state.sessions) {
-      if (!s.draft && !s.archived && before.has(sessionFolder(s)) && !goneFolders.has(sessionFolder(s)) && terminals.refusedForMissingFolder(s.id) && terminals.looksAfter(s.id)) terminals.restart(s)
-    }
-    // Only when the folders found missing change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [goneFolders])
-  // The pull requests of the sessions' branches (sessions in a worktree, which know their branch):
-  // looked up at the start, every two minutes and when the window comes back, never while hidden.
-  const [pulls, setPulls] = useState<Record<string, Record<string, PullRequest>>>({})
-  const readChecksRef = useRef<(items: { root: string; number: number }[]) => void>(() => {})
-  const pullRoots = state ? [...new Set(state.sessions.flatMap((s) => (s.worktree?.branch && !s.draft ? [s.worktree.root] : [])))].sort().join('\n') : ''
-  useEffect(() => {
-    if (!pullRoots) return
-    const roots = pullRoots.split('\n')
-    let live = true
-    let last = 0
-    const look = (force: boolean) => {
-      if (document.hidden || (!force && Date.now() - last < PULL_REQUEST_LOOK_MS)) return
-      last = Date.now()
-      void window.oyakata.pullRequests(roots).then((found) => {
-        if (!live) return
-        setPulls(found)
-        // With them, the checks of the open ones (only those of sessions' branches).
-        readChecksRef.current(openPullRequests(stateRef.current?.sessions ?? [], found))
-      })
-    }
-    look(true)
-    const timer = setInterval(() => look(false), PULL_REQUEST_LOOK_MS)
-    const onBack = () => look(false)
-    window.addEventListener('focus', onBack)
-    document.addEventListener('visibilitychange', onBack)
-    return () => {
-      live = false
-      clearInterval(timer)
-      window.removeEventListener('focus', onBack)
-      document.removeEventListener('visibilitychange', onBack)
-    }
-  }, [pullRoots])
-  const pullRequestOf = useCallback((s: Session) => (s.worktree?.branch ? pulls[s.worktree.root]?.[s.worktree.branch] : undefined), [pulls])
-  // The checks (CI) of the open ones, read with them; while some run and the session is shown in a
-  // pane here, every minute too. Never while the window is hidden.
-  const [checks, setChecks] = useState<Record<string, PullRequestCheck[]>>({})
-  const readChecks = useCallback((items: { root: string; number: number }[]) => {
-    if (items.length) void window.oyakata.pullRequestChecks(items).then((found) => setChecks((before) => ({ ...before, ...found })))
-  }, [])
-  const checksOf = useCallback((s: Session) => {
-    const pr = pullRequestOf(s)
-    return pr && s.worktree ? checks[`${s.worktree.root}\n${pr.number}`] : undefined
-  }, [pullRequestOf, checks])
-  const shownHereIds = state ? new Set(panesOf(activeWorkbench(state).layout).flatMap((pane) => (pane.sessionId ? [pane.sessionId] : []))) : new Set<string>()
-  const runningChecks = state
-    ? openPullRequests(state.sessions, pulls, shownHereIds)
-        .map((i) => `${i.root}\n${i.number}`)
-        .filter((key) => checks[key]?.some((c) => c.state === 'pending'))
-        .sort()
-        .join('\t')
-    : ''
-  readChecksRef.current = readChecks
-  useEffect(() => {
-    if (!runningChecks) return
-    const items = runningChecks.split('\t').map((key) => ({ root: key.slice(0, key.lastIndexOf('\n')), number: Number(key.slice(key.lastIndexOf('\n') + 1)) }))
-    const timer = setInterval(() => {
-      if (!document.hidden) readChecks(items)
-    }, CHECKS_RUNNING_LOOK_MS)
-    return () => clearInterval(timer)
-  }, [runningChecks, readChecks])
+  const { folderGone, setGoneFolders } = useGoneFolders(state)
+  const { setPulls, pullRequestOf, checksOf, readChecks } = usePullRequests(state, stateRef)
   // Each session's status, as where it runs keeps it. What a change calls for (unread, the
   // computer's notification, "Last updated") is decided by the main process (see main/attention.ts).
   useEffect(() => terminals.onStatus((id, status) => setStatuses((prev) => ({ ...prev, [id]: status }))), [])
@@ -598,9 +395,6 @@ export function App() {
     window.oyakata.setBadge(unread, unread ? countBadge(unread) : null, t('{n} unread', { n: unread }))
   }, [unread])
 
-  // Remember each session's vendor conversation so the next launch resumes it.
-  const stateRef = useRef<AppState | null>(null)
-  stateRef.current = state
   // The browser pages whose tab was closed, to open again (Ctrl+Shift+T). Kept in memory only: not saved.
   const closedPages = useRef<{ seen: BrowserPage[] | undefined; list: string[] }>({ seen: undefined, list: [] })
   const browserPagesNow = state?.browserPages
@@ -709,72 +503,8 @@ export function App() {
       }),
     [update],
   )
-  // A scheduled task's runs the main process asked this window to start (see scheduledTasks.ts).
-  useEffect(() => {
-    let taking = false
-    const take = async () => {
-      if (taking) return
-      taking = true
-      try {
-        for (;;) {
-          const starts = await window.oyakata.scheduledStarts()
-          if (!starts.length) break
-          for (const s of starts) {
-            const result = await startScheduledRef.current(s.task).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
-            window.oyakata.scheduledStarted(s.n, result)
-          }
-        }
-      } finally {
-        taking = false
-      }
-    }
-    void take()
-    return window.oyakata.onScheduledWaiting(() => void take())
-  }, [])
-  const startScheduledRef = useRef<(task: ScheduledTask) => Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>>(async () => ({ ok: false, error: 'The app is still loading' }))
-  /**
-   * A scheduled task's run: a new session in its folder (in a new worktree if it asks for one),
-   * with the task's options, listed (in no pane, so nothing shown changes), unread, and started at
-   * once with the task's prompt. Said by the computer too when the window is not in front.
-   */
-  startScheduledRef.current = async (task) => {
-    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-    for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
-    const current = stateRef.current
-    if (!current) return { ok: false, error: 'The app is still loading' }
-    if ((await window.oyakata.missingFolders([task.cwd])).length) return { ok: false, error: `The folder is not there: ${task.cwd}` }
-    let cwd = task.cwd
-    let worktree: SessionWorktree | undefined
-    if (task.worktree) {
-      const made = await window.oyakata.createWorktree(cwd, worktreeOptions(stateRef.current?.settings))
-      if (!made.ok) return { ok: false, error: `The worktree could not be made: ${made.error}` }
-      worktree = { root: made.root, path: made.path, branch: made.branch }
-      cwd = made.cwd
-    } else {
-      worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
-    }
-    const wantedWith = (settings: AppState['settings']) => ({ ...newSessionDefaults(settings, task.vendor), ...task.launch })
-    const launch =
-      task.vendor === 'shell'
-        ? undefined
-        : await launchToStartAfterReading(
-            task.vendor,
-            () => window.oyakata.defaultPermission(task.vendor, cwd),
-            () => ({ settings: (stateRef.current ?? current).settings, launch: wantedWith((stateRef.current ?? current).settings) }),
-          )
-    const view = newSessionView(current.settings, task.vendor)
-    const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now(), view }
-    const { session } = addStartedSession(stateRef.current ?? current, '', input)
-    update((s) => addStartedSession(s, '', input).state)
-    window.oyakata.setUnread(session.id, true)
-    if (task.worktree && worktree) setUpWorktree(session.id, worktree, task.cwd)
-    terminals.startHidden(session)
-    terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [] })
-    if (!document.hasFocus()) {
-      window.oyakata.notify({ sessionId: session.id, title: t('Scheduled: {name}', { name: task.name }), body: t('Started in {folder}', { folder: folderName(cwd) }) })
-    }
-    return { ok: true, sessionId: session.id }
-  }
+  useScheduledStarts(stateRef, update)
+  useHeldRelease()
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
   const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
   const openChatEditorRef = useRef<(file: OpenChatEditor) => void>(() => {})
@@ -801,239 +531,9 @@ export function App() {
       offReopen()
     }
   }, [])
-  // What a phone asked this window to do in a session's terminal: send a message, type keys, or
-  // stop (Esc), as the chat here does. A session not drawn here is taken up first, unseen.
-  useEffect(() => {
-    let taking = false
-    const take = async () => {
-      if (taking) return
-      taking = true
-      try {
-        for (;;) {
-          const acts = await window.oyakata.phoneActs()
-          if (!acts.length) break
-          for (const a of acts) {
-            const since = Date.now()
-            // A message from another session not typed in: the main process is told why (see typeMail).
-            const report = (done: boolean | 'unsure') => {
-              const why = done === false && a.act.kind === 'mail' ? (terminals.mailNotTypedWhy(a.sessionId, since) ?? 'drawing') : undefined
-              window.oyakata.phoneActDone(a.n, done, why)
-            }
-            const doing = doPhoneAct(a.sessionId, a.act).catch(() => false as const)
-            // One typed into Claude Code's turn under way is done once seen sent, which may take
-            // minutes (a screen of its own over its input box): the acts after it go meanwhile.
-            if (a.act.kind === 'mail' && a.act.midTurn) void doing.then(report)
-            else report(await doing)
-          }
-        }
-      } finally {
-        taking = false
-      }
-    }
-    void take()
-    return window.oyakata.onPhoneActsWaiting(() => void take())
-  }, [])
-  const doPhoneAct = async (sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct): Promise<boolean | 'unsure'> => {
-    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-    for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
-    const session = stateRef.current?.sessions.find((s) => s.id === sessionId)
-    if (!session) return false
-    // Drawn here or not, it may only now be taking the terminal up (a window just made again).
-    if (!terminals.drawsHere(sessionId)) terminals.startHidden(session)
-    for (let i = 0; i < 100 && (!terminals.drawsHere(sessionId) || terminals.statusOf(sessionId) === 'not-started'); i++) await wait(100)
-    if (!terminals.drawsHere(sessionId)) return false
-    if (act.kind === 'escape') {
-      terminals.sendEscape(sessionId)
-      return true
-    }
-    if (act.kind === 'keys') return terminals.typeKeys(sessionId, act.steps)
-    // A message from another session (`oyakata session send`): only if the agent is at rest now, or
-    // (Claude Code at work) into the turn under way, its input box free.
-    if (act.kind === 'mail') return terminals.typeMail(sessionId, act.text, session.vendor, act.midTurn === true, act.checkOnly === true)
-    // Its /compact, asked from another session (`oyakata session compact`): only if the agent is at rest now.
-    if (act.kind === 'command') return terminals.typeAgentCommand(sessionId, act.text, session.vendor)
-    return terminals.sendMessage(sessionId, act.text, session.vendor)
-  }
-  // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
-  useEffect(
-    () =>
-      window.oyakata.onCliRequest((id, sessionId, request) => {
-        if (request.kind === 'session-new') {
-          void startFromCliRef.current(request, sessionId).then(
-            (reply) => window.oyakata.answerCli(id, reply),
-            (e: unknown) => window.oyakata.answerCli(id, { ok: false, message: `oyakata: the session could not be started (${e instanceof Error ? e.message : String(e)})` }),
-          )
-          return
-        }
-        const current = stateRef.current
-        if (!current) return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: the app is still loading' })
-        if (request.kind === 'open') {
-          const { reply } = addFileTab(current, sessionId, request.file)
-          if (reply.ok) update((s) => addFileTab(s, sessionId, request.file).state)
-          return window.oyakata.answerCli(id, reply)
-        }
-        if (request.kind === 'open-change' || request.kind === 'open-changed-files') {
-          const session = current.sessions.find((s) => s.id === sessionId && s.cwd === request.folder)
-          if (!session || !workbenchForSession(current, sessionId)) {
-            return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: no workbench shows this session in that folder' })
-          }
-          if (request.kind === 'open-change') {
-            setCliChanges((pending) => new Map(pending).set(sessionId, request))
-            const result = { path: request.file.path, scope: request.scope }
-            const message = request.json ? JSON.stringify(result) : `Prepared the ${request.scope} diff for ${request.file.path} in Changes`
-            return window.oyakata.answerCli(id, { ok: true, message })
-          }
-          if (request.files.length > 0) {
-            update((s) => request.files.reduceRight((next, file) => addFileTab(next, sessionId, file).state, s))
-          }
-          const result = { files: request.files, more: request.more }
-          const message = request.json ? JSON.stringify(result) : request.files.length === 0
-            ? 'No changed files to open'
-            : `${request.files.length} changed file(s) available as tabs${request.more ? ' (more files remain)' : ''}`
-          return window.oyakata.answerCli(id, { ok: true, message })
-        }
-        const now = Date.now()
-        const { reply } = applyCliRequest(current, sessionId, request, now)
-        if (reply.ok) update((s) => applyCliRequest(s, sessionId, request, now).state)
-        window.oyakata.answerCli(id, reply)
-      }),
-    [update],
-  )
-  // `oyakata session new`: who started a session lately (for the limit on how many), and the handler.
-  const recentStarts = useRef<{ at: number; by: string }[]>([]).current
-  const startFromCliRef = useRef<(request: SessionNewRequest, callerId: string) => Promise<CliReply>>(async () => ({ ok: false, message: 'oyakata: the app is still loading' }))
-  /**
-   * A session started from another (`oyakata session new`): checked against the rules (how many
-   * lately, how loose), made in its folder (in a new worktree, or one there already), added as a
-   * tab beside its caller without changing what is shown, unread, and started at once.
-   */
-  startFromCliRef.current = async (request, callerId) => {
-    const current = stateRef.current
-    if (!current) return { ok: false, message: 'oyakata: the app is still loading' }
-    const caller = current.sessions.find((s) => s.id === callerId)
-    if (!caller) return { ok: false, message: 'oyakata: this session is no longer in the app' }
-    const at = Date.now()
-    const refusal = sessionNewRefusal(recentStarts, callerId, at)
-    if (refusal) return { ok: false, message: refusal }
-    // Counted at once, before anything is waited for, so requests sent together each see the
-    // others; taken back when no session comes of it.
-    const mark = { at, by: callerId }
-    recentStarts.splice(0, recentStarts.length, ...recentStarts.filter((r) => at - r.at < 60_000), mark)
-    let started = false
-    try {
-      // An agent read as ended leaves the shell it ran in: whatever runs the command there now
-      // is not the agent (the shell itself also says so; see CLI_AGENT_ENDED_VAR).
-      const asked = terminals.statusOf(callerId) === 'exited' ? { ...request, callerEnded: true as const } : request
-      const reply = await startFromCli(asked, caller, current)
-      started = reply.ok
-      return reply
-    } finally {
-      const counted = recentStarts.indexOf(mark)
-      if (!started && counted >= 0) recentStarts.splice(counted, 1)
-    }
-  }
-  /** Makes and starts the session `oyakata session new` asked for, once it may (see startFromCliRef). */
-  const startFromCli = async (request: SessionNewRequest, caller: Session, current: AppState): Promise<CliReply> => {
-    const callerId = caller.id
-    const vendor = request.agent
-    // A report is typed into the caller: in a shell, it would run as a command.
-    if (request.report && caller.vendor === 'shell') return { ok: false, message: 'oyakata: --report tells an agent; this session is a shell' }
-    const defaults = newSessionDefaults(current.settings, vendor)
-    // Each agent's own default, as its settings set it: the caller's runs in it when none was
-    // chosen, and the new one starts in it when the app passes none.
-    const [callerDefault, startedDefault] = await Promise.all([
-      window.oyakata.defaultPermission(caller.vendor, caller.cwd),
-      window.oyakata.defaultPermission(vendor, request.cwd ?? caller.cwd),
-    ])
-    const permission = sessionNewPermission(caller, request, defaults, { caller: callerDefault, started: startedDefault }, allowsSkippingPermissions(current.settings))
-    if ('error' in permission) return { ok: false, message: permission.error }
-    let cwd = request.cwd ?? caller.cwd
-    // One given with --cwd was found there already; the caller's own may have gone since.
-    if ((await window.oyakata.missingFolders([cwd])).length) return { ok: false, message: `oyakata: the folder is not there: ${cwd}` }
-    let worktree: SessionWorktree | undefined
-    if (request.worktree === 'new') {
-      const made = await window.oyakata.createWorktree(cwd, worktreeOptions(stateRef.current?.settings))
-      if (!made.ok) return { ok: false, message: `oyakata: the worktree could not be made: ${made.error}` }
-      worktree = { root: made.root, path: made.path, branch: made.branch }
-      cwd = made.cwd
-    } else if (request.worktree) {
-      const want = request.worktree
-      const list = await window.oyakata.listWorktrees(cwd)
-      const found = list?.worktrees.find((w) => folderName(w.path) === want || (isFolderIn(want, w.path) && isFolderIn(w.path, want)))
-      if (!list || !found) {
-        const there = list?.worktrees.map((w) => folderName(w.path)).join(', ')
-        return { ok: false, message: `oyakata: no worktree "${want}" in the repository of ${cwd}${there ? ` (there are: ${there})` : ''}` }
-      }
-      worktree = { root: list.root, path: found.path, branch: found.branch, existing: true }
-      cwd = found.path
-    } else {
-      // A folder in a worktree there already: kept as such, never deleted with the session.
-      worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
-    }
-    // Decided again on the settings as they are now and the agent's own default where it runs: a worktree
-    // is another folder, and the settings may have changed while all this was read.
-    const ranIn = vendor === 'shell' ? {} : await window.oyakata.defaultPermission(vendor, cwd)
-    // Everything else is taken now, after the last wait, from one state.
-    const latest = stateRef.current ?? current
-    const latestDefaults = newSessionDefaults(latest.settings, vendor)
-    const finalPermission = sessionNewPermission(caller, request, latestDefaults, { caller: callerDefault, started: ranIn }, allowsSkippingPermissions(latest.settings))
-    if ('error' in finalPermission) {
-      // A worktree made for this request is not left behind. Taken away without discarding anything: work
-      // written in it since stays (and says so); the branch goes only if git finds it merged, so commits made on it stay.
-      if (request.worktree === 'new' && worktree) {
-        const removed = await window.oyakata.removeWorktree(worktree.root, worktree.path, worktree.branch)
-        if (!removed.ok) return { ok: false, message: `${finalPermission.error} (the worktree made for it is still there: ${worktree.path})` }
-        // Only the branch stays: git did not find it merged, so it holds commits (or something else is on it).
-        if (removed.branch === 'kept-unmerged') return { ok: false, message: `${finalPermission.error} (its branch ${worktree.branch} was kept: it is not merged)` }
-      }
-      return { ok: false, message: finalPermission.error }
-    }
-    const launch = vendor === 'shell' ? undefined : { ...latestDefaults, ...(finalPermission.permission ? { permission: finalPermission.permission } : {}) }
-    const view = newSessionView(latest.settings, vendor, request.view)
-    const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now(), view }
-    const { session } = addStartedSession(stateRef.current ?? current, callerId, input)
-    update((s) => addStartedSession(s, callerId, input).state)
-    // Unread until it is looked at: the main process keeps the mark.
-    window.oyakata.setUnread(session.id, true)
-    if (request.worktree === 'new' && worktree) setUpWorktree(session.id, worktree, request.cwd ?? caller.cwd)
-    terminals.startHidden(session)
-    if (request.message) terminals.sendWhenReady(session.id, request.message, undefined, { vendor, attachments: [] })
-    // Seen at once in the window (an unread tab and row); from elsewhere, said by the computer too.
-    if (!document.hasFocus()) {
-      window.oyakata.notify({ sessionId: session.id, title: t('{caller} started {title}', { caller: caller.title, title: session.title }), body: t('In {folder}', { folder: folderName(cwd) }) })
-    }
-    const mode = launch?.permission ? permissionChoices(vendor).find((c) => c.id === launch.permission)?.label : undefined
-    const where = worktree ? (worktree.existing ? `, in the worktree ${folderName(worktree.path)}` : `, in a new worktree ${folderName(worktree.path)} (branch ${worktree.branch})`) : ''
-    const how = [vendorById(vendor).label, mode].filter(Boolean).join(', ')
-    const reports = request.report ? '; it tells this session each time it finishes a turn or waits for a person' : ''
-    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${finalPermission.note ? `; ${finalPermission.note}` : ''}${reports}`, started: session.id }
-  }
-  // Names given with Claude Code's `/rename` show on the tab (the later of that and the command wins).
-  const [claudeNames, setClaudeNames] = useState<ClaudeNames>({ chosen: [], current: [] })
-  const claudeNamesRef = useRef(claudeNames)
-  claudeNamesRef.current = claudeNames
-  useEffect(() => {
-    void window.oyakata.claudeNames().then(setClaudeNames)
-    return window.oyakata.onClaudeNames(setClaudeNames)
-  }, [])
-  // Also when a session learns its conversation ID, after the names arrived.
-  const conversationKey = state?.sessions.map((s) => s.vendorSessionId ?? '').join(',')
-  useEffect(() => {
-    if (conversationKey !== undefined) update((s) => applyChosenNames(s, claudeNames.chosen))
-  }, [claudeNames, conversationKey, update])
-  const [codexNames, setCodexNames] = useState<[string, string][]>([])
-  useEffect(() => {
-    let received = false
-    const off = window.oyakata.onCodexNames((names) => {
-      received = true
-      setCodexNames(names)
-    })
-    void window.oyakata.codexNames().then((names) => { if (!received) setCodexNames(names) })
-    return () => { received = true; off() }
-  }, [])
-  useEffect(() => {
-    if (conversationKey !== undefined) update((s) => applyCodexThreadNames(s, codexNames))
-  }, [codexNames, conversationKey, update])
+  usePhoneActs(stateRef)
+  useCliRequests(stateRef, update, setCliChanges)
+  const { claudeNamesRef } = useAgentNames(state, update)
 
   // Esc in a chat stops that chat's agent while it works, whichever pane has the focus. It
   // comes after the chat's own uses of Esc (closing a picker), which mark the key as taken, and
@@ -1077,9 +577,13 @@ export function App() {
     })
   }, [shown])
 
+  const archiveFinishedRef = useRef<(sessions: Session[]) => void>(() => {})
+  useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
   if (!state || !active || !activePane) return <div className="loading">{t('Loading…')}</div>
   // Every text below is drawn in this language (see i18n.ts).
   setLanguage(resolvedLanguage(state.settings, systemLanguage()))
+  setShortcutChoices(state.settings?.shortcutKeys)
+  setCustomAgents(state.settings?.customAgents)
 
   const wb = active
   const sessionsById = new Map(state.sessions.map((s) => [s.id, s]))
@@ -1430,65 +934,7 @@ export function App() {
     onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
-    onDraftStart: async (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue): Promise<string | null> => {
-      if (!session.cwd) return null
-      // In a worktree of its own: made first, and the session runs there. A failure is said on the page.
-      let worktree: (SessionWorktree & { cwd: string }) | undefined
-      if (useWorktree) {
-        const typedLink = choice?.githubLink?.trim()
-        const pullRequest = choice?.mode === 'pullRequest' ? pullRequestAsked(choice.pullRequest) : null
-        const pullRequestUrl = pullRequest?.repo ? `https://github.com/${pullRequest.repo}/pull/${pullRequest.number}` : undefined
-        const link = githubWorkItem(typedLink || pullRequestUrl)
-        if (typedLink && !link) return t('Enter a GitHub issue or pull request URL.')
-        // On a branch that is there (worked on as it is), or on a new one.
-        if (choice?.mode === 'branch' && !choice.branch) return t('Choose the branch to work on.')
-        if (choice?.mode === 'pullRequest' && !pullRequest) return t('Type a pull request’s number (#42) or its address.')
-        const chosen = choice?.mode === 'branch'
-          ? { branch: choice.branch }
-          : choice?.mode === 'pullRequest'
-            ? { pullRequest: choice.pullRequest }
-            : { name: choice?.name, from: choice?.from, commit: choice?.commit }
-        if (worktreeAttempts.get(session.id)?.creating) return null
-        const attempt = { message, view, attachments, choice, creating: true }
-        keepWorktreeAttempt(session.id, attempt)
-        const made = await window.oyakata.createWorktree(session.cwd, { ...worktreeOptions(stateRef.current?.settings), ...chosen })
-          .catch(() => ({ ok: false, error: 'Could not create the worktree.' } as const))
-        // Closing the draft cancels the launch, even if Git has already begun making the checkout.
-        if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
-          if (made.ok) void window.oyakata.removeWorktree(made.root, made.path, made.branch, { dropBranch: true })
-          return null
-        }
-        if (!made.ok) {
-          const error = t(made.error)
-          keepWorktreeAttempt(session.id, { ...attempt, creating: false, error })
-          return error
-        }
-        keepWorktreeAttempt(session.id)
-        worktree = { cwd: made.cwd, root: made.root, path: made.path, branch: made.branch, ...(made.keepsBranch ? { keepsBranch: true as const } : {}) }
-        if (link) worktree.githubLink = link.url
-      } else {
-        // A folder in a worktree there already: the session keeps which repository and branch it is
-        // (it never deletes that worktree).
-        const found = await window.oyakata.worktreeOf(session.cwd)
-        if (found) worktree = { ...found, cwd: session.cwd }
-      }
-      // With running without asking forbidden, an agent that starts in that mode by itself is told one.
-
-      const pinned = await launchToStartAfterReading(
-        session.vendor,
-        () => window.oyakata.defaultPermission(session.vendor, worktree?.cwd ?? session.cwd),
-        () => ({ settings: stateRef.current?.settings, launch: stateRef.current?.sessions.find((s) => s.id === session.id)?.launch }),
-      )
-      if (pinned !== stateRef.current?.sessions.find((s) => s.id === session.id)?.launch) update((s) => updateDraft(s, session.id, { launch: pinned }))
-      update((s) => startDraft(s, session.id, { message, view, worktree }))
-      if (session.launch?.model) window.oyakata.rememberModel(session.vendor, session.launch.model)
-      // Before the pane draws the session, so one that waits for it does not start first.
-      if (useWorktree && worktree) setUpWorktree(session.id, worktree, session.cwd)
-      // The first message, with its attached files, goes in once the agent has started and gone quiet.
-      if (message.trim() || attachments.length) terminals.sendWhenReady(session.id, message, undefined, { vendor: session.vendor, attachments })
-      else setTimeout(() => terminals.focusSession(session.id), 0)
-      return null
-    },
+    onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
     onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
     folderGone,
     onRemove: (session: Session) => {
@@ -1499,7 +945,7 @@ export function App() {
       if (!tree) return null
       const made = await window.oyakata.makeWorktreeAgain(tree.root, tree.path, tree.branch)
       if (!made.ok) return made.error
-      setUpWorktree(session.id, tree)
+      setUpWorktree(stateRef, update, session.id, tree)
       // Its folder is back: the session starts again, as for any folder that comes back.
       setGoneFolders((before) => {
         const next = new Set(before)
@@ -1589,57 +1035,7 @@ export function App() {
       if (!found) return null
       return () => goTo(found.id, state.workbenches.find((w) => paneHolding(w.layout, found.id))?.id ?? null)
     },
-    onRewind: async (session: Session, req: RewindRequest): Promise<string | null> => {
-      // As things are now, not as when the menu opened: a turn begun since is never stopped by a
-      // rewind. And one rewind at a time for a session.
-      const now = terminals.statusOf(session.id)
-      if (now === 'working' || now === 'needs-approval' || now === 'background' || rewinding.current.has(session.id)) return t('Available when the chat is idle')
-        if (req.vendor === 'codex') {
-          if (isCompacting(session.id)) return t('Available when the chat is idle')
-          const current = stateRef.current
-          if (!current || current.sessions.find((s) => s.id === session.id)?.vendorSessionId !== session.vendorSessionId) return null
-          const id = newId('s')
-          const title = t('{title} (fork)', { title: session.title })
-          if (req.text.trim()) addToChatDraft(id, req.text)
-          update((s) => forkCodexChat(s, session.id, title, id, req.beforeTurn)?.state ?? s)
-          return null
-        }
-        const moved = rewindConversation({ ...createInitialState(), sessions: [session] }, session.id, req.after).sessions[0]
-        if (!moved || moved === session || !session.vendorSessionId) return null
-      const conversation = session.vendorSessionId
-      rewinding.current.add(session.id)
-      try {
-        if (req.mode !== 'conversation') {
-          // Its files are put back only once it has really stopped: never under a running agent.
-          // Nor is it started again while the old one may still run: Restart, in the pane's header, does.
-          if (!(await window.oyakata.stopProcess(session.id))) {
-            return t('The session did not stop in time, so its files were not put back. Once it has, restart it from the pane header.')
-          }
-          const settings = stateRef.current?.settings
-          const res = await window.oyakata.rewindClaudeFiles({
-            command: vendorCommand(settings, session.vendor),
-            cwd: session.cwd,
-            env: vendorEnv(settings, session.vendor),
-            conversation,
-            messageId: req.messageId,
-          })
-          if (!res.ok) {
-            void terminals.continueInChat(session)
-            return res.output || t('The files could not be put back.')
-          }
-          if (req.mode === 'code') {
-            void terminals.continueInChat(session)
-            return null
-          }
-        }
-        update((s) => rewindConversation(s, session.id, req.after))
-        if (req.text.trim()) addToChatDraft(session.id, req.text)
-        void terminals.continueInChat(moved)
-        return null
-      } finally {
-        rewinding.current.delete(session.id)
-      }
-    },
+    onRewind: createRewind({ stateRef, update, rewinding }),
     onStartFresh: (session: Session) => {
       update((s) => setVendorSessionId(s, session.id, null))
       terminals.restart(session, { fresh: true })
@@ -1720,98 +1116,8 @@ export function App() {
     jumpTo({ session, status: statuses[id] ?? terminals.statusOf(id), workbenchId: holding?.id ?? null, workbenchName: holding?.name ?? '' }, highlight)
   }
 
-  const archiveSessions = (sessions: Session[]) => {
-    const at = Date.now()
-    for (const session of sessions) terminals.dispose(session.id)
-    update((s) => sessions.reduce((next, session) => archiveSession(next, session.id, at), s))
-    setArchiveUndo({ sessions, at })
-  }
-
-  const archiveWithWorktree = async (ids: readonly string[]) => {
-    if (ids.length > 1) {
-      const selected = new Set(ids)
-      const sessions = stateRef.current?.sessions.filter((s) => selected.has(s.id) && s.worktree && !s.archived && !s.draft)
-      if (sessions?.length && confirm(t('Archive {count} selected sessions? Any running processes stop. Worktree files are kept.', { count: sessions.length }))) {
-        archiveSessions(sessions)
-      }
-      return
-    }
-    const id = ids[0]
-    if (!id) return
-    const session = stateRef.current?.sessions.find((s) => s.id === id)
-    if (!session || session.archived) return
-    const tree = session.worktree
-    const dirty = tree && await window.oyakata.worktreeHasChanges(tree.root, tree.path).catch(() => false)
-    const current = stateRef.current?.sessions.find((s) => s.id === id)
-    if (!current || current.archived || current.worktree?.path !== tree?.path || current.worktree?.root !== tree?.root) return
-    const working = terminals.mayBeWorking(id)
-    const title = current.title ?? ''
-    const changes = t('The worktree of "{title}" has uncommitted changes. Archiving keeps the files.', { title })
-    const question = working ? t('"{title}" is working. Archive it anyway? It stops.', { title })
-      : t('Archive "{title}"?', { title })
-    if ((dirty || working) && !confirm(dirty ? `${changes}\n\n${question}` : question)) return
-    archiveSessions([current])
-  }
-
-  /**
-   * Removes a session (it stops). One in a worktree made for it takes the worktree and its branch
-   * with it, unless another session works there. What that would lose (changes not committed, a
-   * changed ignored file, commits in no other branch) is asked about first, before anything stops:
-   * a no to the changes leaves the session as it was; a no to the commits keeps the branch. Once it
-   * has stopped, all is looked at again as it is then (a session handed off from it meanwhile, a
-   * commit made while the question was open), and when in doubt the worktree or branch is kept.
-   */
-  /** Removes the selected sessions one after another; each still asks about its own worktree and changes. */
-  const removeSelectedWithWorktrees = async (ids: readonly string[]) => {
-    if (!confirm(t('Remove {count} selected sessions? Each one that has a worktree asks before its files go.', { count: ids.length }))) return
-    for (const id of ids) await removeWithWorktree(id)
-  }
-
-  const removeWithWorktree = async (id: string) => {
-    const session = (stateRef.current ?? state).sessions.find((s) => s.id === id)
-    if (!session) return
-    const first = worktreeToDelete((stateRef.current ?? state).sessions, session)
-    if (!first) {
-      terminals.dispose(id)
-      update((s) => removeSession(s, id))
-      return
-    }
-    const askChanges = (files: string[]) =>
-      confirm(t('The worktree of "{title}" has changes that are not committed ({files}). Delete them too?', { title: session.title, files: fileList(files) }))
-    // A branch that was there before its worktree stays: nothing is asked about it.
-    const askBranch = () => !first.keepsBranch && confirm(t('The branch {branch} has commits that are in no other branch. Delete it anyway?', { branch: first.branch }))
-    const before = await window.oyakata.worktreeState(first.root, first.path, first.branch)
-    const changed = [...before.changes, ...before.ignored]
-    if (changed.length && !askChanges(changed)) return
-    const branchAgreed = before.unmerged === true && askBranch()
-    // Its process ends first: Windows will not delete a folder in use.
-    await terminals.disposeWhenStopped(id)
-    // As things are now: another session may have come into the worktree meanwhile.
-    const now = stateRef.current
-    const tree = now ? worktreeToDelete(now.sessions, now.sessions.find((s) => s.id === id) ?? session) : null
-    if (!tree) {
-      update((s) => removeSession(s, id))
-      return
-    }
-    const lost = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
-    const changedNow = [...lost.changes, ...lost.ignored]
-    // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
-    if (changedNow.some((f) => !changed.includes(f)) && !askChanges(changedNow)) return
-    // Committed meanwhile: asked now. Not found out: kept unless git finds it merged.
-    const dropBranch = !tree.keepsBranch && (lost.unmerged === false || (lost.unmerged === true && (before.unmerged === true ? branchAgreed : askBranch())))
-    let removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: changedNow.length > 0, dropBranch })
-    // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
-    if (!removed.ok && removed.reason === 'changes') {
-      const again = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
-      if (!askChanges([...again.changes, ...again.ignored])) return
-      removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: true, dropBranch })
-    }
-    if (!removed.ok) {
-      alert(t('The worktree could not be deleted: {error}', { error: removed.reason === 'error' ? (removed.error ?? '') : '' }))
-      return
-    }
-    update((s) => removeSession(s, id))
-  }
+  const { archiveSessions, archiveWithWorktree, removeSelectedWithWorktrees, removeWithWorktree } = createSessionRemoval({ stateRef, state, update, setArchiveUndo })
+  archiveFinishedRef.current = archiveSessions
 
   /** Shows a session found in the jump palette: where a workbench holds it, else in the focused pane. */
   const jumpTo = (item: JumpItem, highlight = true) => goTo(item.session.id, item.workbenchId, highlight && showsChat(item.session))
@@ -2218,7 +1524,7 @@ export function App() {
       <UsageBar state={state} update={update} />
       <ImageViewer />
       {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
-      {overlay === 'shortcuts' && <ShortcutSheet onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}
+      {overlay === 'shortcuts' && <ShortcutSheet choices={state.settings?.shortcutKeys} onChoose={(shortcutKeys) => update((s) => updateSettings(s, { shortcutKeys }))} onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}
       {overlay === 'resources' && (
         <SessionResources
           sessions={state.sessions}
@@ -2339,1068 +1645,4 @@ export function App() {
     </div>
   )
   return <RequestedChangeContext.Provider value={changeToShow}>{view}</RequestedChangeContext.Provider>
-}
-
-type PaneProps = {
-  commandPreviewsFor: (sessionId: string, paneId: string) => ReactNode
-  workbenchId: string
-  sessionsById: Map<string, Session>
-  /** The scheduled task chosen on its page ('new' for one being made), or none. */
-  scheduledChosen: string | null
-  onChooseScheduled: (id: string | null) => void
-  /** Shows a session wherever it is (a scheduled run's). */
-  onOpenSession: (id: string) => void
-  folders: string[]
-  onNewHere: (paneId: string) => void
-  onNewTabSearch: (paneId: string, mode: NewTabSearch, query: string) => void
-  onNewShellDraft: (paneId: string) => void
-  defaultSessionView: SessionView
-  defaultSessionAgent: VendorId
-  worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>
-  worktreeDraft?: { id: string; name: string }
-  onDraftVendor: (session: Session, vendor: VendorId) => void
-  onSetDefaultAgent: (vendor: VendorId) => void
-  onDraftFolder: (session: Session, cwd: string) => void
-  onDraftOptions: (session: Session, launch: LaunchOptions) => void
-  /** Starts a draft; resolves to why it could not (making its worktree failed), or null. */
-  onDraftStart: (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
-  onDraftWorktree: (session: Session, on: boolean) => void
-  onDraftCancel: (session: Session) => void
-  /** Whether a session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
-  folderGone: (session: Session) => boolean
-  /** Asks, then removes a session (with its worktree when it was made for it). */
-  onRemove: (session: Session) => void
-  /** A session's worktree taken away outside the app, made again where it was: why it could not be, or null. */
-  onMakeWorktreeAgain: (session: Session) => Promise<string | null>
-  /** Asks for the folder a session's folder became, moves the session there and starts it. */
-  onMoveFolder: (session: Session) => void
-  statusOf: (sessionId: string) => SessionStatus
-  focusedId: string
-  drag: DragSource | null
-  onFocus: (paneId: string) => void
-  onDragStart: (source: DragSource) => void
-  onDragEnd: () => void
-  onDrop: (paneId: string, side: DropSide) => void
-  onSplit: (paneId: string, side: 'right' | 'bottom') => void
-  onClose: (paneId: string) => void
-  onResize: (splitId: string, index: number, delta: number) => void
-  onStartFresh: (session: Session) => void
-  /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
-  onRewind: (session: Session, req: RewindRequest) => Promise<string | null>
-  openSessionNamed?: (name: string) => (() => void) | null
-  /** Starts the sign-in of the agent of a session, when it no longer works. */
-  onSignIn: (session: Session) => void
-  /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
-  onSetupRetry: (sessionId: string) => void
-  onSetupSkip: (sessionId: string) => void
-  onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
-  onContinueIn: (session: Session, form: ContinueIn) => void
-  onHandOff: (session: Session, vendor: VendorId) => void
-  commandFor: (vendor: VendorId) => string
-  /** Whether an agent is in the new session list (see the settings). */
-  shownFor: (vendor: VendorId) => boolean
-  recentModels?: NonNullable<AppState['settings']>['recentModels']
-  onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
-  onSetView: (session: Session, view: SessionView) => void
-  onRename: (session: Session, title: string) => void
-  onToggleChatPin: (sessionId: string) => void
-  onActivate: (paneId: string, sessionId: string) => void
-  onCloseTab: (paneId: string, sessionId: string) => void
-  onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => void
-  /** The terminal being searched, and how many times Ctrl+F asked (to give the box the keyboard again). */
-  search: { sessionId: string; n: number } | null
-  onCloseSearch: () => void
-  onCloseOtherTabs: (paneId: string, sessionId: string) => void
-  onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => void
-  /** Gives every pane the same size, once. */
-  onEvenPanes: () => void
-  /** Whether a pane can be closed (it is not the only one). */
-  canClosePane: boolean
-  onTabDrop: (paneId: string, index: number) => void
-  /** Files open only to be looked at: the next file opened takes their place (see openFileTab). */
-  previewFiles: ReadonlySet<string>
-  onKeepFile: (id: string) => void
-  jumpArrival: { id: string; count: number } | null
-  /** The session's folder a file is in. */
-  folderOfFile: (path: string) => string | null
-  referenceFile: (path: string) => ((firstLine: number, lastLine: number) => void) | undefined
-  /** The pages of the app's browser, by ID (see browser.tsx). */
-  pagesById: ReadonlyMap<string, BrowserPage>
-  recentLocalPages?: readonly string[]
-  onVisitBrowserAddress: (address: string) => void
-  onNewBrowserTab: (paneId: string) => void
-  pageNotes: PageNotesActions
-}
-
-/** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'worktreeAttempts' | 'worktreeDraft'>
-
-/** A split lays its children out with draggable borders between them; a pane shows a session. */
-function LayoutView(props: PaneProps & { node: LayoutNode }) {
-  const { node, ...rest } = props
-  if (node.kind === 'pane') {
-    const session = node.sessionId ? (props.sessionsById.get(node.sessionId) ?? null) : null
-    // Tabs of sessions and pages no longer there are left out; files stay.
-    const tabIds = tabsOf(node).filter((id) => isFileTab(id) || isHtmlPreviewTab(id) || isScheduledTab(id) || (isWebTab(id) ? props.pagesById.has(webTabPage(id)) : props.sessionsById.has(id)))
-    return (
-      <Pane
-        key={node.id}
-        paneId={node.id}
-        workbenchId={props.workbenchId}
-        session={session}
-        commandPreviews={session && showsChat(session) ? props.commandPreviewsFor(session.id, node.id) : null}
-        tabIds={tabIds}
-        shownFile={node.sessionId && (isFileTab(node.sessionId) || isHtmlPreviewTab(node.sessionId)) ? node.sessionId : null}
-        shownPage={node.sessionId && isWebTab(node.sessionId) && props.pagesById.has(webTabPage(node.sessionId)) ? node.sessionId : null}
-        shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
-        scheduled={{ folders: props.folders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, commandFor: props.commandFor }}
-        pagesById={props.pagesById}
-        recentLocalPages={props.recentLocalPages}
-        onVisitBrowserAddress={props.onVisitBrowserAddress}
-        onNewBrowserTab={props.onNewBrowserTab}
-        pageNotes={props.pageNotes}
-        previewFiles={props.previewFiles}
-        onKeepFile={props.onKeepFile}
-        jumpArrival={props.jumpArrival}
-        folderOfFile={props.folderOfFile}
-        referenceFile={props.referenceFile}
-        tabs={tabsOf(node).flatMap((id) => props.sessionsById.get(id) ?? [])}
-        statusOf={props.statusOf}
-        status={session ? props.statusOf(session.id) : 'not-started'}
-        focused={node.id === props.focusedId}
-        drag={props.drag}
-        onFocus={() => props.onFocus(node.id)}
-        onDragStart={props.onDragStart}
-        onDragEnd={props.onDragEnd}
-        onDrop={(side) => props.onDrop(node.id, side)}
-        onTabDrop={(index) => props.onTabDrop(node.id, index)}
-        onActivate={(sessionId) => props.onActivate(node.id, sessionId)}
-        onCloseTab={(sessionId) => props.onCloseTab(node.id, sessionId)}
-        onOpenShell={(sessionId, side, windowsShell) => props.onOpenShell(node.id, sessionId, side, windowsShell)}
-        searchRequest={session && props.search?.sessionId === session.id ? props.search.n : 0}
-        onCloseSearch={props.onCloseSearch}
-        onCloseOtherTabs={(sessionId) => props.onCloseOtherTabs(node.id, sessionId)}
-        onCloseTabsBeside={(sessionId, side) => props.onCloseTabsBeside(node.id, sessionId, side)}
-        canClosePane={props.canClosePane}
-        onEvenPanes={props.onEvenPanes}
-        onSplit={(side) => props.onSplit(node.id, side)}
-        onClose={() => props.onClose(node.id)}
-        onNewHere={() => props.onNewHere(node.id)}
-        onNewTabSearch={(mode, query) => props.onNewTabSearch(node.id, mode, query)}
-        onNewShellDraft={() => props.onNewShellDraft(node.id)}
-        draft={props}
-        onStartFresh={props.onStartFresh}
-        onSignIn={props.onSignIn}
-        onRewind={props.onRewind}
-        openSessionNamed={props.openSessionNamed}
-        onSetupRetry={props.onSetupRetry}
-        onSetupSkip={props.onSetupSkip}
-        onQuickCommands={props.onQuickCommands}
-        onContinueIn={props.onContinueIn}
-        onHandOff={props.onHandOff}
-        commandFor={props.commandFor}
-        shownFor={props.shownFor}
-        recentModels={props.recentModels}
-        onApplyOptions={props.onApplyOptions}
-        onSetView={props.onSetView}
-        onRename={props.onRename}
-        onToggleChatPin={props.onToggleChatPin}
-        folderGone={session ? props.folderGone(session) : false}
-        onRemove={props.onRemove}
-        onMakeWorktreeAgain={props.onMakeWorktreeAgain}
-        onMoveFolder={props.onMoveFolder}
-      />
-    )
-  }
-  return (
-    <div className={`split split-${node.direction}`}>
-      {node.children.map((child, i) => (
-        <SplitChild key={child.id} size={node.sizes[i]!}>
-          {i > 0 && (
-            <Divider
-              direction={node.direction}
-              onResize={(delta) => props.onResize(node.id, i - 1, delta)}
-            />
-          )}
-          <LayoutView node={child} {...rest} />
-        </SplitChild>
-      ))}
-    </div>
-  )
-}
-
-function SplitChild(props: { size: number; children: ReactNode }) {
-  return (
-    <div className="split-child" style={{ flex: `${props.size} 1 0` }}>
-      {props.children}
-    </div>
-  )
-}
-
-/** Which part of a pane the pointer is over: an edge (within a quarter of it) or the middle. */
-function dropSideAt(e: ReactDragEvent<HTMLElement>, allowEdges: boolean): DropSide {
-  if (!allowEdges) return 'center'
-  const r = e.currentTarget.getBoundingClientRect()
-  const x = (e.clientX - r.left) / r.width
-  const y = (e.clientY - r.top) / r.height
-  const edges: [DropSide, number][] = [
-    ['left', x],
-    ['right', 1 - x],
-    ['top', y],
-    ['bottom', 1 - y],
-  ]
-  const [side, distance] = edges.reduce((a, b) => (b[1] < a[1] ? b : a))
-  return distance < 0.25 ? side : 'center'
-}
-
-/**
- * In a pane, a session whose folder is not there (moved, renamed, on a drive not connected):
- * what happened, choosing the folder it became, and removing it. It starts again by itself
- * when the folder comes back.
- */
-function FolderGone(props: { session: Session; onChoose: () => void; onRemove: () => void }) {
-  const resumes = Boolean(props.session.vendorSessionId)
-  return (
-    <div className="pane-gone" role="status">
-      <h3>{t('This session’s folder is not there')}</h3>
-      <p>{t('{path} is not there: it was moved or renamed, or it is on a drive that is not connected. The session does not start, as in another folder it would work on other files.', { path: props.session.cwd })}</p>
-      <p>{t('It starts by itself when the folder is back. If it moved, choose where it is now.')}</p>
-      {resumes && <p>{t('Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in the pane header starts a new one.')}</p>}
-      <div className="pane-gone-actions">
-        <button className="mini" onClick={props.onChoose}>
-          {t('Choose the folder…')}
-        </button>
-        <button className="mini" onClick={props.onRemove}>
-          {t('Remove the session')}
-        </button>
-      </div>
-    </div>
-  )
-}
-
-/**
- * In a pane, a session whose worktree was taken away outside the app: what happened, making it
- * again where it was (on its branch, when that is still there: the session then goes on), and
- * removing the session.
- */
-/** Why the main process could not make a worktree again, in the app's language (git's own words stay as they are). */
-function whyInWords(why: string): string {
-  const branch = /^Its branch (.+) is not there either\.$/.exec(why)?.[1]
-  return branch ? t('Its branch {branch} is not there either.', { branch }) : t(why)
-}
-
-function WorktreeGone(props: { session: Session; onRemove: () => void; onMakeAgain: () => Promise<string | null> }) {
-  const tree = props.session.worktree!
-  const [making, setMaking] = useState(false)
-  const [refused, setRefused] = useState<string | null>(null)
-  const again = () => {
-    setMaking(true)
-    setRefused(null)
-    void props.onMakeAgain().then((why) => {
-      setMaking(false)
-      setRefused(why)
-    })
-  }
-  return (
-    <div className="pane-gone" role="status">
-      <h3>{t('This session’s worktree is gone')}</h3>
-      <p>{t('{path} was taken away outside Oyakata, so the session does not start: in another folder it would work on other files.', { path: tree.path })}</p>
-      {tree.branch && <p>{t('Its branch {branch} may still be there, in {repo}: made again on it, the session goes on (what was not committed went with the folder).', { branch: tree.branch, repo: folderName(tree.root) })}</p>}
-      {refused && <p className="pane-gone-why">{t('It could not be made again: {why}', { why: whyInWords(refused) })}</p>}
-      <div className="pane-gone-actions">
-        {tree.branch && (
-          <button className="mini" disabled={making} onClick={again}>
-            {making ? t('Making it again…') : t('Make it again')}
-          </button>
-        )}
-        <button className="mini" onClick={props.onRemove}>
-          {t('Remove the session')}
-        </button>
-      </div>
-    </div>
-  )
-}
-
-/** Panes shown so far, and whether the first ones are up: a pane not seen before after that is new. */
-const seenPanes = new Set<string>()
-let panesShown = false
-
-function Pane(props: {
-  paneId: string
-  workbenchId: string
-  session: Session | null
-  commandPreviews: ReactNode
-  /** Every session the pane holds, in tab order. Two or more show as tabs. */
-  tabs: Session[]
-  statusOf: (sessionId: string) => SessionStatus
-  status: SessionStatus
-  focused: boolean
-  drag: DragSource | null
-  onFocus: () => void
-  onDragStart: (source: DragSource) => void
-  onDragEnd: () => void
-  onDrop: (side: DropSide) => void
-  /** A dragged session dropped on the tab row, before the tab at `index` (or at the end). */
-  onTabDrop: (index: number) => void
-  onActivate: (sessionId: string) => void
-  onCloseTab: (sessionId: string) => void
-  onOpenShell: (sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => void
-  /** Above 0 while the shown session's terminal is being searched; each Ctrl+F counts one up. */
-  searchRequest: number
-  onCloseSearch: () => void
-  onCloseOtherTabs: (sessionId: string) => void
-  onCloseTabsBeside: (sessionId: string, side: 'left' | 'right') => void
-  onEvenPanes: () => void
-  canClosePane: boolean
-  onSplit: (side: 'right' | 'bottom') => void
-  onClose: () => void
-  /** The ＋: the New session page in this pane (a new tab when it holds sessions). */
-  onNewHere: () => void
-  onNewTabSearch: (mode: NewTabSearch, query: string) => void
-  onNewShellDraft: () => void
-  draft: DraftActions
-  onStartFresh: (session: Session) => void
-  /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
-  onRewind: (session: Session, req: RewindRequest) => Promise<string | null>
-  /** Opens the session a message came from, by its name, or null when there is none. */
-  openSessionNamed?: (name: string) => (() => void) | null
-  /** Starts the sign-in of the agent of a session, when it no longer works. */
-  onSignIn: (session: Session) => void
-  /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
-  onSetupRetry: (sessionId: string) => void
-  onSetupSkip: (sessionId: string) => void
-  onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
-  onContinueIn: (session: Session, form: ContinueIn) => void
-  onHandOff: (session: Session, vendor: VendorId) => void
-  commandFor: (vendor: VendorId) => string
-  /** Whether an agent is in the new session list (see the settings). */
-  shownFor: (vendor: VendorId) => boolean
-  recentModels?: NonNullable<AppState['settings']>['recentModels']
-  onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
-  onSetView: (session: Session, view: SessionView) => void
-  onRename: (session: Session, title: string) => void
-  onToggleChatPin: (sessionId: string) => void
-  /** The shown session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
-  folderGone: boolean
-  onRemove: (session: Session) => void
-  /** A session's worktree taken away outside the app, made again where it was: why it could not be, or null. */
-  onMakeWorktreeAgain: (session: Session) => Promise<string | null>
-  onMoveFolder: (session: Session) => void
-  /** Every tab's ID in order: sessions and files (see isFileTab). */
-  tabIds: string[]
-  /** The file shown, when the shown tab is one. */
-  shownFile: string | null
-  /** The page of the app's browser shown (its tab's ID), when the shown tab is one. */
-  shownPage: string | null
-  /** The scheduled tasks' page is the shown tab. */
-  shownScheduled: boolean
-  scheduled: Parameters<typeof ScheduledPage>[0]
-  pagesById: ReadonlyMap<string, BrowserPage>
-  recentLocalPages?: readonly string[]
-  onVisitBrowserAddress: (address: string) => void
-  onNewBrowserTab: (paneId: string) => void
-  /** Where notes on parts of a page can go, and how (see pageNotes.tsx). */
-  pageNotes: PageNotesActions
-  previewFiles: ReadonlySet<string>
-  onKeepFile: (id: string) => void
-  jumpArrival: { id: string; count: number } | null
-  folderOfFile: (path: string) => string | null
-  referenceFile: (path: string) => ((firstLine: number, lastLine: number) => void) | undefined
-}) {
-  // A pane just made (split off, or opened) comes in with a short fade; not the ones there at the start.
-  const [fresh] = useState(() => panesShown && !seenPanes.has(props.paneId))
-  seenPanes.add(props.paneId)
-  const bodyRef = useRef<HTMLDivElement>(null)
-  const headRef = useRef<HTMLElement>(null)
-  const [dropSide, setDropSide] = useState<DropSide | null>(null)
-  const [tabDropAt, setTabDropAt] = useState<number | null>(null)
-  const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
-  const [paneMenu, setPaneMenu] = useState<PaneMenuTarget | null>(null)
-  const closePaneMenu = useCallback(() => setPaneMenu(null), [])
-  // The ⋯ at the end of the header: what a pane does beyond its tabs.
-  const [moreMenu, setMoreMenu] = useState<PaneMenuTarget | null>(null)
-  const closeMoreMenu = useCallback(() => setMoreMenu(null), [])
-  // The tab whose name is being edited in place, as a workbench's is.
-  const [renaming, setRenaming] = useState<string | null>(null)
-  const renameFocus = useRef<HTMLElement | null>(null)
-  const [fileTools, setFileTools] = useState<HTMLDivElement | null>(null)
-  const closeTabMenu = useCallback(() => setTabMenu(null), [])
-  const menuSession = tabMenu ? props.tabs.find((tab) => tab.id === tabMenu.sessionId) : undefined
-  const menuIndex = menuSession ? props.tabIds.indexOf(menuSession.id) : -1
-  const auxiliaryTab = paneMenu?.tab
-  const auxiliaryIndex = auxiliaryTab ? props.tabIds.indexOf(auxiliaryTab) : -1
-  const { session } = props
-  const tabById = new Map(props.tabs.map((tab) => [tab.id, tab]))
-  // The tab shown: a session's, a file's, or a page's.
-  const shownFile = props.shownFile
-  const shownPage = props.shownPage
-  const shownTab = shownFile ?? shownPage ?? (props.shownScheduled ? SCHEDULED_TAB : null) ?? session?.id ?? null
-  // With more tabs than the row holds it scrolls sideways; the one shown stays in view.
-  useEffect(() => {
-    headRef.current?.querySelector('.tab[aria-selected="true"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-  }, [shownTab, props.tabIds.length])
-  // Two or more tabs: one of them can be dragged to an edge of this same pane to split it off.
-  const tabbed = props.tabIds.length > 1
-  // The New session page: nothing runs until it is started.
-  const isDraft = session?.draft === true
-  // Its worktree was taken away outside the app: it is not started (anywhere else either) and says
-  // so. One still running goes on as it is.
-  const gone = Boolean(session && !isDraft && props.folderGone && (props.status === 'not-started' || props.status === 'exited'))
-  const branchFolder = session && !isDraft && !gone ? session.cwd : null
-
-  // Move the session's terminal into this pane while it is shown. Only another session moves it:
-  // moving it takes the keyboard from it, and the session changes often while it runs (its last
-  // activity, its options following the agent).
-  const sessionRef = useRef(session)
-  sessionRef.current = session
-  const shownId = session && !session.draft && !gone ? session.id : null
-  useEffect(() => {
-    const el = bodyRef.current
-    const shown = sessionRef.current
-    if (!shownId || !shown || !el) return
-    terminals.attach(shown, el)
-    const ro = new ResizeObserver(() => terminals.fitSession(shownId))
-    ro.observe(el)
-    return () => {
-      ro.disconnect()
-      terminals.detach(shownId, el)
-    }
-  }, [shownId])
-
-  useEffect(() => {
-    if (!props.drag) {
-      setDropSide(null)
-      setTabDropAt(null)
-    }
-  }, [props.drag])
-
-  const isSource = props.drag?.fromPaneId === props.paneId
-  // A pane with other tabs can take its own dragged tab on an edge (to split).
-  const acceptsDrop = props.drag !== null && (!isSource || tabbed)
-  // A chat-only session (Claude Code's stream mode) is always a chat: it has no terminal.
-  const chat = showsChat(session)
-  // Back from the chat: the terminal was hidden, so fit and redraw it.
-  useEffect(() => {
-    if (session && !session.draft && !chat) terminals.showSession(session.id)
-  }, [chat, session])
-  const startDrag = (e: ReactDragEvent<HTMLElement>, sessionId: string) => {
-    e.stopPropagation()
-    e.dataTransfer.setData(DRAG_TYPE, sessionId)
-    e.dataTransfer.effectAllowed = 'move'
-    props.onDragStart({ sessionId, fromPaneId: props.paneId })
-  }
-  // The tab row (or the single header) takes drops as a new tab at the pointer.
-  const rowDrop = {
-    onDragOver: (e: ReactDragEvent<HTMLElement>) => {
-      if (!props.drag) return
-      e.preventDefault()
-      e.stopPropagation()
-      e.dataTransfer.dropEffect = 'move'
-      const at = tabIndexAt(e, props.tabIds.length)
-      if (at !== tabDropAt) setTabDropAt(at)
-    },
-    onDragLeave: () => setTabDropAt(null),
-    onDrop: (e: ReactDragEvent<HTMLElement>) => {
-      if (!props.drag) return
-      e.preventDefault()
-      e.stopPropagation()
-      props.onTabDrop(tabIndexAt(e, props.tabIds.length))
-      setTabDropAt(null)
-    },
-  }
-  // The ＋ sits right after the tabs (or among the buttons of an empty pane).
-  const paneMenuEvents = (tab: string | null) => ({
-    onContextMenu: (e: ReactMouseEvent<HTMLElement>) => {
-      e.preventDefault()
-      e.stopPropagation()
-      setPaneMenu({ tab, x: e.clientX, y: e.clientY, from: e.currentTarget })
-    },
-    onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => {
-      if (e.nativeEvent.isComposing || e.keyCode === 229) return
-      if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10') && !(tab === null && e.key === 'ArrowDown')) return
-      e.preventDefault()
-      e.stopPropagation()
-      const { left, bottom } = e.currentTarget.getBoundingClientRect()
-      setPaneMenu({ tab, x: left, y: bottom, from: e.currentTarget })
-    },
-  })
-  const newButton = (
-    <button className="tab-new" title={t('New session in this pane. Right-click for more options.')}
-      aria-label={t('New session in this pane')} aria-haspopup="menu" aria-expanded={paneMenu?.tab === null}
-      onClick={props.onNewHere} {...paneMenuEvents(null)}>
-      ＋
-    </button>
-  )
-  const canOpenShell = session && !isDraft && session.cwd && !props.folderGone
-  // The pane's own options only: what is about the session is in its tab's menu.
-  const moreActions = [
-    { label: t('Split right'), run: () => props.onSplit('right') },
-    { label: t('Split down'), run: () => props.onSplit('bottom') },
-    ...(props.canClosePane ? [{ label: t('Make the panes the same size'), run: props.onEvenPanes }] : []),
-  ]
-  const paneButtons = (
-    <button
-      className="mini icon pane-more"
-      title={t('Pane options')}
-      aria-label={t('Pane options')}
-      aria-haspopup="menu"
-      aria-expanded={moreMenu !== null}
-      onClick={(e) => {
-        const { left, bottom } = e.currentTarget.getBoundingClientRect()
-        setMoreMenu({ tab: null, x: left, y: bottom, from: e.currentTarget })
-      }}
-    >
-      ⋯
-    </button>
-  )
-
-  /** A file's tab: its name, slanted while it is only looked at (the next file opened takes its place). */
-  const fileTab = (id: string, i: number) => {
-    const html = isHtmlPreviewTab(id)
-    const path = html ? htmlPreviewPath(id) : fileTabPath(id)
-    const filename = path.split(/[\\/]/).pop() || path
-    const name = html ? t('Preview of {name}', { name: filename }) : filename
-    const on = id === shownTab
-    const preview = props.previewFiles.has(id)
-    return (
-      <div
-        key={id}
-        role="tab"
-        aria-selected={on}
-        tabIndex={on ? 0 : -1}
-        className={`tab file-tab ${on ? 'on' : ''} ${preview ? 'preview' : ''} ${tabDropAt === i ? 'drop-before' : ''}`}
-        title={preview ? `${path}\n${t('Only looked at: the next file opened takes its place. Double-click to keep it open.')}` : path}
-        onClick={() => props.onActivate(id)}
-        onDoubleClick={() => props.onKeepFile(id)}
-        {...paneMenuEvents(id)}
-        onMouseDown={(e) => {
-          // Middle click closes the tab.
-          if (e.button === 1) {
-            e.preventDefault()
-            props.onCloseTab(id)
-          }
-        }}
-      >
-        <svg className="file-tab-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-          <path d="M2.5 1.5h4.5l2.5 2.5v6.5h-7z" fill="none" stroke="currentColor" />
-          <path d="M7 1.5v2.5h2.5" fill="none" stroke="currentColor" />
-        </svg>
-        <span className="tab-title">{name}</span>
-        <button
-          className="tab-x"
-          aria-label={t('Close tab {title}', { title: name })}
-          title={t('Close')}
-          onClick={(e) => {
-            e.stopPropagation()
-            props.onCloseTab(id)
-          }}
-        >
-          ×
-        </button>
-      </div>
-    )
-  }
-
-  /** A page's tab: its title, as the page says. */
-  const webTab = (id: string, i: number) => (
-    <PageTab
-      key={id}
-      id={id}
-      page={props.pagesById.get(webTabPage(id))}
-      on={id === shownTab}
-      dropBefore={tabDropAt === i}
-      onActivate={() => props.onActivate(id)}
-      onClose={() => props.onCloseTab(id)}
-      menuEvents={paneMenuEvents(id)}
-    />
-  )
-
-  /** The scheduled tasks' page's tab. */
-  const scheduledTab = (id: string, i: number) => {
-    const on = id === shownTab
-    return (
-      <div
-        key={id}
-        role="tab"
-        aria-selected={on}
-        tabIndex={on ? 0 : -1}
-        className={`tab scheduled-tab ${on ? 'on' : ''} ${tabDropAt === i ? 'drop-before' : ''}`}
-        onClick={() => props.onActivate(id)}
-        {...paneMenuEvents(id)}
-        onMouseDown={(e) => {
-          // Middle click closes the tab.
-          if (e.button === 1) {
-            e.preventDefault()
-            props.onCloseTab(id)
-          }
-        }}
-      >
-        <ClockIcon className="file-tab-icon" />
-        <span className="tab-title">{t('Scheduled')}</span>
-        <button
-          className="tab-x"
-          aria-label={t('Close tab {title}', { title: t('Scheduled') })}
-          title={t('Close')}
-          onClick={(e) => {
-            e.stopPropagation()
-            props.onCloseTab(id)
-          }}
-        >
-          ×
-        </button>
-      </div>
-    )
-  }
-
-  /** One tab of the row: a session, a file (see fileTab), a page (see webTab) or the scheduled tasks' page. */
-  const renderTab = (id: string, i: number) => {
-    if (isFileTab(id) || isHtmlPreviewTab(id)) return fileTab(id, i)
-    if (isScheduledTab(id)) return scheduledTab(id, i)
-    if (isWebTab(id)) return webTab(id, i)
-    const tab = tabById.get(id)
-    if (!tab) return null
-    const st = props.statusOf(tab.id)
-    const on = tab.id === shownTab
-    const renameFromTitle = on && !tab.draft && tab.vendor === 'claude' && showsChat(tab)
-    return (
-      <div
-        key={tab.id}
-        role="tab"
-        aria-selected={on}
-        tabIndex={on ? 0 : -1}
-        className={`tab ${on ? 'on' : ''} ${tab.unread ? 'unread' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
-        data-vendor={tab.vendor}
-        title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(STATUS_LABEL[st])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}${!tab.draft ? `\n${t('Double-click to rename')}` : ''}`}
-        onContextMenu={(e) => {
-          e.preventDefault()
-          setTabMenu({ sessionId: tab.id, x: e.clientX, y: e.clientY })
-        }}
-        draggable={renaming !== tab.id}
-        onDragStart={(e) => startDrag(e, tab.id)}
-        onDragEnd={props.onDragEnd}
-        onClick={() => props.onActivate(tab.id)}
-        onDoubleClick={(e) => {
-          // Anywhere on the tab, as on a workbench; not on its close button or the box itself.
-          if (tab.draft || renaming === tab.id || (e.target as HTMLElement).closest('.tab-x')) return
-          // After the clicks' own move of focus to the terminal, which would close the box at once.
-          setTimeout(() => setRenaming(tab.id), 0)
-        }}
-        onMouseDown={(e) => {
-          // Middle click closes the tab.
-          if (e.button === 1) {
-            e.preventDefault()
-            props.onCloseTab(tab.id)
-          }
-        }}
-      >
-        <AgentMark vendor={tab.vendor} />
-        {renaming === tab.id ? (
-          <input
-            className="tab-edit"
-            autoFocus
-            defaultValue={tab.title}
-            aria-label={t('Session name')}
-            onFocus={(e) => e.currentTarget.select()}
-            onClick={(e) => e.stopPropagation()}
-            onMouseDown={(e) => e.stopPropagation()}
-            onBlur={(e) => {
-              // An unchanged name is not a new choice (it would outrank a later /rename).
-              if (cleanName(e.currentTarget.value) !== tab.title) props.onRename(tab, e.currentTarget.value)
-              renameFocus.current = null
-              setRenaming(null)
-            }}
-            onKeyDown={(e) => {
-              // Kept from the terminal behind it. The app's own shortcuts (Ctrl+W and
-              // the like) still act first, as in every other box.
-              e.stopPropagation()
-              // Enter and Esc in the middle of a Japanese (IME) conversion belong to the conversion.
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return
-              if (e.key !== 'Enter' && e.key !== 'Escape') return
-              const tabElement = e.currentTarget.parentElement
-              const backToChat = renameFocus.current
-              renameFocus.current = null
-              if (e.key === 'Enter') e.currentTarget.blur()
-              else setRenaming(null)
-              // Restore focus to the title button once it replaces the name input.
-              setTimeout(() => {
-                if (backToChat?.isConnected) backToChat.focus()
-                else if (renameFromTitle) tabElement?.querySelector<HTMLButtonElement>('.tab-rename')?.focus()
-                else terminals.focusSession(tab.id)
-              }, 0)
-            }}
-          />
-        ) : renameFromTitle ? (
-          <button
-            type="button"
-            className="tab-title tab-rename"
-            title={t('Rename…')}
-            onClick={(e) => {
-              e.stopPropagation()
-              setRenaming(tab.id)
-            }}
-          >
-            {tab.title}
-          </button>
-        ) : (
-          <span className="tab-title">{tab.draft ? t('New session') : tab.title}</span>
-        )}
-        <TabStatus status={st} />
-        <button
-          className="tab-x"
-          aria-label={t('Close tab {title}', { title: tab.title })}
-          title={t('Close this tab (the session keeps running)')}
-          onClick={(e) => {
-            e.stopPropagation()
-            props.onCloseTab(tab.id)
-          }}
-        >
-          ×
-        </button>
-      </div>
-    )
-  }
-
-  return (
-    <section
-      className={`pane ${props.focused ? 'focused' : ''} ${isSource && !tabbed ? 'drag-source' : ''}${fresh ? ' pane-new' : ''}`}
-      data-vendor={session?.vendor}
-      onMouseDown={() => {
-        props.onFocus()
-        if (session && !isDraft) terminals.focusSession(session.id)
-      }}
-    >
-      {props.focused && props.jumpArrival && props.jumpArrival.id === session?.id && (
-        <span className="pane-arrival" aria-hidden="true" key={props.jumpArrival.count} />
-      )}
-      {paneMenu?.tab === null && <PaneActionsMenu target={paneMenu} label={t('New tab options')} onClose={closePaneMenu}
-        search={props.onNewTabSearch} canFindFiles={!!branchFolder}
-        onOpenWindowsShell={canOpenShell && window.oyakata.platform === 'win32'
-          ? (preset) => props.onOpenShell(session.id, undefined, preset)
-          : undefined}
-        actions={[
-          { label: t('New session'), run: props.onNewHere },
-          { label: t('Open terminal here'), run: canOpenShell
-            ? () => props.onOpenShell(session.id)
-            : props.onNewShellDraft },
-          { label: t('New browser tab'), run: () => props.onNewBrowserTab(props.paneId) },
-        ]} />}
-      {moreMenu && <PaneActionsMenu target={moreMenu} label={t('Pane options')} onClose={closeMoreMenu} actions={moreActions} />}
-      {paneMenu && auxiliaryTab && auxiliaryIndex >= 0 && <PaneActionsMenu target={paneMenu} label={t('Tab actions')} onClose={closePaneMenu}
-        actions={[
-          { label: t('Close tab'), run: () => props.onCloseTab(auxiliaryTab) },
-          ...(auxiliaryIndex > 0 ? [{ label: t('Close tabs to the left'), run: () => props.onCloseTabsBeside(auxiliaryTab, 'left') }] : []),
-          ...(auxiliaryIndex < props.tabIds.length - 1 ? [{ label: t('Close tabs to the right'), run: () => props.onCloseTabsBeside(auxiliaryTab, 'right') }] : []),
-        ]} />}
-      {tabMenu && menuSession && (
-        <TabMenu
-          at={tabMenu}
-          session={menuSession}
-          onView={(view) => {
-            if (menuSession.id !== shownTab) props.onActivate(menuSession.id)
-            props.onSetView(menuSession, view)
-          }}
-          onContinueIn={(form) => props.onContinueIn(menuSession, form)}
-          onQuickCommands={menuSession.draft || !menuSession.cwd ? undefined : () => props.onQuickCommands(menuSession.id, tabMenu)}
-          onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
-          onOpenTerminalWindow={menuSession.id === shownId && terminals.canOpenTerminalWindow(menuSession.id) ? () => terminals.openTerminalWindow(menuSession) : undefined}
-          onOpenShell={menuSession.draft || !menuSession.cwd ? undefined : (side) => props.onOpenShell(menuSession.id, side)}
-          onCloseTab={() => props.onCloseTab(menuSession.id)}
-          onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
-          onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
-          onCloseRight={menuIndex >= 0 && menuIndex < props.tabIds.length - 1 ? () => props.onCloseTabsBeside(menuSession.id, 'right') : undefined}
-          onNewConversation={!menuSession.draft && menuSession.vendorSessionId && canResume(menuSession.vendor) && ['running', 'waiting', 'exited'].includes(props.statusOf(menuSession.id)) ? () => {
-            if (confirm(t('Start a new conversation in "{title}"? The current one will no longer be resumed here.', { title: menuSession.title }))) props.onStartFresh(menuSession)
-          } : undefined}
-          handOffTargets={!menuSession.draft && menuSession.vendorSessionId && canHandOffFrom(menuSession.vendor) ? handOffTargets(menuSession.vendor) : undefined}
-          onHandOff={(vendor) => props.onHandOff(menuSession, vendor)}
-          onClose={closeTabMenu}
-        />
-      )}
-      {shownFile || shownPage || props.shownScheduled ? (
-        <>
-          <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
-            <div className="tab-row" role="tablist" aria-label={t('Sessions in this pane')}>
-              {props.tabIds.map(renderTab)}
-              <div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}`}>{newButton}</div>
-            </div>
-            {shownFile && !isHtmlPreviewTab(shownFile) && <div ref={setFileTools} />}
-            {paneButtons}
-          </header>
-          {shownFile && isHtmlPreviewTab(shownFile) ? (
-            <HtmlPreview key={shownFile} path={htmlPreviewPath(shownFile)} />
-          ) : shownFile ? (
-            <FileEditor
-              key={shownFile}
-              tools={fileTools}
-              paneId={props.paneId}
-              workbenchId={props.workbenchId}
-              path={fileTabPath(shownFile)}
-              folder={props.folderOfFile(fileTabPath(shownFile))}
-              onReference={props.referenceFile(fileTabPath(shownFile))}
-              onEdited={() => props.onKeepFile(shownFile)}
-            />
-          ) : shownPage ? (
-            <div className="web-body">
-              <BrowserBar
-                key={shownPage}
-                pageId={webTabPage(shownPage)}
-                initialUrl={props.pagesById.get(webTabPage(shownPage))?.url ?? ''}
-                recentLocalPages={props.recentLocalPages}
-                onVisitAddress={props.onVisitBrowserAddress}
-                onNewTab={() => props.onNewBrowserTab(props.paneId)}
-                onAnnotate={() => void togglePagePick(webTabPage(shownPage), props.pageNotes.add)}
-                tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />}
-              />
-              <BrowserDownloadShelf pageId={webTabPage(shownPage)} />
-              <PageNotesTray pageId={webTabPage(shownPage)} notes={props.pageNotes} />
-              <BrowserSlot pageId={webTabPage(shownPage)} />
-            </div>
-          ) : props.shownScheduled ? (
-            <ScheduledPage {...props.scheduled} />
-          ) : null}
-        </>
-      ) : session ? (
-        <>
-          {/* Tabs even for one session: each says by its mark which agent it runs. */}
-          <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
-            <div className="tab-row" role="tablist" aria-label={t('Sessions in this pane')}>
-                {props.tabIds.map(renderTab)}
-                <div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}`}>
-                  {newButton}
-                </div>
-            </div>
-            {isDraft && (
-              <button className="mini" title={t('Close the New session page')} onClick={() => props.draft.onDraftCancel(session)}>
-                {t('Cancel')}
-              </button>
-            )}
-            {/* Not while its worktree is gone: it would not start (its pane says why). */}
-            {props.status === 'exited' && !gone && (
-              <button
-                className="mini"
-                title={session.vendorSessionId ? t('Start again and resume the conversation') : t('Start again')}
-                onClick={() => terminals.restart(session)}
-              >
-                {t('Restart')}
-              </button>
-            )}
-            {paneButtons}
-          </header>
-          {isDraft && (
-            <NewSessionPage
-              key={session.id}
-              session={session}
-              attempt={props.draft.worktreeAttempts.get(session.id)}
-              worktreeDraft={props.draft.worktreeDraft?.id === session.id ? props.draft.worktreeDraft : undefined}
-              defaultView={props.draft.defaultSessionView}
-              defaultAgent={props.draft.defaultSessionAgent}
-              folders={props.draft.folders}
-              commandFor={props.commandFor}
-              shownFor={props.shownFor}
-              onPickVendor={(vendor) => props.draft.onDraftVendor(session, vendor)}
-              onSetDefaultAgent={props.draft.onSetDefaultAgent}
-              onPickFolder={(cwd) => props.draft.onDraftFolder(session, cwd)}
-              onOptions={(launch) => props.draft.onDraftOptions(session, launch)}
-              onStart={(message, view, attachments, useWorktree, choice) => props.draft.onDraftStart(session, message, view, attachments, useWorktree, choice)}
-              onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
-            />
-          )}
-          {gone && session.worktree && <WorktreeGone session={session} onRemove={() => props.onRemove(session)} onMakeAgain={() => props.onMakeWorktreeAgain(session)} />}
-          {gone && !session.worktree && <FolderGone session={session} onChoose={() => props.onMoveFolder(session)} onRemove={() => props.onRemove(session)} />}
-          {/* Placed before the terminal, so it sits over its top right corner. */}
-          {!isDraft && !gone && !chat && props.searchRequest > 0 && (
-            <TerminalSearch key={`search:${session.id}`} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
-          )}
-          {!isDraft && !gone && (
-            <WorktreeSetupBar
-              key={`setup:${session.id}`}
-              sessionId={session.id}
-              onRetry={() => props.onSetupRetry(session.id)}
-              onStartAnyway={() => props.onSetupSkip(session.id)}
-              onDismiss={() => props.onSetupSkip(session.id)}
-            />
-          )}
-          {!isDraft && !gone && (
-            <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
-          )}
-          {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
-          {!gone && (!isDraft || chat) && (
-            <div
-              className="pane-main"
-              onKeyDown={chat && !isDraft ? (event) => {
-                const target = event.target
-                if (event.defaultPrevented || !(target instanceof Element) || !event.currentTarget.contains(target)) return
-                const id = matchShortcut(event.nativeEvent)
-                if (id === 'pinChat' || id === 'renameChat') {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  if (!event.repeat) {
-                    if (id === 'pinChat') props.onToggleChatPin(session.id)
-                    else {
-                      renameFocus.current = target instanceof HTMLElement ? target : null
-                      setRenaming(session.id)
-                    }
-                  }
-                  return
-                }
-                if (id !== 'copyChatWorkingDirectory' || session.vendor !== 'codex' || !session.cwd) return
-                if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.selectionStart !== target.selectionEnd) return
-                if (window.getSelection()?.isCollapsed === false) return
-                event.preventDefault()
-                event.stopPropagation()
-                if (!event.repeat) window.oyakata.copyText(session.cwd)
-              } : undefined}
-            >
-              {!isDraft && (
-                <div
-                  className={`pane-body ${chat ? 'hidden' : ''}`}
-                  ref={bodyRef}
-                  onDragOver={(e) => {
-                    if (!e.dataTransfer.types.includes(FILE_PATH_DRAG)) return
-                    e.preventDefault()
-                    e.dataTransfer.dropEffect = 'copy'
-                  }}
-                  onDrop={(e) => {
-                    const dropped = e.dataTransfer.getData(FILE_PATH_DRAG)
-                    if (!dropped || !session) return
-                    // A file from the file tree: its path is written where the cursor is, as typed.
-                    e.preventDefault()
-                    e.stopPropagation()
-                    // A path that would press Enter when pasted (a line break in its name) is not written.
-                    const typed = terminals.typedPath(session, dropped)
-                    if (typed === null) return
-                    terminals.pasteWithoutSending(session.id, typed)
-                    terminals.focusSession(session.id)
-                  }}
-                />
-              )}
-              {chat && <ChatView
-                key={session.id}
-                session={session}
-                paneId={props.paneId}
-                workbenchId={props.workbenchId}
-                status={props.status}
-                commandPreviews={props.commandPreviews}
-                searchRequest={props.searchRequest}
-                onCloseSearch={props.onCloseSearch}
-                onShowTerminal={() => props.onSetView(session, 'terminal')}
-                onRewind={(req) => props.onRewind(session, req)}
-                openSessionNamed={props.openSessionNamed}
-              />}
-            </div>
-          )}
-          {!isDraft && !gone && hasLaunchOptions(session.vendor) && (
-            <footer className="pane-foot">
-              <SessionOptionsChips
-                session={session}
-                status={props.status}
-                command={props.commandFor(session.vendor)}
-                recentModels={props.recentModels?.[session.vendor]}
-                onApply={(launch, restart, permissionChosen) => props.onApplyOptions(session, launch, restart, permissionChosen)}
-              />
-            </footer>
-          )}
-        </>
-      ) : (
-        <>
-          {props.canClosePane && (
-            <header ref={headRef} className="pane-head empty">
-              <button className="mini icon" title={t('Close this pane')} aria-label={t('Close pane')} onClick={props.onClose}>
-                ×
-              </button>
-            </header>
-          )}
-          <div className="pane-empty">
-            <span>
-              {props.focused
-                ? t('Pick a session in the sidebar, or drag one here.')
-                : t('Click to focus this pane, or drag a session here.')}
-            </span>
-            <button className="mini empty-new" onClick={props.onNewHere}>
-              ＋ {t('New session here')}
-            </button>
-          </div>
-        </>
-      )}
-      {acceptsDrop && (
-        // Covers the terminal while dragging, so the drop lands here and not in xterm.
-        // It starts below the header, which takes drops as tabs.
-        <div
-          className="drop-target"
-          style={{ top: shownTab ? (headRef.current?.offsetHeight ?? 0) : 0 }}
-          onDragOver={(e) => {
-            e.preventDefault()
-            e.dataTransfer.dropEffect = 'move'
-            const side = ownTabDrop(dropSideAt(e, shownTab !== null))
-            if (side !== dropSide) setDropSide(side)
-          }}
-          onDragLeave={() => setDropSide(null)}
-          onDrop={(e) => {
-            e.preventDefault()
-            const side = ownTabDrop(dropSideAt(e, shownTab !== null))
-            if (side) props.onDrop(side)
-            setDropSide(null)
-          }}
-        >
-          {dropSide && <div className={`drop-zone zone-${dropSide}`} />}
-        </div>
-      )}
-    </section>
-  )
-
-  /** A pane's own tab can go to an edge (to split it off), not back into the middle. */
-  function ownTabDrop(side: DropSide): DropSide | null {
-    return isSource && side === 'center' ? null : side
-  }
-}
-
-/** Where in a tab row the pointer is: before which tab (or at the end). */
-function tabIndexAt(e: ReactDragEvent<HTMLElement>, count: number): number {
-  const tabs = [...e.currentTarget.querySelectorAll<HTMLElement>('.tab')]
-  if (tabs.length === 0) return count
-  for (let i = 0; i < tabs.length; i++) {
-    const r = tabs[i]!.getBoundingClientRect()
-    if (e.clientX < r.left + r.width / 2) return i
-  }
-  return tabs.length
-}
-
-/** A page's tab: a globe, and its title as the page says. */
-function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; dropBefore: boolean; onActivate: () => void; onClose: () => void; menuEvents: Pick<React.HTMLAttributes<HTMLDivElement>, 'onContextMenu' | 'onKeyDown'> }) {
-  const title = usePageTabTitle(props.page)
-  return (
-    <div
-      role="tab"
-      aria-selected={props.on}
-      tabIndex={props.on ? 0 : -1}
-      className={`tab web-tab ${props.on ? 'on' : ''} ${props.dropBefore ? 'drop-before' : ''}`}
-      title={props.page?.url || title}
-      onClick={props.onActivate}
-      {...props.menuEvents}
-      onMouseDown={(e) => {
-        // Middle click closes the tab.
-        if (e.button === 1) {
-          e.preventDefault()
-          props.onClose()
-        }
-      }}
-    >
-      <svg className="file-tab-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-        <circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" />
-        <path d="M1.5 6h9M6 1.5c-1.6 1.4-1.6 7.6 0 9M6 1.5c1.6 1.4 1.6 7.6 0 9" fill="none" stroke="currentColor" />
-      </svg>
-      <span className="tab-title">{title}</span>
-      <button
-        className="tab-x"
-        aria-label={t('Close tab {title}', { title })}
-        title={t('Close')}
-        onClick={(e) => {
-          e.stopPropagation()
-          props.onClose()
-        }}
-      >
-        ×
-      </button>
-    </div>
-  )
 }

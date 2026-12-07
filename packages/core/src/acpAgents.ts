@@ -49,3 +49,56 @@ export function acpSessionMode(vendor: VendorId, permission?: string): string | 
 export function usesAcp(session: { vendor: VendorId; chatOnly?: true }): boolean {
   return session.chatOnly === true && acpAgentArgs(session.vendor) !== null
 }
+
+
+// The model and effort of an ACP chat, for an agent that takes them as config options once its
+// session is open rather than as flags (acpSessionMode does the same for its permission mode).
+//
+// Checked against Antigravity CLI 1.5.20 (`agy acp`): `session/new` answers with `configOptions`
+// (model, thought_level), which `session/set_config_option` sets. Grok Build 1.0.98
+// (`grok agent stdio`) takes its model and effort as flags (above) and offers no modes at all:
+// nothing but `--always-approve` changes what it asks.
+
+/** One `session/set_config_option` to send. */
+export interface AcpConfigChange {
+  configId: string
+  value: string
+}
+
+const ACP_CONFIG: Partial<Record<VendorId, { model: string; effort: string }>> = {
+  antigravity: { model: 'model', effort: 'thought_level' },
+}
+
+/** The config options to set once the session is open: the model, then the effort. */
+export function acpSessionConfig(vendor: VendorId, options?: LaunchOptions): AcpConfigChange[] {
+  const ids = ACP_CONFIG[vendor]
+  const changes: AcpConfigChange[] = []
+  if (!ids || !options) return changes
+  if (options.model) changes.push({ configId: ids.model, value: options.model })
+  if (options.effort) changes.push({ configId: ids.effort, value: options.effort })
+  return changes
+}
+
+/** The permission modes a chat of an ACP agent can really carry; one not listed here carries any. */
+const ACP_PERMISSIONS: Partial<Record<VendorId, readonly string[]>> = {
+  // Never asking is its flag, the others a session mode (acpSessionMode); it also asks by default.
+  antigravity: ['acceptEdits', 'auto', 'plan', 'bypassPermissions'],
+  // Grok Build has no modes: it asks, or never asks (its flag).
+  grok: ['default', 'bypassPermissions'],
+}
+
+/** Whether a chat of an ACP agent can carry this permission mode (one it cannot is not offered). */
+export function acpCarriesPermission(vendor: VendorId, permission: string): boolean {
+  const carried = ACP_PERMISSIONS[vendor]
+  return !carried || carried.includes(permission)
+}
+
+/**
+ * What a session about to start keeps of its launch options: a chat run over ACP drops a
+ * permission mode it cannot carry, so it is not shown as running in one. A terminal keeps all.
+ */
+export function acpStartLaunch<L extends { permission?: string }>(session: { vendor: VendorId; chatOnly?: true }, launch: L): L {
+  if (!usesAcp(session) || !launch.permission || acpCarriesPermission(session.vendor, launch.permission)) return launch
+  const { permission: _permission, ...rest } = launch
+  return rest as L
+}

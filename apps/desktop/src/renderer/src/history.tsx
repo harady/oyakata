@@ -10,6 +10,9 @@ import { AgentMark } from './agentMark'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
 import { agoText } from './usage'
+import { useForAWhile } from './forAWhile'
+import { loadItem, saveItem } from './storage'
+import { useInWindow, useMenuDismiss } from './popup'
 
 export type HistoryScope = 'workbench' | 'project' | 'all'
 type HistorySort = 'updatedAt' | 'createdAt'
@@ -19,12 +22,8 @@ const HISTORY_FIRST_PAGE = 32
 export const HISTORY_STEP = 250
 
 function loadScope(): HistoryScope {
-  try {
-    const v = localStorage.getItem(SCOPE_KEY)
-    return v === 'project' || v === 'all' ? v : 'workbench'
-  } catch {
-    return 'workbench'
-  }
+  const v = loadItem(SCOPE_KEY)
+  return v === 'project' || v === 'all' ? v : 'workbench'
 }
 
 /** A conversation held by a session of the app, as the History tab keys it. */
@@ -48,11 +47,7 @@ export function HistoryView(props: {
   const [scope, setScopeState] = useState<HistoryScope>(loadScope)
   const setScope = (s: HistoryScope) => {
     setScopeState(s)
-    try {
-      localStorage.setItem(SCOPE_KEY, s)
-    } catch {
-      // Only a convenience.
-    }
+    saveItem(SCOPE_KEY, s)
   }
   const [query, setQuery] = useState('')
   const [vendors, setVendors] = useState<readonly HistoryVendor[]>(HISTORY_VENDORS)
@@ -267,22 +262,11 @@ function HistoryMenu(props: {
   const { close, conversation: c } = props
   useEffect(() => {
     menu.current?.querySelector('button')?.focus()
-    const dismiss = (e: MouseEvent) => {
-      if (!menu.current?.contains(e.target as Node)) close(false)
-    }
-    const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing) return
-      e.preventDefault()
-      e.stopPropagation()
-      close(true)
-    }
-    window.addEventListener('mousedown', dismiss, true)
-    window.addEventListener('keydown', escape, true)
-    return () => {
-      window.removeEventListener('mousedown', dismiss, true)
-      window.removeEventListener('keydown', escape, true)
-    }
   }, [close])
+  // Esc puts the keyboard back where the menu was opened from; a click elsewhere leaves it there.
+  const dismiss = useCallback((by: 'key' | 'click') => close(by === 'key'), [close])
+  useMenuDismiss(menu, dismiss)
+  const place = useInWindow(menu, props.at.x, props.at.y, 8)
   const resume = planLaunch(
     { id: '', vendor: c.vendor, vendorSessionId: c.id, cwd: c.cwd, title: c.title, createdAt: c.createdAt },
     '',
@@ -298,7 +282,7 @@ function HistoryMenu(props: {
       className="options-menu tab-menu"
       role="menu"
       aria-label={t('Conversation actions')}
-      style={{ left: Math.min(props.at.x, window.innerWidth - 248), top: Math.max(8, Math.min(props.at.y, window.innerHeight - 220)), maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' }}
+      style={{ ...place, maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' }}
       onKeyDown={(e) => menuKeys(e.nativeEvent)}
     >
       <MenuList>
@@ -346,7 +330,7 @@ function HistoryTranscriptDialog({ conversation, onClose }: { conversation: Past
     onCancel={(event) => { event.preventDefault(); close() }}>
     <header className="modal-head">
       <h1 id={title}>{t('Conversation transcript')}</h1>
-      <button type="button" className="mini" aria-label={t('Close')} autoFocus onClick={close}>×</button>
+      <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} autoFocus onClick={close}>×</button>
     </header>
     {result ? <>
       {result.truncated && <p className="history-note">{t('Showing the latest part of this transcript.')}</p>}
@@ -416,18 +400,14 @@ function HistoryDetails(props: { c: PastConversation; inApp: boolean; onResume: 
 }
 
 function CopyButton(props: { text: string }) {
-  const [copied, setCopied] = useState(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
+  const [copied, showCopied] = useForAWhile<true>(1500)
   return (
     <button
       type="button"
       className="mini history-copy"
       onClick={() => {
         window.oyakata.copyText(props.text)
-        setCopied(true)
-        clearTimeout(timer.current)
-        timer.current = setTimeout(() => setCopied(false), 1500)
+        showCopied(true)
       }}
     >
       {copied ? t('Copied') : t('Copy')}

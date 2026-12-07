@@ -42,7 +42,7 @@ export function registerCodexHandoffIpc(ipcMain: IpcMain, { startCodexServer }: 
       return current?.vendorSessionId === original.vendorSessionId && current.cwd === original.cwd && stops.get(id) === stopCount ? current : null
     }
     const plan = await codexWorktreePlan(original.cwd, target)
-    if (!plan || plan.blocked || plan.revision !== revision || !stillThere()) return { ok: false, error: 'The work areas changed. Review them again before moving.' }
+    if (!plan || plan.blocked || plan.revision !== revision || !stillThere()) return { ok: false, error: 'The worktrees changed. Review them again before moving.' }
     const oldProcess = ptys.get(id)
     const runningIn = sessionFolders.get(id)
     const busy = () => {

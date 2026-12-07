@@ -7,8 +7,9 @@
 // written over (see copyIntoFolder).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { FILE_PATH_DRAG, markFor, matchShortcut, parseFileMarks, type FileLinkPosition, type FileMark, type FileMarks, type FolderListing } from '@oyakata/core'
+import { FILE_PATH_DRAG, markFor, parseFileMarks, type FileLinkPosition, type FileMark, type FileMarks, type FolderListing } from '@oyakata/core'
 import { openFile, watchFolder } from './files'
+import { matchAppShortcut } from './shortcutChoices'
 import { FileTreeDialog, type FileTreeAction } from './fileTreeDialog'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
@@ -76,7 +77,7 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => openedIn.get(folder) ?? new Set())
   const [marks, setMarks] = useState<FileMarks | null>(null)
   const [focused, setFocused] = useState('')
-  const [action, setAction] = useState<{ kind: FileTreeAction; sub: string; from: HTMLElement } | null>(null)
+  const [action, setAction] = useState<{ kind: FileTreeAction; sub: string; from: HTMLElement; target?: { path: string; name: string; folder: boolean } } | null>(null)
   // The folder ('' for the top) files dragged from the file manager would be copied into.
   const [dropAt, setDropAt] = useState<string | null>(null)
   const openedRef = useRef(opened)
@@ -126,6 +127,18 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
       })
     },
     [folder, readFolder],
+  )
+
+  /** An entry gone or renamed: it, and what was opened inside it, is no longer remembered as opened. */
+  const forget = useCallback(
+    (path: string) => {
+      setOpened((was) => {
+        const next = new Set([...was].filter((p) => p !== path && !p.startsWith(`${path}/`)))
+        openedIn.set(folder, next)
+        return next
+      })
+    },
+    [folder],
   )
 
   // The rows shown: each folder's files under it while it is open.
@@ -197,6 +210,11 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
     const item = (kind: FileTreeAction, label: string) => ({ label, run: () => setAction({ kind, sub, from }) })
     const fileActions = [item('file', 'New file…'), item('folder', 'New folder…')]
     if (!row || row.folder) fileActions.push(item('search', 'Find in folder…'))
+    // On an entry: its own name and its removal, to the trash (never for good), as the file managers do.
+    if (row) {
+      const own = (kind: FileTreeAction, label: string) => ({ label, run: () => setAction({ kind, sub, from, target: { path: row.path, name: row.name, folder: row.folder } }) })
+      fileActions.push(own('rename', 'Rename…'), own('delete', 'Move to trash…'))
+    }
     const link: terminals.TerminalLink = { kind: 'file', target: row ? joinPath(folder, row.path) : folder, sessionId: '', cwd: folder }
     window.dispatchEvent(new CustomEvent(terminals.LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY, fileActions } }))
   }
@@ -206,7 +224,7 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
   const onKey = (e: KeyboardEvent) => {
     const at = Math.max(0, rows.findIndex((r) => r.path === focused))
     const row = rows[at]
-    if (matchShortcut(e.nativeEvent) === 'copyTreeRelativePath') {
+    if (matchAppShortcut(e.nativeEvent) === 'copyTreeRelativePath') {
       if (row && !row.more) {
         e.preventDefault()
         const { relative } = pathsOf(joinPath(folder, row.path), folder)
@@ -296,7 +314,14 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
   return (
     <>
       {tree}
-      {action && <FileTreeDialog action={action.kind} folder={folder} sub={action.sub} onClose={() => {
+      {action && <FileTreeDialog action={action.kind} folder={folder} sub={action.sub} target={action.target} onRenamed={(from) => {
+        // A folder renamed or gone is no longer open under its old name (nor what was opened inside it).
+        forget(from)
+        void readFolder(action.sub)
+      }} onTrashed={(path) => {
+        forget(path)
+        void readFolder(action.sub)
+      }} onClose={() => {
         setAction(null)
         action.from.focus()
       }} onCreated={(path) => {

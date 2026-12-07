@@ -266,6 +266,23 @@ try {
   check('and the closed page tab is open again', await until(win, async () => (await openedTab.count()) === 1))
   await openedTab.first().click({ button: 'middle' })
   await until(win, async () => (await openedTab.count()) === 0)
+  // A shortcut moved to other keys answers to them inside a page, and no longer to its first keys.
+  const pressInPage = (key, code, modifiers) => app.evaluate(({ webContents }, [url, key, code, modifiers]) => {
+    const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)
+    let taken = false
+    guest?.emit('before-input-event', { preventDefault: () => { taken = true } }, {
+      type: 'keyDown', key, code, control: modifiers.includes('control'), meta: modifiers.includes('meta'), shift: modifiers.includes('shift'), alt: modifiers.includes('alt'),
+    })
+    return taken
+  }, [home, key, code, modifiers])
+  const mainKey = process.platform === 'darwin' ? 'meta' : 'control'
+  await win.evaluate(() => window.oyakata.setBrowserShortcutKeys({ reopenClosedPage: 'Ctrl+Alt+K' }))
+  check('the moved keys are taken inside a page', await until(win, () => pressInPage('k', 'KeyK', ['control', 'alt'])))
+  check('and the closed page tab is open again with them', await until(win, async () => (await openedTab.count()) === 1))
+  check('the first keys are left to the page', !(await pressInPage('T', 'KeyT', [mainKey, 'shift'])))
+  await win.evaluate(() => window.oyakata.setBrowserShortcutKeys(undefined))
+  await openedTab.first().click({ button: 'middle' })
+  await until(win, async () => (await openedTab.count()) === 0)
   await webTab.click()
   // Kept as it is: switching tabs and splitting the pane do not load it again.
   await inPage(home, 'window.mark = 42')

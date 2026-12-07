@@ -1,20 +1,20 @@
 // `oyakata session read`: the latest turns of a session's conversation, read from the file its
-// agent keeps it in (Claude Code's transcript, Codex's rollout), as the History tab reads past ones.
+// agent keeps it in (Claude Code's transcript, Codex's rollout, Grok Build's and Antigravity's files), as the History tab reads past ones.
 // Only its end is read. The session need not be running, and reading never starts it. Also the last
 // answer a report carries (`oyakata session new --report`).
 
 import { open } from 'node:fs/promises'
 import { lastAnswerOf, latestTurnsOf, SESSION_READ_TURN_CHARS, sessionReadRefusal, sessionReadText, type CliReply, type PastTurn, type Session, type SessionStatus } from '@oyakata/core'
-import { conversationFile } from './chatWatch'
+import { sessionConversationFile } from './sessionConversationFile.ts'
 
 /** How much of the end of a conversation's file is read: enough for its latest turns past long tool output. */
 const READ_BYTES = 1024 * 1024
 
 /** The latest `last` turns of a session's conversation; null when its file is not found or cannot be read. */
 async function readTurns(session: Session, last: number): Promise<PastTurn[] | null> {
-  const vendor = session.vendor === 'codex' ? 'codex' : 'claude'
-  const file = conversationFile(vendor, session.vendorSessionId ?? '')
-  if (!file) return null
+  const found = sessionConversationFile(session)
+  if (!found) return null
+  const { vendor, file } = found
   try {
     const handle = await open(file, 'r')
     try {

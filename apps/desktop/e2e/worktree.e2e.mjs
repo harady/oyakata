@@ -125,7 +125,7 @@ writeFileSync(githubBudget, JSON.stringify({ resources: {
 writeFileSync(
   pullRequests,
   JSON.stringify([
-    { headRefName: 'worktree-handed', number: 12, state: 'OPEN', isDraft: false, url: 'https://github.com/example/app/pull/12', updatedAt: '2026-01-02T00:00:00Z' },
+    { headRefName: 'worktree-handed', number: 12, state: 'OPEN', isDraft: false, url: 'https://github.com/example/app/pull/12', updatedAt: '2026-01-02T00:00:00Z', reviewDecision: 'APPROVED' },
     { headRefName: 'feature/old', number: 9, state: 'MERGED', isDraft: false, url: 'https://github.com/example/app/pull/9', updatedAt: '2026-01-01T00:00:00Z' },
   ]),
 )
@@ -205,8 +205,8 @@ try {
   const handedRow = page.locator('.sidebar .session', { hasText: 'Handed work' })
   const badge = handedRow.locator('.s-pr')
   check('a session whose branch has a pull request shows it on its row', await badge.waitFor({ timeout: 10000 }).then(() => true, () => false))
-  check('by its number, as open', (await badge.textContent()) === '#12' && (await badge.getAttribute('class')).includes('pr-open'), await badge.getAttribute('class'))
-  check('saying so to the pointer and to a screen reader', (await badge.getAttribute('aria-label')) === 'Pull request #12: Open for review', await badge.getAttribute('aria-label'))
+  check('by its number, as open', (await badge.textContent()) === '#12✓' && (await badge.getAttribute('class')).includes('pr-open'), await badge.getAttribute('class'))
+  check('saying so to the pointer and to a screen reader', (await badge.getAttribute('aria-label')) === 'Pull request #12: Open for review, Approved', await badge.getAttribute('aria-label'))
   check('a session with no branch of its own shows none', (await page.locator('.sidebar .session', { hasText: 'In the repository' }).locator('.s-pr').count()) === 0)
   const sidebarOptions = page.getByRole('button', { name: 'Group, sort and filter' })
   await sidebarOptions.click()
@@ -608,7 +608,7 @@ try {
   check('its pane says so instead of a terminal', await until(page, async () => (await doomedPane.locator('.pane-gone').count()) === 1 && (await doomedPane.locator('.pane-body').count()) === 0))
   await shot('worktree-4-gone.png')
   // Made again from its pane, where it was, on its branch: the mark goes.
-  await doomedPane.locator('.pane-gone .mini', { hasText: 'Make it again' }).click()
+  await doomedPane.locator('.pane-gone .mini', { hasText: 'Recreate it' }).click()
   check('Make it again makes it again where it was, on its branch', await until(page, async () => existsSync(doomed.worktree.path) && git(doomed.worktree.path, 'rev-parse', '--abbrev-ref', 'HEAD') === doomed.worktree.branch, GIT_CHAIN_MS))
   check('its folder back, the mark goes', await until(page, async () => !(await doomedRow.innerText()).includes('Worktree gone') && (await doomedPane.locator('.pane-gone').count()) === 0), await doomedRow.innerText())
   await takeAway(doomed.worktree.path)
@@ -616,7 +616,7 @@ try {
   await until(page, async () => (await doomedRow.innerText()).includes('Worktree gone'))
   // Its branch gone too: it cannot be made again, and says why.
   git(repo, 'branch', '-D', doomed.worktree.branch)
-  await doomedPane.locator('.pane-gone .mini', { hasText: 'Make it again' }).click()
+  await doomedPane.locator('.pane-gone .mini', { hasText: 'Recreate it' }).click()
   check('with its branch gone too, it says it cannot be made again, and why', await until(page, async () => (await doomedPane.locator('.pane-gone-why').innerText().catch(() => '')).includes(`Its branch ${doomed.worktree.branch} is not there either`), GIT_CHAIN_MS), await doomedPane.locator('.pane-gone').innerText().catch(() => ''))
   await shot('worktree-4b-cannot.png')
   await questions.clear()
@@ -787,7 +787,7 @@ try {
   await worktreeMenu.locator('.menu-item', { hasText: 'New worktree' }).click()
   const onBranch = worktreeMenu.locator('.worktree-choice')
   await onBranch.getByRole('radio', { name: 'Existing branch' }).click()
-  check('a branch that is there can be chosen in place of a new one, with no name to give', (await onBranch.getByRole('textbox', { name: 'Worktree name' }).count()) === 0 && (await onBranch.locator('.wc-hint').first().innerText()).includes('It stays when the session is removed'))
+  check('a branch that is there can be chosen in place of a new one, with no name to give', (await onBranch.getByRole('textbox', { name: 'Worktree name' }).count()) === 0 && (await onBranch.locator('.wc-hint').first().innerText()).includes('The branch stays when the session is removed'))
   await until(page, async () => (await onBranch.getByRole('option').count()) > 0, 10000)
   check('nothing is picked until one is', (await onBranch.locator('[role="option"][aria-selected="true"]').count()) === 0)
   await shot('worktree-8-existing-branch.png')
@@ -833,7 +833,7 @@ try {
     await worktreeChip.click()
     await worktreeMenu.locator('.menu-item', { hasText: 'New worktree' }).click()
     await onBranch.getByRole('radio', { name: 'Pull request' }).click()
-    return onBranch.getByRole('textbox', { name: 'Pull request number or address' })
+    return onBranch.getByRole('textbox', { name: 'Pull request number or URL' })
   }
   const prBox = await pullRequestIn()
   await prBox.fill('#99')
@@ -870,7 +870,7 @@ try {
   await settings.getByRole('searchbox', { name: 'Search settings' }).fill('Sidebar badge')
   await settings.getByRole('button', { name: /Repository preferences/ }).click()
   await settings.getByRole('combobox', { name: 'Project', exact: true }).selectOption({ label: 'app' })
-  const base = settings.getByRole('combobox', { name: 'Default worktree starting branch' })
+  const base = settings.getByRole('combobox', { name: 'Create worktrees from' })
   await base.selectOption('topic/docs')
   await settings.getByRole('combobox', { name: 'Sidebar badge' }).selectOption('diamond')
   const color = settings.getByLabel('Sidebar badge color')

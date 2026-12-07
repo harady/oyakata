@@ -9,13 +9,15 @@ import {
   folderName,
   isFolderIn,
   jumpItems,
-  matchShortcut,
+  normalizeKeyCombo,
   pastConversationMatches,
   projectFolder,
   projectKey,
   quickOpenFiles,
   RECENT_JUMPS,
   SHORTCUTS,
+  shortcutKeysNow,
+  shortcutKeysTakenBy,
   STATUS_LABEL,
   vendorById,
   worktreeNameFrom,
@@ -25,9 +27,12 @@ import {
   type Session,
   type SessionStatus,
   type ShortcutGroup,
+  type ShortcutId,
+  type ShortcutKeyChoices,
 } from '@oyakata/core'
 import type { FileContentMatch, FileContentSearch, WorktreeList } from '../../shared/api'
 import { AgentMark, STATUS_ICON } from './agentMark'
+import { matchAppShortcut } from './shortcutChoices'
 import { menuKeys, MenuItem, MenuList } from './agents'
 import { conversationKey, HISTORY_STEP } from './history'
 import { EditorDocument } from './editorDocument'
@@ -241,17 +246,28 @@ function capturedShortcut(event: globalThis.KeyboardEvent) {
       ['Alt', 'AltGraph', 'Control', 'Meta', 'Shift', 'Dead', 'Process', 'Unidentified'].includes(event.key)) return null
   const key = event.key === 'Escape' ? 'Esc' : event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toUpperCase() : event.key
   const keys = [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', event.metaKey && 'Cmd', key].filter(Boolean).join('+')
-  return { keys, id: matchShortcut(event) }
+  return { keys, id: matchAppShortcut(event) }
 }
 
 /** Every keyboard shortcut, by what it is for. */
-export function ShortcutSheet(props: { onClearUnread: () => void; onClose: () => void }) {
+export function ShortcutSheet(props: { choices?: ShortcutKeyChoices; onChoose: (choices: ShortcutKeyChoices) => void; onClearUnread: () => void; onClose: () => void }) {
+  // The shortcut whose new keys are being typed, and what is wrong with the keys typed last.
+  const [changing, setChanging] = useState<ShortcutId | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const choose = (id: ShortcutId, keys: string | null) => {
+    const next = { ...props.choices }
+    if (keys) next[id] = keys
+    else delete next[id]
+    props.onChoose(next)
+    setChanging(null)
+    setProblem(null)
+  }
   const [query, setQuery] = useState('')
   const [byKey, setByKey] = useState(false)
   const [stroke, setStroke] = useState<ReturnType<typeof capturedShortcut>>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const search = query.normalize('NFKC').toLowerCase().trim()
-  const matches = SHORTCUTS.map((shortcut) => ({ ...shortcut, label: t(shortcut.label) }))
+  const matches = SHORTCUTS.map((shortcut) => ({ ...shortcut, keys: shortcutKeysNow(shortcut, props.choices), label: t(shortcut.label) }))
     .filter((shortcut) => byKey
       ? !stroke || (stroke.id !== null && stroke.id === shortcut.id) || shortcut.keys.split(' / ').includes(stroke.keys)
       : shortcut.label.normalize('NFKC').toLowerCase().includes(search))
@@ -264,13 +280,16 @@ export function ShortcutSheet(props: { onClearUnread: () => void; onClose: () =>
       className="shortcut-sheet"
       onClose={props.onClose}
       onEscape={(event) => {
-        if (byKey && document.activeElement === searchInput.current) setStroke(capturedShortcut(event))
+        if (changing) {
+          setChanging(null)
+          setProblem(null)
+        } else if (byKey && document.activeElement === searchInput.current) setStroke(capturedShortcut(event))
         else props.onClose()
       }}
     >
       <div className="palette-head">
         <h1>{t('Keyboard shortcuts')}</h1>
-        <button className="mini" aria-label={t('Close')} onClick={props.onClose}>
+        <button className="mini" aria-label={t('Close')} title={t('Close')} onClick={props.onClose}>
           ×
         </button>
       </div>
@@ -314,7 +333,46 @@ export function ShortcutSheet(props: { onClearUnread: () => void; onClose: () =>
                     {s.id === 'clearUnread' ? <button type="button" className="shortcut-action" onClick={props.onClearUnread}>{s.label}</button> : s.label}
                   </dt>
                   <dd>
-                    <kbd>{s.keys}</kbd>
+                    {s.id && changing === s.id ? (
+                      <input
+                        className="shortcut-capture"
+                        autoFocus
+                        readOnly
+                        data-shortcut-capture
+                        value=""
+                        aria-label={t('Press the new keys')}
+                        placeholder={t('Press the new keys')}
+                        onBlur={() => setChanging(null)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) return
+                          e.preventDefault()
+                          e.stopPropagation()
+                          const pressed = capturedShortcut(e.nativeEvent)
+                          if (!pressed || !s.id) return
+                          const keys = normalizeKeyCombo(pressed.keys)
+                          if (!keys) setProblem(t('Use Ctrl or Alt with another key.'))
+                          else {
+                            const taken = shortcutKeysTakenBy(s.id, keys, props.choices)
+                            if (taken) setProblem(t('{keys} is already used for "{what}".', { keys, what: t(taken) }))
+                            else choose(s.id, keys)
+                          }
+                        }}
+                      />
+                    ) : (
+                      <kbd>{s.keys}</kbd>
+                    )}
+                    {s.id && changing !== s.id && (
+                      <button type="button" className="mini shortcut-change" aria-label={t('Change keys for {what}', { what: s.label })} onClick={() => {
+                        setChanging(s.id ?? null)
+                        setProblem(null)
+                      }}>
+                        {t('Change')}
+                      </button>
+                    )}
+                    {s.id && props.choices?.[s.id] && changing !== s.id && (
+                      <button type="button" className="mini shortcut-change" onClick={() => choose(s.id as ShortcutId, null)}>{t('Reset')}</button>
+                    )}
+                    {s.id && changing === s.id && problem && <div className="shortcut-problem" role="status">{problem}</div>}
                   </dd>
                 </div>
               ))}

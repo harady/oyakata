@@ -28,7 +28,7 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
   const cleanup = async () => {
     if (removing || waiting) return
     const selected = candidates?.filter((item) => selectedIds.includes(item.id))
-    if (!selected?.length || !confirm(t('Remove {count} selected checkouts? Their branches and conversations are kept.', { count: selected.length }))) return
+    if (!selected?.length || !confirm(t('Remove {count} selected worktrees? Their branches and conversations are kept.', { count: selected.length }))) return
     setRemoving(true)
     const removedIds = new Set<string>()
     for (const item of selected) {
@@ -44,9 +44,9 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
       onCancel={(event) => { event.preventDefault(); if (!removing) close() }}>
       <header className="modal-head">
         <h1 id={title}>{t('Clean up archived worktrees')}</h1>
-        <button type="button" className="mini" aria-label={t('Close')} onClick={close} disabled={removing} autoFocus>×</button>
+        <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={close} disabled={removing} autoFocus>×</button>
       </header>
-      <p className="hint">{t('Only clean checkouts archived for at least 30 days with commits known to a remote are listed. Their branches and conversations are kept.')}</p>
+      <p className="hint">{t('Only clean worktrees archived for at least 30 days with commits known to a remote are listed. Their branches and conversations are kept.')}</p>
       {waiting ? <p className="hint" role="status">{t('Checking archived worktrees…')}</p> :
         !candidates ? <p className="hint" role="status">{t('Could not check archived worktrees.')}</p> :
           candidates.length ? (
@@ -67,7 +67,7 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
                 </li>
               ))}
             </ul>
-          ) : <p className="hint" role="status">{t('No archived checkouts are ready to clean up.')}</p>}
+          ) : <p className="hint" role="status">{t('No archived worktrees are ready to clean up.')}</p>}
       {reported && <p role="status">{t('Removed: {removed}. Kept: {kept}.', reported)}</p>}
       <footer className="worktree-cleanup-actions">
         <button type="button" className="mini" disabled={waiting || removing} onClick={() => {
@@ -75,7 +75,7 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
           setRequest((n) => n + 1)
         }}>{t('Refresh')}</button>
         <button type="button" className="mini" disabled={waiting || removing || !selectedIds.length}
-          onClick={() => void cleanup()}>{t(removing ? 'Removing checkouts…' : 'Remove selected checkouts')}</button>
+          onClick={() => void cleanup()}>{t(removing ? 'Removing worktrees…' : 'Remove selected worktrees')}</button>
       </footer>
     </dialog>
   )

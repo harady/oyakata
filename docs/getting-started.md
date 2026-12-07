@@ -1,0 +1,59 @@
+# Getting started
+
+This page takes you from the installer to your first conversation with an agent. It assumes Windows.
+
+## 1. Install Oyakata
+
+Run `Oyakata-Setup-<version>.exe`. It installs for your user only, so it asks for no administrator rights, and adds Start menu and desktop shortcuts.
+
+The installer is not code-signed yet, so Windows SmartScreen may show a blue window the first time: **Windows protected your PC**. Choose **More info**, then **Run anyway**. This appears once per installer you download.
+
+Oyakata updates itself. When a new version is ready, **Update x.y.z ready · Restart** appears in the top bar; nothing restarts until you press it or quit completely. See "Install and update" in the [README](../README.md).
+
+## 2. Install an agent and sign in
+
+Oyakata does not bundle the agents. It starts the official command-line program you installed, as it is, and never asks for a key. Install at least one, then sign in from a normal terminal:
+
+| Agent | Install | Sign in |
+| --- | --- | --- |
+| Claude (Claude Code) | [Setup](https://code.claude.com/docs/en/setup) | run `claude` |
+| Codex | [Codex CLI](https://developers.openai.com/codex/cli/) | run `codex login` |
+| Grok Build | [Overview](https://docs.grok.com/build/overview) | run `grok` |
+| Antigravity | [Install](https://antigravity.google/docs/cli/install) | run `agy` |
+
+[Agents](agents.md) lists the others and what Oyakata can show for each. Check that the command runs in a terminal (for example `claude --version`) before you come back. If Oyakata was open while you installed, restart it so it sees the same `PATH` your terminal does.
+
+## 3. Open a new session
+
+The first time Oyakata starts, it opens the **New session** page for you. Later, press **＋ New session** (or Ctrl+N).
+
+![The New session page, with the agents listed and Codex chosen](images/getting-started-new-session.png)
+
+**Agent.** Each row says what Oyakata could find out about the program:
+
+| Shown beside the agent | Meaning |
+| --- | --- |
+| nothing, or *Default* | Installed and signed in. Ready to start. |
+| **Not signed in** | Installed, but its sign-in is missing. |
+| **Not installed** | The command was not found on this computer. |
+| **Could not check** | The program did not answer, or its answer is not one Oyakata knows. It may still start, and it asks you to sign in when it does. |
+
+When you choose an agent that cannot start yet, a line under the list says what to do, for example **Run codex login in a terminal to sign in.**, with a link to the vendor's own page. Oyakata never signs in for you. After you have done it, choose the agent again or select **Check again**. [Troubleshooting](troubleshooting.md) has the steps for an agent that is not signed in and for one that is not found.
+
+**Folder.** The list holds the folders you used before, and the folders your Claude Code and Codex conversations were last in, so a first start already offers somewhere to go. **Choose a folder…** opens a folder picker. The agent works in this folder.
+
+## 4. Send your first message
+
+Type what you want done in the box at the bottom, then press **Start chat** (Enter). You can leave the box empty and talk once the session opens. **Start in the terminal** (Ctrl+Enter) opens the agent's own terminal instead of the chat; both are views of the same agent, and you can switch between them later.
+
+The chips at the bottom right of the pane show the model, effort and permission mode the agent runs with. Select one to change it.
+
+A session stays running when you close its tab or the window. The icon in the notification area keeps Oyakata alive; **Quit completely** ends it.
+
+## 5. What to read next
+
+- [Agents](agents.md): what each agent shows in Oyakata, and how to add one that is not listed.
+- [Workbenches](workbenches.md): keep several sets of sessions apart and switch between them.
+- [Command line](cli.md): what the `oyakata` command can do from any session's terminal.
+- [Keyboard shortcuts](keyboard-shortcuts.md): Ctrl+/ lists them in the app.
+- [Troubleshooting](troubleshooting.md): a slow app, an agent that is not signed in or not found, and how to prepare a problem report.

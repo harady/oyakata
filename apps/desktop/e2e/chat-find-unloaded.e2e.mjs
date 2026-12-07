@@ -156,7 +156,9 @@ try {
 
   // Scrolled down to the end of the part: what comes after it is read below it, the view staying.
   await finder.press('Escape')
-  const lastShown = () => list.evaluate((el) => Math.max(...[...el.querySelectorAll(':scope > .chat-user')].map((c) => Number(c.textContent.match(/Question (\d+)/)?.[1] ?? -1))))
+  // The number is read from the message's own words: the time it was sent follows them in the
+  // bubble ("Question 52" then "338 d ago"), with nothing between them in its text.
+  const lastShown = () => list.evaluate((el) => Math.max(...[...el.querySelectorAll(':scope > .chat-user .chat-user-text')].map((c) => Number(c.textContent.match(/Question (\d+)/)?.[1] ?? -1))))
   // The part gone to last is the first 8 MB (the first question with the word is in them).
   const partEnd = turnEnds.findIndex((end) => end > END_BYTES)
   assert.ok((await lastShown()) < partEnd)
@@ -169,7 +171,7 @@ try {
   // at once, the scrollbar goes to the part there instead), waiting while what comes after is read.
   const reachedPastPart = await list.evaluate(async (el, past) => {
     const chat = el.closest('.chat')
-    const lastShown = () => Math.max(...[...el.querySelectorAll(':scope > .chat-user')].map((c) => Number(c.textContent.match(/Question (\d+)/)?.[1] ?? -1)))
+    const lastShown = () => Math.max(...[...el.querySelectorAll(':scope > .chat-user .chat-user-text')].map((c) => Number(c.textContent.match(/Question (\d+)/)?.[1] ?? -1)))
     for (let step = 0; step < 5000; step++) {
       if (lastShown() > past) return true
       if (chat.querySelector('.chat-later')) {

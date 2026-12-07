@@ -1,0 +1,118 @@
+# Settings
+
+Open the settings with **Ctrl+,** (or **File → Settings…**). Every change is saved the moment you make it: there is no Save button, and nothing to edit by hand. The search box at the top finds a setting by its name, its group, or a word that belongs with it, and takes you to it.
+
+The settings have four groups. Names are as the screen shows them in English; with Japanese chosen, the screen shows the Japanese names. "Default" is the value you get until you change it.
+
+## General
+
+| Setting | What it changes | Default |
+| --- | --- | --- |
+| **Theme** | The look of the app: Match the system, Light or Dark. | Match the system |
+| **Accent color** | The app's accent color: Default, Blue or Purple. | Default |
+| **Interface density** | The spacing of the app: Standard or Compact spacing. | Standard |
+| **Language** | The language of the app's own words: Match the system, English or 日本語. Agents, terminals and conversations are never translated. | Match the system |
+| **Interface font** | The font of the app's own text. Empty uses the system font. | System font |
+| **Editor font** | The font of the file editor. Empty follows the terminal font. | Follow terminal font |
+| **Editor minimap** | Shows the small overview along the side of the editor. | Off |
+| **Insert final newline on save** | Adds a line end at the end of a file when saving, if it has none. | Off |
+| **Subscription usage** | Which agents' subscription limits the bar along the bottom shows: Claude, Codex, Grok Build and Antigravity. | All shown |
+| **Terminal text size** | The size of the text in terminals, from 10 to 22 px. | 13 px |
+| **Terminal color theme** | The colors of terminals: Match the app theme, Light, Dark, Midnight blue, or a theme you import (**Import theme…** takes a Ghostty theme file or a Warp YAML theme; **Remove theme** deletes an imported one). | Match the app theme |
+| **Terminal font** | The font of terminals, a list of fonts of which the first one found is used. | Cascadia Mono, Consolas, Menlo, monospace |
+| **Terminal line spacing** | The height of a terminal line as a multiple of its text, from 1.0 to 2.0 in steps of 0.1. | 1.0 |
+| **Terminal padding** | The space around a terminal's text, from 0 to 24 px in steps of 4. | 0 px |
+| **Terminal cursor** | The shape of the terminal cursor (Block, Bar or Underline), and whether it blinks (**Blink**). | Block, blinking |
+| **Terminal scrollback** | How many lines each terminal keeps to scroll back to: 5,000, 10,000, 25,000 or 50,000. More lines use more memory. | 5,000 lines |
+| **Terminal clipboard** | Lets programs in a terminal copy to the clipboard (OSC 52). Editors, tmux and agents copy this way. They can never read the clipboard. | On |
+| **Japanese yen key** | macOS only. Sends a backslash when the yen key is pressed in a terminal. | Off |
+| **Chat text size** | The size of the text in the chat view: Standard or Large. | Standard |
+| **Notifications** | What happens **when an agent finishes** and **when an agent needs you**, each one: System notification, Sound only, or Unread mark only. Nothing is sent for the session you are viewing while Oyakata is in front. | System notification, for both |
+| **Keep computer awake** | Whether Oyakata keeps the computer from sleeping: On (while Oyakata is open), Agent (while an agent is working, not while it waits for your answer) or Off. On Windows the display stays on as well. | Off |
+| **Memory usage** | A button, **Measure memory usage**, that shows the computer's free memory and what Oyakata's own windows and services use. Agents and the session host are not counted. | (A button; nothing is saved) |
+
+### Built-in browser
+
+| Setting | What it changes | Default |
+| --- | --- | --- |
+| **Open web links in** | Where a link from a chat or a terminal opens: the System browser or the Built-in browser. Hold Shift to use the other one for one link. | System browser |
+| **Terminal URL clicks** | What a click on a web address in a terminal does: Show link actions, Open directly, or Require Ctrl or Command. | Show link actions |
+| **Browser user agent** | How the built-in browser names itself to sites: Native, or Chromium. | Native |
+| **Cookies** | **Clear browser cookies…** removes the built-in browser's cookies and site data. | (A button; nothing is saved) |
+
+### Updates
+
+| Setting | What it changes | Default |
+| --- | --- | --- |
+| **Version** | Shows the version you run, and **Check for updates** (or **Restart to update** once one is downloaded). A development build does not update. | (Shows the version) |
+| **Update from** | Where updates come from: GitHub Releases, or a folder holding an installer you built yourself with its `latest.yml`, so you can try a version before it is released. | GitHub Releases |
+| **When you quit** | **Install a downloaded update** when Oyakata quits. Turned off, an update waits until you press **Restart to update**. | On |
+
+### Privacy
+
+| Setting | What it changes | Default |
+| --- | --- | --- |
+| **Share usage counts** | Sends daily counts of features used and failures, with a random installation ID. See [Usage counts](telemetry.md) for exactly what is and is not sent. | On, in a release that is set up to send them |
+
+## New sessions
+
+How new sessions start. Agents that only support a terminal always use it.
+
+| Setting | What it changes | Default |
+| --- | --- | --- |
+| **Agent** | The agent the New session page offers first. | Claude |
+| **Start sessions in** | Whether a new session opens as a Chat or in a Terminal. | Chat |
+| **Each agent's Model, Effort and Permissions** | One block per agent (Claude, Codex, Grok Build, Antigravity): the model, the effort and the permission mode a new session starts with. Choose Default to leave each to the agent's own configuration. The choices are the ones the agent itself offers. | Default |
+
+### Worktrees
+
+| Setting | What it changes | Default |
+| --- | --- | --- |
+| **Location** | Where the worktrees of new sessions are created: inside the repository (`.claude/worktrees`), or in a folder you choose, with one subfolder for each repository. | Inside the repository |
+| **Branch prefix** | What the branch of a new worktree starts with. A new worktree's branch is the prefix followed by its name. Existing worktrees stay as they are. | `worktree-` |
+| **Archive when the pull request is finished** | Archives a session that waits for a prompt once the pull request of its branch is merged or closed. A session whose worktree has changes not committed stays; the files are kept. | Off |
+| **GitHub API budget** | **Check budget** shows how many GitHub requests (REST, GraphQL, search) remain and when they reset. Needs the GitHub CLI. | (A button; nothing is saved) |
+
+### Setup command for new worktrees
+
+For each project that has a session, a command that runs in a terminal in each new worktree of that project, for example to install dependencies. The command receives `OYAKATA_ROOT_PATH` (the main checkout), `OYAKATA_WORKTREE_PATH` (the new checkout) and `OYAKATA_WORKTREE_NAME` (its folder name).
+
+| Setting | What it changes | Default |
+| --- | --- | --- |
+| **The command** | The command to run. | Empty (no command) |
+| **Start the agent after setup** | Waits for the command to finish before the agent starts. Off, the agent starts right away and may run tests before the setup has finished. Needs a command. | Off |
+
+### Repository preferences
+
+Shown for the projects that have a session. Pick the **Project**, then:
+
+| Setting | What it changes | Default |
+| --- | --- | --- |
+| **Create worktrees from** | The branch new worktrees of that repository start from. | Use the repository default |
+| **Sidebar badge** | A mark (Circle, Square or Diamond) and a color shown beside the project in the sidebar. | None |
+
+## Agents
+
+The command each agent starts with, as you would type it in a terminal, with any arguments (such as `--model`). Leave it empty for the default.
+
+| Setting | What it changes | Default |
+| --- | --- | --- |
+| **Allow agents to run without asking** | When off, the modes that never ask (Bypass permissions, Full access) are not offered, and a session started by another session cannot use them. Sessions already running in one keep their mode. | On |
+| **Agent status hooks** | Lets Claude Code and Codex report whether they are working, need approval or are waiting for you. When off, status is estimated from terminal activity. Applies to terminals started after the change. | On |
+| **Compact idle Claude conversations** | Compacts a Claude Code conversation over 200,000 tokens that has waited nearly an hour, before its cache expires, so the next turn does not read it all again. | On |
+| **Suggest the next message in Claude Code chats** | Shows the message Claude Code predicts you may send next, faintly in the empty message box; Tab or → puts it in the box. It asks for a short extra request after each reply, which counts toward your plan. Applies when a chat starts. | On |
+
+For each agent (Claude Code, Codex, Grok Build, Antigravity) and for Shell there is a row with:
+
+- **the command it starts with.** Empty uses the agent's usual command (shown in the box). For Shell, with **Shell preset** on Windows (System default, Windows PowerShell, Command Prompt, WSL, Git Bash), the shell and its arguments that Shell sessions run. Agents themselves keep starting in the default shell.
+- **Check again**, which looks again at whether the agent is installed and signed in.
+- **Show on the New session page**, to leave out an agent you do not use. A Shell is always shown.
+- **Environment variables**, one `NAME=value` a line, that new sessions of that agent start with. They are saved as plain text: keep secrets such as API keys out.
+
+**Other agents** (folded away) lists other well-known agent CLIs: the command each starts with, and whether it is found on this computer. They run in a terminal, their status is read from it, and once found they appear on the New session page. **Add your own** adds a program of your own, with a name and the command it starts with (up to 12); **Remove** takes it away again.
+
+**Project tools** shows, read-only, what a session's folder declares: its MCP servers (`.mcp.json`), skills and plugins. The agent decides which entries it loads.
+
+## Phone
+
+**Open Oyakata on the phone** serves your sessions to the phone's browser, which can keep it on its home screen. It is served on this computer only, and the phone reaches it through Tailscale in your own tailnet; nothing is served while it is off (default: off). The page shows whether Tailscale is installed and running, and **Serve over Tailscale** / **Stop serving**; it needs HTTPS certificates turned on in Tailscale's admin console. **Show a pairing code** gives a QR code, valid once for 10 minutes, to scan with the phone's camera; **Paired phones** lists the phones paired and lets you remove one.

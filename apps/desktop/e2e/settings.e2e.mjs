@@ -184,7 +184,7 @@ try {
   await modal.getByRole('button', { name: 'Project tools Agents', exact: true }).click()
   const tools = modal.getByRole('region', { name: 'Project tools' })
   check('project configuration stays unread until requested', !await tools.getByText('bibliography', { exact: true }).isVisible())
-  await tools.getByRole('button', { name: 'Read project tools' }).click()
+  await tools.getByRole('button', { name: 'Show project tools' }).click()
   await tools.getByText('bibliography', { exact: true }).waitFor()
   check('project tool entries list server names, skills and plugin declarations', await tools.getByText('bibliography', { exact: true }).isVisible() &&
     await tools.getByText('review-guide', { exact: false }).isVisible() && await tools.getByText('test-guide', { exact: false }).isVisible() &&
@@ -228,6 +228,14 @@ try {
   check('turning it off is kept, as false', await waitUntil(() => saved().settings?.allowSkippingPermissions === false))
   await allowSkipping.check()
   check('and on again keeps nothing', await waitUntil(() => saved().settings?.allowSkippingPermissions === undefined))
+  // Putting a session away when its pull request ends is off until turned on, and then kept as true.
+  await modal.getByRole('button', { name: 'New sessions', exact: true }).click()
+  const archiveFinished = modal.getByRole('checkbox', { name: 'Archive when the pull request is finished' })
+  check('archiving finished pull requests is off by default', !(await archiveFinished.isChecked()) && saved().settings?.archiveFinishedPullRequests === undefined)
+  await archiveFinished.check()
+  check('turning it on is kept', await waitUntil(() => saved().settings?.archiveFinishedPullRequests === true))
+  await archiveFinished.uncheck()
+  check('and off again keeps nothing', await waitUntil(() => saved().settings?.archiveFinishedPullRequests === undefined))
   await modal.getByRole('button', { name: 'General', exact: true }).click()
   for (const label of ['When you quit', 'Install a downloaded update']) {
     await search.fill(label)

@@ -10,7 +10,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { dirname, extname, join, normalize, relative } from 'node:path'
-import { MOBILE_PAIR_MS, mobileDeviceName, parseMobileAct, parseMobileAnswer, tailscaleCallerAllowed, type ApprovalAnswer, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileSnapshot } from '@oyakata/core'
+import { MOBILE_PAIR_MS, mobileDeviceName, parseMobileAct, parseMobileAnswer, phoneHostAllowed, tailscaleCallerAllowed, type ApprovalAnswer, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileSnapshot } from '@oyakata/core'
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
 import { renameSyncInTime } from './fileInPlace'
 
@@ -110,14 +110,14 @@ function tailscale(args: string[], timeout = 8000): Promise<{ ok: boolean; out: 
  */
 let testTailscale: { state: TailscaleState; serving: boolean } | null = null
 
-/** The person this computer belongs to, as Tailscale names them (looked up again now and then). */
-let owner: { login: string | null; at: number } = { login: null, at: 0 }
+/** The person this computer belongs to and its name, as Tailscale has them (looked up again now and then). */
+let owner: { login: string | null; host: string | null; at: number } = { login: null, host: null, at: 0 }
 
-async function ownerLogin(): Promise<string | null> {
-  if (Date.now() - owner.at < 60_000) return owner.login
+async function ownerNow(): Promise<{ login: string | null; host: string | null }> {
+  if (Date.now() - owner.at < 60_000) return owner
   const state = await tailscaleState()
-  owner = { login: state.ownerLogin ?? null, at: Date.now() }
-  return owner.login
+  owner = { login: state.ownerLogin ?? null, host: state.host ?? null, at: Date.now() }
+  return owner
 }
 
 /** What Tailscale has here: whether it runs, this computer's name in the tailnet, and whether it can give HTTPS. */
@@ -256,9 +256,14 @@ function readBody(req: IncomingMessage, limit = 16 * 1024): Promise<unknown> {
 }
 
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  // Asked for under another site's name: refused (see hostHeader.ts in @oyakata/core).
+  const host = req.headers.host
+  if (!phoneHostAllowed(host, null) && !phoneHostAllowed(host, (await ownerNow()).host)) {
+    return send(res, 403, { error: 'Not an address of this computer' })
+  }
   // Through Tailscale: only the person this computer belongs to.
   const caller = req.headers['tailscale-user-login']
-  if (!tailscaleCallerAllowed(typeof caller === 'string' ? caller : undefined, caller === undefined ? null : await ownerLogin())) {
+  if (!tailscaleCallerAllowed(typeof caller === 'string' ? caller : undefined, caller === undefined ? null : (await ownerNow()).login)) {
     return send(res, 403, { error: 'Not the owner of this computer' })
   }
   const url = (req.url ?? '/').split('?')[0]!

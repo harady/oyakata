@@ -77,7 +77,7 @@ export function rangeOfChatMatch(root: HTMLElement, match: ChatFindMatch): Range
   while (walker.nextNode()) {
     const node = walker.currentNode as Text
     if (!node.length || node.parentElement?.closest(
-      'button:not(.file-link), .chat-sent-now-label, .chat-rewind, .file-link-problem, .code-lang, .diagram, .language-mermaid',
+      'button:not(.file-link), .chat-sent-now-label, .chat-sent-at, .chat-rewind, .file-link-problem, .code-lang, .diagram, .language-mermaid',
     )) continue
     parts.push({ node, offset: text.length })
     text += node.data
@@ -237,8 +237,8 @@ export function ChatFind(props: {
         }}
       />
       <span className="ts-count" aria-live="polite">{count}</span>
-      <button className="mini" aria-label={t('Previous match')} disabled={!active} onClick={() => step(-1)}>↑</button>
-      <button className="mini" aria-label={t('Next match')} disabled={!active} onClick={() => step(1)}>↓</button>
+      <button className="mini" aria-label={t('Previous match')} title={t('Previous match')} disabled={!active} onClick={() => step(-1)}>↑</button>
+      <button className="mini" aria-label={t('Next match')} title={t('Next match')} disabled={!active} onClick={() => step(1)}>↓</button>
       <button className="mini" title={t('Close (Esc)')} aria-label={t('Close')} onClick={onClose}>×</button>
     </div>
   )

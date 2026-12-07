@@ -2,7 +2,7 @@
 // exposes an object of this shape as `window.oyakata`.
 
 import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PullRequestCheck } from '@oyakata/core'
-import type { GitHubBudgetRow, PullRequestActivity, SystemRoom } from '@oyakata/core'
+import type { GitHubBudgetRow, PullRequestActivity, ShortcutKeyChoices, SystemRoom } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 import type { ChatOutline } from './chatOutline'
 
@@ -89,10 +89,14 @@ export interface AgentCheck {
   signIn: SignInState
   /** What these come to: whether it can be started now (see agentReadiness). */
   readiness: AgentReadiness
+  /** Set when only whether its program is here was looked at and its own CLI was not run (see RUN_WHEN_CHOSEN): `readiness` then says nothing of sign-in. */
+  notRun?: true
   models: ModelChoice[]
   /** The model, effort and permission mode it starts with when Oyakata passes none, as far as its files tell. */
   defaults: AgentDefaults
   detail?: string
+  /** The check gave no answer in time (as against one that could not be read). */
+  timedOut?: true
 }
 
 /** A repository's worktrees other than its main folder, each with its branch ('' on none). */
@@ -320,6 +324,7 @@ export interface ComparisonCommit {
 }
 
 export type CreateFolderEntryReply = { path: string } | { error: 'name' | 'exists' | 'unavailable' | 'protected' }
+export type RenameFolderEntryReply = { path: string } | { error: 'name' | 'exists' | 'unavailable' | 'protected' }
 export interface FolderTextMatch {
   path: string
   relative: string
@@ -592,6 +597,10 @@ export interface OyakataApi {
   changeFilePath(folder: string, path: string): Promise<string | null>
   fileEditorDiff(path: string): Promise<ChangePatch | null>
   createFolderEntry(folder: string, sub: string, name: string, directory: boolean): Promise<CreateFolderEntryReply>
+  /** Gives the entry at `path` (from the folder's top, with `/`) another name in its folder; never over one there. */
+  renameFolderEntry(folder: string, path: string, name: string): Promise<RenameFolderEntryReply>
+  /** Moves the entry at `path` to the trash; false when it could not. */
+  trashFolderEntry(folder: string, path: string): Promise<boolean>
   searchFolderText(folder: string, sub: string, query: string): Promise<FolderTextSearch | null>
   /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
@@ -624,6 +633,8 @@ export interface OyakataApi {
   /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */
   onBrowserOpen(cb: (url: string) => void): () => void
   onBrowserShortcut(cb: (guestId: number, action: BrowserShortcut) => void): () => void
+  /** The keys chosen for shortcuts (settings.shortcutKeys), so a page of the browser answers to them too. */
+  setBrowserShortcutKeys(choices: ShortcutKeyChoices | undefined): void
   /** Ctrl+Shift+T pressed inside a page: the app reopens the last closed page. */
   onBrowserReopen(cb: () => void): () => void
   browserDownloads(guestId: number): Promise<BrowserDownload[]>
@@ -639,6 +650,8 @@ export interface OyakataApi {
    * whether there are older ones. A list found lately is given again unless `fresh`.
    */
   pastConversations(limit: number, fresh?: boolean, vendors?: readonly HistoryVendor[]): Promise<{ conversations: PastConversation[]; more: boolean }>
+  /** The folders the agents' recent conversations began in that are still there, newest first (up to 8; read only). */
+  recentAgentFolders(): Promise<string[]>
   /** A listed conversation's first prompt in full and its latest turns, and whether its folder is there (null: not listed, or unreadable). */
   pastConversationDetails(file: string, vendor: HistoryVendor): Promise<PastConversationDetails | null>
   /** Where a Claude Code conversation was launched from (a vendor session ID; '' when not), or null when its record is not found. */

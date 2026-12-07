@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { actionsJobOf, checksMark, failingChecks, type CheckState, type PullRequest, type PullRequestActivityRow, type PullRequestCheck } from '@oyakata/core'
 import { GITHUB_REACTIONS, type PullRequestReviewComment } from '../../shared/api'
 import { t } from './i18n'
+import { useInWindow, useMenuDismiss } from './popup'
 
 const STATE_LABEL: Record<CheckState, string> = { pass: 'Passed', fail: 'Failed', pending: 'Running', skipped: 'Skipped', cancelled: 'Cancelled' }
 const STATE_ICON: Record<CheckState, string> = { pass: '✓', fail: '✕', pending: '●', skipped: '–', cancelled: '✕' }
@@ -170,7 +171,7 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
   >
     <header className="modal-head">
       <h1 id={title}>{t('Activity for pull request #{number}', { number: pr.number })}</h1>
-      <button ref={closeButton} type="button" className="mini" aria-label={t('Close')} onClick={close} autoFocus>×</button>
+      <button ref={closeButton} type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={close} autoFocus>×</button>
     </header>
     {result?.ok ? <>
       <ActivityRows title={t('Reviews')} empty={t('No reviews yet.')} rows={result.activity.reviews} />
@@ -215,7 +216,7 @@ export function ChecksMark(props: { root?: string; pr: PullRequest; checks: read
         onClick={(e) => {
           e.stopPropagation()
           const r = e.currentTarget.getBoundingClientRect()
-          setAt(at ? null : { left: Math.min(r.left, window.innerWidth - 340), top: Math.min(r.bottom + 4, window.innerHeight - 280) })
+          setAt(at ? null : { left: r.left, top: r.bottom + 4 })
         }}
       >
         {mark === 'pass' ? '✓' : mark === 'fail' ? '✕' : '●'}
@@ -242,22 +243,8 @@ function ChecksList(props: { root?: string; pr: PullRequest; checks: readonly Pu
   }, [job, props.root, pr.number])
   const [fixing, setFixing] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
-  useEffect(() => {
-    // Taken first: Esc closes the list and must not reach a terminal, where it would stop the agent.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing) return
-      e.preventDefault()
-      e.stopPropagation()
-      onClose()
-    }
-    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && onClose()
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener('mousedown', onDown, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      window.removeEventListener('mousedown', onDown, true)
-    }
-  }, [onClose])
+  useMenuDismiss(ref, onClose)
+  const place = useInWindow(ref, props.at.left, props.at.top)
   const failing = failingChecks(checks).length
   const fix = () => {
     setFixing(true)
@@ -274,7 +261,7 @@ function ChecksList(props: { root?: string; pr: PullRequest; checks: readonly Pu
       className="options-menu checks-list"
       role="dialog"
       aria-label={t('Checks of pull request #{number}', { number: String(pr.number) })}
-      style={{ left: props.at.left, top: props.at.top }}
+      style={place}
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >

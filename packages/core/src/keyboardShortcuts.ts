@@ -121,7 +121,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Ctrl+Enter', label: 'Send the notes to the agent working in the folder (with the changes in focus)', group: 'Panes' },
   { id: 'toggleView', keys: 'Ctrl+Shift+F11', label: 'Show as chat or terminal', group: 'Chat' },
   { id: 'cycleTranscriptView', keys: 'Ctrl+O', label: 'Cycle the conversation view', group: 'Chat' },
-  { id: 'copyChatWorkingDirectory', keys: 'Ctrl+Shift+C', label: 'Copy working directory (Codex chat)', group: 'Chat' },
+  { id: 'copyChatWorkingDirectory', keys: 'Ctrl+Shift+C', label: 'Copy working folder (Codex chat)', group: 'Chat' },
   { id: 'pinChat', keys: 'Ctrl+Alt+P', label: 'Pin or unpin the focused chat', group: 'Chat' },
   { id: 'renameChat', keys: 'Ctrl+Alt+R', label: 'Rename the focused chat', group: 'Chat' },
   { id: 'modelMenu', keys: 'Alt+M / Ctrl+Shift+I', label: 'Choose the model', group: 'Chat' },
@@ -164,8 +164,39 @@ export function repeatsWhileHeld(id: ShortcutId): boolean {
   return REPEATING.has(id)
 }
 
-/** The shortcut a key press is, or null. */
-export function matchShortcut(e: KeyPress): ShortcutId | null {
+/** Whether this runs on a Mac, where Cmd takes the place Ctrl has elsewhere. */
+export function isMac(): boolean {
+  const nav = (globalThis as { navigator?: { platform?: string } }).navigator
+  return /^Mac/i.test(nav?.platform ?? '')
+}
+
+/**
+ * On a Mac a shortcut's Ctrl is the Command key, and the Control key itself is left to the
+ * terminal and the text box (Ctrl+A, Ctrl+E and so on). Reads a Cmd press as the Ctrl one the list
+ * is written in, and a plain Ctrl press as none. Elsewhere the press stays as it is.
+ */
+function forPlatform(e: KeyPress, mac: boolean): KeyPress | null {
+  if (!mac || (!e.ctrlKey && !e.metaKey)) return e
+  // Shift+Cmd+S and Shift+Ctrl+S are both the page picker, on any platform.
+  if (e.shiftKey && !e.altKey && e.ctrlKey !== e.metaKey && ascii(e) && e.key.toLowerCase() === 's') return e
+  if (e.ctrlKey || !e.metaKey) return null
+  return {
+    key: e.key,
+    code: e.code,
+    ctrlKey: true,
+    shiftKey: e.shiftKey,
+    altKey: e.altKey,
+    metaKey: false,
+    isComposing: e.isComposing,
+    keyCode: e.keyCode,
+    getModifierState: e.getModifierState?.bind(e),
+  }
+}
+
+/** The shortcut a key press is, or null. `mac` says whether Cmd stands for Ctrl (this computer's by default). */
+export function matchShortcut(press: KeyPress, mac: boolean = isMac()): ShortcutId | null {
+  const e = forPlatform(press, mac)
+  if (!e) return null
   if (e.isComposing || e.keyCode === 229) return null
   if (e.shiftKey && !e.altKey && e.ctrlKey !== e.metaKey && letter(e, 's')) return 'annotateBrowser'
   if (e.metaKey) return null
@@ -220,4 +251,121 @@ export function matchShortcut(e: KeyPress): ShortcutId | null {
   if (!shift && e.key === '-') return 'zoomOut'
   if (!shift && e.key === '0') return 'resetZoom'
   return null
+}
+
+/** The keys a person chose for some shortcuts, by shortcut, as the sheet shows them (`Ctrl+Shift+K`). */
+export type ShortcutKeyChoices = Partial<Record<ShortcutId, string>>
+
+interface KeyCombo {
+  ctrl: boolean
+  alt: boolean
+  shift: boolean
+  key: string
+}
+
+const NAMED_KEYS = ['Esc', 'Enter', 'Tab', 'Space', 'Backspace', 'Delete', 'Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'] as const
+const FUNCTION_KEY = /^F([1-9]|1[0-2])$/
+
+/**
+ * Reads `Ctrl+Alt+Shift+Key`. A chosen shortcut must hold Ctrl or Alt (or be a function key), so
+ * it never takes the keys typed into a box. Null when it is anything else.
+ */
+export function parseKeyCombo(text: string): KeyCombo | null {
+  const parts = text.split('+')
+  let key = parts.pop() ?? ''
+  if (key === '' && parts.length && parts[parts.length - 1] === '') {
+    parts.pop()
+    key = '+'
+  }
+  if (new Set(parts).size !== parts.length) return null
+  const combo: KeyCombo = { ctrl: false, alt: false, shift: false, key }
+  for (const part of parts) {
+    const word = part.toLowerCase()
+    if (word === 'ctrl') combo.ctrl = true
+    else if (word === 'alt') combo.alt = true
+    else if (word === 'shift') combo.shift = true
+    else return null
+  }
+  const named = (NAMED_KEYS as readonly string[]).includes(key) || FUNCTION_KEY.test(key)
+  if (!named && !/^[!-~]$/.test(key)) return null
+  if (key.length === 1) combo.key = key.toUpperCase()
+  if (!combo.ctrl && !combo.alt && !FUNCTION_KEY.test(key)) return null
+  return combo
+}
+
+/** The text a combination is stored and shown as, or null when it is not a usable shortcut. */
+export function normalizeKeyCombo(text: string): string | null {
+  const c = parseKeyCombo(text)
+  if (!c) return null
+  return [c.ctrl && 'Ctrl', c.alt && 'Alt', c.shift && 'Shift', c.key].filter(Boolean).join('+')
+}
+
+function eventKeyName(e: KeyPress): string {
+  if (e.key === 'Escape') return 'Esc'
+  if (e.key === ' ') return 'Space'
+  return e.key.length === 1 ? e.key.toUpperCase() : e.key
+}
+
+function comboMatches(c: KeyCombo, e: KeyPress): boolean {
+  if (e.metaKey || e.ctrlKey !== c.ctrl || e.altKey !== c.alt || e.getModifierState?.('AltGraph')) return false
+  if (c.key.length === 1) {
+    // Letters and digits go by the character typed (the key's place when it typed none of these).
+    if (/^[A-Z0-9]$/.test(c.key)) {
+      const place = /^[0-9]$/.test(c.key) ? `Digit${c.key}` : `Key${c.key}`
+      return e.shiftKey === c.shift && (ascii(e) ? e.key.toUpperCase() === c.key : e.code === place)
+    }
+    return e.shiftKey === c.shift && e.key === c.key
+  }
+  return e.shiftKey === c.shift && eventKeyName(e) === c.key
+}
+
+/** The shortcut a key press is, with the keys a person chose for some of them; null when none. */
+export function matchShortcutWith(press: KeyPress, choices?: ShortcutKeyChoices, mac: boolean = isMac()): ShortcutId | null {
+  const e = forPlatform(press, mac)
+  if (!e) return null
+  if (choices && !e.isComposing && e.keyCode !== 229) {
+    for (const [id, keys] of Object.entries(choices) as [ShortcutId, string][]) {
+      const combo = parseKeyCombo(keys)
+      if (combo && comboMatches(combo, e)) return id
+    }
+  }
+  const id = matchShortcut(e, false)
+  // A shortcut moved to other keys no longer answers to its first ones.
+  return id && choices?.[id] ? null : id
+}
+
+/** The keys a shortcut answers to now. */
+export function shortcutKeysNow(shortcut: Shortcut, choices?: ShortcutKeyChoices): string {
+  return (shortcut.id && choices?.[shortcut.id]) || shortcut.keys
+}
+
+/**
+ * What already takes these keys, as its label, or null when they are free for `id`. Every row of the
+ * list counts, also those the app only lists (a key the chat box or the editor handles itself).
+ */
+export function shortcutKeysTakenBy(id: ShortcutId, keys: string, choices?: ShortcutKeyChoices): string | null {
+  const wanted = normalizeKeyCombo(keys)
+  if (!wanted) return null
+  // Copy, paste, cut, undo, redo and select all belong to the text box and the terminal.
+  if (/^Ctrl\+[CVXZYA]$/i.test(wanted)) return 'Copy, paste and other editing keys'
+  for (const shortcut of SHORTCUTS) {
+    if (shortcut.id === id) continue
+    const now = shortcutKeysNow(shortcut, choices)
+    if (now.split(' / ').some((one) => normalizeKeyCombo(one) === wanted)) return shortcut.label
+  }
+  return null
+}
+
+/** The stored choices that can be kept: a known shortcut, usable keys, nothing else on them. */
+export function validShortcutKeyChoices(raw: unknown): ShortcutKeyChoices | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const ids = new Set(SHORTCUTS.flatMap((s) => (s.id ? [s.id] : [])))
+  const result: ShortcutKeyChoices = {}
+  for (const [id, keys] of Object.entries(raw as Record<string, unknown>)) {
+    if (!ids.has(id as ShortcutId) || typeof keys !== 'string') continue
+    const normalized = normalizeKeyCombo(keys)
+    if (!normalized || shortcutKeysTakenBy(id as ShortcutId, normalized, result)) continue
+    result[id as ShortcutId] = normalized
+  }
+  return Object.keys(result).length ? result : undefined
 }
