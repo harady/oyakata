@@ -51,9 +51,16 @@ const hook = (name, more = {}) => {
   const url = codexHookUrl ?? hooks[name]?.[0]?.hooks?.[0]?.url
   return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: conversation, ...more }) }).catch(() => {}) : Promise.resolve()
 }
+// What is on its screen now, drawn again when its terminal changes size, as Claude Code does: a box
+// drawn for a wider terminal wraps into lines that are no box at all.
+let redraw = () => {}
 // Its input box: empty (a faint example in it), or showing what was typed into it (the first line
 // of a paste, words typed by hand after it shown after that).
 const box = (typed = '', byHand = '') => {
+  redraw = () => {
+    process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H')
+    box(typed, byHand)
+  }
   const width = process.stdout.columns || 80
   const rule = '\\u2500'.repeat(width)
   const inside = typed || byHand ? typed.split(/[\\r\\n]/)[0].slice(0, Math.max(0, width - 4 - byHand.length)) + byHand : '\\x1b[2mTry "fix typecheck errors"\\x1b[22m'
@@ -61,12 +68,14 @@ const box = (typed = '', byHand = '') => {
 }
 // A notice with choices of its own in place of its input box, as Claude Code shows one.
 const menu = () => {
+  redraw = menu
   const width = process.stdout.columns || 80
   process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H' + '\\u2500'.repeat(Math.max(0, width - 30)) + '  A new default for you\\r\\n\\r\\n  Something changed; pick one.\\r\\n\\r\\n  \\u276f Apply\\r\\n    Keep as it is\\r\\n\\r\\n  Enter to confirm \\u00b7 Esc to close\\r\\n')
 }
 process.stdout.write('\\x1b[?2004h' + who + ' stand-in ready\\r\\n')
 if (who === 'claude') box()
 else process.stdout.write('› ')
+process.stdout.on('resize', () => redraw())
 let buf = ''
 let working = false
 let dieOnPaste = false
