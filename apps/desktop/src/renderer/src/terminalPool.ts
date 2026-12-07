@@ -20,7 +20,7 @@ import { noteSignIn, signInStateOf } from './signIn'
 import { entries, inputFreeAt, lastInputAt, composing, firstMessages, held, looksAfter } from './terminalState'
 import { sendWhenReady } from './terminalFirstMessage'
 import { typeMail, mailNotTypedWhy, mailNotNow } from './terminalMail'
-import { sendMessage, SUBMIT_AFTER_MS } from './terminalSend'
+import { pasteWithoutSending, sendMessage, SUBMIT_AFTER_MS } from './terminalSend'
 import { childrenOf, infoOf } from './terminalStores'
 import { applyAppearance, type Appearance } from './terminalAppearance'
 import { replaying, screenLines } from './terminalScreen'
@@ -102,6 +102,29 @@ function watchSignIn(session: Session, terminalId: string): void {
     clearInterval(timer)
     noteSignIn(session.id, session.vendor, 'signed-in')
   }, 1000)
+}
+
+/** How long a new shell is waited for before a command is no longer typed into it. */
+const TYPE_WAIT_MS = 30_000
+/** How long a new shell's screen stays the same before it is taken to be at its prompt. */
+const PROMPT_STILL_MS = 600
+
+/** Types a command at a new shell's prompt and leaves it there: the person presses Enter. */
+export function typeWhenReady(sessionId: string, command: string): void {
+  const since = Date.now()
+  let seen = ''
+  let seenSince = 0
+  const timer = setInterval(() => {
+    if (Date.now() - since > TYPE_WAIT_MS || entries.get(sessionId)?.status === 'exited') return clearInterval(timer)
+    const screen = screenLines(sessionId).join('\n')
+    if (!screen.trim()) return
+    if (screen !== seen) {
+      seen = screen
+      seenSince = Date.now()
+      return
+    }
+    if (Date.now() - seenSince >= PROMPT_STILL_MS && pasteWithoutSending(sessionId, command)) clearInterval(timer)
+  }, 100)
 }
 
 /** Starts the agent's sign-in in its own terminal, with its own command. */

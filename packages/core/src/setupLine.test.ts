@@ -1,0 +1,27 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { setupLine, VENDORS } from './index.ts'
+
+test('each of the four agents has an installer for Windows and for elsewhere', () => {
+  for (const vendor of ['claude', 'codex', 'grok', 'antigravity'] as const) {
+    assert.match(setupLine(vendor, 'install', 'win32', vendor) ?? '', /install\.ps1/)
+    assert.match(setupLine(vendor, 'install', 'darwin', vendor) ?? '', /^curl .*install\.sh \| (ba)?sh$/)
+  }
+})
+
+test('no command to type holds a line break, which would run it', () => {
+  for (const { install } of VENDORS) {
+    if (install) assert.doesNotMatch(install.windows + install.others, /[\r\n]/)
+  }
+})
+
+test('sign-in starts the command the agent is set to run', () => {
+  assert.equal(setupLine('claude', 'sign-in', 'win32', 'claude'), 'claude auth login')
+  assert.equal(setupLine('codex', 'sign-in', 'linux', 'my-codex'), 'my-codex login')
+  assert.equal(setupLine('antigravity', 'sign-in', 'win32', 'agy'), 'agy')
+})
+
+test('an agent with no installer or sign-in of its own has nothing to type', () => {
+  assert.equal(setupLine('opencode', 'install', 'win32', 'opencode'), null)
+  assert.equal(setupLine('opencode', 'sign-in', 'win32', 'opencode'), null)
+})

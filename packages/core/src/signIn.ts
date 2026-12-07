@@ -3,6 +3,7 @@
 
 import type { AgentHookEvent } from './status.ts'
 import type { VendorId } from './index.ts'
+import { vendorById } from './vendors.ts'
 
 export type SignInNeed = 'expired' | 'signing-in' | 'signed-in'
 
@@ -57,6 +58,19 @@ export function signInCommand(vendor: VendorId, command: string): string | null 
   if (vendor === 'claude') return `${command} auth login`
   if (vendor === 'codex') return `${command} login`
   return null
+}
+
+export type SetupStep = 'install' | 'sign-in'
+
+/**
+ * What to type in a terminal for a step of setting an agent up, or null where there is nothing:
+ * the vendor's own installer, or its sign-in started with the command the agent is set to run.
+ * An agent with no sign-in command of its own asks for it when it is started.
+ */
+export function setupLine(vendor: VendorId, step: SetupStep, platform: string, command: string): string | null {
+  const { install, signIn } = vendorById(vendor)
+  if (step === 'install') return install ? (platform === 'win32' ? install.windows : install.others) : null
+  return signInCommand(vendor, command) ?? (signIn ? command : null)
 }
 
 /** How many times a terminal's screen says a sign-in went through. */

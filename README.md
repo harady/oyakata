@@ -41,7 +41,7 @@ The full list is in [docs/features.md](docs/features.md).
 | Other agent CLIs found on your computer (GitHub Copilot, OpenCode, Gemini CLI, Cursor, Goose, Aider and more) | ✓ | | estimated from its output |
 | A shell of your choice | ✓ | | |
 
-The agent CLIs are not bundled. Install and sign in to the ones you want, so that they run from a normal terminal first. [Supported agents](docs/agents.md) lists each one, how to install and sign in to it, and what Oyakata shows for it.
+The agent CLIs are not bundled. Install and sign in to the ones you want: for Claude Code, Codex, Grok Build and Antigravity, the New session page has an **Install** or **Sign in** button that opens a terminal with the vendor's own command typed, for you to run. [Supported agents](docs/agents.md) lists each one, how to install and sign in to it, and what Oyakata shows for it.
 
 ## Install
 

@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import {
   folderKey,
+  type SetupStep,
   folderName,
   canStartAsChat,
   cleanCommitId,
@@ -61,6 +62,7 @@ export function NewSessionPage(props: {
   /** Starts the session; resolves to why it could not (its worktree could not be made), or null. */
   onStart: (message: string, view: SessionView, attachments: readonly PendingAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
   onToggleWorktree: (on: boolean) => void
+  onSetup: (step: SetupStep) => void
 }) {
   const { session, attempt } = props
   const [defaultMenu, setDefaultMenu] = useState<{ vendor: VendorId; anchor: HTMLButtonElement } | null>(null)
@@ -256,6 +258,7 @@ export function NewSessionPage(props: {
               command={props.commandFor(session.vendor)}
               checking={checkingAgain.has(session.vendor)}
               onCheckAgain={() => checkAgain(session.vendor)}
+              onSetup={props.onSetup}
             />
             {/* Other well-known agents not found here, out of the way: a long list would only be in the way. */}
             {missingExtras.length > 0 && (
@@ -730,7 +733,7 @@ const READINESS_NOTE: Record<AgentReadiness, () => string> = {
  * with the vendor's own page. The app runs none of it: the person signs in or installs in their
  * own terminal. An agent whose check gave no answer can be checked again, and has the guide too.
  */
-function AgentNextStep(props: { vendor: VendorId; command: string; checking: boolean; onCheckAgain: () => void }) {
+function AgentNextStep(props: { vendor: VendorId; command: string; checking: boolean; onCheckAgain: () => void; onSetup: (step: SetupStep) => void }) {
   // Asked again, it is made anew once answered (see checkAgain), reading the new answer.
   const { check, reread } = useAgentCheck(props.vendor, props.command, undefined, true)
   useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, true, reread)
@@ -739,7 +742,24 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
   // Back in the window after signing in in a terminal: asked again, at most every 10 seconds.
   const lastAsked = useRef(0)
   const { checking, onCheckAgain } = props
-  const askable = !check?.notRun && (readiness === 'needs-sign-in' || readiness === 'unknown')
+  const settingUp = setupAsked.has(props.vendor)
+  const askable = !check?.notRun && (readiness === 'needs-sign-in' || readiness === 'unknown' || (readiness === 'not-installed' && settingUp))
+  // Back on this page from the setup's terminal, a tab of the same window: asked again, as above.
+  useEffect(() => {
+    const asked = setupAsked.get(props.vendor)
+    if (asked === undefined || !readiness) return
+    if (readiness === 'ready') setupAsked.delete(props.vendor)
+    else if (askable && !checking && Date.now() - asked >= 10_000) {
+      setupAsked.set(props.vendor, Date.now())
+      onCheckAgain()
+    }
+    // Once for each answer read, not each time the page draws.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readiness])
+  const setUp = (step: SetupStep) => {
+    setupAsked.set(props.vendor, Date.now())
+    props.onSetup(step)
+  }
   useEffect(() => {
     if (!askable) return
     const onFocus = () => {
@@ -760,14 +780,26 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
   if (readiness === 'needs-sign-in') {
     return (
       <p className="agent-next" role="note">
-        {v.signIn ? t('Run {command} in a terminal to sign in.', { command: v.signIn }) : t('Sign in to {program} in a terminal.', { program: vendorProgram(props.vendor) })} {page}
+        {v.signIn ? t('Run {command} in a terminal to sign in.', { command: v.signIn }) : t('Sign in to {program} in a terminal.', { program: vendorProgram(props.vendor) })}{' '}
+        {v.signIn && (
+          <button type="button" className="mini" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={() => setUp('sign-in')}>
+            {t('Sign in')}
+          </button>
+        )}{' '}
+        {page}
       </p>
     )
   }
   if (readiness === 'not-installed') {
     return (
       <p className="agent-next" role="note">
-        {t('{program} is not installed here.', { program: vendorProgram(props.vendor) })} {page}
+        {t('{program} is not installed here.', { program: vendorProgram(props.vendor) })}{' '}
+        {v.install && (
+          <button type="button" className="mini" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={() => setUp('install')}>
+            {t('Install')}
+          </button>
+        )}{' '}
+        {page}
       </p>
     )
   }
@@ -784,6 +816,9 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
   }
   return null
 }
+
+/** The agents whose setup was started from this page, and when each was last asked about. */
+const setupAsked = new Map<VendorId, number>()
 
 /** One agent in the list, with whether it can be started now, in words. */
 function AgentOption(props: { vendor: VendorId; command: string; checked: boolean; isDefault: boolean; onPick: () => void; onMenu: (anchor: HTMLButtonElement) => void }) {
