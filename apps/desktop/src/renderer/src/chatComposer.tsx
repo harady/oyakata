@@ -38,7 +38,6 @@ const LARGE_PASTE_BYTES = 32 * 1024
 /** After Ctrl+Enter, time for the message to reach the agent's queue before Esc steers it in. */
 const STEER_AFTER_MS = 1500
 
-/** The message box. Enter sends, Shift+Enter starts a new line. */
 /**
  * Whether the cursor, with nothing selected, is on the first line the box shows. A long line wraps,
  * so the text before the cursor is laid out in a copy of the box to see how many lines it takes.
@@ -58,6 +57,7 @@ function onFirstLine(box: HTMLTextAreaElement): boolean {
   return first
 }
 
+/** The message box. Enter sends, Shift+Enter starts a new line. */
 export function Composer(props: {
   session: Session
   status: SessionStatus
