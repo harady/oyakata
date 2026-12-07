@@ -328,12 +328,19 @@ function VendorDetail(props: { usage: VendorUsage; now: number; show: Show; disp
   const top = display === 'compact' && u.vendor !== 'antigravity' ? fullestWindow(u, now) : null
   const windows = top ? [top] : all
   const gone = u.windows.length - all.length
+  const vendor = vendorById(u.vendor)
+  const openPage = t('Open the {name} usage page in your browser', { name: vendor.label })
   return (
     <section className="usage-card" data-vendor={u.vendor}>
       <div className="usage-card-head">
         <span className="usage-dot" aria-hidden="true" />
-        <strong>{vendorById(u.vendor).label}</strong>
+        <strong>{vendor.label}</strong>
         {u.plan && <span className="usage-plan">{u.plan}</span>}
+        {vendor.usageUrl && (
+          <button type="button" className="usage-page" aria-label={openPage} title={openPage} onClick={() => window.open(vendor.usageUrl)}>
+            ↗
+          </button>
+        )}
         {(u.state === 'ok' || u.state === 'unavailable') && u.windows.length > 0 && (
           <span className="usage-read">{t('Read {ago}', { ago: agoText(u.readAt, now) })}</span>
         )}
