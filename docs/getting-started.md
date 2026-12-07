@@ -33,7 +33,7 @@ The first time Oyakata starts, it opens the **New session** page for you. Later,
 
 | Shown beside the agent | Meaning |
 | --- | --- |
-| nothing | Installed and signed in. Ready to start. (*Default* only marks the agent chosen first, and can stand beside any of the others.) |
+| nothing | Installed and signed in. Ready to start. (*Default* only marks the agent chosen first, and can stand beside any of the others. Antigravity's sign-in is looked at only once you choose it, so until then it shows nothing.) |
 | **Not signed in** | Installed, but its sign-in is missing. |
 | **Not installed** | The command was not found on this computer. |
 | **Could not check** | The program did not answer, or its answer is not one Oyakata knows. It may still start, and it asks you to sign in when it does. |
