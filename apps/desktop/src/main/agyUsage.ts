@@ -1,6 +1,7 @@
 import { homedir } from 'node:os'
 import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { killTree } from '../shared/childEnd'
 import { execFileHidden, spawnHidden } from '../shared/hiddenChild'
 import { parseAgyUsage, sessionEnv, type VendorUsage } from '@oyakata/core'
 import { isTestRun, runHidden } from './hiddenRun'
@@ -125,14 +126,8 @@ function probe(program: Program, extra: string[], env: NodeJS.ProcessEnv, timeou
       })
     } else {
       const child = spawnHidden('nice', ['-n', '10', program.file, ...args], { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
-      stop = () => {
-        if (!child.pid) return
-        try {
-          process.kill(-child.pid, 'SIGKILL')
-        } catch {
-          // The whole process group has already gone.
-        }
-      }
+      // The whole process group, which may outlive the program itself.
+      stop = () => killTree(child, { group: true })
       child.stdout?.on('data', take)
       child.stderr?.on('data', take)
       child.on('error', () => finish(null))
