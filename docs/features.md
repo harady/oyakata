@@ -6,10 +6,11 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 
 - On Windows the top bar is the title bar, with a ☰ menu at its left. The app reopens at the size and place you left it.
 - Every pane shows its sessions as tabs, each marked with its agent.
+- A workbench can be opened in a window of its own, and one you are done with for a while can be put to sleep, which stops its sessions and keeps their conversations (see [Workbenches](workbenches.md)).
 - You can split the window freely (drag borders, drop sessions on pane edges), make the panes the same size at once (Ctrl+Shift+B), and switch workbenches without stopping them; a chat keeps where you were reading.
 - Keyboard shortcuts cover new sessions, closing, splitting, moving between tabs and opening the chips' menus (Ctrl+/ lists them), and a jump palette (Ctrl+J) goes to any session, those waiting for you first.
 - The app speaks English or Japanese (Settings → General → Language, following the system by default).
-- The app uses a plain grey palette with a near-black accent, and each pane is framed in its agent's color.
+- The app uses a plain grey palette with a near-black accent by default, and each pane is framed in its agent's color.
 
 ## Starting sessions
 
@@ -29,6 +30,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 ## Chat
 
 - Claude Code and Codex sessions can also be shown as a chat, with Markdown tables and images (an image Codex made is shown above the answer, and a screenshot or image file a tool read as a thumbnail under its call), next to their terminal, and Claude Code's permission prompts, questions and plan approvals, and Codex's permission prompts, can be answered there.
+- Grok Build and Antigravity sessions can be started as a chat too, one with no terminal.
 - In the chat you can attach images and files, pick commands (Claude Code's everyday ones included), skills and files with `/` and `@`, send a queued message right away, quote part of a reply by selecting it, and click a file path in a reply to open it, an image in a viewer inside the app (while the agent waits for a choice in its own menu, the chat says so instead of sending into it).
 - A run of tool calls folds into one row, a finished turn keeps just its answer, the agent's to-do list sits above the message box, and the files a turn changed are listed with their line counts and diffs, which show line numbers and step from change to change (F7, Shift+F7); Mermaid code blocks in a reply are drawn as diagrams.
 - **Hand off** continues a Claude Code or Codex conversation with another vendor's agent, opened beside it in the same folder with the conversation so far as its first message.
@@ -42,7 +44,21 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 - A pane shows the branch its folder has checked out (or where it is, with none).
 - A pane working in a worktree shows its changes as `+N −M` in its header; a click (or Ctrl+Shift+D) opens a Changes panel beside it with what is not committed yet and what the branch has committed since the main line, each file's diff in place.
 - A session working on a branch with a GitHub pull request shows its number in the color of its state (open, draft, merged, closed), and its right-click menu opens the pull request or changes its open or closed state after confirmation. The menu also lists issues in the repository. These actions use the GitHub CLI.
+- A new worktree can start on a new branch, on a branch that is there, or on the branch of a pull request.
+- In the Changes panel you can stage, unstage or discard changes, commit, push, and open a pull request. A note written on a line of a diff is kept, and the notes are sent to an agent together, as one message.
+- Beside a session's open pull request, a mark says how its checks went, and **Fix failing checks** puts what failed in the session's message box for you to read and send.
 - The git commands the app runs to look at a repository do not run commands its settings name (such as a file system monitor or a diff converter).
+
+## Files, history and the browser
+
+- The right sidebar (Ctrl+Shift+L) has the files of the pane's folder, its changes, and the past conversations of Claude Code and Codex, to search and resume.
+- Files open as tabs in an editor, with a preview for Markdown, HTML, tables and notebooks. Ctrl+P finds a file and Ctrl+Shift+F finds text in the project's files.
+- A web page can be a tab beside your sessions (**View → New browser tab**, or **Open in Oyakata** on a link). Parts of a page can be picked, noted and sent to an agent.
+
+## Scheduled tasks and the phone
+
+- **Scheduled** starts an agent at set times, with a prompt, in a folder, while the app runs.
+- With **Settings → Phone** turned on, a paired phone shows your sessions in its browser, to read a chat, send a message and answer prompts. It is reached through Tailscale, in your own tailnet only.
 
 ## Names and the `oyakata` command
 

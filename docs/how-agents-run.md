@@ -12,7 +12,7 @@ Codex sessions get the same status through Codex's own hooks. Codex only runs co
 
 Grok Build's status in a terminal is read from the record it keeps of the conversation, under `~/.grok/sessions` (or `$GROK_HOME/sessions`). Nothing is placed in Grok's own settings, and nothing runs inside Grok. Earlier versions of Oyakata installed `oyakata-*` hook files in `~/.grok/hooks`; the installed app removes them when it starts.
 
-Antigravity has not been checked yet, so its status is estimated from the terminal: **Working** after you press Enter, and **Quiet** once the output has stopped for a few seconds. Quiet means the agent stopped; it may be done or asking you something. Grok Build sessions use the same estimate until their record says more.
+Antigravity's status in a terminal is estimated from the terminal itself: **Working** after you press Enter, and **Done** once the output has stopped for a few seconds. An estimated **Done** only means the agent went quiet: it may have finished, or be asking you something. Grok Build sessions use the same estimate until their record says more.
 
 ## Resume
 
