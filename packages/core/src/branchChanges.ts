@@ -17,6 +17,8 @@ export interface BranchFile {
   uncounted?: true
   /** New and not yet known to git. */
   untracked?: true
+  /** Not there before: added, and known to git (staged or committed). */
+  created?: true
 }
 
 /** The changes of a session's folder, in two groups. */
@@ -37,12 +39,21 @@ export type UncommittedScope = 'all' | 'staged' | 'unstaged'
 
 /**
  * The files of `git diff --numstat -z` (with `-M`, so a renamed file is one entry, its two
- * paths each ending in NUL). A binary file's counts are "-".
+ * paths each ending in NUL). A binary file's counts are "-". With `--raw` too, its entries
+ * come first and tell which files were added.
  */
 export function parseNumstat(out: string): BranchFile[] {
   const parts = out.split('\0')
   const files: BranchFile[] = []
+  const created = new Set<string>()
   for (let i = 0; i < parts.length; i++) {
+    const raw = /^:[0-7]{6} [0-7]{6} \S+ \S+ ([A-Z])\d*$/.exec(parts[i]!)
+    if (raw) {
+      // Its path follows, or two for a renamed or copied file.
+      if (raw[1] === 'A') created.add(parts[i + 1] ?? '')
+      i += raw[1] === 'R' || raw[1] === 'C' ? 2 : 1
+      continue
+    }
     const m = /^\s*(-|\d+)\t(-|\d+)\t(.*)$/s.exec(parts[i]!)
     if (!m) continue
     const binary = m[1] === '-' && m[2] === '-'
@@ -54,7 +65,7 @@ export function parseNumstat(out: string): BranchFile[] {
       path = parts[++i] ?? ''
       if (!oldPath || !path) continue
     }
-    files.push({ path, ...(oldPath ? { oldPath } : {}), added: binary ? 0 : Number(m[1]), removed: binary ? 0 : Number(m[2]), ...(binary ? { binary: true as const } : {}) })
+    files.push({ path, ...(oldPath ? { oldPath } : {}), added: binary ? 0 : Number(m[1]), removed: binary ? 0 : Number(m[2]), ...(binary ? { binary: true as const } : {}), ...(created.has(path) ? { created: true as const } : {}) })
   }
   return files
 }

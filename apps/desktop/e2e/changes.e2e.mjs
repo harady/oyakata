@@ -238,7 +238,9 @@ try {
   const committed = group('Committed on this branch')
   check('what is not committed yet, the new file too', (await uncommitted.locator('.changes-name').allTextContents()).sort().join(',') === (linked ? 'README.md,linked.txt,notes.md' : 'README.md,notes.md'), (await uncommitted.locator('.changes-name').allTextContents()).join(','))
   check('apart from what the branch has committed, since its base', (await committed.locator('.changes-name').allTextContents()).join(',') === 'feature.ts' && (await committed.locator('h3').textContent()).includes('origin/main'), await committed.locator('h3').textContent())
-  check('each with its lines added and removed', (await uncommitted.locator('.changes-file', { hasText: 'README.md' }).locator('.changes-nums').textContent()).replace(/\s+/g, ' ').trim() === '+1 −1')
+  const newTags = (section, file) => section.locator('.changes-file', { hasText: file }).locator('.changes-tag', { hasText: 'New' }).count()
+  check('a file the branch added is marked New once committed, an edited one is not', await newTags(committed, 'feature.ts') === 1 && await newTags(uncommitted, 'README.md') === 0)
+  check('each with its lines added and removed',(await uncommitted.locator('.changes-file', { hasText: 'README.md' }).locator('.changes-nums').textContent()).replace(/\s+/g, ' ').trim() === '+1 −1')
 
   await committed.locator('.changes-file-row', { hasText: 'feature.ts' }).click()
   const committedDiff = committed.locator('.changes-file.open .diff-box')
