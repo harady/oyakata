@@ -1,7 +1,8 @@
 import { stat } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
-import { foldersOfConversations, isNetworkPath, type PastConversation, type PastConversationDetails, type PastTranscript } from '@oyakata/core'
+import { foldersOfConversations, type PastConversation, type PastConversationDetails, type PastTranscript } from '@oyakata/core'
+import { isLocalPath } from './pathChecks'
 
 export interface PastConversationList {
   conversations: PastConversation[]
@@ -92,7 +93,7 @@ export async function recentAgentFolders(limit = 8): Promise<string[]> {
   const { conversations } = await listPastConversations(150, false, ['claude', 'codex'])
   const out: string[] = []
   for (const folder of foldersOfConversations(conversations)) {
-    if (!isAbsolute(folder) || isNetworkPath(folder)) continue
+    if (!isLocalPath(folder)) continue
     if (!(await stat(folder).then((s) => s.isDirectory(), () => false))) continue
     out.push(folder)
     if (out.length === limit) break

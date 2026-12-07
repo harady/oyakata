@@ -35,6 +35,7 @@ import { runAsk } from './ask'
 import { inspectWorktrees } from './cliWorktrees'
 import { prepareFileCommand } from './cliFiles'
 import { scheduleCommand } from './cliSchedule'
+import { isFullPath } from './pathChecks'
 
 /** Writes the launchers and the script. Returns the folder to put on PATH, or null if it cannot be written. */
 export function installCli(userData: string, platform: string): string | null {
@@ -114,7 +115,7 @@ export function handleCli(
     // them), and the session's is the one a person chose for it.
     const home = folderOf(sessionId)
     if (!home) return Promise.resolve({ ok: false, message: 'oyakata: the folder of this session is not known' })
-    const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : home
+    const from = isFullPath(body.cwd) ? body.cwd : home
     const folder = read.cwd === undefined ? resolve(home) : resolve(from, read.cwd)
     if (isNetworkPath(folder)) return Promise.resolve({ ok: false, message: 'oyakata: the folder cannot be on the network' })
     return within(folder, home).then((inside) =>
@@ -128,25 +129,25 @@ export function handleCli(
   if (read.kind === 'debug-profile') return Promise.resolve(profile(read.seconds))
   if (read.kind === 'schedule') {
     if (read.action !== 'add') return scheduleCommand(sessionId, read, agentEnded(sessionId))
-    return addedTask(read, folderOf(sessionId), typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined).then((ready) =>
+    return addedTask(read, folderOf(sessionId), isFullPath(body.cwd) ? body.cwd : undefined).then((ready) =>
       'ok' in ready ? ready : scheduleCommand(sessionId, read, agentEnded(sessionId), ready.folder, ready.prompt),
     )
   }
   if (read.kind === 'inventory') {
     const home = folderOf(sessionId)
-    const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : home
+    const from = isFullPath(body.cwd) ? body.cwd : home
     return inventory(read, home, from)
   }
   if (read.kind === 'worktree-inspect') {
     const home = folderOf(sessionId)
     if (!home) return Promise.resolve({ ok: false, message: 'oyakata: the folder of this session is not known' })
-    const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : home
+    const from = isFullPath(body.cwd) ? body.cwd : home
     return inspectWorktrees(home, from, read)
   }
   if (read.kind === 'file-command') {
     const home = folderOf(sessionId)
     if (!home) return Promise.resolve({ ok: false, message: 'oyakata: the folder of this session is not known' })
-    const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : home
+    const from = isFullPath(body.cwd) ? body.cwd : home
     return prepareFileCommand(home, from, read).then((prepared) =>
       'ok' in prepared ? prepared : askWindow(prepared, sessionId, ask),
     )
@@ -155,7 +156,7 @@ export function handleCli(
   if (read.kind === 'session-send') {
     if (read.message !== undefined) return sessions(sessionId, { ...read, message: read.message })
     // A file named as it is typed in a shell: from where the command runs.
-    const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined
+    const from = isFullPath(body.cwd) ? body.cwd : undefined
     if (!isAbsolute(read.file!) && !from) return Promise.resolve({ ok: false, message: 'oyakata: give --file as a full path' })
     const file = isAbsolute(read.file!) ? resolve(read.file!) : resolve(from!, read.file!)
     if (isNetworkPath(file)) return Promise.resolve({ ok: false, message: 'oyakata: --file cannot be on the network' })
@@ -177,7 +178,7 @@ export function handleCli(
     })
   if (parsed.kind === 'open') {
     // A file named as it is typed in a shell: from where the command runs. It must be a file that is there.
-    const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined
+    const from = isFullPath(body.cwd) ? body.cwd : undefined
     if (!isAbsolute(parsed.file) && !from) return Promise.resolve({ ok: false, message: 'oyakata: give the file as a full path' })
     const file = isAbsolute(parsed.file) ? resolve(parsed.file) : resolve(from!, parsed.file)
     if (isNetworkPath(file)) return Promise.resolve({ ok: false, message: 'oyakata: the file cannot be on the network' })
@@ -185,7 +186,7 @@ export function handleCli(
   }
   if (parsed.kind === 'session-new' && parsed.cwd !== undefined) {
     // A folder given as it is typed in a shell: from where the command runs. It must be there.
-    const from = typeof body.cwd === 'string' && isAbsolute(body.cwd) ? body.cwd : undefined
+    const from = isFullPath(body.cwd) ? body.cwd : undefined
     if (!isAbsolute(parsed.cwd) && !from) return Promise.resolve({ ok: false, message: 'oyakata: give --cwd as a full path' })
     const folder = isAbsolute(parsed.cwd) ? resolve(parsed.cwd) : resolve(from!, parsed.cwd)
     // Never looked for across the network (a share that does not answer would hold the command).

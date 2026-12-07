@@ -6,14 +6,12 @@
 
 import { execFileHidden } from '../shared/hiddenChild'
 import { appendFileSync, readFileSync } from 'node:fs'
-import { isAbsolute } from 'node:path'
 import {
   actionsJobOf,
   failingChecks,
   FIX_LOG_CHECKS,
   fixChecksMessage,
   gitHubReadError,
-  isNetworkPath,
   logTail,
   parseGitHubBudget,
   parsePullRequestActivity,
@@ -32,6 +30,7 @@ import {
   type PullRequestCheck,
   type PullRequestToWorkOn,
 } from '@oyakata/core'
+import { isFullPath, isLocalPath } from './pathChecks'
 import { repositoryRoot, SAFE_GIT_ENV } from './worktrees'
 import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type ReviewCommentWrite } from '../shared/api'
 
@@ -74,7 +73,7 @@ function look(root: string): Promise<void> {
 
 /** Each repository's pull requests by branch, looked up again now (but not too often after a failure). */
 export async function pullRequestsOf(roots: readonly unknown[]): Promise<Record<string, Record<string, PullRequest>>> {
-  const wanted = [...new Set(roots.filter((r): r is string => typeof r === 'string' && isAbsolute(r)))].slice(0, 50)
+  const wanted = [...new Set(roots.filter(isFullPath))].slice(0, 50)
   if (Date.now() >= rateLimitedUntil) {
     await Promise.all(wanted.filter((r) => Date.now() - (failedAt.get(r) ?? 0) >= RETRY_AFTER_MS).map(look))
   }
@@ -108,7 +107,7 @@ async function viewOf(root: string, n: number): Promise<{ json: string } | { err
  * repository of a folder, as GitHub has it: to show before a worktree is made on it, and to make it.
  */
 export async function viewPullRequest(folder: unknown, text: unknown): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }> {
-  if (typeof folder !== 'string' || !isAbsolute(folder)) return { ok: false, error: 'There is no folder.' }
+  if (!isFullPath(folder)) return { ok: false, error: 'There is no folder.' }
   const asked = pullRequestAsked(text)
   if (!asked) return { ok: false, error: 'Enter a pull request number (#42) or URL.' }
   const root = await repositoryRoot(folder)
@@ -434,7 +433,7 @@ const ISSUE_LIMIT = 50
 
 /** Fetch a bounded list only when its project menu is used. */
 export async function githubIssues(folder: unknown): Promise<{ ok: true; issues: GitHubIssue[] } | { ok: false; error: string }> {
-  if (typeof folder !== 'string' || !isAbsolute(folder) || isNetworkPath(folder)) return { ok: false, error: 'There is no folder.' }
+  if (!isLocalPath(folder)) return { ok: false, error: 'There is no folder.' }
   const root = await repositoryRoot(folder)
   if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
   try {
@@ -485,7 +484,7 @@ export async function pullRequestChecks(items: unknown): Promise<Record<string, 
   const wanted = (Array.isArray(items) ? items : [])
     .flatMap((i) => {
       const o = (i ?? {}) as { root?: unknown; number?: unknown }
-      return typeof o.root === 'string' && isAbsolute(o.root) && typeof o.number === 'number' && Number.isInteger(o.number) && o.number > 0 ? [{ root: o.root, number: o.number }] : []
+      return isFullPath(o.root) && typeof o.number === 'number' && Number.isInteger(o.number) && o.number > 0 ? [{ root: o.root, number: o.number }] : []
     })
     .slice(0, 20)
   const out: Record<string, PullRequestCheck[]> = {}

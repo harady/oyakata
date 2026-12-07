@@ -1,11 +1,12 @@
-import { basename, isAbsolute } from 'node:path'
+import { basename } from 'node:path'
 import {
-  defaultVendor, githubWorkItem, isNetworkPath, projectKey, SESSION_NEW_AGENTS, vendorById, vendorCommand,
+  defaultVendor, githubWorkItem, projectKey, SESSION_NEW_AGENTS, vendorById, vendorCommand,
   type AppState, type CliInventoryRequest, type CliReply, type Session,
 } from '@oyakata/core'
 import type { WorktreeList } from '../shared/api'
 import { currentCheckout, selectCheckout } from './cliWorktrees'
 import { canStart } from './hiddenRun'
+import { isLocalPath } from './pathChecks'
 import { listRepositoryCheckouts, sameFolder } from './worktrees'
 
 interface RunningSession {
@@ -30,7 +31,7 @@ async function repositories(state: AppState, json: boolean): Promise<CliReply> {
   const folders = [
     ...state.sessions.filter((session) => !session.draft && !session.archived).map((session) => session.worktree?.root ?? session.cwd),
     ...(state.settings?.repositoryPreferences ?? []).map((preference) => preference.folder),
-  ].filter((folder) => isAbsolute(folder) && !isNetworkPath(folder))
+  ].filter(isLocalPath)
   const key = (folder: string) => projectKey(folder, process.platform)
   const roots = new Map<string, { name: string; path: string }>()
   for (const folder of new Map(folders.map((folder) => [key(folder), folder])).values()) {
