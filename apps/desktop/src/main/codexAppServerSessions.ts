@@ -274,7 +274,7 @@ export function codexServerStarted(
         if (s.tasks.accept(event)) tasksChanged = true
         // An agent it started: its turns and its reply are its task's, not the chat's.
         if ((event.kind === 'turn-start' || event.kind === 'turn-end') && event.subagent) continue
-        if (event.kind === 'text-delta' && event.threadId && s.threadId && event.threadId !== s.threadId) continue
+        if ((event.kind === 'text-delta' || event.kind === 'compacting') && event.threadId && s.threadId && event.threadId !== s.threadId) continue
         switch (event.kind) {
           case 'response': {
             const then = s.answers.get(event.id)

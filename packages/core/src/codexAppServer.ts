@@ -61,7 +61,7 @@ export type CodexServerEvent =
   /** Anything else Codex asks that the app does not answer: declined, so Codex never waits. */
   | { kind: 'unsupported-request'; rpcId: RpcId; method: string }
   /** It began or finished compacting the conversation. */
-  | { kind: 'compacting'; on: boolean }
+  | { kind: 'compacting'; threadId?: string; on: boolean }
   | { kind: 'context'; usedTokens: number; contextWindow?: number }
   | { kind: 'rate-limits'; rateLimits: unknown }
   | { kind: 'error'; message: string }
@@ -205,8 +205,8 @@ function itemEvents(ended: boolean, p: Record<string, unknown>): CodexServerEven
   const item = isRecord(p.item) ? p.item : null
   const type = item ? str(item.type) : undefined
   if (!item || !type) return []
-  if (type === 'contextCompaction') return [{ kind: 'compacting', on: !ended }]
   const threadId = str(p.threadId)
+  if (type === 'contextCompaction') return [{ kind: 'compacting', ...(threadId ? { threadId } : {}), on: !ended }]
   const itemId = str(item.id)
   if (!threadId || !itemId) return []
   const events: CodexServerEvent[] = ended ? [] : [{ kind: 'item-start', threadId, itemId }]
