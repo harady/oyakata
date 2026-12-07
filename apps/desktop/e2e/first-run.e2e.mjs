@@ -135,7 +135,7 @@ try {
   check('one ready needs no next step', (await next.count()) === 0)
   await agents.getByRole('radio', { name: /Codex/ }).click()
   check('one signed out says how to sign in, in a terminal', (await next.innerText()).includes('Run codex login in a terminal to sign in.'), await next.innerText())
-  check('with the vendor\'s own page', (await next.getByRole('link', { name: 'Setup guide' }).getAttribute('href')) === 'https://developers.openai.com/codex/cli/')
+  check('with the vendor\'s own page', (await next.getByRole('link', { name: 'Setup guide' }).getAttribute('href')) === 'https://learn.chatgpt.com/docs/codex/cli')
   await agents.getByRole('radio', { name: /Antigravity/ }).click()
   check('one not here says so, with its page', (await next.innerText()).includes('Antigravity is not installed here.') && (await next.getByRole('link').getAttribute('href')) === 'https://antigravity.google/docs/cli/install')
   await agents.getByRole('radio', { name: /Grok/ }).click()
