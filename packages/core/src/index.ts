@@ -64,6 +64,8 @@ export interface Session {
   worktree?: SessionWorktree
   /** Pinned to the top of its group in the sidebar. */
   pinned?: true
+  /** When the user put it behind its project's "Show more" (ms since 1970): there until something happens in it. */
+  foldedAt?: number
   /** It finished or asked for the user while they were not looking: bold, and counted on the taskbar. */
   unread?: true
   /** Put away: not listed with the others and in no workbench, kept to come back to. */
@@ -143,6 +145,7 @@ export * from './keyboardShortcuts.ts'
 export * from './jumpPalette.ts'
 export * from './worktrees.ts'
 export * from './sessionFlags.ts'
+export * from './sessionFold.ts'
 export * from './chatQuote.ts'
 export * from './agentInfo.ts'
 export * from './terminalLinks.ts'
@@ -782,7 +785,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, titleSince, titleTracksCodex, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -808,6 +811,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       if (unread === true) out.unread = true
     }
     if (typeof lastActiveAt === 'number' && Number.isFinite(lastActiveAt) && lastActiveAt > 0) out.lastActiveAt = lastActiveAt
+    if (typeof foldedAt === 'number' && Number.isFinite(foldedAt) && foldedAt > 0) out.foldedAt = foldedAt
     if (typeof titleSince === 'number' && Number.isFinite(titleSince) && titleSince > 0) out.titleSince = titleSince
     if (out.vendor === 'codex' && titleTracksCodex === true) out.titleTracksCodex = true
     if (typeof chosenName === 'string' && cleanName(chosenName)) out.chosenName = cleanName(chosenName)

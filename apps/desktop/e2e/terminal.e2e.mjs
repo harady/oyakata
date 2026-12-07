@@ -17,6 +17,9 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
+// The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
+const RECENT = Date.now() - 3_600_000
+
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
 const shotsDir = join(repo, '.scratch', 'e2e')
@@ -116,10 +119,10 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     sessions: [
-      { id: 's_shell', vendor: 'shell', cwd: repo, title: 'A shell', createdAt: 1, lastActiveAt: 101 },
-      { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Agent work', createdAt: 2, lastActiveAt: 102 },
+      { id: 's_shell', vendor: 'shell', cwd: repo, title: 'A shell', createdAt: 1, lastActiveAt: RECENT + 101 },
+      { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Agent work', createdAt: 2, lastActiveAt: RECENT + 102 },
       // Left running without asking (the agent said so), though a person chose asking first.
-      { id: 's_capped', vendor: 'claude', cwd: repo, title: 'Capped', createdAt: 3, lastActiveAt: 103, launch: { permission: 'bypassPermissions' }, chosenPermission: 'manual' },
+      { id: 's_capped', vendor: 'claude', cwd: repo, title: 'Capped', createdAt: 3, lastActiveAt: RECENT + 103, launch: { permission: 'bypassPermissions' }, chosenPermission: 'manual' },
     ],
     chosenPermissions: true,
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_shell', tabs: ['s_shell', 's_claude', 's_capped'] } }],
