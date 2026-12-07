@@ -1443,6 +1443,7 @@ export const ja: Readonly<Record<string, string>> = {
   Used: '使用済み',
   Left: '残り',
   'Read the usage again now': '今すぐ使用量を読み直す',
+  'Open the {name} usage page in your browser': '{name} の使用量のページをブラウザで開く',
   'Refreshing…': '読み直しています…',
   Refresh: '読み直す',
   'Clean up archived worktrees…': 'アーカイブ済みの作業ブランチを片づける…',
