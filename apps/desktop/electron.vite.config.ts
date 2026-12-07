@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
+import { thirdPartyNotices } from './scripts/thirdPartyNotices.ts'
 
 /**
  * The commit being built, for the About box. Empty outside git, and when this repository is
@@ -35,6 +36,13 @@ function windowsLauncher() {
   }
 }
 
+/** The licenses of the third-party code the builds take in, written beside the app's code. */
+const notices = thirdPartyNotices({
+  appDir: __dirname,
+  handWritten: resolve(__dirname, '../../THIRD-PARTY-NOTICES.md'),
+  out: resolve(__dirname, 'out/THIRD-PARTY-NOTICES.txt'),
+})
+
 /**
  * monaco-editor 0.57 imports its own copy of DOMPurify 3.4.15 (vs/base/browser/dompurify), which
  * has known advisories fixed in 3.5.0, instead of the dompurify package. Point that import at the
@@ -54,7 +62,7 @@ function monacoCurrentDompurify() {
 
 export default defineConfig({
   main: {
-    plugins: [windowsLauncher()],
+    plugins: [windowsLauncher(), notices()],
     define: {
       __USAGE_PROJECT_TOKEN__: JSON.stringify(process.env.OYAKATA_POSTHOG_PROJECT_TOKEN?.trim() ?? ''),
       __BUILD_COMMIT__: JSON.stringify(buildCommit()),
@@ -73,7 +81,9 @@ export default defineConfig({
       },
     },
   },
-  preload: {},
+  preload: {
+    plugins: [notices()],
+  },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
     resolve: {
@@ -92,6 +102,6 @@ export default defineConfig({
         },
       },
     },
-    plugins: [react(), monacoCurrentDompurify()],
+    plugins: [react(), monacoCurrentDompurify(), notices()],
   },
 })
