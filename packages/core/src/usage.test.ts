@@ -9,6 +9,7 @@ import {
   windowElapsedPercent,
   windowLengthMs,
   fullestWindow,
+  parseAgyUsage,
   parseClaudeStatusLineUsage,
   parseCodexRateLimits,
   parseGrokBilling,
@@ -181,12 +182,32 @@ test('a window with a known length says how much of it has passed', () => {
   assert.equal(windowLengthMs('90m'), 90 * 60_000)
   assert.equal(windowLengthMs('Limit'), null)
   assert.equal(windowLengthMs('Month'), null)
-  assert.equal(windowLengthMs('Gemini · Week'), null)
+  assert.equal(windowLengthMs('Gemini · Week'), 7 * day)
+  assert.equal(windowLengthMs('Claude/GPT · 5h'), 5 * 3600_000)
+  assert.equal(windowLengthMs('Gemini · Limit'), null)
+  assert.equal(windowLengthMs('Gemini'), null)
   const now = 1_000_000_000_000
   // A week that resets in 6 days has run 1 of its 7 days.
   assert.equal(Math.round(windowElapsedPercent({ label: 'Week', resetsAt: now + 6 * day }, now)!), 14)
+  assert.equal(Math.round(windowElapsedPercent({ label: 'Gemini · Week', resetsAt: now + 6 * day }, now)!), 14)
+  assert.equal(Math.round(windowElapsedPercent({ label: 'Claude/GPT · 5h', resetsAt: now + 3 * 3600_000 }, now)!), 40)
   assert.equal(windowElapsedPercent({ label: 'Week', resetsAt: null }, now), null)
   assert.equal(windowElapsedPercent({ label: 'Limit', resetsAt: now + day }, now), null)
   assert.equal(windowElapsedPercent({ label: '5h', resetsAt: now - 1000 }, now), 100)
   assert.equal(windowElapsedPercent({ label: '5h', resetsAt: now + 6 * 3600_000 }, now), 0)
+
+  const agy = parseAgyUsage(JSON.stringify({
+    status: 'SUCCESS',
+    command: {
+      name: 'usage',
+      data: {
+        groups: [
+          { name: 'Gemini models', buckets: [{ window: 'weekly', remaining_fraction: 0.7, reset_time: new Date(now + 5 * day).toISOString() }] },
+        ],
+      },
+    },
+  }), now)
+  assert.equal(agy.state, 'ok')
+  assert.equal(agy.windows[0]?.label, 'Gemini · Week')
+  assert.equal(Math.round(windowElapsedPercent(agy.windows[0]!, now)!), 29)
 })

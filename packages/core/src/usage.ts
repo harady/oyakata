@@ -226,13 +226,16 @@ export function usageLevel(percent: number): UsageLevel {
 }
 
 /**
- * How long a window lasts, from its short name (`5h`, `Week`, `Day`, `3d`, `90m`); null when the name says
- * none (`Limit`, `Month`, a vendor's own group): the share of it gone is not known then.
+ * How long a window lasts, from its short name (`5h`, `Week`, `Day`, `3d`, `90m`) or a prefixed
+ * group label (`Gemini · Week`, `Claude/GPT · 5h`); null when the name says none (`Limit`, `Month`):
+ * the share of it gone is not known then.
  */
 export function windowLengthMs(label: string): number | null {
-  if (label === 'Week') return 7 * 24 * 3600_000
-  if (label === 'Day') return 24 * 3600_000
-  const m = /^(\d+)([dhm])$/.exec(label)
+  const sep = label.lastIndexOf(' · ')
+  const span = sep >= 0 ? label.slice(sep + 3) : label
+  if (span === 'Week') return 7 * 24 * 3600_000
+  if (span === 'Day') return 24 * 3600_000
+  const m = /^(\d+)([dhm])$/.exec(span)
   if (!m) return null
   const n = Number(m[1])
   return n > 0 ? n * { d: 24 * 3600_000, h: 3600_000, m: 60_000 }[m[2] as 'd' | 'h' | 'm'] : null
