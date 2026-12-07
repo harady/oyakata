@@ -39,7 +39,7 @@ import { unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
-import { contextOf, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
+import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
 import { HTML_SCHEME } from './htmlPreview'
 import { findPastClaudeConversation } from './history'
 import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from './claudeResume'
@@ -470,10 +470,11 @@ app.whenReady().then(async () => {
     } catch (err) {
       console.warn('Oyakata could not clear old session settings:', err)
     }
+    forgetEndedCliTokens()
     // No session host to run the hooks' endpoint: the app runs its own.
     if (hostHookKeys()) return
     try {
-      hookSetup.ownHookServer = await startHookServer(hookHandlers.event, hookHandlers.permission, hookHandlers.statusLine, hookHandlers.cli)
+      hookSetup.ownHookServer = await startHookServer(hookHandlers.event, hookHandlers.permission, hookHandlers.statusLine, hookHandlers.cli, cliTokensDir())
     } catch (err) {
       // Sessions still run; they just report no status beyond running and exited.
       console.error('Could not start the status hook server:', err)

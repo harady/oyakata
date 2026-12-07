@@ -30,6 +30,7 @@ import {
   parseCodexServerLine,
   readAgentEndedMark,
   AGENT_ENDED_MARK,
+  CLI_TOKENS_DIR,
   type AgentHookEvent,
   type CliReply,
 } from '@oyakata/core'
@@ -181,6 +182,7 @@ async function startHooks(): Promise<void> {
           askedCommands.set(rid, { answer, timer })
           send({ t: 'cli', rid, sessionId, payload })
         }),
+      join(dataDir, CLI_TOKENS_DIR),
     )
     hooks = server.keys
   } catch {

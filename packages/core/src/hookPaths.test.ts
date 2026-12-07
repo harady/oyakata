@@ -27,6 +27,22 @@ test('a session speaks only with its own token, for one kind of endpoint', () =>
   assert.equal(read(sessionHookPath('cli', SECRET, 's_a')), null)
 })
 
+test('a token the session was given before the app started again works only for its command, and only as that session', () => {
+  const FORMER = 'abcdef0123'
+  const former = (sessionId: string, key: string) => sessionId === 's_a' && key === FORMER
+  const readWith = (path: string) => {
+    const url = new URL(path, 'http://127.0.0.1')
+    return readHookPath(url.pathname, url.searchParams, SHARED, token, same, former)
+  }
+  assert.deepEqual(readWith(sessionHookPath('cli', FORMER, 's_a')), { kind: 'cli', sessionId: 's_a' })
+  assert.equal(readWith(sessionHookPath('cli', FORMER, 's_b')), null)
+  assert.equal(readWith(sessionHookPath('hook', FORMER, 's_a')), null)
+  assert.equal(readWith(sessionHookPath('usage', FORMER, 's_a')), null)
+  assert.equal(readWith(`/cli/${FORMER}`), null)
+  // The token now still works beside it.
+  assert.deepEqual(readWith(sessionHookPath('cli', token('cli', 's_a'), 's_a')), { kind: 'cli', sessionId: 's_a' })
+})
+
 test('the shared endpoint has its own key and names no session', () => {
   assert.deepEqual(read(sharedHookPath(SHARED)), { kind: 'hook', sessionId: '' })
   // The secret the tokens come from is not the shared key, so it never appears in the shared address.

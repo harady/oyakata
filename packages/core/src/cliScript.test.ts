@@ -8,21 +8,21 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CLI_SCRIPT, CLI_SCRIPT_NAME } from './index.ts'
+import { CLI_SCRIPT, CLI_SCRIPT_NAME, CLI_TOKENS_KEPT, withCliTokenHash } from './index.ts'
 
-/** A stand-in for the app: answers each request with `status` and a reply, and counts them. */
-async function app(status = 200): Promise<{ url: string; asked: () => number; close: () => void }> {
-  let asked = 0
+const PATH = '/cli/0123abcd?session=s1'
+
+/** A stand-in for the app: answers each request with `status`, and keeps the paths it was asked at. */
+async function app(status = 200): Promise<{ port: string; url: string; asked: string[]; close: () => void }> {
+  const asked: string[] = []
   const server: Server = createServer((req, res) => {
-    asked++
+    asked.push(req.url ?? '')
     req.resume()
-    req.on('end', () => {
-      if (status === 404) res.writeHead(404).end()
-      else res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, message: `answered by ${(server.address() as AddressInfo).port}` }))
-    })
+    req.on('end', () => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, message: 'answered' })))
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/cli/token?session=s1`, asked: () => asked, close: () => server.close() }
+  const port = String((server.address() as AddressInfo).port)
+  return { port, url: `http://127.0.0.1:${port}${PATH}`, asked, close: () => server.close() }
 }
 
 /** An address nothing listens at: a server's, closed. */
@@ -49,9 +49,9 @@ function run(env: Record<string, string>): Promise<{ code: number | null; out: s
   })
 }
 
-function urlFile(content: string): { file: string; done: () => void } {
-  const dir = mkdtempSync(join(tmpdir(), 'oyakata-cli-url-'))
-  const file = join(dir, 'cli-url')
+function portFile(content: string): { file: string; done: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-cli-port-'))
+  const file = join(dir, 'cli-port')
   writeFileSync(file, content)
   return { file, done: () => rmSync(dir, { recursive: true, force: true }) }
 }
@@ -61,66 +61,63 @@ test('the command reaches the app at the address it started with', async () => {
   try {
     const r = await run({ OYAKATA_CLI_URL: now.url })
     assert.equal(r.code, 0)
-    assert.match(r.out, /answered by/)
+    assert.match(r.out, /answered/)
   } finally {
     now.close()
   }
 })
 
-test('nothing at the old address: the command tries the address the session has now, once', async () => {
+test('nothing at the old port: the command sends once more, its token as it was, to the port the app is on now', async () => {
   const now = await app()
-  const saved = urlFile(`${now.url}\n`)
+  const saved = portFile(`${now.port}\n`)
   try {
-    const r = await run({ OYAKATA_CLI_URL: await deadUrl(), OYAKATA_CLI_URL_FILE: saved.file })
+    const r = await run({ OYAKATA_CLI_URL: await deadUrl(), OYAKATA_CLI_PORT_FILE: saved.file })
     assert.equal(r.code, 0, r.err)
-    assert.match(r.out, /answered by/)
-    assert.equal(now.asked(), 1)
+    assert.deepEqual(now.asked, [PATH])
   } finally {
     now.close()
     saved.done()
   }
 })
 
-test('the app no longer knows the old address (404): the command tries the newer one', async () => {
-  const old = await app(404)
-  const now = await app()
-  const saved = urlFile(now.url)
-  try {
-    const r = await run({ OYAKATA_CLI_URL: old.url, OYAKATA_CLI_URL_FILE: saved.file })
-    assert.equal(r.code, 0, r.err)
-    assert.equal(now.asked(), 1)
-  } finally {
-    old.close()
-    now.close()
-    saved.done()
-  }
-})
-
-test('an answer other than a 404 is not sent again: the app may have acted on it', async () => {
-  const old = await app(500)
-  const now = await app()
-  const saved = urlFile(now.url)
-  try {
-    const r = await run({ OYAKATA_CLI_URL: old.url, OYAKATA_CLI_URL_FILE: saved.file })
-    assert.equal(r.code, 0)
-    assert.equal(now.asked(), 0)
-  } finally {
-    old.close()
-    now.close()
-    saved.done()
-  }
-})
-
-test('with no file, the same address, or one off this computer, the command says it cannot reach the app', async () => {
-  const dead = await deadUrl()
-  for (const content of [null, dead, 'http://192.0.2.1:80/cli/token?session=s1', 'not an address']) {
-    const saved = content === null ? null : urlFile(content)
+test('an answer from the app is never sent again, not even a refusal: it may have acted on it', async () => {
+  for (const status of [404, 500]) {
+    const old = await app(status)
+    const now = await app()
+    const saved = portFile(now.port)
     try {
-      const r = await run({ OYAKATA_CLI_URL: dead, ...(saved ? { OYAKATA_CLI_URL_FILE: saved.file } : { OYAKATA_CLI_URL_FILE: join(tmpdir(), 'oyakata-no-such-file') }) })
-      assert.equal(r.code, 1)
+      await run({ OYAKATA_CLI_URL: old.url, OYAKATA_CLI_PORT_FILE: saved.file })
+      assert.deepEqual(now.asked, [], String(status))
+    } finally {
+      old.close()
+      now.close()
+      saved.done()
+    }
+  }
+})
+
+test('with no file, the same port, or no port in it, the command says it cannot reach the app', async () => {
+  const dead = await deadUrl()
+  const deadPort = new URL(dead).port
+  for (const content of [null, deadPort, 'not a port', '99999', '1.2.3.4:80']) {
+    const saved = content === null ? null : portFile(content)
+    try {
+      const r = await run({ OYAKATA_CLI_URL: dead, OYAKATA_CLI_PORT_FILE: saved ? saved.file : join(tmpdir(), 'oyakata-no-such-file') })
+      assert.equal(r.code, 1, String(content))
       assert.match(r.err, /cannot reach the app/)
     } finally {
       saved?.done()
     }
   }
+})
+
+test('a session keeps the hashes of its latest tokens, the newest first, each once', () => {
+  const hash = (n: number) => String(n).repeat(64).slice(0, 64)
+  assert.equal(withCliTokenHash(null, hash(1)), `${hash(1)}\n`)
+  assert.equal(withCliTokenHash(`${hash(1)}\n`, hash(1)), `${hash(1)}\n`)
+  let saved: string | null = null
+  for (let n = 1; n <= CLI_TOKENS_KEPT + 2; n++) saved = withCliTokenHash(saved, hash(n))
+  assert.deepEqual(saved!.trim().split('\n'), [6, 5, 4, 3].map(hash))
+  // Anything else in the file (a token written by mistake, say) is not kept.
+  assert.equal(withCliTokenHash('0123abcd\nnot a hash\n', hash(2)), `${hash(2)}\n`)
 })

@@ -26,13 +26,36 @@ export const CLI_URL_VAR = 'OYAKATA_CLI_URL'
 /** The app's executable, which the launchers run as Node. Passed this way so no path is written into them. */
 export const CLI_RUNTIME_VAR = 'OYAKATA_CLI_RUNTIME'
 /**
- * A file holding the session's address as it is now. The address in `OYAKATA_CLI_URL` is the one
- * the session started with: when the app (or the session host that keeps its addresses) starts
- * again, it gets a new one, and a program started before then, still running, keeps the old. Such
- * a program's command reads this file when the old address does not answer. Kept with the session's
- * other settings files, which hold its hook addresses, and only while the session runs.
+ * A file holding the port the `oyakata` command's address is on now, and nothing else. The address
+ * in `OYAKATA_CLI_URL` is the one the session started with: when the app (or the session host that
+ * keeps its addresses) starts again, the port changes, and a program the session started before
+ * then, still running, keeps the old one. Such a program's command reads this file when nothing
+ * answers at the old port, and sends to the new one, with its token as it was: the app takes it
+ * still, as one the session was given before (see CLI_TOKENS_DIR). The port is no secret.
  */
-export const CLI_URL_FILE_VAR = 'OYAKATA_CLI_URL_FILE'
+export const CLI_PORT_FILE_VAR = 'OYAKATA_CLI_PORT_FILE'
+/** The file of the app's data folder holding that port. */
+export const CLI_PORT_FILE = 'cli-port'
+/**
+ * The folder of the app's data folder where each session's file lists the tokens its `oyakata`
+ * command was given, the latest first, each only as a one-way hash (SHA-256): what the app checks
+ * an earlier token against, after it starts again. A hash read there does not give the token, so
+ * one session cannot speak for another with it.
+ */
+export const CLI_TOKENS_DIR = 'cli-tokens'
+/** How many of a session's tokens are kept: those of its last starts. */
+export const CLI_TOKENS_KEPT = 4
+
+/** The name of a session's file in CLI_TOKENS_DIR. */
+export function cliTokensFileName(sessionId: string): string {
+  return sessionId.replace(/[^\w-]/g, '_')
+}
+
+/** A session's list of token hashes with `hash` put first, once, and only the latest kept. */
+export function withCliTokenHash(saved: string | null, hash: string): string {
+  const earlier = (saved ?? '').split(/\r?\n/).filter((line) => /^[0-9a-f]{64}$/.test(line) && line !== hash)
+  return [hash, ...earlier].slice(0, CLI_TOKENS_KEPT).join('\n') + '\n'
+}
 /**
  * What the shell an agent runs in prints once the agent ends (the app runs each agent in a shell
  * that stays open): an escape sequence terminals ignore. From then until the app starts the agent
@@ -724,34 +747,30 @@ const http = require('node:http')
 const fs = require('node:fs')
 const url = process.env.${CLI_URL_VAR}
 const session = process.env.${CLI_SESSION_VAR}
-const urlFile = process.env.${CLI_URL_FILE_VAR}
+const portFile = process.env.${CLI_PORT_FILE_VAR}
 const fail = (message) => {
   process.stderr.write(message + '\\n')
   process.exit(1)
 }
 if (!url || !session) fail('oyakata: run this inside a session started by Oyakata')
 const body = JSON.stringify({ session, args: process.argv.slice(2), cwd: process.cwd() })
-// The session's address now, when it is not the one tried (see ${CLI_URL_FILE_VAR}); only one on this computer.
-const newerUrl = (tried) => {
-  if (!urlFile) return null
-  let now
+// The same address at the port the app is on now, when it moved (see ${CLI_PORT_FILE_VAR}); still on this computer.
+const movedUrl = (tried) => {
+  if (!portFile) return null
+  let port
   try {
-    now = fs.readFileSync(urlFile, 'utf8').trim()
+    port = fs.readFileSync(portFile, 'utf8').trim()
   } catch {
     return null
   }
-  return /^http:\\/\\/127\\.0\\.0\\.1:\\d+\\//.test(now) && now !== tried ? now : null
+  const next = new URL(tried)
+  if (next.hostname !== '127.0.0.1' || !/^\\d{1,5}$/.test(port) || port === next.port) return null
+  next.port = port
+  return next.port === port ? next.href : null
 }
-// Tried again at the newer address only when the request surely did not reach the app: nothing
-// listens at the old one, or it is the app's but no longer knows the old address (a 404).
+// Tried again only when the request surely did not reach the app: nothing listens at the old port.
 const post = (to, again) => {
   const req = http.request(to, { method: 'POST', headers: { 'content-type': 'application/json' }, timeout: 1900000 }, (res) => {
-    const next = again && res.statusCode === 404 ? newerUrl(to) : null
-    if (next) {
-      res.resume()
-      post(next, false)
-      return
-    }
     let text = ''
     res.setEncoding('utf8')
     res.on('data', (chunk) => (text += chunk))
@@ -768,7 +787,7 @@ const post = (to, again) => {
   })
   req.on('timeout', () => req.destroy(new Error('timed out')))
   req.on('error', (err) => {
-    const next = again && err.code === 'ECONNREFUSED' ? newerUrl(to) : null
+    const next = again && err.code === 'ECONNREFUSED' ? movedUrl(to) : null
     if (next) post(next, false)
     else fail('oyakata: cannot reach the app (' + err.message + '). Is Oyakata still running?')
   })
@@ -813,14 +832,14 @@ export function cliLauncherFiles(): { name: string; content: string }[] {
  */
 export function withCliEnv(
   env: Record<string, string>,
-  input: { sessionId: string; url: string; runtime: string; binDir: string; delimiter: string; urlFile?: string },
+  input: { sessionId: string; url: string; runtime: string; binDir: string; delimiter: string; portFile?: string },
 ): Record<string, string> {
   const out: Record<string, string> = {
     ...env,
     [CLI_SESSION_VAR]: input.sessionId,
     [CLI_URL_VAR]: input.url,
     [CLI_RUNTIME_VAR]: input.runtime,
-    ...(input.urlFile ? { [CLI_URL_FILE_VAR]: input.urlFile } : {}),
+    ...(input.portFile ? { [CLI_PORT_FILE_VAR]: input.portFile } : {}),
   }
   const key = Object.keys(out).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
   const rest = (out[key] ?? '').split(input.delimiter).filter((p) => p && p !== input.binDir)

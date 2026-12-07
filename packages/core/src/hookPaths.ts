@@ -31,7 +31,8 @@ export function sharedHookPath(sharedKey: string): string {
  * Who a request speaks for. `token` makes a session's token for a kind (an HMAC
  * of `hookTokenInput`), `same` compares two strings in constant time, and
  * `sharedKey` is the shared endpoint's own key. Null for anything that is not
- * a valid request.
+ * a valid request. `formerCli` says whether a key is one the session's `oyakata` command was given
+ * before the app started again (see CLI_TOKENS_DIR); only that command's.
  */
 export function readHookPath(
   pathname: string,
@@ -39,13 +40,14 @@ export function readHookPath(
   sharedKey: string,
   token: (kind: HookKind, sessionId: string) => string,
   same: (a: string, b: string) => boolean,
+  formerCli?: (sessionId: string, key: string) => boolean,
 ): { kind: HookKind; sessionId: string } | null {
   const m = /^\/([a-z]+)\/([0-9a-f]+)$/.exec(pathname)
   if (!m || !KINDS.has(m[1]!)) return null
   const kind = m[1] as HookKind
   const key = m[2]!
   const sessionId = query.get('session') ?? ''
-  if (sessionId) return same(key, token(kind, sessionId)) ? { kind, sessionId } : null
+  if (sessionId) return same(key, token(kind, sessionId)) || (kind === 'cli' && !!formerCli?.(sessionId, key)) ? { kind, sessionId } : null
   // Without a session: only the shared hook endpoint, with its own key.
   return kind === 'hook' && same(key, sharedKey) ? { kind, sessionId: '' } : null
 }

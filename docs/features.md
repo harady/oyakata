@@ -48,7 +48,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 
 - A session can be renamed from its tab (double-click, or Rename… on right-click), its tab shows the name given with Claude Code's `/rename` (and a name given in the app is passed on to Claude Code with `/rename` once it waits for input).
 - An agent can rename its own session or workbench with the `oyakata` command available in every session's terminal; with it an agent can also start a new session beside its own (`oyakata session new`, never with a looser permission mode than its own, and none looser than asking from a plain shell) or ask another vendor's agent a question and read its answer (`oyakata ask`, which only reads, in the session's folder).
-- A program a session started that keeps running while the app starts again (a script left watching in the background, say) can still use the `oyakata` command once the session runs again: when the address it was given no longer answers, the command reads the session's address now from the app's data folder.
+- A program a session started that keeps running while the app starts again (a script left watching in the background, say) can still use the `oyakata` command once the session runs again: when nothing answers at the address it was given, the command sends to the port the app is on now, which the app keeps in its data folder, and the app takes the token the program was given as its session's still (it keeps only a one-way hash of each session's latest tokens, so a session cannot read another's).
 
 ## Running in the background
 

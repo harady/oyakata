@@ -11,10 +11,12 @@
 // its payload to `/usage/…`. The `oyakata` command run inside a session posts
 // to `/cli/…` (see `CLI_SCRIPT`) and gets back the text to print.
 
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { hookTokenInput, isLocalHost, parseClaudeHookPayload, readHookPath, sessionHookPath, sharedHookPath, type CliReply, type HookKind } from '@oyakata/core'
+import { join } from 'node:path'
+import { cliTokensFileName, hookTokenInput, isLocalHost, parseClaudeHookPayload, readHookPath, sessionHookPath, sharedHookPath, type CliReply, type HookKind } from '@oyakata/core'
 import type { AgentEvent } from '../shared/api'
 
 const MAX_BODY = 1024 * 1024
@@ -53,6 +55,27 @@ function same(a: string, b: string): boolean {
  */
 export type PermissionHolder = (sessionId: string, body: unknown, reply: (body: string | null) => void, gone: (cb: () => void) => void) => boolean
 
+/** The one-way hash of a token that the app keeps (see CLI_TOKENS_DIR). */
+export function cliTokenHash(token: string): string {
+  return createHash('sha256').update(token).digest('hex')
+}
+
+/**
+ * Whether `key` is a token the session's `oyakata` command was given before the app started again:
+ * its hash is among those kept in `dir` for the session (see CLI_TOKENS_DIR). Read only when a
+ * key is not the session's token now, so seldom.
+ */
+export function formerCliToken(dir: string, sessionId: string, key: string): boolean {
+  let saved: string
+  try {
+    saved = readFileSync(join(dir, cliTokensFileName(sessionId)), 'utf8')
+  } catch {
+    return false
+  }
+  const hash = cliTokenHash(key)
+  return saved.split(/\r?\n/).some((line) => line.length === hash.length && same(line, hash))
+}
+
 /** A session's token for one kind of address, from the secret. */
 function tokenFrom(secret: string, kind: HookKind, sessionId: string): string {
   return createHmac('sha256', secret).update(hookTokenInput(kind, sessionId)).digest('hex')
@@ -77,6 +100,8 @@ export async function startHookServer(
   onStatusLine?: (payload: unknown, sessionId: string) => void,
   /** A session's `oyakata` command; `sessionId` is the one its token proved. */
   onCli?: (payload: unknown, sessionId: string) => Promise<CliReply>,
+  /** Where the hashes of the tokens sessions' commands were given before are kept (see CLI_TOKENS_DIR). */
+  cliTokensDir?: string,
 ): Promise<HookServer & { keys: HookKeys }> {
   // The key the sessions' tokens come from is kept by whoever runs the server (and the app it
   // runs for); the shared endpoint, whose address is written to a file every session can read,
@@ -84,6 +109,7 @@ export async function startHookServer(
   const secret = randomBytes(32).toString('hex')
   const sharedKey = randomBytes(16).toString('hex')
   const token = (kind: HookKind, sessionId: string) => tokenFrom(secret, kind, sessionId)
+  const former = cliTokensDir ? (sessionId: string, key: string) => formerCliToken(cliTokensDir, sessionId, key) : undefined
   const server: Server = createServer((req, res) => {
     // The addresses given out are all 127.0.0.1 (see hostHeader.ts in @oyakata/core).
     if (!isLocalHost(req.headers.host)) {
@@ -91,7 +117,7 @@ export async function startHookServer(
       return
     }
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-    const who = req.method === 'POST' ? readHookPath(url.pathname, url.searchParams, sharedKey, token, same) : null
+    const who = req.method === 'POST' ? readHookPath(url.pathname, url.searchParams, sharedKey, token, same, former) : null
     if (!who) {
       res.writeHead(404).end()
       return
