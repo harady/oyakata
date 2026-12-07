@@ -50,6 +50,74 @@ git(api, 'worktree', 'add', '-q', '-b', 'order-paging', apiWorktree)
 
 const command = (file) => (process.platform === 'win32' ? `node "${file}"` : `node '${file}'`)
 
+// The paging change, about as large as it would be: the list read a page at a time, and its tests.
+const listPatch = [
+  { oldStart: 1, oldLines: 4, newStart: 1, newLines: 9, lines: [
+    " import { db } from '../db'",
+    '-import type { Order } from "./types"',
+    "+import type { Order } from './types'",
+    '+',
+    '+export const PAGE_SIZE = 50',
+    '+export const PAGE_MAX = 200',
+    '+',
+    '+export interface OrderPage { orders: Order[]; next: string | null }',
+    ' ',
+    '-// Every order, newest first.',
+    "+// The orders a page at a time, newest first; `next` is the cursor of the page after.",
+  ] },
+  { oldStart: 10, oldLines: 9, newStart: 15, newLines: 27, lines: [
+    '-export async function listOrders(): Promise<Order[]> {',
+    '-  const orders = await db.orders.all()',
+    '-  orders.sort((a, b) => b.createdAt - a.createdAt)',
+    '-  return orders',
+    '+export async function listOrders({ cursor, limit = PAGE_SIZE }: { cursor?: string; limit?: number } = {}): Promise<OrderPage> {',
+    '+  const size = Math.min(Math.max(1, Math.floor(limit)), PAGE_MAX)',
+    '+  const after = cursor ? decodeCursor(cursor) : null',
+    '+  const orders = await db.orders.page({',
+    "+    orderBy: [['createdAt', 'desc'], ['id', 'desc']],",
+    '+    after,',
+    '+    take: size + 1,',
+    '+  })',
+    '+  const more = orders.length > size',
+    '+  const page = more ? orders.slice(0, size) : orders',
+    '+  return { orders: page, next: more ? encodeCursor(page[page.length - 1]!) : null }',
+    ' }',
+    ' ',
+    '-export function countOrders() {',
+    '-  return db.orders.count()',
+    '+function encodeCursor(order: Order): string {',
+    "+  return Buffer.from(JSON.stringify([order.createdAt, order.id])).toString('base64url')",
+    '+}',
+    '+',
+    '+function decodeCursor(cursor: string): [number, string] | null {',
+    '+  try {',
+    "+    const [createdAt, id] = JSON.parse(Buffer.from(cursor, 'base64url').toString())",
+    "+    return typeof createdAt === 'number' && typeof id === 'string' ? [createdAt, id] : null",
+    '+  } catch {',
+    '+    return null',
+    '+  }',
+    ' }',
+  ] },
+]
+const listTest = `import { describe, expect, it } from 'vitest'
+import { listOrders, PAGE_MAX } from './list'
+import { seedOrders } from '../test/seed'
+
+describe('listOrders', () => {
+  it('reads a page at a time, newest first', async () => {
+    await seedOrders(120)
+    const first = await listOrders({ limit: 50 })
+    expect(first.orders).toHaveLength(50)
+    const second = await listOrders({ cursor: first.next!, limit: 50 })
+    expect(second.orders[0]!.createdAt).toBeLessThan(first.orders[49]!.createdAt)
+  })
+
+  it('keeps the page within its limit', async () => {
+    expect((await listOrders({ limit: 1000 })).orders.length).toBeLessThanOrEqual(PAGE_MAX)
+  })
+})
+`
+
 // Claude Code in its stream mode: the first message is answered after reading, editing and
 // testing; the next is left working.
 const fakeClaude = join(userData, 'fake-claude.mjs')
@@ -78,6 +146,8 @@ const hook = (name) => {
 }
 const out = (o) => process.stdout.write(JSON.stringify({ session_id: id, ...o }) + '\\n')
 out({ type: 'system', subtype: 'init', model: 'claude-sample', permissionMode: 'default', slash_commands: [] })
+const listPatch = ${JSON.stringify(listPatch)}
+const listTest = ${JSON.stringify(listTest)}
 let n = 0
 const tool = (name, input, result, extra = {}) => {
   const t = 't' + ++n
@@ -107,7 +177,8 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
     if (++turns === 1) {
       tool('Read', { file_path: 'src/orders/list.ts' }, 'export function listOrders() { … }')
       tool('Edit', { file_path: 'src/orders/list.ts', old_string: 'return db.orders.all()', new_string: 'return db.orders.page({ cursor, limit })' }, 'updated',
-        { structuredPatch: [{ oldStart: 12, oldLines: 3, newStart: 12, newLines: 3, lines: [' export async function listOrders({ cursor, limit = 50 }) {', '-  return db.orders.all()', '+  return db.orders.page({ cursor, limit })', ' }'] }] })
+        { structuredPatch: listPatch })
+      tool('Write', { file_path: 'src/orders/list.test.ts', content: listTest }, 'written')
       tool('Bash', { command: 'pnpm test orders', description: 'Run the order tests' }, '12 passed')
       say('The orders list now reads with \`cursor\` and \`limit\`.\\n\\n- 50 by default, 200 at most\\n- It returns the \`cursor\` of the next page\\n- All 12 tests pass')
       const now = Math.floor(Date.now() / 1000)
