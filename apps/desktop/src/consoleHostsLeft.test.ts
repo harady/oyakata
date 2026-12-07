@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
+import { runHidden } from './main/hiddenRun.ts'
 
 const require = createRequire(import.meta.url)
 
@@ -14,6 +15,29 @@ function consoleHosts(): number {
   const filter = `ParentProcessId=${process.pid} AND (Name='conhost.exe' OR Name='OpenConsole.exe')`
   return Number(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `@(Get-CimInstance Win32_Process -Filter "${filter}").Count`], { windowsHide: true, encoding: 'utf8' }).trim())
 }
+
+/** Waits for the count to come back to what it was: the library lets go a moment after the output. */
+async function settled(before: number): Promise<number> {
+  const until = Date.now() + 20_000
+  let now = consoleHosts()
+  while (now > before && Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 500))
+    now = consoleHosts()
+  }
+  return now
+}
+
+test('a command run out of sight leaves no console host behind', { skip: process.platform !== 'win32', timeout: 60_000 }, async () => {
+  const before = consoleHosts()
+  for (let i = 0; i < 3; i++) {
+    const run = runHidden('ver')
+    let out = ''
+    run.onData((d) => (out += d.toString()))
+    assert.equal(await new Promise((done) => run.onExit(done)), 0)
+    assert.match(out, /Windows/)
+  }
+  assert.equal(await settled(before), before)
+})
 
 test('a program that ends by itself leaves no console host behind', { skip: process.platform !== 'win32', timeout: 60_000 }, async () => {
   const pty = require('node-pty') as typeof import('node-pty')
@@ -26,8 +50,5 @@ test('a program that ends by itself leaves no console host behind', { skip: proc
     term.write('late')
     term.kill()
   }
-  // The library lets go of a terminal a moment after its output has all come.
-  const until = Date.now() + 20_000
-  while (consoleHosts() > before && Date.now() < until) await new Promise((r) => setTimeout(r, 500))
-  assert.equal(consoleHosts(), before)
+  assert.equal(await settled(before), before)
 })
