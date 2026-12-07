@@ -324,6 +324,14 @@ try {
   check('its folder beside it', (await palette.locator('[aria-selected="true"] .palette-meta').textContent()) === 'src')
   await page.keyboard.press('Enter')
   check('Enter opens it as a tab kept open', await until(page, async () => (await page.locator('.pane .tab.file-tab.on .tab-title').textContent()) === 'main.ts' && !(await page.locator('.pane .tab.file-tab.on').getAttribute('class')).includes('preview')))
+  const fileTabBox = await page.locator('.pane .tab.file-tab.on').evaluate((el) => {
+    const tab = el.getBoundingClientRect()
+    const x = el.querySelector('.tab-x').getBoundingClientRect()
+    return { gap: Math.round((tab.right - x.right) * 10) / 10, width: Math.round(tab.width * 10) / 10 }
+  })
+  check('a short-named file tab puts its close button at the right edge',
+    fileTabBox.width >= 143 && fileTabBox.width <= 301 && fileTabBox.gap >= 4 && fileTabBox.gap <= 10,
+    JSON.stringify(fileTabBox))
   check('and closes the palette', (await palette.count()) === 0)
   await until(page, async () => (await editorText()).includes('export const a = 1'))
   await page.locator('.pane .file-editor .view-lines').click()
