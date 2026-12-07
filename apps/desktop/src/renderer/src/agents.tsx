@@ -8,6 +8,7 @@ import {
   currentWindows,
   defaultEffort,
   effortChoices,
+  effortModel,
   findModel,
   hasFastMode,
   hasLaunchOptions,
@@ -160,7 +161,7 @@ export function LaunchOptionFields(props: {
   const models = check?.models ?? []
   const defaults = check?.defaults
   const model = findModel(models, value.model || defaults?.model)
-  const efforts = effortChoices(vendor, model)
+  const efforts = effortChoices(vendor, effortModel(vendor, models, value.model, defaults?.model))
   const effortDefault = defaultEffort(model, defaults)
   const permissions = offeredPermissions(vendor, value.permission)
   const permissionDefault = defaultPermissionName(vendor, defaults)
@@ -731,13 +732,13 @@ function ModelMenu(props: {
   const defaults = check?.defaults
   // The model that runs: the chosen one, or the agent's default.
   const current = findModel(all, launch.model ?? defaults?.model)
-  const efforts = effortChoices(session.vendor, current)
+  const efforts = effortChoices(session.vendor, effortModel(session.vendor, all, launch.model, defaults?.model))
   const effortDefault = defaultEffort(current, defaults)
   // A chosen model that is not in the main list (one from Other model, or typed in) is shown there too.
   const chosenElsewhere = launch.model && check && !models.some((m) => m.id === launch.model) ? (all.find((m) => m.id === launch.model)?.label ?? launch.model) : null
   const pickModel = (model: string | undefined) => {
     // Another model may not take the same effort levels; keep the effort only when it does.
-    const next = findModel(all, model ?? defaults?.model)
+    const next = effortModel(session.vendor, all, model, defaults?.model)
     const keepEffort = launch.effort && effortChoices(session.vendor, next).includes(launch.effort)
     if (!apply({ ...launch, model, effort: keepEffort ? launch.effort : undefined })) return
     if (model && all.some((choice) => choice.id === model)) window.oyakata.rememberModel(session.vendor, model)
