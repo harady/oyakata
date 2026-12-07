@@ -1,5 +1,7 @@
 import { app, BrowserWindow, dialog, protocol, shell } from 'electron'
-// First of the app's own: it counts the window's calls to every handler set up after it.
+// First of the app's own: every handler set up after it hears only the app's page.
+import './ipcGuard'
+// It counts the window's calls to every handler set up after it.
 import { startProfile } from './debugProfile'
 import { registerIpc } from './ipc/appIpc'
 import { mobilePort } from './mainContext'
