@@ -1,6 +1,6 @@
 // Which rows of a chat's conversation are drawn, and where its view is kept as the conversation
 // changes; reading more of a long conversation as the view nears what is not read yet.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type UIEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject, type UIEvent } from 'react'
 import type { ChatShown, Session } from '@oyakata/core'
 import { turnAtHeight, turnFrom, turnTops } from '../../shared/chatOutline'
 import { rangeOfChatMatch, type ChatFindMatch } from './chatFind'
@@ -89,6 +89,13 @@ export function useChatWindow(props: {
   useEffect(() => () => {
     if (goingTimer.current) clearTimeout(goingTimer.current)
   }, [])
+  // The scrollbar held with the mouse (see onMouseDown): the view is the pointer's then. The app
+  // puts it nowhere, and keeps the list as tall as it was (see keepHeight): the thumb would leave
+  // the pointer behind, put elsewhere, or as the browser drops a move after each change of height.
+  const heldHeight = useRef(0)
+  const held = useRef<(() => void) | null>(null)
+  const [letGoes, setLetGoes] = useState(0)
+  useEffect(() => () => held.current?.(), [])
   const followLatest = () => {
     // From a part away from the end (see readPart): the end is read again.
     readLatest(conversationFor(session))
@@ -252,7 +259,7 @@ export function useChatWindow(props: {
   useLayoutEffect(() => {
     const want = landing.current
     const el = listRef.current
-    if (!want || !el || !loaded || landed?.at !== want.at) return
+    if (!want || !el || !loaded || landed?.at !== want.at || held.current) return
     const key = landed.key
     const index = key ? blocks.findIndex((b) => blockKey(b) === key || (b.kind === 'turn-steps' && b.blocks.some((x) => blockKey(x) === key))) : -1
     if (index < 0) {
@@ -270,14 +277,26 @@ export function useChatWindow(props: {
     lastTop.current = el.scrollTop
     rememberView(noteReading(el))
     fitWindow(el)
-  }, [landed, blocks, start, end, loaded])
+  }, [landed, blocks, start, end, loaded, letGoes])
 
+  // Rows drawn as the view passes are not as tall as the room estimated for them: while the
+  // scrollbar is held, the room (below the rows, else above) gives or takes the difference.
+  const keepHeight = (el: HTMLElement) => {
+    const room = afterRef.current ?? beforeRef.current
+    const off = heldHeight.current - el.scrollHeight
+    if (room && off) room.style.marginBottom = `${(parseFloat(room.style.marginBottom) || 0) + off}px`
+  }
   // When the conversation changes: the newest in view while following the end; else the block
   // being read where it was.
   const keepView = () => {
     const el = listRef.current
     if (!el) return
     measureRows(el)
+    if (held.current) {
+      keepHeight(el)
+      fitWindow(el)
+      return
+    }
     if (stick.current) {
       const top = el.scrollTop
       const bottom = Math.max(0, el.scrollHeight - el.clientHeight)
@@ -440,7 +459,7 @@ export function useChatWindow(props: {
       const index = top === 0 ? 0 : Math.max(0, Math.min(blocks.length - 1, rowAtHeight(tops, y)))
       const inset = top === 0 ? null : Math.max(0, y - tops[index]!)
       reading.current = []
-      jump.current = { index, inset }
+      jump.current = held.current ? null : { index, inset }
       setRange(windowAround(index, inset ?? 0))
       return
     }
@@ -500,7 +519,7 @@ export function useChatWindow(props: {
     if (later && el.scrollHeight - unreadBelow - el.scrollTop - el.clientHeight < EARLIER_AT_PX) void readLater(conversationFor(session))
     // Following the end and not moved up, yet not at it: what is there grew before this
     // scroll was heard of (a long conversation arriving, a picture laid out). On to the end.
-    if (stick.current && !near && !movedUp) {
+    if (stick.current && !near && !movedUp && !held.current) {
       el.scrollTop = el.scrollHeight
       lastTop.current = el.scrollTop
       return
@@ -522,5 +541,38 @@ export function useChatWindow(props: {
     }
     readAtScroll(el)
   }
-  return { listRef, beforeRef, afterRef, atEnd, followLatest, onScroll, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow }
+  // Let go of the scrollbar: what is in view now is what is read, and kept in place again.
+  const letGo = useRef(() => {})
+  letGo.current = () => {
+    const el = listRef.current
+    if (el && loaded && !stick.current) readAtScroll(el)
+    for (const room of [beforeRef.current, afterRef.current]) if (room) room.style.marginBottom = ''
+    keepViewNow.current()
+    setLetGoes((n) => n + 1)
+  }
+  const onMouseDown = (e: MouseEvent<HTMLDivElement>) => {
+    const el = e.currentTarget
+    // On its scrollbar: the list itself, right of what it shows.
+    if (e.button !== 0 || e.target !== el || e.nativeEvent.offsetX < el.clientWidth) return
+    held.current?.()
+    heldHeight.current = el.scrollHeight
+    const up = () => {
+      held.current?.()
+      letGo.current()
+    }
+    // The button let go outside the window may not be heard of: seen at the next move without it.
+    const move = (m: globalThis.MouseEvent) => {
+      if (!(m.buttons & 1)) up()
+    }
+    window.addEventListener('mouseup', up, true)
+    window.addEventListener('mousemove', move, true)
+    window.addEventListener('blur', up)
+    held.current = () => {
+      held.current = null
+      window.removeEventListener('mouseup', up, true)
+      window.removeEventListener('mousemove', move, true)
+      window.removeEventListener('blur', up)
+    }
+  }
+  return { listRef, beforeRef, afterRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow }
 }
