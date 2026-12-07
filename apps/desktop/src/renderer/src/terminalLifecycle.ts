@@ -233,14 +233,15 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     ? (commandShell ?? setupShell ?? shellLaunch(preset ? { shell: windowsShellCommand(preset, gitBash) } : settingsSource()))
     : undefined
   rememberStartedShell(session.id, shell?.file)
+  const asked = { cols: d.term.cols, rows: d.term.rows }
   const res = await window.oyakata.spawn({
     sessionId: session.id,
     vendor: session.vendor,
     cwd: session.cwd,
     command: plan.command,
     freshStart: !plan.resumed,
-    cols: d.term.cols,
-    rows: d.term.rows,
+    cols: asked.cols,
+    rows: asked.rows,
     findVendorSession: session.vendor === 'codex' && !plan.resumed,
     // Grok Build: the conversation it runs, given now or resumed, whose record tells its status.
     ...(session.vendor === 'grok' && (plan.assignedId ?? session.vendorSessionId) ? { conversationId: plan.assignedId ?? session.vendorSessionId } : {}),
@@ -256,6 +257,9 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   if (res.ok) {
     e.statusSource = res.statusSource
     refusedForFolder.delete(session.id)
+    // Its view may have changed size while it started (the layout settling): that size was told to
+    // no terminal yet, and is not told again until it changes once more. Told now.
+    if (e.drawing === d && !replaying(d) && (d.term.cols !== asked.cols || d.term.rows !== asked.rows)) window.oyakata.resize(session.id, d.term.cols, d.term.rows)
     if (res.previewUrl && e.status !== 'exited') preview?.onStarted(res.previewUrl)
   } else {
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
