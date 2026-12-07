@@ -67,6 +67,7 @@ A release built to send usage counts shares a few daily counts by default, such 
 
 ## Documentation
 
+- [All documentation](docs/README.md): getting started, workbenches, the chat, settings and the `oyakata` command
 - [Features](docs/features.md): everything Oyakata does today
 - [How agents are run](docs/how-agents-run.md): status hooks and resuming conversations
 - [Install and update](docs/install-and-update.md): updates, and installing builds of your own
