@@ -4,7 +4,7 @@ import type { CodexWorktreeResult, SpawnReply } from '../shared/api'
 import { pendingApprovals } from './approvals'
 import { appState, keepState, savedSettings, sessionById } from './appState'
 import { codexServerIdle } from './codexAppServerSessions'
-import { movingCodex, openWindows, ptys, sessionFolders, statuses, stops, unconfirmedCodex } from './mainContext'
+import { movingCodex, ptys, sendStatePatch, sessionFolders, statuses, stops, unconfirmedCodex } from './mainContext'
 import { isLocalPath } from './pathChecks'
 import { type SessionRuntime, stopCodexProcess } from './sessionRuntime'
 import { codexWorktreePlan, sameFolder } from './worktrees'
@@ -70,7 +70,7 @@ export function registerCodexHandoffIpc(ipcMain: IpcMain, { startCodexServer }: 
         unset: ['worktree', 'worktreeOnBranch', ...(toLocal ? ['existingWorktree'] : [])],
       }] } }
       keepState(applyStatePatch(appState(), patch))
-      for (const w of openWindows()) w.win.webContents.send('state:patched', patch, w.applied)
+      sendStatePatch(patch)
       unconfirmedCodex.delete(id)
       return { ok: true }
     }
