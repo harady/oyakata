@@ -88,6 +88,12 @@ export const endedAgents = new Set<string>()
 export const markTails = new Map<string, string>()
 
 /**
+ * Sessions whose process ended by itself, or could not start, since the app started: their pages
+ * show them as exited, and so does the oyakata command (nothing else is kept for them).
+ */
+export const exitedSessions = new Set<string>()
+
+/**
  * The pages attached to each terminal, in the order they came. A page can stop drawing output
  * without losing its place as owner, then request a replay before receiving live output again.
  */

@@ -28,7 +28,7 @@ import { goOnTurn, readSystemRoom } from '../goOnTurns'
 import { watchGrokConversation } from '../grokWatch'
 import { registerHtmlPreview } from '../htmlPreview'
 import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
-import { type AppWindow, appWindows, closesToTray, ending, hiddenWindow, isDevBuild, mobilePort, movingCodex, openWindows, phoneActs, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf } from '../mainContext'
+import { type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingCodex, openWindows, phoneActs, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf } from '../mainContext'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
 import { scheduledDone, scheduledQueue } from '../pageActs'
 import { isFullPath, isLocalPath, previewProjectRoot, sessionPath } from '../pathChecks'
@@ -463,6 +463,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       })
     }
     starting.set(req.sessionId, started)
+    exitedSessions.delete(req.sessionId)
+    void started.then((r) => {
+      if (!r.ok && !ptys.has(req.sessionId) && (stops.get(req.sessionId) ?? 0) === stopsAt) exitedSessions.add(req.sessionId)
+    })
     countAgentStart(req.vendor, !!req.stream, req.freshStart, started)
     return started
   })
