@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, unlinkSync,
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import type { ChatEntry } from '@oyakata/core'
-import { codexHome } from './vendorHome'
+import { codexHome } from './vendorHome.ts'
 
 export const CHAT_IMAGE_SCHEME = 'oyakata-image'
 

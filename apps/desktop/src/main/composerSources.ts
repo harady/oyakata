@@ -11,7 +11,7 @@ import { insidePath, isNetworkPath, readFrontMatter, type CommandItem } from '@o
 import { git, GIT_LEFT_OUT } from './worktrees'
 import { folderOk } from './changes'
 import type { FileContentMatch, FileContentSearch } from '../shared/api'
-import { claudeHome, codexHome } from './vendorHome'
+import { claudeHome, codexHome } from './vendorHome.ts'
 
 function readText(file: string): string | null {
   try {

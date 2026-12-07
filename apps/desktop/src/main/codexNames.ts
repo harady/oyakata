@@ -2,7 +2,7 @@ import { watchFile, unwatchFile } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { codexThreadNames } from '@oyakata/core'
-import { codexHome } from './vendorHome'
+import { codexHome } from './vendorHome.ts'
 
 let names: [string, string][] = []
 let stop: (() => void) | undefined

@@ -9,7 +9,7 @@
 import { closeSync, openSync, readSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { GROK_EVENTS_FILE, grokEventHook, type AgentHookEvent } from '@oyakata/core'
-import { grokHome } from './vendorHome'
+import { grokHome } from './vendorHome.ts'
 
 /** How often the record is looked at. */
 const EVERY_MS = 1000

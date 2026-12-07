@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync, watch, type FSWatcher } from 'node:fs'
 import { join } from 'node:path'
 import { claudeNames, type ClaudeNames } from '@oyakata/core'
-import { claudeHome } from './vendorHome'
+import { claudeHome } from './vendorHome.ts'
 
 const SETTLE_MS = 400
 const RETRY_MS = 30_000

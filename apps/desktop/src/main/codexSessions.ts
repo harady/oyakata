@@ -10,7 +10,7 @@
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseCodexSessionMeta, pickCodexSession, type CodexSessionMeta } from '@oyakata/core'
-import { codexHome } from './vendorHome'
+import { codexHome } from './vendorHome.ts'
 
 const POLL_MS = 3000
 const MAX_FIRST_LINE = 4 * 1024 * 1024

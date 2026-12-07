@@ -34,7 +34,7 @@ import {
 } from '@oyakata/core'
 import type { AgentCheck } from '../shared/api'
 import { canStart, isTestRun, runHidden } from './hiddenRun'
-import { claudeHome, codexHome, grokHome } from './vendorHome'
+import { claudeHome, codexHome, grokHome } from './vendorHome.ts'
 
 const CHECK_TIMEOUT_MS = 20_000
 

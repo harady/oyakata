@@ -20,7 +20,7 @@ import { agySaidSignedOut, askAgy } from './agyUsage'
 import { isTestRun, runHidden } from './hiddenRun'
 import { USAGE_SOURCES, usageAsker, type AskedVendor } from './usageSources'
 import { claudePlanName, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, vendorById, type VendorId, type VendorUsage } from '@oyakata/core'
-import { grokHome } from './vendorHome'
+import { grokHome } from './vendorHome.ts'
 
 const CODEX_TIMEOUT_MS = 20_000
 /** How long Codex is given to end once its input is closed, before it is stopped. */

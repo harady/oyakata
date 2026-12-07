@@ -36,7 +36,7 @@ import {
 } from '@oyakata/core'
 import type { FileHandle } from 'node:fs/promises'
 import type { HistoryRequest, HistoryResponse, PastConversationList } from './history'
-import { claudeHome, codexHome, grokHome } from './vendorHome'
+import { claudeHome, codexHome, grokHome } from './vendorHome.ts'
 
 const DEFAULT_LIMIT = 32
 const HISTORY_MAX = 5000

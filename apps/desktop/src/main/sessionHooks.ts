@@ -14,7 +14,7 @@ import { claudeSessions, codexSessions, hiddenWindow, lastAgentInfo, ptys, send 
 import { hostHookKeys } from './sessionHost'
 import { hasPosixShellForClaude } from './shellLaunch'
 import { recordClaudeStatusLine } from './usage'
-import { claudeHome, codexHome, grokHome } from './vendorHome'
+import { claudeHome, codexHome, grokHome } from './vendorHome.ts'
 
 /**
  * What the app sets as it gets ready (see whenReady):
