@@ -207,9 +207,10 @@ const app = await electron.launch({
     OYAKATA_ANTIGRAVITY_HOME: join(userData, 'antigravity-home'),
   },
 })
-const appPid = app.process().pid
+const appProcess = app.process()
+const appPid = appProcess.pid
 let ended = null
-app.process().once('exit', (code) => (ended = code))
+appProcess.once('exit', (code) => (ended = code))
 let pageErrors = 0
 let typed = 0
 let sent = 0
@@ -366,8 +367,9 @@ try {
 } finally {
   await Promise.race([app.close().catch(() => {}), wait(30_000)])
   await wait(3000)
-  // What is left of this run alone, by its process IDs.
-  const left = processesOf(appPid, userData)
+  // What is left of this run alone, by its process IDs. The app's own ID counts only while it is
+  // still running: once it has ended, the ID may be another program's.
+  const left = processesOf(appProcess.exitCode === null && appProcess.signalCode === null ? appPid : -1, userData)
   if (left.length) console.log(`left running, ended now: ${left.map((p) => `${p.name} ${p.pid}`).join(', ')}`)
   for (const p of left) {
     try {
