@@ -459,6 +459,10 @@ try {
   await box.fill('')
   await box.dispatchEvent('keydown', { key: 'ArrowUp', isComposing: true })
   check('Up does not recall a prompt while an input method is composing', (await box.inputValue()) === '')
+  // An input method that is on but composing nothing can hand Up over as its own key.
+  await box.dispatchEvent('keydown', { key: 'Process', code: 'ArrowUp', keyCode: 229 })
+  check('Up recalls it too when an input method that composes nothing hands the key over', await until(async () => (await box.inputValue()) === 'hello'), await box.inputValue())
+  await box.fill('')
   // What it thought: asked for, as its version takes it, and shown as one folded row that opens to it.
   check('it was asked to write what it thinks, its version taking it', first.includes('--thinking-display') && first[first.indexOf('--thinking-display') + 1] === 'summarized', JSON.stringify(first))
   check('nothing but its launch was asked of it: its version, once, is not a session', launches().filter((a) => a.includes('--version')).length === 0, JSON.stringify(launches()))

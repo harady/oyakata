@@ -430,16 +430,10 @@ export function Composer(props: {
   }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (picker.onKeyDown(e)) return
-    // Leave conversion keys with the input method, including Enter and the arrow keys.
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v') keepPasteInline.current = e.shiftKey
-    if (suggestion && (e.key === 'Tab' || e.key === 'ArrowRight') && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.currentTarget.value === '') {
-      e.preventDefault()
-      dropPromptSuggestion(session.id)
-      setText(suggestion)
-      return
-    }
-    if (e.key === 'ArrowUp' && !chatTerminal().remote &&
+    // Up in an empty box brings back the previous prompt. Looked at before the input method's keys
+    // are left to it: one that is on may hand Up over as its own key (229) with nothing being
+    // composed, and an empty box holds nothing for it to move through.
+    if ((e.key === 'ArrowUp' || e.code === 'ArrowUp') && !e.nativeEvent.isComposing && !chatTerminal().remote &&
         !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey &&
         e.currentTarget.value === '' && !attachments.length && !props.attachmentsLoading) {
       const prompt = props.previousPrompt()
@@ -447,6 +441,15 @@ export function Composer(props: {
         e.preventDefault()
         setText(prompt)
       }
+      return
+    }
+    // Leave conversion keys with the input method, including Enter and the arrow keys.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v') keepPasteInline.current = e.shiftKey
+    if (suggestion && (e.key === 'Tab' || e.key === 'ArrowRight') && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.currentTarget.value === '') {
+      e.preventDefault()
+      dropPromptSuggestion(session.id)
+      setText(suggestion)
       return
     }
     if (e.key !== 'Enter') return
