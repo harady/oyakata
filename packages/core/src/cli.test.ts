@@ -99,6 +99,8 @@ test('withCliEnv adds the variables and puts the folder first on the existing PA
   assert.equal(env.OYAKATA_SESSION_ID, 's1')
   assert.equal(env.OYAKATA_CLI_URL, 'http://x')
   assert.equal(env.OYAKATA_CLI_RUNTIME, 'C:\\アプリ\\Oyakata.exe')
+  assert.equal(env.OYAKATA_CLI_URL_FILE, undefined)
+  assert.equal(withCliEnv({}, { ...input, urlFile: 'C:\\data\\cli-url' }).OYAKATA_CLI_URL_FILE, 'C:\\data\\cli-url')
   // Run from a session of another app: its folder is not added twice.
   assert.equal(withCliEnv({ PATH: '/cli:/bin' }, { ...input, binDir: '/cli', delimiter: ':' }).PATH, '/cli:/bin')
 })

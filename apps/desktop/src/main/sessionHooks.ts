@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
-import { type AgentHookEvent, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_RUNTIME_VAR, CLI_SESSION_VAR, CLI_URL_VAR, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, quoteShellArg, sessionEnv, allVendors, withCliEnv } from '@oyakata/core'
+import { type AgentHookEvent, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_RUNTIME_VAR, CLI_SESSION_VAR, CLI_URL_FILE_VAR, CLI_URL_VAR, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, quoteShellArg, sessionEnv, allVendors, withCliEnv } from '@oyakata/core'
 import { hookEndpoints, type HookServer } from '../host/hookServer'
 import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
 import { savedSettings, sessionById } from './appState'
@@ -310,7 +310,27 @@ export function sessionEnvWithCli(sessionId: string): Record<string, string> {
   delete env[CLI_SESSION_VAR]
   delete env[CLI_URL_VAR]
   delete env[CLI_RUNTIME_VAR]
+  delete env[CLI_URL_FILE_VAR]
   const hookServer = hooks()
   if (!hookServer || !hookSetup.cliBinDir) return env
-  return withCliEnv(env, { sessionId, url: hookServer.cliEndpoint(sessionId), runtime: process.execPath, binDir: hookSetup.cliBinDir, delimiter })
+  const url = hookServer.cliEndpoint(sessionId)
+  return withCliEnv(env, { sessionId, url, runtime: process.execPath, binDir: hookSetup.cliBinDir, delimiter, urlFile: writeCliUrlFile(sessionId, url) })
+}
+
+/**
+ * Writes the session's address for its `oyakata` command where a program it started before the app
+ * started again finds it (see CLI_URL_FILE_VAR): in the session's own settings folder, beside the
+ * hook addresses there, and taken away with them. Undefined when it cannot be written; the command
+ * then only has the address it started with.
+ */
+function writeCliUrlFile(sessionId: string, url: string): string | undefined {
+  const file = join(sessionHooksDir(sessionId), 'cli-url')
+  try {
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, url, 'utf8')
+    return file
+  } catch (err) {
+    console.warn('Oyakata could not write the address of the oyakata command:', err)
+    return undefined
+  }
 }

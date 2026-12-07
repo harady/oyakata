@@ -160,6 +160,9 @@ export function createSessionRuntime() {
   async function startStream(req: SpawnRequest): Promise<SpawnReply> {
     if (!req.cwd || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
     if (!req.stream) return { ok: false, error: 'Not started as a chat' }
+    // Its settings files (the address of its `oyakata` command among them) are written once the old
+    // ones have been cleared away, so the clearing never takes away a new one.
+    await hookSetup.oldSettingsCleared
     if (req.vendor === 'codex') return startCodexServer(req)
     if (acpAgentArgs(req.vendor)) return startAcp(req)
     if (req.vendor !== 'claude') return { ok: false, error: 'This agent does not run as a chat' }
@@ -170,7 +173,6 @@ export function createSessionRuntime() {
     if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !claudeTrustsFolder(readText(join(process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json')) ?? undefined, req.cwd)) {
       return { ok: false, error: FOLDER_NOT_TRUSTED }
     }
-    await hookSetup.oldSettingsCleared
     const base = req.command.trim() || 'claude'
     const { statusSource, settingsFile } = withStatusHooks({ ...req, command: base })
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }

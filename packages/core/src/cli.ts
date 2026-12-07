@@ -26,6 +26,14 @@ export const CLI_URL_VAR = 'OYAKATA_CLI_URL'
 /** The app's executable, which the launchers run as Node. Passed this way so no path is written into them. */
 export const CLI_RUNTIME_VAR = 'OYAKATA_CLI_RUNTIME'
 /**
+ * A file holding the session's address as it is now. The address in `OYAKATA_CLI_URL` is the one
+ * the session started with: when the app (or the session host that keeps its addresses) starts
+ * again, it gets a new one, and a program started before then, still running, keeps the old. Such
+ * a program's command reads this file when the old address does not answer. Kept with the session's
+ * other settings files, which hold its hook addresses, and only while the session runs.
+ */
+export const CLI_URL_FILE_VAR = 'OYAKATA_CLI_URL_FILE'
+/**
  * What the shell an agent runs in prints once the agent ends (the app runs each agent in a shell
  * that stays open): an escape sequence terminals ignore. From then until the app starts the agent
  * again, a command run there is no longer the agent's. The app keeps it, so nothing run in the
@@ -713,32 +721,60 @@ export function applyCliRequest(state: AppState, sessionId: string, request: Exc
  */
 export const CLI_SCRIPT = `'use strict'
 const http = require('node:http')
+const fs = require('node:fs')
 const url = process.env.${CLI_URL_VAR}
 const session = process.env.${CLI_SESSION_VAR}
+const urlFile = process.env.${CLI_URL_FILE_VAR}
 const fail = (message) => {
   process.stderr.write(message + '\\n')
   process.exit(1)
 }
 if (!url || !session) fail('oyakata: run this inside a session started by Oyakata')
 const body = JSON.stringify({ session, args: process.argv.slice(2), cwd: process.cwd() })
-const req = http.request(url, { method: 'POST', headers: { 'content-type': 'application/json' }, timeout: 1900000 }, (res) => {
-  let text = ''
-  res.setEncoding('utf8')
-  res.on('data', (chunk) => (text += chunk))
-  res.on('end', () => {
-    let reply
-    try {
-      reply = JSON.parse(text)
-    } catch {
-      fail('oyakata: unexpected reply from the app (HTTP ' + res.statusCode + ')')
+// The session's address now, when it is not the one tried (see ${CLI_URL_FILE_VAR}); only one on this computer.
+const newerUrl = (tried) => {
+  if (!urlFile) return null
+  let now
+  try {
+    now = fs.readFileSync(urlFile, 'utf8').trim()
+  } catch {
+    return null
+  }
+  return /^http:\\/\\/127\\.0\\.0\\.1:\\d+\\//.test(now) && now !== tried ? now : null
+}
+// Tried again at the newer address only when the request surely did not reach the app: nothing
+// listens at the old one, or it is the app's but no longer knows the old address (a 404).
+const post = (to, again) => {
+  const req = http.request(to, { method: 'POST', headers: { 'content-type': 'application/json' }, timeout: 1900000 }, (res) => {
+    const next = again && res.statusCode === 404 ? newerUrl(to) : null
+    if (next) {
+      res.resume()
+      post(next, false)
+      return
     }
-    if (!reply.ok) fail(String(reply.message))
-    process.stdout.write(String(reply.message) + '\\n')
+    let text = ''
+    res.setEncoding('utf8')
+    res.on('data', (chunk) => (text += chunk))
+    res.on('end', () => {
+      let reply
+      try {
+        reply = JSON.parse(text)
+      } catch {
+        fail('oyakata: unexpected reply from the app (HTTP ' + res.statusCode + ')')
+      }
+      if (!reply.ok) fail(String(reply.message))
+      process.stdout.write(String(reply.message) + '\\n')
+    })
   })
-})
-req.on('timeout', () => req.destroy(new Error('timed out')))
-req.on('error', (err) => fail('oyakata: cannot reach the app (' + err.message + '). Is Oyakata still running?'))
-req.end(body)
+  req.on('timeout', () => req.destroy(new Error('timed out')))
+  req.on('error', (err) => {
+    const next = again && err.code === 'ECONNREFUSED' ? newerUrl(to) : null
+    if (next) post(next, false)
+    else fail('oyakata: cannot reach the app (' + err.message + '). Is Oyakata still running?')
+  })
+  req.end(body)
+}
+post(url, true)
 `
 
 /** The file name of `CLI_SCRIPT`, next to the launchers. */
@@ -777,13 +813,14 @@ export function cliLauncherFiles(): { name: string; content: string }[] {
  */
 export function withCliEnv(
   env: Record<string, string>,
-  input: { sessionId: string; url: string; runtime: string; binDir: string; delimiter: string },
+  input: { sessionId: string; url: string; runtime: string; binDir: string; delimiter: string; urlFile?: string },
 ): Record<string, string> {
   const out: Record<string, string> = {
     ...env,
     [CLI_SESSION_VAR]: input.sessionId,
     [CLI_URL_VAR]: input.url,
     [CLI_RUNTIME_VAR]: input.runtime,
+    ...(input.urlFile ? { [CLI_URL_FILE_VAR]: input.urlFile } : {}),
   }
   const key = Object.keys(out).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
   const rest = (out[key] ?? '').split(input.delimiter).filter((p) => p && p !== input.binDir)
