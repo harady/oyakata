@@ -51,9 +51,16 @@ const hook = (name, more = {}) => {
   const url = codexHookUrl ?? hooks[name]?.[0]?.hooks?.[0]?.url
   return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: conversation, ...more }) }).catch(() => {}) : Promise.resolve()
 }
+// What is on its screen now, drawn again when its terminal changes size, as Claude Code does: a box
+// drawn for a wider terminal wraps into lines that are no box at all.
+let redraw = () => {}
 // Its input box: empty (a faint example in it), or showing what was typed into it (the first line
 // of a paste, words typed by hand after it shown after that).
 const box = (typed = '', byHand = '') => {
+  redraw = () => {
+    process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H')
+    box(typed, byHand)
+  }
   const width = process.stdout.columns || 80
   const rule = '\\u2500'.repeat(width)
   const inside = typed || byHand ? typed.split(/[\\r\\n]/)[0].slice(0, Math.max(0, width - 4 - byHand.length)) + byHand : '\\x1b[2mTry "fix typecheck errors"\\x1b[22m'
@@ -61,12 +68,18 @@ const box = (typed = '', byHand = '') => {
 }
 // A notice with choices of its own in place of its input box, as Claude Code shows one.
 const menu = () => {
+  redraw = menu
   const width = process.stdout.columns || 80
-  process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H' + '\\u2500'.repeat(width - 30) + '  A new default for you\\r\\n\\r\\n  Something changed; pick one.\\r\\n\\r\\n  \\u276f Apply\\r\\n    Keep as it is\\r\\n\\r\\n  Enter to confirm \\u00b7 Esc to close\\r\\n')
+  process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H' + '\\u2500'.repeat(Math.max(0, width - 30)) + '  A new default for you\\r\\n\\r\\n  Something changed; pick one.\\r\\n\\r\\n  \\u276f Apply\\r\\n    Keep as it is\\r\\n\\r\\n  Enter to confirm \\u00b7 Esc to close\\r\\n')
 }
 process.stdout.write('\\x1b[?2004h' + who + ' stand-in ready\\r\\n')
 if (who === 'claude') box()
 else process.stdout.write('› ')
+// Asked for its size again and again: a program in a pseudoconsole on Windows is not always told of
+// a resize, and Node reads the size only when it is (getWindowSize() and columns give what it read
+// last). Asking again (_refreshSize) sets columns and emits 'resize' when the size has changed.
+process.stdout.on('resize', () => redraw())
+setInterval(() => process.stdout._refreshSize?.(), 250).unref()
 let buf = ''
 let working = false
 let dieOnPaste = false
@@ -330,6 +343,32 @@ const waitForConsole = (pattern, timeout = 20_000) =>
   page
     .waitForFunction((source) => new RegExp(source).test(document.querySelectorAll('.pane .xterm-rows')[0]?.textContent ?? ''), pattern.source, { timeout })
     .then(() => true, () => false)
+/**
+ * Has the Claude stand-in put its screen of its own over its box. When it does not come, says what
+ * was on Lead's screen and whether the cue was ever taken (one left unread means the stand-in stopped).
+ */
+const menuOverLead = async () => {
+  if (await cueUntil('claude', 'menu', () => leadMenu.count().then((c) => c > 0))) return
+  const screen = await leadTerminal.locator('.xterm-rows').textContent().catch(() => '')
+  throw new Error(`the screen of its own did not come over the box (cue ${existsSync(out('claude', 'cue')) ? 'left unread' : 'taken'}; Lead ${await statusOf('Lead')}; screen ${JSON.stringify(screen?.slice(-400))})`)
+}
+/** Waits until the first pane's terminal has kept its size (columns and rows) for a second. */
+const consoleSettled = async (timeout = 15_000) => {
+  const size = () => page.evaluate(() => {
+    const screen = document.querySelector('.pane .xterm-screen')
+    const rows = document.querySelectorAll('.pane .xterm-rows')[0]
+    return `${screen?.clientWidth ?? 0}x${screen?.clientHeight ?? 0}:${rows?.childElementCount ?? 0}`
+  })
+  let last = await size()
+  let since = Date.now()
+  for (const end = Date.now() + timeout; Date.now() < end; ) {
+    await new Promise((r) => setTimeout(r, 200))
+    const now = await size()
+    if (now !== last) [last, since] = [now, Date.now()]
+    else if (Date.now() - since >= 1000) return true
+  }
+  return false
+}
 const run = async (command) => {
   await page.locator('.pane .xterm').first().click()
   await page.keyboard.type(command)
@@ -412,6 +451,12 @@ try {
   check('a file that is not there is refused', missing.ok === false && /not a file that is there/.test(missing.message), JSON.stringify(missing))
 
   // What a session is doing now, as it says: a mark on its row, the words in the row's tooltip and the list.
+  // The file's tab above changed the pane, so the shell's screen may still be redrawn at its new size;
+  // its reply written meanwhile can be drawn over. Wait for the size to hold, then start on a clear screen.
+  await consoleSettled()
+  await run(process.platform === 'win32' ? 'Clear-Host' : 'clear')
+  // Only the prompt is left on the screen (not the earlier output, which also ends at one).
+  await waitForConsole(process.platform === 'win32' ? /^\s*PS [^>]*>\s*$/ : /^\s*[^$]*\$\s*$/)
   await run('oyakata session note "Reproducing the bug; trying a fix next"')
   check('session note says it noted', await waitForConsole(/Noted on "Console": Reproducing the bug; trying a fix next/), (await consoleText()).slice(-300))
   const consoleRow = page.locator('.sidebar .session', { hasText: 'Console' }).first()
@@ -475,7 +520,7 @@ try {
   // so; once the box is back, it goes into the turn under way, as one sent meanwhile.
   cue('claude', 'work')
   check('the Claude stand-in works', await until(async () => (await statusOf('Lead')) === 'Working'), String(await statusOf('Lead')))
-  if (!(await cueUntil('claude', 'menu', () => leadMenu.count().then((c) => c > 0)))) throw new Error('the screen of its own did not come over the box')
+  await menuOverLead()
   const held = await send('--to', 'Lead', '--message', 'Wait for me')
   check(
     'a message to Claude Code at work, its input box covered, is held, saying so',
@@ -570,7 +615,7 @@ try {
   // hidden behind the chat, where nobody sees it): a message from Codex waits, the answer saying
   // why; a while later Codex is told once it is still held, and why; it goes once the choice is made.
   await until(async () => (await statusOf('Lead')) === 'Done', 10_000)
-  if (!(await cueUntil('claude', 'menu', () => leadMenu.count().then((c) => c > 0)))) throw new Error('the screen of its own did not come over the box')
+  await menuOverLead()
   const codexUrl = readFileSync(join(userData, 'url.s_codex.txt'), 'utf8')
   const asCodex = (...args) =>
     fetch(codexUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_codex', cwd: userData, args }) }).then((r) => r.json())
@@ -674,7 +719,7 @@ try {
   }
   if (!working) throw new Error('Lead did not start again')
   if (!(await cueUntil('claude', 'stop', async () => (await statusOf('Lead')) === 'Done'))) throw new Error('Lead did not come to rest')
-  if (!(await cueUntil('claude', 'menu', () => leadMenu.count().then((c) => c > 0)))) throw new Error('the screen of its own did not come over the box')
+  await menuOverLead()
   const notDelivered = () => (read('codex', 'received').match(/your message to the session "Lead" was not delivered: it stopped before it could take it\./g) ?? []).length
   const notDeliveredBefore = notDelivered()
   await advanceMainTime(app, 61_000)
