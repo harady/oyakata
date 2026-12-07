@@ -121,6 +121,11 @@ export const phoneActs = new WindowActs<MobileAct | SessionMailAct | SessionComm
 /** The app's language (see the renderer's i18n.ts), for the few words the main process shows itself. */
 export const ui: { language: 'en' | 'ja' } = { language: 'en' }
 
+/** The words for the app's language: `ja` when it is Japanese, else `en`. */
+export function say<T>(en: T, ja: T): T {
+  return ui.language === 'ja' ? ja : en
+}
+
 /** The phone page's port: fixed, so Tailscale keeps serving it; a development build takes the next one, and a test any it is given. */
 export function mobilePort(): number {
   const forTest = process.env.OYAKATA_MOBILE_PORT

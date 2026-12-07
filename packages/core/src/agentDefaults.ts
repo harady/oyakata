@@ -18,6 +18,7 @@
 //                "Default model: <id>".
 
 import { isValidOptionValue, type ModelChoice } from './launch.ts'
+import type { VendorId } from './vendors.ts'
 
 export interface AgentDefaults {
   /** The model the agent starts with: an ID or alias, as the agent's settings name it. */
@@ -32,6 +33,23 @@ export interface AgentDefaults {
 export function findModel(models: readonly ModelChoice[], idOrAlias: string | undefined): ModelChoice | undefined {
   if (!idOrAlias) return undefined
   return models.find((m) => m.id === idOrAlias) ?? models.find((m) => m.model === idOrAlias)
+}
+
+/**
+ * The model whose effort levels to offer: the chosen one, or the one the agent's settings name.
+ * With neither, Codex and Grok Build run a model of their own list, taken to be its first (Codex's
+ * is ordered by priority), so levels added by newer models are offered. Antigravity's list says
+ * nothing about which model it runs, so it keeps the vendor-wide levels.
+ */
+export function effortModel(
+  vendor: VendorId,
+  models: readonly ModelChoice[],
+  chosen: string | undefined,
+  configured: string | undefined,
+): ModelChoice | undefined {
+  const id = chosen || configured
+  if (id) return findModel(models, id)
+  return vendor === 'codex' || vendor === 'grok' ? models[0] : undefined
 }
 
 /** The effort a model starts with when none is chosen, and whether the agent's settings or the model sets it. */

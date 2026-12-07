@@ -12,7 +12,7 @@ import { stopAllCodexWatches } from './codexSessions'
 import type { DraftAttachments } from './draftAttachments'
 import { stopHiddenRuns } from './hiddenRun'
 import { stopKeepAwake } from './keepAwake'
-import { type AppWindow, closesToTray, hiddenWindow, openWindows, ptys, statuses, ui } from './mainContext'
+import { type AppWindow, closesToTray, hiddenWindow, openWindows, ptys, say, statuses } from './mainContext'
 import { stopMobile } from './mobile'
 import { stopScheduledTasks } from './scheduledTasks'
 import { hooksDir, hookSetup, removeQuietly } from './sessionHooks'
@@ -37,11 +37,10 @@ export function confirmDiscardFileEdits(w: BrowserWindow): boolean {
     test.oyakataTestMainQuestions = [...(test.oyakataTestMainQuestions ?? []), 'Discard unsaved file edits?']
     return !test.oyakataTestMainSayNo
   }
-  const ja = ui.language === 'ja'
   return dialog.showMessageBoxSync(w, {
     type: 'question',
-    message: ja ? '未保存のファイルの変更を破棄しますか？' : 'Discard unsaved file edits?',
-    buttons: ja ? ['キャンセル', '破棄'] : ['Cancel', 'Discard'],
+    message: say('Discard unsaved file edits?', '未保存のファイルの変更を破棄しますか？'),
+    buttons: say(['Cancel', 'Discard'], ['キャンセル', '破棄']),
     defaultId: 0,
     cancelId: 0,
   }) === 1
@@ -111,12 +110,12 @@ function askHere(): void {
   if (!n) return quitNow()
   if (quitState.asked) return
   quitState.asked = true
-  const ja = ui.language === 'ja'
-  const message = ja
-    ? `${n} 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に親方を起動したときに、続きを頼みます。`
-    : n === 1
+  const message = say(
+    n === 1
       ? '1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.'
-      : `${n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.`
+      : `${n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.`,
+    `${n} 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に親方を起動したときに、続きを頼みます。`,
+  )
   const answered = (yes: boolean) => {
     quitState.asked = false
     if (yes) quitNow()
@@ -127,7 +126,7 @@ function askHere(): void {
     return answered(!test.oyakataTestMainSayNo)
   }
   void dialog
-    .showMessageBox({ type: 'question', message, buttons: ja ? ['終了', 'キャンセル'] : ['Quit', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true })
+    .showMessageBox({ type: 'question', message, buttons: say(['Quit', 'Cancel'], ['終了', 'キャンセル']), defaultId: 1, cancelId: 1, noLink: true })
     .then((r) => answered(r.response === 0), () => answered(false))
 }
 
