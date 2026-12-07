@@ -390,26 +390,11 @@ export function createSessionRuntime() {
         // A restart may already have replaced this process; only clean up our own.
         if (ptys.get(req.sessionId) !== p) return
         ptys.delete(req.sessionId)
-        terminalSizes.delete(req.sessionId)
-        statusSources.delete(req.sessionId)
-        statuses.delete(req.sessionId)
-        mailSessionStopped(req.sessionId)
-        agentsWorkingChanged()
-        endedAgents.delete(req.sessionId)
-        markTails.delete(req.sessionId)
-        claudeSessions.delete(req.sessionId)
-        lastAgentInfo.delete(req.sessionId)
-        lastContext.delete(req.sessionId)
-        codexSessions.delete(req.sessionId)
-        releaseSession(req.sessionId)
-        removeHookSettings(req.sessionId)
-        stopWatchingCodexSession(req.sessionId)
-        stopWatchingGrok(req.sessionId)
+        forgetSession(req.sessionId)
         for (const { win, pageId } of openWindows()) {
           // An attached page may just have released its view while the terminal ended.
           win.webContents.send('pty:exit', req.sessionId, exitCode, error, viewers.get(req.sessionId)?.has(pageId) ? tail : undefined)
         }
-        sessionEndedForKeepAwake()
       })
   }
 
@@ -451,12 +436,32 @@ export function sleepHiddenWorktree(sessionId: string, path: string): string[] {
   })) return []
 
   const stopped = members.map((s) => s.id).filter(runsHere)
-  for (const id of stopped) {
-    killSession(id)
-    statuses.delete(id)
-  }
+  for (const id of stopped) killSession(id)
   if (stopped.length) send('pty:worktree-slept', stopped)
   return stopped
+}
+
+/**
+ * Forgets what was kept for a session whose process is gone, ended by itself or stopped: the one
+ * clean-up for both (see runTerminal and killSession), so neither leaves something behind. What was
+ * held for it is not delivered, and the senders are told so.
+ */
+function forgetSession(sessionId: string): void {
+  terminalSizes.delete(sessionId)
+  statusSources.delete(sessionId)
+  if (statuses.delete(sessionId)) agentsWorkingChanged()
+  mailSessionStopped(sessionId)
+  endedAgents.delete(sessionId)
+  markTails.delete(sessionId)
+  claudeSessions.delete(sessionId)
+  lastAgentInfo.delete(sessionId)
+  lastContext.delete(sessionId)
+  codexSessions.delete(sessionId)
+  releaseSession(sessionId)
+  removeHookSettings(sessionId)
+  stopWatchingCodexSession(sessionId)
+  stopWatchingGrok(sessionId)
+  sessionEndedForKeepAwake()
 }
 
 /** Stops a session's process and forgets what was kept for it. */
@@ -464,25 +469,9 @@ export function killSession(sessionId: string): void {
   cancelCodexSideQuestion(sessionId)
   stops.set(sessionId, (stops.get(sessionId) ?? 0) + 1)
   ptys.get(sessionId)?.kill()
+  // Its exit, once ptys no longer holds it, cleans up nothing (see runTerminal): forgotten here.
   ptys.delete(sessionId)
   // One a host left running runs, that no window took up: ended there.
   endFound(sessionId)
-  statusSources.delete(sessionId)
-  endedAgents.delete(sessionId)
-  markTails.delete(sessionId)
-  claudeSessions.delete(sessionId)
-  // Its exit, once ptys no longer holds it, cleans up nothing (see runTerminal): forgotten here,
-  // as that cleanup would have done.
-  terminalSizes.delete(sessionId)
-  lastAgentInfo.delete(sessionId)
-  lastContext.delete(sessionId)
-  if (statuses.delete(sessionId)) agentsWorkingChanged()
-  // What was held for it is not delivered, and the senders are told so.
-  mailSessionStopped(sessionId)
-  codexSessions.delete(sessionId)
-  releaseSession(sessionId)
-  removeHookSettings(sessionId)
-  stopWatchingCodexSession(sessionId)
-  stopWatchingGrok(sessionId)
-  sessionEndedForKeepAwake()
+  forgetSession(sessionId)
 }
