@@ -304,6 +304,8 @@ writeFileSync(
       // None chose a permission mode for these: each runs in its agent's own default (set below).
       { id: 's_plain', vendor: 'claude', cwd: userData, title: 'Nothing chosen', createdAt: -2 },
       { id: 's_folder', vendor: 'claude', cwd: folderWithSettings, title: 'Folder settings', createdAt: -3 },
+      // Its folder is not there, so it cannot start when asked to.
+      { id: 's_gone', vendor: 'claude', cwd: join(userData, 'gone'), title: 'No folder', createdAt: -4 },
     ],
     workbenches: [
       {
@@ -793,6 +795,22 @@ try {
   check('a default set in the person’s own settings starts Codex in its own default', fromOwn.ok && /\(Codex, Workspace\)/.test(fromOwn.message) && !/not the default/.test(fromOwn.message), JSON.stringify(fromOwn))
   const claudeFromOwn = await as('s_plain', userData, 'session', 'new', '--agent', 'claude', '--name', 'Claude from my settings')
   check('and Claude Code in the default those settings set, as started by hand', claudeFromOwn.ok && /\(Claude, Bypass permissions\)/.test(claudeFromOwn.message), JSON.stringify(claudeFromOwn))
+  // One whose process ended, or that could not start, reads as its page shows it: exited.
+  // The start is asked as a page asks it; the app refuses one in a folder that is not there.
+  const refused = await page.evaluate((cwd) => window.oyakata.spawn({ sessionId: 's_gone', vendor: 'claude', cwd, command: 'claude', cols: 80, rows: 24 }), join(userData, 'gone'))
+  check('a start in a folder that is not there is refused', !refused.ok, JSON.stringify(refused))
+  const listedStatus = async (name) => JSON.parse((await as('s_plain', userData, 'session', 'list', '--json')).message).find((s) => s.name === name)?.status
+  check('one that could not start is listed as exited', await until(async () => (await listedStatus('No folder')) === 'exited'), String(await listedStatus('No folder')))
+  const toGone = await as('s_plain', userData, 'session', 'send', '--to', 'No folder', '--message', 'hi')
+  check('and a message to it is refused, saying it is not running', !toGone.ok && /"No folder" is not running; start it first/.test(toGone.message), JSON.stringify(toGone))
+  await page.locator('.sidebar .session', { hasText: 'Console' }).first().click()
+  await page.locator('.pane', { hasText: 'Console' }).locator('.xterm-helper-textarea').first().focus()
+  await page.keyboard.type('exit')
+  await page.keyboard.press('Enter')
+  check('one whose process ended is listed as exited', await until(async () => (await listedStatus('Console')) === 'exited'), String(await listedStatus('Console')))
+  const list = (await as('s_plain', userData, 'session', 'list')).message
+  check('in the text list too, one never started still saying so', /"Console"\s+Shell\s+Exited/.test(list) && /"Not started"\s+Codex\s+Not started/.test(list), list)
+
   // Each running before the app closes, so none is left starting.
   for (const made of [fromFolder, fromOwn, claudeFromOwn]) if (made.started) await until(() => existsSync(join(userData, `url.${made.started}.txt`)), 30_000)
 } finally {

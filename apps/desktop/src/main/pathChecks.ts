@@ -4,6 +4,16 @@ import { isAbsolute, join } from 'node:path'
 import { isNetworkPath } from '@oyakata/core'
 import { repoOf } from './changes'
 
+/** A full path, as a page or another process must give one (a relative one would be taken from wherever the app runs). */
+export function isFullPath(value: unknown): value is string {
+  return typeof value === 'string' && isAbsolute(value)
+}
+
+/** A full path on this computer: another computer's files are never looked at (see sessionPath). */
+export function isLocalPath(value: unknown): value is string {
+  return isFullPath(value) && !isNetworkPath(value)
+}
+
 /**
  * A path a session names, made whole: `~/` from the home folder, a relative one from the
  * session's folder. Null for anything that is not a usable path.
