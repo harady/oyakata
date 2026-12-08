@@ -22,14 +22,14 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 
 ## Status and notifications
 
-- Claude Code, Codex and Grok Build sessions show whether they are working, need approval or are waiting for you; Antigravity sessions show an estimate from terminal activity (and start with the model, effort and mode chosen, continuing the folder's latest conversation after a restart); subagents an agent runs are listed under its session while they work.
+- Claude Code, Codex and Grok Build sessions show whether they are working, need approval or are waiting for you; Antigravity sessions in a terminal show an estimate from terminal activity (and start with the model, effort and mode chosen, continuing the folder's latest conversation after a restart); subagents an agent runs are listed under its session while they work.
 - When an agent finishes or waits for you while you look elsewhere, the system shows a notification, the session turns bold as unread, and the taskbar button counts the unread ones.
 - Sessions can be pinned to the top of the list or archived (stopped and put away, conversation kept).
 - In each project, sessions with no exchange for a week are kept behind "Show more" (pinned, unread and busy ones stay). A session can also be put there from its menu; a new exchange brings it back.
 
 ## Chat
 
-- Claude Code and Codex sessions can also be shown as a chat, with Markdown tables and images (an image Codex made is shown above the answer, and a screenshot or image file a tool read as a thumbnail under its call), next to their terminal, and Claude Code's permission prompts, questions and plan approvals, and Codex's permission prompts, can be answered there.
+- Claude Code and Codex sessions run as a chat or in a terminal (a terminal one can also be shown as a chat, and either can continue in the other). The chat has Markdown tables and images (an image Codex made is shown above the answer, and a screenshot or image file a tool read as a thumbnail under its call), and Claude Code's permission prompts, questions and plan approvals, and Codex's permission prompts, can be answered there.
 - Grok Build and Antigravity sessions can be started as a chat too, one with no terminal.
 - In the chat you can attach images and files, pick commands (Claude Code's everyday ones included), skills and files with `/` and `@`, send a queued message right away, quote part of a reply by selecting it, and click a file path in a reply to open it, an image in a viewer inside the app (while the agent waits for a choice in its own menu, the chat says so instead of sending into it).
 - A run of tool calls folds into one row, a finished turn keeps just its answer, the agent's to-do list sits above the message box, and the files a turn changed are listed with their line counts and diffs, which show line numbers and step from change to change (F7, Shift+F7); Mermaid code blocks in a reply are drawn as diagrams.
@@ -44,20 +44,20 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 - A pane shows the branch its folder has checked out (or where it is, with none).
 - A pane working in a worktree shows its changes as `+N −M` in its header; a click (or Ctrl+Shift+D) opens a Changes panel beside it with what is not committed yet and what the branch has committed since the main line, each file's diff in place.
 - A session working on a branch with a GitHub pull request shows its number in the color of its state (open, draft, merged, closed), and its right-click menu opens the pull request or changes its open or closed state after confirmation. The menu also lists issues in the repository. These actions use the GitHub CLI.
-- A new worktree can start on a new branch, on a branch that is there, or on the branch of a pull request. When the base branch cannot be fetched, the new worktree starts from the copy fetched earlier, and the session says so.
-- In the Changes panel you can stage, unstage or discard changes, commit, push, and open a pull request. A note written on a line of a diff is kept, and the notes are sent to an agent together, as one message.
+- A new worktree can start on a new branch, on a branch that is there, or on the branch of a pull request. When the base branch cannot be fetched, the new worktree starts from the copy fetched earlier, and the session says so. A project can have a setup command that runs in each new worktree.
+- In the Changes panel you can stage, unstage or discard changes, commit, push, and open a pull request. A note written on a line of a diff is kept, and the notes are sent to an agent together, as one message. A merge conflict is shown there and can be handed to the agent to resolve.
 - Beside a session's open pull request, a mark says how its checks went, and **Fix failing checks** puts what failed in the session's message box for you to read and send.
 - The git commands the app runs to look at a repository do not run commands its settings name (such as a file system monitor or a diff converter).
 
 ## Files, history and the browser
 
 - The right sidebar (Ctrl+Shift+L) has the files of the pane's folder, its changes, and the past conversations of Claude Code and Codex, to search and resume.
-- Files open as tabs in an editor, with a preview for Markdown, HTML, tables and notebooks. Ctrl+P finds a file and Ctrl+Shift+F finds text in the project's files.
+- Files open as tabs in an editor, with a preview for Markdown, HTML, tables and notebooks, and PDFs open in the app. Ctrl+P finds a file and Ctrl+Shift+F finds text in the project's files.
 - A web page can be a tab beside your sessions (**View → New browser tab**, or **Open in Oyakata** on a link). Parts of a page can be picked, noted and sent to an agent.
 
 ## Scheduled tasks and the phone
 
-- **Scheduled** starts an agent at set times, with a prompt, in a folder, while the app runs.
+- **Scheduled** starts an agent at set times, with a prompt, in a folder, while the app runs. A short check command can skip a run when there is nothing to do.
 - With **Settings → Phone** turned on, a paired phone shows your sessions in its browser, to read a chat, send a message and answer prompts. It is reached through Tailscale, in your own tailnet only.
 
 ## Names and the `oyakata` command
@@ -77,4 +77,6 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 ## Usage and settings
 
 - A bar along the bottom shows how much of the Claude Code, Codex, Grok Build and Antigravity subscription limits has been used, and the day and time each resets, and can keep the computer from sleeping while agents work (off by default).
-- Settings cover a light or dark theme, terminal text size and defaults for new sessions.
+- A grouped, searchable settings screen covers the light or dark theme and accent color, fonts and terminal colors (themes can be imported), notifications and defaults for new sessions.
+- **Help → Save diagnostic bundle…** collects what is useful for a problem report.
+- Usage counts, a few documented daily totals, can be turned off in Settings (see [Usage counts](telemetry.md)).

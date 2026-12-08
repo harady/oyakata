@@ -6,7 +6,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [0.1.0] - Unreleased
 
-The first release: a desktop workbench for running coding agents from several vendors side by side. Windows first; macOS and Linux are planned.
+The first release: a desktop workbench for running coding agents from several vendors side by side. Windows first, with an experimental Linux build; macOS is planned.
 
 ### Added
 
@@ -17,7 +17,7 @@ The first release: a desktop workbench for running coding agents from several ve
 - A session whose folder is gone (moved, renamed, on a drive that is not connected) does not start somewhere else: it starts by itself when the folder is back, or you point it at the folder's new place and its conversation goes on.
 - Choose the model, effort and permission mode per session, and change them later from the chips at the bottom right of the pane. The chips name what the agent will actually run with, and follow changes made inside the agent.
 - Resume: Claude Code and Codex sessions pick their conversation up again after a restart, and one cut short mid-turn is asked to carry on.
-- Hand off a conversation to another vendor's agent, opened beside it in the same folder with the conversation so far as its first message.
+- Hand off a Claude Code or Codex conversation to another vendor's agent, opened beside it in the same folder with the conversation so far as its first message.
 - Agents can use the `oyakata` command from any session's terminal to work with the other sessions: list them, message them, read what they answered, be told when one finishes, start a new one beside their own, say what they are doing, or ask another vendor's agent a question. It never lets a session do more than it may already do.
 
 **Status at a glance**
@@ -27,7 +27,7 @@ The first release: a desktop workbench for running coding agents from several ve
 - Subagents an agent runs are listed under its session while they work.
 
 **Chat view**
-- Show Claude Code and Codex sessions as a chat next to their terminal, with Markdown tables, images and Mermaid diagrams. Grok Build and Antigravity sessions can be started as a chat too, one with no terminal.
+- Run Claude Code and Codex sessions as a chat or in a terminal, and continue either in the other. The chat has Markdown tables, images and Mermaid diagrams. Grok Build and Antigravity sessions can be started as a chat too, one with no terminal.
 - Answer permission prompts, questions and plan approvals in the chat.
 - Attach images and files, pick commands, skills and files with `/` and `@`, send a queued message right away, quote part of a reply, and open a file path or image from a reply in the app.
 - A run of tool calls folds into one row, a finished turn keeps just its answer, the agent's to-do list sits above the message box, and the files a turn changed are listed with line counts and diffs you can step through.
@@ -61,7 +61,7 @@ The first release: a desktop workbench for running coding agents from several ve
 **Settings, language and updates**
 - A grouped, searchable settings screen: light or dark theme and accent color, fonts and terminal colors (themes can be imported), notifications, and defaults for new sessions. English and Japanese, following the system by default.
 - **Help → Save diagnostic bundle…** collects what is useful for a problem report.
-- Installs for your user only, with no administrator rights, and updates itself: new versions download in the background, and nothing restarts until you choose to.
+- Installs on Windows for your user only, with no administrator rights, or runs as an AppImage on Linux (experimental), and updates itself: new versions download in the background, and nothing restarts until you choose to.
 - Opening, closing and resizing keep the window where you left it.
 
 ### Security and privacy
@@ -71,4 +71,5 @@ The first release: a desktop workbench for running coding agents from several ve
 
 ### Known limitations
 - The Windows installer is not code-signed yet, so SmartScreen asks the first time.
-- Antigravity status is estimated from terminal activity rather than reported by the agent.
+- In a terminal, status for Antigravity and other agent CLIs without a way to report it is estimated from their output.
+- On Linux, some setups run the app without the Chromium sandbox, without saying so (see `docs/install-and-update.md`), and closing the window quits Oyakata and stops its agents.
