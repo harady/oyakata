@@ -13,7 +13,7 @@
 import { _electron as electron } from 'playwright-core'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -74,7 +74,7 @@ function cliScript() {
     for (const name of readdirSync(dir)) {
       const path = join(dir, name)
       if (name === 'oyakata-cli.js') found.push(path)
-      else if (depth < 3 && statSync(path).isDirectory()) walk(path, depth + 1)
+      else if (depth < 3 && lstatSync(path).isDirectory()) walk(path, depth + 1)
     }
   }
   walk(userData, 0)
@@ -89,7 +89,9 @@ function filesHolding(text) {
   const walk = (dir, depth) => {
     for (const name of readdirSync(dir)) {
       const path = join(dir, name)
-      const stat = statSync(path)
+      const stat = lstatSync(path)
+      // Electron keeps links to nothing in its data folder on Linux (SingletonCookie): no file to read.
+      if (stat.isSymbolicLink()) continue
       if (stat.isDirectory()) {
         if (depth < 4) walk(path, depth + 1)
       } else if (stat.size < 5_000_000) {

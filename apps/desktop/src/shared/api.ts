@@ -128,7 +128,8 @@ export type CodexWorktreeResult = { ok: true } | { ok: false; error: string }
 
 /** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
 export type CreateWorktreeResult =
-  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true }
+  /** `olderBase`: that remote branch could not be fetched, and the copy fetched earlier was used. */
+  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true; olderBase?: string }
   | { ok: false; error: string }
 
 /**

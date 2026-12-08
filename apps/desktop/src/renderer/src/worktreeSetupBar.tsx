@@ -1,5 +1,6 @@
-// A new worktree's setup command, as the panes of its session say it: waited for before the
-// agent starts, or failed. The command runs in a terminal beside the session.
+// What the panes of a session say of its new worktree. Its setup command: waited for before the
+// agent starts, or failed (the command runs in a terminal beside the session). And that it starts
+// from an older copy of its base branch, which could not be fetched.
 
 import { useSyncExternalStore } from 'react'
 import { t } from './i18n'
@@ -35,7 +36,35 @@ export function setupSessionOf(shellId: string): string | undefined {
   return Object.keys(runs).find((id) => runs[id]!.shellId === shellId)
 }
 
-export function WorktreeSetupBar(props: { sessionId: string; onRetry: () => void; onStartAnyway: () => void; onDismiss: () => void }) {
+/** The base branch each session's worktree has an older copy of, until closed. Not saved. */
+const olderBases = new Map<string, string>()
+
+export function noteOlderBase(sessionId: string, branch: string | null): void {
+  if (branch) olderBases.set(sessionId, branch)
+  else if (!olderBases.delete(sessionId)) return
+  tell()
+}
+
+type Props = { sessionId: string; onRetry: () => void; onStartAnyway: () => void; onDismiss: () => void }
+
+export function WorktreeSetupBar(props: Props) {
+  const older = useSyncExternalStore(subscribe, () => olderBases.get(props.sessionId))
+  return (
+    <>
+      {older && (
+        <div className="sign-in-bar signed-in" role="status">
+          <span>{t('Could not fetch {branch}: the worktree starts from the copy fetched earlier.', { branch: older })}</span>
+          <button className="mini" aria-label={t('Close')} title={t('Close')} onClick={() => noteOlderBase(props.sessionId, null)}>
+            ×
+          </button>
+        </div>
+      )}
+      <SetupCommandBar {...props} />
+    </>
+  )
+}
+
+function SetupCommandBar(props: Props) {
   const run = useSyncExternalStore(subscribe, () => setupRunOf(props.sessionId))
   // Beside an agent that runs already, the command's own terminal says how it goes.
   if (!run || (run.state === 'running' && !run.waiting)) return null

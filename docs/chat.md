@@ -1,6 +1,6 @@
 # Using the chat
 
-A session can be shown as a **chat** or as its **terminal**. Both are views of the same running agent, so you can move between them at any time without losing anything. This page covers the chat. For which agents have a chat, see [Supported agents](agents.md); for every key, see [Keyboard shortcuts](keyboard-shortcuts.md).
+A Claude Code or Codex session can be shown as a **chat** or as its **terminal**. Both are views of the same running agent, so you can move between them at any time without losing anything. Grok Build and Antigravity sessions start as one or the other. This page covers the chat. For which agents have a chat, see [Supported agents](agents.md); for every key, see [Keyboard shortcuts](keyboard-shortcuts.md).
 
 ## Send a message
 

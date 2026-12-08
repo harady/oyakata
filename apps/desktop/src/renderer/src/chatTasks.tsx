@@ -1,13 +1,6 @@
 import { useEffect, useId, useState } from 'react'
-import type { ClaudeTask, ClaudeTaskStatus } from '@oyakata/core'
+import type { ClaudeTask } from '@oyakata/core'
 import { t } from './i18n'
-
-const STATUS_LABEL: Record<ClaudeTaskStatus, string> = {
-  running: 'Running',
-  completed: 'Completed',
-  failed: 'Failed',
-  stopped: 'Stopped',
-}
 
 export function ChatTasks({ sessionId }: { sessionId: string }) {
   const [tasks, setTasks] = useState<ClaudeTask[]>([])
@@ -32,17 +25,25 @@ export function ChatTasks({ sessionId }: { sessionId: string }) {
     }
   }, [sessionId])
 
-  if (!tasks.length) return null
+  // Shown only while some work runs, listing only what runs: a task that ends leaves the list (its
+  // result is in the conversation). Hidden, it starts closed again when the next task starts.
   const running = tasks.filter((task) => task.status === 'running')
-  const rows = [...running, ...tasks.filter((task) => task.status !== 'running')]
+  const shown = running.length > 0
+  useEffect(() => {
+    if (shown) return
+    setOpen(false)
+    select(undefined)
+  }, [shown])
+
+  if (!shown) return null
   return (
     <div className="chat-tasks">
       <button type="button" className="mini chat-tasks-toggle" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen(!open)}>
-        {running.length ? t('Background tasks ({count} running)', { count: running.length }) : t('Background tasks')}
+        {t('Background tasks ({count} running)', { count: running.length })}
       </button>
       {open && (
         <ul id={panelId} className="chat-tasks-list" aria-label={t('Background tasks')}>
-          {rows.map((task) => (
+          {running.map((task) => (
             <TaskRow
               key={task.runId ? task.id + ':' + task.runId : task.id}
               sessionId={sessionId}
@@ -66,7 +67,6 @@ function TaskRow({ sessionId, task, selected, onSelect }: {
   const [stopping, setStopping] = useState(false)
   const [failed, setFailed] = useState(false)
   const detailId = useId()
-  const status = t(STATUS_LABEL[task.status])
   const kind = t(task.kind === 'agent' ? 'Subagent' : 'Shell command')
   const name = task.description || kind
   const stop = async () => {
@@ -85,7 +85,7 @@ function TaskRow({ sessionId, task, selected, onSelect }: {
       <div className="chat-task-heading">
         <button type="button" className="chat-task-name" aria-expanded={selected} aria-controls={selected ? detailId : undefined} onClick={onSelect}>
           <span className="chat-task-name-text">{name}</span>
-          <span className="chat-task-meta">{kind} · {status}</span>
+          <span className="chat-task-meta">{kind}</span>
         </button>
         {task.status === 'running' && (
           <button type="button" className="mini" aria-label={t('Stop task {task}', { task: name })} disabled={stopping} onClick={() => void stop()}>

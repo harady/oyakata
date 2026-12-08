@@ -4,6 +4,7 @@ import * as terminals from '../terminalPool'
 import type { WorktreeChoiceValue, DraftWorktreeAttempt } from '../newSession'
 import { t } from '../i18n'
 import { setUpWorktree } from './setUpWorktree'
+import { noteOlderBase } from '../worktreeSetupBar'
 
 export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; update: (fn: (s: AppState) => AppState) => void; worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>; keepWorktreeAttempt: (id: string, attempt?: DraftWorktreeAttempt) => void }) {
   const { stateRef, update, worktreeAttempts, keepWorktreeAttempt } = ctx
@@ -41,6 +42,7 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
         return error
       }
       keepWorktreeAttempt(session.id)
+      if (made.olderBase) noteOlderBase(session.id, made.olderBase)
       worktree = { cwd: made.cwd, root: made.root, path: made.path, branch: made.branch, ...(made.keepsBranch ? { keepsBranch: true as const } : {}) }
       if (link) worktree.githubLink = link.url
     } else {

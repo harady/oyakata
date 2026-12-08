@@ -64,6 +64,12 @@ test('reads what happens in a session: chunks, tool calls, the context used', ()
   })
 })
 
+test('reads the title the agent gives its conversation', () => {
+  const line = (update: object) => JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's-1', update } })
+  assert.deepEqual(one(line({ sessionUpdate: 'session_info_update', title: 'Login form tests' })), { kind: 'update', sessionId: 's-1', update: { type: 'title', title: 'Login form tests' } })
+  assert.deepEqual(parseAcpLine(line({ sessionUpdate: 'session_info_update', title: null })), [])
+})
+
 test('skips what it cannot read, and what the app has no use for', () => {
   for (const line of ['', 'no', '[]', '{"jsonrpc":"2.0"}', '{"method":"session/update","params":{}}', NOISE]) assert.deepEqual(parseAcpLine(line), [])
 })

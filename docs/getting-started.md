@@ -8,7 +8,7 @@ Run `Oyakata-Setup-<version>.exe`. It installs for your user only, so it asks fo
 
 The installer is not code-signed yet, so Windows SmartScreen may show a blue window the first time: **Windows protected your PC**. Choose **More info**, then **Run anyway**. This appears once per installer you download.
 
-Oyakata updates itself. When a new version is ready, **Update x.y.z ready · Restart** appears in the top bar; nothing restarts until you press it or quit completely. See "Install and update" in the [README](../README.md).
+Oyakata updates itself. When a new version is ready, **Update x.y.z ready · Restart** appears in the top bar; nothing restarts until you press it or quit completely. See [Install and update](install-and-update.md).
 
 ## 2. Install an agent and sign in
 

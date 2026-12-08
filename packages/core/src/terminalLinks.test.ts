@@ -6,7 +6,14 @@ test('files that run when opened are told apart from those that are only shown',
   for (const p of ['scripts/setup.cmd', 'C:\\tools\\a.EXE', 'x/run.ps1', 'a.lnk', 'b.url', 'c.hta', 'install.sh', 'App.app/', 'tools/build.py', 'gen.rb', 'x.pl', 'a.php', 'm.ahk']) {
     assert.equal(runsWhenOpened(p), true, p)
   }
-  for (const p of ['src/app.ts', 'README.md', 'notes.txt', 'Makefile', '.bashrc', 'data.json']) assert.equal(runsWhenOpened(p), false, p)
+  // Installers, disk images, remote desktop and theme files, and pages that open another file.
+  for (const p of ['a.msix', 'b.appinstaller', 'c.diagcab', 'd.rdp', 'e.theme', 'f.iso', 'g.vhdx', 'h.webloc', 'i.fileloc', 'j.flatpakref',
+    'k.wsb', 'l.ins', 'm.hlp', 'n.accde', 'o.udl', 'p.ps2xml', 'q.msh1', 'r.vbp', 's.printerexport', 't.appcontent-ms', 'u.action', 'v.kext']) {
+    assert.equal(runsWhenOpened(p), true, p)
+  }
+  // A stream of a file (Windows), whatever its name ends with.
+  for (const p of ['C:\\work\\tool.exe::$DATA', 'C:\\work\\notes.txt:tool.exe', 'C:\\work\\notes.txt:hidden']) assert.equal(runsWhenOpened(p), true, p)
+  for (const p of ['src/app.ts', 'README.md', 'notes.txt', 'Makefile', '.bashrc', 'data.json', 'C:\\work\\notes.txt']) assert.equal(runsWhenOpened(p), false, p)
   // The extensions the computer runs (Windows' PATHEXT), with or without their dot.
   assert.equal(runsWhenOpened('tool.oyk', ['.COM', '.OYK']), true)
   assert.equal(runsWhenOpened('tool.oyk', ['.COM']), false)

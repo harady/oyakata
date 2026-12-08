@@ -603,7 +603,6 @@ export const ja: Readonly<Record<string, string>> = {
   'Open in browser': 'ブラウザーで開く',
   'Enter a local HTTP or HTTPS URL without credentials, a query, or a fragment.': '認証情報、クエリ、フラグメントを含まないローカルの HTTP または HTTPS URL を入力してください。',
   Completed: '完了',
-  Stopped: '停止済み',
   'Jump to the latest': '最新へ',
   '{caller} started {title}': '「{caller}」が「{title}」を始めました',
   'Scheduled: {name}': '予定：{name}',
@@ -1054,6 +1053,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Sending…': '送信中…',
   // A new worktree's setup command.
   'The setup command failed.': '準備のコマンドが失敗しました。',
+  'Could not fetch {branch}: the worktree starts from the copy fetched earlier.': '{branch} を取り寄せられませんでした。作業ブランチは、前に取り寄せた写しから始まります。',
   'The agent starts once the setup command has finished.': '準備のコマンドが終わったら、エージェントを起こします。',
   'Run it again': 'もう一度',
   'Start the agent anyway': 'このまま起こす',

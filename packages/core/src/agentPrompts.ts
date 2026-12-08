@@ -266,6 +266,18 @@ export function claudeInputTyped(lines: readonly string[], plainExampleAtStart =
 }
 
 /**
+ * Whether Claude Code holds a permission prompt or a question back until the words in its input box
+ * are sent or cleared, as it says just above the box (2.1.339). Enter then sends those words and
+ * answers nothing. A narrow terminal wraps the line.
+ */
+export function claudeAsksAfterBox(lines: readonly string[]): boolean {
+  const bottom = apartFromRules(lines).filter((l) => l.trim()).slice(-16)
+  const top = bottom.flatMap((l, i) => (BOX_RULE.test(l) || SCROLLED_RULE.test(l) ? [i] : [])).at(-2)
+  if (top === undefined) return false
+  return bottom.slice(Math.max(0, top - 3), top).join('').replace(/\s+/g, '').includes('Sendorclearyourmessagetoanswer')
+}
+
+/**
  * The bottom of a screen with its words hidden, for the log: where an input box was looked for and
  * not found, what was there instead. Its last `count` lines that are not empty, each letter and
  * digit an "x", and long runs (of a rule's "─", of x, of spaces) as the character and how many;

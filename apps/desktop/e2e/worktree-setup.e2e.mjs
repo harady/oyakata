@@ -49,7 +49,7 @@ git(repo, 'add', 'setup.mjs')
 git(repo, 'commit', '-q', '-m', 'first')
 // A stand-in for the agent: says in its folder that it started, and waits.
 const standIn = join(userData, 'stand-in.mjs')
-writeFileSync(standIn, "import { writeFileSync } from 'node:fs'\nwriteFileSync('agent-started.txt', 'started')\nprocess.stdout.write('stand-in ready\\r\\n> ')\nprocess.stdin.resume()\n")
+writeFileSync(standIn, "import { writeFileSync } from 'node:fs'\n// Asked about sign-in, it is no session: nothing written.\nif (process.argv[2] === 'auth') process.exit(0)\nwriteFileSync('agent-started.txt', 'started')\nprocess.stdout.write('stand-in ready\\r\\n> ')\nprocess.stdin.resume()\n")
 
 writeFileSync(
   join(userData, 'state.json'),

@@ -37,6 +37,9 @@ import { exec } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 const [who, ...args] = process.argv.slice(2)
+// The app also runs the command to ask about sign-in, and Codex's app-server for what it has no
+// terminal for: no start of a session here, so neither leaves a trace.
+if (args[0] === 'auth' || args[0] === 'login' || args[0] === 'app-server') process.exit(0)
 const out = (what) => join(process.env.OYAKATA_E2E_OUT, who + '.' + what + '.txt')
 // The oyakata command's address for this session, for the test to ask it as this session.
 writeFileSync(join(process.env.OYAKATA_E2E_OUT, 'url.' + process.env.OYAKATA_SESSION_ID + '.txt'), process.env.OYAKATA_CLI_URL ?? '')
@@ -89,6 +92,15 @@ let dieOnPaste = false
 // message left in the box; and whether it is up now.
 let coverOnEnter = false
 let menuUp = false
+// Told to ('ask-on-paste'): a permission prompt comes while a message is still in the box. Claude Code
+// holds it until the box's words are sent or cleared, and says so above the box.
+let askOnPaste = false
+let asking = false
+const heldPrompt = (typed) => {
+  process.stdout.write('\\x1b[3J\\x1b[2J\\x1b[H Do you want to create note.txt?\\r\\n   1. Yes\\r\\n   2. No\\r\\n\\r\\n  Send or clear your message to answer \\u00b7 ctrl+s to stash\\r\\n')
+  box(typed)
+  redraw = () => heldPrompt(typed)
+}
 // Till when keys typed by hand are drawn late (right after a screen over the box was answered).
 let lateUntil = 0
 // What was pasted since the last Enter: an Enter on an empty input (the app presses it again
@@ -125,6 +137,8 @@ process.stdin.on('data', (d) => {
   // Its screen over the box: '1' picks a choice and the box is back as it was; keys after it go
   // into the box, as usual.
   if (menuUp) {
+    // Enter there would pick the choice the screen has marked: counted, as none should come.
+    if (buf.includes('\\r')) appendFileSync(out('entered-over'), 'enter\\n')
     const at = buf.indexOf('1')
     if (at < 0) {
       buf = ''
@@ -150,6 +164,12 @@ process.stdin.on('data', (d) => {
     if (dieOnPaste) process.exit(0)
     // Shown in its input box, as Claude Code shows what is typed there.
     if (who === 'claude') box(pasted)
+    if (askOnPaste) {
+      askOnPaste = false
+      asking = true
+      heldPrompt(pasted)
+      void hook('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: 'note.txt', content: 'hi' } })
+    }
   }
   // Typed by hand into the box after a paste: shown after it.
   if (who === 'claude' && pasted && buf && !buf.includes('\\r') && !buf.includes('\\x1b')) {
@@ -177,6 +197,16 @@ process.stdin.on('data', (d) => {
   pasted = ''
   byHand = ''
   appendFileSync(out('enter'), 'enter\\n')
+  // Enter sends the words the prompt waited for, and only then can the prompt be answered.
+  if (asking) {
+    asking = false
+    appendFileSync(out('queued'), last + '\\n----\\n')
+    menuUp = true
+    // Drawn late, as by an agent on a busy computer: meanwhile the screen still shows the prompt
+    // waiting for the words, longer than the app waits before pressing Enter again.
+    setTimeout(menu, 5000)
+    return
+  }
   // Sent while it works: queued, taken into the turn under way (no turn of its own), as Claude
   // Code takes a message sent meanwhile; its input box empty again.
   if (who === 'claude' && working) {
@@ -241,6 +271,7 @@ setInterval(() => {
   if (what === 'exit') process.exit(0)
   if (what === 'die-on-paste') dieOnPaste = true
   if (what === 'cover-on-enter') coverOnEnter = true
+  if (what === 'ask-on-paste') askOnPaste = true
   // The screen over its box answered elsewhere (as from the chat), no key pressed in the terminal:
   // the box back as it was.
   if (what === 'answered-elsewhere' && menuUp) {
@@ -601,6 +632,28 @@ try {
   const joinedQueued = await until(() => read('claude', 'queued').includes('Join the turn'))
   check('typed into its input box and sent with Enter once it shows there', joinedQueued, joinedQueued ? '' : await leadFacts())
   check('once only', (read('claude', 'paste').match(/Join the turn/g) ?? []).length === 1)
+
+  // A permission prompt comes while the message is still in the box: Claude Code waits for those words
+  // to be sent, so they are, with one Enter that answers nothing.
+  cue('claude', 'ask-on-paste')
+  if (!(await until(() => !existsSync(out('claude', 'cue')), 5_000))) throw new Error('Claude did not take the ask-on-paste cue')
+  await advancePageTime(page, MAIL_AFTER_INPUT_MS)
+  const enters = () => read('claude', 'enter').split('\n').filter(Boolean).length
+  const aheadFrom = enters()
+  const ahead = send('--to', 'Lead', '--message', 'Ahead of the prompt')
+  const aheadSent = await until(() => read('claude', 'queued').includes('Ahead of the prompt'), 20_000)
+  check('a message a permission prompt waits for is sent', aheadSent, aheadSent ? '' : await leadFacts())
+  const aheadReply = await ahead
+  check('its sender is told it went into the turn', aheadReply.ok && aheadReply.message === 'Sent to "Lead", into the turn it is working on', JSON.stringify(aheadReply))
+  // The prompt can be answered from the moment the words went, its screen drawn only later.
+  await sleep(2000)
+  check('with one Enter, the prompt left to be answered', enters() === aheadFrom + 1 && !read('claude', 'entered-over') && !read('claude', 'answered'), `${enters() - aheadFrom}; over the prompt: ${read('claude', 'entered-over')}`)
+  cue('claude', 'answered-elsewhere')
+  await until(() => !existsSync(out('claude', 'cue')), 5_000)
+  cue('claude', 'work')
+  await until(async () => (await statusOf('Lead')) === 'Working')
+  // So the message sent here does not count against those sent below.
+  await advanceMainTime(app, 61_000)
 
   // A screen of its own comes over the box as Enter is pressed, the message left in the box. Answered
   // elsewhere (as from the chat), no key pressed in the terminal, and the box back as it was: the

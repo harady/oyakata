@@ -449,8 +449,9 @@ try {
   await page.locator('.pane .tab', { hasText: 'A shell' }).click()
   const inside = 'apps/desktop/src/renderer/mobile.html'
   await page.locator('.pane .pane-body:not(.hidden) .xterm').first().click()
-  // Earlier keys left letters on the shell's input line.
-  await page.keyboard.press('Escape')
+  // Earlier keys left letters on the shell's input line. Escape clears it in cmd.exe; sh reads
+  // the line through the terminal driver, where Ctrl+U erases it (an Escape would stay in it).
+  await page.keyboard.press(process.platform === 'win32' ? 'Escape' : 'Control+U')
   await page.keyboard.type(`echo ${inside}\r`)
   await until(page, async () => (await pointAt('mobile', inside)) !== null)
   await app.evaluate(() => { globalThis.oyakataTestOpened = undefined })

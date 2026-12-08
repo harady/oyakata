@@ -57,6 +57,14 @@ const alive = (pid) => {
   }
 }
 const infoFile = join(userData, 'session-host.json')
+/** How often the app's log says its host went by itself. */
+const hostLost = () => {
+  try {
+    return readFileSync(join(userData, 'logs', 'main.log'), 'utf8').split('The session host stopped on its own').length - 1
+  } catch {
+    return 0
+  }
+}
 const hostInfo = () => {
   try {
     return JSON.parse(readFileSync(infoFile, 'utf8'))
@@ -136,6 +144,7 @@ try {
   else process.kill(firstHost, 'SIGKILL')
   check('when the host stops, its sessions show as ended', await waitForText(/process exited/), (await terminalText()).slice(-200))
   check('and their processes do not run on', shell > 0 && (await until(() => !alive(shell), 10_000)), String(shell))
+  check('the log says the host stopped on its own', await until(() => hostLost() === 1, 10_000), String(hostLost()))
 
   // The next session started starts a new host. The tab behind ran in the host too (every tab runs
   // from when the app opens), so it ended with it: started again, it starts the new host.
@@ -153,6 +162,7 @@ try {
   // The host goes with the app, and takes its note of where it was with it.
   check('the host goes when the app does', await until(() => !secondHost || !alive(secondHost), 10_000), String(secondHost))
   check('and its note goes too', await until(() => !existsSync(infoFile), 5_000))
+  check('a host the app ends is not logged as stopping on its own', hostLost() === 1, String(hostLost()))
   for (const pid of [firstHost, secondHost]) {
     if (pid && alive(pid)) {
       if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })

@@ -1,4 +1,4 @@
-import { chatPastes, claudeInputEmpty, claudeInputTyped, codexInputEmpty, screenShape, selectorOpen, type MailNotNow } from '@oyakata/core'
+import { chatPastes, claudeAsksAfterBox, claudeInputEmpty, claudeInputTyped, codexInputEmpty, screenShape, selectorOpen, type MailNotNow } from '@oyakata/core'
 import { t } from './i18n'
 import { FOR_THE_LOG } from '../../shared/pageLog'
 import { entries, currentPool, composing, typedAfterMail, mailHolds, mailNotTyped, firstMessages, inputFreeAt, lastInputAt, outputAt, looksAfter, inputWithin } from './terminalState'
@@ -133,6 +133,8 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
   let enteredAt = 0
   let seen = 0
   let empty = 0
+  // Whether the last Enter was pressed while a prompt waited for the message.
+  let letThrough = false
   return new Promise((resolve) => {
     const end = (outcome: boolean | 'unsure') => {
       intoTurnPending.delete(sessionId)
@@ -145,16 +147,23 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
       if (entries.get(sessionId) !== e || e.drawing !== d || composing.has(sessionId)) return end('unsure')
       // Keys pressed since, into the box or over a screen of Claude Code's own: never sent.
       if ((lastInputAt.get(sessionId) ?? 0) > ours) return end('unsure')
-      const open = selectorOpen(screenLines(sessionId, 40, { currentScreen: true })) || e.status === 'needs-approval'
       const boxLines = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
+      // A prompt that waits for the words in the box is not over it: Enter sends them, answering nothing.
+      const waits = claudeAsksAfterBox(boxLines)
+      const open = !waits && (selectorOpen(screenLines(sessionId, 40, { currentScreen: true })) || e.status === 'needs-approval')
       const typed = claudeInputTyped(boxLines, !open && claudeCursorAtPromptStart(d))
       const box = typed === null ? null : typed === ''
-      // Empty after Enter, seen so twice in a row: taken in (nobody's words left in the box).
-      empty = box === true && entered && !open ? empty + 1 : 0
+      // Seen so twice in a row after Enter: taken in, the box empty (nobody's words left in it) or
+      // gone under the prompt that waited for the message.
+      const taken = box === true ? !open : box === null && letThrough && !waits
+      empty = entered && taken ? empty + 1 : 0
       if (empty >= 2) return end(true)
       // Just pressed: given a moment to go before Enter is pressed again.
       const going = entered > 0 && Date.now() - enteredAt < SUBMIT_CHECK_MS
-      seen = box === false && !open && !going ? seen + 1 : 0
+      // With a prompt waiting for the message, Enter is pressed once only: a screen drawn late still
+      // shows it waiting after the words went, and another Enter would answer the prompt.
+      const spent = entered > 0 && (waits || letThrough)
+      seen = box === false && !open && !going && !spent ? seen + 1 : 0
       // Seen so twice in a row, so the paste has been taken in whole. Pressed again once, should
       // the first Enter have come too soon.
       if (seen >= 2) {
@@ -163,6 +172,7 @@ function typeIntoTurn(sessionId: string, text: string, vendor: string): false | 
         ours = enteredAt = Date.now()
         ownMailInputAt.set(sessionId, ours)
         entered++
+        letThrough = waits
         seen = 0
       }
       if (Date.now() - pastedAt < INTO_TURN_HOLD_MS) setTimeout(look, INTO_TURN_LOOK_MS)

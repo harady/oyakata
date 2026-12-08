@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { applyChosenNames, applyCodexThreadNames, type ClaudeNames, type AppState } from '@oyakata/core'
+import { applyAgentTitle, applyChosenNames, applyCodexThreadNames, type ClaudeNames, type AppState } from '@oyakata/core'
 
 export function useAgentNames(state: AppState | null, update: (fn: (s: AppState) => AppState) => void) {
   // Names given with Claude Code's `/rename` show on the tab (the later of that and the command wins).
@@ -28,5 +28,10 @@ export function useAgentNames(state: AppState | null, update: (fn: (s: AppState)
   useEffect(() => {
     if (conversationKey !== undefined) update((s) => applyCodexThreadNames(s, codexNames))
   }, [codexNames, conversationKey, update])
+  // An agent run over ACP sends its conversation's title as it names it.
+  useEffect(
+    () => window.oyakata.onAgentInfo((id, info) => info.title && update((s) => applyAgentTitle(s, id, info.title!))),
+    [update],
+  )
   return { claudeNamesRef }
 }

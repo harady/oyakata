@@ -2,6 +2,7 @@ import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction }
 import { newSessionView, newId, type OpenChangeRequest, folderName, type SessionWorktree, newSessionDefaults, worktreeOptions, allowsSkippingPermissions, addFileTab, workbenchForSession, applyCliRequest, addStartedSession, isFolderIn, permissionChoices, sessionNewPermission, sessionNewRefusal, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
+import { noteOlderBase } from '../worktreeSetupBar'
 import { setUpWorktree } from './setUpWorktree'
 
 export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void, setCliChanges: Dispatch<SetStateAction<ReadonlyMap<string, OpenChangeRequest>>>) {
@@ -102,11 +103,13 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     // One given with --cwd was found there already; the caller's own may have gone since.
     if ((await window.oyakata.missingFolders([cwd])).length) return { ok: false, message: `oyakata: the folder is not there: ${cwd}` }
     let worktree: SessionWorktree | undefined
+    let olderBase: string | undefined
     if (request.worktree === 'new') {
       const made = await window.oyakata.createWorktree(cwd, worktreeOptions(stateRef.current?.settings))
       if (!made.ok) return { ok: false, message: `oyakata: the worktree could not be made: ${made.error}` }
       worktree = { root: made.root, path: made.path, branch: made.branch }
       cwd = made.cwd
+      olderBase = made.olderBase
     } else if (request.worktree) {
       const want = request.worktree
       const list = await window.oyakata.listWorktrees(cwd)
@@ -144,6 +147,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now(), view }
     const { session } = addStartedSession(stateRef.current ?? current, callerId, input)
     update((s) => addStartedSession(s, callerId, input).state)
+    if (olderBase) noteOlderBase(session.id, olderBase)
     // Unread until it is looked at: the main process keeps the mark.
     window.oyakata.setUnread(session.id, true)
     if (request.worktree === 'new' && worktree) setUpWorktree(stateRef, update, session.id, worktree, request.cwd ?? caller.cwd)
@@ -157,6 +161,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const where = worktree ? (worktree.existing ? `, in the worktree ${folderName(worktree.path)}` : `, in a new worktree ${folderName(worktree.path)} (branch ${worktree.branch})`) : ''
     const how = [vendorById(vendor).label, mode].filter(Boolean).join(', ')
     const reports = request.report ? '; it tells this session each time it finishes a turn or waits for a person' : ''
-    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${finalPermission.note ? `; ${finalPermission.note}` : ''}${reports}`, started: session.id }
+    const older = olderBase ? `; ${olderBase} could not be fetched, so the worktree starts from the copy fetched earlier` : ''
+    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${older}${finalPermission.note ? `; ${finalPermission.note}` : ''}${reports}`, started: session.id }
   }
 }
