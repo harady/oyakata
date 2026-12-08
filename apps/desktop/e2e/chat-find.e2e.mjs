@@ -13,6 +13,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -66,7 +67,7 @@ try {
   await chat.getByText(newMatch, { exact: true }).waitFor({ timeout: 30_000 })
   assert.equal(await chat.getByText(oldMatch, { exact: true }).count(), 0, 'the earlier match starts outside the drawn chat')
 
-  await box.press('Control+f')
+  await box.press(command('Control+f'))
   const finder = chat.getByRole('textbox', { name: 'Find in chat' })
   await finder.waitFor({ timeout: 5_000 })
   const current = chat.locator('[data-chat-find-current]')
@@ -76,7 +77,7 @@ try {
   assert.ok(await found(oldMatch), 'find goes to the earlier match')
   assert.ok(await current.evaluate((el) => el.closest('details')?.open === true), 'the folded turn it is in is opened')
   assert.equal(await count(), '1 / 2')
-  await finder.press('Control+g')
+  await finder.press(command('Control+g'))
   assert.ok(await found(newMatch), 'the next match is the latest question')
   assert.equal(await count(), '2 / 2')
   await finder.press('Shift+F3')

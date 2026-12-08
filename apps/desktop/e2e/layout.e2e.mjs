@@ -13,6 +13,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -257,7 +258,7 @@ try {
   await settle(page)
   check('(dragged uneven again)', JSON.stringify(sizesOf(saved())) !== '[[0.5,0.5],[0.5,0.5]]')
   await page.locator('.pane').first().click()
-  await page.keyboard.press('Control+Shift+B')
+  await page.keyboard.press(command('Control+Shift+B'))
   await settle(page)
   check('Ctrl+Shift+B makes them the same size', JSON.stringify(sizesOf(saved())) === '[[0.5,0.5],[0.5,0.5]]', JSON.stringify(sizesOf(saved())))
 
@@ -370,10 +371,10 @@ try {
   await newTabMenu.getByRole('menuitem', { name: 'New browser tab' }).click()
   const blank = alpha2.locator('.web-tab.on')
   await blank.waitFor()
-  await page.keyboard.press('Control+Backquote')
+  await page.keyboard.press(command('Control+Backquote'))
   const terminalTab = alpha2.locator('.tab.on', { hasText: 'Shell alpha' })
   check('the terminal shortcut selects the existing terminal from a browser tab', await terminalTab.waitFor({ timeout: 5000 }).then(() => true, () => false))
-  await page.keyboard.press('Control+Backquote')
+  await page.keyboard.press(command('Control+Backquote'))
   check('pressing it again returns to the previous browser tab', await blank.waitFor({ timeout: 5000 }).then(() => true, () => false))
   await alpha2.locator('.tab', { hasText: 'Shell alpha' }).click()
   const switchBrowser = async () => {
@@ -423,24 +424,24 @@ try {
   await switchBrowser()
   await page.locator('.pane.focused .web-tab.on').waitFor()
   await page.locator('.web-tab.on').focus()
-  await page.keyboard.press('Control+Alt+0')
+  await page.keyboard.press(command('Control+Alt+0'))
   await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Workbench 2' }).waitFor({ timeout: 5000 })
   await page.locator('.sidebar .session', { hasText: 'Shell delta' }).click()
   await switchBrowser()
   await page.locator('.pane.focused .web-tab.on').waitFor()
   await page.locator('.web-tab.on').focus()
-  await page.keyboard.press('Control+Alt+1')
+  await page.keyboard.press(command('Control+Alt+1'))
   check('numbered workbench shortcuts create and switch between existing workbenches',
     await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Main' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
   await switchBrowser()
   check('the first workbench returns to its original pane after using another workbench',
     await page.locator('.pane.focused .tab.on', { hasText: 'Shell gamma' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
-  await page.keyboard.press('Control+Alt+2')
+  await page.keyboard.press(command('Control+Alt+2'))
   await workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Workbench 2' }).waitFor({ timeout: 5000 })
   await switchBrowser()
   check('the second workbench also returns to its own original tab',
     await page.locator('.pane.focused .tab.on', { hasText: 'Shell delta' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
-  await page.keyboard.press('Control+Alt+1')
+  await page.keyboard.press(command('Control+Alt+1'))
   const otherWorkbench = workbenchList.locator('.workbench', { has: page.getByText('Workbench 2', { exact: true }) })
   const activeWorkbench = workbenchList.locator('.workbench[aria-current="true"]', { hasText: 'Main' })
   await page.evaluate(() => {
@@ -450,22 +451,22 @@ try {
   // The empty browser focuses its address when switching back. The key belongs to text there.
   await page.getByRole('combobox', { name: 'Address' }).focus()
   await otherWorkbench.hover()
-  await page.keyboard.press('Control+Shift+Backspace')
+  await page.keyboard.press(command('Control+Shift+Backspace'))
   check('an address field keeps its editing shortcut', await page.evaluate(() => window.oyakataTestDialogs.length) === 0)
   await activeWorkbench.focus()
   await otherWorkbench.hover()
-  await page.keyboard.press('Control+Shift+Backspace')
+  await page.keyboard.press(command('Control+Shift+Backspace'))
   const removalAsked = await page.evaluate(() => window.oyakataTestDialogs.at(-1) ?? '')
   check('the shortcut asks about the hovered workbench and cancel leaves it', removalAsked.includes('Workbench 2') && await otherWorkbench.isVisible())
   await page.evaluate(() => { window.oyakataTestSayNoTo = null })
   await otherWorkbench.hover()
-  await page.keyboard.press('Control+Shift+Backspace')
+  await page.keyboard.press(command('Control+Shift+Backspace'))
   await otherWorkbench.waitFor({ state: 'detached', timeout: 5000 })
   check('confirming removes the hovered workbench while the current one stays active', await activeWorkbench.isVisible())
 
   const beta = page.locator('.pane .tab', { hasText: 'Shell beta' })
   await beta.click()
-  await page.keyboard.press('Control+Alt+W')
+  await page.keyboard.press(command('Control+Alt+W'))
   await beta.waitFor({ state: 'detached', timeout: 5000 })
   check('without editor tabs, Ctrl+Alt+W takes the selected session out of the split without stopping it',
     (await page.locator('.pane').count()) === 2 &&

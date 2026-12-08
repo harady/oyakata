@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { COMMAND } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const userData = tempFolder()
@@ -172,8 +173,8 @@ try {
     await selected.last().click({ button: 'right' })
     return page.getByRole('menu', { name: 'Selected worktrees' })
   }
-  await rows.first().click({ modifiers: ['Control'] })
-  await rows.last().click({ modifiers: ['Control'] })
+  await rows.first().click({ modifiers: [COMMAND] })
+  await rows.last().click({ modifiers: [COMMAND] })
   check('Ctrl-click selects distinct worktree rows', await selected.count() === 2)
   const bulk = await openSelection()
   check('the multiple-selection menu offers Archive and Remove',
@@ -182,8 +183,8 @@ try {
   await bulk.getByRole('menuitem', { name: 'Remove 2 selected sessions…' }).click()
   check('cancelling a multiple remove asks once and leaves all rows present',
     await rows.count() === 3 && /^Remove 2 selected sessions\?/.test(await page.evaluate(() => window.archiveQuestion)))
-  await rows.first().click({ modifiers: ['Control'] })
-  await rows.last().click({ modifiers: ['Control'] })
+  await rows.first().click({ modifiers: [COMMAND] })
+  await rows.last().click({ modifiers: [COMMAND] })
   const again = await openSelection()
   await again.getByRole('menuitem', { name: 'Archive 2 selected sessions' }).click()
   check('cancelling a multiple archive leaves all rows present', await rows.count() === 3)

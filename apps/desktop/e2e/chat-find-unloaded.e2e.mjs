@@ -16,6 +16,7 @@ import { appendFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 /** The most of the main thread's own CPU time between two looks 10 ms apart. */
 const HELD_MAX_MS = 100
@@ -117,7 +118,7 @@ try {
 
   // Find: all nine counted, the first of those read chosen (the chat does not go elsewhere).
   await watch()
-  await chat.getByRole('textbox').press('Control+f')
+  await chat.getByRole('textbox').press(command('Control+f'))
   const finder = chat.getByRole('textbox', { name: 'Find in chat' })
   const count = chat.locator('.ts-count')
   const current = () => page.evaluate(() => document.querySelector('[data-chat-find-current]')?.textContent ?? '')
