@@ -157,6 +157,9 @@ function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
     // Its own process group, ended as one (see killTree).
     detached: true,
   })
+  // A command may end without reading its input: writing to it then fails (EPIPE), which says
+  // nothing its exit does not, and unheard would be an error of the app's own.
+  child.stdin?.on('error', () => {})
   if (options.stdin !== undefined) child.stdin?.end(options.stdin)
   if (options.background) lowerPriority(child.pid)
   child.stdout?.on('data', (d: Buffer) => events.emit('data', d))

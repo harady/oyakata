@@ -65,6 +65,12 @@ test('input given whole reaches the command as written, through no input pipe', 
   }
 })
 
+// Elsewhere than on Windows the input goes through a pipe, which breaks when it is not read.
+test('a command that ends without reading its input does no harm', { timeout: 60_000 }, async () => {
+  const run = runHidden(`"${process.execPath}" -e "0"`, { stdin: 'x'.repeat(8_000_000) })
+  assert.equal(await new Promise((done) => run.onExit(done)), 0)
+})
+
 test('the file of a stopped command is for this user only, and is removed', { skip: !windows, timeout: 60_000 }, async (t) => {
   const { folder, line } = standInFolder()
   try {
