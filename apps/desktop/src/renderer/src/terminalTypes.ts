@@ -56,6 +56,8 @@ export interface Entry {
   /** A plain example may look exactly like someone's draft. Keep evidence of input until it is sent. */
   claudeDraftEdited?: true
   claudeEnterPending?: true
+  /** The chat started now was cut short when the app went away, and is asked to go on. */
+  goingOn?: true
 }
 
 export type StatusListener = (sessionId: string, status: SessionStatus) => void
