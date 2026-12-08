@@ -292,11 +292,25 @@ try {
   check('through Tailscale, from the computer’s owner, too', (await ask('/api/sessions', withToken({ 'tailscale-user-login': 'Owner@Example.com' }))).status === 200)
   check('but not from anyone else in the tailnet, token or not', (await ask('/api/sessions', withToken({ 'tailscale-user-login': 'guest@example.com' }))).status === 403)
 
+  // A chat followed under the same token, held open from outside the page (which would let go of it
+  // by itself).
+  const build = JSON.parse((await ask('/api/sessions', withToken())).body).sessions.find((s) => s.title === 'Build')
+  const followed = await fetch(`${base}/api/chat?session=${build.id}`, withToken())
+  const reader = followed.body.getReader()
+  let chatEnded = false
+  void (async () => {
+    while (!(await reader.read()).done);
+    chatEnded = true
+  })().catch(() => (chatEnded = true))
+  await page.waitForTimeout(500)
+  check('a chat is followed with the phone’s token', followed.status === 200 && !chatEnded)
+
   // Removed on the computer, the phone is let in no more.
   await page.getByRole('button', { name: 'Settings' }).click()
   await modal.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
   await modal.locator('.mobile-devices li').getByRole('button', { name: 'Remove' }).click()
   check('a phone removed is let in no more', await until(async () => (await ask('/api/sessions', withToken())).status === 401))
+  check('the chat it was following ends', await until(async () => chatEnded))
   check('and says it is not paired', await until(async () => (await phone.locator('.phone-note').innerText()).includes('not paired'), 20_000))
 
   // Closed again: nothing answers.
