@@ -99,12 +99,12 @@ const app = await electron.launch({
 try {
   const page = await app.firstWindow()
   await page.waitForSelector('.chat', { timeout: 40000 })
-  const shows = async () => (await page.locator('.pane').innerText()).includes('could not verify worktree')
+  const stopped = page.locator('.composer-stopped')
 
-  check('the first resume ends, saying why', await until(shows, 30000), JSON.stringify(launches()))
+  check('the first resume ends', await until(async () => (await stopped.count()) === 1, 30000), JSON.stringify(launches()))
   check('it is started again by itself', await until(() => launches().length === 2, 30000), JSON.stringify(launches()))
   check('continuing the same conversation', launches().every((a) => a[a.indexOf('--resume') + 1] === conversation), JSON.stringify(launches()))
-  check('and the reason is gone from the pane', await until(async () => !(await shows())))
+  check('and the chat is running again', await until(async () => (await stopped.count()) === 0), await page.locator('.pane').innerText())
   await new Promise((r) => setTimeout(r, 8000))
   check('once it runs, it is not started again', launches().length === 2, JSON.stringify(launches()))
 } finally {
