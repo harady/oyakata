@@ -6,13 +6,26 @@ Set `DO_NOT_TRACK=1` or `OYAKATA_TELEMETRY_DISABLED=1` before starting Oyakata t
 
 ## What goes to the receiver
 
-Each record has a UTC **day**, the app's numeric release version, OS family (Windows, macOS or Linux), a random UUID generated in this installation's Oyakata data folder, and one daily count. The count is capped at 65,535 per category, version and day.
+A request carries the project's public ingestion token (`api_key`) and a `batch` of records. Each record is an `event` name with these `properties`, and nothing else:
+
+| Property | Value |
+| --- | --- |
+| `distinct_id` | A random UUID generated in this installation's Oyakata data folder |
+| `day` | The UTC date the count is for |
+| `version` | The app's numeric release version |
+| `os` | `win32` (Windows), `darwin` (macOS) or `linux` |
+| `count` | That day's total, capped at 65,535 per category, version and day |
+| `agent` or `kind` | The category, on the two events below that have one |
+| `$geoip_disable` | Always `true`: no geolocation is wanted |
+| `$process_person_profile` | Always `false`: no person profile is wanted |
+
+The request sends no cookies. Its HTTP headers are the ones the app's runtime puts on any request (`User-Agent: node`).
 
 | Event | Meaning | Additional property |
 | --- | --- | --- |
 | `app_started` | The desktop app started. Opening another window does not count. | None |
 | `workbench_created` | An additional workbench was created. Reopening it does not count. | None |
-| `agent_started` | A fresh agent launch succeeded. Reattaching to a running agent and resuming a conversation do not count. | `agent`: `claude`, `codex`, `grok`, `antigravity` or `other` |
+| `agent_started` | A fresh agent launch succeeded. Reattaching to a running agent, resuming a conversation and opening a plain shell do not count. | `agent`: `claude`, `codex`, `grok`, `antigravity` or `other` |
 | `chat_only_started` | A fresh agent launch succeeded in chat-only mode. Included in agent starts above. | None |
 | `session_message_delivered` | A message sent between sessions was confirmed delivered. A queued message counts on delivery. | None |
 | `operation_failed` | A fresh agent launch failed, a held message expired or lost its receiver, or the main process had an uncaught exception or a renderer crashed. | `kind`: `agent_start`, `message_delivery` or `crash` |
