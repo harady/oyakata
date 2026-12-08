@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const userData = tempFolder()
@@ -113,7 +114,7 @@ try {
   await page.locator('.chat').waitFor()
   await page.waitForFunction(() => document.querySelector('.composer textarea')?.hasAttribute('disabled') === false)
   await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
-  await page.keyboard.press('Control+Shift+D')
+  await page.keyboard.press(command('Control+Shift+D'))
   const sidebar = page.locator('.right-side')
   const review = sidebar.getByRole('button', { name: 'Review with Codex' })
   const start = sidebar.getByRole('button', { name: 'Start review' })

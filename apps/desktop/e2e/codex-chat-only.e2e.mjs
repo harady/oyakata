@@ -16,6 +16,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rootArgs, tempFolder } from './testData.mjs'
+import { command, mac } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -459,10 +460,10 @@ try {
   await app.evaluate(() => { globalThis.oyakataTestClipboard = 'existing clipboard' })
   await box.fill('A selected draft')
   await box.evaluate((el) => el.select())
-  await box.press('Control+Shift+c')
+  await box.press(command('Control+Shift+c'))
   check('the working directory shortcut leaves selected draft text alone', await clipboard() === 'existing clipboard' && await box.inputValue() === 'A selected draft')
   await box.fill('')
-  await box.press('Control+Shift+c')
+  await box.press(command('Control+Shift+c'))
   check('Ctrl+Shift+C in the chat copies the session’s working directory', await until(async () => await clipboard() === work))
   const contextMenu = page.getByRole('menu', { name: 'Context' })
   await box.fill('/status')
@@ -830,7 +831,7 @@ try {
   const immediate = 'read this in the current turn'
   await box.fill(immediate)
   await page.getByRole('button', { name: 'Queue', exact: true }).waitFor()
-  await box.press('Control+Enter')
+  await box.press(command('Control+Enter'))
   check('Ctrl+Enter steers the running turn directly', await until(() => sent().some((m) =>
     m.method === 'turn/steer' && m.params.threadId === THREAD && m.params.expectedTurnId &&
     m.params.input.some((x) => x.text === immediate))))
@@ -841,14 +842,14 @@ try {
   const nextDraft = 'a draft written while queuing'
   await box.fill('first follow-up')
   // The queue reply cannot run in the renderer until this evaluation yields.
-  await queueButton.evaluate((button, draft) => {
+  await queueButton.evaluate((button, { draft, onMac }) => {
     const box = button.closest('.composer-box').querySelector('textarea')
     button.click()
-    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }))
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: !onMac, metaKey: onMac, bubbles: true, cancelable: true }))
     const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
     setValue.call(box, draft)
     box.dispatchEvent(new Event('input', { bubbles: true }))
-  }, nextDraft)
+  }, { draft: nextDraft, onMac: mac })
   await pending.getByText('first follow-up').waitFor()
   await queueButton.click({ trial: true })
   check('a draft edited while the queue reply is pending stays in the box', await box.inputValue() === nextDraft)
@@ -972,7 +973,7 @@ try {
   await rewindSourceTab.click()
   check('rewind keeps the original history and its draft', await until(async () =>
     (await history.innerText()).includes('Later prompt to leave behind') && (await box.inputValue()) === 'the original draft'))
-  await page.keyboard.press('Control+Shift+D')
+  await page.keyboard.press(command('Control+Shift+D'))
   const right = page.locator('.right-side')
   const comparison = right.getByRole('combobox', { name: 'Compare changes with' })
   await comparison.selectOption({ label: 'Last turn' })

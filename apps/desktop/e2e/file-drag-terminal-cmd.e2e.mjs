@@ -11,6 +11,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 // Command Prompt exists on Windows only.
 if (process.platform !== 'win32') {
@@ -54,7 +55,7 @@ const page = await app.firstWindow()
 try {
   await page.waitForSelector('.pane .xterm')
   await page.locator('.pane').click({ position: { x: 40, y: 80 } })
-  await page.keyboard.press('Control+Shift+L')
+  await page.keyboard.press(command('Control+Shift+L'))
   const side = page.locator('.right-side')
   await side.waitFor()
   // The screen's text without its breaks and spaces: a long path wraps over several lines.

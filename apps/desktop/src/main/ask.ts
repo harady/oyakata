@@ -49,7 +49,8 @@ function run(line: string, input: string, cwd: string, timeoutMs: number): Promi
     // folder holds would run in place of the vendor's CLI. NoDefaultCurrentDirectoryInExePath stops
     // that (elsewhere it means nothing).
     const env = { ...sessionEnv(process.env), NO_COLOR: '1', NoDefaultCurrentDirectoryInExePath: '1' }
-    const child = runHidden(line, { cwd, input: true, stderr: 'apart', env })
+    // Given whole, not through a pipe: the question is private (see hiddenRun.ts).
+    const child = runHidden(line, { cwd, stdin: input, stderr: 'apart', env })
     running.add(child)
     const deadline = withDeadline(timeoutMs, () => child.kill())
     child.onData((d) => {
@@ -64,7 +65,5 @@ function run(line: string, input: string, cwd: string, timeoutMs: number): Promi
       const notFound = code !== 0 && /is not recognized as (the )?name of a cmdlet|CommandNotFoundException|command not found/i.test(stderr)
       resolve({ stdout, stderr, timedOut: deadline.timedOut(), notFound })
     })
-    child.write(input)
-    child.end()
   })
 }

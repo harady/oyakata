@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { advancePageTime } from './testClock.mjs'
 import { captureWindow } from './captureWindow.mjs'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -803,7 +804,7 @@ try {
   await box.press('Enter')
   const meanwhile = chat.locator('.chat-sent-card', { hasText: 'And then this' })
   check('a message sent meanwhile waits, with no Send now, which would stop the compaction', (await soon(async () => (await meanwhile.count()) === 1)) && (await meanwhile.getByRole('button', { name: 'Send now' }).count()) === 0, await compactShown())
-  await box.press('Control+Shift+Enter')
+  await box.press(command('Control+Shift+Enter'))
   // Longer than a stop waits for its message to arrive.
   await page.waitForTimeout(2_500)
   check('nor does Ctrl+Shift+Enter stop it', !existsSync(join(claudeConfig, 'compact-escaped')))
@@ -1196,7 +1197,7 @@ try {
   check('a click opens the file from the session’s folder in the editor', await soon(async () =>
     (await page.locator('.pane .tab.on .tab-title').innerText()) === 'chat.ts' && (await editor.isVisible())))
   await shot('chat-25a-file-editor.png')
-  await page.keyboard.press('Control+w')
+  await page.keyboard.press(command('Control+w'))
   await pathsReply.waitFor()
 
   // Hold a file check until another workbench is on screen.
@@ -1905,7 +1906,7 @@ try {
   const settledAt = Date.now()
   await send('settle')
   // Typed while the agent works, it is kept by the app: Send now hands it over.
-  await box.press('Control+Shift+Enter')
+  await box.press(command('Control+Shift+Enter'))
   check('typed once the box is empty again and the turn is over', await renamedTo('Held back', 40), renames().join('|'))
   check('but not within 15 seconds of something typed there', Date.now() - settledAt >= 14_000, String(Date.now() - settledAt))
   await startRenameCase('run-ask: oyakata session rename "Asked"', 'ask')
@@ -1914,7 +1915,7 @@ try {
   await box.fill('settle')
   await box.press('Enter')
   await chat.locator('.approval').getByRole('button', { name: 'No', exact: true }).click()
-  await box.press('Control+Shift+Enter')
+  await box.press(command('Control+Shift+Enter'))
   if (!(await soon(() => readFileSync(join(claudeConfig, 'rename-case'), 'utf8') === 'settled', 15_000))) throw new Error('The rename fixture did not reach settled')
   check('typed once the approval is settled', await renamedTo('Asked', 40), renames().join('|'))
   check('each name was typed once', renames().slice(before).join('|') === 'Release prep|Held back|Asked', renames().join('|'))
@@ -2043,7 +2044,7 @@ try {
   const beforeImageOnly = currentSessionIds()
   await openDraft()
   await pasteOnDraft()
-  await draft.getByRole('textbox').press('Control+Enter')
+  await draft.getByRole('textbox').press(command('Control+Enter'))
   const alone = await firstTerminalInput(beforeImageOnly)
   check('a file alone, pasted and started in the terminal at once, still reaches the agent', isPastedImage(alone), alone)
 

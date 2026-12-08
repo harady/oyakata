@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
@@ -103,7 +104,7 @@ try {
   await sleep(500)
 
   // Annotate: the part under the pointer is outlined and named; a click picks it, and the page gets no click.
-  const browserKey = process.platform === 'darwin' ? 'Meta+Shift+S' : 'Control+Shift+S'
+  const browserKey = command('Control+Shift+S')
   await win.getByRole('combobox', { name: 'Address' }).press(browserKey)
   check('the shortcut from the address field turns picking on', await until(async () => (await annotate.getAttribute('aria-pressed')) === 'true' && (await inPage('!!document.querySelector("[data-oyakata-pick]")'))))
   const at = await middleOf('#save')

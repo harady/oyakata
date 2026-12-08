@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright-core'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const userData = tempFolder()
@@ -72,7 +73,7 @@ try {
       Math.abs(range.getBoundingClientRect().left - actual.left) <= 2
   }
   const openNormally = async () => {
-    await page.keyboard.press('Control+p')
+    await page.keyboard.press(command('Control+p'))
     const palette = page.locator('.quick-open')
     await palette.locator('input').fill('target.md')
     await palette.getByRole('option', { name: /target\.md/ }).first().click()
