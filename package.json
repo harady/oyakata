@@ -5,6 +5,7 @@
   "license": "MIT",
   "packageManager": "pnpm@10.30.3",
   "scripts": {
+    "postinstall": "node scripts/pty-helper-mode.mjs",
     "dev": "pnpm --filter @oyakata/desktop dev",
     "build": "node scripts/in-turn.mjs build pnpm --filter @oyakata/desktop build",
     "start": "pnpm --filter @oyakata/desktop start",
