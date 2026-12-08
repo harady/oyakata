@@ -21,6 +21,27 @@ let worker: Worker | null = null
 let nextId = 0
 const pending = new Map<number, (result: HistoryResponse | undefined) => void>()
 
+/**
+ * Asked nothing for this long, the worker is stopped and its memory given back; it starts again
+ * when the history is asked for. Long enough to keep what it has read for a look through the list.
+ */
+const REST_MS = 5 * 60_000
+let restTimer: ReturnType<typeof setTimeout> | null = null
+
+function restWhenIdle(): void {
+  if (restTimer) clearTimeout(restTimer)
+  restTimer = null
+  if (!worker || pending.size) return
+  restTimer = setTimeout(() => {
+    restTimer = null
+    const current = worker
+    if (!current || pending.size) return
+    worker = null
+    void current.terminate()
+  }, REST_MS)
+  restTimer.unref()
+}
+
 function historyWorker(): Worker {
   if (worker) return worker
   const current = new Worker(join(__dirname, 'history-worker.js'))
@@ -38,6 +59,7 @@ function historyWorker(): Worker {
   current.on('message', ({ id, result }: { id: number; result?: HistoryResponse }) => {
     pending.get(id)?.(result)
     pending.delete(id)
+    restWhenIdle()
   })
   // The worker has no background work and must not keep the app alive after quit.
   current.unref()
