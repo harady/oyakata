@@ -474,17 +474,17 @@ function TerminalPlanCard(props: { sessionId: string; plan: string; label: strin
   )
 }
 
-/**
- * A permission prompt, answered from the chat through the agent's hook. Claude Code shows
- * the same prompt in its terminal, and whichever is answered first counts; Codex shows
- * its own only once the chat lets the question go (see main/approvals.ts).
- */
 // Claude Code's suggestions are worded here so they can be translated; another agent's label is its own.
 function suggestionText(s: PermissionSuggestion): string {
   const words = suggestionWords(s.update)
   return words ? t(words.text, words.values) : t(s.label)
 }
 
+/**
+ * A permission prompt, answered from the chat through the agent's hook. Claude Code shows
+ * the same prompt in its terminal, and whichever is answered first counts; Codex shows
+ * its own only once the chat lets the question go (see main/approvals.ts).
+ */
 export function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTerminal?: () => void }) {
   const { request, label } = props
   const [busy, setBusy] = useState(false)
