@@ -37,8 +37,10 @@ export interface MobileHooks {
   chatsShown(deviceId: string, sessionIds: string[]): void
 }
 let hooks: MobileHooks | null = null
-/** Each phone's chats followed now, to stop when its stream ends. */
+/** Numbers the chats followed, so each has a key of its own. */
 let chatStreams = 0
+/** The chats followed now, to end when their phone is removed or the page is closed. */
+const chatReaders = new Set<{ deviceId: string; end: () => void }>()
 
 /** What the phones are shown now, worked out from the app's state when asked (see initMobile). */
 let snapshotOf: () => MobileSnapshot = () => ({ sessions: [], language: 'en' })
@@ -329,10 +331,18 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return
     }
     const alive = setInterval(() => res.write(`${JSON.stringify({ kind: 'alive' })}\n`), 25_000)
-    req.on('close', () => {
-      clearInterval(alive)
-      hooks?.unwatchChat(key)
-    })
+    const reader = {
+      deviceId: device.id,
+      // Once; the chat is let go before the answer ends, so nothing is written after it.
+      end: () => {
+        if (!chatReaders.delete(reader)) return
+        clearInterval(alive)
+        hooks?.unwatchChat(key)
+        res.end()
+      },
+    }
+    chatReaders.add(reader)
+    req.on('close', reader.end)
     return
   }
   if (req.method === 'POST' && url === '/api/act' && hooks) {
@@ -428,6 +438,7 @@ export function startMobile(port: number): Promise<MobileStatus> {
 export function stopMobile(): void {
   for (const { res } of streams) res.end()
   streams.clear()
+  for (const reader of [...chatReaders]) reader.end()
   pairing = null
   server?.close()
   server = null
@@ -483,5 +494,6 @@ export function removeMobileDevice(id: string): void {
     stream.res.end()
     streams.delete(stream)
   }
+  for (const reader of [...chatReaders]) if (reader.deviceId === id) reader.end()
   onDevicesChanged()
 }
