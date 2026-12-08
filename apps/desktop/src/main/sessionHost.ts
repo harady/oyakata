@@ -664,7 +664,11 @@ function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>):
   hideInLog(hooks?.secret)
   hideInLog(hooks?.sharedKey)
   const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, hello.shellAfter === true, () => {
-    if (connection === c) connection = null
+    // A host the app ends or leaves is let go of first (see endHost and leaveSessionHost): this
+    // one went by itself, and took its terminals with it.
+    if (connection !== c) return
+    connection = null
+    console.warn('The session host stopped on its own')
   })
   return c
 }
