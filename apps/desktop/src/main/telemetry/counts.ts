@@ -4,7 +4,7 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-const metrics = {
+export const metrics = {
   app_started: { event: 'app_started' },
   workbench_created: { event: 'workbench_created' },
   chat_only_started: { event: 'chat_only_started' },
