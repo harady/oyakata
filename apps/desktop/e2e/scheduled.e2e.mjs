@@ -296,7 +296,9 @@ try {
   check('with the model typed, and nothing else chosen', JSON.stringify(made()?.launch) === JSON.stringify({ model: 'sonnet' }), JSON.stringify(made()?.launch))
   check('the chosen catch-up window is saved, with no new field on older tasks', made()?.catchUpMinutes === 30 &&
     tasks().find((task) => task.id === 'sched-1')?.catchUpMinutes === undefined)
-  // Paused at once, with nothing to save; the rest of the form is not saved by it.
+  // Paused at once, with nothing to save; the rest of the form is not saved by it. Typed once
+  // the page shows the saved task (it offers Pause): typed into the new one, it would be replaced.
+  await page.locator('.scheduled-actions button', { hasText: /^Pause task$/ }).waitFor()
   await page.locator('.scheduled-edit textarea').fill('echo unsaved')
   await page.locator('.scheduled-actions button', { hasText: /^Pause task$/ }).click()
   check('Pause pauses the saved task at once', await until(() => made()?.enabled === false && made()?.prompt === 'echo hi'), JSON.stringify(made()))

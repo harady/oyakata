@@ -201,7 +201,7 @@ try {
   check('naming the pull request and its failing check, with where it is', got.startsWith('Look into the failing checks of pull request #7 (Fix the loader), https://github.com/example/app/pull/7') && got.includes(`- build (CI): ${buildJob}`), got.slice(0, 300))
   check('with the end of its log', got.includes('error TS2322: expected 2'))
   check('only the failing one', !got.includes('- lint') && !got.includes('- e2e'))
-  check('and the list closes', (await list.count()) === 0)
+  check('and the list closes', await until(page, async () => (await list.count()) === 0))
   await page.waitForTimeout(1500)
   check('not sent: the person reads it over and sends it', !existsSync(join(userData, 'codex.enter.txt')))
 
