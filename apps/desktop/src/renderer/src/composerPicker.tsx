@@ -48,13 +48,21 @@ export function usePicker(session: Session, text: string, setText: (value: strin
 
   useEffect(() => {
     if (trigger?.kind === 'command' && commands === null) {
-      void window.oyakata.composerCommands(session.vendor, session.cwd).then(setCommands, () => setCommands([]))
+      void window.oyakata.composerCommands(session.vendor, session.cwd, session.id).then(setCommands, () => setCommands([]))
     }
     if (trigger?.kind === 'file' && (files === null || Date.now() - filesAt.current > FILES_FRESH_MS)) {
       filesAt.current = Date.now()
       void window.oyakata.composerFiles(session.cwd).then(setFiles, () => setFiles([]))
     }
-  }, [trigger?.kind, commands, files, session.vendor, session.cwd])
+  }, [trigger?.kind, commands, files, session.vendor, session.cwd, session.id])
+  // A chat with no terminal says which skills and commands it takes once it has started: the list
+  // is read again, at once if it is open.
+  useEffect(
+    () => window.oyakata.onStreamEvent((id, event) => {
+      if (id === session.id && event.kind === 'commands') setCommands(null)
+    }),
+    [session.id],
+  )
 
   let items: Item[] = []
   let preferred = 0

@@ -4,7 +4,9 @@ import {
   JsonLineSplitter,
   claudeAllowLine,
   claudeDenyLine,
+  claudeInitializeLine,
   claudeInterruptLine,
+  claudeSessionCommands,
   claudePlanAnswerLine,
   claudeStreamAnswerLine,
   claudeStreamApproval,
@@ -154,6 +156,40 @@ test('reads the answer to a request', () => {
     ok: false,
     error: 'Unknown model',
   })
+})
+
+test('reads the skills and commands it takes from its answer to the hello, leaving out those that open its own screen', () => {
+  const commands = [
+    { name: 'compact', description: 'Free up context', argumentHint: '<instructions>', builtin: true },
+    { name: 'model', description: 'Set the AI model', argumentHint: '<model>', builtin: true },
+    { name: 'agents', description: 'Manage subagents', builtin: true },
+    { name: 'tidy', description: 'Review the changed code and clean it up, at length', menuDescription: 'Clean up the changed code', builtin: true },
+    { name: 'my-skill', description: 'Does a thing (user)', argumentHint: '', descriptionEnding: ' (user)' },
+    { name: 'tools:review', description: '(tools) Reviews a change', argumentHint: '<PR>', aliases: ['review'] },
+    { name: 'mcp__docs__search', description: '' },
+    { name: '__internal', description: 'Kept for itself' },
+    { name: 'two words', description: 'Not a command' },
+    { description: 'No name' },
+    'not a command',
+  ]
+  const line = JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'hello-1', response: { commands, models: [] } } })
+  assert.deepEqual(parseClaudeStreamLine(line), [
+    { kind: 'control-response', requestId: 'hello-1', ok: true },
+    {
+      kind: 'commands',
+      commands: [
+        { name: 'compact', description: 'Free up context', kind: 'command' },
+        { name: 'tidy', description: 'Clean up the changed code', kind: 'skill' },
+        { name: 'my-skill', description: 'Does a thing', kind: 'skill' },
+        { name: 'tools:review', description: '(tools) Reviews a change', kind: 'skill' },
+        { name: 'mcp__docs__search', kind: 'skill' },
+      ],
+    },
+  ])
+  // The answer to any other request names none.
+  assert.deepEqual(parseClaudeStreamLine(INTERRUPT_OK), [{ kind: 'control-response', requestId: 'int-1', ok: true }])
+  assert.deepEqual(claudeSessionCommands([]), [])
+  assert.match(claudeInitializeLine('hello-2'), /"subtype":"initialize"/)
 })
 
 test('reads the end of a turn', () => {
