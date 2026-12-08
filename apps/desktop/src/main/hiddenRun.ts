@@ -12,7 +12,8 @@
 // Such a pipe lets every user account of the computer open it for reading, whatever its name (the
 // names can be listed), and Node cannot narrow that. One that only reads from the command (its
 // output) gives such a reader nothing; one that writes to it (its input) would. So input that is
-// private is given whole (`stdin`) and read from a file only this user can open.
+// private is given whole (`stdin`) and read from a file in the user's own profile, which other
+// accounts cannot open.
 //
 // Elsewhere, and for a command that needs neither, it is a plain child process.
 
@@ -21,9 +22,9 @@ import { spawnHidden } from '../shared/hiddenChild.ts'
 import { randomBytes } from 'node:crypto'
 import { createServer, type Server, type Socket } from 'node:net'
 import { EventEmitter } from 'node:events'
-import { accessSync, constants, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { constants as os, homedir, setPriority, tmpdir } from 'node:os'
+import { constants as os, homedir, setPriority } from 'node:os'
 import { join } from 'node:path'
 
 export interface HiddenRun {
@@ -106,7 +107,7 @@ export interface HiddenRunOptions {
   input?: boolean
   /**
    * All of its input, known before it starts (`write` and `end` are then not for it). On Windows it
-   * is read from a file in the user's temporary folder, removed when the run ends.
+   * is read from a file in the user's own profile, removed when the run ends.
    */
   stdin?: string
   /** Its error output: with its output (a sign-in check reads both), apart, or left out (unset). */
@@ -178,6 +179,16 @@ function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
     // SIGTERM: a CLI asked to end writes what it keeps first.
     kill: () => killTree(child, { signal: 'SIGTERM', group: true }),
   }
+}
+
+/**
+ * The temporary folder inside the user's profile (Windows). Not `tmpdir()`: TEMP may point at a
+ * folder every account can read.
+ */
+function ownTempFolder(): string {
+  const folder = join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Temp')
+  mkdirSync(folder, { recursive: true })
+  return folder
 }
 
 function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): HiddenRun {
@@ -265,7 +276,7 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
       if (ended) return
       let env = options.env
       if (options.stdin !== undefined) {
-        inputFolder = mkdtempSync(join(tmpdir(), 'oyakata-in-'))
+        inputFolder = mkdtempSync(join(ownTempFolder(), 'oyakata-in-'))
         const file = join(inputFolder, 'input')
         writeFileSync(file, options.stdin)
         env = { ...(env ?? process.env), OYAKATA_STDIN_FILE: file }

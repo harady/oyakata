@@ -1,5 +1,5 @@
 // Input given whole to a command run out of sight (a question for another vendor's agent) must not be
-// readable by another user account: on Windows it goes through a file only this user can open, never
+// readable by another user account: on Windows it goes through a file in the user's own profile, never
 // through a pipe, which every account may open for reading. See main/hiddenRun.ts.
 
 import { test } from 'node:test'
@@ -65,10 +65,12 @@ test('input given whole reaches the command as written, through no input pipe', 
   }
 })
 
-test('the file of a stopped command is for this user only, and is removed', { skip: !windows, timeout: 60_000 }, async () => {
+test('the file of a stopped command is for this user only, and is removed', { skip: !windows, timeout: 60_000 }, async (t) => {
   const { folder, line } = standInFolder()
   try {
     const run = runHidden(line('stay'), { stdin: question })
+    // However the test ends: a command left running would keep the whole test run from ending.
+    t.after(() => run.kill())
     const said = await new Promise<{ file: string }>((done) => run.onData((d) => done(JSON.parse(d.toString('utf8')))))
     // Everyone, anonymous, any signed-in account, any local user.
     const others = ['S-1-1-0', 'S-1-5-7', 'S-1-5-11', 'S-1-5-32-545']
