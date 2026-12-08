@@ -24,6 +24,7 @@ import { createServer } from 'node:net'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import { parsePs, PS_ARGS } from './processList.mjs'
 import { takeTurn, wrapHeavy } from './turn.mjs'
 
 // Enter the wrapper before a standalone check creates fixtures or starts the app.
@@ -124,8 +125,15 @@ export const alive = (pid) => {
   } catch (err) {
     return err.code === 'EPERM'
   }
-  // On Linux a process that has ended stays listed (a zombie) until its parent takes it up, and its
-  // parent may be this very check, waiting here as it exits: one that has ended is not running.
+  // On Linux and macOS a process that has ended stays listed (a zombie) until its parent takes it up,
+  // and its parent may be this very check, waiting here as it exits: one that has ended is not running.
+  if (process.platform === 'darwin') {
+    const out = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8', timeout: 10_000 })
+    // Not able to ask, it is taken as running; nothing printed, it has gone since.
+    if (out.error) return true
+    const stat = out.stdout.trim()
+    return stat !== '' && !stat.startsWith('Z')
+  }
   if (process.platform === 'linux') {
     try {
       return !/^\d+ \(.*\) [ZX] /s.test(readFileSync(`/proc/${pid}/stat`, 'utf8'))
@@ -159,14 +167,9 @@ function processes() {
       return null
     }
   }
-  // Those that have ended (zombies, Z) are left out: they run nothing (see alive).
-  const out = spawnSync('ps', ['-eo', 'pid=,ppid=,etimes=,stat=,args='], { encoding: 'utf8', timeout: 30_000 })
+  const out = spawnSync('ps', PS_ARGS, { encoding: 'utf8', timeout: 30_000, maxBuffer: 64 * 1024 * 1024 })
   if (out.error || out.status !== 0) return null
-  return (out.stdout ?? '')
-    .split('\n')
-    .map((l) => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(l))
-    .filter((m) => m && !m[4].startsWith('Z'))
-    .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), age: Number(m[3]), cmd: m[5] }))
+  return parsePs(out.stdout ?? '')
 }
 
 const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b)
