@@ -6,7 +6,7 @@ Oyakata is a Windows app. Agents that run inside a WSL distribution are not mana
 
 ### A WSL shell in a terminal session
 
-If a WSL 2 distribution is installed, **WSL** is offered as a shell for terminal sessions (Settings → shell, or the shell choice when you start a session). The session opens a terminal in that distribution, and you can start an agent such as `claude` or `codex` in it by hand.
+If a WSL 2 distribution is installed, **WSL** is offered as a shell for terminal sessions (**Settings → Agents → Shell**). The session opens a terminal in that distribution, and you can start an agent such as `claude` or `codex` in it by hand.
 
 This is a plain terminal. Oyakata does not see inside the distribution, so:
 

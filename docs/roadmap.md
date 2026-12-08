@@ -535,13 +535,13 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 
 ## Next, in order
 
-1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, applied for when the repository is public again. Releases will then be built and signed by GitHub Actions.
+1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, to be applied for once the repository is public. Releases will then be built and signed by GitHub Actions.
 
 ## Known issues
 
-- Chat view: an answer appears block by block as Claude Code saves it, not word by word.
+- Chat view: for a Claude Code session running in a terminal, an answer appears block by block as Claude Code saves it, not word by word.
 - Chat view: a new Claude Code session gets its conversation ID with its first message, so its chat fills in from then on. The file's format is Claude Code's own and undocumented; a line that cannot be read is skipped.
-- Chat view: questions (`AskUserQuestion`), plans, `/` commands with menus and other interactive prompts are answered in the terminal for now.
+- Chat view: the menu a command opens in the agent's own terminal is answered in the terminal.
 - Chat view: a prompt declined in the terminal with the arrow keys and Enter (not Escape) sends no hook, so the question can stay in the chat until the agent moves on. Clicking it then changes nothing.
 
 - With the Dark theme, the window shows the light background for a moment while it opens, before the saved settings are read.
@@ -554,12 +554,11 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 - Codex: `-c` options make Codex run without its shared background server, and it shows a startup warning saying so (`f2` in Codex lists it). The session works as usual.
 - Codex: the Needs approval status comes from the `PermissionRequest` hook, which has not been seen in a real run yet, because the test setup's Codex permissions never asked for approval. Working, Done and Interrupt were checked.
 - Codex hooks need `curl` (built into Windows 10 and later, macOS and most Linux distributions) and the `hooks` feature, which is on by default. If the app's data folder path contains a space or a quote, Codex falls back to the activity estimate.
-- Grok Build: hooks are not yet checked against a signed-in Grok. The status relies on its hook `sessionId` being the ID given with `--session-id`; if it is not, Grok sessions stay on the activity estimate. Grok runs user hooks only in trusted folders.
-- The activity estimate cannot tell "done" from "asking for approval": both are Quiet. A TUI that keeps redrawing while idle would stay Working.
-- "Waiting" is not cleared when you look at the session; it stays until the next prompt. There is no message box yet, so the status is not shown there.
+- The activity estimate cannot tell "done" from "asking for approval": both show Done. A TUI that keeps redrawing while idle would stay Working.
+- "Done" is not cleared when you look at the session, only its unread mark; it stays until the next prompt.
 - If Claude Code is quit with `/exit`, the status becomes Exited while the shell in that pane stays open. Restart resumes the conversation.
 - Codex without hooks: the conversation ID is found only for the first conversation of a launch, so a new conversation started inside Codex (for example `/new`) is not followed, and two Codex sessions started in the same folder within a few seconds could have their IDs swapped. With hooks, the ID comes from the hooks instead.
 - Codex may show its own update prompt when it starts. Oyakata does not answer it; whatever you choose there is up to Codex.
 - If a stored conversation was deleted on the vendor side, the resume fails in the terminal. Use New conversation.
-- On Windows, quitting the app prints `AttachConsole failed` from node-pty's console-list helper. The UI is not affected; check that child processes are cleaned up before packaging.
-- The Electron binary may not download on the first `pnpm install`. See the README for the one-line fix.
+- On Windows, quitting the app prints `AttachConsole failed` from node-pty's console-list helper. The UI is not affected.
+- The Electron binary may not download on the first `pnpm install`. See [Development](development.md) for the one-line fix.
