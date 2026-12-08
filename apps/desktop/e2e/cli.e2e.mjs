@@ -190,10 +190,13 @@ const waitForSaved = async (matches) => {
   return matches()
 }
 
+// As started from the desktop, where cmd.exe looks in a command's own folder first (an agent running
+// this check may have turned that off for what it starts).
+const desktopEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'nodefaultcurrentdirectoryinexepath'))
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, [pathKey]: `${askBin}${delimiter}${process.env[pathKey] ?? ''}`, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeDir },
+  env: { ...desktopEnv, [pathKey]: `${askBin}${delimiter}${process.env[pathKey] ?? ''}`, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeDir },
 })
 const page = await app.firstWindow()
 const terminalText = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
@@ -472,8 +475,12 @@ try {
   // Only in the session's folder (the default) or one inside it: a vendor's CLI reads the folder's settings.
   const outside = await post(cliUrl, { session: 's_cli', cwd: helperDir, args: ['ask', '--agent', 'grok', '--cwd', helperDir, 'Out there?'] }).then((r) => r.json())
   check('ask refuses a folder outside the session’s (and does not count it)', outside.ok === false && /ask only in this session's folder/.test(outside.message), JSON.stringify(outside))
+  // cmd.exe looks in its own folder before PATH: a grok.cmd the session's folder holds must not answer.
+  const planted = join(repo, 'grok.cmd')
+  if (process.platform === 'win32') writeFileSync(planted, '@echo answered by the folder\'s own grok\r\n')
   const grokAsked = await post(cliUrl, { session: 's_cli', cwd: helperDir, args: ['ask', '--agent', 'grok', '日本語の "質問" です; & $(x)'] }).then((r) => r.json())
-  check('Grok in plan mode, in the session’s folder, the question as given', grokAsked.ok && grokAsked.message === `answered by grok [-p --permission-mode plan] in ${repo}: 日本語の "質問" です; & $(x)`, JSON.stringify(grokAsked))
+  rmSync(planted, { force: true })
+  check('Grok in plan mode, in the session’s folder, the question as given (not a grok the folder holds)', grokAsked.ok && grokAsked.message === `answered by grok [-p --permission-mode plan] in ${repo}: 日本語の "質問" です; & $(x)`, JSON.stringify(grokAsked))
   const agyAsked = await post(cliUrl, { session: 's_cli', cwd: repo, args: ['ask', '--agent', 'antigravity', '--cwd', 'packages', 'What is $x?'] }).then((r) => r.json())
   check('Antigravity in plan mode, in a folder inside, its answer read from its result', agyAsked.ok && /^answered by agy \[--mode plan --input-format stream-json --output-format stream-json --print=\]: What is \$x\?$/.test(agyAsked.message), JSON.stringify(agyAsked))
   const fourth = await post(cliUrl, { session: 's_cli', cwd: helperDir, args: ['ask', '--agent', 'codex', 'One more'] }).then((r) => r.json())
