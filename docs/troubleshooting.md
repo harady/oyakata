@@ -8,11 +8,11 @@
 
 ## An agent is not signed in
 
-In the new session dialog, an agent that is not signed in is marked **Not signed in**. When you pick it, a line under the list says what to do, for example **Run `codex login` in a terminal to sign in.** Settings → Agents shows the same state for each agent.
+On the **New session** page, an agent that is not signed in is marked **Not signed in**. When you pick it, a line under the list says what to do, for example **Run `codex login` in a terminal to sign in.** Settings → Agents shows the same state for each agent.
 
 1. Open any terminal, including a Shell session in Oyakata, and run the command the line gives. [Agents](agents.md) lists the sign-in command of each agent.
 2. Finish the sign-in the program asks for.
-3. Come back to the new session dialog and pick the agent again. If it still shows **Not signed in**, select **Check again** where it is offered, or restart Oyakata, which reads the state anew.
+3. Come back to the **New session** page and pick the agent again. If it still shows **Not signed in**, select **Check again** where it is offered, or restart Oyakata, which reads the state anew.
 
 Oyakata never signs in for you and never handles the agent's credentials. It runs the program you installed, so the sign-in is the one the program keeps itself. For the agents whose sign-in cannot be checked from outside, the app says **Could not check**: the agent may still start, and it will ask you to sign in when it does. Select **Check again** to read it once more.
 
@@ -29,6 +29,10 @@ If the command runs in your terminal but the app still says it was not found, ch
 
 ## Prepare a problem report
 
+The **Help** menu is in the ☰ menu at the left of the top bar.
+
 Use **Help → Copy problem report template** to copy the version and build details along with places to describe what happened. Add the steps to reproduce the problem and what you expected. If the problem came up just after an update, include the previous version if you know it.
 
-Use **Help → Open logs folder** to find the local logs. Review any lines you want to share and remove personal paths, project names, and credentials before attaching them. The template is copied locally. Share it using the support channel where you normally report a problem.
+Use **Help → Open logs folder** to find the local logs. Review any lines you want to share and remove personal paths, project names, and credentials before attaching them. **Help → Save diagnostic bundle…** puts the logs and the facts of this build and its sessions in one zip file, with the names you gave and the places on your computer hidden. It shows what goes in before you choose where to save it.
+
+Nothing is sent for you: report the problem in an [issue](https://github.com/harady/oyakata/issues), with what you chose to attach.

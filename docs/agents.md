@@ -8,7 +8,7 @@ How much Oyakata can show for an agent depends on the agent. There are three lev
 | --- | --- |
 | **Chat and terminal** | The session can be shown as a chat or as its terminal (both are views of the same running agent). Its status, model, permission mode and usage are read from the agent itself. A restart goes on with the same conversation. |
 | **Chat or terminal** | The session starts in a terminal, or as a chat with no terminal, using the agent's own protocol for editors (the Agent Client Protocol). Its status is shown (told by the agent's hooks where it has them, otherwise estimated from the terminal), and so is its usage. What a restart continues depends on the agent. |
-| **Terminal only** | The session runs in a terminal. Its status is a guess from the terminal output (working after you press Enter, quiet once the output stops for a few seconds), a restart does not continue the conversation, and there is no chat view or model options. |
+| **Terminal only** | The session runs in a terminal. Its status is a guess from the terminal output (**Working** after you press Enter, **Done** once the output stops for a few seconds), a restart does not continue the conversation, and there is no chat view or model options. |
 
 A program in the third level is offered in the new session list once it is found on this computer. A program that is not on this computer's path is not listed.
 
