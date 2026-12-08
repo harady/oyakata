@@ -32,7 +32,10 @@ export function keptFromPages(url: string, appFolder: string): boolean {
  * file, so an address in it that starts with `//` (an image in a diagram a reply draws, say) is
  * one, and the page's content security policy lets it through: its `'self'` covers every file.
  * The app's browser, where a person opens what they choose, has a session of its own and is left as it is.
- * This is the session's only request listener: Electron keeps one.
+ *
+ * Electron keeps one such listener for a session: one set later for the app's session replaces
+ * this one, and the guard is gone. Anything else that must see the app's requests goes here, into
+ * this one listener.
  */
 export function keepOffOtherComputers(pages: Session, appFolder: string): void {
   pages.webRequest.onBeforeRequest((details, answer) => answer({ cancel: keptFromPages(details.url, appFolder) }))

@@ -324,7 +324,8 @@ app.whenReady().then(async () => {
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   protocol.handle(CHAT_IMAGE_SCHEME, (request) => serveChatImage(request.url, request.headers.get('origin')))
-  // Before any window: what a reply shows never reaches another computer's files.
+  // Before any window: what a reply shows never reaches another computer's files. It is the
+  // session's one request listener: no other may be set for it (it would replace this one).
   keepOffOtherComputers(session.defaultSession, app.getAppPath())
   // Old images are removed once the app has settled, out of the way of its start.
   setTimeout(() => pruneChatImages(), 60_000).unref()
