@@ -21,6 +21,7 @@ import { FollowLatest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
 import { chatTerminal } from './chatTerminal'
 import { t } from './i18n'
+import { requestDetail, standIn } from './ownWords'
 
 /** The least and the most time between the steps of an answer typed into the agent's selector. */
 const STEP_MIN_MS = 250
@@ -498,20 +499,20 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
         ].join('\n'),
         ...(request.detail ? [t('Reason: {reason}', { reason: request.detail })] : []),
       ].join('\n\n')
-    : request.detail
+    : requestDetail(request, t)
   // The bold tool name sits inside the sentence, so the translated sentence is split at it.
   const [wantsBefore, wantsAfter] = t('{agent} wants to use {tool}', { agent: label, tool: '{tool}' }).split('{tool}')
   return (
-    <div className="approval" role="alertdialog" aria-label={permissions ? permissionTitle : t('{agent} asks to use {tool}', { agent: label, tool: request.toolName })}>
+    <div className="approval" role="alertdialog" aria-label={permissions ? permissionTitle : t('{agent} asks to use {tool}', { agent: label, tool: standIn(request.toolName, t) })}>
       <div className="approval-head">
         <span className="approval-mark" aria-hidden>
           !
         </span>
         {permissions ? <b>{permissionTitle}</b> : <span>
           {wantsBefore}
-          <b>{request.toolName}</b>
+          <b>{standIn(request.toolName, t)}</b>
           {wantsAfter}
-          {request.summary && !oneLine && <span className="approval-summary"> — {request.summary}</span>}
+          {request.summary && !oneLine && <span className="approval-summary"> — {standIn(request.summary, t)}</span>}
         </span>}
       </div>
       {detail && <pre className="approval-detail">{detail}</pre>}

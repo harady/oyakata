@@ -3,13 +3,16 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { FOLDER_NOT_TRUSTED, permissionChoices, STATUS_LABEL, STATUS_SHORT_LABEL, VENDORS, windowLabel } from '@oyakata/core'
 import { ja } from './renderer/src/i18n.ja.ts'
+import { STAND_INS } from './renderer/src/ownWords.ts'
 
 // Every text the screens pass to t('…') needs a Japanese translation: a text with none shows in
 // English in the middle of a Japanese screen, and nothing else notices.
 //
 // Only a plain string written inside the call is checked (t('…'), t("…") or a template with no
-// ${…}). A text put together in code, or chosen by a condition, is not seen here.
+// ${…}). A text put together in code, or chosen by a condition, is not seen here, so the words
+// that reach a screen from outside it are listed by the second test.
 
 const SOURCE = fileURLToPath(new URL('./renderer/src', import.meta.url))
 
@@ -48,6 +51,26 @@ test('every text a screen passes to t() has a Japanese translation', () => {
     }
   }
   assert.deepEqual([...missing].sort(), [])
+})
+
+test('the words core and the main process hand to a screen have a Japanese translation', () => {
+  // What the main process says when a reading or a check fails.
+  const said = (file: string, pattern: RegExp): string[] => {
+    const found = [...readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8').matchAll(pattern)].map((m) => m[1]!)
+    assert.ok(found.length > 0, `nothing found in ${file}: update the pattern`)
+    return found
+  }
+  const texts = [
+    ...Object.values(STATUS_LABEL),
+    ...Object.values(STATUS_SHORT_LABEL),
+    ...VENDORS.flatMap((v) => permissionChoices(v.id).flatMap((p) => [p.label, p.detail])),
+    ...[null, 1440, 10080].map(windowLabel),
+    FOLDER_NOT_TRUSTED,
+    ...STAND_INS,
+    ...said('./main/usage.ts', /(?:stale\('\w+', |unavailable\()'([^'\n]+)'/g),
+    ...said('./main/agentCheck.ts', /detail: '([^'\n]+)'/g),
+  ]
+  assert.deepEqual([...new Set(texts.filter((text) => !(text in ja)))].sort(), [])
 })
 
 test('a text left in English on purpose is still used and still has no translation', () => {
