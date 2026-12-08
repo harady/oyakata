@@ -615,6 +615,19 @@ export function claudeStreamPlan(session: Session, newId: string): { start: Clau
   return { start: { sessionId: newId, ...(options ? { options } : {}) }, resumed: false, assignedId: newId }
 }
 
+// Claude Code gives up a resume into a worktree it could not check just then (on a busy computer,
+// say), keeps the conversation as it was, and says to run it again.
+const RESUME_NOT_CHECKED = /could not verify worktree .+ for this resume, so the resume was aborted/
+const RESUME_AGAIN_MS = [5_000, 15_000, 45_000]
+
+/**
+ * How long to wait before starting a chat again after its process ended saying `error`, having
+ * done so `tries` times in a row; null: it is not started again.
+ */
+export function claudeResumeAgainMs(error: string | undefined, tries: number): number | null {
+  return error && RESUME_NOT_CHECKED.test(error) ? (RESUME_AGAIN_MS[tries] ?? null) : null
+}
+
 // --- Asked in the stream, answered from the chat ---
 
 /** What the stream asks the user, as the chat's approvals show it. */
