@@ -8,7 +8,7 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 
 - An empty box recalls your previous message with the **Up arrow**.
 - When the box suggests a next prompt (shown in grey), **Tab** or the **Right arrow** accepts it.
-- Type `/` to list the agent's commands and skills, and `@` to mention a file in the session's folder. Arrows move, **Enter** or **Tab** picks, **Esc** closes the list.
+- Type `/` to list the agent's commands and skills, and `@` to mention a file in the session's folder. Arrows move, **Enter** or **Tab** picks, **Esc** closes the list. In a Claude chat with no terminal, the list also has the skills Claude Code says it takes when it starts: its bundled ones, and those of its plugins and MCP servers.
 - The **＋** menu in the box attaches files or photos, opens either list, and asks a side question that does not enter the main conversation.
 - Hover over a message to see the exact date and time it was sent.
 

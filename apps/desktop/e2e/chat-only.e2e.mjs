@@ -170,6 +170,16 @@ if (!args.includes('-p')) {
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
         continue
       }
+      // Its hello is answered with what it takes: its built-in commands, and a plugin's skill.
+      if (m.type === 'control_request' && m.request.subtype === 'initialize') {
+        const commands = [
+          { name: 'compact', description: 'Free up context', argumentHint: '', builtin: true },
+          { name: 'model', description: 'Set the AI model', argumentHint: '<model>', builtin: true },
+          { name: 'stand-in:helper', description: '(stand-in) Helps with the stand-in work', argumentHint: '<what>' },
+        ]
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands, models: [] } } })
+        continue
+      }
       if (m.type === 'control_request' && m.request.subtype === 'stop_task') {
         appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
         if (++stops === 1) {
@@ -505,6 +515,12 @@ try {
   const listed = await picker.locator('.picker-label').allInnerTexts().catch(() => [])
   check('/ offers the commands that work in a chat', listed.includes('/compact'), listed.join(' '))
   check('and none that opens its own screen (the chips do those)', !listed.includes('/model') && !listed.includes('/config') && !listed.includes('/permissions'), listed.join(' '))
+  // What Claude Code said it takes when it started: its plugins' and MCP servers' skills too.
+  await box.type('stand')
+  const pluginSkill = picker.locator('[role="option"]', { hasText: '/stand-in:helper' })
+  check('/ offers the skills Claude Code said it takes, a plugin’s among them', await until(async () => (await pluginSkill.count()) === 1), (await picker.locator('.picker-label').allInnerTexts().catch(() => [])).join(' '))
+  check('with what they do', ((await pluginSkill.innerText().catch(() => '')).includes('Helps with the stand-in work')))
+  await box.fill('/')
   // A resting pointer under the list does not take the choice from the keys; a moving one does.
   const options = picker.locator('[role="option"]')
   if ((await options.count()) > 2) {

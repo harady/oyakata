@@ -28,6 +28,7 @@ import { isValidVendorSessionId } from './resume.ts'
 import { vendorSupports } from './vendorAbilities.ts'
 import { claudeTaskAgentText, claudeTaskShellFile, claudeTaskSystemEvents, type ClaudeTaskEvent } from './claudeTasks.ts'
 import { commandWords } from './pipeCommand.ts'
+import { opensOwnScreen, type CommandItem } from './composerPicker.ts'
 
 /** What one line of Claude Code's stream-json output says, as far as the app needs. */
 export type ClaudeStreamEvent =
@@ -98,6 +99,11 @@ export type ClaudeStreamEvent =
   /** The answer to a request the app sent. */
   /** `autoCompactWindow` comes with the answer about the context (see claudeContextUsageLine). */
   | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; autoCompactWindow?: number }
+  /**
+   * The skills and commands it takes (its bundled skills, the user's, its plugins', its MCP
+   * servers'), from its answer to the hello (see claudeInitializeLine and claudeSessionCommands).
+   */
+  | { kind: 'commands'; commands: CommandItem[] }
 
 const MAX_LINE = 4_000_000
 
@@ -199,9 +205,41 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
   if (r.subtype === 'success') {
     // The answer about the context: the window Claude Code counts "how full" against is its `maxTokens`.
     const window = isRecord(r.response) && num(r.response.rawMaxTokens) ? num(r.response.maxTokens) : undefined
-    return [{ kind: 'control-response', requestId, ok: true, ...(window ? { autoCompactWindow: window } : {}) }]
+    const answered: ClaudeStreamEvent[] = [{ kind: 'control-response', requestId, ok: true, ...(window ? { autoCompactWindow: window } : {}) }]
+    if (isRecord(r.response) && Array.isArray(r.response.commands)) answered.push({ kind: 'commands', commands: claudeSessionCommands(r.response.commands) })
+    return answered
   }
   return [{ kind: 'control-response', requestId, ok: false, error: str(r.error) ?? 'Failed' }]
+}
+
+/** At most this many are kept, and so much of each one's description. */
+const COMMANDS_LIMIT = 1000
+const DESCRIPTION_LIMIT = 1000
+
+/**
+ * The commands in Claude Code's answer to the hello: in its stream mode, those that work there,
+ * its bundled skills, the user's, its plugins' and its MCP servers' among them. Left out are the
+ * names it keeps for itself (`__…`) and those that open a screen of its own (see opensOwnScreen);
+ * the app's list of built-in ones (builtInCommands) is offered before these. A skill says what it
+ * does in its menu's words when it has them; what is added after a description to say where it
+ * comes from (` (user)`) is dropped, as the same skill read from disk has none.
+ */
+export function claudeSessionCommands(list: readonly unknown[]): CommandItem[] {
+  const out: CommandItem[] = []
+  for (const c of list) {
+    if (out.length >= COMMANDS_LIMIT) break
+    if (!isRecord(c)) continue
+    const name = str(c.name)?.trim()
+    if (!name || name.startsWith('__') || /\s/.test(name) || opensOwnScreen('claude', name)) continue
+    let description = str(c.menuDescription) ?? str(c.description)
+    const ending = str(c.descriptionEnding)
+    if (description && ending && description.endsWith(ending)) description = description.slice(0, -ending.length)
+    description = description?.trim().slice(0, DESCRIPTION_LIMIT)
+    // A built-in one with no menu of its own is a command; the rest are skills.
+    const kind = c.builtin === true && c.menuDescription === undefined ? 'command' : 'skill'
+    out.push({ name, ...(description ? { description } : {}), kind })
+  }
+  return out
 }
 
 function turnEnd(o: Record<string, unknown>): ClaudeStreamEvent {

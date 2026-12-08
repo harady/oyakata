@@ -674,8 +674,11 @@ export interface OyakataApi {
   fileExists(path: string, cwd?: string): Promise<boolean>
   /** An editor-readable file in the session that names it, as an absolute path. */
   chatEditorPath(path: string, cwd: string): Promise<string | null>
-  /** An agent's commands and skills on disk, for the user and for a folder. */
-  composerCommands(vendor: string, cwd: string): Promise<CommandItem[]>
+  /**
+   * An agent's commands and skills on disk, for the user and for a folder; with a session that
+   * runs as a chat with no terminal, first those it said it takes (its plugins' and MCP servers').
+   */
+  composerCommands(vendor: string, cwd: string, sessionId?: string): Promise<CommandItem[]>
   /** A folder's files, relative to it. */
   composerFiles(cwd: string): Promise<string[]>
   findFileContents(folder: string, query: string): Promise<FileContentSearch>
