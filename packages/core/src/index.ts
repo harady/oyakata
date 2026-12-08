@@ -23,6 +23,8 @@ export interface Session {
   titleSince?: number
   /** An automatic title that may follow the name of the Codex conversation. */
   titleTracksCodex?: true
+  /** The tab's name is the one its ACP agent gave the conversation, and follows the next one. */
+  titleTracksAgent?: true
   /** The last name seen given with Claude Code's `/rename`, so seeing it again changes nothing. */
   chosenName?: string
   createdAt: number
@@ -193,7 +195,7 @@ import { parsePageNotes, type PageNote } from './pageNotes.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
-import { acpAgentArgs, acpStartLaunch } from './acpAgents.ts'
+import { acpAgentArgs, acpStartLaunch, usesAcp } from './acpAgents.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
 import { newSessionViewFields, parseSettings, windowsShellPreset, withoutForbiddenPermission, type AppSettings, type WindowsShellPreset } from './settings.ts'
 import {
@@ -600,6 +602,8 @@ export function startDraft(
         ...(s.vendor === 'codex' ? { titleTracksCodex: true } : {}),
         ...newSessionViewFields(state.settings, s.vendor, input.view),
       }
+      // The name taken from the first message gives way to the title an ACP agent gives the conversation.
+      if (usesAcp(next)) next.titleTracksAgent = true
       // Started in a worktree made for it: it runs there, and keeps which repository and branch it is.
       if (input.worktree) {
         const { cwd, ...worktree } = input.worktree
@@ -641,6 +645,16 @@ export function renameSession(state: AppState, id: string, title: string, at: nu
   const name = cleanName(title)
   if (!name) return state
   return { ...state, sessions: state.sessions.map((s) => (s.id === id ? { ...s, title: name, titleSince: at } : s)) }
+}
+
+/** An ACP agent's title for its conversation names the tab, until the user gives it a name of its own. */
+export function applyAgentTitle(state: AppState, id: string, raw: string): AppState {
+  const title = cleanName(raw)
+  const session = state.sessions.find((s) => s.id === id)
+  if (!title || !session || session.draft || session.titleSince || title === session.title) return state
+  // A name of unknown origin (one `oyakata session new --name` gave) is kept.
+  if (!session.titleTracksAgent && session.title !== defaultTitle(session.vendor, session.cwd)) return state
+  return { ...state, sessions: state.sessions.map((s) => (s.id === id ? { ...s, title, titleTracksAgent: true as const } : s)) }
 }
 
 /** Sets what a session is doing now (`oyakata session note`), or takes it away (an empty note). */
@@ -787,7 +801,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -816,6 +830,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (typeof foldedAt === 'number' && Number.isFinite(foldedAt) && foldedAt > 0) out.foldedAt = foldedAt
     if (typeof titleSince === 'number' && Number.isFinite(titleSince) && titleSince > 0) out.titleSince = titleSince
     if (out.vendor === 'codex' && titleTracksCodex === true) out.titleTracksCodex = true
+    if (titleTracksAgent === true) out.titleTracksAgent = true
     if (typeof chosenName === 'string' && cleanName(chosenName)) out.chosenName = cleanName(chosenName)
     if (typeof startedBy === 'string' && cleanName(startedBy)) out.startedBy = cleanName(startedBy)
     if (typeof startedById === 'string' && /^[\w-]{1,100}$/.test(startedById) && out.startedBy) out.startedById = startedById

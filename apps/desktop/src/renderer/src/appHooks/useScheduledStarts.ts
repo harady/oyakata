@@ -2,6 +2,7 @@ import { useEffect, useRef, type RefObject } from 'react'
 import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, worktreeOptions, launchToStartAfterReading, addStartedSession, type ScheduledTask, type AppState } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
+import { noteOlderBase } from '../worktreeSetupBar'
 import { setUpWorktree } from './setUpWorktree'
 
 export function useScheduledStarts(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void) {
@@ -41,11 +42,13 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     if ((await window.oyakata.missingFolders([task.cwd])).length) return { ok: false, error: `The folder is not there: ${task.cwd}` }
     let cwd = task.cwd
     let worktree: SessionWorktree | undefined
+    let olderBase: string | undefined
     if (task.worktree) {
       const made = await window.oyakata.createWorktree(cwd, worktreeOptions(stateRef.current?.settings))
       if (!made.ok) return { ok: false, error: `Could not create the worktree: ${made.error}` }
       worktree = { root: made.root, path: made.path, branch: made.branch }
       cwd = made.cwd
+      olderBase = made.olderBase
     } else {
       worktree = (await window.oyakata.worktreeOf(cwd)) ?? undefined
     }
@@ -62,6 +65,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now(), view }
     const { session } = addStartedSession(stateRef.current ?? current, '', input)
     update((s) => addStartedSession(s, '', input).state)
+    if (olderBase) noteOlderBase(session.id, olderBase)
     window.oyakata.setUnread(session.id, true)
     if (task.worktree && worktree) setUpWorktree(stateRef, update, session.id, worktree, task.cwd)
     terminals.startHidden(session)

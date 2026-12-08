@@ -1053,6 +1053,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Sending…': '送信中…',
   // A new worktree's setup command.
   'The setup command failed.': '準備のコマンドが失敗しました。',
+  'Could not fetch {branch}: the worktree starts from the copy fetched earlier.': '{branch} を取り寄せられませんでした。作業ブランチは、前に取り寄せた写しから始まります。',
   'The agent starts once the setup command has finished.': '準備のコマンドが終わったら、エージェントを起こします。',
   'Run it again': 'もう一度',
   'Start the agent anyway': 'このまま起こす',
