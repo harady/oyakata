@@ -1438,11 +1438,11 @@ export const ja: Readonly<Record<string, string>> = {
   'resuming the previous conversation': '前の会話を再開しています',
   'Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.': '親方が再起動したため、作業が途中で止まりました。止まったところから続けてください。',
   'Could not start: {error}': '起動できませんでした：{error}',
-  'Oyakata could not send the first message: the agent did not get ready': 'Oyakata は最初のメッセージを送れませんでした：エージェントの準備ができませんでした',
-  'Oyakata sends the first message once this is answered': 'これに答えると、Oyakata が最初のメッセージを送ります',
+  'Oyakata could not send the first message: the agent did not get ready': '親方は最初のメッセージを送れませんでした：エージェントの準備ができませんでした',
+  'Oyakata sends the first message once this is answered': 'これに答えると、親方が最初のメッセージを送ります',
   'Oyakata is holding a message from another session: words are left in the box': '親方は他のセッションからの便りを預かっています：欄に文が残っています',
   'Oyakata did not send the first message: the session was typed in after the question was answered':
-    'Oyakata は最初のメッセージを送りませんでした：答えたあとに、このセッションに入力があったためです',
+    '親方は最初のメッセージを送りませんでした：答えたあとに、このセッションに入力があったためです',
 
   // Usage bar
   'No limits reported': '上限の情報がありません',
@@ -1457,7 +1457,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Sign in from a session, then refresh.': 'セッションからサインインしてから、読み直してください。',
   'This sign-in reports no subscription limits (an API key, for example).': 'このサインインでは、サブスクリプションの上限が知らされません（API キーなど）。',
   'Claude Code reports usage to Oyakata sessions after each reply. Start or continue a Claude session.':
-    'Claude Code は返事のたびに、Oyakata のセッションへ使用量を知らせます。Claude のセッションを始めるか、続けてください。',
+    'Claude Code は返事のたびに、親方のセッションへ使用量を知らせます。Claude のセッションを始めるか、続けてください。',
   'The last reading could not be taken.': '最後の読み取りができませんでした。',
   'Subscription usage. Click for details.': 'サブスクリプションの使用量。クリックで詳しく見られます。',
   'Subscription usage': 'サブスクリプションの使用量',
