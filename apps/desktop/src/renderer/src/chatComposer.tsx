@@ -100,6 +100,14 @@ export function Composer(props: {
   const keepPasteInline = useRef(false)
   const running = RUNNING.includes(status)
   const label = vendorById(session.vendor).label
+  // Why it ended comes after the status saying that it did: drawn again when it comes.
+  const [, setEndings] = useState(0)
+  useEffect(() => {
+    if (chatTerminal().remote) return
+    return window.oyakata.onExit((id) => {
+      if (id === session.id) setEndings((n) => n + 1)
+    })
+  }, [session.id])
   const stoppedError = running ? undefined : chatTerminal().exitError(session.id)
   const approval = approvals.useApproval(session.id)
   const plan = approval?.plan === undefined ? props.plan : undefined
