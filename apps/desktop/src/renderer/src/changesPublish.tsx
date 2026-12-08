@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { commandKey } from '@oyakata/core'
 import type { ChangesPublishState, PublishResult, PullRequestDraft } from '../../shared/api'
 import { t } from './i18n'
 
@@ -122,7 +123,7 @@ function PublishDialog({ folder, action, onClose, onDone }: {
           <textarea autoFocus rows={4} maxLength={16000} value={message} disabled={busy}
             onChange={(event) => setMessage(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && event.ctrlKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+              if (event.key === 'Enter' && commandKey(event) && !event.nativeEvent.isComposing && event.keyCode !== 229) {
                 event.preventDefault()
                 event.currentTarget.form?.requestSubmit()
               }

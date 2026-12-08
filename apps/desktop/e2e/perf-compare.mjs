@@ -5,6 +5,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { BUSY_PERCENT, watchOtherLoad } from './other-load.mjs'
 import { wrapHeavy } from './turn.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -13,6 +14,11 @@ const inTurn = join(project, 'scripts', 'in-turn.mjs')
 const QUIET_MS = 30_000
 const MAX_CPU = 35
 const CHANGE_THRESHOLD = 20
+/** A run measured while other programs were busy is measured again, at most this often in all. */
+const ATTEMPTS = 3
+/** The longest wait for other programs before one run, and before all of them together. */
+const WAIT_ONE_MS = 15 * 60_000
+const WAIT_ALL_MS = 45 * 60_000
 const MAIN_SAMPLE = 'PERF-SAMPLE\t'
 const LOAD_SAMPLE = 'PERF-LOAD-SAMPLE\t'
 const METRICS = [
@@ -40,7 +46,11 @@ defaults to HEAD. The executable form uses two unpacked Windows distributions, b
 with -c.electronFuses.enableNodeCliInspectArguments=true (a release build opens no debugger).
 The default is two runs per build, alternating previous and candidate. Before each run
 the turn gate waits for at least 30 seconds below 35% CPU with enough free memory.
-Changes of more than 20% are marked in the table. Baseline files are left as they are.`
+Changes of more than 20% are marked in the table. Baseline files are left as they are.
+
+On Windows it also records how much of the processors other programs used during each run.
+A run where they used more than ${BUSY_PERCENT}% for over a quarter of the time is measured again once they
+are quiet, up to ${ATTEMPTS} times; if it never gets a quiet run, the comparison is marked unreliable.`
 
 function run(command, args, cwd, capture = false) {
   const child = spawnSync(command, args, { cwd, encoding: 'utf8', stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit', windowsHide: true })
@@ -170,6 +180,45 @@ function report(previous, candidate) {
   }
 }
 
+/**
+ * One run of a build, measured again while other programs make it unreliable. Each attempt is
+ * added to `loads`. Waiting stops when the time kept for it in `budget` is used up.
+ */
+async function measureQuietly(target, name, monitor, budget, loads) {
+  for (let attempt = 1; ; attempt++) {
+    if (monitor) {
+      const from = Date.now()
+      const quiet = await monitor.quiet(Math.min(WAIT_ONE_MS, budget.left))
+      budget.left = Math.max(0, budget.left - (Date.now() - from))
+      if (!quiet) console.log(`${name}: measuring without a quiet moment from other programs`)
+    }
+    const stop = monitor?.record()
+    const sample = await measure(target)
+    const load = stop?.() ?? null
+    const again = load?.busy && attempt < ATTEMPTS
+    loads.push({ name, load, again })
+    if (!again) return sample
+    console.log(`${name}: other programs used ${load.other.toFixed(0)}% of the processors (${load.top.name}); measuring again`)
+  }
+}
+
+function reportLoad(loads) {
+  console.log('\n| Run | Whole computer CPU | Other programs (middle) | Other programs (most) | Busiest other program | Reliable |')
+  console.log('| --- | ---: | ---: | ---: | --- | --- |')
+  const percent = (value) => `${value.toFixed(0)}%`
+  for (const { name, load, again } of loads) {
+    if (!load) console.log(`| ${name} | — | — | — | — | Not recorded |`)
+    else {
+      const verdict = !load.busy ? 'Yes' : again ? 'No, measured again' : 'No, kept'
+      console.log(`| ${name} | ${percent(load.whole)} | ${percent(load.other)} | ${percent(load.max)} | ${load.top.name} ${percent(load.top.percent)} | ${verdict} |`)
+    }
+  }
+  const kept = loads.filter(({ load, again }) => load?.busy && !again)
+  if (kept.length) {
+    console.log(`\nUnreliable: ${kept.map(({ name }) => name).join(', ')} measured while other programs used more than ${BUSY_PERCENT}% of the processors. Compare again when the computer is free.`)
+  }
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -195,14 +244,23 @@ async function main() {
     ? [unpackedExe(values['previous-exe']), unpackedExe(values['candidate-exe'])]
     : buildTargets(values.previous, values.candidate ?? 'HEAD')
   const measurements = targets.map((target, index) => ({ ...target, side: index === 0 ? 'Previous' : 'Candidate', samples: [] }))
-  for (let round = 1; round <= runs; round++) {
-    for (const target of measurements) {
-      console.log(`\n${target.side} ${round}/${runs}: ${target.label}`)
-      target.samples.push(await measure(target))
+  const monitor = watchOtherLoad()
+  const budget = { left: WAIT_ALL_MS }
+  const loads = []
+  try {
+    for (let round = 1; round <= runs; round++) {
+      for (const target of measurements) {
+        const name = `${target.side} ${round}/${runs}`
+        console.log(`\n${name}: ${target.label}`)
+        target.samples.push(await measureQuietly(target, name, monitor, budget, loads))
+      }
     }
+  } finally {
+    monitor?.stop()
   }
   console.log(`\nPrevious: ${targets[0].label}\nCandidate: ${targets[1].label}`)
   report(measurements[0].samples, measurements[1].samples)
+  reportLoad(loads)
 }
 
 process.on('SIGINT', () => process.exit(130))

@@ -61,6 +61,11 @@ export function forgetGoOn(sessionId: string): void {
   goOnGiven.delete(sessionId)
 }
 
+/** A start that ended before its agent read anything: the next one is asked to go on instead. */
+export function interruptedStill(id: string): void {
+  void interruptedAtStart?.then((ids) => ids.add(id))
+}
+
 /** A session taken away is not continued from the last time the app went away, if it was working then. */
 export function forgetInterrupted(id: string): void {
   // (The main process forgets it from its own list once the state no longer lists it.)

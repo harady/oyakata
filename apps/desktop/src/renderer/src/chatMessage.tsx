@@ -8,6 +8,7 @@ import { CopyTextButton, MessageText } from './chatMarkdown'
 import { chatTerminal } from './chatTerminal'
 import { ChatImage, LineCounts, ThinkingRow, ToolRow } from './chatToolRows'
 import { t } from './i18n'
+import { standIn } from './ownWords'
 import { SessionMailCard } from './sessionMailCard'
 import { agoText } from './usage'
 
@@ -221,6 +222,6 @@ export function ChatMessage(props: { item: ChatItem }) {
         )
       }
       // Printed by a command such as /rename, in columns at times, so kept in a fixed-width face.
-      return <pre className={`chat-command-output${item.isError ? ' error' : ''}`}>{item.text}</pre>
+      return <pre className={`chat-command-output${item.isError ? ' error' : ''}`}>{item.isError ? standIn(item.text, t) : item.text}</pre>
   }
 }

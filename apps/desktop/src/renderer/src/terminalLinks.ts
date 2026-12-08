@@ -1,5 +1,5 @@
 import type { IBufferLine, ILink, Terminal } from '@xterm/xterm'
-import { findPathsInLine, type Session } from '@oyakata/core'
+import { keysForPlatform, findPathsInLine, type Session } from '@oyakata/core'
 import { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink } from './chatTerminal'
 import { t } from './i18n'
 import { openFile } from './files'
@@ -65,10 +65,10 @@ export function openTerminalLink(link: TerminalLink): void {
 export function pointAt(host: HTMLElement, e: MouseEvent | null, link: TerminalLink | null): void {
   hovered = e ? link : null
   if (!e) host.title = ''
-  else if (link?.kind !== 'url' || !/^https?:\/\//i.test(link.target)) host.title = t('Ctrl+click to open')
+  else if (link?.kind !== 'url' || !/^https?:\/\//i.test(link.target)) host.title = keysForPlatform(t('Ctrl+click to open'))
   else {
     const action = settingsSource()?.terminalUrlClick
-    host.title = t(action === 'open' ? 'Click to open' : action === 'modifier' ? 'Ctrl+click to open' : 'Click for link actions')
+    host.title = keysForPlatform(t(action === 'open' ? 'Click to open' : action === 'modifier' ? 'Ctrl+click to open' : 'Click for link actions'))
   }
 }
 

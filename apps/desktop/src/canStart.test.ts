@@ -33,7 +33,8 @@ test('on macOS and Linux, a program is here when a folder of PATH has it as a fi
   }
 })
 
-test('on Windows, only a file the shell can run counts: a script or a shim with no ending is not started', () => {
+// Only on Windows: it finds `agent.cmd` for `.CMD`, as its file system takes names in either case.
+test('on Windows, only a file the shell can run counts: a script or a shim with no ending is not started', { skip: process.platform !== 'win32' }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-can-start-win-'))
   try {
     for (const name of ['agent.cmd', 'agent.ps1', 'tool', 'tool.cmd', 'plain.ps1', 'bare']) writeFileSync(join(dir, name), '')

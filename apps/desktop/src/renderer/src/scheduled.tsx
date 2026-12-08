@@ -22,6 +22,7 @@ import {
 import type { WorktreeList } from '../../shared/api'
 import { LaunchOptionFields, useAgentCheck } from './agents'
 import { t } from './i18n'
+import { runDetail } from './ownWords'
 
 type Kind = Schedule['kind']
 const KINDS: Kind[] = ['hourly', 'daily', 'weekdays', 'weekly', 'cron', 'manual']
@@ -453,7 +454,7 @@ export function ScheduledPage(props: {
                     <span className="sr-when">{new Date(r.dueAt).toLocaleString()}</span>
                     <span className="sr-what">
                       {t(RUN_WORDS[r.status])}
-                      {r.detail ? ` (${r.detail})` : ''}
+                      {r.detail ? ` (${runDetail(r.detail, t)})` : ''}
                     </span>
                     {r.sessionId && (
                       <button className="link-button" onClick={() => props.onOpenSession(r.sessionId!)}>

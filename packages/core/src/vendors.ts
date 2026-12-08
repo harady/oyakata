@@ -72,10 +72,10 @@ export const VENDORS: readonly Vendor[] = [
   { id: 'claude', label: 'Claude', program: 'Claude Code', command: 'claude', setupUrl: 'https://code.claude.com/docs/en/setup', usageUrl: 'https://claude.ai/code#settings/usage', signIn: 'claude',
     // https://code.claude.com/docs/en/setup
     install: { windows: 'irm https://claude.ai/install.ps1 | iex', others: 'curl -fsSL https://claude.ai/install.sh | bash' } },
-  { id: 'codex', label: 'Codex', command: 'codex', setupUrl: 'https://learn.chatgpt.com/docs/codex/cli', usageUrl: 'https://chatgpt.com/codex/settings/usage', signIn: 'codex login',
+  { id: 'codex', label: 'Codex', command: 'codex', setupUrl: 'https://learn.chatgpt.com/docs/codex/cli', usageUrl: 'https://chatgpt.com/settings/usage?tab=overview', signIn: 'codex login',
     // https://learn.chatgpt.com/docs/codex/cli
     install: { windows: 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"', others: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh' } },
-  { id: 'grok', label: 'Grok Build', command: 'grok', setupUrl: 'https://docs.grok.com/build/overview', usageUrl: 'https://grok.com/dashboard', signIn: 'grok',
+  { id: 'grok', label: 'Grok Build', command: 'grok', setupUrl: 'https://docs.grok.com/build/overview', usageUrl: 'https://grok.com/?_s=usage', signIn: 'grok',
     // https://docs.grok.com/build/overview
     install: { windows: 'irm https://x.ai/cli/unified/install.ps1 | iex', others: 'curl -fsSL https://x.ai/cli/unified/install.sh | bash' } },
   { id: 'antigravity', label: 'Antigravity', command: 'agy', setupUrl: 'https://antigravity.google/docs/cli/install', signIn: 'agy',

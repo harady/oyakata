@@ -1,7 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isTerminalYenKey } from './keyboardShortcuts.ts'
+import { commandKey, isTerminalYenKey, keysForPlatform, pressedKeys } from './keyboardShortcuts.ts'
 import { closeOtherTabs, closeTabsBeside, findPane, matchShortcut, matchShortcutWith, normalizeKeyCombo, parseSettings, shortcutKeysTakenBy, updateSettings, validShortcutKeyChoices, pane, repeatsWhileHeld, SHORTCUTS, setPaneSession, tabsOf, type KeyPress, type LayoutNode } from './index.ts'
+
+// The checks that name no platform are of Ctrl keyboards. Node gives a navigator too, which on a Mac
+// says so (isMac), so they would read Cmd for Ctrl there: this one says it is not a Mac.
+Object.defineProperty(globalThis, 'navigator', { value: { platform: 'Win32' }, configurable: true })
 
 const press = (key: string, code: string, mods: Partial<KeyPress> = {}): KeyPress => ({ key, code, ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, ...mods })
 
@@ -196,4 +200,52 @@ test('on a Mac the Command key does what Ctrl does elsewhere, and Control itself
   assert.equal(matchShortcutWith(cmd('K', 'KeyK', { shiftKey: true }), { closeTab: 'Ctrl+Shift+K' }, true), 'closeTab')
   assert.equal(matchShortcutWith(cmd('w', 'KeyW'), { closeTab: 'Ctrl+Shift+K' }, true), null)
   assert.equal(matchShortcutWith(press('K', 'KeyK', { shiftKey: true }), { closeTab: 'Ctrl+Shift+K' }, true), null)
+})
+
+test('on a Mac tabs still move with Control+Tab, as in Mac browsers, and Cmd+Tab is left to the system', () => {
+  const tab = (mods: Partial<KeyPress>) => press('Tab', 'Tab', mods)
+  assert.equal(matchShortcut(tab({}), true), 'recentTab')
+  assert.equal(matchShortcut(tab({ shiftKey: true }), true), 'previousTab')
+  assert.equal(matchShortcut(tab({ ctrlKey: false, metaKey: true }), true), null)
+  assert.equal(matchShortcut(tab({}), false), 'recentTab')
+})
+
+test('keys the box handles itself take Command on a Mac and Ctrl elsewhere', () => {
+  const keys = (ctrlKey: boolean, metaKey: boolean) => ({ ctrlKey, metaKey })
+  assert.equal(commandKey(keys(false, true), true), true)
+  assert.equal(commandKey(keys(true, false), true), false)
+  assert.equal(commandKey(keys(true, true), true), false)
+  assert.equal(commandKey(keys(true, false), false), true)
+  assert.equal(commandKey(keys(false, true), false), false)
+})
+
+test('keys are shown as the keyboard names them: Cmd for Ctrl on a Mac, but Control+Tab', () => {
+  assert.equal(keysForPlatform('Ctrl+Shift+W', true), 'Cmd+Shift+W')
+  assert.equal(keysForPlatform('Ctrl+Shift+W', false), 'Ctrl+Shift+W')
+  assert.equal(keysForPlatform('Ctrl+Alt+1–9 / Ctrl+Alt+0', true), 'Cmd+Alt+1–9 / Cmd+Alt+0')
+  assert.equal(keysForPlatform('Ctrl+Tab', true), 'Ctrl+Tab')
+  assert.equal(keysForPlatform('Ctrl+Shift+Tab', true), 'Ctrl+Shift+Tab')
+  // The choices the list writes for both keyboards become one.
+  assert.equal(keysForPlatform('Ctrl+L / Cmd+L', true), 'Cmd+L')
+  assert.equal(keysForPlatform('Ctrl+Shift+C / Shift+Cmd+C', true), 'Cmd+Shift+C')
+  assert.equal(keysForPlatform('Ctrl+Shift+C / Shift+Cmd+C', false), 'Ctrl+Shift+C / Shift+Cmd+C')
+  // Inside words, as the tooltips give them (and their translations).
+  assert.equal(keysForPlatform('Ctrl+click to open', true), 'Cmd+click to open')
+  assert.equal(keysForPlatform('Ctrl+クリックで開く', true), 'Cmd+クリックで開く')
+  assert.equal(keysForPlatform('Send now (Ctrl+Shift+Enter)', true), 'Send now (Cmd+Shift+Enter)')
+  // Every row of the sheet reads once on a Mac.
+  for (const s of SHORTCUTS) assert.doesNotMatch(keysForPlatform(s.keys, true), /Ctrl\+(?!(Shift\+)?Tab)/)
+})
+
+test('a press is written as the list writes keys, with Command as its Ctrl on a Mac', () => {
+  const key = (k: string, mods: Partial<KeyPress> = {}) => ({ key: k, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...mods })
+  assert.equal(pressedKeys(key('k', { metaKey: true, shiftKey: true }), true), 'Ctrl+Shift+K')
+  assert.equal(pressedKeys(key('k', { ctrlKey: true, shiftKey: true }), true), 'Shift+K')
+  assert.equal(pressedKeys(key('Tab', { ctrlKey: true }), true), 'Ctrl+Tab')
+  assert.equal(pressedKeys(key('Escape'), true), 'Esc')
+  assert.equal(pressedKeys(key('k', { ctrlKey: true, shiftKey: true }), false), 'Ctrl+Shift+K')
+  assert.equal(pressedKeys(key('k', { metaKey: true }), false), 'Cmd+K')
+  // What it gives is what a choice is stored as.
+  assert.equal(normalizeKeyCombo(pressedKeys(key('k', { metaKey: true, shiftKey: true }), true)), 'Ctrl+Shift+K')
+  assert.equal(normalizeKeyCombo(pressedKeys(key('k', { ctrlKey: true, shiftKey: true }), true)), null)
 })

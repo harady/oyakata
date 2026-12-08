@@ -177,6 +177,8 @@ export function isMac(): boolean {
  */
 function forPlatform(e: KeyPress, mac: boolean): KeyPress | null {
   if (!mac || (!e.ctrlKey && !e.metaKey)) return e
+  // Moving between tabs stays on Control+Tab, as in Mac browsers: Cmd+Tab belongs to the system.
+  if (e.key === 'Tab') return e.ctrlKey && !e.metaKey ? e : null
   // Shift+Cmd+S and Shift+Ctrl+S are both the page picker, on any platform.
   if (e.shiftKey && !e.altKey && e.ctrlKey !== e.metaKey && ascii(e) && e.key.toLowerCase() === 's') return e
   if (e.ctrlKey || !e.metaKey) return null
@@ -191,6 +193,53 @@ function forPlatform(e: KeyPress, mac: boolean): KeyPress | null {
     keyCode: e.keyCode,
     getModifierState: e.getModifierState?.bind(e),
   }
+}
+
+/**
+ * Whether the key that stands for the list's Ctrl is held, and not the other one: Command on a
+ * Mac, Ctrl elsewhere. For the keys a box handles itself (Ctrl+Enter to send, say).
+ */
+export function commandKey(e: Pick<KeyPress, 'ctrlKey' | 'metaKey'>, mac: boolean = isMac()): boolean {
+  return mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
+}
+
+const MODIFIER_ORDER = ['Cmd', 'Ctrl', 'Alt', 'Shift']
+
+/** One combination's modifiers in one order, so `Shift+Cmd+C` and `Cmd+Shift+C` read the same. */
+function orderedCombo(combo: string): string {
+  const parts = combo.split('+')
+  const key = parts.pop() ?? ''
+  if (!parts.every((p) => MODIFIER_ORDER.includes(p))) return combo
+  return [...MODIFIER_ORDER.filter((m) => parts.includes(m)), key].join('+')
+}
+
+/**
+ * Keys as written in the list (or a text that names them), as this computer's keyboard names
+ * them: on a Mac, Cmd for Ctrl, except Control+Tab, which stays. A list of choices
+ * (`Ctrl+L / Cmd+L`) loses the ones that then read the same.
+ */
+export function keysForPlatform(text: string, mac: boolean = isMac()): string {
+  if (!mac) return text
+  const named = text.replace(/\bCtrl\+(?!(Shift\+)?Tab\b)/g, 'Cmd+')
+  if (!named.includes(' / ')) return named
+  const seen = new Set<string>()
+  return named.split(' / ').filter((one) => {
+    const key = orderedCombo(one)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  }).join(' / ')
+}
+
+/**
+ * The keys a press is, as the list writes them (`Ctrl+Shift+K`): on a Mac, Command is the list's
+ * Ctrl, and Control (which the terminal keeps) counts for nothing but Control+Tab.
+ */
+export function pressedKeys(e: Pick<KeyPress, 'key' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>, mac: boolean = isMac()): string {
+  const key = e.key === 'Escape' ? 'Esc' : e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key
+  const ctrl = mac ? e.metaKey || (e.ctrlKey && e.key === 'Tab') : e.ctrlKey
+  const cmd = !mac && e.metaKey
+  return [ctrl && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', cmd && 'Cmd', key].filter(Boolean).join('+')
 }
 
 /** The shortcut a key press is, or null. `mac` says whether Cmd stands for Ctrl (this computer's by default). */
