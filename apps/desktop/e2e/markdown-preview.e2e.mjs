@@ -23,6 +23,8 @@ const filler = Array.from({ length: 60 }, (_, i) => `Line ${i} of the text.\n`).
 writeFileSync(join(work, 'long.md'), `# Guide\n\n**First** needle.\n\n${filler}\n## Second part\n\n${filler}\n### Detail\n\n${filler}\n## Last part\n\nFIRST needle.\n\nSoft wrapped\nphrase.\n\nSpace **around**  formatting.\n\nAcross a separate\n\nparagraph.\n\nHard wrapped  \nline.\n`)
 writeFileSync(join(work, 'flow.md'), '# Flow\n\n```mermaid\ngraph TD\n  A[Start] --> B[Done]\n```\n\nNot finished:\n\n```mermaid\ngraph TD\n  A -->\n```\n')
 writeFileSync(join(work, 'chart.mmd'), 'graph TD\n  X[Begin] --> Y[End]\n')
+// An image in a diagram on another computer: 192.0.2.1 is an address kept for examples, which nothing answers.
+writeFileSync(join(work, 'share-image.md'), '# Picture\n\n```mermaid\ngraph TD\n  A["<img src=\'//192.0.2.1/share/a.png\'> Picture"] --> B[Done]\n```\n')
 writeFileSync(join(work, 'plain.md'), '# Only a heading\n\n---\n\nA rule above, not front matter.\n\n> [!WARNING]\n> Read **before** proceeding.\n\n> Ordinary quote.\n')
 
 writeFileSync(
@@ -131,6 +133,16 @@ try {
   await page.getByRole('button', { name: 'Preview', exact: true }).click({ timeout: 3000 }).catch(() => {})
   check('a mermaid block in a page is drawn as a diagram', await until(page, async () => (await preview.locator('.diagram svg').count()) === 1 && (await preview.locator('.diagram').first().innerText()).includes('Start'), 20000))
   check('one that cannot be drawn shows as its text', await until(page, async () => (await preview.locator('pre', { hasText: 'A -->' }).count()) === 1))
+  // The page is a file, so `//host/…` in it is a file on that computer. It is never fetched: it
+  // fails at once. A diagram waits for its images before it is drawn, so one fetched would hold it
+  // up for some 20 seconds while Windows tried to connect to that computer.
+  await row('share-image.md').click()
+  await page.getByRole('button', { name: 'Preview', exact: true }).click({ timeout: 3000 }).catch(() => {})
+  const shareImage = preview.locator('.diagram img')
+  const withImage = await until(page, async () => (await shareImage.count()) === 1, 10000)
+  const notFetched = withImage && await until(page, () => shareImage.evaluate((img) => img.complete && img.naturalWidth === 0), 3000)
+  check('an image in a diagram from another computer is not fetched', notFetched,
+    withImage ? '' : 'no diagram with its image within 10 s: the drawing waited for the image, or drew none')
   await row('chart.mmd').click()
   check('a .mmd file opens as its diagram', await until(page, async () => (await preview.locator('.diagram svg').count()) === 1 && (await preview.locator('.diagram').first().innerText()).includes('Begin'), 20000))
   const viewport = preview.locator('.diagram-viewport')
