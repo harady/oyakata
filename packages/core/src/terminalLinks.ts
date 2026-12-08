@@ -9,17 +9,20 @@
 /**
  * Kinds of file that run, or open something else, when opened: these are shown in their
  * folder instead of opened. A link in a program's output must not start a program. Scripts
- * are here too: where their language is installed, opening one runs it.
+ * are here too: where their language is installed, opening one runs it. On Windows the list
+ * covers the kinds mail programs commonly refuse to open as attachments.
  */
 const RUNS_WHEN_OPENED = new Set(
   (
     'exe com bat cmd ps1 psm1 psd1 ps1xml psc1 vbs vbe js jse wsf wsh wsc hta msi msp mst msc cpl scr pif lnk url ' +
     'reg inf scf sct shb shs jar application appref-ms gadget settingcontent-ms library-ms search-ms website xll chm ' +
     'msu msix msixbundle appx appxbundle appinstaller diagcab rdp theme themepack deskthemepack searchconnector-ms ' +
-    'jnlp xbap iso img vhd vhdx ' +
+    'jnlp xbap iso img vhd vhdx wsb ins isp hlp cnt hpj mde mdb accde ade adp udl ' +
+    'ps2 ps2xml psc2 psdm1 msh msh1 msh2 mshxml msh1xml msh2xml vb vbp ws bas ' +
+    'grp mcf prf printerexport xnk appcontent-ms vsmacros ' +
     'py pyw pyz pyzw pyc pyo rb rbw pl plx php phar ahk au3 a3x tcl ' +
     'sh bash zsh fish csh ksh command tool app pkg mpkg dmg webloc inetloc fileloc mobileconfig prefpane ' +
-    'desktop appimage run deb rpm flatpakref snap workflow terminal'
+    'action saver osax kext desktop appimage run deb rpm flatpakref snap workflow terminal'
   ).split(' '),
 )
 

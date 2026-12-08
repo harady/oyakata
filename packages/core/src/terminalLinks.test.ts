@@ -7,7 +7,8 @@ test('files that run when opened are told apart from those that are only shown',
     assert.equal(runsWhenOpened(p), true, p)
   }
   // Installers, disk images, remote desktop and theme files, and pages that open another file.
-  for (const p of ['a.msix', 'b.appinstaller', 'c.diagcab', 'd.rdp', 'e.theme', 'f.iso', 'g.vhdx', 'h.webloc', 'i.fileloc', 'j.flatpakref']) {
+  for (const p of ['a.msix', 'b.appinstaller', 'c.diagcab', 'd.rdp', 'e.theme', 'f.iso', 'g.vhdx', 'h.webloc', 'i.fileloc', 'j.flatpakref',
+    'k.wsb', 'l.ins', 'm.hlp', 'n.accde', 'o.udl', 'p.ps2xml', 'q.msh1', 'r.vbp', 's.printerexport', 't.appcontent-ms', 'u.action', 'v.kext']) {
     assert.equal(runsWhenOpened(p), true, p)
   }
   // A stream of a file (Windows), whatever its name ends with.
