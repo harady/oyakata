@@ -1,8 +1,11 @@
-// Makes the app's icons for every system from one square picture (a PNG, 1024 × 1024 at best), with
-// Electron's own image functions, so nothing else needs installing:
+// Makes the app's icons for every system from one square picture (an SVG, or a PNG of 1024 × 1024 at
+// best), with Electron itself, so nothing else needs installing:
 //
-//   pnpm icons path/to/icon-1024.png [--tray path/to/tray-1024.png] [--out <folder>]
+//   pnpm exec electron scripts/icons.cjs <picture> [--small <picture>] [--tray <picture>] [--out <folder>]
 //
+// `pnpm icons` runs it on the pictures in branding/.
+//
+// --small is a simpler picture for the sizes of 32 px and under, where a detailed one turns to mush.
 // --tray is a separate picture for the menu bar (its shape alone, with no base or shadow). Without
 // it the menu bar's shape is taken from the main picture, which only suits one with no base.
 //
@@ -15,15 +18,49 @@
 //
 // The ICO and ICNS files hold PNG pictures, which every Windows and macOS the app runs on reads.
 
-const { app, nativeImage } = require('electron')
-const { mkdirSync, writeFileSync } = require('node:fs')
+const { app, BrowserWindow, nativeImage } = require('electron')
+const { mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const { join, resolve } = require('node:path')
 
+const flag = (name) => {
+  const at = process.argv.indexOf(name)
+  return at > 0 ? resolve(process.argv[at + 1]) : null
+}
 // Elsewhere with --out <folder> (to look at them first).
-const outAt = process.argv.indexOf('--out')
-const out = outAt > 0 ? resolve(process.argv[outAt + 1]) : join(__dirname, '..', 'build')
-const trayAt = process.argv.indexOf('--tray')
-const traySource = trayAt > 0 ? resolve(process.argv[trayAt + 1]) : null
+const out = flag('--out') ?? join(__dirname, '..', 'build')
+const traySource = flag('--tray')
+const smallSource = flag('--small')
+
+/** The picture at `path` (an SVG is drawn at 1024 px); null if it is not a square picture. */
+async function picture(path) {
+  let image
+  if (path.toLowerCase().endsWith('.svg')) {
+    const svg = readFileSync(path).toString('base64')
+    const win = new BrowserWindow({ show: false })
+    await win.loadURL('about:blank')
+    const drawn = await win.webContents.executeJavaScript(`new Promise((done) => {
+      const img = new Image()
+      img.onerror = () => done('')
+      img.onload = () => {
+        if (img.naturalWidth !== img.naturalHeight) return done('')
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 1024
+        canvas.getContext('2d').drawImage(img, 0, 0, 1024, 1024)
+        done(canvas.toDataURL('image/png'))
+      }
+      img.src = 'data:image/svg+xml;base64,${svg}'
+    })`)
+    win.destroy()
+    image = drawn ? nativeImage.createFromDataURL(drawn) : nativeImage.createEmpty()
+  } else image = nativeImage.createFromPath(path)
+  const { width, height } = image.getSize()
+  if (image.isEmpty() || width !== height) {
+    console.error(`Not a square PNG or SVG: ${path}`)
+    return null
+  }
+  if (width < 1024) console.warn(`${path} is ${width} px: 1024 px makes the largest icons sharp.`)
+  return image
+}
 
 function sized(image, px) {
   return image.resize({ width: px, height: px, quality: 'best' }).toPNG()
@@ -77,21 +114,22 @@ function silhouette(image, px) {
   return nativeImage.createFromBitmap(bitmap, { width: px, height: px }).toPNG()
 }
 
-app.whenReady().then(() => {
-  const source = process.argv.slice(2).find((a, i, all) => a.toLowerCase().endsWith('.png') && all[i - 1] !== '--tray')
+// The window that draws an SVG is closed before the work is done: that is not the end of the run.
+app.on('window-all-closed', () => {})
+
+app.whenReady().then(async () => {
+  const source = process.argv.slice(2).find((a, i, all) => /\.(png|svg)$/i.test(a) && !['--tray', '--small'].includes(all[i - 1]))
   if (!source) {
-    console.error('Give the picture: pnpm icons path/to/icon-1024.png')
+    console.error('Give the picture: pnpm exec electron scripts/icons.cjs path/to/icon.svg')
     return app.exit(2)
   }
-  const image = nativeImage.createFromPath(resolve(source))
-  const { width, height } = image.getSize()
-  if (image.isEmpty() || width !== height) {
-    console.error(`Not a square PNG: ${source} (${width} × ${height})`)
-    return app.exit(2)
-  }
-  if (width < 1024) console.warn(`The picture is ${width} px: 1024 px makes the largest icons sharp.`)
+  const image = await picture(resolve(source))
+  const small = smallSource ? await picture(smallSource) : image
+  const trayImage = traySource ? await picture(traySource) : image
+  if (!image || !small || !trayImage) return app.exit(2)
+  const at = (px) => sized(px <= 32 ? small : image, px)
   mkdirSync(out, { recursive: true })
-  writeFileSync(join(out, 'icon.ico'), ico([16, 24, 32, 48, 64, 128, 256].map((px) => ({ px, data: sized(image, px) }))))
+  writeFileSync(join(out, 'icon.ico'), ico([16, 24, 32, 48, 64, 128, 256].map((px) => ({ px, data: at(px) }))))
   writeFileSync(
     join(out, 'icon.icns'),
     icns(
@@ -106,16 +144,10 @@ app.whenReady().then(() => {
         ['ic14', 512],
         ['ic09', 512],
         ['ic10', 1024],
-      ].map(([type, px]) => ({ type, data: sized(image, px) })),
+      ].map(([type, px]) => ({ type, data: at(px) })),
     ),
   )
   writeFileSync(join(out, 'icon.png'), sized(image, 512))
-  const trayImage = traySource ? nativeImage.createFromPath(traySource) : image
-  const traySize = trayImage.getSize()
-  if (trayImage.isEmpty() || traySize.width !== traySize.height) {
-    console.error(`Not a square PNG: ${traySource}`)
-    return app.exit(2)
-  }
   writeFileSync(join(out, 'trayTemplate.png'), silhouette(trayImage, 16))
   writeFileSync(join(out, 'trayTemplate@2x.png'), silhouette(trayImage, 32))
   console.log(`Wrote ${out}: icon.ico, icon.icns, icon.png, trayTemplate.png, trayTemplate@2x.png`)
