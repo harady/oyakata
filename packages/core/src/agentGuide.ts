@@ -45,15 +45,15 @@ holds, and \`oyakata status\` checks that the app answers.
     oyakata session send --to "<name>" --message "<text>"
     oyakata session send --to "<name>" --file <path>     (long messages, or quotes the shell mangles)
 
-The message is typed into that agent's input and sent, after a line saying it came from this
-session, only once its turn is over; until then the app holds it. The answer says whether it
-was sent or held. At most 3 a minute. Not to a shell, nor to a session not running.
+The message goes to that agent after a line saying it came from this session. Claude Code and a
+Codex chat take it into the turn they are working on; others get it once their turn is over. Until
+it can go in, the app holds it. The answer says whether it was sent or held. At most 3 a minute. Not to a shell, nor to a session not running.
 
 ## Read what another session was asked and answered
 
     oyakata session read "<name>" [--last <n>]
 
-Its latest turns, oldest first (Claude Code and Codex sessions). It need not be running.
+Its latest turns, oldest first (Claude Code, Codex, Grok Build and Antigravity sessions). It need not be running.
 
 ## Be told when another session finishes
 
@@ -113,7 +113,7 @@ It reads files but changes none, and its answer is printed.
 
 The same tasks as the app's Scheduled page: an agent started at set times (--hourly, --daily,
 --weekdays, --weekly, --cron or --manual) while the app runs. A task never gets a looser permission
-mode than this session's; a --precheck command, and a task for a shell or Antigravity, are only from
+mode than this session's; a --precheck command, and a task for a shell, are only from
 a session that never asks. Add one only when the person asked for work to be repeated or done later.
 
 ## Say what you are doing now

@@ -283,7 +283,7 @@ function FolderGone(props: { session: Session; onChoose: () => void; onRemove: (
       <h3>{t('This session’s folder is not there')}</h3>
       <p>{t('{path} is not there: it was moved or renamed, or it is on a drive that is not connected. The session does not start, as in another folder it would work on other files.', { path: props.session.cwd })}</p>
       <p>{t('It starts by itself when the folder is back. If it moved, choose where it is now.')}</p>
-      {resumes && <p>{t('Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in the pane header starts a new one.')}</p>}
+      {resumes && <p>{t("Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in this session, in the tab's right-click menu, starts a new one.")}</p>}
       <div className="pane-gone-actions">
         <button className="mini" onClick={props.onChoose}>
           {t('Choose the folder…')}
