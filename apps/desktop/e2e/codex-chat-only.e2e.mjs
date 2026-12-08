@@ -15,7 +15,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { tempFolder } from './testData.mjs'
+import { rootArgs, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -371,7 +371,7 @@ async function checkAdoptedHandoff() {
   const env = { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome }
   const port = 9700 + Math.floor(Math.random() * 500)
   // Use the debugging port so closing this app does not make the driver kill its retained host.
-  const retained = spawn(electronPath, [appDir, `--remote-debugging-port=${port}`], {
+  const retained = spawn(electronPath, [appDir, ...rootArgs, `--remote-debugging-port=${port}`], {
     env: { ...env, OYAKATA_KEEP_SESSIONS: '1' },
     stdio: 'ignore',
     windowsHide: true,

@@ -20,13 +20,21 @@ We aim to answer within a week.
 
 Oyakata is a local workbench. On purpose, it runs coding agents, terminals and git as you, with your permissions. Security here is about the things that should not get those powers.
 
-### In scope
+### In scope: what Oyakata listens on
 
-- **The local endpoint.** The agents' hooks and the `oyakata` command report to an endpoint on 127.0.0.1 only, on a random port and a secret path. It is a vulnerability if anything that does not know the secret, such as a web page or another program, gets a request through.
+Oyakata opens nothing to the network. It listens on 127.0.0.1 and on pipes of this computer only:
+
+- **The endpoint for hooks and the command.** The agents' hooks and the `oyakata` command report to an endpoint on 127.0.0.1, on a random port and a secret path. It is a vulnerability if anything that does not know the secret, such as a web page or another program, gets a request through.
+- **The session host.** The separate process that keeps the terminals running takes orders from the app over a named pipe (a Unix socket on other systems), after the app has shown it a random token. It is a vulnerability if anything without the token gets an order through or reads anything from the host, or if another user account can read the token.
+- **The phone page.** It is off until you turn it on in the settings. It is a server on 127.0.0.1 that your phone reaches through `tailscale serve`, inside your own tailnet. Its own page files (HTML, scripts, styles and icons) are served to whoever reaches it; your sessions need a paired phone. It is a vulnerability if sessions, chats or actions are available without pairing; if a pairing code works twice, after ten minutes or after five wrong tries; if a phone you removed still gets anything; if a request that Tailscale marks as someone else's, or one made under another website's name, is answered; or if a paired phone can do more than the page offers.
+- **The update folder's server.** Only while updates come from a folder, a server on 127.0.0.1 hands the `.yml`, `.exe` and `.blockmap` files directly in that folder to the app's updater. It asks for no secret, so other programs on this computer can read those files too. It is a vulnerability if it serves any other file or anything outside the folder, or answers a request made under another website's name.
+- **Pipes for commands run out of sight (Windows).** Sign-in checks, usage readings, `oyakata ask` and the checks before scheduled tasks pass their input and output through named pipes with random names, which last as long as the command. It is a vulnerability if another user account on the computer can read what goes through them or put something into them.
+
+### In scope: the rest
+
 - **Permission modes.** It is a vulnerability if `oyakata session new` starts a session with a looser permission mode than the agent that ran it, or, when run from a plain shell, with a looser one than asking.
 - **Untrusted content.** It is a vulnerability if repository files, branch and file names, pull request and issue text, agent output, or pages in the browser pane or the HTML preview can run code in the app or reach its internal interface.
 - **Credentials.** It is a vulnerability if the token Oyakata reads to show Grok Build's usage goes anywhere but Grok's own usage endpoint, or ends up in logs, usage counts or anything shown.
-- **The phone page.** It is a vulnerability if the page can be reached without pairing, if a pairing code works twice or after it expires, or if a paired phone can do more than the page offers.
 - **Updates.** It is a vulnerability if the app installs an update from anywhere but the release source it is set to.
 
 ### Out of scope

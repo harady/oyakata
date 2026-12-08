@@ -24,10 +24,23 @@ permissions:
   contents: write
 
 jobs:
+  # The draft is made here, before anything is built. Left to the build, the files uploaded at the
+  # same moment can each make a draft of their own, and the release comes out in two halves.
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        # Run again after a failed build, the draft already there is used.
+        run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --draft --title "${TAG#v}" --notes ""
   build:
+    needs: draft
     strategy:
       fail-fast: false
-      # One at a time, so that only the first one creates the release and the others add to it.
+      # One at a time: each adds its files to the same draft.
       max-parallel: 1
       matrix:
         include:

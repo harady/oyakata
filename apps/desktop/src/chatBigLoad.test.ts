@@ -88,6 +88,12 @@ function readAll(vendor: ChatVendor, id: string, fromEnd = false): { entries: Ch
 // 4 MB it reads at a time, in the middle of a file.
 const HUGE = 9 * MB
 
+/**
+ * About `mb` MB of a reply, in words of 1 KB: turning a reply into its text takes memory by the
+ * number of its words, and millions of short ones run a machine with a small heap out of it.
+ */
+const filler = (letter: string, mb: number) => `${letter.repeat(1023)} `.repeat(mb * 1024)
+
 test('a line longer than the end a chat is given, across the pieces it is read in, is read whole and in its place', () => {
   const head = turns(0, 3 * MB)
   const at = turnsEnd(0, 3 * MB)
@@ -164,7 +170,7 @@ test('find in the file counts a reply that is longer than a piece looked in, and
   // The reply starts before the 16 MB a piece is, and ends after it.
   const head = turns(0, 15 * MB)
   const at = turnsEnd(0, 15 * MB)
-  const long = `Start needle ${'w '.repeat(1.5 * MB)} middle needle ${'v '.repeat(1.5 * MB)} end needle`
+  const long = `Start needle ${filler('w', 3)} middle needle ${filler('v', 3)} end needle`
   const body = head + text(ask(at, 'Question with a needle'), answer('long-reply', long)) + turns(at + 1, 1 * MB) + text(answer('last-reply', 'The last needle.'))
   const { id, path } = claudeFile(body)
   const file = readFileSync(path)
@@ -207,7 +213,7 @@ test('find in a file written to while it is looked in finds what was whole when 
 })
 
 test('find looks in a reply of 9 MB, and goes on to the line after it', async () => {
-  const body = turns(0, 1 * MB) + text(answer('huge-reply', `Start ${'filler '.repeat(HUGE / 7)} needle`)) + text(answer('next-reply', 'needle'))
+  const body = turns(0, 1 * MB) + text(answer('huge-reply', `Start ${filler('f', HUGE / MB)} needle`)) + text(answer('next-reply', 'needle'))
   const { id } = claudeFile(body)
   const found = await findInConversation('claude', id, 'needle', [[0, null]], () => true)
   assert.deepEqual(found!.hits.map((h) => [h.id, h.count]), [['huge-reply:0', 1], ['next-reply:0', 1]])

@@ -11,6 +11,7 @@ import {
   windowsShellCommand,
   conversationIdFromHook,
   claudeStreamPlan,
+  claudeResumeAgainMs,
   planLaunch,
   isValidVendorSessionId,
   runsChatOnly,
@@ -39,7 +40,7 @@ import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted } from './terminalState'
 import type { Drawing, Entry } from './terminalTypes'
 import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus } from './terminalStatus'
-import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince } from './terminalGoOn'
+import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill } from './terminalGoOn'
 import { sendWhenReady } from './terminalFirstMessage'
 import { sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo } from './terminalStores'
@@ -67,7 +68,10 @@ function wireIpc(): void {
       if (drawnElsewhereHas(id)) setStatusElsewhere(id, 'exited')
       return
     }
-    if (e.stream) e.exitError = error
+    if (e.stream) {
+      e.exitError = error
+      resumeAgainLater(id, e, error)
+    }
     if (tail !== undefined || e.released || e.drawing?.awaitingReplay) e.exit = { code, tail: tail ?? '' }
     if (e.drawing?.awaitingReplay) drawOutput(id, e, e.drawing, tail ?? '', true)
     if (e.drawing) drawExit(e.drawing, code)
@@ -143,6 +147,31 @@ function wireIpc(): void {
   })
 }
 
+/** Chats whose resume is run again: how many times in a row, and the wait now going. */
+const resumedAgain = new Map<string, { tries: number; timer: ReturnType<typeof setTimeout> }>()
+
+function forgetResumeAgain(id: string): void {
+  clearTimeout(resumedAgain.get(id)?.timer)
+  resumedAgain.delete(id)
+}
+
+/** A chat whose resume ended asking to be run again (see claudeResumeAgainMs) is started after a while. */
+function resumeAgainLater(id: string, e: Entry, error: string | undefined): void {
+  const tries = resumedAgain.get(id)?.tries ?? 0
+  const wait = claudeResumeAgainMs(error, tries)
+  forgetResumeAgain(id)
+  if (wait === null) return
+  const goingOn = e.goingOn
+  const timer = setTimeout(() => {
+    const session = sessionsSource().find((s) => s.id === id)
+    // Gone, running again meanwhile, or another window's to start.
+    if (!session || session.archived || entries.get(id) !== e || e.status !== 'exited' || !looksAfter(id)) return
+    if (goingOn) interruptedStill(id)
+    void start(session, e, openHiddenDrawing(session, e))
+  }, wait)
+  resumedAgain.set(id, { tries: tries + 1, timer })
+}
+
 /** The user answered a permission prompt from the chat. */
 export function approvalAnswered(id: string): void {
   window.oyakata.approvalAnswered(id)
@@ -202,6 +231,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   }
   e.claudeDraftEdited = undefined
   e.claudeEnterPending = undefined
+  e.goingOn = undefined
   // Started no looser than chosen: what it really starts with becomes its options (and its chip).
   const options = startLaunchOptions(session)
   if (!sameLaunchOptions(options, session.launch)) for (const l of startOptionsListeners) l(session.id, options)
@@ -317,6 +347,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     // Its turn was cut short when the app went away: asked to go on when its turn has come, as a
     // terminal's is.
     if (plan.resumed && (await wasInterrupted(session.id))) {
+      e.goingOn = true
       goOnSince.set(session.id, Date.now())
       const timer = setInterval(() => {
         const now = entries.get(session.id)
@@ -656,6 +687,7 @@ export function showSession(sessionId: string): void {
 export function restart(session: Session, options: { fresh?: boolean } = {}): void {
   // Started by hand: it waits for nothing.
   held.delete(session.id)
+  forgetResumeAgain(session.id)
   const e = ensure(session)
   const d = openHiddenDrawing(session, e)
   window.oyakata.kill(session.id)
@@ -714,6 +746,7 @@ function forgetTerminal(sessionId: string): void {
   outputAt.delete(sessionId)
   inputFreeAt.delete(sessionId)
   forgetGoOn(sessionId)
+  forgetResumeAgain(sessionId)
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (e) {

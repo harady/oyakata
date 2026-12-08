@@ -2,6 +2,7 @@
 // row in the sidebar, how the sidebar lists sessions, and a tab's.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
+  keysForPlatform,
   WINDOWS_SHELL_PRESETS,
   type WindowsShellPreset,
   usesCodexAppServer,
@@ -479,7 +480,7 @@ function TranscriptViewItems(props: { session: Session; onClose: () => void }) {
   const { view, choices, select } = useTranscriptViewOptions(props.session)
   return (
     <>
-      <p className="menu-note">{t('Transcript view')} · Ctrl+O</p>
+      <p className="menu-note">{t('Transcript view')} · {keysForPlatform('Ctrl+O')}</p>
       {choices.map((choice) => (
         <MenuItem key={choice} label={t(TRANSCRIPT_VIEW_LABEL[choice])} checked={view === choice} onPick={() => {
           select(choice)
@@ -643,7 +644,7 @@ export function TabMenu(props: {
             {props.handOffTargets.map((v) => <MenuItem key={v.id} label={v.label} onPick={pick(() => props.onHandOff?.(v.id))} />)}
           </MenuSub>
         )}
-        <MenuItem label={t('Close tab')} detail={`Ctrl+W · ${t('The session keeps running')}`} onPick={pick(props.onCloseTab)} />
+        <MenuItem label={t('Close tab')} detail={`${keysForPlatform('Ctrl+W')} · ${t('The session keeps running')}`} onPick={pick(props.onCloseTab)} />
         {props.onCloseOthers && <MenuItem label={t('Close other tabs')} onPick={pick(props.onCloseOthers)} />}
         {props.onCloseLeft && <MenuItem label={t('Close tabs to the left')} onPick={pick(props.onCloseLeft)} />}
         {props.onCloseRight && <MenuItem label={t('Close tabs to the right')} onPick={pick(props.onCloseRight)} />}

@@ -4,6 +4,15 @@
 // (新しいセッション, 設定, 権限をバイパス, …).
 
 export const ja: Readonly<Record<string, string>> = {
+  // The app's own words where an agent's usually go (see ownWords.ts).
+  'A tool': 'ツール',
+  Tool: 'ツール',
+  'A command': 'コマンド',
+  'File changes': 'ファイルの変更',
+  'Apply the changes it made': '行った変更を適用します',
+  'The turn failed': '応答に失敗しました',
+  'The folder is not trusted yet': 'このフォルダはまだ信頼されていません',
+  '{count} times missed up to this one': 'この回までに {count} 回、実行できませんでした',
   'Privacy': 'プライバシー',
   'Share usage counts': '使い方のデータを送る',
   'An environment variable has turned off collection.': '環境変数の指定により、使い方のデータの収集は停止しています。',
@@ -175,6 +184,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Asks before edits and commands': '編集とコマンドの前に確認します',
   'Accept edits': '編集を自動承認',
   'Edits files without asking': '確認せずにファイルを編集します',
+  'Edits and safe commands without asking': '確認せずにファイルを編集し、安全なコマンドを実行します',
   'Plan mode': 'プランモード',
   'Explores and plans, changes nothing': '調べて計画するだけで、何も変えません',
   Auto: '自動',
@@ -530,6 +540,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Search by keystroke': '押したキーで検索',
   'Press the new keys': '新しいキーを押す',
   'Use Ctrl or Alt with another key.': 'Ctrl か Alt を押しながら、ほかのキーを押してください。',
+  'Use Cmd or Alt with another key.': 'Cmd か Alt を押しながら、ほかのキーを押してください。',
   '{keys} is already used for "{what}".': '{keys} は「{what}」で使っています。',
   'Change keys for {what}': '{what} のキーを変える',
   'Change': '変える',
@@ -1278,6 +1289,11 @@ export const ja: Readonly<Record<string, string>> = {
   'Yes, and stop asking': 'はい、以後は確認しない',
   'Yes, and switch to plan mode': 'はい、プランモードに切り替え',
   'Yes, and ask every time': 'はい、毎回確認する',
+  'Yes, and switch to {mode}': 'はい、{mode} に切り替え',
+  "Yes, and don't ask again this session": 'はい、このセッションでは今後確認しない',
+  "Yes, and don't ask again this session for {rules}": 'はい、このセッションでは {rules} を今後確認しない',
+  "Yes, and don't ask again for {rules}": 'はい、{rules} は今後確認しない',
+  'Yes, and allow {folders}': 'はい、{folders} を許可する',
 
   // Hand off
   'Continue this conversation with another agent, beside this one': 'この会話を、隣に開くほかのエージェントに引き継ぎます',
@@ -1435,6 +1451,9 @@ export const ja: Readonly<Record<string, string>> = {
   '{state}. {why}': '{state}。{why}',
   'Grok did not say its usage.': 'Grok が使用量を返しませんでした。',
   'Grok could not be reached.': 'Grok につながりませんでした。',
+  'Codex did not answer in time.': 'Codex が時間内に応答しませんでした。',
+  'Codex stopped before answering.': 'Codex が応答の前に止まりました。',
+  'Codex sent too much.': 'Codex の応答が大きすぎました。',
   'Sign in from a session, then refresh.': 'セッションからサインインしてから、読み直してください。',
   'This sign-in reports no subscription limits (an API key, for example).': 'このサインインでは、サブスクリプションの上限が知らされません（API キーなど）。',
   'Claude Code reports usage to Oyakata sessions after each reply. Start or continue a Claude session.':

@@ -16,10 +16,7 @@ It updates itself from GitHub Releases: **Update x.y.z ready · Restart** appear
 
 ### The sandbox
 
-The app's windows, and the pages you open in its browser, are meant to run inside Chromium's sandbox. The AppImage starts Oyakata with `--no-sandbox` instead, without saying so:
-
-- where the system restricts unprivileged user namespaces, as Ubuntu 24.04 does by default (adding an AppArmor profile for Oyakata does not change this for the AppImage);
-- on any Linux, when you start it from a menu entry made from the AppImage.
+The app's windows, and the pages you open in its browser, are meant to run inside Chromium's sandbox. Where the system restricts unprivileged user namespaces, as Ubuntu 24.04 does by default, the AppImage starts Oyakata with `--no-sandbox` instead, without saying so (adding an AppArmor profile for Oyakata does not change this for the AppImage).
 
 Then neither is sandboxed. If that matters to you, open only pages you trust in the app's browser, or do not use the Linux build yet.
 

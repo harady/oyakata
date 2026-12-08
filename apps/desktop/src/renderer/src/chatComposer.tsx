@@ -2,6 +2,7 @@
 // command picker and the cards for what the agent asks.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react'
 import {
+  keysForPlatform,
   appendChatQuote,
   isCodexCompactCommand,
   isCodexPlanCommand,
@@ -601,7 +602,7 @@ export function Composer(props: {
                 ×
               </button>
               {index === 0 && working && !compacting && (
-                <button type="button" className="mini chat-sent-now" title={t('Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)')} onClick={steerNow}>
+                <button type="button" className="mini chat-sent-now" title={keysForPlatform(t('Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)'))} onClick={steerNow}>
                   {t('Send now')}
                 </button>
               )}
@@ -626,7 +627,7 @@ export function Composer(props: {
                 <button
                   type="button"
                   className="mini chat-sent-now"
-                  title={t('Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)')}
+                  title={keysForPlatform(t('Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)'))}
                   onClick={steer}
                 >
                   {t('Send now')}

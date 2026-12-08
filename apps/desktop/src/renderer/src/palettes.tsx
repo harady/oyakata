@@ -6,11 +6,15 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import {
+  commandKey,
   folderName,
   isFolderIn,
+  isMac,
   jumpItems,
+  keysForPlatform,
   normalizeKeyCombo,
   pastConversationMatches,
+  pressedKeys,
   projectFolder,
   projectKey,
   quickOpenFiles,
@@ -244,9 +248,8 @@ const GROUPS: readonly ShortcutGroup[] = ['Sessions and tabs', 'Panes', 'Chat', 
 function capturedShortcut(event: globalThis.KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229 || event.getModifierState('AltGraph') ||
       ['Alt', 'AltGraph', 'Control', 'Meta', 'Shift', 'Dead', 'Process', 'Unidentified'].includes(event.key)) return null
-  const key = event.key === 'Escape' ? 'Esc' : event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toUpperCase() : event.key
-  const keys = [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', event.metaKey && 'Cmd', key].filter(Boolean).join('+')
-  return { keys, id: matchAppShortcut(event) }
+  const keys = pressedKeys(event)
+  return { keys, shown: keysForPlatform(keys), id: matchAppShortcut(event) }
 }
 
 /** Every keyboard shortcut, by what it is for. */
@@ -267,7 +270,10 @@ export function ShortcutSheet(props: { choices?: ShortcutKeyChoices; onChoose: (
   const [stroke, setStroke] = useState<ReturnType<typeof capturedShortcut>>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const search = query.normalize('NFKC').toLowerCase().trim()
-  const matches = SHORTCUTS.map((shortcut) => ({ ...shortcut, keys: shortcutKeysNow(shortcut, props.choices), label: t(shortcut.label) }))
+  const matches = SHORTCUTS.map((shortcut) => {
+    const keys = shortcutKeysNow(shortcut, props.choices)
+    return { ...shortcut, keys, shown: keysForPlatform(keys), label: t(shortcut.label) }
+  })
     .filter((shortcut) => byKey
       ? !stroke || (stroke.id !== null && stroke.id === shortcut.id) || shortcut.keys.split(' / ').includes(stroke.keys)
       : shortcut.label.normalize('NFKC').toLowerCase().includes(search))
@@ -301,7 +307,7 @@ export function ShortcutSheet(props: { choices?: ShortcutKeyChoices; onChoose: (
           autoFocus
           readOnly={byKey}
           data-shortcut-capture={byKey || undefined}
-          value={byKey ? stroke?.keys ?? '' : query}
+          value={byKey ? stroke?.shown ?? '' : query}
           aria-label={searchLabel}
           placeholder={searchLabel}
           onChange={(e) => setQuery(e.target.value)}
@@ -350,16 +356,16 @@ export function ShortcutSheet(props: { choices?: ShortcutKeyChoices; onChoose: (
                           const pressed = capturedShortcut(e.nativeEvent)
                           if (!pressed || !s.id) return
                           const keys = normalizeKeyCombo(pressed.keys)
-                          if (!keys) setProblem(t('Use Ctrl or Alt with another key.'))
+                          if (!keys) setProblem(isMac() ? t('Use Cmd or Alt with another key.') : t('Use Ctrl or Alt with another key.'))
                           else {
                             const taken = shortcutKeysTakenBy(s.id, keys, props.choices)
-                            if (taken) setProblem(t('{keys} is already used for "{what}".', { keys, what: t(taken) }))
+                            if (taken) setProblem(t('{keys} is already used for "{what}".', { keys: keysForPlatform(keys), what: t(taken) }))
                             else choose(s.id, keys)
                           }
                         }}
                       />
                     ) : (
-                      <kbd>{s.keys}</kbd>
+                      <kbd>{s.shown}</kbd>
                     )}
                     {s.id && changing !== s.id && (
                       <button type="button" className="mini shortcut-change" aria-label={t('Change keys for {what}', { what: s.label })} onClick={() => {
@@ -595,7 +601,7 @@ export function JumpPalette(props: {
     } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
       e.preventDefault()
       choose(at)
-    } else if (!typed && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229 && /^[1-6]$/.test(e.key)) {
+    } else if (!typed && commandKey(e) && !e.altKey && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229 && /^[1-6]$/.test(e.key)) {
       e.preventDefault()
       jump(items[Number(e.key) - 1])
     }
@@ -667,7 +673,7 @@ export function JumpPalette(props: {
                 item.workbenchName,
               ].filter(Boolean).join(' · ')}
             </span>
-            {!typed && i < RECENT_JUMPS && <kbd className="palette-digit">Ctrl+{i + 1}</kbd>}
+            {!typed && i < RECENT_JUMPS && <kbd className="palette-digit">{keysForPlatform(`Ctrl+${i + 1}`)}</kbd>}
           </li>
         ))}
         {count === 0 && <li className="palette-empty">{t(activity ? 'No matching agent activity' : 'No sessions found')}</li>}
