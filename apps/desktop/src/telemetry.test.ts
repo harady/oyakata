@@ -4,8 +4,25 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { applyStatePatch, createInitialState, diffState, parseState, savedState, updateSettings } from '@oyakata/core'
-import { DailyCounts, type Metric } from './main/telemetry/counts.ts'
+import { DailyCounts, metrics, type Metric } from './main/telemetry/counts.ts'
 import { collectionBlock, usagePreference } from './main/telemetry/policy.ts'
+
+test('the published list names every event, field and category that is sent', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'usage-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const list = readFileSync(new URL('../../../docs/telemetry.md', import.meta.url), 'utf8')
+  let sent: { event: string; properties: Record<string, unknown> }[] = []
+  const counts = new DailyCounts(folder, '1.0.0', 'win32', async (events) => { sent = events as typeof sent; return true })
+  for (const metric of Object.keys(metrics) as Metric[]) counts.add(metric)
+  await counts.flush()
+  counts.close(false)
+  assert.equal(sent.length, Object.keys(metrics).length)
+  for (const { event, properties } of sent) {
+    for (const name of [event, ...Object.keys(properties), properties.agent, properties.kind]) {
+      if (name !== undefined) assert.ok(list.includes(`\`${name}\``), `docs/telemetry.md does not name ${String(name)}`)
+    }
+  }
+})
 
 test('collection requires a release with a token and a readable preference', () => {
   assert.equal(collectionBlock(true, 'test', {}), null)
