@@ -41,6 +41,22 @@ import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /**
+ * Memory a new job can have without pushing others out. On macOS, os.freemem() counts only pages
+ * nothing uses (a few hundred MB on a busy Mac), not those the system drops at once when asked
+ * (inactive, speculative, purgeable), so the gate would wait for ever there. Elsewhere it is
+ * already the available memory.
+ */
+export function availableMemory() {
+  if (process.platform !== 'darwin') return freemem()
+  const run = spawnSync('vm_stat', [], { encoding: 'utf8', timeout: 5_000 })
+  const out = run.stdout ?? ''
+  const pageSize = Number(/page size of (\d+) bytes/.exec(out)?.[1])
+  const pages = (name) => Number(new RegExp(`^Pages ${name}:\\s+(\\d+)`, 'm').exec(out)?.[1] ?? 0)
+  const available = (pages('free') + pages('inactive') + pages('speculative') + pages('purgeable')) * pageSize
+  return Number.isFinite(available) && available > 0 ? available : freemem()
+}
+
+/**
  * At the entry to a heavy job, a machine may run it through a trusted Node script.
  * OYAKATA_HEAVY_WRAP is its absolute path. It receives the job label, executable and
  * arguments, runs the command and returns its exit status. The child still takes its turn.
@@ -269,7 +285,7 @@ export function takeTurn(label, kind = 'checks') {
     samples.push(now)
     if (samples.length > LOAD_LOOKS + 1) samples.shift()
     const load = cpuLoad(samples[0], now)
-    const free = freemem()
+    const free = availableMemory()
     const checkedAt = Date.now()
     quietFor = free >= minFree && sampleLoad < maxCpu ? quietFor + checkedAt - lookedAt : 0
     lookedAt = checkedAt
