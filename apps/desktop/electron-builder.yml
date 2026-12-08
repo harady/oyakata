@@ -49,6 +49,12 @@ electronFuses:
   # own environment as it starts, so the agents it starts would not get the certificates a person
   # added that way. A packaged app already refuses nearly all of NODE_OPTIONS.
   enableNodeOptionsEnvironmentVariable: true
+  # The cookies the app keeps (the built-in browser's sign-ins to sites) are stored encrypted, with
+  # a key the system keeps for the person: on macOS in the keychain, which a build signed with
+  # another certificate, or none, has to ask for. Those an earlier version stored as written are
+  # still read, and encrypted when next written. Never turned off again: every cookie stored since
+  # would be unreadable (e2e/cookie-encryption.e2e.mjs checks both).
+  enableCookieEncryption: true
   # Started as the app, --inspect and its kin open no debugger (run as Node, they still do). Tools
   # that drive the app through one (the performance comparison of unpacked builds) need a build
   # packed with this on.

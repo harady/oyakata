@@ -24,4 +24,6 @@ It is off until you turn it on in **Settings → Phone**. When it is on, Oyakata
 
 Your sessions, workbenches, settings and logs stay in Oyakata's data folder (`%APPDATA%\Oyakata` on Windows). Uninstalling the app keeps the folder; delete it to remove them.
 
+The browser pane's cookies (your sign-ins to sites) are kept there too, encrypted with a key your system keeps for you: Windows's data protection for your account, the keychain on macOS, and the desktop's store of secrets on Linux when it has one. Versions from before this encryption cannot read them, so going back to one signs you out of those sites.
+
 A problem report (**Help → Copy problem report template**) is only copied to your clipboard. You choose what to share, and where.
