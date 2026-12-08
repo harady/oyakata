@@ -1,6 +1,6 @@
 # Using the chat
 
-A Claude Code or Codex session can be shown as a **chat** or as its **terminal**. Both are views of the same running agent, so you can move between them at any time without losing anything. Grok Build and Antigravity sessions start as one or the other. This page covers the chat. For which agents have a chat, see [Supported agents](agents.md); for every key, see [Keyboard shortcuts](keyboard-shortcuts.md).
+A Claude Code or Codex session starts as a **chat** or in a **terminal**. One started in a terminal can be shown as a chat or as its terminal, both views of the same running agent; one started as a chat continues in a terminal in a new tab. Grok Build and Antigravity sessions start as one or the other. This page covers the chat. For which agents have a chat, see [Supported agents](agents.md); for the keys, see [Keyboard shortcuts](keyboard-shortcuts.md). On macOS, use Cmd where this page says Ctrl.
 
 ## Send a message
 
@@ -8,15 +8,16 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 
 - An empty box recalls your previous message with the **Up arrow**.
 - When the box suggests a next prompt (shown in grey), **Tab** or the **Right arrow** accepts it.
-- Type `/` to list the agent's commands and skills, and `@` to mention a file in the session's folder. Arrows move, **Enter** or **Tab** picks, **Esc** closes the list. In a Claude chat with no terminal, the list also has the skills Claude Code says it takes when it starts: its bundled ones, and those of its plugins and MCP servers.
-- The **＋** menu in the box attaches files or photos, opens either list, and asks a side question that does not enter the main conversation.
-- Hover over a message to see the exact date and time it was sent.
+- Type `/` to list the agent's commands and skills, and `@` to mention a file in the session's folder (in Claude Code, a folder too). Arrows move, **Enter** or **Tab** picks, **Esc** closes the list. In a Claude chat with no terminal, the list also has the skills Claude Code says it takes when it starts: its bundled ones, and those of its plugins and MCP servers.
+- The **＋** menu in the box attaches files or photos and opens either list. In a running Claude Code session that has a terminal, while the box is empty, it also adds a working folder.
+- To ask a side question that does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). Claude Code answers it in its terminal.
+- Hover over a message you sent to see how long ago it was; point at that for the exact date and time.
 
 ## Send while the agent is working
 
 You do not have to wait for a turn to finish. What happens to a message sent in the middle of a turn depends on the agent (see the table below). For Claude Code:
 
-- The message appears in a list above the box as **Queued**, and the agent reads it after its current step.
+- The message appears in a list above the box as **Queued**, and goes to the agent when the turn ends. A message with attachments goes to the agent at once and cannot be cancelled.
 - Select **×** to cancel a queued message before it is sent. Its text goes back into the box, in front of anything you have typed, so you can change it and send it again. **Up** on the first line of the box does the same with the last queued message. **Copy** puts a message's text on the clipboard.
 - Select **Send now** (or press **Ctrl+Shift+Enter**) to stop the current step so the agent reads the queued messages right away. **Ctrl+Enter** sends the message in the box and does the same.
 - A message the conversation never shows is marked **Not delivered?**. Select **Put back in the box** to send it again, or **×** to drop it.
@@ -33,23 +34,25 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 
 ## Reply to part of an answer
 
-Select text in the agent's reply and choose **Add to chat** (or press **Alt+K**). The selection is quoted in the box, so you can answer that part. Only the agent's replies can be quoted, not tool calls or your own messages.
+Select text in the agent's reply and choose **Add to chat**. The selection is quoted in the box, so you can answer that part. Only the agent's replies can be quoted, not tool calls or your own messages.
 
-Code blocks have a **Copy code** button. The text of a message you sent has a **Copy** button as well.
+Code blocks have a **Copy code** button. Replies and your own messages have a **Copy message** button.
 
 ## Choose the model, effort and permission mode
 
-These sit at the bottom right of the box. Select one to open its menu. **Alt+M**, **Ctrl+Shift+E** and **Ctrl+Shift+M** open the model, effort and permission menus from the keyboard. What is offered comes from the agent itself.
+These sit at the bottom right of the pane, under the box. Select one to open its menu. **Alt+M**, **Ctrl+Shift+E** and **Ctrl+Shift+M** open the model, effort and permission menus from the keyboard. What is offered comes from the agent itself.
 
 ## Move between chat and terminal
 
-Open the session's tab menu and pick **Chat** or **Terminal** under **Show as**, or press **Ctrl+Shift+F11**. Where the chat asks you to approve something, **Show terminal** opens the same prompt in the terminal.
+For a session started in a terminal, right-click its tab and pick **Chat** or **Terminal** under **Show as**, or press **Ctrl+Shift+F11**. Where its chat asks you to approve something, **Show terminal** opens the same prompt in the terminal.
+
+A session started as a chat has no terminal of its own. **Continue in terminal**, in its tab's right-click menu, opens a new terminal tab with a copy of the conversation; the chat stays. For a terminal session, **Continue in chat** does the opposite.
 
 ## What differs between agents
 
 | | Claude Code | Codex | Grok Build, Antigravity |
 | --- | --- | --- | --- |
-| Chat and terminal views | Both | Both | A session starts as one or the other (see [Supported agents](agents.md)) |
+| Chat and terminal | Starts as either; see above | Starts as either; see above | A session starts as one or the other (see [Supported agents](agents.md)) |
 | A message sent mid-turn | Queued in the app, with **×** and **Send now** | Sent to the running turn; **Queue** holds it for the next turn | Follows the agent's own handling |
 | Stop | **Esc** | **Esc** | **Esc** |
 

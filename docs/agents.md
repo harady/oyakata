@@ -6,11 +6,11 @@ How much Oyakata can show for an agent depends on the agent. There are three lev
 
 | Level | What you get |
 | --- | --- |
-| **Chat and terminal** | The session can be shown as a chat or as its terminal (both are views of the same running agent). Its status, model, permission mode and usage are read from the agent itself. A restart goes on with the same conversation. |
-| **Chat or terminal** | The session starts in a terminal, or as a chat with no terminal, using the agent's own protocol for editors (the Agent Client Protocol). Its status is shown (told by the agent's hooks where it has them, otherwise estimated from the terminal), and so is its usage. What a restart continues depends on the agent. |
+| **Chat and terminal** | The session starts as a chat or in a terminal. A terminal session can also be shown as a chat, and a chat continues in a terminal in a new tab ([Using the chat](chat.md#move-between-chat-and-terminal)). Its status, model, permission mode and usage are read from the agent itself. A restart goes on with the same conversation. |
+| **Chat or terminal** | The session starts in a terminal, or as a chat with no terminal, using the agent's own protocol for editors (the Agent Client Protocol). Its status is shown (a chat is told by the agent; in a terminal, Grok Build's is read from its conversation record and Antigravity's is estimated), and so is its usage. What a restart continues depends on the agent. |
 | **Terminal only** | The session runs in a terminal. Its status is a guess from the terminal output (**Working** after you press Enter, **Done** once the output stops for a few seconds), a restart does not continue the conversation, and there is no chat view or model options. |
 
-A program in the third level is offered in the new session list once it is found on this computer. A program that is not on this computer's path is not listed.
+A program in the third level is offered in the new session list once it is found on this computer. One that is not found is listed under **Other agents** there as **Not installed**.
 
 ## The agents
 
@@ -56,7 +56,7 @@ Notes:
 - **Muse Code.** Another program is also named `muse`. If a different one starts, check which `muse` your path finds first.
 - **Mistral Vibe** runs on Windows, though its makers support Linux and macOS first.
 - **CodeBuddy Code** asks at sign-in whether to use its China or international site.
-- Settings → Agents shows whether each program is installed and signed in. Oyakata never runs a sign-in for you; run the command above in a terminal.
+- Settings → Agents shows whether Claude Code, Codex, Grok Build and Antigravity are installed and signed in; under **Other agents** it shows only whether each program is found. Oyakata never runs a sign-in for you; run the command above in a terminal.
 
 ## An agent that is not listed
 
