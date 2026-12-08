@@ -1,7 +1,7 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FileLinkPosition } from '@oyakata/core'
 import { createPortal } from 'react-dom'
-import { isProtectedFile } from '@oyakata/core'
+import { keysForPlatform, isProtectedFile } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
 import { autoSave, EditorDocument, setAutoSave } from './editorDocument'
 import type * as Monaco from 'monaco-editor/editor/editor.api'
@@ -311,7 +311,7 @@ export function FileEditor(props: {
             </button>
           )}
           {canPreview && <button className="mini" aria-pressed={preview}
-            title={markdown ? t('Toggle Markdown preview (Ctrl+Shift+M)') : undefined}
+            title={markdown ? keysForPlatform(t('Toggle Markdown preview (Ctrl+Shift+M)')) : undefined}
             onClick={() => {
               setShowChanges(false)
               setPreview(!preview)

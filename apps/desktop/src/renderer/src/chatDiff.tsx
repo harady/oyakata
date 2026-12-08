@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { commandKey } from '@oyakata/core'
 import type { DiffLine } from '@oyakata/core'
 import type { DiffHit } from './changesFind'
 import { t } from './i18n'
@@ -146,9 +147,9 @@ export function DiffView(props: {
         onKeyDown={(e) => {
           // Ctrl+Shift+A: a note on the change shown now (the first one before any is stepped to),
           // on the diff itself; the box being written in keeps its own keys.
-          const noteKey = !e.altKey && !e.metaKey && (
-            e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'a' ||
-            !e.ctrlKey && !e.shiftKey && e.key === 'c'
+          const noteKey = !e.altKey && (
+            commandKey(e) && e.shiftKey && e.key.toLowerCase() === 'a' ||
+            !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === 'c'
           )
           if (props.notes && e.target === e.currentTarget && noteKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
             const run = current ?? runs[0]

@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { matchAppShortcut } from './shortcutChoices'
-import { PROBLEM_REPORTS_URL, repeatsWhileHeld, type ShortcutId } from '@oyakata/core'
+import { keysForPlatform, isMac, PROBLEM_REPORTS_URL, repeatsWhileHeld, type ShortcutId } from '@oyakata/core'
 import type { MenuAction } from '../../shared/api'
 import { t } from './i18n'
 import { openInBrowser } from './browserOpen'
@@ -54,7 +54,7 @@ export function AppMenu(props: {
       name: t('Edit'),
       items: [
         { label: t('Undo'), keys: 'Ctrl+Z', run: win('undo') },
-        { label: t('Redo'), keys: 'Ctrl+Y', run: win('redo') },
+        { label: t('Redo'), keys: isMac() ? 'Shift+Ctrl+Z' : 'Ctrl+Y', run: win('redo') },
         'separator',
         { label: t('Cut'), keys: 'Ctrl+X', run: win('cut') },
         { label: t('Copy'), keys: 'Ctrl+C', run: win('copy') },
@@ -184,7 +184,7 @@ export function AppMenu(props: {
                     }}
                   >
                     <span>{item.label}</span>
-                    {item.keys && <span className="mi-hint">{item.keys}</span>}
+                    {item.keys && <span className="mi-hint">{keysForPlatform(item.keys)}</span>}
                   </button>
                 ),
               )}

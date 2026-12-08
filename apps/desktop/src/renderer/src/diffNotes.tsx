@@ -3,7 +3,7 @@
 // changes that sends them, together, to a session working in the folder.
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { canSendDiffNote, STATUS_SHORT_LABEL, vendorById, type DiffNote, type SessionStatus, type VendorId } from '@oyakata/core'
+import { keysForPlatform, canSendDiffNote, STATUS_SHORT_LABEL, vendorById, type DiffNote, type SessionStatus, type VendorId } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
 import { t } from './i18n'
 import { useForAWhile } from './forAWhile'
@@ -55,7 +55,7 @@ export function NoteEditor(props: { initial?: string; saveLabel: string; onSave:
     <span className="diff-note editing">
       <textarea ref={ref} value={body} rows={3} placeholder={t('A note for the agent')} aria-label={t('Note')} onChange={(e) => setBody(e.target.value)} onKeyDown={keys} />
       <span className="diff-note-actions">
-        <button type="button" className="primary" disabled={!body.trim()} title={`${props.saveLabel} (Ctrl+Enter)`} onClick={() => props.onSave(body)}>
+        <button type="button" className="primary" disabled={!body.trim()} title={`${props.saveLabel} (${keysForPlatform('Ctrl+Enter')})`} onClick={() => props.onSave(body)}>
           {props.saveLabel}
         </button>
         <button type="button" className="mini" onClick={props.onCancel}>
