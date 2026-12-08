@@ -5,6 +5,8 @@ import { DailyCounts, discardCounts, type Metric } from './counts'
 import { collectionBlock, usagePreference } from './policy'
 
 declare const __USAGE_PROJECT_TOKEN__: string
+// How often to look for a finished day to send: an app left running passes midnight, and a failed
+// delivery is tried again. Nothing is requested while there is none.
 const interval = 15 * 60_000
 let counts: DailyCounts | undefined
 
