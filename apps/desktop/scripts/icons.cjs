@@ -118,7 +118,7 @@ function silhouette(image, px) {
 app.on('window-all-closed', () => {})
 
 app.whenReady().then(async () => {
-  const source = process.argv.slice(2).find((a, i, all) => /.(png|svg)$/i.test(a) && !['--tray', '--small'].includes(all[i - 1]))
+  const source = process.argv.slice(2).find((a, i, all) => /\.(png|svg)$/i.test(a) && !['--tray', '--small'].includes(all[i - 1]))
   if (!source) {
     console.error('Give the picture: pnpm exec electron scripts/icons.cjs path/to/icon.svg')
     return app.exit(2)
