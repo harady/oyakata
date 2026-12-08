@@ -20,7 +20,7 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('pr:open', (_e, root: unknown, branch: unknown) => {
     const page = pullRequestPage(root, branch)
     if (!page) return false
-    void openUrl(page)
-    return true
+    // False when it could not be opened (openUrl refuses anything but a web page: see openableUrl.ts).
+    return openUrl(page).then(() => true, () => false)
   })
 }

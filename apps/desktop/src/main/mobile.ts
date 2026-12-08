@@ -241,8 +241,13 @@ function readBody(req: IncomingMessage, limit = 16 * 1024): Promise<unknown> {
     const chunks: Buffer[] = []
     req.on('data', (c: Buffer) => {
       size += c.length
-      if (size > limit) req.destroy()
-      else chunks.push(c)
+      if (size <= limit) {
+        chunks.push(c)
+        return
+      }
+      // Too big: answered as no body (cut off, the request never ends, and would be waited for).
+      done(null)
+      req.destroy()
     })
     req.on('end', () => {
       try {

@@ -30,9 +30,10 @@ import type { AppUpdater } from 'electron-updater'
 import { createReadStream, readFileSync, statSync, watch, type FSWatcher } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import { isLocalHost } from '@oyakata/core'
 import type { UpdateStatus } from '../shared/api'
+import { updateFileAsked } from './updateFolderFiles'
 import { mayCheck, onAvailable, onDownloaded, onFailed, onNothingNewer, onProgress, whileChecking } from './updateState'
 
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000
@@ -139,12 +140,14 @@ function serveFolder(dir: string): Promise<string> {
       res.writeHead(403).end()
       return
     }
-    const name = basename(decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname))
-    const file = join(dir, name)
+    const name = updateFileAsked(req.url)
     let size: number
+    let file: string
     try {
+      if (!name) throw new Error('not served')
+      file = join(dir, name)
       const stat = statSync(file)
-      if (!stat.isFile() || !/\.(yml|exe|blockmap)$/i.test(name)) throw new Error('not served')
+      if (!stat.isFile()) throw new Error('not served')
       size = stat.size
     } catch {
       res.writeHead(404).end()
