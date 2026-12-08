@@ -15,8 +15,11 @@ const RUNS_WHEN_OPENED = new Set(
   (
     'exe com bat cmd ps1 psm1 psd1 ps1xml psc1 vbs vbe js jse wsf wsh wsc hta msi msp mst msc cpl scr pif lnk url ' +
     'reg inf scf sct shb shs jar application appref-ms gadget settingcontent-ms library-ms search-ms website xll chm ' +
+    'msu msix msixbundle appx appxbundle appinstaller diagcab rdp theme themepack deskthemepack searchconnector-ms ' +
+    'jnlp xbap iso img vhd vhdx ' +
     'py pyw pyz pyzw pyc pyo rb rbw pl plx php phar ahk au3 a3x tcl ' +
-    'sh bash zsh fish csh ksh command tool app pkg dmg desktop appimage run deb rpm workflow terminal'
+    'sh bash zsh fish csh ksh command tool app pkg mpkg dmg webloc inetloc fileloc mobileconfig prefpane ' +
+    'desktop appimage run deb rpm flatpakref snap workflow terminal'
   ).split(' '),
 )
 
@@ -26,6 +29,9 @@ const RUNS_WHEN_OPENED = new Set(
  */
 export function runsWhenOpened(path: string, runnable: readonly string[] = []): boolean {
   const name = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? ''
+  // A colon in a name: on Windows that names a stream of a file (`tool.exe::$DATA`), which may be
+  // run as the program it holds whatever the name ends with.
+  if (name.includes(':')) return true
   const dot = name.lastIndexOf('.')
   if (dot <= 0) return false
   const ext = name.slice(dot + 1).toLowerCase()
