@@ -527,7 +527,7 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
   const body = chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? ''
   if (!body && !images.length) return false
   const input = codexUserInput(body, images)
-  if (!s.threadId || s.startingTurn || s.reviewTurnId || s.compaction || s.queued.length) {
+  if (stillOpening(s) || s.startingTurn || s.reviewTurnId || s.compaction || s.queued.length) {
     if (onRejected) return false
     s.queued.push(input)
     if (s.queued.length === 1) s.showQueued(true)
@@ -650,8 +650,17 @@ function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typ
   })
 }
 
+/**
+ * Whether a server this app started has not opened the conversation yet. A resumed one's ID is known
+ * before then, but a turn asked for meanwhile may be refused. (One taken up was opened by whoever
+ * started it, and may be in a turn that a message joins.)
+ */
+function stillOpening(s: CodexSession): boolean {
+  return !s.threadId || (!s.adopted && !s.threadOpened)
+}
+
 function drainChatQueue(sessionId: string, s: CodexSession): void {
-  if (!s.threadId || s.turnId || s.startingTurn || s.reviewTurnId || s.compaction) return
+  if (stillOpening(s) || s.turnId || s.startingTurn || s.reviewTurnId || s.compaction) return
   const input = s.queued.shift()
   if (!input) return
   startChatTurn(sessionId, s, input)
