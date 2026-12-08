@@ -53,6 +53,7 @@ const reply = async (promptId, text) => {
   }
   remember('agent', text)
   update({ sessionUpdate: 'usage_update', used: 52000, size: 200000 })
+  update({ sessionUpdate: 'session_info_update', title: 'Named by the agent' })
   out({ id: promptId, result: { stopReason: 'end_turn' } })
 }
 let rest = ''
@@ -211,6 +212,8 @@ try {
   check('started as a chat, it runs over ACP with no terminal', await until(() => started()?.chatOnly === true && readFileSync(argsLog, 'utf8').trim().split('\n').length > before), JSON.stringify(started()))
   check('and its first message goes as a prompt', await until(() => sent().filter((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'hello again')).length === 1))
   await idle(page)
+  check('its tab takes the title the agent gives the conversation', await until(() => started()?.title === 'Named by the agent'), started()?.title)
+  check('a session with a name of its own keeps it', JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_agy').title === 'Antigravity chat only')
 
   // Started again: the session loads its conversation, which the agent replays.
   await app.close()

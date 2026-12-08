@@ -35,6 +35,8 @@ export interface AgentInfo {
   permission?: string
   fast?: boolean
   context?: ContextUsage
+  /** What the agent calls its conversation (an ACP agent names it as it goes). */
+  title?: string
 }
 
 const obj = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === 'object' ? (v as Record<string, unknown>) : undefined)

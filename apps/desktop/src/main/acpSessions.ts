@@ -212,6 +212,8 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
             if (event.update.type === 'usage') {
               const { used, size } = event.update
               on.onInfo({ context: { used, size, percent: Math.max(0, Math.min(100, Math.round((used / size) * 100))) } })
+            } else if (event.update.type === 'title') {
+              on.onInfo({ title: event.update.title })
             } else {
               s.chat = reduceAcpChat(s.chat, event.update)
               tell(s)

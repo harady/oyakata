@@ -39,6 +39,7 @@ export type AcpUpdate =
   | { type: 'plan'; entries: { content: string; status: 'pending' | 'in_progress' | 'completed' }[] }
   | { type: 'usage'; used: number; size: number }
   | { type: 'mode'; modeId: string }
+  | { type: 'title'; title: string }
 
 export type AcpEvent =
   | { kind: 'response'; id: RpcId; result?: unknown; error?: string }
@@ -186,6 +187,10 @@ function sessionUpdate(u: Record<string, unknown>): AcpUpdate | null {
       const used = num(u.used)
       const size = num(u.size)
       return used !== undefined && size ? { type: 'usage', used, size } : null
+    }
+    case 'session_info_update': {
+      const title = str(u.title)
+      return title ? { type: 'title', title } : null
     }
     case 'current_mode_update': {
       const modeId = str(u.currentModeId) ?? str(u.modeId)
