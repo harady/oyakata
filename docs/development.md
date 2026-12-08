@@ -42,6 +42,8 @@ Environment variables for development and testing:
 
 The comparison drives both builds through the same hidden fixtures, alternating previous and candidate samples. Before each sample, the test gate waits for 30 seconds below 35% CPU with enough free memory (8 GiB by default, or a quarter of memory on smaller machines). The table shows the medians and percentage changes and marks changes over 20%. It leaves the saved performance baselines in place.
 
+On Windows a second table says how much of the processors other programs used during each run, and which of them used most. A run where they used more than 20% for over a quarter of the time is not reliable: the comparison waits for them to be quiet and measures it again, up to three times. If it still gets no quiet run, a line starting with `Unreliable:` names the runs, and the numbers are best compared again later. Waiting is limited to 15 minutes before a run and 45 minutes in all.
+
 ## Layout
 
 ```
