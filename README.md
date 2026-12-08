@@ -62,7 +62,7 @@ chmod +x Oyakata-*-x86_64.AppImage
 ./Oyakata-*-x86_64.AppImage
 ```
 
-The AppImage needs FUSE 2 (on Ubuntu 24.04, `sudo apt install libfuse2t64`). Install and sign in to an agent CLI as above. On Linux, closing the window quits Oyakata and stops its agents; see [what differs](docs/install-and-update.md#linux-experimental).
+If it says that AppImages require FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) (on Ubuntu 24.04 the package is `libfuse2t64`). Install and sign in to an agent CLI as above. On Linux, closing the window quits Oyakata and stops its agents; see [what differs](docs/install-and-update.md#linux-experimental).
 
 ## Getting started
 

@@ -10,7 +10,7 @@ Settings → General → **Updates** shows your version and has **Check for upda
 
 ## Linux (experimental)
 
-The Linux build is tested much less than the Windows one. It is an AppImage for x86_64, so there is nothing to install: download `Oyakata-<version>-x86_64.AppImage` from [Releases](https://github.com/harady/oyakata/releases/latest), then run `chmod +x` on it and start it. It needs FUSE 2 (on Ubuntu 24.04, `sudo apt install libfuse2t64`).
+The Linux build is tested much less than the Windows one. It is an AppImage for x86_64, so there is nothing to install: download `Oyakata-<version>-x86_64.AppImage` from [Releases](https://github.com/harady/oyakata/releases/latest), then run `chmod +x` on it and start it. If it says that AppImages require FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) (on Ubuntu 24.04 the package is `libfuse2t64`).
 
 It updates itself from GitHub Releases: **Update x.y.z ready · Restart** appears in the top bar, as on Windows. Installing the update replaces the AppImage file; when its name carries a version, the new file is named after the new one, so a shortcut to the old name has to be pointed at it.
 
