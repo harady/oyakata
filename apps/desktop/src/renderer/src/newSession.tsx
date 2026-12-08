@@ -8,6 +8,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import {
+  keysForPlatform,
+  commandKey,
   folderKey,
   type SetupStep,
   folderName,
@@ -211,7 +213,7 @@ export function NewSessionPage(props: {
     // Enter while composing Japanese (or any IME) confirms the conversion; it must not start.
     if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return
     e.preventDefault()
-    start(e.ctrlKey && chat ? alternateView : primaryView)
+    start(commandKey(e) && chat ? alternateView : primaryView)
   }
   // A screenshot or a copied file pasted into the box is attached, not pasted as text.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -372,7 +374,7 @@ export function NewSessionPage(props: {
         <div className="new-foot">
           {chat ? (
             <button className="link-button" disabled={!ready || starting} onClick={() => start(alternateView)}>
-              {viewLabel(alternateView)} <kbd>Ctrl+↵</kbd>
+              {viewLabel(alternateView)} <kbd>{keysForPlatform('Ctrl+↵')}</kbd>
             </button>
           ) : (
             <span />

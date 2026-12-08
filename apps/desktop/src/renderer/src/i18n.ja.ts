@@ -540,6 +540,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Search by keystroke': '押したキーで検索',
   'Press the new keys': '新しいキーを押す',
   'Use Ctrl or Alt with another key.': 'Ctrl か Alt を押しながら、ほかのキーを押してください。',
+  'Use Cmd or Alt with another key.': 'Cmd か Alt を押しながら、ほかのキーを押してください。',
   '{keys} is already used for "{what}".': '{keys} は「{what}」で使っています。',
   'Change keys for {what}': '{what} のキーを変える',
   'Change': '変える',

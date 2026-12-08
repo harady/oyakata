@@ -3,6 +3,7 @@
 // Opened and closed from the top bar; closed, nothing of it shows and nothing of it runs. Whether
 // it is open, its tab and its width are view preferences of this window, like the left sidebar's.
 
+import { keysForPlatform } from '@oyakata/core'
 import { useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
 import { ChangesView } from './changes'
 import { FileTree } from './fileTree'
@@ -80,7 +81,7 @@ export function sideWidth(s: Side): number {
 export function SideToggle() {
   const { open } = useSide()
   return (
-    <button className="side-toggle" aria-pressed={open} aria-label={t('Files, changes and history')} title={`${t('Files, changes and history')} (Ctrl+Shift+L)`} onClick={toggleSide}>
+    <button className="side-toggle" aria-pressed={open} aria-label={t('Files, changes and history')} title={`${t('Files, changes and history')} (${keysForPlatform('Ctrl+Shift+L')})`} onClick={toggleSide}>
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
         <rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" />
         <path d="M10 3v10" stroke="currentColor" />
