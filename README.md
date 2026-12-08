@@ -55,7 +55,11 @@ Oyakata updates itself. When a new version is ready, **Update x.y.z ready · Res
 
 ### Linux (experimental)
 
-The Linux build is tested much less than the Windows one, so expect rough edges. It is an AppImage for x86_64: download `Oyakata-<version>-x86_64.AppImage` from [Releases](https://github.com/harady/oyakata/releases/latest), make it executable and run it.
+The Linux build is tested much less than the Windows one, so expect rough edges.
+
+> **On some setups it runs without the Chromium sandbox,** without saying so, Ubuntu 24.04 with its default settings among them. [Read what that means](docs/install-and-update.md#the-sandbox) before you use it.
+
+It is an AppImage for x86_64: download `Oyakata-<version>-x86_64.AppImage` from [Releases](https://github.com/harady/oyakata/releases/latest), make it executable and run it.
 
 ```bash
 chmod +x Oyakata-*-x86_64.AppImage

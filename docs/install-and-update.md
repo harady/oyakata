@@ -14,7 +14,16 @@ The Linux build is tested much less than the Windows one. It is an AppImage for 
 
 It updates itself from GitHub Releases: **Update x.y.z ready · Restart** appears in the top bar, as on Windows. Installing the update replaces the AppImage file; when its name carries a version, the new file is named after the new one, so a shortcut to the old name has to be pointed at it.
 
-What differs from Windows:
+### The sandbox
+
+The app's windows, and the pages you open in its browser, are meant to run inside Chromium's sandbox. The AppImage starts Oyakata with `--no-sandbox` instead, without saying so:
+
+- where the system restricts unprivileged user namespaces, as Ubuntu 24.04 does by default (adding an AppArmor profile for Oyakata does not change this for the AppImage);
+- on any Linux, when you start it from a menu entry made from the AppImage.
+
+Then neither is sandboxed. If that matters to you, open only pages you trust in the app's browser, or do not use the Linux build yet.
+
+### What differs from Windows
 
 - Closing the window quits Oyakata; there is no icon that keeps it running.
 - Agents stop when Oyakata quits, to update included. Their conversations resume when it starts again.
