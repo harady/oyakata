@@ -6,9 +6,9 @@ Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one wind
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> **Status:** early preview (v0.0.80). Windows only for now; macOS and Linux are planned.
+> **Status:** early preview (v0.0.80). Windows, with an experimental Linux build; macOS is planned.
 
-[Download for Windows](https://github.com/harady/oyakata/releases/latest) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
+[Download for Windows or Linux](https://github.com/harady/oyakata/releases/latest) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
 
 ![The Oyakata window: a workbench for one job, with sessions from three projects and three vendors side by side; one is working, one waits for approval and one is done.](docs/images/workbench.png)
 
@@ -26,7 +26,7 @@ A single job can span agents, projects and worktrees. In Oyakata, put the sessio
 - **Git and GitHub.** Start a session in a new git worktree, see what it changed in a panel beside it, and see whether its pull request is open, merged or closed.
 - **Hand off.** Continue a Claude Code or Codex conversation with another vendor's agent, in the same folder.
 - **Usage in one place.** How much of each subscription's limits is used, and when each resets.
-- **Sessions outlive the window.** Agents keep running while the app updates, and conversations resume after a restart.
+- **Sessions outlive the window.** On Windows, agents keep running while the app updates. Conversations resume after a restart.
 
 The full list is in [docs/features.md](docs/features.md).
 
@@ -45,11 +45,24 @@ The agent CLIs are not bundled. Install and sign in to the ones you want: for Cl
 
 ## Install
 
+### Windows
+
 1. Download `Oyakata-Setup-<version>.exe` from [Releases](https://github.com/harady/oyakata/releases/latest) and run it. It installs for your user only, with no administrator rights. The installer is not code-signed yet, so Windows SmartScreen asks the first time: choose **More info**, then **Run anyway**.
 2. Install and sign in to at least one agent CLI: for example [Claude Code](https://code.claude.com/docs/en/setup) or [Codex](https://learn.chatgpt.com/docs/codex/cli).
 3. Open Oyakata. Its first screen shows which agent CLIs it found and whether each is signed in.
 
 Oyakata updates itself. When a new version is ready, **Update x.y.z ready · Restart** appears in the top bar, and nothing restarts until you choose. See [Install and update](docs/install-and-update.md).
+
+### Linux (experimental)
+
+The Linux build is tested much less than the Windows one, so expect rough edges. It is an AppImage for x86_64: download `Oyakata-<version>-x86_64.AppImage` from [Releases](https://github.com/harady/oyakata/releases/latest), make it executable and run it.
+
+```bash
+chmod +x Oyakata-*-x86_64.AppImage
+./Oyakata-*-x86_64.AppImage
+```
+
+The AppImage needs FUSE 2 (on Ubuntu 24.04, `sudo apt install libfuse2t64`). Install and sign in to an agent CLI as above. On Linux, closing the window quits Oyakata and stops its agents; see [what differs](docs/install-and-update.md#linux-experimental).
 
 ## Getting started
 

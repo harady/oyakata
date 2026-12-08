@@ -1,6 +1,6 @@
 # Getting started
 
-This page takes you from the installer to your first conversation with an agent. It assumes Windows.
+This page takes you from the installer to your first conversation with an agent. It assumes Windows; on Linux (experimental), install as in [Install and update](install-and-update.md#linux-experimental), then go on from step 2.
 
 ## 1. Install Oyakata
 
@@ -48,7 +48,7 @@ Type what you want done in the box at the bottom, then press **Start chat** (Ent
 
 The chips at the bottom right of the pane show the model, effort and permission mode the agent runs with. Select one to change it.
 
-A session stays running when you close its tab or the window. The icon in the notification area keeps Oyakata alive; **Quit completely** ends it.
+A session stays running when you close its tab or the window. The icon in the notification area keeps Oyakata alive; **Quit completely** ends it. (On Linux, closing the window quits Oyakata.)
 
 ## 5. What to read next
 

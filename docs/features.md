@@ -69,10 +69,10 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 
 ## Running in the background
 
-- The sessions' terminals, and the endpoint the agents' hooks and the `oyakata` command report to, run in a separate session host process. The host runs on a Node runtime of its own, from a copy outside the installation folder, so an update can be installed while it runs on with its sessions.
-- Closing the window leaves the app running by its icon in the notification area, with its sessions, notifications and keeping awake; **Quit completely** (from the icon or the ☰ menu) ends it. Quitting while an agent works asks first.
+- The sessions' terminals, and the endpoint the agents' hooks and the `oyakata` command report to, run in a separate session host process. On Windows the host runs on a Node runtime of its own, from a copy outside the installation folder, so an update can be installed while it runs on with its sessions.
+- Closing the window leaves the app running by its icon in the notification area, with its sessions, notifications and keeping awake; **Quit completely** (from the icon or the ☰ menu) ends it. Quitting while an agent works asks first. On Linux, closing the window quits.
 - Claude Code and Codex sessions resume their conversation after a restart, and one that was cut short mid-turn is asked to carry on.
-- Installs on Windows and updates itself (see [Install and update](install-and-update.md)).
+- Installs on Windows, or runs as an AppImage on Linux (experimental), and updates itself (see [Install and update](install-and-update.md)).
 
 ## Usage and settings
 

@@ -48,3 +48,9 @@ packages/
 - Electron, React and TypeScript.
 - xterm.js and node-pty for terminals.
 - pnpm workspaces.
+
+## Platforms
+
+- Windows.
+- Linux, experimental: an AppImage for x86_64.
+- macOS is planned.

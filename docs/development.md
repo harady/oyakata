@@ -10,7 +10,7 @@ pnpm typecheck
 pnpm build
 pnpm dist         # build the Windows installer into apps/desktop/dist (publishes nothing)
 pnpm dist:mac     # on a Mac: an unsigned dmg and zip (Apple silicon and Intel); not tried yet
-pnpm dist:linux   # on Linux: an AppImage; build node-pty first (see release.yml); not tried yet
+pnpm dist:linux   # on Linux: an AppImage (experimental); build node-pty first (see release.yml)
 pnpm e2e          # drive a build through every end-to-end check with Playwright (run pnpm build first)
 pnpm e2e chat     # only some checks, by name
 ```

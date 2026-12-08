@@ -27,7 +27,7 @@ pnpm install
 pnpm dev
 ```
 
-The Linux build is not released yet (see the README). Expect rough edges, and note that its settings and sessions are separate from the Windows app's.
+The Linux build is experimental (see the README). Expect rough edges, and note that its settings and sessions are separate from the Windows app's.
 
 ## Choosing
 
