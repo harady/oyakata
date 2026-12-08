@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -155,15 +156,15 @@ try {
   await page.locator('.modal.settings').waitFor()
   check('File → Settings… opens the settings, and the menu closes', (await page.locator('.app-menu-pop').count()) === 0)
   await page.keyboard.press('Escape')
-  await page.keyboard.press('Control+,')
+  await page.keyboard.press(command('Control+,'))
   await page.locator('.modal.settings').waitFor()
   check('Ctrl+, opens the settings', true)
   await page.keyboard.press('Escape')
   const zoom = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getZoomLevel())
-  await page.keyboard.press('Control+=')
+  await page.keyboard.press(command('Control+='))
   await page.waitForTimeout(200)
   check('Ctrl+= zooms in', (await zoom()) > 0, String(await zoom()))
-  await page.keyboard.press('Control+0')
+  await page.keyboard.press(command('Control+0'))
   await page.waitForTimeout(200)
   check('Ctrl+0 goes back to the actual size', (await zoom()) === 0, String(await zoom()))
 

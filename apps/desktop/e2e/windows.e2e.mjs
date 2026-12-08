@@ -14,6 +14,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -207,7 +208,7 @@ try {
   check('focusing a different window leaves both titles on their own workbenches', (await nativeTitle(first)) === workbenchTitle('Main') && (await nativeTitle(second)) === workbenchTitle('Docs'))
   // From the jump palette too: a session in the workbench another window shows is shown there.
   await first.locator('.pane .xterm').first().click()
-  await first.keyboard.press('Control+Shift+KeyJ')
+  await first.keyboard.press(command('Control+Shift+KeyJ'))
   await first.locator('.jump-palette input').fill('Two')
   await first.keyboard.press('Enter')
   await first.waitForTimeout(600)

@@ -14,6 +14,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { COMMAND, command, mac, shownKeys } from './commandKey.mjs'
 
 // The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
 const RECENT = Date.now() - 3_600_000
@@ -116,66 +117,66 @@ try {
   check('with no tab shown before yet, Ctrl+Tab shows the next one', at === 's_beta', at)
   at = await shown('Control+Shift+Tab', 's_alpha')
   check('Ctrl+Shift+Tab shows the previous tab', at === 's_alpha', at)
-  at = await shown('Control+Shift+BracketLeft', 's_claude')
+  at = await shown(command('Control+Shift+BracketLeft'), 's_claude')
   check('Ctrl+Shift+[ shows the previous tab, round to the last', at === 's_claude', at)
-  at = await shown('Control+Shift+BracketRight', 's_alpha')
+  at = await shown(command('Control+Shift+BracketRight'), 's_alpha')
   check('Ctrl+Shift+] shows the next tab, round to the first', at === 's_alpha', at)
-  await shown('Control+Shift+BracketRight', 's_beta')
+  await shown(command('Control+Shift+BracketRight'), 's_beta')
   at = await shown('Control+Tab', 's_alpha')
   check('Ctrl+Tab goes back to the tab shown before, not the next one', at === 's_alpha', at)
   at = await shown('Control+Tab', 's_beta')
   check('and again to the one before that', at === 's_beta', at)
 
-  await shown('Control+Shift+BracketRight', 's_claude')
-  await page.keyboard.press('Control+Shift+F11')
+  await shown(command('Control+Shift+BracketRight'), 's_claude')
+  await page.keyboard.press(command('Control+Shift+F11'))
   await page.locator('.chat').waitFor({ timeout: 5_000 })
-  await page.keyboard.press('Control+Alt+BracketRight')
+  await page.keyboard.press(command('Control+Alt+BracketRight'))
   await settle(page)
   check('the only chat stays open when cycling tabs of its kind', mainPane().sessionId === 's_claude')
-  await shown('Control+Shift+BracketLeft', 's_beta')
-  at = await shown('Control+Alt+BracketRight', 's_alpha')
+  await shown(command('Control+Shift+BracketLeft'), 's_beta')
+  at = await shown(command('Control+Alt+BracketRight'), 's_alpha')
   check('Ctrl+Alt+] wraps around and skips the chat tab', at === 's_alpha', at)
-  at = await shown('Control+Alt+BracketLeft', 's_beta')
+  at = await shown(command('Control+Alt+BracketLeft'), 's_beta')
   check('Ctrl+Alt+[ wraps backward to the previous terminal tab', at === 's_beta', at)
-  await shown('Control+Shift+BracketRight', 's_claude')
-  await page.keyboard.press('Control+Shift+F11')
+  await shown(command('Control+Shift+BracketRight'), 's_claude')
+  await page.keyboard.press(command('Control+Shift+F11'))
   await page.locator('.chat').waitFor({ state: 'detached', timeout: 5_000 })
-  await shown('Control+Shift+BracketLeft', 's_beta')
+  await shown(command('Control+Shift+BracketLeft'), 's_beta')
 
   // Panes: split right and down, close the focused one.
-  await page.keyboard.press('Control+Backslash')
+  await page.keyboard.press(command('Control+Backslash'))
   check('Ctrl+\\ splits the pane right', await until(() => panes(mainPane()).length === 2 && mainPane().direction === 'row'))
   await settle(page)
-  await page.keyboard.press('Control+Shift+Backslash')
+  await page.keyboard.press(command('Control+Shift+Backslash'))
   // The new pane took the focus, so it is the one split.
   check('Ctrl+Shift+\\ splits the focused pane down', await until(() => panes(mainPane()).length === 3 && mainPane().children[1]?.direction === 'column'))
   await settle(page)
   // The newest pane has the focus, so it is the one closed.
-  await page.keyboard.press('Control+Shift+KeyW')
+  await page.keyboard.press(command('Control+Shift+KeyW'))
   check('Ctrl+Shift+W closes the focused pane', await until(() => panes(mainPane()).length === 2 && panes(mainPane())[0].sessionId === 's_beta'))
   await page.locator('.pane').nth(1).click({ position: { x: 40, y: 80 } })
-  await page.keyboard.press('Control+Shift+KeyW')
+  await page.keyboard.press(command('Control+Shift+KeyW'))
   check('until one is left', await until(() => panes(mainPane()).length === 1 && mainPane().sessionId === 's_beta'))
-  await page.keyboard.press('Control+Shift+KeyW')
+  await page.keyboard.press(command('Control+Shift+KeyW'))
   await settle(page)
   check('the last pane stays', panes(mainPane()).length === 1)
 
   // New session, and closing a tab.
   await page.locator('.pane').first().click({ position: { x: 40, y: 80 } })
-  await page.keyboard.press('Control+KeyN')
+  await page.keyboard.press(command('Control+KeyN'))
   await page.locator('.new-page').waitFor({ timeout: 5_000 })
   check('Ctrl+N opens the New session page', true)
-  await page.keyboard.press('Control+KeyW')
+  await page.keyboard.press(command('Control+KeyW'))
   await settle(page)
   check('Ctrl+W closes it', (await page.locator('.new-page').count()) === 0)
   await page.locator('.pane .tab', { hasText: 'Shell beta' }).click()
   await until(() => mainPane().sessionId === 's_beta')
   await settle(page)
   // Held down: the key repeats, but only one tab closes.
-  await page.keyboard.down('Control')
+  await page.keyboard.down(COMMAND)
   for (let i = 0; i < 4; i++) await page.keyboard.down('KeyW')
   await page.keyboard.up('KeyW')
-  await page.keyboard.up('Control')
+  await page.keyboard.up(COMMAND)
   await until(() => !(mainPane().tabs ?? [mainPane().sessionId]).includes('s_beta'))
   await settle(page)
   const left = mainPane().tabs ?? [mainPane().sessionId]
@@ -185,16 +186,16 @@ try {
   // The agent's tab: chat or terminal, and its chips' menus.
   await page.locator('.pane .tab', { hasText: 'Agent work' }).click()
   await settle(page)
-  await page.keyboard.press('Control+Shift+F11')
+  await page.keyboard.press(command('Control+Shift+F11'))
   await page.locator('.chat').waitFor({ timeout: 5_000 })
   check('Ctrl+Shift+F11 shows the agent as a chat', true)
   await settle(page)
   check('with the keyboard in its message box', await page.evaluate(() => document.activeElement?.matches('.composer-box textarea') === true))
-  await page.keyboard.press('Control+Shift+F11')
+  await page.keyboard.press(command('Control+Shift+F11'))
   await page.locator('.chat').waitFor({ state: 'detached', timeout: 5_000 })
   check('and again as its terminal', true)
   await page.locator('.pane .xterm').first().click()
-  await page.keyboard.press('Control+Shift+KeyI')
+  await page.keyboard.press(command('Control+Shift+KeyI'))
   const modelMenu = page.locator('.options-menu[aria-label="Model and effort"]')
   check('Ctrl+Shift+I opens the model menu', await modelMenu.waitFor({ timeout: 5_000 }).then(() => true, () => false))
   check('and no longer the developer tools', !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.isDevToolsOpened())))
@@ -205,19 +206,19 @@ try {
   await settle(page)
   check('Esc closes the menu', (await modelMenu.count()) === 0)
   check('and gives the keyboard back to the terminal', await page.evaluate(() => document.activeElement?.closest('.xterm') !== null))
-  await page.keyboard.press('Control+Shift+KeyE')
+  await page.keyboard.press(command('Control+Shift+KeyE'))
   const effortMenu = page.locator('.options-menu.submenu[aria-label="Effort"]')
   check('Ctrl+Shift+E opens the effort list', await effortMenu.waitFor({ timeout: 5_000 }).then(() => true, () => false))
   await page.waitForFunction(() => !!document.activeElement?.closest('.options-menu[aria-label="Effort"]'), null, { timeout: 5_000 })
   // Close Effort and open Permissions in the same task, before any delayed focus callback.
-  const restoredBeforeOpen = await page.evaluate(() => {
+  const restoredBeforeOpen = await page.evaluate((onMac) => {
     document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }))
     const inTerminal = !!document.activeElement?.closest('.xterm')
     document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', {
-      key: 'M', code: 'KeyM', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true,
+      key: 'M', code: 'KeyM', ctrlKey: !onMac, metaKey: onMac, shiftKey: true, bubbles: true, cancelable: true,
     }))
     return inTerminal
-  })
+  }, mac)
   check('closing Effort gives the terminal focus before the next shortcut', restoredBeforeOpen)
   const permissionMenu = page.locator('.options-menu[aria-label="Permission mode"]')
   check('Ctrl+Shift+M opens the permission menu', await permissionMenu.waitFor({ timeout: 5_000 }).then(() => true, () => false))
@@ -229,11 +230,11 @@ try {
     () => !!document.activeElement?.closest('.xterm') && !document.querySelector('.options-menu[aria-label="Permission mode"]'),
     null, { timeout: 5_000 }).then(() => true, () => false))
   // The shortcut sheet.
-  await page.keyboard.press('Control+Slash')
+  await page.keyboard.press(command('Control+Slash'))
   const sheet = page.locator('.shortcut-sheet')
   await sheet.waitFor({ timeout: 5_000 })
   const sheetText = await sheet.innerText()
-  check('Ctrl+/ shows every shortcut', sheetText.includes('Split right') && sheetText.includes('Ctrl+\\') && sheetText.includes('Jump to a session'))
+  check('Ctrl+/ shows every shortcut', sheetText.includes('Split right') && sheetText.includes(shownKeys('Ctrl+\\')) && sheetText.includes('Jump to a session'))
   await shot('keys-1-sheet.png')
   const shortcutSearch = sheet.getByRole('searchbox', { name: 'Search keyboard shortcuts' })
   const shortcutRows = sheet.locator('.shortcut-row')
@@ -243,7 +244,7 @@ try {
   check('search finds an action regardless of case and hides unrelated groups',
     (await sheet.locator('section').count()) === 1 && (await shortcutRows.count()) === 1 &&
     (await shortcutRows.first().locator('dt').innerText()) === 'Split right' &&
-    (await shortcutRows.first().locator('kbd').innerText()) === 'Ctrl+\\')
+    (await shortcutRows.first().locator('kbd').innerText()) === shownKeys('Ctrl+\\'))
   await shortcutSearch.fill('no matching action')
   check('an unmatched search shows an empty message', (await shortcutRows.count()) === 0 &&
     (await sheet.getByRole('status').innerText()) === 'No keyboard shortcuts found')
@@ -252,11 +253,11 @@ try {
   const byKey = sheet.getByRole('button', { name: 'Search by keystroke' })
   await byKey.click()
   const keyBox = sheet.getByRole('textbox', { name: 'Press a shortcut' })
-  await page.keyboard.press('Control+KeyW')
+  await page.keyboard.press(command('Control+KeyW'))
   check('a pressed key looks up its action without closing the tab',
-    (await keyBox.inputValue()) === 'Ctrl+W' && (await shortcutRows.count()) === 1 &&
+    (await keyBox.inputValue()) === shownKeys('Ctrl+W') && (await shortcutRows.count()) === 1 &&
     (await shortcutRows.first().innerText()).includes('Close tab'))
-  await page.keyboard.press('Control+Enter')
+  await page.keyboard.press(command('Control+Enter'))
   check('a shared shortcut lists both actions', (await shortcutRows.count()) === 2)
   await page.keyboard.press('F11')
   check('a window shortcut is looked up without changing full screen',
@@ -273,34 +274,34 @@ try {
   await shortcutSearch.fill('Split right')
   const splitRow = shortcutRows.first()
   await splitRow.getByRole('button', { name: /^Change keys for/ }).click()
-  await page.keyboard.press('Control+KeyN')
+  await page.keyboard.press(command('Control+KeyN'))
   check('keys another shortcut has are refused with its name',
     (await sheet.getByRole('status').innerText()).includes('already used for "New session"') && (await splitRow.locator('kbd').count()) === 0)
   await page.keyboard.press('Shift+KeyK')
-  check('keys without Ctrl or Alt are refused', (await sheet.getByRole('status').innerText()).includes('Ctrl or Alt'))
-  await page.keyboard.press('Control+Shift+KeyK')
-  check('free keys replace the shown ones', (await splitRow.locator('kbd').innerText()) === 'Ctrl+Shift+K')
+  check('keys without Ctrl or Alt are refused', (await sheet.getByRole('status').innerText()).includes(mac ? 'Cmd or Alt' : 'Ctrl or Alt'))
+  await page.keyboard.press(command('Control+Shift+KeyK'))
+  check('free keys replace the shown ones', (await splitRow.locator('kbd').innerText()) === shownKeys('Ctrl+Shift+K'))
   check('and are saved as a choice', await until(() => saved().settings?.shortcutKeys?.splitRight === 'Ctrl+Shift+K'))
   await splitRow.getByRole('button', { name: 'Reset' }).click()
-  check('Reset gives the first keys back', (await splitRow.locator('kbd').innerText()) === 'Ctrl+' + '\\' &&
+  check('Reset gives the first keys back', (await splitRow.locator('kbd').innerText()) === shownKeys('Ctrl+' + '\\') &&
     await until(() => saved().settings?.shortcutKeys === undefined))
   await shortcutSearch.clear()
   await page.keyboard.press('Escape')
   check('Esc closes it', (await sheet.count()) === 0)
 
   // While the settings are open, keys act on them, not on the sessions behind.
-  await page.keyboard.press('Control+Comma')
+  await page.keyboard.press(command('Control+Comma'))
   const settings = page.locator('.modal.settings')
   await settings.waitFor({ timeout: 5_000 })
   const behind = JSON.stringify(mainPane())
-  await page.keyboard.press('Control+KeyW')
+  await page.keyboard.press(command('Control+KeyW'))
   await settle(page)
   check('Ctrl+W does nothing behind the open settings', JSON.stringify(mainPane()) === behind)
   await page.keyboard.press('Escape')
   check('Esc closes the settings', (await settings.count()) === 0)
 
   // The jump palette: find a session in another workbench and go there.
-  await page.keyboard.press('Control+Shift+KeyJ')
+  await page.keyboard.press(command('Control+Shift+KeyJ'))
   const palette = page.locator('.jump-palette')
   await palette.waitFor({ timeout: 5_000 })
   const sessionRows = palette.getByRole('option').filter({ has: page.locator('.palette-mark[class*="ts-"]') })
@@ -326,7 +327,7 @@ try {
   await desktopFilter.click()
   check('removing the chip restores results from other projects', (await sessionRows.count()) === 1 && (await sessionRows.first().innerText()).includes('Shell alpha'))
   await palette.locator('input').fill('gamma')
-  await page.keyboard.press('Control+1')
+  await page.keyboard.press(command('Control+1'))
   check('digit shortcuts do not jump from search results', (await palette.count()) === 1)
   const create = palette.getByRole('option', { name: /^Create worktree gamma\b/ })
   await create.waitFor({ timeout: 10_000 })
@@ -341,7 +342,7 @@ try {
     return state.activeWorkbenchId === 'wb_docs' && state.workbenches.find((w) => w.id === 'wb_docs')?.layout.sessionId === 's_gamma'
   }) && (await palette.count()) === 0 && await page.locator('.pane .tab.on', { hasText: 'Shell gamma' }).isVisible(),
   saved().activeWorkbenchId)
-  await page.keyboard.press('Control+Shift+KeyJ')
+  await page.keyboard.press(command('Control+Shift+KeyJ'))
   await palette.locator('input').fill('Agent work')
   await page.keyboard.press('Enter')
   check('and back to a session in the first workbench', await until(() => saved().activeWorkbenchId === 'wb_main' && mainPane().sessionId === 's_claude'))

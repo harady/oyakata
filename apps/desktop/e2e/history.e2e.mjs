@@ -15,6 +15,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -303,7 +304,7 @@ try {
     !(await transcript.getByRole('textbox').count()))
   const workbenchTabs = page.locator('.pane .tab')
   const beforeTranscriptShortcut = await workbenchTabs.allInnerTexts()
-  await page.keyboard.press('Control+w')
+  await page.keyboard.press(command('Control+w'))
   check('the transcript keeps Ctrl+W from closing its workbench tab', await transcript.isVisible() &&
     beforeTranscriptShortcut.length > 0 && JSON.stringify(await workbenchTabs.allInnerTexts()) === JSON.stringify(beforeTranscriptShortcut))
   await page.keyboard.press('Escape')
@@ -374,7 +375,7 @@ try {
   check('one whose folder is gone says so, and is not resumed', await until(page, async () => (await goneRow.innerText()).includes('Its folder is not there')) && (await goneRow.getByRole('button', { name: 'Resume' }).isDisabled()))
 
   // The jump palette finds them too, by what was typed.
-  await page.keyboard.press('Control+Shift+J')
+  await page.keyboard.press(command('Control+Shift+J'))
   const palette = page.locator('.jump-palette')
   await palette.locator('input').fill('slow query')
   check('the jump palette finds past conversations by what was asked', await until(page, async () => (await palette.locator('li[role="option"]').allInnerTexts()).some((t) => t.includes('Find the slow query in the report'))), (await palette.innerText()).slice(0, 300))
@@ -382,7 +383,7 @@ try {
   const slow = () => saved().sessions.find((s) => s.vendorSessionId === ids.slow)
   check('and Enter resumes one, in its own folder', await until(page, async () => slow()?.cwd === other))
   await palette.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
-  await page.keyboard.press('Control+Shift+J')
+  await page.keyboard.press(command('Control+Shift+J'))
   await palette.locator('input').fill('Readme')
   check('one resumed is found as a session then, not twice', await until(page, async () => (await palette.locator('li[role="option"]').allInnerTexts()).filter((t) => t.includes('Readme tidy')).length === 1))
   await page.keyboard.press('Escape')

@@ -17,6 +17,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { questionsOf } from './dialogs.mjs'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 // The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
 const RECENT = Date.now() - 3_600_000
@@ -246,7 +247,7 @@ try {
   }
   const tabs = page.locator('.pane .tab')
   const beforeActivityShortcut = await tabs.allInnerTexts()
-  await page.keyboard.press('Control+w')
+  await page.keyboard.press(command('Control+w'))
   check('Ctrl+W leaves both the pull request activity and the tabs behind it open',
     await activity.isVisible() && beforeActivityShortcut.length > 0 &&
     JSON.stringify(await tabs.allInnerTexts()) === JSON.stringify(beforeActivityShortcut))

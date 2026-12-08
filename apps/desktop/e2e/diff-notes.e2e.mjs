@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 // The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
 const RECENT = Date.now() - 3_600_000
@@ -151,7 +152,7 @@ try {
   }))
   check('refreshing the changes list keeps the unsaved note and its focus',
     editorAfterRefresh.same && editorAfterRefresh.focused && editorAfterRefresh.text === 'Use a named constant', JSON.stringify(editorAfterRefresh))
-  await box.press('Control+Enter')
+  await box.press(command('Control+Enter'))
   check('the note shows under its line', await until(page, async () => (await diff.locator('.diff-line', { hasText: 'const limit = 10' }).locator('.diff-note-body').innerText().catch(() => '')) === 'Use a named constant'))
   // Esc leaves a note unwritten, and reaches nothing else.
   await add(5).click()
@@ -160,7 +161,7 @@ try {
   check('Esc leaves a note unwritten', (await row.getByRole('textbox', { name: 'Note' }).count()) === 0 && (await row.locator('.diff-note-body').count()) === 1)
   // Ctrl+Shift+A with the diff in focus: a box on the first change, left again with Esc.
   await diff.focus()
-  await diff.press('Control+Shift+A')
+  await diff.press(command('Control+Shift+A'))
   check('Ctrl+Shift+A opens a note on the first change', await until(page, async () => (await row.getByRole('textbox', { name: 'Note' }).count()) === 1))
   await row.getByRole('textbox', { name: 'Note' }).press('Escape')
   check('and Esc leaves it', (await row.getByRole('textbox', { name: 'Note' }).count()) === 0)
@@ -172,7 +173,7 @@ try {
   check('the file’s row says it has notes', (await row.locator('.changes-tag.notes').innerText()) === '2 notes')
   // Two agents work here: Ctrl+Enter on the changes picks none for the person (the menu asks).
   await diff.focus()
-  await diff.press('Control+Enter')
+  await diff.press(command('Control+Enter'))
   await new Promise((r) => setTimeout(r, 700))
   check('Ctrl+Enter sends nothing while more than one agent works in the folder', (await bar.locator('.notes-count').innerText()) === '2 notes to send')
   // Edited: what it says changes.

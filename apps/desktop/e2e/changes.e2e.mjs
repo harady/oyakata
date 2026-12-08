@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { advancePageTime } from './testClock.mjs'
 import { captureWindow } from './captureWindow.mjs'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 // The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
 const RECENT = Date.now() - 3_600_000
@@ -158,7 +159,7 @@ try {
   await page.waitForSelector('.pane .xterm')
   const jump = page.getByRole('dialog', { name: 'Jump to a session' })
   await page.locator('.pane .tab', { hasText: 'In the repository' }).click()
-  await page.keyboard.press('Control+j')
+  await page.keyboard.press(command('Control+j'))
   await jump.getByText('Recent worktrees', { exact: true }).waitFor()
   const recentWorktree = jump.getByRole('option', { name: /^feature\/changes/ })
   await recentWorktree.waitFor({ timeout: 5000 })
@@ -166,7 +167,7 @@ try {
   await shot('changes-recent-worktrees.png', jump)
   await recentWorktree.click()
   check('selecting a recent worktree takes the user to its session', await page.locator('.pane .tab.on', { hasText: 'In the worktree' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
-  await page.keyboard.press('Control+j')
+  await page.keyboard.press(command('Control+j'))
   await jump.getByRole('textbox').fill('feature/changes')
   check('typing hides the recent worktrees section', await jump.getByText('Recent worktrees', { exact: true }).count() === 0)
   check('the jump palette finds a session by its branch name', await jump.getByRole('option', { name: /In the worktree/ }).isVisible())
@@ -181,7 +182,7 @@ try {
   await page.keyboard.press('Escape')
   await page.getByTitle('Close the New session page').click()
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click()
-  await page.keyboard.press('Control+j')
+  await page.keyboard.press(command('Control+j'))
   await jump.getByRole('textbox').fill('outside/')
   await jump.getByRole('option', { name: /external-worktree.*outside\/topic/ }).waitFor()
   check('a session in a nested repository does not hide its containing external worktree',
@@ -202,7 +203,7 @@ try {
   await page.getByRole('menuitemcheckbox', { name: 'Hide detached worktrees' }).click()
   check('the sidebar can hide a worktree detached after the session started',
     await until(page, async () => (await detachedRow.count()) === 0))
-  await page.keyboard.press('Control+j')
+  await page.keyboard.press(command('Control+j'))
   await jump.getByRole('textbox').fill('No remote')
   check('a typed search can still find the hidden session', await jump.getByRole('option', { name: /No remote/ }).isVisible())
   await page.keyboard.press('Escape')
@@ -221,7 +222,7 @@ try {
 
   // The Changes panel at the side says what the folder changed, in one line at its top.
   await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
-  await page.keyboard.press('Control+Shift+D')
+  await page.keyboard.press(command('Control+Shift+D'))
   const frame = page.locator('.right-side')
   const chip = frame.locator('.changes-total')
   check('a session on a branch of its own says what it changed, at the top of its Changes panel', await chip.waitFor({ timeout: 15000 }).then(() => true, () => false))
@@ -307,7 +308,7 @@ try {
   await shot('changes-1-frame.png')
   await newDiff.getByRole('button', { name: 'Add a note on line 2' }).press('c')
   await noteOnSecondLine.fill('Keep this finding for later.')
-  await noteOnSecondLine.press('Control+Enter')
+  await noteOnSecondLine.press(command('Control+Enter'))
   const noteCard = newDiff.locator('.diff-note').filter({ hasText: 'Keep this finding for later.' })
   await noteCard.getByRole('button', { name: 'Resolve note' }).click()
   check('resolving a note folds its body and removes it from the send queue',
@@ -321,7 +322,7 @@ try {
 
   await uncommitted.locator('.changes-file-row', { hasText: 'notes.md' }).click()
   const readmePatch = readmeDiff.locator('pre')
-  await readmePatch.press('Control+f')
+  await readmePatch.press(command('Control+f'))
   const find = frame.getByRole('textbox', { name: 'Find in loaded diffs' })
   await find.fill('line')
   check('find in Changes searches loaded files', await until(page, async () =>
@@ -337,7 +338,7 @@ try {
   await find.press('Escape')
   check('Escape closes diff search and restores its opening focus', await find.count() === 0 &&
     await readmePatch.evaluate((el) => document.activeElement === el))
-  await page.locator('.pane .xterm-helper-textarea:visible').press('Control+f')
+  await page.locator('.pane .xterm-helper-textarea:visible').press(command('Control+f'))
   const terminalFind = page.getByRole('textbox', { name: 'Find in the terminal' })
   await terminalFind.waitFor()
   check('a shortcut inside the terminal still opens terminal search', await find.count() === 0)
@@ -353,7 +354,7 @@ try {
   await group('since origin/main').getByRole('button', { name: /feature\.ts/ }).click()
   await committedDiff.waitFor()
 
-  await committedDiff.locator('pre').press('Control+f')
+  await committedDiff.locator('pre').press(command('Control+f'))
   await find.fill('changed')
   const hit = readmeDiff.locator('mark')
   check('a single search result is visible', await until(page, async () =>
@@ -430,7 +431,7 @@ try {
 
   // Ctrl+Shift+D hides and shows them. The tab menu does not repeat the command.
   await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
-  await page.keyboard.press('Control+Shift+D')
+  await page.keyboard.press(command('Control+Shift+D'))
   check('Ctrl+Shift+D hides the changes', await frame.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
   await page.locator('.pane .tab', { hasText: 'In the worktree' }).click({ button: 'right' })
   const tabMenu = page.getByRole('menu', { name: 'Tab', exact: true })
@@ -438,7 +439,7 @@ try {
   check('the tab menu does not offer Show changes', (await tabMenu.getByText('Show changes', { exact: true }).count()) === 0)
   await page.keyboard.press('Escape')
   await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
-  await page.keyboard.press('Control+Shift+D')
+  await page.keyboard.press(command('Control+Shift+D'))
   check('Ctrl+Shift+D shows the changes again', await frame.waitFor({ timeout: 3000 }).then(() => true, () => false))
 
   // A repository's own commands never run, though its files were counted and diffed.
@@ -631,7 +632,7 @@ try {
   await stageFirst.waitFor()
   check('rereading the same diff after an unrelated edit keeps the revealed lines',
     (await contextLine.count()) === 1 && (await revealMiddle.count()) === 0)
-  await hunkDiff.press('Control+f')
+  await hunkDiff.press(command('Control+f'))
   await find.fill('original line 16')
   check('search includes revealed lines', await until(page, async () => (await hunkDiff.locator('mark').textContent()) === 'original line 16'))
   await find.press('Escape')
@@ -690,9 +691,9 @@ try {
   git(tree, 'add', '--', reindented)
   git(tree, 'commit', '-qm', 'Tracked text for truncated diffs', '--only', '--', reindented)
   writeFileSync(reindentedPath, unindented.map((line) => '  ' + line).join(''))
-  await page.keyboard.press('Control+Shift+d')
+  await page.keyboard.press(command('Control+Shift+d'))
   await frame.waitFor({ state: 'hidden' })
-  await page.keyboard.press('Control+Shift+d')
+  await page.keyboard.press(command('Control+Shift+d'))
   await frame.waitFor()
   const longDiff = uncommitted.locator('.changes-file', { has: page.getByText(reindented, { exact: true }) })
   await longDiff.locator('.changes-file-row').click()
@@ -756,7 +757,7 @@ try {
   await nestedDiff.waitFor()
   await nestedFolder.locator('summary').click()
   check('a changed folder can collapse without discarding its loaded diff', !await nestedRow.isVisible())
-  await uncommitted.getByRole('button', { name: /a\.txt/ }).press('Control+f')
+  await uncommitted.getByRole('button', { name: /a\.txt/ }).press(command('Control+f'))
   await find.fill('nested review text')
   check('find reopens the folders for a result in a loaded diff',
     await until(page, async () => await nestedDiff.locator('mark').isVisible()))

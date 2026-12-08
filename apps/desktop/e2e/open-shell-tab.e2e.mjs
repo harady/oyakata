@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright-core'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const userData = tempFolder()
@@ -144,7 +145,7 @@ try {
 
   const previousShell = session()
   await pane.getByRole('tab', { name: 'Shell · frontend' }).click()
-  await page.keyboard.press('Control+t')
+  await page.keyboard.press(command('Control+t'))
   await pane.locator('.tab[aria-selected="true"][data-vendor="shell"]').filter({ hasText: 'Shell · frontend' }).waitFor()
   const addedShell = () => saved().sessions.find((s) => s.title === previousShell.title && s.id !== previousShell.id)
   for (const end = Date.now() + 5000; !addedShell() && Date.now() < end;) await delay(50)

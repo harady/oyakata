@@ -13,6 +13,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { COMMAND, command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const root = resolve(appDir, '../..')
@@ -648,7 +649,7 @@ try {
   // Old settings keep their original browser behavior.
   const settings = restored.getByRole('dialog', { name: 'Settings', exact: true })
   const openBrowserSettings = async () => {
-    await restored.keyboard.press('Control+,')
+    await restored.keyboard.press(command('Control+,'))
     await settings.getByRole('searchbox', { name: 'Search settings' }).fill('browser user agent')
     await settings.getByRole('button', { name: /Browser user agent.*General/ }).click()
   }
@@ -688,7 +689,7 @@ try {
   await restored.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('Docs at'))
   const point = await pointAt('127.0.0.1', restored)
   if (!point) throw new Error('Could not find the terminal browser link')
-  const primary = process.platform === 'darwin' ? 'Meta' : 'Control'
+  const primary = COMMAND
   const tabsBefore = await restored.locator('.tab.web-tab').count()
   await restored.mouse.move(point.x, point.y)
   await restored.keyboard.down(primary)
@@ -725,7 +726,7 @@ try {
   await recentTab.click()
   const countBeforeShortcut = await restored.locator('.pane .tab.web-tab').count()
   const emptyTab = restored.locator('.pane.focused .tab.web-tab.on', { hasText: 'New tab' })
-  await restored.locator('.pane.focused').getByRole('combobox', { name: 'Address' }).press('Control+t')
+  await restored.locator('.pane.focused').getByRole('combobox', { name: 'Address' }).press(command('Control+t'))
   check('the browser shortcut opens a blank tab from the address field', await until(restored, async () =>
     (await restored.locator('.pane .tab.web-tab').count()) === countBeforeShortcut + 1 && (await emptyTab.count()) === 1))
   await recentTab.click()

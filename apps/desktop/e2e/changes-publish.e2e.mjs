@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -78,7 +79,7 @@ const reads = () => existsSync(writesPath) ? readFileSync(writesPath, 'utf8').tr
 try {
   const page = await app.firstWindow()
   await page.locator('.sidebar').waitFor()
-  await page.keyboard.press('Control+Shift+D')
+  await page.keyboard.press(command('Control+Shift+D'))
   const sidebar = page.getByRole('complementary', { name: 'Files, changes and history' })
   const scope = sidebar.getByRole('combobox', { name: 'Show uncommitted changes' })
   await scope.selectOption('unstaged')

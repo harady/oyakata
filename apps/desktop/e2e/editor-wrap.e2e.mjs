@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -53,7 +54,7 @@ try {
   const page = await app.firstWindow()
   await page.waitForSelector('.pane .xterm')
   await page.locator('.pane').click({ position: { x: 40, y: 80 } })
-  await page.keyboard.press('Control+Shift+L')
+  await page.keyboard.press(command('Control+Shift+L'))
   const side = page.locator('.right-side')
   await side.locator('.file-row[data-path="long.txt"]').click()
   const lines = page.locator('.pane .file-editor .view-lines')
