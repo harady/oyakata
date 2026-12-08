@@ -108,34 +108,30 @@ try {
   await page.waitForFunction(() => !!document.querySelector('.pane .xterm .xterm-rows')?.textContent.trim())
   await page.locator('.pane .xterm').click({ button: 'right', position: { x: 40, y: 16 } })
   await page.locator('.quick-commands-menu').getByRole('button', { name: 'Select all', exact: true }).click()
-  check('the drawn terminal selection uses the system highlight background and text', await until(page, () => page.evaluate(() => {
-    const terminal = document.querySelector('.pane .xterm')
-    const selection = terminal?.querySelector('.xterm-selection > div')
-    if (!terminal || !selection) return false
-    const sample = document.createElement('span')
-    sample.style.cssText = 'position:fixed;visibility:hidden;forced-color-adjust:none;background:Highlight;color:HighlightText'
-    document.body.appendChild(sample)
-    const expected = getComputedStyle(sample)
-    const matched = getComputedStyle(selection).backgroundColor === expected.backgroundColor &&
-      [...terminal.querySelectorAll('.xterm-rows span')].some((cell) =>
-        cell.textContent.trim() && getComputedStyle(cell).color === expected.color)
-    sample.remove()
-    return matched
-  })), await page.evaluate(() => {
+  // Where the system highlight is see-through (as on Linux), the drawn selection is it laid over
+  // the terminal's background.
+  const selectionColors = () => page.evaluate(() => {
     const terminal = document.querySelector('.pane .xterm')
     const selection = terminal?.querySelector('.xterm-selection > div')
     const sample = document.createElement('span')
-    sample.style.cssText = 'position:fixed;visibility:hidden;forced-color-adjust:none;background:Highlight;color:HighlightText'
+    sample.style.cssText = 'position:fixed;visibility:hidden;forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Canvas'
     document.body.appendChild(sample)
     const expected = getComputedStyle(sample)
-    const seen = JSON.stringify({
-      Highlight: expected.backgroundColor, HighlightText: expected.color,
+    const rgba = (c) => (c.match(/[\d.]+/g) ?? []).map(Number)
+    const [r, g, b, a = 1] = rgba(expected.backgroundColor)
+    const [br, bg, bb] = rgba(expected.borderTopColor)
+    const laid = (x, under) => Math.round(x * a + under * (1 - a))
+    const highlight = a === 1 ? expected.backgroundColor : `rgb(${laid(r, br)}, ${laid(g, bg)}, ${laid(b, bb)})`
+    const seen = {
+      highlight, text: expected.color,
       selection: selection ? getComputedStyle(selection).backgroundColor : null,
-      text: [...new Set([...(terminal?.querySelectorAll('.xterm-rows span') ?? [])].filter((c) => c.textContent.trim()).map((c) => getComputedStyle(c).color))],
-    })
+      cells: [...new Set([...(terminal?.querySelectorAll('.xterm-rows span') ?? [])].filter((c) => c.textContent.trim()).map((c) => getComputedStyle(c).color))],
+    }
     sample.remove()
-    return seen
-  }))
+    return { ok: seen.selection === seen.highlight && seen.cells.includes(seen.text), seen }
+  })
+  check('the drawn terminal selection uses the system highlight background and text',
+    await until(page, async () => (await selectionColors()).ok), JSON.stringify((await selectionColors()).seen))
   await shot('editor-terminal-forced-selection.png')
   await page.emulateMedia({ forcedColors: 'none', colorScheme: 'no-preference' })
   await page.locator('.pane').click({ position: { x: 40, y: 80 } })
