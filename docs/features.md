@@ -44,7 +44,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 - A pane shows the branch its folder has checked out (or where it is, with none).
 - A pane working in a worktree shows its changes as `+N −M` in its header; a click (or Ctrl+Shift+D) opens a Changes panel beside it with what is not committed yet and what the branch has committed since the main line, each file's diff in place.
 - A session working on a branch with a GitHub pull request shows its number in the color of its state (open, draft, merged, closed), and its right-click menu opens the pull request or changes its open or closed state after confirmation. The menu also lists issues in the repository. These actions use the GitHub CLI.
-- A new worktree can start on a new branch, on a branch that is there, or on the branch of a pull request.
+- A new worktree can start on a new branch, on a branch that is there, or on the branch of a pull request. When the base branch cannot be fetched, the new worktree starts from the copy fetched earlier, and the session says so.
 - In the Changes panel you can stage, unstage or discard changes, commit, push, and open a pull request. A note written on a line of a diff is kept, and the notes are sent to an agent together, as one message.
 - Beside a session's open pull request, a mark says how its checks went, and **Fix failing checks** puts what failed in the session's message box for you to read and send.
 - The git commands the app runs to look at a repository do not run commands its settings name (such as a file system monitor or a diff converter).
@@ -63,6 +63,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 ## Names and the `oyakata` command
 
 - A session can be renamed from its tab (double-click, or Rename… on right-click), its tab shows the name given with Claude Code's `/rename` (and a name given in the app is passed on to Claude Code with `/rename` once it waits for input).
+- A Grok Build or Antigravity chat's tab takes the title the agent gives the conversation, until you name the tab.
 - An agent can rename its own session or workbench with the `oyakata` command available in every session's terminal; with it an agent can also start a new session beside its own (`oyakata session new`, never with a looser permission mode than its own, and none looser than asking from a plain shell) or ask another vendor's agent a question and read its answer (`oyakata ask`, which only reads, in the session's folder).
 - A program a session started that keeps running while the app starts again (a script left watching in the background, say) can still use the `oyakata` command once the session runs again: when nothing answers at the address it was given, the command sends to the port the app is on now, which the app keeps in its data folder, and the app takes the token the program was given as its session's still (it keeps only a one-way hash of each session's latest tokens, so a session cannot read another's).
 

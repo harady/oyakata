@@ -86,6 +86,22 @@ try {
   await drafts.waitFor({ state: 'hidden' })
   assert.match(git('worktree', 'list', '--porcelain'), /branch refs\/heads\/worktree-try-once-more/)
   console.log('PASS Retry creates the chosen worktree and removes the draft row')
+
+  // A remote that cannot be reached, with its main branch fetched earlier: said where the session runs.
+  git('remote', 'add', 'origin', join(userData, 'no-such-remote.git'))
+  git('update-ref', 'refs/remotes/origin/main', 'main')
+  await page.locator('.sidebar .project-head', { hasText: 'project' }).hover()
+  await page.getByRole('button', { name: 'New session in project', exact: true }).click()
+  await page.locator('.new-page .worktree-chip').click()
+  await menu.getByRole('menuitemradio', { name: /^New worktree/ }).click()
+  await page.keyboard.press('Escape')
+  await command.fill('echo older-base')
+  await page.locator('.new-page .start').click()
+  const older = page.getByRole('status').filter({ hasText: 'Could not fetch origin/main' })
+  await older.waitFor({ timeout: 60_000 })
+  await older.getByRole('button', { name: 'Close', exact: true }).click()
+  await older.waitFor({ state: 'hidden' })
+  console.log('PASS A worktree made from the copy fetched earlier says so, until closed')
 } finally {
   await app.close().catch(() => {})
 }
