@@ -7,7 +7,9 @@
 //   - the reply as it is written, the end of a turn and usage limits go to the page as they come
 //     (`stream:event`);
 //   - what it asks the user (a question, a plan, a tool to use) becomes one of the
-//     chat's approvals, and the user's answer goes back to it as a line.
+//     chat's approvals, and the user's answer goes back to it as a line;
+//   - the skills and commands it takes (its plugins' and MCP servers' among them), from its answer
+//     to the hello it is sent when it starts, for the message box's `/` list.
 //
 // What the user sends is written to it as lines: a message (with its images), an interrupt.
 
@@ -19,6 +21,7 @@ import {
   chatInput,
   claudeContextUsageLine,
   claudeDenyLine,
+  claudeInitializeLine,
   claudeInterruptLine,
   claudeStreamAnswerLine,
   claudeStreamApproval,
@@ -29,6 +32,7 @@ import {
   type ChatAttachment,
   type ClaudeStreamEvent,
   type ClaudeStreamStatus,
+  type CommandItem,
 } from '@oyakata/core'
 import { holdStreamApproval, releaseSession } from './approvals'
 import { ClaudeTasks } from './claudeTasks'
@@ -42,12 +46,14 @@ interface StreamSession {
   /** The model it was last asked about its context for. */
   contextAskedFor?: string
   tasks: ClaudeTasks
+  /** The skills and commands it said it takes (see claudeSessionCommands); until it answers, none. */
+  commands: CommandItem[]
 }
 
 const sessions = new Map<string, StreamSession>()
 
 /** Events the page follows: the reply being written, the end of a turn, what the agent runs with, limits. */
-const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'sign-in-failed', 'prompt-suggestion'])
+const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'sign-in-failed', 'prompt-suggestion', 'commands'])
 
 /** Largest image sent with a message; a larger one is left out rather than slow the session. */
 const IMAGE_LIMIT = 10 * 1024 * 1024
@@ -72,8 +78,11 @@ export function streamStarted(
   sessions.get(sessionId)?.tasks.end()
   const tasks = new ClaudeTasks((line) => p.write(line), (list) => page('stream:tasks', sessionId, list))
   tasks.setVendorSession(vendorSessionId)
-  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks }
+  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, commands: [] }
   sessions.set(sessionId, s)
+  // Its answer names the skills and commands it takes, plugins' and MCP servers' among them, before
+  // anything is sent. It answers each time it is asked, so one taken up is asked again.
+  p.write(claudeInitializeLine(`hello-${randomBytes(6).toString('hex')}`) + '\n')
   return (data, tasksOnly) => {
     if (sessions.get(sessionId) !== s) return
     let tasksChanged = false
@@ -92,6 +101,9 @@ export function streamStarted(
             continue
           case 'control-response':
             if (!tasksOnly) tasks.response(event.requestId, event.ok)
+            break
+          case 'commands':
+            s.commands = event.commands
             break
         }
         if (tasksOnly) continue
@@ -129,6 +141,11 @@ export function streamEnded(sessionId: string, p: Terminal): void {
   sessions.delete(sessionId)
   s.tasks.end()
   releaseSession(sessionId)
+}
+
+/** The skills and commands a running stream-mode session said it takes (see claudeSessionCommands). */
+export function streamCommands(sessionId: string): CommandItem[] {
+  return sessions.get(sessionId)?.commands ?? []
 }
 
 export function streamTasks(sessionId: string) {

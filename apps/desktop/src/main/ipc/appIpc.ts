@@ -19,6 +19,7 @@ import { cliAnswered } from '../cli'
 import { registerCodexHandoffIpc } from '../codexHandoff'
 import { currentCodexNames } from '../codexNames'
 import { discoveredCommands, findFileContents, folderFiles, imagePreview } from '../composerSources'
+import { streamCommands } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
 import { editorById, editorUrl, installedEditors } from '../editors'
 import { copyFileToClipboard } from '../fileClipboard'
@@ -388,9 +389,12 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     const result = await dialog.showOpenDialog(w, { properties: ['openFile', 'multiSelections'] })
     return result.canceled ? [] : result.filePaths
   })
-  // The chat box's pickers: an agent's commands and skills on disk, and a folder's files.
-  ipcMain.handle('composer:commands', (_e, vendor: unknown, cwd: unknown) =>
-    typeof vendor === 'string' && typeof cwd === 'string' ? discoveredCommands(vendor, cwd) : [],
+  // The chat box's pickers: an agent's commands and skills (those a chat with no terminal said it
+  // takes, then those on disk), and a folder's files.
+  ipcMain.handle('composer:commands', (_e, vendor: unknown, cwd: unknown, sessionId: unknown) =>
+    typeof vendor === 'string' && typeof cwd === 'string'
+      ? [...(typeof sessionId === 'string' ? streamCommands(sessionId) : []), ...discoveredCommands(vendor, cwd)]
+      : [],
   )
   ipcMain.handle('composer:files', (_e, cwd: unknown) => (typeof cwd === 'string' ? folderFiles(cwd) : []))
   ipcMain.handle('files:find-contents', (_e, folder: unknown, query: unknown) => findFileContents(folder, query))
