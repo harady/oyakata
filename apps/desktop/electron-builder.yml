@@ -93,6 +93,10 @@ linux:
   category: Development
   artifactName: Oyakata-${version}-${arch}.${ext}
   synopsis: A workbench for coding agents
+  # No arguments in the menu entry: left unset, electron-builder writes --no-sandbox there, which
+  # turns the sandbox off even where it works. Where it cannot, the AppImage's own start script
+  # still adds the flag (it tries `unshare -Ur true` first).
+  executableArgs: []
 # Each system's files are added to a draft release of the version, and installed copies see it
 # only once the draft is published by hand, after every system's files are in (the macOS ones
 # come from a Mac, signed there: see release.yml).
