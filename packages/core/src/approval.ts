@@ -79,10 +79,14 @@ const MODE_LABELS: Record<string, string> = {
   default: 'Yes, and ask every time',
 }
 
-/** A button label for one of Claude Code's suggestions, or null for kinds the app does not offer. */
-export function suggestionLabel(update: Record<string, unknown>): string | null {
+/**
+ * The words of a button for one of Claude Code's suggestions, with the names that go in them kept
+ * apart so that they can be translated; null for kinds the app does not offer.
+ */
+export function suggestionWords(update: Record<string, unknown>): { text: string; values?: Record<string, string> } | null {
   if (update.type === 'setMode' && typeof update.mode === 'string') {
-    return MODE_LABELS[update.mode] ?? `Yes, and switch to ${update.mode}`
+    const known = MODE_LABELS[update.mode]
+    return known ? { text: known } : { text: 'Yes, and switch to {mode}', values: { mode: update.mode } }
   }
   if (update.type === 'addRules' && update.behavior === 'allow' && Array.isArray(update.rules)) {
     const rules = update.rules
@@ -90,13 +94,19 @@ export function suggestionLabel(update: Record<string, unknown>): string | null 
       .map((r) => (typeof r.ruleContent === 'string' && r.ruleContent ? `${r.toolName}(${r.ruleContent})` : String(r.toolName ?? '')))
       .filter(Boolean)
     if (!rules.length) return null
-    const where = update.destination === 'session' ? ' this session' : ''
-    return `Yes, and don't ask again${where} for ${rules.join(', ')}`
+    const text = update.destination === 'session' ? "Yes, and don't ask again this session for {rules}" : "Yes, and don't ask again for {rules}"
+    return { text, values: { rules: rules.join(', ') } }
   }
   if (update.type === 'addDirectories' && Array.isArray(update.directories)) {
-    return `Yes, and allow ${update.directories.filter((d) => typeof d === 'string').join(', ')}`
+    return { text: 'Yes, and allow {folders}', values: { folders: update.directories.filter((d) => typeof d === 'string').join(', ') } }
   }
   return null
+}
+
+/** The same button label in English. */
+export function suggestionLabel(update: Record<string, unknown>): string | null {
+  const words = suggestionWords(update)
+  return words && words.text.replace(/\{(\w+)\}/g, (all, key: string) => words.values?.[key] ?? all)
 }
 
 function detailOf(input: Record<string, unknown>): string {

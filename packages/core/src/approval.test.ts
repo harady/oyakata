@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { nextStatus, parsePermissionRequest, permissionReply, suggestionLabel } from './index.ts'
+import { nextStatus, parsePermissionRequest, permissionReply, suggestionLabel, suggestionWords } from './index.ts'
 
 const write = {
   hook_event_name: 'PermissionRequest',
@@ -55,4 +55,13 @@ test('suggestion labels', () => {
 test('answering from the chat moves the session on', () => {
   assert.equal(nextStatus('needs-approval', { kind: 'approval-answered' }), 'working')
   assert.equal(nextStatus('waiting', { kind: 'approval-answered' }), 'waiting')
+})
+
+test('a suggestion’s words keep the names apart, for translating', () => {
+  const rules = [{ toolName: 'Bash', ruleContent: 'npm test:*' }]
+  assert.deepEqual(suggestionWords({ type: 'addRules', behavior: 'allow', destination: 'session', rules }), { text: "Yes, and don't ask again this session for {rules}", values: { rules: 'Bash(npm test:*)' } })
+  assert.deepEqual(suggestionWords({ type: 'setMode', mode: 'acceptEdits' }), { text: 'Yes, and auto-accept edits' })
+  assert.equal(suggestionLabel({ type: 'setMode', mode: 'dontAsk' }), 'Yes, and switch to dontAsk')
+  assert.equal(suggestionLabel({ type: 'addDirectories', directories: ['docs', '$&'] }), 'Yes, and allow docs, $&')
+  assert.equal(suggestionWords({ codexDecision: 'acceptForSession' }), null)
 })

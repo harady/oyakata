@@ -8,6 +8,7 @@ import {
   isFeedbackChoice,
   screenChoices,
   selectorOpen,
+  suggestionWords,
   type ApprovalAnswer,
   type ApprovalRequest,
   type AskQuestion,
@@ -15,6 +16,7 @@ import {
   type ChatTodo,
   type CodexModelSwitchMenu,
   type KeyStep,
+  type PermissionSuggestion,
 } from '@oyakata/core'
 import * as approvals from './approvals'
 import { FollowLatest } from './chatContexts'
@@ -477,6 +479,12 @@ function TerminalPlanCard(props: { sessionId: string; plan: string; label: strin
  * the same prompt in its terminal, and whichever is answered first counts; Codex shows
  * its own only once the chat lets the question go (see main/approvals.ts).
  */
+// Claude Code's suggestions are worded here so they can be translated; another agent's label is its own.
+function suggestionText(s: PermissionSuggestion): string {
+  const words = suggestionWords(s.update)
+  return words ? t(words.text, words.values) : t(s.label)
+}
+
 export function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTerminal?: () => void }) {
   const { request, label } = props
   const [busy, setBusy] = useState(false)
@@ -521,7 +529,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
         </button>
         {request.suggestions.map((s, i) => (
           <button key={i} className="mini" disabled={busy} onClick={() => reply({ behavior: 'allow', suggestion: i })}>
-            {t(s.label)}
+            {suggestionText(s)}
           </button>
         ))}
         <button className="mini" disabled={busy} onClick={() => reply({ behavior: 'deny' })}>

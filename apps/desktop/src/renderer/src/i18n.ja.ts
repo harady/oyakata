@@ -1278,6 +1278,11 @@ export const ja: Readonly<Record<string, string>> = {
   'Yes, and stop asking': 'はい、以後は確認しない',
   'Yes, and switch to plan mode': 'はい、プランモードに切り替え',
   'Yes, and ask every time': 'はい、毎回確認する',
+  'Yes, and switch to {mode}': 'はい、{mode} に切り替え',
+  "Yes, and don't ask again this session": 'はい、このセッションでは今後確認しない',
+  "Yes, and don't ask again this session for {rules}": 'はい、このセッションでは {rules} を今後確認しない',
+  "Yes, and don't ask again for {rules}": 'はい、{rules} は今後確認しない',
+  'Yes, and allow {folders}': 'はい、{folders} を許可する',
 
   // Hand off
   'Continue this conversation with another agent, beside this one': 'この会話を、隣に開くほかのエージェントに引き継ぎます',
