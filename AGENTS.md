@@ -21,7 +21,7 @@ If a task needs context that is private, keep it out of the repository and descr
 
 ## Working rules
 
-- Usage telemetry sends only documented, allowlisted daily counts, an hourly sign of use and a random installation ID; the receiver derives the country from the connection and keeps nothing finer. Never collect free text, credentials, account or machine identifiers, paths, or diagnostic content. Update [the event list](docs/telemetry.md) alongside any schema change.
+- Usage telemetry sends only documented, allowlisted daily counts, an hourly sign of use and a random installation ID; the receiver derives country, region and city from the connection and keeps no address, postal code or coordinates. Never collect free text, credentials, account or machine identifiers, paths, or diagnostic content. Update [the event list](docs/telemetry.md) alongside any schema change.
 - Write code, comments, documentation and commit messages in English.
 - Keep commits small and explain *why* in the message.
 - Stage specific paths. Never use `git add -A`.

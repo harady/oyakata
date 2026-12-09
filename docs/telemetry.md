@@ -8,7 +8,7 @@ Set `DO_NOT_TRACK=1` or `OYAKATA_TELEMETRY_DISABLED=1` before starting Oyakata t
 
 A request carries the project's public ingestion token (`api_key`) and a `batch` of records. There are three kinds of record (`event`), and nothing else:
 
-- `in_use`: Oyakata is running. At most one in each clock hour, with only `distinct_id`, `day`, `version`, `os` and `$process_person_profile`.
+- `in_use`: Oyakata is in use. At most one in each clock hour, and only in an hour in which a person did something in it or an agent worked, with only `distinct_id`, `day`, `version`, `os` and `$process_person_profile`.
 - `first_start`: a new installation was started for the first time. The same fields as `in_use`.
 - `usage_day`: one for each day Oyakata was used, with these `properties`:
 
@@ -57,7 +57,7 @@ The request sends no cookies. Its HTTP headers are the ones the app's runtime pu
 
 ## When it is sent
 
-`in_use` is sent when Oyakata starts and then once in each clock hour (UTC) while it runs. An hour that passed without it, because the computer slept or was offline, is not sent later.
+`in_use` is sent when Oyakata starts, and after that at the first activity of each clock hour (UTC): a click, a key press or scrolling in one of its windows, or an agent starting, continuing or finishing work. Moving the pointer over a window does not count, and nothing about what was done is sent. An hour with no activity, or one that passed unsent because the computer slept or was offline, is not sent.
 
 `first_start` is sent at once, the first time a new installation is started: once for an installation, so not after an update, a reinstall that kept the data folder, or turning the counts off and on again. If it cannot be sent, it is tried again like a day. It leaves before you can reach the switch in Settings; to send nothing at all, set one of the variables above before the first start.
 
@@ -65,6 +65,6 @@ A day's counts (`usage_day`) are sent once it is over (UTC): when Oyakata is fir
 
 Until then the totals are in Oyakata's data folder (`telemetry-counts.json`). It does not store individual actions or their times; of `in_use` it keeps only the last hour sent. A day is removed from the file once the receiver has taken it. If the app stops while a request is under way, a day can arrive twice with the same totals: to aggregate, take one `usage_day` record for each installation and day, and one `first_start` for each installation. `in_use` can likewise arrive twice for an hour.
 
-Requests go directly to PostHog Cloud in the EU. The endpoint sees the source IP while handling the connection, and works out the country from it. The IP address and anything finer than the country, such as city, postal code or coordinates, are not kept. The event body has no IP address or location, and Oyakata requests no person profile. Before distributing a connected build, configure the EU project to discard client IPs and to drop every location property but the country, verify the stored fields with synthetic data, then supply only the public ingestion token as `OYAKATA_POSTHOG_PROJECT_TOKEN` at build time. [PostHog data storage settings](https://posthog.com/docs/privacy/data-storage)
+Requests go directly to PostHog Cloud in the EU. The endpoint sees the source IP while handling the connection, and works out the country, region and city from it. The IP address, postal code and coordinates are not kept. The event body has no IP address or location, and Oyakata requests no person profile. Before distributing a connected build, configure the EU project to discard client IPs and to drop the postal code, the coordinates and any other location finer than the city, verify the stored fields with synthetic data, then supply only the public ingestion token as `OYAKATA_POSTHOG_PROJECT_TOKEN` at build time. [PostHog data storage settings](https://posthog.com/docs/privacy/data-storage)
 
 The installation ID comes from a random number generator. Usage collection never reads vendor sign-in files, account identities, hostnames, hardware IDs, prompts, replies, terminal output, files or paths, repository or branch names, session or workbench names, error messages, or stack traces. Diagnostic bundles are separate and remain under your control.

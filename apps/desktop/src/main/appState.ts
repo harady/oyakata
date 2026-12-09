@@ -8,6 +8,7 @@ import { setSessionFolders } from './changes'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
 import { noteFirstRun } from './firstRun'
 import { setWorkingForKeepAwake } from './keepAwake'
+import { noteAgentsWorking } from './telemetry'
 import { send, statuses } from './mainContext'
 import { mobileChanged } from './mobile'
 
@@ -182,7 +183,9 @@ export function saveWorking(): void {
 }
 /** Sessions whose agent is working now, in the background too, keep the computer awake (one waiting for an answer does not). */
 export function agentsWorkingChanged(): void {
-  setWorkingForKeepAwake([...statuses].flatMap(([id, s]) => (s.status === 'working' || s.status === 'background' ? [id] : [])))
+  const working = [...statuses].flatMap(([id, s]) => (s.status === 'working' || s.status === 'background' ? [id] : []))
+  setWorkingForKeepAwake(working)
+  noteAgentsWorking(working.length > 0)
 }
 
 /**

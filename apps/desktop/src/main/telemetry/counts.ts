@@ -89,6 +89,8 @@ export class DailyCounts {
   private first?: [day: string, version: string]
   // The last UTC hour the receiver was told the app is in use, as in 2026-01-01T09.
   private pinged?: string
+  // The last hour a person or an agent did something.
+  private activeHour?: string
   private saving?: NodeJS.Timeout
   private generation = 0
   private request?: AbortController
@@ -148,6 +150,14 @@ export class DailyCounts {
     this.saveSoon()
   }
 
+  /** A person or an agent did something: the first time in a clock hour says at once that the app is in use. */
+  active(): void {
+    const hour = this.time().slice(0, 13)
+    if (this.closed || this.activeHour === hour) return
+    this.activeHour = hour
+    if (this.pinged !== hour) void this.flush()
+  }
+
   /** Says something of today. A value not in its list is left out. */
   note(fact: Fact, value: string): void {
     if (this.closed || !Object.hasOwn(facts, fact) || position(fact, value) < 0) return
@@ -164,15 +174,15 @@ export class DailyCounts {
   }
 
   /**
-   * Sends a first start at once, the days that are over, one event for each, and that the app is in use,
-   * once in a clock hour. Days are forgotten once taken; an hour that passed unsent is not made up for.
+   * Sends a first start at once, the days that are over, one event for each, and, in a clock hour with
+   * activity, that the app is in use. Days are forgotten once taken; an hour that passed unsent is not made up for.
    */
   async flush(): Promise<void> {
     if (this.closed || this.request) return
     this.prune()
     const today = this.day()
     const hour = this.time().slice(0, 13)
-    const inUse = this.pinged !== hour
+    const inUse = this.activeHour === hour && this.pinged !== hour
     const over = [...this.rows].filter(([, row]) => row[0] < today)
     const saidThen = [...this.said].filter(([, entry]) => entry[0] < today)
     const first = this.first
@@ -190,7 +200,8 @@ export class DailyCounts {
       properties[metrics[metric]] = Math.min(maxCount, Number(properties[metrics[metric]] ?? 0) + total)
     }
     for (const [, [day, version, fact, value]] of saidThen) dayOf(day, version)[fact] = value
-    // The receiver works out a country from the connection; it is set to keep neither the address nor anything finer.
+    // The receiver works out the country, region and city from the connection; it is set to keep neither the
+    // address nor a postal code or coordinates.
     const record = (event: string, day: string, version: string, properties: Record<string, number | string> = {}) => ({
       event,
       properties: { distinct_id: this.id, day, version, os: this.os, ...properties, $process_person_profile: false },

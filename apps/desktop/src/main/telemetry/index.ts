@@ -7,10 +7,19 @@ import { memoryBand, seen, settingFacts, setupStep, startupBand, used, type Seen
 import { collectionBlock, usagePreference } from './policy'
 
 declare const __USAGE_PROJECT_TOKEN__: string
-// How often to look for something to send: a new hour of use, a day that ended while the app was left
+// How often to look for something to send: an hour an agent is still working in, a day that ended while the app was left
 // running, or a delivery to try again. Nothing is requested while there is none.
 const interval = 15 * 60_000
 let counts: DailyCounts | undefined
+let agentsWorking = false
+// What a person does to a window or a page. The pointer merely moving over one is not counted.
+const operations = new Set(['mouseDown', 'mouseWheel', 'rawKeyDown', 'keyDown', 'touchStart', 'gestureTap'])
+
+/** Told whenever an agent's status changes: starting, going on and finishing work are all activity. */
+export function noteAgentsWorking(working: boolean): void {
+  if (working || agentsWorking) counts?.active()
+  agentsWorking = working
+}
 
 export function countUsage(metric: Metric, amount = 1): void {
   counts?.add(metric, amount)
@@ -104,11 +113,15 @@ export function startTelemetry(state: () => unknown): void {
       }, undefined, newInstallation)
     } catch { return }
     newInstallation = false
+    // Starting the app, or turning the counts on, is a person doing something.
+    counts.active()
     void counts.flush()
     timer = setInterval(() => {
       // A day the app is only left running still says how it was set up.
       last = observeState(state(), last)
       noteMemory()
+      // A long turn changes no status, yet the agent is at work.
+      if (agentsWorking) counts?.active()
       void counts?.flush()
     }, interval)
     timer.unref()
@@ -128,6 +141,11 @@ export function startTelemetry(state: () => unknown): void {
     }
   })
   if (block || unreadable) return
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('input-event', (_input, input) => {
+      if (operations.has(input.type)) counts?.active()
+    })
+  })
   ipcMain.on('telemetry:feature', (_event, name: unknown) => {
     const metric = fromWindows.find((m) => m === name)
     if (metric) countUsage(metric)
