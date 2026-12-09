@@ -114,8 +114,12 @@ export function setHostHookHandlers(handlers: HookHandlers): void {
   hookHandlers = handlers
 }
 
-/** How long the host has to start and answer before the terminals run in this process instead. */
-const HOST_START_MS = 10_000
+/**
+ * How long the host has to start and answer before the terminals run in this process instead (and
+ * the chats, which run only in the host, cannot start till the app starts again). The first start
+ * after an install can take several seconds alone, while virus protection reads the new copy.
+ */
+const HOST_START_MS = 30_000
 /** How long a host left running has to answer when the app comes back. */
 const HOST_FIND_MS = 3_000
 /** A terminal the host was asked for and never answered about. */
