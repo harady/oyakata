@@ -5,10 +5,11 @@
 // `start` (a window's page starts the session).
 
 import { powerMonitor } from 'electron'
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { addRuns, cleanCatchUpMinutes, cleanLaunchOptions, cleanPrecheck, decideDue, nextDue, parseSchedule, quoteShellArg, sessionEnv, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
 import { withDeadline } from '../shared/childEnd'
+import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { runHidden } from './hiddenRun'
 
 /** What starting a run gave: the session it started, or why it did not. */
@@ -45,7 +46,7 @@ let looking = false
 
 function load(): Saved {
   try {
-    const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<Saved>
+    const raw = (readJsonKeepingUnreadable(file) ?? {}) as Partial<Saved>
     const tasks = (Array.isArray(raw.tasks) ? raw.tasks : []).flatMap((t) => {
       const task = parseTask(t)
       return task ? [task] : []
@@ -86,8 +87,7 @@ export function parseTask(value: unknown): ScheduledTask | null {
 
 function save(): void {
   try {
-    writeFileSync(`${file}.part`, JSON.stringify(saved))
-    renameSync(`${file}.part`, file)
+    writeFileInPlaceSync(file, JSON.stringify(saved))
   } catch (err) {
     console.warn('Oyakata could not save the scheduled tasks:', err)
   }

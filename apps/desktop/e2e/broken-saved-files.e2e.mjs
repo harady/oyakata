@@ -1,0 +1,69 @@
+// End-to-end check that the files the app keeps survive being cut off: the settings and session
+// list, the scheduled tasks, the paired phones and the window places are each put in a data
+// folder as a crash or a full disk leaves them (cut off, empty, not JSON), and the app is started
+// on it. It has to open, work with default values, and keep what was there (put aside as the
+// file's name with `.unreadable` added) instead of writing over it. Drives a build of the app
+// with Playwright.
+//
+//   pnpm build && node e2e/broken-saved-files.e2e.mjs
+//
+// Runs hidden like layout.e2e.mjs.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const root = tempFolder()
+const data = join(root, 'data')
+mkdirSync(data)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+
+// What each file held when the app went down.
+const broken = {
+  'state.json': '{"sessions":[{"id":"a","title":"kept"',
+  'scheduled-tasks.json': '',
+  'mobile-devices.json': 'not json at all',
+  'window.json': '{"windows":[{"x":10,',
+}
+for (const [name, text] of Object.entries(broken)) writeFileSync(join(data, name), text)
+
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+try {
+  const page = await app.firstWindow()
+  const shown = await page.waitForSelector('.sidebar', { timeout: 30000 }).then(() => true, () => false)
+  check('the app opens on a data folder whose saved files are cut off', shown)
+  // Make the app write its state again, as it does after any change.
+  await page.evaluate(() => window.oyakata.listScheduledTasks?.()).catch(() => {})
+  await page.waitForTimeout(500)
+} finally {
+  // Quitting writes what is left of the state (the file put aside must stay as it was).
+  await app.close().catch(() => {})
+}
+
+for (const [name, text] of Object.entries(broken)) {
+  const kept = join(data, `${name}.unreadable`)
+  // The window places are written at the quit; the others only if the app had something to say.
+  check(`${name}: what was there is kept`, existsSync(kept) && readFileSync(kept, 'utf8') === text)
+  if (existsSync(join(data, name))) {
+    let whole = true
+    try {
+      JSON.parse(readFileSync(join(data, name), 'utf8'))
+    } catch {
+      whole = false
+    }
+    check(`${name}: a file written after is whole`, whole)
+  }
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

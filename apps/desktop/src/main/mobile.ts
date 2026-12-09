@@ -12,7 +12,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { dirname, extname, join, normalize, relative } from 'node:path'
 import { MOBILE_PAIR_MS, mobileDeviceName, parseMobileAct, parseMobileAnswer, phoneHostAllowed, tailscaleCallerAllowed, type ApprovalAnswer, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileSnapshot } from '@oyakata/core'
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
-import { renameSyncInTime } from './fileInPlace'
+import { readJsonKeepingUnreadable, renameSyncInTime } from './fileInPlace'
 
 interface Device {
   id: string
@@ -60,7 +60,7 @@ const token = () => randomBytes(32).toString('base64url')
 
 function loadDevices(): void {
   try {
-    const raw = JSON.parse(readFileSync(devicesFile, 'utf8')) as unknown
+    const raw = readJsonKeepingUnreadable(devicesFile)
     devices = Array.isArray(raw)
       ? raw.flatMap((d): Device[] => {
           const x = d as Partial<Device>

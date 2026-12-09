@@ -13,10 +13,11 @@
 //
 // When Codex, Antigravity and Grok Build are asked is in usageSources.ts.
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { claudePlanText, signInAnswer } from './agentCheck'
 import { agySaidSignedOut, askAgy } from './agyUsage'
+import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { isTestRun, runHidden } from './hiddenRun'
 import { USAGE_SOURCES, usageAsker, type AskedVendor } from './usageSources'
 import { claudePlanName, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, vendorById, type VendorId, type VendorUsage } from '@oyakata/core'
@@ -35,7 +36,7 @@ export function startUsage(folder: string, changed: (list: VendorUsage[]) => voi
   file = join(folder, 'usage.json')
   onChange = changed
   try {
-    const raw: unknown = JSON.parse(readFileSync(file, 'utf8'))
+    const raw: unknown = readJsonKeepingUnreadable(file)
     if (Array.isArray(raw)) {
       for (const r of raw) {
         const u = parseVendorUsage(r)
@@ -54,7 +55,7 @@ function list(): VendorUsage[] {
 function save(): void {
   if (!file) return
   try {
-    writeFileSync(file, JSON.stringify(list()), 'utf8')
+    writeFileInPlaceSync(file, JSON.stringify(list()))
   } catch (err) {
     console.error('Could not save usage:', err)
   }
