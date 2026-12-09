@@ -444,13 +444,19 @@ try {
   await page.clock.runFor(2_500)
   check('and never sent', await waitForSaved(() => trustInput().includes('x')) && trustInput() === '\rx', JSON.stringify(trustInput()))
   await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
-  // Answered and left alone: it goes, once the agent waits at its prompt.
+  // Answered and left alone: it goes, once the agent waits at its prompt. The computer sleeps two
+  // minutes before the answer (the page's clock jumps on, its waits past due run once on waking,
+  // longer than a first message waits for an agent to get ready): it still waits for the answer.
   const trustDir2 = join(userData, 'trust2')
   mkdirSync(trustDir2)
   await run(`oyakata session new --agent claude --view terminal --cwd "${trustDir2}" --name Answered --message "Now it goes"`)
   await waitForText(/Started "Answered"/)
   await page.locator('.pane .tab', { hasText: 'Answered' }).click()
   await waitForText(/sends the first message once this is answered/)
+  await page.clock.fastForward('02:00')
+  await page.clock.runFor(1_000)
+  const afterSleep = await terminalText()
+  check('a sleep while the first message waits for the answer does not give it up', !/could not send the first message/.test(afterSleep), afterSleep.slice(-300))
   await page.locator('.pane .xterm').click()
   await page.keyboard.press('Enter')
   const answered = await waitForText(/Trusted\./)

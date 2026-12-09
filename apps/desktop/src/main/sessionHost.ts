@@ -19,6 +19,7 @@
 
 import type { ChildProcess } from 'node:child_process'
 import { spawnHidden } from '../shared/hiddenChild'
+import { awakeTimeout } from '../shared/awakeTimer'
 import { randomBytes } from 'node:crypto'
 import { readFileSync, rmSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
@@ -122,7 +123,10 @@ export function setHostHookHandlers(handlers: HookHandlers): void {
 const HOST_START_MS = 30_000
 /** How long a host left running has to answer when the app comes back. */
 const HOST_FIND_MS = 3_000
-/** A terminal the host was asked for and never answered about. */
+/**
+ * A terminal the host was asked for and never answered about: awake time (see awakeTimer.ts), as the
+ * host answers only once the computer that slept meanwhile has woken.
+ */
 const SPAWN_MS = 15_000
 
 class Listeners<T> {
@@ -268,7 +272,7 @@ function foundProcess(pid: number): HostProcess {
 class HostConnection {
   private rest = ''
   private nextRid = 1
-  private readonly asked = new Map<number, { id: string; source: StatusSource; done: (t: HostedTerminal | Error) => void; timer: ReturnType<typeof setTimeout> }>()
+  private readonly asked = new Map<number, { id: string; source: StatusSource; done: (t: HostedTerminal | Error) => void; stopWaiting: () => void }>()
   /** Starts given up on (see SPAWN_MS): which session each was for, and when, for the log if the host answers after all. */
   private readonly givenUp = new Map<number, { id: string; at: number }>()
   /** Each terminal by its session and process. */
@@ -314,14 +318,14 @@ class HostConnection {
     if (this.closed) return Promise.reject(new Error('The session host is not running'))
     const rid = this.nextRid++
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const stopWaiting = awakeTimeout(() => {
         this.asked.delete(rid)
         if (this.givenUp.size >= 100) this.givenUp.clear()
         this.givenUp.set(rid, { id, at: Date.now() })
         console.warn(`The session host did not start ${id} within ${SPAWN_MS / 1000} s`)
         reject(new Error('The session host did not start the terminal'))
       }, SPAWN_MS)
-      this.asked.set(rid, { id, source: spawn.statusSource ?? 'none', done: (t) => (t instanceof Error ? reject(t) : resolve(t)), timer })
+      this.asked.set(rid, { id, source: spawn.statusSource ?? 'none', done: (t) => (t instanceof Error ? reject(t) : resolve(t)), stopWaiting })
       this.send({ t: 'spawn', rid, id, kind, spawn })
     })
   }
@@ -353,7 +357,7 @@ class HostConnection {
           return
         }
         this.asked.delete(m.rid)
-        clearTimeout(asked.timer)
+        asked.stopWaiting()
         if (!m.ok) {
           asked.done(new Error(m.error))
           return
@@ -434,7 +438,7 @@ class HostConnection {
     if (this.closed) return
     this.closed = true
     for (const asked of this.asked.values()) {
-      clearTimeout(asked.timer)
+      asked.stopWaiting()
       asked.done(new Error('The session host stopped'))
     }
     this.asked.clear()

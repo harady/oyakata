@@ -5,6 +5,7 @@ import { entries, firstMessages, lastInputAt, mailHolds, isHeld, inputWithin, un
 import type { Entry, FirstMessage } from './terminalTypes'
 import { replaying, screenLines } from './terminalScreen'
 import { sendMessage } from './terminalSend'
+import { sleptThrough } from '../../shared/awakeTimer'
 
 /** The agent counts as ready for its first message once its screen has been still this long. */
 export const READY_AFTER_QUIET_MS = 1500
@@ -42,30 +43,43 @@ export function sendWhenReady(
     // Shown at once in the chat, waiting, until the conversation has it (see chat.tsx).
     firstMessageWaiting(sessionId, { text, files: files.attachments.length })
     let since = Date.now()
+    let tick = since
     const timer = setInterval(() => {
       const e = entries.get(sessionId)
       const running = !!e && e.status !== 'not-started' && e.status !== 'exited'
+      const now = Date.now()
       // Waiting for its worktree's setup, or for the person to trust its folder: the time to get
-      // ready has not begun.
-      if (isHeld(sessionId) || (e && untrusted.has(sessionId))) since = Date.now()
-      if (!running && Date.now() - since < FIRST_MESSAGE_TIMEOUT_MS && !endedForGood(sessionId, e)) return
+      // ready has not begun. The computer slept through the wait (see awakeTimer.ts): it begins
+      // again from the wake.
+      if (isHeld(sessionId) || (e && untrusted.has(sessionId)) || sleptThrough(now - tick)) since = now
+      tick = now
+      if (!running && now - since < FIRST_MESSAGE_TIMEOUT_MS && !endedForGood(sessionId, e)) return
       clearInterval(timer)
       firstMessageDone(sessionId)
       void Promise.resolve(running && sendMessage(sessionId, text, files.vendor, files.attachments)).then((sent) => onDone?.(sent))
     }, 100)
     return
   }
+  let tick = Date.now()
   const m: FirstMessage = {
     text,
     vendor: files.vendor,
     attachments: files.attachments,
     waitsForTurn: !!turnCome,
     lastOutputAt: 0,
-    since: Date.now(),
+    since: tick,
     timer: setInterval(() => {
       const e = entries.get(sessionId)
       const d = e?.drawing
       const now = Date.now()
+      // The computer slept through the wait (see awakeTimer.ts), the agent with it: the wait begins
+      // again from the wake, and the screen is taken to have just changed, so that it is still for
+      // a moment of the agent's own before anything is typed in.
+      if (sleptThrough(now - tick)) {
+        m.since = now
+        if (m.lastOutputAt) m.lastOutputAt = now
+      }
+      tick = now
       const finish = (sent: boolean | Promise<boolean>) => {
         clearInterval(m.timer)
         firstMessages.delete(sessionId)
