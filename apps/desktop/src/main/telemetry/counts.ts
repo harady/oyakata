@@ -200,7 +200,7 @@ export class DailyCounts {
       properties[metrics[metric]] = Math.min(maxCount, Number(properties[metrics[metric]] ?? 0) + total)
     }
     for (const [, [day, version, fact, value]] of saidThen) dayOf(day, version)[fact] = value
-    // The receiver works out an approximate location from the connection; it is set not to keep the address.
+    // The receiver works out an approximate location from the connection.
     const record = (event: string, day: string, version: string, properties: Record<string, number | string> = {}) => ({
       event,
       properties: { distinct_id: this.id, day, version, os: this.os, ...properties, $process_person_profile: false },
