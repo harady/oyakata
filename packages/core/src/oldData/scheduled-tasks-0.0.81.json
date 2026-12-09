@@ -1,0 +1,41 @@
+{
+  "tasks": [
+    {
+      "id": "sched-a",
+      "name": "Hourly check",
+      "enabled": true,
+      "schedule": {
+        "kind": "hourly",
+        "minute": 0
+      },
+      "vendor": "shell",
+      "cwd": "/work",
+      "prompt": "echo hi",
+      "createdAt": 1796793423380
+    },
+    {
+      "id": "sched-b",
+      "name": "Daily chat",
+      "enabled": false,
+      "schedule": {
+        "kind": "daily",
+        "hour": 9,
+        "minute": 0
+      },
+      "vendor": "claude",
+      "cwd": "/work",
+      "prompt": "Summarize",
+      "launch": {
+        "model": "opus",
+        "effort": "high"
+      },
+      "createdAt": 1796793423380
+    }
+  ],
+  "runs": {},
+  "checkedAt": {
+    "sched-a": 1796793423383,
+    "sched-b": 1796793423392
+  },
+  "waiting": {}
+}

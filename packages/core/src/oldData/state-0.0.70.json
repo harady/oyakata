@@ -1,0 +1,89 @@
+{
+  "version": 2,
+  "activeWorkbenchId": "wb_mxfodq7rdzm7ho",
+  "chosenPermissions": true,
+  "sessions": [
+    {
+      "id": "s_mxfodq8vzvfohb",
+      "vendor": "claude",
+      "cwd": "",
+      "title": "New session",
+      "createdAt": 1796793371168,
+      "draft": true
+    },
+    {
+      "id": "ses-shell",
+      "vendor": "shell",
+      "cwd": "/work",
+      "title": "A shell",
+      "createdAt": 1796793366472
+    },
+    {
+      "id": "ses-claude",
+      "vendor": "claude",
+      "cwd": "/work",
+      "title": "A Claude session",
+      "createdAt": 1796793367472,
+      "vendorSessionId": "11111111-2222-3333-4444-555555555555",
+      "launch": {
+        "model": "opus",
+        "effort": "high"
+      },
+      "chatOnly": true
+    },
+    {
+      "id": "ses-codex",
+      "vendor": "codex",
+      "cwd": "/work",
+      "title": "A Codex session",
+      "createdAt": 1796793368472,
+      "vendorSessionId": "66666666-7777-8888-9999-000000000000"
+    }
+  ],
+  "workbenches": [
+    {
+      "id": "wb_mxfodq7rdzm7ho",
+      "name": "Main",
+      "layout": {
+        "kind": "split",
+        "id": "n_mxfodq7rq8j0so",
+        "direction": "row",
+        "children": [
+          {
+            "kind": "pane",
+            "id": "p_mxfodq7rx02dhi",
+            "sessionId": "s_mxfodq8vzvfohb"
+          },
+          {
+            "kind": "pane",
+            "id": "p_mxfodq7rz749tw",
+            "sessionId": null
+          }
+        ],
+        "sizes": [
+          0.5,
+          0.5
+        ]
+      },
+      "color": "orange"
+    },
+    {
+      "id": "wb-second",
+      "name": "Second bench",
+      "layout": {
+        "kind": "pane",
+        "id": "pane-2",
+        "sessionId": "ses-shell"
+      }
+    }
+  ],
+  "settings": {
+    "theme": "dark",
+    "terminalFontSize": 17,
+    "terminalCursor": "bar",
+    "terminalScrollback": 5000,
+    "commands": {
+      "claude": "claude"
+    }
+  }
+}
