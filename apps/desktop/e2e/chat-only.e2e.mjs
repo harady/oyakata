@@ -37,6 +37,7 @@ writeFileSync(join(work, '資料', 'intro.md'), '# Introduction\n')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const movedPrompt = join(userData, 'moved-prompt.txt')
+const imagesLog = join(userData, 'images.log')
 const finishHello = join(userData, 'finish-hello')
 const finishCompact = join(userData, 'finish-compact')
 const appTemp = join(userData, 'tmp')
@@ -222,6 +223,8 @@ if (!args.includes('-p')) {
       if (m.type !== 'user') continue
       const text = m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
       const images = m.message.content.filter((c) => c.type === 'image').length
+      for (const c of m.message.content.filter((c) => c.type === 'image'))
+        appendFileSync(${JSON.stringify(imagesLog)}, c.source.media_type + ' ' + createHash('sha256').update(Buffer.from(c.source.data, 'base64')).digest('hex') + '\\n')
       if (text.endsWith('Read the moved file')) appendFileSync(${JSON.stringify(movedPrompt)}, text)
       record({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: m.message.content } })
       await hook('UserPromptSubmit', { prompt: text })
@@ -1148,6 +1151,49 @@ try {
     (await savedAttachments(again)).length === 0 && !existsSync(draftFile.path) && !existsSync(draftImage.path)))
   check('a distinct sent copy preserves the original filename and bytes',
     sentPathsFor(draftFile).some((path) => existsSync(path) && readFileSync(path, 'utf8') === 'Notes to read later'))
+
+  // Pasted pictures reach the agent as they were pasted: not encoded again, scaled or turned. A
+  // see-through PNG, a JPEG that says in its EXIF to be turned, and a photo of 4000 by 3000.
+  await until(async () => (await restored.locator('.chat-list').innerText()).includes('This reply came in pieces.'), 30_000)
+  const received = () => (existsSync(imagesLog) ? readFileSync(imagesLog, 'utf8').split('\n').filter(Boolean) : [])
+  const picturesBefore = received().length
+  const pastedPictures = await restoredBox.evaluate(async (el) => {
+    const draw = async (width, height, type) => {
+      const canvas = new OffscreenCanvas(width, height)
+      const g = canvas.getContext('2d')
+      g.fillStyle = 'rgba(200, 40, 40, 0.5)'
+      g.fillRect(0, 0, width / 2, height)
+      g.fillStyle = '#2060c0'
+      g.fillRect(width / 2, 0, width / 4, height / 2)
+      return new Uint8Array(await (await canvas.convertToBlob({ type, quality: 0.9 })).arrayBuffer())
+    }
+    // An EXIF block with one entry, orientation 6 (turn right), put after the JPEG's start mark.
+    const exif = [0xff, 0xe1, 0, 34, 69, 120, 105, 102, 0, 0, 77, 77, 0, 42, 0, 0, 0, 8, 0, 1, 1, 18, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0]
+    const plain = await draw(800, 600, 'image/jpeg')
+    const turned = new Uint8Array([...plain.subarray(0, 2), ...exif, ...plain.subarray(2)])
+    const pictures = [
+      ['image/png', await draw(640, 480, 'image/png')],
+      ['image/jpeg', turned],
+      ['image/jpeg', await draw(4000, 3000, 'image/jpeg')],
+    ]
+    const clipboardData = new DataTransfer()
+    const sent = []
+    for (const [type, bytes] of pictures) {
+      clipboardData.items.add(new File([bytes], 'clipboard', { type }))
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+      sent.push(type + ' ' + [...digest].map((b) => b.toString(16).padStart(2, '0')).join(''))
+    }
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+    return sent.sort()
+  })
+  check('three pasted pictures are attached', await until(async () => (await restored.locator('.composer-attachments img').count()) === 3))
+  await restoredBox.fill('Keep these pictures as they are')
+  await restored.getByRole('button', { name: 'Send', exact: true }).click()
+  const arrived = () => received().slice(picturesBefore).sort()
+  await until(() => arrived().length === 3, 30_000)
+  check('the agent gets each pasted picture byte for byte, with its own type',
+    arrived().join() === pastedPictures.join(), JSON.stringify({ pasted: pastedPictures, arrived: arrived() }))
+  await until(async () => (await savedAttachments(again)).length === 0)
 
   await attach(again, agedSource)
   const remove = restored.getByRole('button', { name: 'Remove expired.txt' })
