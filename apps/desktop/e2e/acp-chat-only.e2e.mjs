@@ -189,6 +189,27 @@ try {
   check('and its status is done again', await idle(page))
   await page.screenshot({ path: join(shotsDir, 'acp-chat-only.png') })
 
+  // A message typed while a turn runs is kept by the app: it can be cancelled, and goes when the turn ends.
+  await box.fill('slow')
+  await box.press('Enter')
+  await until(async () => (await list.innerText()).includes('Thinking for a long while'))
+  const queuedCards = page.locator('.chat-sent-card')
+  await box.fill('dropme')
+  await box.press('Enter')
+  check('a message typed mid-turn shows as queued, with a way to cancel it', await until(async () => (await queuedCards.filter({ hasText: 'dropme' }).locator('button[aria-label="Cancel queued message"]').count()) === 1))
+  check('and is not sent to the agent yet', !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'dropme')))
+  await queuedCards.filter({ hasText: 'dropme' }).locator('button[aria-label="Cancel queued message"]').click()
+  check('cancelling it takes it away', await until(async () => (await queuedCards.filter({ hasText: 'dropme' }).count()) === 0))
+  await box.fill('next')
+  await box.press('Enter')
+  await queuedCards.filter({ hasText: 'next' }).waitFor()
+  await queuedCards.filter({ hasText: 'next' }).locator('.chat-sent-now').click()
+  check('Send now stops the turn', await until(() => sent().filter((m) => m.method === 'session/cancel').length >= 2))
+  check('and the queued message goes once the turn has ended', await until(() => sent().filter((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'next')).length === 1))
+  check('a cancelled message never goes', !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'dropme')))
+  check('and the agent answers the queued one', await until(async () => (await list.innerText()).includes('Got it: next.')))
+  await idle(page)
+
   // From the New session page, Antigravity starts as a chat with no terminal too.
   await page.getByRole('button', { name: '＋ New session', exact: true }).click()
   const draft = page.locator('.new-page')
