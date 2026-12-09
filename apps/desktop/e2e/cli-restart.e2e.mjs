@@ -67,14 +67,33 @@ const hostPid = () => {
   }
 }
 
+/** The names in a folder of the data folder, and what each is: the app runs while we look, so Chromium's temporary files can be gone by the time one is read. What is gone is left out. */
+function entriesOf(dir) {
+  let names
+  try {
+    names = readdirSync(dir)
+  } catch {
+    return []
+  }
+  const entries = []
+  for (const name of names) {
+    const path = join(dir, name)
+    try {
+      entries.push({ name, path, stat: lstatSync(path) })
+    } catch {
+      // Gone since the folder was listed.
+    }
+  }
+  return entries
+}
+
 /** The `oyakata` command's script the app wrote into its data folder. */
 function cliScript() {
   const found = []
   const walk = (dir, depth) => {
-    for (const name of readdirSync(dir)) {
-      const path = join(dir, name)
+    for (const { name, path, stat } of entriesOf(dir)) {
       if (name === 'oyakata-cli.js') found.push(path)
-      else if (depth < 3 && lstatSync(path).isDirectory()) walk(path, depth + 1)
+      else if (depth < 3 && stat.isDirectory()) walk(path, depth + 1)
     }
   }
   walk(userData, 0)
@@ -87,9 +106,7 @@ const unread = new Set()
 function filesHolding(text) {
   const found = []
   const walk = (dir, depth) => {
-    for (const name of readdirSync(dir)) {
-      const path = join(dir, name)
-      const stat = lstatSync(path)
+    for (const { path, stat } of entriesOf(dir)) {
       // Electron keeps links to nothing in its data folder on Linux (SingletonCookie): no file to read.
       if (stat.isSymbolicLink()) continue
       if (stat.isDirectory()) {
@@ -99,8 +116,9 @@ function filesHolding(text) {
         let content
         try {
           content = readFileSync(path)
-        } catch {
-          unread.add(path)
+        } catch (err) {
+          // One that is gone is not one that could not be read.
+          if (err?.code !== 'ENOENT') unread.add(path)
           continue
         }
         if (content.includes(text)) found.push(path)
