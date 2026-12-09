@@ -63,6 +63,12 @@ const timed = (label, args) => {
 }
 timed('status', ['status', '--porcelain'])
 timed('status again', ['status', '--porcelain'])
+// The commands the changes list runs side by side (see branchChanges), one at a time.
+timed('changes: tracked diff', ['diff', '--raw', '--numstat', '-z', '-M', '--no-color', '--no-ext-diff', '--no-textconv', 'HEAD', '--'])
+timed('changes: tracked diff, no renames', ['diff', '--raw', '--numstat', '-z', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', 'HEAD', '--'])
+timed('changes: new files', ['ls-files', '--others', '--exclude-standard', '-z'])
+timed('changes: new files again', ['ls-files', '--others', '--exclude-standard', '-z'])
+timed('changes: committed range', ['merge-base', 'main', 'HEAD'])
 
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
@@ -142,6 +148,13 @@ try {
     await until(async () => (await side.locator('.changes-name').count()) > 0)
     return `${await side.locator('.changes-name').count()} files drawn`
   })
+  // The app's own read of the list, apart from drawing it: asked straight through the bridge.
+  for (const label of ['first', 'second']) {
+    await step(`changes list read by the app (${label} time, no drawing)`, async () => {
+      const read = await page.evaluate((folder) => window.oyakata.branchChanges(folder), repo)
+      return `${read.uncommitted.length} files`
+    })
+  }
   await step('open the diff of one file', async () => {
     await side.locator('.changes-file-row').first().click()
     await until(async () => (await side.locator('.changes-file.open .diff-box').count()) > 0)
