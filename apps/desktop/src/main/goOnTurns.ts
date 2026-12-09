@@ -76,7 +76,8 @@ export function goOnTurn(sessionId: string, shown: boolean, now = Date.now(), si
     }
     return false
   }
-  console.warn(`[go-on] ${sessionId} was given its turn (waited ${Math.round(waitedMs / 1000)} s; free ${room?.freeMB ?? '?'} MB)`)
+  // Only for one whose wait was said: most are given their turn at once.
+  if (w.toldAt) console.warn(`[go-on] ${sessionId} was given its turn (waited ${Math.round(waitedMs / 1000)} s; free ${room?.freeMB ?? '?'} MB)`)
   waiting.delete(sessionId)
   lastAt = now
   // Receiving the prompt in a terminal also includes the time to send its input and Enter.
