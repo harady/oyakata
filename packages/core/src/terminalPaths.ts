@@ -38,7 +38,7 @@ export function pathForTerminal(path: string, platform: string, shell?: string |
   }
   const posix = platform !== 'win32' || program === 'wsl' || program === 'bash'
   // Command Prompt reads only double quotes (a file name on Windows cannot hold one).
-  const special = program === 'cmd' ? /[\s&()[\]{}^=;!,`~$#|<>%@']/ : !posix ? /[\s"'&()[\]{}^=;!,`~$#|<>*?%@]/ : /[\s"'&()[\]{}^=;!,`~$#|<>*?%@\\]/
+  const special = program === 'cmd' ? /[\s&()[\]{}^=;!,`~$#|<>%@']/ : !posix ? /[\s"'‘-‟&()[\]{}^=;!,`~$#|<>*?%@]/ : /[\s"'&()[\]{}^=;!,`~$#|<>*?%@\\]/
   // Not known: a backslash may be a folder separator (PowerShell) or take a character away (Bash, WSL).
   if (shell === null && (special.test(path) || path.includes('\\'))) return null
   if (!special.test(path)) return `${path} `

@@ -96,4 +96,4 @@ Ctrl+[ and Ctrl+] are control input in a terminal, so a terminal that has the ke
 
 ## Where the list lives
 
-The list is `SHORTCUTS` in `packages/core/src/keyboardShortcuts.ts`. A shortcut with an ID is handled for the whole window. A row with no ID (Enter, Esc, `/`, `@`, the notes keys, the editor's keys, the browser's keys) is listed there but handled by the box, editor or page that has the keyboard. Editors, viewers and lists also have keys of their own that neither the sheet nor this page lists. When you add or move a shortcut, change it there; this page follows it.
+The list is `SHORTCUTS` in `packages/core/src/keyboardShortcuts.ts`. A shortcut with an ID is handled for the whole window. A row with no ID (Enter, Up, Esc, `/`, `@`, the notes keys, the editor's keys, the browser's keys) is listed there but handled by the box, editor or page that has the keyboard. Editors, viewers and lists also have keys of their own that neither the sheet nor this page lists. When you add or move a shortcut, change it there and here: a unit test (`packages/core/src/keyboardShortcutsDoc.test.ts`) fails when this page and the list name different keys.
