@@ -240,15 +240,48 @@ function MessageTable({ children }: { children: ReactNode }) {
 const REMARK_PLUGINS = [remarkGfm, remarkFilePaths]
 
 /**
+ * How many messages are kept read (see readMarkdown): those in view in about ten chats, with the
+ * rows drawn above and below them.
+ */
+export const MARKDOWN_KEPT = 200
+const readMessages = new Map<string, ReactNode>()
+
+/**
+ * A message's Markdown, read into what is drawn. What is read depends on the text alone (the
+ * options above never change), so a message read once is kept by its text: a chat drawn again,
+ * when its workbench or tab is shown again, then draws its messages without reading them again,
+ * which was much of what a switch took. A reply still coming in is not kept at each step (`keep`
+ * false), and the oldest read go once MARKDOWN_KEPT are kept.
+ */
+export function readMarkdown(text: string, keep: boolean): ReactNode {
+  const kept = readMessages.get(text)
+  if (kept !== undefined) {
+    readMessages.delete(text)
+    readMessages.set(text, kept)
+    return kept
+  }
+  const read = Markdown({ remarkPlugins: REMARK_PLUGINS, components: MARKDOWN, urlTransform: chatUrl, children: text })
+  if (keep) {
+    readMessages.set(text, read)
+    if (readMessages.size > MARKDOWN_KEPT) readMessages.delete(readMessages.keys().next().value!)
+  }
+  return read
+}
+
+/**
  * Markdown with tables and openable file paths. Raw HTML in a message is shown as text, never run. An agent's reply
  * in the conversation is quotable: text selected in it can be added to the message box.
  */
 export const MessageText = memo(function MessageText(props: { text: string; quotable?: boolean; findCurrent?: boolean; copy?: boolean }) {
+  // Kept when it is first drawn: a reply coming in is drawn again at each step, and only kept once
+  // a chat is drawn anew with it.
+  const drawn = useRef(false)
+  useEffect(() => {
+    drawn.current = true
+  }, [])
   return (
     <div className="md" data-quotable={props.quotable ? '' : undefined} data-chat-find-current={props.findCurrent ? '' : undefined}>
-      <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN} urlTransform={chatUrl}>
-        {props.text}
-      </Markdown>
+      {readMarkdown(props.text, !drawn.current)}
       {props.copy && <div className="chat-reply-actions">
         <CopyTextButton label="Copy message" read={() => props.text} />
       </div>}
