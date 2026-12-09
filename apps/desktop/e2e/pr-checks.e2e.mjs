@@ -15,6 +15,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const root = resolve(appDir, '../..')
@@ -319,7 +320,7 @@ try {
   }
   const unmerged = git(docs, 'ls-files', '--unmerged')
   await page.locator('.pane .tab-title', { hasText: /^Docs work$/ }).click()
-  await page.keyboard.press('Control+Shift+D')
+  await page.keyboard.press(command('Control+Shift+D'))
   const conflictHelp = page.getByRole('button', { name: 'Ask agent to resolve conflicts' })
   await conflictHelp.click()
   check('asking for conflict help prepares a draft for this session and leaves the operation in progress',

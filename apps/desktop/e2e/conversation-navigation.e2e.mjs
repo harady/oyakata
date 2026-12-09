@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright-core'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const userData = tempFolder()
@@ -53,7 +54,7 @@ try {
   await selected('alpha').waitFor({ timeout: 30_000 })
   await page.locator('.pane .tab', { hasText: 'Conversation beta' }).click()
   await expectTab('beta')
-  await page.keyboard.press('Control+J')
+  await page.keyboard.press(command('Control+J'))
   const jump = page.locator('.jump-palette input')
   await jump.fill('Conversation docs')
   await jump.press('Enter')
@@ -71,14 +72,14 @@ try {
   await page.keyboard.press('Control+BracketRight')
   assert.equal(await selected('beta').count(), 1, 'Ctrl+] stays in the terminal')
   await selected('beta').focus()
-  await page.keyboard.press('Control+BracketRight')
+  await page.keyboard.press(command('Control+BracketRight'))
   await expectTab('docs')
 
   await selected('docs').focus()
-  await page.keyboard.press('Control+BracketLeft')
+  await page.keyboard.press(command('Control+BracketLeft'))
   await expectTab('beta')
   await selected('beta').focus()
-  await page.keyboard.press('Control+BracketLeft')
+  await page.keyboard.press(command('Control+BracketLeft'))
   await expectTab('alpha')
   const betaTab = page.locator('.pane .tab', { hasText: 'Conversation beta' })
   await betaTab.click({ button: 'middle', timeout: 5_000 })
@@ -102,7 +103,7 @@ try {
     await foldAndReopen()
     await expectTab('alpha')
     await selected('alpha').focus()
-    await page.keyboard.press('Control+BracketRight')
+    await page.keyboard.press(command('Control+BracketRight'))
     await expectTab('docs')
     console.log('PASS the same window can still go forward after folding to the tray')
 
@@ -114,19 +115,19 @@ try {
     // tab is focused below and would take Ctrl+[ into the terminal.
     await page.waitForFunction(() => Boolean(document.activeElement?.closest('.xterm')))
     await splitTab('docs').focus()
-    await page.keyboard.press('Control+BracketLeft')
+    await page.keyboard.press(command('Control+BracketLeft'))
     await expectTab('beta')
     await expectTab('alpha')
     await foldAndReopen()
     await expectTab('beta')
     await splitTab('beta').focus()
-    await page.keyboard.press('Control+BracketRight')
+    await page.keyboard.press(command('Control+BracketRight'))
     await expectTab('docs')
     await expectTab('alpha')
     console.log('PASS folding from the second pane preserves its forward history and both panes')
   }
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.keyboard.press('Control+J')
+  await page.keyboard.press(command('Control+J'))
   const latestJump = page.locator('.jump-palette input')
   await latestJump.fill('Conversation chat')
   await page.getByRole('option', { name: /Conversation chat/ }).click()
