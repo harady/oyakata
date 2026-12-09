@@ -16,8 +16,9 @@
 //   starts copies them. Node has no way to set them: PowerShell sets them, once, as the host starts.
 //   Programs started before that are set the same way just after.
 //
-// The app's own windows and the session host keep the usual priority and every processor: the
-// screen, and what the person types into a session, are not held up behind an agent's build.
+// The app's own windows keep the usual priority and every processor, and the session host the usual
+// priority (on the sessions' processors, plenty for its light work): the screen, and what the person
+// types into a session, are not held up behind an agent's build.
 
 import { constants, getPriority, setPriority } from 'node:os'
 import { execFileHidden } from './hiddenChild.ts'
