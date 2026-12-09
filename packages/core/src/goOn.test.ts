@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cpuBusy, GO_ON_GAP_MS, GO_ON_ROOM_FRESH_MS, GO_ON_ROOM_WAIT_MAX_MS, hasRoom, mayGoOn } from './index.ts'
+import { cpuBusy, GO_ON_GAP_MS, GO_ON_ROOM_FRESH_MS, GO_ON_ROOM_WAIT_MAX_MS, hasRoom, mayGoOn, mayStart, START_GAP_MS, START_ROOM_WAIT_MAX_MS } from './index.ts'
 
 const times = (busy: number, idle: number) => ({ times: { user: busy, nice: 0, sys: 0, idle, irq: 0 } })
 
@@ -49,4 +49,20 @@ test('a session that has waited long for room goes on without it, still a while 
   assert.equal(mayGoOn({ ...base, room: null, waitedMs: GO_ON_ROOM_WAIT_MAX_MS }), true)
   assert.equal(mayGoOn({ ...base, lastAt: now - 1000, waitedMs: GO_ON_ROOM_WAIT_MAX_MS }), false)
   assert.equal(mayGoOn({ ...base, shownWaiting: true, waitedMs: GO_ON_ROOM_WAIT_MAX_MS }), false)
+})
+
+test('agents started in turn start a while apart, with room, or once they have waited long for it', () => {
+  const now = 1_000_000
+  const free = { freeMB: 20_000, totalMB: 60_000, busy: 0.2 }
+  const busy = { ...free, busy: 0.95 }
+  const base = { now, lastAt: 0, room: free, roomAt: now - 1000, waitedMs: 0 }
+  assert.equal(mayStart(base), true)
+  assert.equal(mayStart({ ...base, lastAt: now - START_GAP_MS + 1 }), false)
+  assert.equal(mayStart({ ...base, lastAt: now - START_GAP_MS }), true)
+  // Busy, or not read lately: it waits, then goes all the same.
+  assert.equal(mayStart({ ...base, room: busy }), false)
+  assert.equal(mayStart({ ...base, room: null }), false)
+  assert.equal(mayStart({ ...base, roomAt: now - GO_ON_ROOM_FRESH_MS - 1 }), false)
+  assert.equal(mayStart({ ...base, room: busy, waitedMs: START_ROOM_WAIT_MAX_MS }), true)
+  assert.equal(mayStart({ ...base, room: busy, waitedMs: START_ROOM_WAIT_MAX_MS, lastAt: now - 1 }), false)
 })
