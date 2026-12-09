@@ -1,5 +1,6 @@
-import { stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { realpath, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { foldersOfConversations, type PastConversation, type PastConversationDetails, type PastTranscript } from '@oyakata/core'
 import { isLocalPath } from './pathChecks'
@@ -110,13 +111,18 @@ export async function pastTranscript(file: unknown, vendor: unknown): Promise<Pa
 /**
  * Folders the agents' recent conversations were begun in that are still there, newest first, for
  * the New session page (read only). Not a folder on another computer: Windows would connect to it.
+ * Nor one in the temporary folder, where other tools run their agents on files they throw away.
  */
 export async function recentAgentFolders(limit = 8): Promise<string[]> {
   const { conversations } = await listPastConversations(150, false, ['claude', 'codex'])
+  const temp = await realpath(tmpdir()).catch(() => tmpdir())
   const out: string[] = []
   for (const folder of foldersOfConversations(conversations)) {
     if (!isLocalPath(folder)) continue
     if (!(await stat(folder).then((s) => s.isDirectory(), () => false))) continue
+    // By where it really is: a short name or a link may stand for the temporary folder.
+    const fromTemp = relative(temp, await realpath(folder).catch(() => folder))
+    if (!isAbsolute(fromTemp) && fromTemp.split(sep)[0] !== '..') continue
     out.push(folder)
     if (out.length === limit) break
   }
