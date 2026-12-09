@@ -149,7 +149,10 @@ export function loosensPermission(from: string, to: string): boolean {
   return (LOOSENESS[to] ?? 0) > (LOOSENESS[from] ?? 0)
 }
 
-/** A permission mode as Claude Code's hooks name it, as one of its permission choices (`default` is Manual). */
+/**
+ * A permission mode as Claude Code names it (its hooks, its stream mode), as one of its permission
+ * choices (`default` is Manual).
+ */
 export function claudePermissionFromHook(mode: string | undefined): string | undefined {
   if (!mode) return undefined
   if (mode === 'default') return 'manual'

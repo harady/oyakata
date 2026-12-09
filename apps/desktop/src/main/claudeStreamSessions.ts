@@ -23,7 +23,9 @@ import {
   claudeDenyLine,
   claudeInitializeLine,
   claudeInterruptLine,
+  claudePermissionFromHook,
   claudeStreamAnswerLine,
+  claudeStreamAnswerMode,
   claudeStreamApproval,
   claudeStreamLiveChangeLines,
   claudeStreamStatusLine,
@@ -48,6 +50,11 @@ interface StreamSession {
   tasks: ClaudeTasks
   /** The skills and commands it said it takes (see claudeSessionCommands); until it answers, none. */
   commands: CommandItem[]
+  /**
+   * Tells the window the permission mode it runs in now, which its chip follows (see
+   * followAgentChange): the one it started in, then each one an answer or a chip put it in.
+   */
+  tellPermission: (permission: string) => void
 }
 
 const sessions = new Map<string, StreamSession>()
@@ -78,7 +85,8 @@ export function streamStarted(
   sessions.get(sessionId)?.tasks.end()
   const tasks = new ClaudeTasks((line) => p.write(line), (list) => page('stream:tasks', sessionId, list))
   tasks.setVendorSession(vendorSessionId)
-  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, commands: [] }
+  const tellPermission = (permission: string) => page('agent:info', sessionId, { permission })
+  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, commands: [], tellPermission }
   sessions.set(sessionId, s)
   // Its answer names the skills and commands it takes, plugins' and MCP servers' among them, before
   // anything is sent. It answers each time it is asked, so one taken up is asked again.
@@ -108,6 +116,10 @@ export function streamStarted(
         }
         if (tasksOnly) continue
         if (PAGE_EVENTS.has(event.kind)) page('stream:event', sessionId, event)
+        if (event.kind === 'init') {
+          const mode = claudePermissionFromHook(event.permissionMode)
+          if (mode) tellPermission(mode)
+        }
         const told = claudeStreamStatusLine(s.status, event)
         s.status = told.status
         if (told.payload) statusLine(told.payload)
@@ -125,7 +137,11 @@ export function streamStarted(
             continue
           }
           holdStreamApproval(request, (answer) => {
-            if (sessions.get(sessionId) === s) p.write(claudeStreamAnswerLine(event, request, answer) + '\n')
+            if (sessions.get(sessionId) !== s) return
+            p.write(claudeStreamAnswerLine(event, request, answer) + '\n')
+            // "Yes, and auto-accept edits", or a plan approved in a mode: it runs in that one now.
+            const mode = claudeStreamAnswerMode(event, request, answer)
+            if (mode) tellPermission(mode)
           })
         }
       }
@@ -194,6 +210,8 @@ export function streamSetOptions(sessionId: string, change: { model?: string | n
   const s = sessions.get(sessionId)
   if (!s) return false
   for (const line of claudeStreamLiveChangeLines(change, () => `options-${randomBytes(6).toString('hex')}`)) s.p.write(line + '\n')
+  const mode = claudePermissionFromHook(change.permission)
+  if (mode) s.tellPermission(mode)
   return true
 }
 

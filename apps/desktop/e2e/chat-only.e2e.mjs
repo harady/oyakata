@@ -695,6 +695,11 @@ try {
   check('and the turn goes on once it is done', await until(async () => (await page.locator('.chat-list').innerText()).includes('Went on after compacting.')) && !(await page.locator('.chat-list').innerText()).includes('Compacting the session'))
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
+  // Asking each time, chosen on its chip, before a plan approved in another mode.
+  const permissionChip = page.locator('.pane .permission-chip')
+  await permissionChip.click()
+  await page.locator('.options-menu').getByRole('menuitemradio', { name: /Ask permissions/ }).click()
+  await until(() => controls().some((c) => c.subtype === 'set_permission_mode' && c.mode === 'manual'))
   await box.fill('plan')
   await box.press('Enter')
   const plan = page.locator('.plan-card')
@@ -702,6 +707,9 @@ try {
   check('the plan is shown', (await plan.innerText()).includes('Write hello.txt'))
   await plan.getByRole('button', { name: 'Yes, and auto-accept edits' }).click()
   check('approving it goes back to the stream, in the mode chosen', await until(async () => (await page.locator('.chat-list').innerText()).includes('Plan approved (acceptEdits).')), (await page.locator('.chat-list').innerText()).slice(-400))
+  check('the permission chip follows the mode the approval put it in', await until(async () => (await permissionChip.innerText()) === 'Accept edits'), await permissionChip.innerText())
+  const chatSaved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')
+  check('its next start is still no looser than the one chosen', await until(() => chatSaved()?.launch?.permission === 'acceptEdits' && chatSaved()?.chosenPermission === 'manual'), JSON.stringify(chatSaved()))
   const latestPlan = page.locator('.composer .task-panel').filter({ hasText: 'Latest plan' })
   await latestPlan.waitFor()
   check('the latest plan can be reopened above the prompt after approval', !(await latestPlan.locator('.task-panel-body').isVisible()))
