@@ -10,6 +10,7 @@ import {
   claudePlanAnswerLine,
   claudeResumeAgainMs,
   claudeStreamAnswerLine,
+  claudeStreamAnswerMode,
   claudeStreamApproval,
   continueInChat,
   continueInTerminal,
@@ -444,6 +445,35 @@ test('what the stream asks becomes the chat’s approval, and its answer goes ba
   assert.equal(JSON.parse(claudeStreamAnswerLine(bash, b, null)).response.response.behavior, 'deny')
   // The hook's reply says nothing for these: the stream gets the answer.
   assert.equal(permissionReply(q, { behavior: 'answer', selections: [] }), '{}')
+})
+
+test('an answer that puts the session in another permission mode says which', () => {
+  const plan = one(PLAN)
+  const write = one(
+    '{"type":"control_request","request_id":"r-w","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"a.txt","content":"hi"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Write"}],"behavior":"allow","destination":"session"},{"type":"setMode","mode":"acceptEdits","destination":"session"}],"tool_use_id":"toolu_w"}}',
+  )
+  const ask = one(ASK)
+  if (plan.kind !== 'plan' || write.kind !== 'permission' || ask.kind !== 'question') throw new Error('kinds')
+  const p = claudeStreamApproval('m1', 's_1', plan)!
+  const w = claudeStreamApproval('m2', 's_1', write)!
+  const q = claudeStreamApproval('m3', 's_1', ask)!
+  const auto = w.suggestions.findIndex((s) => s.update.type === 'setMode')
+  const rule = w.suggestions.findIndex((s) => s.update.type === 'addRules')
+  assert.ok(auto >= 0 && rule >= 0)
+  // "Yes, and auto-accept edits", and a plan approved in a mode (Claude Code's `default` is Manual).
+  assert.equal(claudeStreamAnswerMode(write, w, { behavior: 'allow', suggestion: auto }), 'acceptEdits')
+  assert.equal(claudeStreamAnswerMode(plan, p, { behavior: 'plan', approve: true, mode: 'acceptEdits' }), 'acceptEdits')
+  assert.equal(claudeStreamAnswerMode(plan, p, { behavior: 'plan', approve: true, mode: 'default' }), 'manual')
+  // Answers that leave the mode as it is.
+  assert.equal(claudeStreamAnswerMode(write, w, { behavior: 'allow' }), undefined)
+  assert.equal(claudeStreamAnswerMode(write, w, { behavior: 'allow', suggestion: rule }), undefined)
+  assert.equal(claudeStreamAnswerMode(write, w, { behavior: 'deny' }), undefined)
+  assert.equal(claudeStreamAnswerMode(write, w, null), undefined)
+  assert.equal(claudeStreamAnswerMode(plan, p, { behavior: 'plan', approve: true }), undefined)
+  assert.equal(claudeStreamAnswerMode(plan, p, { behavior: 'plan', approve: false, feedback: 'No' }), undefined)
+  assert.equal(claudeStreamAnswerMode(ask, q, { behavior: 'answer', selections: [{ indices: [0] }] }), undefined)
+  // A mode the answer line would not send is not told either.
+  assert.equal(claudeStreamAnswerMode(plan, p, { behavior: 'plan', approve: true, mode: 'accept edits' }), undefined)
 })
 
 test('a new model or permission mode goes to a running stream; an effort or fast mode needs a new start', () => {
