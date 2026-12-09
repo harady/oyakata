@@ -6,7 +6,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { parseState } from './index.ts'
+import { parseState, type Session } from './index.ts'
 
 const read = (version: string): Record<string, any> =>
   JSON.parse(readFileSync(new URL(`./oldData/state-${version}.json`, import.meta.url), 'utf8'))
@@ -24,7 +24,8 @@ for (const version of ['0.0.60', '0.0.70', '0.0.81']) {
       kept.map((s: { id: string }) => s.id),
     )
     for (const s of kept) {
-      const now = state.sessions.find((x) => x.id === (s as { id: string }).id)
+      const id: string = s.id
+      const now: Session | undefined = state.sessions.find((x) => x.id === id)
       assert.equal(now?.title, s.title)
       assert.equal(now?.vendor, s.vendor)
       assert.equal(now?.cwd, s.cwd)
