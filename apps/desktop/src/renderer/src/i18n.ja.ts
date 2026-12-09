@@ -585,6 +585,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Add a note on the change shown (with the diff in focus)': '表示中の変更にメモを付ける（差分にフォーカスがあるとき）',
   'Add a note on a diff line': '差分の行にメモを付ける',
   'Send the notes to the agent working in the folder (with the changes in focus)': 'メモをそのフォルダのエージェントへ送る（変更にフォーカスがあるとき）',
+  'Take back a queued message, or bring back the previous prompt': '順番待ちの文を取り戻す／前に送った文を呼び戻す',
   'Stop the agent': 'エージェントを止める',
   'Open the list of commands and skills': 'コマンドとスキルの一覧を出す',
   'Mention a file in the folder': 'フォルダのファイルを指定する',

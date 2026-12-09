@@ -259,6 +259,8 @@ try {
     (await shortcutRows.first().innerText()).includes('Close tab'))
   await page.keyboard.press(command('Control+Enter'))
   check('a shared shortcut lists both actions', (await shortcutRows.count()) === 2)
+  await page.keyboard.press('ArrowUp')
+  check('the up arrow looks up what it does in the chat box', (await shortcutRows.count()) === 1 && (await shortcutRows.first().locator('kbd').innerText()) === 'Up')
   await page.keyboard.press('F11')
   check('a window shortcut is looked up without changing full screen',
     (await keyBox.inputValue()) === 'F11' && !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen())))
