@@ -61,6 +61,8 @@ export function reduceAcpChat(chat: AcpChat, update: AcpUpdate): AcpChat {
       if (update.status === 'completed' || update.status === 'failed') {
         tool.result = clip(update.text ?? was?.result ?? '')
         if (update.status === 'failed') tool.isError = true
+        // By now the app has given each image as an address (see acpSessions.ts in the app).
+        if (update.images?.length) tool.images = update.images
       }
       if (was) return { ...chat, items: chat.items.map((i, n) => (n === at ? tool : i)) }
       return { items: [...chat.items, tool], open: null, n: chat.n }

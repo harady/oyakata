@@ -30,6 +30,13 @@ const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
 const historyFile = join(userData, 'history.json')
 const SESSION = '0a0b0c0d-2222-7222-8333-944455566677'
+// Grok Build keeps the images it makes in its own folder; this one stands in for it.
+const grokHome = join(userData, 'grok-home')
+const madeFolder = join(grokHome, 'sessions', 'C%3A%5Cwork', '0a0b0c0d-3333-7333-8444-055566677788', 'images')
+mkdirSync(madeFolder, { recursive: true })
+const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+const madeImage = join(madeFolder, '1.jpg')
+writeFileSync(madeImage, Buffer.from(PIXEL, 'base64'))
 
 const fake = join(userData, 'fake-agy.mjs')
 writeFileSync(
@@ -83,6 +90,13 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
         update({ sessionUpdate: 'tool_call', toolCallId: 'call_1', status: 'pending', kind: 'execute', title: 'echo hi > c.txt' })
         asked.set(50, m.id)
         out({ id: 50, method: 'session/request_permission', params: { sessionId: '${SESSION}', toolCall: { toolCallId: 'call_1', kind: 'execute', title: 'echo hi > c.txt', rawInput: { CommandLine: 'echo hi > c.txt' } }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } })
+      } else if (text === 'draw') {
+        // An image file read (its data comes back), and an image made (the file it was saved to).
+        update({ sessionUpdate: 'tool_call', toolCallId: 'call_read', status: 'pending', kind: 'read', title: 'read_file' })
+        update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_read', status: 'completed', content: [{ type: 'content', content: { type: 'image', data: ${JSON.stringify(PIXEL)}, mimeType: 'image/png' } }] })
+        update({ sessionUpdate: 'tool_call', toolCallId: 'call_made', status: 'pending', kind: 'other', title: 'image_gen' })
+        update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_made', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: '{"path":"made"}' } }], rawOutput: { type: 'ImageGen', path: ${JSON.stringify(madeImage)}, filename: '1.jpg' } })
+        await reply(m.id, 'Drew it.')
       } else if (text === 'slow') {
         update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Thinking for a long while' } })
         const promptId = m.id
@@ -134,7 +148,7 @@ const until = async (fn, ms = 15000) => {
 }
 const sent = () => (existsSync(sentLog) ? readFileSync(sentLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
 const launch = () =>
-  electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+  electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, GROK_HOME: grokHome, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
 const idle = (page) => until(async () => (await page.locator('.composer .stop').count()) === 0)
 
 let app = await launch()
@@ -178,6 +192,24 @@ try {
   await allow.getByRole('button', { name: 'Yes', exact: true }).click()
   check('allowing it answers with the agent’s own option', await until(() => sent().some((m) => m.id === 50 && m.result?.outcome?.optionId === 'allow')))
   check('the tool call shows, and the reply', await until(async () => (await list.innerText()).includes('Ran it: allow.')))
+  await idle(page)
+
+  // The images a tool gave show in the chat: the one it read from the app's own copy, the one it made from the file it was saved to.
+  await box.fill('draw')
+  await box.press('Enter')
+  const thumbs = list.locator('.row-images .row-image')
+  check('the images a tool gave show in the chat', await until(async () => (await thumbs.count()) >= 2), String(await thumbs.count()))
+  const sources = []
+  for (let i = 0; i < 2; i++) {
+    await thumbs.nth(i).click()
+    const big = page.locator('.image-viewer img').first()
+    await big.waitFor()
+    sources.push(await big.getAttribute('src'))
+    check(`image ${i + 1} loads when opened`, await until(async () => big.evaluate((el) => el.complete && el.naturalWidth > 0)))
+    await page.keyboard.press('Escape')
+    await page.locator('.image-viewer').waitFor({ state: 'detached' })
+  }
+  check('one from the app’s own copy, one from the file the agent saved', sources.some((s) => s?.startsWith('oyakata-image://chat/')) && sources.some((s) => s?.startsWith('oyakata-image://grok/')), JSON.stringify(sources))
   await idle(page)
 
   await box.fill('slow')
