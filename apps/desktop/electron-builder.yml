@@ -25,12 +25,8 @@ files:
   # src/main/hostFiles.ts copies for the session host).
   - "!node_modules/node-pty/third_party/**"
 # The licenses of the third-party code in the app, written by the build (scripts/thirdPartyNotices.ts),
-# and the app's own license, beside the app as Electron's and Chromium's are.
-extraFiles:
-  - from: out/THIRD-PARTY-NOTICES.txt
-    to: THIRD-PARTY-NOTICES.txt
-  - from: ../../LICENSE
-    to: LICENSE.txt
+# and the app's own license: beside the app as Electron's and Chromium's are on Windows and Linux,
+# in Contents/Resources on macOS (below).
 # node-pty ships N-API prebuilds and starts helper executables (conpty, spawn-helper), which
 # cannot run from inside the asar archive. It has no prebuilds for Linux: there it is built from
 # source before packing (see the Linux job in release.yml).
@@ -73,6 +69,11 @@ electronFuses:
   resetAdHocDarwinSignature: true
 win:
   target: nsis
+  extraFiles: &notices
+    - from: out/THIRD-PARTY-NOTICES.txt
+      to: THIRD-PARTY-NOTICES.txt
+    - from: ../../LICENSE
+      to: LICENSE.txt
   files:
     - "!node_modules/node-pty/prebuilds/!(win32-${arch})/**"
   artifactName: Oyakata-Setup-${version}.${ext}
@@ -84,6 +85,13 @@ nsis:
 mac:
   files:
     - "!node_modules/node-pty/prebuilds/!(darwin-${arch})/**"
+  # Not extraFiles: on macOS those land in the bundle's Contents folder itself, which the signature
+  # does not cover, and the app copied out of the zip or dmg is then refused as not signed.
+  extraResources:
+    - from: out/THIRD-PARTY-NOTICES.txt
+      to: THIRD-PARTY-NOTICES.txt
+    - from: ../../LICENSE
+      to: LICENSE.txt
   # The zip is what the updater downloads; the dmg is for a first install.
   target:
     - target: dmg
@@ -104,6 +112,7 @@ linux:
   # No ready-made parts for Linux: the one built from source is in build/.
   files:
     - "!node_modules/node-pty/prebuilds/**"
+  extraFiles: *notices
   target:
     - target: AppImage
       arch: [x64]
