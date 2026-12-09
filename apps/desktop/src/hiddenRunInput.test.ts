@@ -34,9 +34,13 @@ function standInFolder(): { folder: string; line: (...args: string[]) => string 
   return { folder, line: (...args) => `"${process.execPath}" "${script}" ${process.pid} ${args.join(' ')}` }
 }
 
-/** The accounts a file's permissions name, as their identifiers (the same in every language). */
+/**
+ * The accounts a file's permissions name, as their identifiers (the same in every language). Read
+ * without `Get-Acl`: started under PowerShell 7, whose module path it inherits, Windows PowerShell
+ * cannot load the module that has it.
+ */
 function accountsOf(file: string): string[] {
-  const script = `(Get-Acl -LiteralPath $env:ACL_FILE).Access | ForEach-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value }`
+  const script = `[System.IO.File]::GetAccessControl($env:ACL_FILE).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value }`
   return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, encoding: 'utf8', env: { ...process.env, ACL_FILE: file } })
     .split(/\r?\n/)
     .filter(Boolean)
