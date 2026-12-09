@@ -738,17 +738,28 @@ export function restartAfterTurn(session: Session): void {
   }
   restartsAfterTurn.set(session.id, session)
   stopWatchingTurns ??= onStatus((id, status) => {
-    const waiting = restartsAfterTurn.get(id)
-    if (!waiting || TURN_UNDER_WAY.includes(status)) return
-    restartsAfterTurn.delete(id)
-    if (!restartsAfterTurn.size) {
-      stopWatchingTurns?.()
-      stopWatchingTurns = null
-    }
-    // Ended or stopped meanwhile: it takes the options when it is next started.
-    if (status !== 'exited' && status !== 'not-started') restart(waiting)
+    if (!restartsAfterTurn.has(id) || TURN_UNDER_WAY.includes(status)) return
+    clearTimeout(turnEndLooks.get(id))
+    // Messages kept while it worked go as the turn ends (useHeldRelease) and start the next turn:
+    // started again now, they would be lost. Looked at again a moment later, it waits for that turn.
+    turnEndLooks.set(id, setTimeout(() => {
+      turnEndLooks.delete(id)
+      const waiting = restartsAfterTurn.get(id)
+      const now = statusOf(id)
+      if (!waiting || TURN_UNDER_WAY.includes(now)) return
+      restartsAfterTurn.delete(id)
+      if (!restartsAfterTurn.size) {
+        stopWatchingTurns?.()
+        stopWatchingTurns = null
+      }
+      // Ended or stopped meanwhile: it takes the options when it is next started.
+      if (now !== 'exited' && now !== 'not-started') restart(waiting)
+    }, TURN_END_LOOK_MS))
   })
 }
+/** How long after a turn ends the app looks again whether a kept message started the next one. */
+const TURN_END_LOOK_MS = 1500
+const turnEndLooks = new Map<string, ReturnType<typeof setTimeout>>()
 
 /**
  * Continues a terminal session's conversation as a chat with no terminal (Claude Code's stream
