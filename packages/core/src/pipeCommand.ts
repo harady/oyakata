@@ -58,6 +58,8 @@ export function cmdShimTarget(content: string): { script: string } | { program: 
  * runs that only after `&`). Such a line is left to PowerShell to run as written.
  */
 export function powershellWords(command: string): string[] | null {
+  // What ends a single-quoted string, or stands for one quote when two come together.
+  const SINGLE_QUOTE = /['‘’‚‛]/
   const s = command.trim()
   const words: string[] = []
   let i = 0
@@ -74,9 +76,10 @@ export function powershellWords(command: string): string[] | null {
       if (ch === "'") {
         for (i++; ; ) {
           if (i >= s.length) return null
-          if (s[i] === "'") {
-            if (s[i + 1] === "'") {
-              word += "'"
+          if (SINGLE_QUOTE.test(s[i]!)) {
+            const next = s[i + 1]
+            if (next !== undefined && SINGLE_QUOTE.test(next)) {
+              word += next
               i += 2
               continue
             }
