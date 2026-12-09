@@ -98,7 +98,7 @@ A release built to send usage counts shares a few daily counts by default, such 
 
 ## Development
 
-Requirements: Node.js 22 or later and pnpm 10.
+Requirements: Git, Node.js 22.12 or later and pnpm 10.
 
 ```bash
 pnpm install

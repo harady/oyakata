@@ -22,7 +22,7 @@ The Linux build of Oyakata can be run from source inside WSL 2 with WSLg (the Li
 Building it needs the usual tools (`make`, `g++`, `python3`) for the native parts, and the libraries Electron needs on Linux (for example GTK 3, NSS and ALSA; on Ubuntu, install what `pnpm dev` reports missing).
 
 ```bash
-# inside the WSL distribution (Node.js 22 or later and pnpm 10)
+# inside the WSL distribution (Node.js 22.12 or later and pnpm 10)
 git clone https://github.com/harady/oyakata.git
 cd oyakata
 pnpm install
