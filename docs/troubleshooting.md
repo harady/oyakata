@@ -82,6 +82,13 @@ The **Help** menu is in the ☰ menu at the left of the top bar.
 
 Use **Help → Copy problem report template** to copy the version and build details along with places to describe what happened. Add the steps to reproduce the problem and what you expected. If the problem came up just after an update, include the previous version if you know it.
 
-Use **Help → Open logs folder** to find the local logs. Review any lines you want to share and remove personal paths, project names, and credentials before attaching them. **Help → Save diagnostic bundle…** puts the logs and the facts of this build and its sessions in one zip file, with the names you gave and the places on your computer hidden. It shows what goes in before you choose where to save it.
+**Help → Save diagnostic bundle…** puts one zip file together to attach. It holds:
+
+- `about.txt`: the version and build, the versions of the agents in use, and for each session its agent, status, view and model.
+- `main.log` and `main.old.log`: the app's own record of what went wrong. It does not record conversations or the contents of files, but it keeps the error messages of agents and programs, which may name files.
+
+In the bundle, session and workbench names, your user name, mail addresses, repository names on GitHub, the folder names in paths, and anything that looks like a key are hidden. It shows what goes in, and lets you read the files, before you choose where to save it. Hiding is done by pattern, so read the files before you attach them.
+
+**Help → Open logs folder** opens the logs themselves. In them your home folder is written as `~` and keys are masked, but other folder and project names are not: remove what you do not want to share.
 
 Nothing is sent for you: report the problem in an [issue](https://github.com/harady/oyakata/issues), with what you chose to attach.

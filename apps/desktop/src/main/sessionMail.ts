@@ -641,7 +641,7 @@ function stillHeld(sessionId: string): void {
   const untold = (held.get(sessionId) ?? []).filter((m) => m.from && m.toldHeld && !m.toldStill && m.from.id !== sessionId)
   if (!untold.length) return
   const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
-  console.warn(`Messages held for "${target.title}" ${Math.round((Date.now() - kept.since) / 60_000)} minutes, though it is at rest: ${MAIL_NOT_NOW[kept.why]}`)
+  console.warn(`Messages held for ${sessionId} ${Math.round((Date.now() - kept.since) / 60_000)} minutes, though it is at rest: ${MAIL_NOT_NOW[kept.why]}`)
   const bySender = new Map<string, Held[]>()
   for (const m of untold) {
     m.toldStill = true
@@ -655,8 +655,7 @@ function heldLong(sessionId: string, queue: readonly Held[], status: SessionStat
   const first = queue[0]
   if (!first || loggedLong.has(sessionId) || Date.now() - first.at < LONG_HELD_MS) return
   loggedLong.add(sessionId)
-  const title = parts?.state()?.sessions.find((s) => s.id === sessionId)?.title ?? sessionId
-  console.warn(`Messages held for "${title}" ${Math.round((Date.now() - first.at) / 60_000)} minutes, while its status is ${status}`)
+  console.warn(`Messages held for ${sessionId} ${Math.round((Date.now() - first.at) / 60_000)} minutes, while its status is ${status}`)
 }
 
 /** What was held for a session went in (or it stopped): what was said of its waiting starts again. */
