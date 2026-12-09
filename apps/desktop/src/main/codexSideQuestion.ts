@@ -2,6 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { codexInitializeLines, codexRequestLine, codexServerDeclineLine, codexUserInput, isValidVendorSessionId, JsonLineSplitter } from '@oyakata/core'
 import type { CodexSideQuestion, CodexSideReply } from '../shared/api'
 import { spawnHidden } from '../shared/hiddenChild'
+import { startBelowNormal } from '../shared/sessionPriority'
 import { pipeCommand } from './pipeCommand'
 
 const timeoutMs = 120_000
@@ -58,7 +59,8 @@ export async function askCodexSideQuestion(
 
   try {
     const { file, args } = pipeCommand(command || 'codex', env)
-    const child = spawnHidden(file, [...args, 'app-server'], { cwd, env })
+    // Below normal priority, as a session's agent is (see sessionPriority.ts).
+    const child = startBelowNormal(() => spawnHidden(file, [...args, 'app-server'], { cwd, env }))
     const lines = new JsonLineSplitter()
     let nextId = 2
     let forkId: string | undefined

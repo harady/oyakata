@@ -1550,3 +1550,13 @@ button.check-name:hover { text-decoration: underline; }
 .change-image-tools input { min-width: 0; flex: 1; }
 .change-image-layers { display: grid; margin: 8px; height: 240px; }
 .change-image-layers img { grid-area: 1 / 1; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+
+/* High contrast: the system removes box-shadow, so the marks that carry a state are drawn with outlines and
+   background images (which it keeps). Normal colors are untouched. */
+@media (forced-colors: active) {
+  .session[aria-pressed="true"],
+  .file-row.drop-into, .file-tree.drop-into, .file-row:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+  .question-option.on { outline: 2px solid Highlight; outline-offset: -2px; }
+  .wb-swatch[aria-checked='true'] { outline: 2px solid ButtonText; outline-offset: 2px; }
+  .pane.focused, .tab.on, .project-head.project-drop-before, .project-head.project-drop-after, .diff-line.current { outline: 2px solid Highlight; outline-offset: -2px; }
+}
