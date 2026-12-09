@@ -137,6 +137,20 @@ try {
     // Set as the host starts, by a PowerShell of its own: a moment after.
     const kept = appCores < 2 || (await until(() => cores(firstHost) === want && cores(shell) === want, 30_000))
     check('the host, and a session’s program, keep to three quarters of the app’s processors', kept, `app ${appCores} host ${cores(firstHost)} session ${cores(shell)}`)
+
+    // Both are settings, changed at once for the sessions running.
+    const setting = (name) => page.getByRole('checkbox', { name })
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await setting('Keep processors free for using the computer').uncheck()
+    await setting('Run agents at low priority').uncheck()
+    const freed = await until(() => cores(firstHost) === appCores && cores(shell) === appCores && getPriority(shell) === constants.priority.PRIORITY_NORMAL, 30_000)
+    check('turned off, the host and a running session use every processor, the session at the usual priority', freed, `app ${appCores} host ${cores(firstHost)} session ${cores(shell)} priority ${getPriority(shell)}`)
+    await setting('Keep processors free for using the computer').check()
+    await setting('Run agents at low priority').check()
+    const keptAgain = await until(() => cores(firstHost) === want && cores(shell) === want && getPriority(shell) >= constants.priority.PRIORITY_BELOW_NORMAL, 30_000)
+    check('turned on again, they keep to fewer, below normal, at once', appCores < 2 || keptAgain, `host ${cores(firstHost)} session ${cores(shell)} priority ${getPriority(shell)}`)
+    check('the host keeps its own priority through both', getPriority(firstHost) === getPriority(appPid), `${getPriority(firstHost)} ${getPriority(appPid)}`)
+    await page.keyboard.press('Escape')
   }
 
   // It runs on the app's own Electron as Node, from its copy (the installed app's is outside its

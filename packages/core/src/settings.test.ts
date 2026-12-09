@@ -20,6 +20,8 @@ import {
   installsUpdatesOnQuit,
   compactsIdleClaude,
   suggestsPrompts,
+  keepsProcessorsFree,
+  lowersAgentPriority,
   themeSetting,
   updateSettings,
   languageSetting,
@@ -201,6 +203,30 @@ test('Claude Code chats offer the next message it predicts unless turned off', (
   assert.equal(suggestsPrompts(parseState(JSON.parse(JSON.stringify(off)))!.settings), false)
   const on = updateSettings(off, { claudePromptSuggestions: true })
   assert.equal('claudePromptSuggestions' in on.settings!, false, 'the default is not stored')
+})
+
+test('agents run below normal priority unless turned off, apart from the processors', () => {
+  const fresh = createInitialState()
+  assert.equal(lowersAgentPriority(fresh.settings), true)
+  assert.equal(lowersAgentPriority(parseSettings({ theme: 'dark' })), true)
+  const off = updateSettings(fresh, { lowerAgentPriority: false })
+  const read = parseState(JSON.parse(JSON.stringify(off)))!.settings
+  assert.equal(lowersAgentPriority(read), false)
+  assert.equal(keepsProcessorsFree(read), true, 'the other choice stays as it was')
+  const on = updateSettings(off, { lowerAgentPriority: true })
+  assert.equal('lowerAgentPriority' in on.settings!, false, 'the default is not stored')
+})
+
+test('processors are kept free for using the computer unless turned off', () => {
+  const fresh = createInitialState()
+  assert.equal(keepsProcessorsFree(fresh.settings), true)
+  // Settings saved before there was a choice read as before.
+  assert.equal(keepsProcessorsFree(parseSettings({ theme: 'dark' })), true)
+  const off = updateSettings(fresh, { keepProcessorsFree: false })
+  assert.equal(keepsProcessorsFree(parseState(JSON.parse(JSON.stringify(off)))!.settings), false)
+  const on = updateSettings(off, { keepProcessorsFree: true })
+  assert.equal('keepProcessorsFree' in on.settings!, false, 'the default is not stored')
+  assert.equal(keepsProcessorsFree(parseSettings({ keepProcessorsFree: 'no' })), true, 'only false turns it off')
 })
 
 test('idle Claude Code conversations are compacted unless turned off', () => {

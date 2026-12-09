@@ -86,6 +86,8 @@ test('each saved setting is in the document, or listed here as not on the settin
     notifyFinished: 'when an agent finishes',
     notifyNeedsYou: 'when an agent needs you',
     keepAwake: 'Keep computer awake',
+    lowerAgentPriority: 'Run agents at low priority',
+    keepProcessorsFree: 'Keep processors free for using the computer',
     browserLinksInApp: 'Open web links in',
     terminalUrlClick: 'Terminal URL clicks',
     cleanBrowserUserAgent: 'Browser user agent',

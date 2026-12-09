@@ -99,6 +99,12 @@ export type ToHost =
    * other session end, with all they started.
    */
   | { t: 'keep-only'; ids: string[] }
+  /**
+   * How sessions share the computer (see sessionPriority.ts): below normal priority, and keeping
+   * to three quarters of the processors (Windows). Told as the client comes and when changed; the
+   * host changes the sessions running at once. Until told, both are on.
+   */
+  | { t: 'cpu'; belowNormal: boolean; keepProcessorsFree: boolean }
   /** The app's answer to a permission prompt held for it (see `hook-permission`); null: none. */
   | { t: 'hook-answer'; rid: number; reply: string | null }
   /** The app's answer to a session's `oyakata` command (see `cli`). */
