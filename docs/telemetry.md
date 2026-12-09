@@ -15,6 +15,7 @@ A request carries the project's public ingestion token (`api_key`) and a `batch`
 | `version` | The app's numeric release version. If the app was updated during the day, the newer one |
 | `os` | `win32` (Windows), `darwin` (macOS) or `linux` |
 | The counters below | That day's totals, each capped at 65,535. A counter that stayed at zero is left out |
+| The values below | Each one of the words listed for it, never other text |
 | `$geoip_disable` | Always `true`: no geolocation is wanted |
 | `$process_person_profile` | Always `false`: no person profile is wanted |
 
@@ -28,6 +29,26 @@ A request carries the project's public ingestion token (`api_key`) and a `batch`
 | `failed_agent_start` | A fresh agent launch failed. |
 | `failed_message_delivery` | A held message expired or lost its receiver. |
 | `failed_crash` | The main process had an uncaught exception, or a renderer crashed. |
+| `used_handoff` | A conversation was handed off to another agent. |
+| `used_changes` | The Changes panel was brought up. |
+| `used_jump`, `used_search` | The jump palette, or the search for a file or for text, was opened. |
+| `used_editor`, `used_browser`, `used_scheduled` | A file tab, a web page tab or the Scheduled tab was opened. Which file or page is not recorded. |
+| `used_workbench_switch` | Another workbench was shown. |
+
+| Value | Meaning | Words |
+| --- | --- | --- |
+| `setup_step` | How far the installation has come, the furthest ever: installed, an agent program found, an agent session started, a conversation begun | `installed`, `agent_found`, `session_started`, `message_sent` |
+| `startup_time` | From the start of the app to its first window being ready: the slowest of the day | `under_1s`, `under_2s`, `under_4s`, `under_8s`, `8s_or_more` |
+| `memory_use` | The memory of the app's own processes (not the agents or the session host): the most seen that day | `under_300mb`, `under_500mb`, `under_800mb`, `under_1200mb`, `under_2000mb`, `2000mb_or_more` |
+| `setting_theme` | The theme setting | `system`, `light`, `dark` |
+| `setting_language` | The language setting | `system`, `en`, `ja` |
+| `setting_session_view` | How new sessions open | `chat`, `terminal` |
+| `setting_default_agent` | The agent new sessions start with. Any other, including one you added, is `other` | `claude`, `codex`, `grok`, `antigravity`, `shell`, `other` |
+| `setting_permission` | The permission mode chosen for that agent | `agent_default`, `plan`, `manual`, `default`, `read-only`, `acceptEdits`, `workspace-write`, `auto`, `bypassPermissions`, `full-access` |
+| `setting_keep_awake` | Keeping the computer awake | `on`, `agent`, `off` |
+| `setting_notify_finished` | How a finished agent is announced | `system`, `sound`, `unread` |
+| `setting_notify_needs_you` | How an agent waiting for you is announced | `system`, `sound`, `unread` |
+| `setting_phone` | Whether the phone page is on | `on`, `off` |
 
 The request sends no cookies. Its HTTP headers are the ones the app's runtime puts on any request (`User-Agent: node`).
 

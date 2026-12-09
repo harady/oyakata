@@ -3,8 +3,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { applyStatePatch, createInitialState, diffState, parseState, savedState, updateSettings } from '@oyakata/core'
-import { DailyCounts, metrics, type Metric } from './main/telemetry/counts.ts'
+import { applyStatePatch, createInitialState, diffState, parseState, PERMISSION_LEVELS, savedState, updateSettings, type AppState } from '@oyakata/core'
+import { DailyCounts, facts, metrics, type Fact, type Metric } from './main/telemetry/counts.ts'
+import { memoryBand, seen, settingFacts, setupStep, startupBand, used } from './main/telemetry/observe.ts'
 import { collectionBlock, usagePreference } from './main/telemetry/policy.ts'
 
 test('the published list names every event, field and category that is sent', async (t) => {
@@ -15,6 +16,10 @@ test('the published list names every event, field and category that is sent', as
   let today = '2026-01-01'
   const counts = new DailyCounts(folder, '1.0.0', 'win32', async (events) => { sent = events as typeof sent; return true }, () => today)
   for (const metric of Object.keys(metrics) as Metric[]) counts.add(metric)
+  for (const [fact, values] of Object.entries(facts)) {
+    counts.note(fact as Fact, values[0])
+    for (const value of values) assert.ok(list.includes(`\`${value}\``), `docs/telemetry.md does not name ${value}`)
+  }
   today = '2026-01-02'
   await counts.flush()
   counts.close(false)
@@ -172,4 +177,68 @@ test('one request is out at a time, and opting out cancels it and clears disk', 
   finish(true)
   await sending
   assert.equal(existsSync(join(folder, 'telemetry-counts.json')), false)
+})
+
+test('only values from the lists are said of a day, and a day keeps the furthest of the ordered ones', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'usage-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const file = join(folder, 'telemetry-counts.json')
+  let today = '2026-01-01'
+  const sent: { properties: Record<string, unknown> }[][] = []
+  const send = async (events: object[]) => { sent.push(events as (typeof sent)[number]); return true }
+  const first = new DailyCounts(folder, '1.0.0', 'win32', send, () => today)
+  first.note('setup_step', 'message_sent')
+  first.note('setup_step', 'installed')
+  first.note('memory_use', 'under_800mb')
+  first.note('memory_use', 'under_500mb')
+  first.note('setting_theme', 'dark')
+  first.note('setting_theme', 'light')
+  first.note('setting_language', 'my own words')
+  first.note('private fact' as Fact, 'on')
+  first.close(false)
+  const stored = JSON.parse(readFileSync(file, 'utf8'))
+  stored.said.push([today, '1.0.0', 'setting_phone', 'private text'], [today, '1.0.0', 'private fact', 'on'])
+  writeFileSync(file, JSON.stringify(stored))
+
+  today = '2026-01-02'
+  const next = new DailyCounts(folder, '1.0.0', 'win32', send, () => today)
+  await next.flush()
+  assert.deepEqual(sent[0]![0]!.properties, { distinct_id: stored.id, day: '2026-01-01', version: '1.0.0', os: 'win32',
+    setup_step: 'message_sent', memory_use: 'under_800mb', setting_theme: 'light', $geoip_disable: true, $process_person_profile: false })
+  // The furthest step is remembered, though this day shows none of it.
+  next.note('setup_step', 'installed')
+  today = '2026-01-03'
+  await next.flush()
+  assert.equal(sent[1]![0]!.properties.setup_step, 'message_sent')
+  next.close(false)
+})
+
+test('what the state says carries nothing a person typed', () => {
+  const state = createInitialState()
+  const typed: AppState = {
+    ...state,
+    sessions: [{ id: 's_private', vendor: 'claude', cwd: 'C:/private', title: 'private title', createdAt: 1 }],
+    settings: { defaultVendor: 'custom:private' as never, commands: { claude: 'private command' }, shell: 'private shell' },
+  }
+  const said = settingFacts(typed)
+  assert.ok(!JSON.stringify(said).includes('private'))
+  for (const [fact, value] of said) assert.ok((facts[fact] as readonly string[]).includes(value), `${fact}: ${value}`)
+  for (const permission of Object.keys(PERMISSION_LEVELS)) assert.ok((facts.setting_permission as readonly string[]).includes(permission), permission)
+  assert.equal(setupStep(state), undefined)
+  assert.equal(setupStep(typed), 'session_started')
+  assert.equal(setupStep({ ...typed, sessions: [{ ...typed.sessions[0]!, lastActiveAt: 2 }] }), 'message_sent')
+})
+
+test('new tabs and a change of workbench count as uses, once', () => {
+  const before = seen(createInitialState())
+  const after = { tabs: new Set(['s_1', 'file:a', 'web:b', 'scheduled:']), workbench: 'other' }
+  assert.deepEqual(used(before, after), ['editor', 'browser', 'scheduled', 'workbench_switch'])
+  assert.deepEqual(used(after, after), [])
+})
+
+test('speed and memory are said as bands from the lists', () => {
+  for (const seconds of [0, 1, 3, 7, 60]) assert.ok((facts.startup_time as readonly string[]).includes(startupBand(seconds)))
+  for (const megabytes of [0, 300, 700, 1000, 1500, 9000]) assert.ok((facts.memory_use as readonly string[]).includes(memoryBand(megabytes)))
+  assert.equal(memoryBand(499), 'under_500mb')
+  assert.equal(startupBand(1.5), 'under_2s')
 })

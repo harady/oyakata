@@ -9,6 +9,7 @@ const api: OyakataApi = {
   languageOverride: process.env.OYAKATA_LANGUAGE ?? '',
   appInfo: () => ipcRenderer.invoke('app:info'),
   telemetryBlock: () => ipcRenderer.invoke('telemetry:block'),
+  countFeature: (feature) => ipcRenderer.send('telemetry:feature', feature),
   projectTools: (folder) => ipcRenderer.invoke('project:tools', folder),
   memorySnapshot: () => ipcRenderer.invoke('app:memory'),
   updateStatus: () => ipcRenderer.invoke('update:status'),

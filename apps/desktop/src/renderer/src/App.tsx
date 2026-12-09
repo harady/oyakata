@@ -224,6 +224,13 @@ export function App() {
   }, [drag])
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
   const side = useSide()
+  // Counted when the changes are brought up, not when the app opens with them already shown.
+  const changesShown = side.open && side.tab === 'changes'
+  const changesWereShown = useRef(changesShown)
+  useEffect(() => {
+    if (changesShown && !changesWereShown.current) window.oyakata.countFeature('changes')
+    changesWereShown.current = changesShown
+  }, [changesShown])
   // Files opened by a single press in the list, only looked at: the next one opens in their place.
   const [previewFiles, setPreviewFiles] = useState<ReadonlySet<string>>(new Set())
   const [editorJump, setEditorJump] = useState<EditorJump | null>(null)
@@ -243,6 +250,10 @@ export function App() {
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | 'contents' | 'activity' | 'resources' | null>(null)
   const [paletteQuery, setPaletteQuery] = useState('')
   const closePalette = () => { setPaletteQuery(''); setOverlay(null) }
+  useEffect(() => {
+    if (overlay === 'jump') window.oyakata.countFeature('jump')
+    else if (overlay === 'files' || overlay === 'contents') window.oyakata.countFeature('search')
+  }, [overlay])
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string, highlight?: boolean) => void>(() => {})
   // A session to show (a notification clicked, a conversation opened from the command line), until
@@ -1025,6 +1036,7 @@ export function App() {
       const id = newId('s')
       update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
       terminals.sendWhenReady(id, text)
+      window.oyakata.countFeature('handoff')
     },
     // In its own terminal where it has one; else in a shell beside its chat.
     onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),

@@ -18,7 +18,34 @@ export const metrics = {
   agent_start: 'failed_agent_start',
   message_delivery: 'failed_message_delivery',
   crash: 'failed_crash',
+  handoff: 'used_handoff',
+  changes: 'used_changes',
+  jump: 'used_jump',
+  search: 'used_search',
+  editor: 'used_editor',
+  browser: 'used_browser',
+  scheduled: 'used_scheduled',
+  workbench_switch: 'used_workbench_switch',
 } as const
+
+/** What is said of a day besides its counts: each a value from its own list, and nothing else. */
+export const facts = {
+  setup_step: ['installed', 'agent_found', 'session_started', 'message_sent'],
+  startup_time: ['under_1s', 'under_2s', 'under_4s', 'under_8s', '8s_or_more'],
+  memory_use: ['under_300mb', 'under_500mb', 'under_800mb', 'under_1200mb', 'under_2000mb', '2000mb_or_more'],
+  setting_theme: ['system', 'light', 'dark'],
+  setting_language: ['system', 'en', 'ja'],
+  setting_session_view: ['chat', 'terminal'],
+  setting_default_agent: ['claude', 'codex', 'grok', 'antigravity', 'shell', 'other'],
+  setting_permission: ['agent_default', 'plan', 'manual', 'default', 'read-only', 'acceptEdits', 'workspace-write', 'auto', 'bypassPermissions', 'full-access'],
+  setting_keep_awake: ['on', 'agent', 'off'],
+  setting_notify_finished: ['system', 'sound', 'unread'],
+  setting_notify_needs_you: ['system', 'sound', 'unread'],
+  setting_phone: ['on', 'off'],
+} as const
+export type Fact = keyof typeof facts
+// Of these, a day keeps the furthest in the list: the slowest start, the most memory.
+const furthest: readonly Fact[] = ['setup_step', 'startup_time', 'memory_use']
 
 export type Metric = keyof typeof metrics
 const versionPattern = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/
@@ -30,6 +57,7 @@ const keptDays = 30
 // Even an opt-out followed immediately by an opt-in uses just one temporary file.
 let writing = Promise.resolve()
 type Row = [day: string, version: string, metric: Metric, total: number]
+type Said = [day: string, version: string, fact: Fact, value: string]
 type Send = (events: object[], signal: AbortSignal) => Promise<boolean>
 
 function isRow(value: unknown): value is Row {
@@ -40,11 +68,23 @@ function isRow(value: unknown): value is Row {
     && Number.isInteger(total) && total > 0 && total <= maxCount
 }
 
+const position = (fact: Fact, value: unknown): number => (facts[fact] as readonly unknown[]).indexOf(value)
+
+function isSaid(value: unknown): value is Said {
+  if (!Array.isArray(value) || value.length !== 4) return false
+  const [day, version, fact, said] = value
+  return typeof day === 'string' && dayPattern.test(day) && typeof version === 'string' && versionPattern.test(version)
+    && typeof fact === 'string' && Object.hasOwn(facts, fact) && position(fact as Fact, said) >= 0
+}
+
 /** One writer (the primary app instance). Only a random ID and daily counter totals survive a restart. */
 export class DailyCounts {
   private file: string
   private id: string
   private rows = new Map<string, Row>()
+  private said = new Map<string, Said>()
+  // The furthest setup step ever reached, so a day without its evidence still says it.
+  private step = 0
   private saving?: NodeJS.Timeout
   private generation = 0
   private request?: AbortController
@@ -76,6 +116,10 @@ export class DailyCounts {
     for (const row of stored.rows) {
       if (isRow(row)) this.rows.set(row.slice(0, 3).join('/'), row)
     }
+    for (const entry of Array.isArray(stored.said) ? stored.said : []) {
+      if (isSaid(entry)) this.said.set(`${entry[0]}/${entry[2]}`, entry)
+    }
+    if (position('setup_step', stored.step) > 0) this.step = position('setup_step', stored.step)
     this.prune()
   }
 
@@ -89,30 +133,52 @@ export class DailyCounts {
     this.saveSoon()
   }
 
+  /** Says something of today. A value not in its list is left out. */
+  note(fact: Fact, value: string): void {
+    if (this.closed || !Object.hasOwn(facts, fact) || position(fact, value) < 0) return
+    const day = this.day()
+    const key = `${day}/${fact}`
+    const before = this.said.get(key)
+    let at = position(fact, value)
+    if (fact === 'setup_step') at = this.step = Math.max(this.step, at)
+    if (before && furthest.includes(fact)) at = Math.max(at, position(fact, before[3]))
+    const said = facts[fact][at]!
+    if (before?.[3] === said && before[1] === this.version) return
+    this.said.set(key, [day, this.version, fact, said])
+    this.saveSoon()
+  }
+
   /** Sends the days that are over, one event for each, and forgets them once they are taken. */
   async flush(): Promise<void> {
     if (this.closed || this.request) return
     this.prune()
     const today = this.day()
     const over = [...this.rows].filter(([, row]) => row[0] < today)
-    if (!over.length) return
-    const days = new Map<string, { version: string; totals: Record<string, number> }>()
-    for (const [, [day, version, metric, total]] of over) {
-      const entry = days.get(day) ?? { version, totals: {} }
-      // A day with an update in it goes out once, under the newer version.
+    const saidThen = [...this.said].filter(([, entry]) => entry[0] < today)
+    if (!over.length && !saidThen.length) return
+    const days = new Map<string, { version: string; properties: Record<string, number | string> }>()
+    // A day with an update in it goes out once, under the newer version.
+    const dayOf = (day: string, version: string) => {
+      const entry = days.get(day) ?? { version, properties: {} }
       if (version.localeCompare(entry.version, 'en', { numeric: true }) > 0) entry.version = version
-      entry.totals[metrics[metric]] = Math.min(maxCount, (entry.totals[metrics[metric]] ?? 0) + total)
       days.set(day, entry)
+      return entry.properties
     }
-    const events = [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, { version, totals }]) => ({
+    for (const [, [day, version, metric, total]] of over) {
+      const properties = dayOf(day, version)
+      properties[metrics[metric]] = Math.min(maxCount, Number(properties[metrics[metric]] ?? 0) + total)
+    }
+    for (const [, [day, version, fact, value]] of saidThen) dayOf(day, version)[fact] = value
+    const events = [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, { version, properties }]) => ({
       event: 'usage_day',
-      properties: { distinct_id: this.id, day, version, os: this.os, ...totals, $geoip_disable: true, $process_person_profile: false },
+      properties: { distinct_id: this.id, day, version, os: this.os, ...properties, $geoip_disable: true, $process_person_profile: false },
     }))
     const request = this.request = new AbortController()
     const timeout = setTimeout(() => request.abort(), 5000)
     try {
       if (await this.send(events, request.signal) && !this.closed && !request.signal.aborted) {
         for (const [key] of over) this.rows.delete(key)
+        for (const [key] of saidThen) this.said.delete(key)
         // Written at once: a day still on disk after a crash would be sent again.
         this.checkpoint()
       }
@@ -126,13 +192,15 @@ export class DailyCounts {
 
   private prune(): void {
     const today = this.day()
-    const over = [...new Set([...this.rows.values()].map((row) => row[0]).filter((day) => day < today))].sort()
+    const held = [...this.rows.values(), ...this.said.values()].map((entry) => entry[0])
+    const over = [...new Set(held.filter((day) => day < today))].sort()
     const dropped = new Set(over.slice(0, -keptDays))
     for (const [key, row] of this.rows) if (dropped.has(row[0])) this.rows.delete(key)
+    for (const [key, entry] of this.said) if (dropped.has(entry[0])) this.said.delete(key)
   }
 
   private snapshot(): string {
-    return JSON.stringify({ id: this.id, rows: [...this.rows.values()] })
+    return JSON.stringify({ id: this.id, rows: [...this.rows.values()], said: [...this.said.values()], step: facts.setup_step[this.step] })
   }
 
   private saveSoon(): void {

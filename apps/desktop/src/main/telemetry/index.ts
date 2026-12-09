@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, ipcMain } from 'electron'
-import { DailyCounts, discardCounts, type Metric } from './counts'
+import type { AppState } from '@oyakata/core'
+import { DailyCounts, discardCounts, type Fact, type Metric } from './counts'
+import { memoryBand, seen, settingFacts, setupStep, startupBand, used, type Seen } from './observe'
 import { collectionBlock, usagePreference } from './policy'
 
 declare const __USAGE_PROJECT_TOKEN__: string
@@ -14,6 +16,38 @@ export function countUsage(metric: Metric, amount = 1): void {
   counts?.add(metric, amount)
 }
 
+export function noteUsage(fact: Fact, value: string): void {
+  counts?.note(fact, value)
+}
+
+/** The features only a window knows were used. */
+const fromWindows: readonly Metric[] = ['handoff', 'changes', 'jump', 'search']
+
+/**
+ * Notes what a saved state says, and the features its change since `before` shows were used. Returns
+ * what to compare the next one with. The state is as the disk had it: one that cannot be read is
+ * skipped, and nothing here may stop the app.
+ */
+function observeState(raw: unknown, before: Seen | undefined): Seen | undefined {
+  if (!counts || usagePreference(raw) === undefined) return before
+  try {
+    const state = raw as AppState
+    for (const [fact, value] of settingFacts(state)) noteUsage(fact, value)
+    noteUsage('setup_step', setupStep(state) ?? 'installed')
+    const now = seen(state)
+    if (before) for (const metric of used(before, now)) countUsage(metric)
+    return now
+  } catch {
+    return before
+  }
+}
+
+function noteMemory(): void {
+  if (!counts) return
+  const kilobytes = app.getAppMetrics().reduce((sum, p) => sum + p.memory.workingSetSize, 0)
+  noteUsage('memory_use', memoryBand(kilobytes / 1024))
+}
+
 export function countAgentStart(vendor: string, chatOnly: boolean, fresh: boolean | undefined, started: Promise<{ ok: boolean }>): void {
   const current = counts
   if (!current || !fresh || vendor === 'shell') return
@@ -21,6 +55,7 @@ export function countAgentStart(vendor: string, chatOnly: boolean, fresh: boolea
   const record = (ok: boolean) => {
     if (counts !== current) return
     current.add(ok ? agent : 'agent_start')
+    if (ok) current.note('setup_step', 'session_started')
     if (ok && chatOnly) current.add('chat_only_started')
   }
   void started.then((result) => record(result.ok), () => record(false))
@@ -41,6 +76,8 @@ export function startTelemetry(state: () => unknown): void {
   const unreadable = preference === undefined
   let workbenches = (startState as { workbenches?: unknown[] } | null)?.workbenches?.length ?? 1
   let timer: NodeJS.Timeout | undefined
+  // The state as last seen, to tell what a change of it used.
+  let last: Seen | undefined
   let lastPreference: boolean | undefined
   const apply = (enabled: boolean | undefined) => {
     if (enabled === lastPreference) return
@@ -50,6 +87,8 @@ export function startTelemetry(state: () => unknown): void {
       if (counts) counts.close(enabled === false)
       else if (enabled === false && existsSync(file)) discardCounts(file)
       counts = undefined
+      // What is done while not collecting is not counted once collecting again.
+      last = undefined
       return
     }
     if (block || unreadable) return
@@ -63,14 +102,22 @@ export function startTelemetry(state: () => unknown): void {
       })
     } catch { return }
     void counts.flush()
-    timer = setInterval(() => void counts?.flush(), interval)
+    timer = setInterval(() => {
+      // A day the app is only left running still says how it was set up.
+      last = observeState(state(), last)
+      noteMemory()
+      void counts?.flush()
+    }, interval)
     timer.unref()
   }
   apply(preference)
   countUsage('app_started')
+  noteUsage('setup_step', 'installed')
+  last = observeState(startState, last)
   ipcMain.on('state:patch', () => {
     const saved = state()
     apply(usagePreference(saved))
+    last = observeState(saved, last)
     const length = (saved as { workbenches?: unknown[] } | null)?.workbenches?.length
     if (typeof length === 'number') {
       if (length > workbenches) countUsage('workbench_created', length - workbenches)
@@ -78,6 +125,15 @@ export function startTelemetry(state: () => unknown): void {
     }
   })
   if (block || unreadable) return
+  ipcMain.on('telemetry:feature', (_event, name: unknown) => {
+    const metric = fromWindows.find((m) => m === name)
+    if (metric) countUsage(metric)
+  })
+  app.once('browser-window-created', (_event, window) => {
+    window.once('ready-to-show', () => noteUsage('startup_time', startupBand(process.uptime())))
+  })
+  // A first measure once the app has settled; the timer takes the later ones.
+  setTimeout(noteMemory, 60_000).unref()
   process.on('uncaughtExceptionMonitor', () => {
     countUsage('crash')
     counts?.checkpoint()

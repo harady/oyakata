@@ -431,6 +431,8 @@ export interface OyakataApi {
   languageOverride: string
   appInfo(): Promise<AppInfo>
   telemetryBlock(): Promise<'environment' | 'build' | null>
+  /** Counts a use of a feature that only the window knows about (docs/telemetry.md). */
+  countFeature(feature: 'handoff' | 'changes' | 'jump' | 'search'): void
   updateStatus(): Promise<UpdateStatus>
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
   /** Whether the window is maximized, and when that changes (for the maximize button Linux's top bar draws). */
