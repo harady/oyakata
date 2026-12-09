@@ -468,6 +468,9 @@ try {
     receivedIn(trustDir2)().includes('Now it goes'),
     `${JSON.stringify(receivedIn(trustDir2)())} answered=${answered} status=${answeredStatus} ${JSON.stringify((await terminalText()).slice(-200))}`,
   )
+  // The page's clock back to the real time after the sleep: the sessions started in the last minute,
+  // counted below, go by it.
+  await page.clock.setSystemTime(Date.now())
   await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
   // oyakata ask: the vendor's own CLI, changing no files, the question on stdin, its answer printed.
   // (Windows PowerShell drops the double quotes inside an argument it hands a program, so the
