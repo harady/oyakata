@@ -7,6 +7,9 @@
 // A sleep is known by the wall clock, which goes on while the computer sleeps: a wait that runs out
 // this much past due, or a wait's ticks this far apart, slept through it. The app held up as long
 // (a stopped process, a page whose timers the system slows down while it is hidden) counts the same.
+// A page's ticks are this late every time once its window has been hidden for a few minutes (they
+// come once a minute): a wait there leaves the late time out of what it counts, and changes nothing
+// else (see terminalFirstMessage.ts).
 
 /** A wait's end, or its ticks, this much late: the computer slept (or the app was stopped) meanwhile. */
 export const SLEPT_MS = 5000

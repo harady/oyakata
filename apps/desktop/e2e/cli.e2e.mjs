@@ -458,13 +458,23 @@ try {
   const afterSleep = await terminalText()
   check('a sleep while the first message waits for the answer does not give it up', !/could not send the first message/.test(afterSleep), afterSleep.slice(-300))
   await page.locator('.pane .xterm').click()
+  // Answered with the window hidden long enough that its page's timers come once a minute (as
+  // Chromium holds them back then): each look comes a minute late, like one after a sleep, and the
+  // message still goes. The page's clock is stopped and moved on a minute at a time. (Its terminal
+  // draws by timers too, so what it shows is not read meanwhile: what the agent got is.)
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100)
   await page.keyboard.press('Enter')
-  const answered = await waitForText(/Trusted\./)
-  const answeredDeadline = Date.now() + 20_000
+  for (let minutes = 0; minutes < 5 && !receivedIn(trustDir2)().includes('Now it goes'); minutes++) {
+    await page.waitForTimeout(2_000)
+    await page.clock.fastForward('01:00')
+  }
+  const answeredDeadline = Date.now() + 5_000
   while (!receivedIn(trustDir2)().includes('Now it goes') && Date.now() < answeredDeadline) await page.waitForTimeout(300)
+  await page.clock.resume()
+  const answered = await waitForText(/Trusted\./)
   const answeredStatus = await page.locator('.sidebar .session', { hasText: 'Answered' }).locator('.status').getAttribute('class').catch(() => '')
   check(
-    'answered and left alone, the first message goes',
+    'answered and left alone, its window’s timers once a minute, the first message goes',
     receivedIn(trustDir2)().includes('Now it goes'),
     `${JSON.stringify(receivedIn(trustDir2)())} answered=${answered} status=${answeredStatus} ${JSON.stringify((await terminalText()).slice(-200))}`,
   )

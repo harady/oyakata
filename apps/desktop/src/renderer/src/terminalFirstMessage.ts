@@ -28,6 +28,11 @@ function endedForGood(sessionId: string, e: Entry | undefined): boolean {
  * page, with its attached files) once its agent has started and drawn its prompt: the
  * terminal has printed something and then stayed still for a moment. With `turnCome`, only once
  * that also says so (asked each time it is ready), however long that takes.
+ *
+ * A look that comes late (sleptThrough: the computer slept, or the window has been hidden long
+ * enough for its timers to come only once a minute) does not count the time it was late towards
+ * giving up. It changes nothing else: told apart or not, a sleep and a hidden window both still
+ * send the message once the agent is ready.
  */
 export function sendWhenReady(
   sessionId: string,
@@ -48,11 +53,12 @@ export function sendWhenReady(
       const e = entries.get(sessionId)
       const running = !!e && e.status !== 'not-started' && e.status !== 'exited'
       const now = Date.now()
-      // Waiting for its worktree's setup, or for the person to trust its folder: the time to get
-      // ready has not begun. The computer slept through the wait (see awakeTimer.ts): it begins
-      // again from the wake.
-      if (isHeld(sessionId) || (e && untrusted.has(sessionId)) || sleptThrough(now - tick)) since = now
+      // Time this look came late does not count (see above).
+      if (sleptThrough(now - tick)) since += now - tick
       tick = now
+      // Waiting for its worktree's setup, or for the person to trust its folder: the time to get
+      // ready has not begun.
+      if (isHeld(sessionId) || (e && untrusted.has(sessionId))) since = now
       if (!running && now - since < FIRST_MESSAGE_TIMEOUT_MS && !endedForGood(sessionId, e)) return
       clearInterval(timer)
       firstMessageDone(sessionId)
@@ -72,13 +78,8 @@ export function sendWhenReady(
       const e = entries.get(sessionId)
       const d = e?.drawing
       const now = Date.now()
-      // The computer slept through the wait (see awakeTimer.ts), the agent with it: the wait begins
-      // again from the wake, and the screen is taken to have just changed, so that it is still for
-      // a moment of the agent's own before anything is typed in.
-      if (sleptThrough(now - tick)) {
-        m.since = now
-        if (m.lastOutputAt) m.lastOutputAt = now
-      }
+      // Time this look came late does not count (see above).
+      if (sleptThrough(now - tick)) m.since += now - tick
       tick = now
       const finish = (sent: boolean | Promise<boolean>) => {
         clearInterval(m.timer)
