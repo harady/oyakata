@@ -67,9 +67,23 @@ function Overlay(props: { label: string; className: string; onClose: () => void;
       if (restoreFocus?.current !== false && back?.isConnected) back.focus()
     }
   }, [back, restoreFocus])
+  // Tab and Shift+Tab go round inside the window: they never reach the app behind it. A key a box
+  // inside has taken for itself (Tab in the jump palette opens the project filter) is left alone.
+  const keepTabInside = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'Tab' || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing) return
+    const stops = [...(box.current?.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], summary, [tabindex]') ?? [])]
+      .filter((el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.getClientRects().length > 0)
+    if (!stops.length) return
+    const at = stops.indexOf(document.activeElement as HTMLElement)
+    const last = stops.length - 1
+    if (e.shiftKey ? at <= 0 : at === last) {
+      e.preventDefault()
+      stops[e.shiftKey ? last : 0]!.focus()
+    }
+  }
   return (
     <div className="palette-overlay" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
-      <div className={`palette ${props.className}`} role="dialog" aria-label={props.label} tabIndex={-1} ref={box}>
+      <div className={`palette ${props.className}`} role="dialog" aria-label={props.label} tabIndex={-1} ref={box} onKeyDown={keepTabInside}>
         {props.children}
       </div>
     </div>

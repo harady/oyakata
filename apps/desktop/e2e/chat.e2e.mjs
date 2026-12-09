@@ -494,6 +494,23 @@ const launch = (extra = {}) =>
 let app = await launch()
 let page = await app.firstWindow()
 const shot = (name) => captureWindow(app, join(shotsDir, name))
+// How the app reads under Windows' High Contrast themes: Chromium swaps the colors for the system
+// ones, so only borders, outlines and text markers can still tell parts apart. Takes a picture and
+// reports each part's text color, background and border as drawn.
+const forcedLook = async (name, selectors) => {
+  await page.emulateMedia({ forcedColors: 'active' })
+  await page.waitForFunction(() => matchMedia('(forced-colors: active)').matches)
+  await shot(name)
+  const looks = await page.evaluate((list) => list.map((selector) => {
+    const el = document.querySelector(selector)
+    if (!el) return { selector, missing: true }
+    const s = getComputedStyle(el)
+    return { selector, color: s.color, background: s.backgroundColor, border: s.borderTopStyle + ' ' + s.borderTopWidth + ' ' + s.borderTopColor, outline: s.outlineStyle + ' ' + s.outlineWidth, shadow: s.boxShadow, text: el.textContent.trim().slice(0, 20) }
+  }), selectors)
+  await page.emulateMedia({ forcedColors: 'none' })
+  console.log('FORCED ' + name + ' ' + JSON.stringify(looks))
+  return looks
+}
 
 /**
  * Whether a condition comes true within a few seconds. The page draws a change a moment after
@@ -1547,6 +1564,9 @@ try {
   check('a permission prompt shows in the chat with the tool, the file and what goes in it', (await card.innerText()).includes('Write — notes.md') && (await card.locator('.approval-detail').innerText()) === 'hello')
   check('Claude Code’s own suggestion is offered', (await card.getByRole('button').allInnerTexts()).join('|') === 'Yes|Yes, and auto-accept edits|No|Show terminal')
   await shot('chat-4-approval.png')
+  const approvalLook = await forcedLook('chat-4-approval-forced.png', ['.approval', '.approval-actions button', '.approval-detail', '.approval-mark'])
+  // Under High Contrast the card is told apart by its border, and its text reads against its ground.
+  check('in High Contrast the permission card keeps a visible border and readable text', approvalLook[0].border.startsWith('solid') && approvalLook[0].color !== approvalLook[0].background, JSON.stringify(approvalLook[0]))
   await card.getByRole('button', { name: 'Yes, and auto-accept edits' }).click()
   await chat.getByText('Decision for notes.md: allow with acceptEdits').waitFor({ timeout: 10_000 })
   check('Yes with the suggestion reaches the agent', true)
@@ -1639,6 +1659,9 @@ try {
   )
   check('its counts come from what changed', (await changes.locator('.changed-file .line-counts').innerText()).replace(/\s+/g, ' ') === '+2 −1')
   await shot('chat-18-changes.png')
+  const changesLook = await forcedLook('chat-18-changes-forced.png', ['.turn-changes', '.diff', '.diff-line.add', '.diff-line.del', '.diff-line.ctx', '.tab.on', '.session[aria-pressed="true"]'])
+  // Added and removed lines differ only by color, which High Contrast drops: the +/− marks tell them apart.
+  check('in High Contrast changed lines still say added or removed in text', changesLook[2].text.includes('+') && changesLook[3].text.includes('−'), JSON.stringify(changesLook.slice(2, 4)))
   // The diff's bar: the changes counted, stepped through, and line numbers and wrapping turned off and on.
   const bar = changes.locator('.diff-tools')
   const count = () => bar.locator('.diff-count').innerText()
