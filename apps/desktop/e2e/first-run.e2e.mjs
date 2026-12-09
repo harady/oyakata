@@ -137,7 +137,7 @@ try {
   check('one signed out says how to sign in, in a terminal', (await next.innerText()).includes('Run codex login in a terminal to sign in.'), await next.innerText())
   check('with the vendor\'s own page', (await next.getByRole('link', { name: 'Setup guide' }).getAttribute('href')) === 'https://learn.chatgpt.com/docs/codex/cli')
   await agents.getByRole('radio', { name: /Antigravity/ }).click()
-  check('one not here says so, with its page', (await next.innerText()).includes('Antigravity is not installed here.') && (await next.getByRole('link').getAttribute('href')) === 'https://antigravity.google/docs/cli/install')
+  check('one not here says so, with its page', (await next.innerText()).includes('Antigravity is not installed here.') && (await next.getByRole('link').getAttribute('href')) === 'https://antigravity.google/docs/getting-started?tab=cli')
   await agents.getByRole('radio', { name: /Grok/ }).click()
   const retry = next.getByRole('button', { name: 'Check again' })
   check('one that could not be checked can be checked again', await retry.waitFor({ timeout: 5_000 }).then(() => true, () => false), await next.innerText())
