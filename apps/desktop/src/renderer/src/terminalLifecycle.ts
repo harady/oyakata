@@ -155,12 +155,24 @@ function forgetResumeAgain(id: string): void {
   resumedAgain.delete(id)
 }
 
+/**
+ * Chats that give up together, as when the app opens on a busy computer, are not started again
+ * together: each is started at least this long after the one before, so they do not meet the
+ * same load again and give up in step.
+ */
+const RESUME_AGAIN_GAP_MS = 20_000
+let nextResumeAgainAt = 0
+
 /** A chat whose resume ended asking to be run again (see claudeResumeAgainMs) is started after a while. */
 function resumeAgainLater(id: string, e: Entry, error: string | undefined): void {
   const tries = resumedAgain.get(id)?.tries ?? 0
-  const wait = claudeResumeAgainMs(error, tries)
+  const asked = claudeResumeAgainMs(error, tries)
   forgetResumeAgain(id)
-  if (wait === null) return
+  if (asked === null) return
+  const now = Date.now()
+  const at = Math.max(now + asked, nextResumeAgainAt)
+  nextResumeAgainAt = at + RESUME_AGAIN_GAP_MS
+  const wait = at - now
   const goingOn = e.goingOn
   const timer = setTimeout(() => {
     const session = sessionsSource().find((s) => s.id === id)
