@@ -18,8 +18,9 @@
 //     [--sessions 20] [--per-bench 4] [--tabs] [--profile-seconds 0]
 //   node e2e/perf-soak.mjs --report <output folder>     (the table again, from what was written)
 //
-// Sessions alternate chat, terminal, chat… and fill the workbenches `--per-bench` at a time. With
-// `--tabs`, the last two of each workbench share a pane, as tabs.
+// Sessions fill the workbenches `--per-bench` at a time, half chats then half terminals (as before
+// these could be set, so that runs compare); with one to a workbench, chats and terminals take
+// turns. With `--tabs`, the last two of each workbench share a pane, as tabs.
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
@@ -194,8 +195,8 @@ if (args.includes('-p')) {
 `,
 )
 
-// Each workbench holds chats and terminals side by side, by turns (with --tabs, the last two of
-// one share a pane).
+// Each workbench holds chats, then terminals, side by side: two of each, unless set otherwise
+// (with one to a workbench, they take turns). With --tabs, the last two of one share a pane.
 const sessions = []
 const benchOf = new Map()
 /** The sessions each workbench shows at first (a pane's first tab), and the pairs of tabs. */
@@ -203,18 +204,21 @@ const shownAt = Array.from({ length: BENCHES }, () => [])
 const tabPairs = []
 const workbenches = Array.from({ length: BENCHES }, (_, b) => {
   const ids = []
+  const chats = PER_BENCH === 1 ? (b % 2 === 0 ? 1 : 0) : Math.ceil(PER_BENCH / 2)
   for (let p = 0; p < PER_BENCH && sessions.length < SESSIONS; p++) {
-    const chat = sessions.length % 2 === 0
+    const chat = p < chats
     const id = `s_${b}_${p}`
-    sessions.push({ id, vendor: 'claude', cwd: work, title: `${chat ? 'Chat' : 'Term'} ${b + 1}${'abcdefghijklmnopqrstuvwxyz'[p] ?? p}`, createdAt: sessions.length + 1, ...(chat ? { view: 'chat', chatOnly: true } : {}) })
+    const letter = 'abcdefghijklmnopqrstuvwxyz'[chat ? p : p - chats] ?? p
+    sessions.push({ id, vendor: 'claude', cwd: work, title: `${chat ? 'Chat' : 'Term'} ${b + 1}${letter}`, createdAt: sessions.length + 1, ...(chat ? { view: 'chat', chatOnly: true } : {}) })
     benchOf.set(id, b)
     ids.push(id)
   }
+  const paneId = (id) => id.replace(/^s_/, 'p_')
   const shared = TABS && ids.length >= 3 ? ids.slice(-2) : null
   const own = shared ? ids.slice(0, -2) : ids
-  const panes = own.map((id) => ({ kind: 'pane', id: `p_${id}`, sessionId: id }))
+  const panes = own.map((id) => ({ kind: 'pane', id: paneId(id), sessionId: id }))
   if (shared) {
-    panes.push({ kind: 'pane', id: `p_${shared[0]}`, sessionId: shared[0], tabs: shared })
+    panes.push({ kind: 'pane', id: paneId(shared[0]), sessionId: shared[0], tabs: shared })
     tabPairs.push(shared.map((id) => sessions.find((s) => s.id === id)))
   }
   shownAt[b] = panes.map((pane) => sessions.find((s) => s.id === pane.sessionId))
