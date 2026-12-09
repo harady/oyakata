@@ -25,7 +25,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -59,6 +59,12 @@ if (!(Number.isInteger(SESSIONS) && SESSIONS >= 1 && Number.isInteger(PER_BENCH)
 mkdirSync(out, { recursive: true })
 for (const name of ['samples.jsonl', 'stop']) rmSync(join(out, name), { force: true })
 writeFileSync(join(out, 'setup.json'), JSON.stringify({ sessions: SESSIONS, perBench: PER_BENCH, benches: BENCHES, tabs: TABS, hours: HOURS, sampleSeconds: SAMPLE_MS / 1000, messageSeconds: MESSAGE_MS / 1000, profileSeconds: PROFILE_MS / 1000 }))
+// The page's code is minified: a profile names its places by line and column in these files.
+const pageCode = join(appDir, 'out', 'renderer', 'assets')
+if (PROFILE_MS > 0 && existsSync(pageCode)) {
+  mkdirSync(join(out, 'page-code'), { recursive: true })
+  for (const file of readdirSync(pageCode).filter((f) => f.endsWith('.js'))) copyFileSync(join(pageCode, file), join(out, 'page-code', file))
+}
 
 // A prefix of its own: the checks end what they find left over under theirs.
 const userData = mkdtempSync(join(tmpdir(), 'oyakata-soak-'))
