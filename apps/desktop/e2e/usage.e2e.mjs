@@ -423,9 +423,13 @@ try {
     Date.now = () => now() + 16 * 60_000
   })
   await old.evaluate((command) => window.oyakata.readUsage({ antigravity: command }, false, true), fakeAgyCommand)
-  for (let i = 0; i < 100 && callCount() < 6; i++) await old.waitForTimeout(100)
+  // Two hidden shells start one after the other, the version check and then the quota. On a busy
+  // computer each takes seconds, and the app gives the check alone 12 seconds (agyUsage.ts).
+  const askedAt = Date.now()
+  for (let i = 0; i < 300 && callCount() < 6; i++) await old.waitForTimeout(100)
   const afterUpdate = readFileSync(agyRan, 'utf8').trim().split('\n').slice(4).map((line) => JSON.parse(line).args[0])
-  check('a CLI updated in place without a restart is checked again and asked for quota', afterUpdate.join(',') === '--version,-p', afterUpdate.join(','))
+  check('a CLI updated in place without a restart is checked again and asked for quota', afterUpdate.join(',') === '--version,-p',
+    `${afterUpdate.join(',')} in ${((Date.now() - askedAt) / 1000).toFixed(1)} s`)
   await app.close()
 
   // The first check of Grok Build gives no answer (a computer too busy to run it). It is not taken
