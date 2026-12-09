@@ -437,7 +437,7 @@ export function Pane(props: {
   const headRef = useRef<HTMLElement>(null)
   const [dropSide, setDropSide] = useState<DropSide | null>(null)
   const [tabDropAt, setTabDropAt] = useState<number | null>(null)
-  const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
+  const [tabMenu, setTabMenu] = useState<{ sessionId: string; x: number; y: number; keyboardFrom?: HTMLElement } | null>(null)
   const [paneMenu, setPaneMenu] = useState<PaneMenuTarget | null>(null)
   const closePaneMenu = useCallback(() => setPaneMenu(null), [])
   // The ⋯ at the end of the header: what a pane does beyond its tabs.
@@ -698,6 +698,14 @@ export function Pane(props: {
           e.preventDefault()
           setTabMenu({ sessionId: tab.id, x: e.clientX, y: e.clientY })
         }}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget || e.nativeEvent.isComposing || e.keyCode === 229) return
+          if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
+          e.preventDefault()
+          e.stopPropagation()
+          const { left, bottom } = e.currentTarget.getBoundingClientRect()
+          setTabMenu({ sessionId: tab.id, x: left, y: bottom, keyboardFrom: e.currentTarget })
+        }}
         draggable={renaming !== tab.id}
         onDragStart={(e) => startDrag(e, tab.id)}
         onDragEnd={props.onDragEnd}
@@ -817,6 +825,7 @@ export function Pane(props: {
       {tabMenu && menuSession && (
         <TabMenu
           at={tabMenu}
+          keyboardFrom={tabMenu.keyboardFrom}
           session={menuSession}
           onView={(view) => {
             if (menuSession.id !== shownTab) props.onActivate(menuSession.id)
