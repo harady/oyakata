@@ -32,6 +32,7 @@ import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerp
 import { copyHostFiles, pruneHostFiles, runtimeFolder, type HostRuntime } from './hostFiles'
 import { hideInLog } from './appLog'
 import { StatusTracker, type TrackedStatus } from '../shared/statusTracker'
+import { startBelowNormal } from '../shared/sessionPriority'
 import {
   CURSOR_ANSWER,
   CURSOR_ANSWER_MS,
@@ -467,9 +468,12 @@ class HostConnection {
   }
 }
 
-/** A terminal run in this process, when the host cannot be. */
+/**
+ * A terminal run in this process, when the host cannot be. Below normal priority, as the host's
+ * are (see sessionPriority.ts), but on all of the app's processors: only the host keeps to fewer.
+ */
 function inProcess(spawn: HostSpawn): Terminal {
-  let p = pty.spawn(spawn.file, spawn.args, { name: 'xterm-256color', cols: spawn.cols, rows: spawn.rows, cwd: spawn.cwd, env: spawn.env })
+  let p = startBelowNormal(() => pty.spawn(spawn.file, spawn.args, { name: 'xterm-256color', cols: spawn.cols, rows: spawn.rows, cwd: spawn.cwd, env: spawn.env }))
   const pid = p.pid
   let size = { cols: spawn.cols, rows: spawn.rows }
   let killed = false
@@ -494,7 +498,8 @@ function inProcess(spawn: HostSpawn): Terminal {
         printed(AGENT_ENDED_MARK)
         try {
           // Going on from where the agent left the cursor (see spawnTerminal in the host).
-          const shell = pty.spawn(spawn.then.file, spawn.then.args, { name: 'xterm-256color', cols: size.cols, rows: size.rows, cwd: spawn.cwd, env: spawn.env, conptyInheritCursor: true } as pty.IWindowsPtyForkOptions)
+          const then = spawn.then
+          const shell = startBelowNormal(() => pty.spawn(then.file, then.args, { name: 'xterm-256color', cols: size.cols, rows: size.rows, cwd: spawn.cwd, env: spawn.env, conptyInheritCursor: true } as pty.IWindowsPtyForkOptions))
           p = shell
           cursorAsked = true
           setTimeout(() => {

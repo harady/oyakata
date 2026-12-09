@@ -19,6 +19,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Socket } from 'node:net'
+import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import type { IPty, IWindowsPtyForkOptions } from 'node-pty'
 import * as pty from 'node-pty'
@@ -40,6 +41,7 @@ import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerp
 import { StatusTracker } from '../shared/statusTracker'
 import { killTreesSync } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
+import { coresForSessions, keepToCores, startBelowNormal } from '../shared/sessionPriority'
 import {
   CURSOR_ANSWER,
   CURSOR_ANSWER_MS,
@@ -123,6 +125,30 @@ let notTakenUp = new Set<string>()
 /** What the client that went asked for (see `keep`), and the end of the wait it set. */
 let keep: { forMs: number | null } | null = null
 let keepTimer: ReturnType<typeof setTimeout> | null = null
+
+// --- The processors the sessions run on (Windows) ------------------------------------------------
+
+/**
+ * The host keeps to the processors sessions may use, and every program it starts copies them (see
+ * sessionPriority.ts). They are set once, as the host starts; a program started before that (the
+ * sessions an app asks for as it comes back) is set the same way just after. The host's own work is
+ * light: three quarters of the processors are plenty for it.
+ */
+const sessionCores = process.platform === 'win32' ? coresForSessions(availableParallelism()) : null
+let coresSet: 'waiting' | 'done' | 'not' = sessionCores === null ? 'not' : 'waiting'
+const startedEarly: number[] = []
+if (sessionCores !== null) {
+  void keepToCores([process.pid], sessionCores).then((ok) => {
+    coresSet = ok ? 'done' : 'not'
+    const early = startedEarly.splice(0)
+    if (ok) void keepToCores(early, sessionCores)
+  })
+}
+
+/** A session's program, just started: kept to the sessions' processors, if the host is not yet. */
+function keptToCores(pid: number | undefined): void {
+  if (coresSet === 'waiting' && pid) startedEarly.push(pid)
+}
 
 // --- The agents' status hooks -----------------------------------------------------------------
 
@@ -236,7 +262,8 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
   const cols = Math.max(spawn.cols, 2)
   const rows = Math.max(spawn.rows, 2)
   try {
-    p = pty.spawn(spawn.file, spawn.args, { name: 'xterm-256color', cols, rows, cwd: spawn.cwd, env: spawn.env })
+    p = startBelowNormal(() => pty.spawn(spawn.file, spawn.args, { name: 'xterm-256color', cols, rows, cwd: spawn.cwd, env: spawn.env }))
+    keptToCores(p.pid)
   } catch (err) {
     send({ t: 'spawned', rid, ok: false, error: err instanceof Error ? err.message : String(err) })
     return
@@ -275,7 +302,9 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
           // screen (which would wipe the agent's last words): it asks the terminal where that is,
           // and waits for the answer. The window's terminal answers; one nobody draws gets the
           // top left from here.
-          const shell = pty.spawn(spawn.then.file, spawn.then.args, { name: 'xterm-256color', cols: r.cols, rows: r.rows, cwd: spawn.cwd, env: spawn.env, conptyInheritCursor: true } as IWindowsPtyForkOptions)
+          const then = spawn.then
+          const shell = startBelowNormal(() => pty.spawn(then.file, then.args, { name: 'xterm-256color', cols: r.cols, rows: r.rows, cwd: spawn.cwd, env: spawn.env, conptyInheritCursor: true } as IWindowsPtyForkOptions))
+          keptToCores(shell.pid)
           r.p = proc(shell)
           r.cursorAsked = true
           setTimeout(() => {
@@ -316,13 +345,16 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
 function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
   let child: ReturnType<typeof spawnHidden>
   try {
-    child = spawnHidden(spawn.file, spawn.args, {
-      cwd: spawn.cwd,
-      env: spawn.env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      // Elsewhere it leads a group of its own, so that ending it ends what it started (killTreesSync).
-      detached: process.platform !== 'win32',
-    })
+    child = startBelowNormal(() =>
+      spawnHidden(spawn.file, spawn.args, {
+        cwd: spawn.cwd,
+        env: spawn.env,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        // Elsewhere it leads a group of its own, so that ending it ends what it started (killTreesSync).
+        detached: process.platform !== 'win32',
+      }),
+    )
+    keptToCores(child.pid)
   } catch (err) {
     send({ t: 'spawned', rid, ok: false, error: err instanceof Error ? err.message : String(err) })
     return
