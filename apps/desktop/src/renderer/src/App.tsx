@@ -85,6 +85,7 @@ import {
   unreadCount,
   withAttentionMarks,
   followAgentChange,
+  VENDOR_DEFAULT_PERMISSION,
   cycleTab,
   moveTab,
   paneHolding,
@@ -500,7 +501,8 @@ export function App() {
       terminals.onInfo((id, info, before) => {
         if (!info) return
         const session = stateRef.current?.sessions.find((s) => s.id === id)
-        const next = session ? followAgentChange(session.launch, before, info) : null
+        // With Default chosen, the agent saying its own default mode leaves it Default.
+        const next = session ? followAgentChange(session.launch, before, info, VENDOR_DEFAULT_PERMISSION[session.vendor]) : null
         if (next) update((s) => setLaunchOptions(s, id, next))
       }),
     [update],

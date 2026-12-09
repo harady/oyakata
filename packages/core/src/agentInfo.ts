@@ -211,8 +211,11 @@ export function mergeAgentInfo(old: AgentInfo | undefined, next: AgentInfo): Age
  * restart starts the agent the same way; null when nothing changed. Only a change counts:
  * the first reading of each value is what the agent was started with, which may name a
  * model differently from the chips (an alias, say) without being any other.
+ * A permission mode the options already name is left as they name it: with none chosen (the
+ * agent's default, `ownPermission`), the agent saying its own default mode keeps none, so the
+ * chip still says Default and the next start still leaves the mode to the agent's settings.
  */
-export function followAgentChange(launch: LaunchOptions | undefined, before: AgentInfo | undefined, after: AgentInfo): LaunchOptions | null {
+export function followAgentChange(launch: LaunchOptions | undefined, before: AgentInfo | undefined, after: AgentInfo, ownPermission?: string): LaunchOptions | null {
   if (!before) return null
   const next: LaunchOptions = { ...launch }
   let changed = false
@@ -220,6 +223,7 @@ export function followAgentChange(launch: LaunchOptions | undefined, before: Age
     const was = before[key]
     const now = after[key]
     if (was === undefined || now === undefined || was === now) continue
+    if (key === 'permission' && (launch?.permission ?? ownPermission) === now) continue
     ;(next as Record<string, unknown>)[key] = now
     changed = true
   }

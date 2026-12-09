@@ -75,6 +75,13 @@ test('a change the agent made itself becomes the session’s launch option; a fi
   assert.deepEqual(followAgentChange(undefined, first, { ...first, model: 'claude-sonnet-5', fast: true }), { model: 'claude-sonnet-5', fast: true })
   // A value seen for the first time (the screen before the status line) is not a change.
   assert.equal(followAgentChange(undefined, { permission: 'auto' }, { permission: 'auto', model: 'x' }), null)
+  // Default chosen: the agent saying its own default mode keeps it Default; another mode is followed.
+  assert.equal(followAgentChange({ model: 'sonnet' }, { permission: 'acceptEdits' }, { permission: 'manual' }, 'manual'), null)
+  assert.deepEqual(followAgentChange({ model: 'sonnet' }, { permission: 'manual' }, { permission: 'acceptEdits' }, 'manual'), { model: 'sonnet', permission: 'acceptEdits' })
+  // Without the agent's default given, a mode it says is followed as before.
+  assert.deepEqual(followAgentChange({}, { permission: 'acceptEdits' }, { permission: 'manual' }), { permission: 'manual' })
+  // Options that already name the mode are left as they are.
+  assert.equal(followAgentChange({ permission: 'plan' }, { permission: 'manual' }, { permission: 'plan' }, 'manual'), null)
   assert.deepEqual(mergeAgentInfo({ model: 'a', effort: 'low' }, { effort: 'high', permission: undefined }), { model: 'a', effort: 'high' })
 })
 
