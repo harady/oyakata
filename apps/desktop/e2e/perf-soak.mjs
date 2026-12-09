@@ -284,44 +284,75 @@ try {
     await page.locator('.workbench', { hasText: `Bench ${b + 1}` }).first().click()
     bench = b
   }
-  /** The pane showing a session (or, with `anyTab`, holding it in a tab). */
-  const paneOf = (title, anyTab = false) => page.locator('.pane').filter({ has: page.locator(anyTab ? '.tab .tab-title' : '.tab.on .tab-title', { hasText: new RegExp(`^${title}$`) }) })
+  // Sessions are found by their rows in the sidebar, which carry their IDs: a session's name, as
+  // its tab shows it, may change as it works.
+  const rowOf = (s) => page.locator(`.sidebar .session[data-session-id="${s.id}"]`)
+  /** Shows a session from its row in the sidebar: its workbench, its tab, its pane focused. */
+  const focusOn = async (s) => {
+    await rowOf(s).click()
+    bench = benchOf.get(s.id)
+    const pane = page.locator('.pane.focused')
+    await pane.waitFor({ timeout: 10_000 })
+    await wait(1000)
+    return pane
+  }
   /**
-   * Clicks the first element of `selector` (holding `text`, if given) in the page, and waits for the
-   * sessions named to be shown, each drawn (a chat, or a terminal with something on it): the
-   * milliseconds from the click to the frame that shows them, measured in the page, so that driving
-   * it adds nothing. Null if they are not shown within 30 seconds.
+   * Clicks, in the page, another workbench (`{ workbench, panes }`), a session's row in the sidebar
+   * (`{ session, workbench }`) or the tab not shown of a pane with two (`{ tab: true }`), and waits
+   * for what it shows to be drawn (a chat, or a terminal with something on it): the milliseconds
+   * from the click to the frame that shows it, measured in the page, so that driving it adds
+   * nothing. Null if it is not drawn within 30 seconds, or there is nothing to click.
    */
-  const switchBy = (selector, text, titles) =>
-    page.evaluate(
-      async ([selector, text, titles]) => {
-        const frame = () => new Promise((r) => requestAnimationFrame(r))
-        const drawn = (title) => {
-          const pane = [...document.querySelectorAll('.pane')].find(
-            (p) => p.checkVisibility() && [...p.querySelectorAll('.tab.on .tab-title')].some((e) => e.textContent.trim() === title),
-          )
-          if (!pane) return false
-          const rows = pane.querySelector('.xterm-rows')
-          return rows ? rows.checkVisibility() && rows.textContent.trim().length > 0 : !!pane.querySelector('.chat')?.checkVisibility()
-        }
-        const target = [...document.querySelectorAll(selector)].find((el) => text === null || el.textContent.includes(text))
-        if (!target) return null
-        const at = performance.now()
-        target.click()
-        while (!titles.every(drawn)) {
-          if (performance.now() - at > 30_000) return null
-          await frame()
-        }
+  const switchBy = (to) =>
+    page.evaluate(async (to) => {
+      const frame = () => new Promise((r) => requestAnimationFrame(r))
+      const drawn = (pane) => {
+        if (!pane?.checkVisibility()) return false
+        if (pane.querySelector('.chat')?.checkVisibility()) return true
+        const rows = [...pane.querySelectorAll('.xterm-rows')].find((r) => r.checkVisibility())
+        return !!rows && rows.textContent.trim().length > 0
+      }
+      const panes = () => [...document.querySelectorAll('.pane')].filter((p) => p.checkVisibility())
+      const onBench = (name) => !!document.querySelector('.workbench[aria-current="true"]')?.textContent.includes(name)
+      let target
+      let done
+      if (to.tab) {
+        const pane = panes().find((p) => p.querySelectorAll('.tab[data-vendor]').length === 2)
+        target = pane && [...pane.querySelectorAll('.tab[data-vendor]')].find((t) => !t.classList.contains('on'))
+        done = () => target.classList.contains('on') && drawn(pane)
+      } else if (to.session) {
+        target = document.querySelector(`.sidebar .session[data-session-id="${to.session}"]`)
+        done = () => onBench(to.workbench) && drawn(document.querySelector('.pane.focused'))
+      } else {
+        target = [...document.querySelectorAll('.workbench')].find((el) => el.textContent.includes(to.workbench))
+        done = () => onBench(to.workbench) && panes().length === to.panes && panes().every(drawn)
+      }
+      if (!target) return null
+      const at = performance.now()
+      target.click()
+      while (!done()) {
+        if (performance.now() - at > 30_000) return null
         await frame()
-        return performance.now() - at
-      },
-      [selector, text, titles],
-    )
+      }
+      await frame()
+      return performance.now() - at
+    }, to)
+  /** What is on show, for a measure that could not be taken. */
+  const onShow = () =>
+    page
+      .evaluate(() => {
+        const bench = document.querySelector('.workbench[aria-current="true"]')?.textContent.trim().slice(0, 30)
+        const panes = [...document.querySelectorAll('.pane')]
+          .filter((p) => p.checkVisibility())
+          .map((p) => [...p.querySelectorAll('.tab')].map((t) => `${t.classList.contains('on') ? '*' : ''}${t.textContent.trim().slice(0, 40)}`).join(' | '))
+        return `on show: ${bench}; panes: ${panes.join(' / ')}`
+      })
+      .catch(() => '')
   const middle = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
 
   /** Keys typed into a chat's box: from each key going down to the frame that shows it. Left empty. */
   const chatKeys = async (s) => {
-    const box = paneOf(s.title).locator('.chat').getByRole('textbox')
+    const box = (await focusOn(s)).locator('.chat').getByRole('textbox')
     await box.click()
     await box.evaluate((el) => {
       const state = (window.__keys = { times: [], downAt: 0 })
@@ -355,14 +386,15 @@ try {
    */
   let marks = 0
   const terminalKeys = async (s) => {
-    const pane = paneOf(s.title)
-    await pane.locator('.xterm-screen').click()
+    const pane = await focusOn(s)
+    // The terminal of the tab on show (a pane with two holds both).
+    await pane.locator('.xterm-screen:visible').click()
     const mark = `K${++marks}x`
     await page.keyboard.type(mark, { delay: 30 })
-    await pane.locator('.xterm-rows').getByText(mark).first().waitFor({ timeout: 10_000 })
+    await pane.locator('.xterm-rows:visible').getByText(mark).first().waitFor({ timeout: 10_000 })
     await pane.evaluate((el) => {
-      const rows = el.querySelector('.xterm-rows')
-      const keys = el.querySelector('.xterm-helper-textarea')
+      const rows = [...el.querySelectorAll('.xterm-rows')].find((r) => r.checkVisibility())
+      const keys = rows.closest('.xterm').querySelector('.xterm-helper-textarea')
       const state = (window.__echo = { expected: '', downAt: 0, times: [] })
       const look = () => {
         if (!state.downAt || !rows.textContent.includes(state.expected)) return
@@ -397,7 +429,7 @@ try {
 
   /**
    * Each measure of what the person feels, from the workbench shown (it ends on another). One that
-   * fails is written down, and the others are still taken.
+   * fails is written down, with what was on show, and the others are still taken.
    */
   const feel = async () => {
     const result = {}
@@ -406,33 +438,24 @@ try {
       try {
         await measure()
       } catch (error) {
-        errors.push(`${name}: ${String(error?.message ?? error).split('\n')[0].slice(0, 200)}`)
+        errors.push(`${name}: ${String(error?.message ?? error).split('\n')[0].slice(0, 200)} (${await onShow()})`)
       }
+    }
+    const drawnIn30s = (ms) => {
+      if (ms === null) throw new Error('not drawn within 30 seconds')
     }
     // The first chat and terminal on show (not one behind another tab).
     const chat = shownAt.flat().find((s) => s.chatOnly)
     const terminal = shownAt.flat().find((s) => !s.chatOnly)
-    if (chat) {
-      await take('chat key', async () => {
-        await show(benchOf.get(chat.id))
-        await wait(1000)
-        result.chatKey = await chatKeys(chat)
-      })
-    }
-    if (terminal) {
-      await take('terminal key', async () => {
-        await show(benchOf.get(terminal.id))
-        await wait(1000)
-        result.terminalKey = await terminalKeys(terminal)
-      })
-    }
+    if (chat) await take('chat key', async () => (result.chatKey = await chatKeys(chat)))
+    if (terminal) await take('terminal key', async () => (result.terminalKey = await terminalKeys(terminal)))
     // Another workbench, from its entry in the sidebar.
     if (BENCHES > 1) {
       await take('workbench', async () => {
         const to = (bench + 1) % BENCHES
-        result.switchBenchMs = await switchBy('.workbench', `Bench ${to + 1}`, shownAt[to].map((s) => s.title))
+        result.switchBenchMs = await switchBy({ workbench: `Bench ${to + 1}`, panes: shownAt[to].length })
         bench = to
-        if (result.switchBenchMs === null) throw new Error('not shown within 30 seconds')
+        drawnIn30s(result.switchBenchMs)
         await wait(500)
       })
     }
@@ -440,37 +463,36 @@ try {
     if (BENCHES > 1) {
       await take('session', async () => {
         const target = shownAt[(bench + 1) % BENCHES][0]
-        result.switchSessionMs = await switchBy(`.sidebar .session[data-session-id="${target.id}"]`, null, [target.title])
+        result.switchSessionMs = await switchBy({ session: target.id, workbench: `Bench ${benchOf.get(target.id) + 1}` })
         bench = benchOf.get(target.id)
-        if (result.switchSessionMs === null) throw new Error('not shown within 30 seconds')
+        drawnIn30s(result.switchSessionMs)
         await wait(500)
       })
     }
-    // The other tab of a pane, and back.
+    // The other tab of a pane with two, and back.
     const pair = tabPairs.find(([s]) => benchOf.get(s.id) === bench) ?? tabPairs[0]
     if (pair) {
       await take('tab', async () => {
         if (benchOf.get(pair[0].id) !== bench) await show(benchOf.get(pair[0].id))
         await wait(500)
-        const [first, second] = pair
-        result.switchTabMs = await switchBy('.pane .tab', second.title, [second.title])
+        result.switchTabMs = await switchBy({ tab: true })
+        drawnIn30s(result.switchTabMs)
         await wait(500)
-        result.switchTabBackMs = await switchBy('.pane .tab', first.title, [first.title])
-        if (result.switchTabMs === null || result.switchTabBackMs === null) throw new Error('not shown within 30 seconds')
+        result.switchTabBackMs = await switchBy({ tab: true })
+        drawnIn30s(result.switchTabBackMs)
       })
     }
     if (errors.length) result.errors = errors
     return result
   }
-  const tabOf = (s) => paneOf(s.title, true).locator('.tab', { hasText: s.title }).first()
-  // Every session is shown once, so that each agent has started.
+  // Every session is shown once, so that each agent has started (one behind another tab too).
   for (let b = 0; b < BENCHES; b++) {
     await show(b)
     await wait(5000)
     for (const [first, second] of tabPairs.filter(([s]) => benchOf.get(s.id) === b)) {
-      await tabOf(second).click()
+      await rowOf(second).click()
       await wait(3000)
-      await tabOf(first).click()
+      await rowOf(first).click()
     }
   }
   await show(0)
