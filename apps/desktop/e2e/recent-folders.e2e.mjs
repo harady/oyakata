@@ -1,7 +1,9 @@
 // End-to-end check of the folders the New session page offers where this app's own history has
 // few: the folders the agents' recent conversations began in (read from their own files, only
-// where the folder is still there), after the app's own, up to eight. The conversations are test
-// files in test folders (never this computer's). Drives a build of the app with Playwright.
+// where the folder is still there and not a temporary one), after the app's own, up to eight. The
+// conversations are test files in test folders (never this computer's), and the app is given a
+// temporary folder of its own, so the other test folders count as lasting ones. Drives a build of
+// the app with Playwright.
 //
 //   pnpm build && node e2e/recent-folders.e2e.mjs
 //
@@ -37,11 +39,15 @@ const claudeFile = (n, cwd, minutesAgo) => {
   // The list orders by when a file last changed.
   utimesSync(file, new Date(at(minutesAgo)), new Date(at(minutesAgo)))
 }
-// Ten folders (the newest first), one of them gone, and one folder twice.
+// Ten folders (the newest first), one of them gone, one temporary, and one folder twice.
 const folders = Array.from({ length: 10 }, (_, i) => join(root, `project-${i}`))
 for (const f of folders) mkdirSync(f)
 const gone = join(root, 'removed-since')
 claudeFile(0, gone, 1)
+const temp = join(root, 'temp')
+const scratch = join(temp, 'scratch-of-another-tool')
+mkdirSync(scratch, { recursive: true })
+claudeFile(30, scratch, 2)
 folders.forEach((f, i) => claudeFile(i + 1, f, 10 + i))
 claudeFile(20, folders[0], 500)
 
@@ -61,7 +67,7 @@ writeFileSync(
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome, TEMP: temp, TMP: temp, TMPDIR: temp },
 })
 try {
   const page = await app.firstWindow()
@@ -69,6 +75,7 @@ try {
   const listed = await page.evaluate(() => window.oyakata.recentAgentFolders())
   check('the folders the agents worked in, newest first, each once', JSON.stringify(listed) === JSON.stringify(folders.slice(0, 8)), JSON.stringify(listed))
   check('one that is gone is left out', !listed.includes(gone))
+  check('and one in the temporary folder', !listed.includes(scratch))
   await page.getByRole('button', { name: '＋ New session', exact: true }).click()
   const picks = page.locator('.new-page').getByRole('radiogroup', { name: 'Folder' })
   const shown = async () => (await picks.getByRole('radio').allInnerTexts()).map((t) => t.trim())

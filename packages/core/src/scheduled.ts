@@ -168,51 +168,52 @@ export function parseSchedule(value: unknown): Schedule | null {
   }
 }
 
-/** Whether a schedule is due in the minute that starts at `d` (its seconds are not looked at). */
-function dueAt(schedule: Schedule, d: Date, cron: CronFields | null): boolean {
-  switch (schedule.kind) {
-    case 'hourly':
-      return d.getMinutes() === schedule.minute
-    case 'daily':
-      return d.getHours() === schedule.hour && d.getMinutes() === schedule.minute
-    case 'weekdays':
-      return d.getDay() >= 1 && d.getDay() <= 5 && d.getHours() === schedule.hour && d.getMinutes() === schedule.minute
-    case 'weekly':
-      return schedule.days.includes(d.getDay()) && d.getHours() === schedule.hour && d.getMinutes() === schedule.minute
-    case 'cron':
-      return !!cron && cronMatches(cron, d)
-    case 'manual':
-      return false
-  }
-}
-
 /** Looked ahead at most this far for the next time (a cron line for 29 February finds it within it). */
 const LOOK_AHEAD_MINUTES = 5 * 366 * 24 * 60
 
-/** The next time the schedule is due after `after` (a minute's start, local time), or null if never. */
+/** The next time the schedule is due after `after` (a minute's start, by the local clock), or null if never. */
 export function nextDue(schedule: Schedule, after: number): number | null {
   // Never due, so not looked for (that would be minute after minute for years).
   if (schedule.kind === 'manual') return null
+  if (schedule.kind !== 'hourly' && schedule.kind !== 'cron') return nextClockTime(schedule, after)
   const cron = schedule.kind === 'cron' ? parseCron(schedule.expression) : null
   if (schedule.kind === 'cron' && !cron) return null
-  const d = new Date(after)
-  d.setSeconds(0, 0)
-  d.setMinutes(d.getMinutes() + 1)
+  // A line that names its hours runs once at a time the clock shows twice; one for every hour runs both.
+  const once = !!cron && cron.hours.size < 24
+  // Forward in real time: the clock's own setters go back an hour from inside a repeated one.
+  const d = new Date((Math.floor(after / 60_000) + 1) * 60_000)
   const end = after + LOOK_AHEAD_MINUTES * 60_000
   // A day or an hour it cannot be due in is passed over whole, not minute by minute.
   while (d.getTime() <= end) {
     if (!dayCanBeDue(schedule, d, cron)) {
       d.setDate(d.getDate() + 1)
       d.setHours(0, 0, 0, 0)
-    } else if (!hourCanBeDue(schedule, d, cron)) {
-      d.setHours(d.getHours() + 1, 0, 0, 0)
-    } else if (dueAt(schedule, d, cron)) {
+    } else if (cron && !cron.hours.has(d.getHours())) {
+      d.setTime(d.getTime() + (60 - d.getMinutes()) * 60_000)
+    } else if ((cron ? cronMatches(cron, d) : schedule.kind === 'hourly' && d.getMinutes() === schedule.minute) && !(once && isRepeat(d))) {
       return d.getTime()
     } else {
-      d.setMinutes(d.getMinutes() + 1)
+      d.setTime(d.getTime() + 60_000)
     }
   }
   return null
+}
+
+/** Daily, weekdays and weekly name a time of day: each of their days has it once, clock changes too. */
+function nextClockTime(schedule: Extract<Schedule, { hour: number }>, after: number): number | null {
+  const from = new Date(after)
+  // Eight days on covers the longest wait: a weekly time that has just passed.
+  for (let i = 0; i <= 8; i++) {
+    // A time the clock skips that day lands as much later; one it shows twice is the first.
+    const d = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i, schedule.hour, schedule.minute)
+    if (d.getTime() > after && dayCanBeDue(schedule, d, null)) return d.getTime()
+  }
+  return null
+}
+
+/** Whether the clock has shown this time once already (the hour repeated when it is set back). */
+function isRepeat(d: Date): boolean {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()).getTime() < d.getTime()
 }
 
 function dayCanBeDue(schedule: Schedule, d: Date, cron: CronFields | null): boolean {
@@ -229,19 +230,6 @@ function dayCanBeDue(schedule: Schedule, d: Date, cron: CronFields | null): bool
     }
     default:
       return true
-  }
-}
-
-function hourCanBeDue(schedule: Schedule, d: Date, cron: CronFields | null): boolean {
-  switch (schedule.kind) {
-    case 'hourly':
-      return true
-    case 'cron':
-      return !!cron && cron.hours.has(d.getHours())
-    case 'manual':
-      return false
-    default:
-      return d.getHours() === schedule.hour
   }
 }
 

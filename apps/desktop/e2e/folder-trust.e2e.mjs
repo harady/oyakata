@@ -116,6 +116,9 @@ try {
   await shot(app, 'chat-folder-trust.png')
   await page.waitForTimeout(1500)
   check('nothing is started while it waits', launches().length === 0, JSON.stringify(launches()))
+  // Not started yet, rather than ended: the card is the way on.
+  check('while it waits nothing says it ended', (await page.locator('.st-exited, .ts-exited').count()) === 0, await page.locator('.sidebar').innerText())
+  check('and nothing offers a Restart', (await page.getByRole('button', { name: 'Restart', exact: true }).count()) === 0)
   await card.getByRole('button', { name: 'Trust this folder' }).click()
   check('trusting starts the chat in that folder', await until(() => launches().some((l) => l.args.includes('stream-json'))), JSON.stringify(launches()))
   const first = launches().find((l) => l.args.includes('stream-json'))
@@ -166,6 +169,7 @@ try {
   check('a new chat in an untrusted folder asks first', await until(() => card.isVisible()))
   // Answered at leisure: the message is still there to go.
   await page.waitForTimeout(3000)
+  check('a new chat waiting for it does not say it ended', (await page.locator('.st-exited, .ts-exited').count()) === 0, await page.locator('.sidebar').innerText())
   await card.getByRole('button', { name: 'Trust this folder' }).click()
   check('trusted, the first message reaches the agent', await until(() => existsSync(inputLog) && readFileSync(inputLog, 'utf8').includes('the first words')))
 } finally {

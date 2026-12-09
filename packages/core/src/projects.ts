@@ -94,14 +94,19 @@ export const STATUS_GROUPS = [
 const ATTENTION_FILTER = { key: 'status:attention', label: 'Needs attention' } as const
 export const STATUS_FILTERS = [ATTENTION_FILTER, ...STATUS_GROUPS] as const
 
-const DAY = 24 * 60 * 60 * 1000
+/** Local midnight `days` days earlier. Not that many times 24 hours: a day the clocks change is longer or shorter. */
+function daysBefore(midnight: number, days: number): number {
+  const d = new Date(midnight)
+  d.setDate(d.getDate() - days)
+  return d.setHours(0, 0, 0, 0)
+}
 
 /** Date groups, newest first. `startOfToday` is local midnight. */
 function dateGroup(time: number, startOfToday: number): { key: string; label: string; rank: number } {
   if (time >= startOfToday) return { key: 'date:today', label: 'Today', rank: 0 }
-  if (time >= startOfToday - DAY) return { key: 'date:yesterday', label: 'Yesterday', rank: 1 }
-  if (time >= startOfToday - 7 * DAY) return { key: 'date:week', label: 'Previous 7 days', rank: 2 }
-  if (time >= startOfToday - 30 * DAY) return { key: 'date:month', label: 'Previous 30 days', rank: 3 }
+  if (time >= daysBefore(startOfToday, 1)) return { key: 'date:yesterday', label: 'Yesterday', rank: 1 }
+  if (time >= daysBefore(startOfToday, 7)) return { key: 'date:week', label: 'Previous 7 days', rank: 2 }
+  if (time >= daysBefore(startOfToday, 30)) return { key: 'date:month', label: 'Previous 30 days', rank: 3 }
   return { key: 'date:older', label: 'Older', rank: 4 }
 }
 

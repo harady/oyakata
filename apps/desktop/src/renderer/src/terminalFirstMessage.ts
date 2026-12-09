@@ -14,9 +14,9 @@ export const PROMPT_SETTLE_MS = 300
 export const FIRST_MESSAGE_TIMEOUT_MS = 90_000
 
 /**
- * Whether a session ended and will take no message. A chat whose folder the person is asked to
- * trust has only not started yet; started once trusted, it still says exited until its new process
- * says otherwise.
+ * Whether a session ended and will take no message. A chat started again still says exited until
+ * its new process says otherwise (it is starting), and one whose folder the person is asked to
+ * trust has only not started yet.
  */
 function endedForGood(sessionId: string, e: Entry | undefined): boolean {
   return e?.status === 'exited' && !(e.stream && (e.starting || untrusted.has(sessionId)))

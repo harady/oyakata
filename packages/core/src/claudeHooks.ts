@@ -96,7 +96,9 @@ export function isPersonsPrompt(prompt: string): boolean {
 
 /** Quotes a path as one argument for the shell that starts the CLI. */
 export function quoteShellArg(value: string, platform: string): string {
-  if (platform === 'win32') return `'${value.replace(/'/g, "''")}'` // PowerShell
+  // PowerShell, which ends a single-quoted string at a typographic quote too (as in "O’Brien"),
+  // and reads two quotes together as the second one.
+  if (platform === 'win32') return `'${value.replace(/['‘’‚‛]/g, '$&$&')}'`
   return `'${value.replace(/'/g, `'\\''`)}'` // POSIX sh
 }
 

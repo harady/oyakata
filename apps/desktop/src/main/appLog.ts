@@ -12,14 +12,16 @@
 //   a crash, a kill or a power cut.
 // - Nothing secret: the secrets the app knows (the session host's token, the status hooks' keys,
 //   environment variables named as keys or tokens) are hidden by their value, and anything that
-//   looks like one by its shape (see logLine in core); a long line is cut short.
+//   looks like one by its shape (see logLine in core); a long line is cut short. The home folder
+//   is written as `~`, and a session by its ID, not its title (which may repeat what was asked).
 
 import { appendFileSync, createWriteStream, mkdirSync, renameSync, statSync, type WriteStream } from 'node:fs'
 import { rename } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { format } from 'node:util'
 import { app, BrowserWindow } from 'electron'
-import { logLine } from '@oyakata/core'
+import { hideHome, logLine } from '@oyakata/core'
 import { FOR_THE_LOG } from '../shared/pageLog'
 
 /** A log past this size is put aside and a new one begun. */
@@ -103,7 +105,7 @@ function write(level: string, args: unknown[]): void {
   if (!out && !turning) return
   let text = format(...args)
   for (const secret of secrets) text = text.split(secret).join('[hidden]')
-  put(`${new Date().toISOString()} ${level} ${logLine(text)}\n`)
+  put(`${new Date().toISOString()} ${level} ${logLine(hideHome(text, homedir()))}\n`)
 }
 
 /** Starts the log; once, early. */
