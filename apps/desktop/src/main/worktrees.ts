@@ -33,8 +33,11 @@ interface GitResult {
  * What every git the app runs starts with. A repository's own configuration can name commands
  * for git to run (a file system monitor), which the app disables. Turn off optional locks and
  * diff's separate index refresh so background reads do not race with staging or committing.
+ * Long paths are turned on for these runs only: git for Windows stops at 260 characters unless
+ * told otherwise, and then leaves such files out of the changes and cannot make a worktree.
+ * The user's own configuration is not written.
  */
-const SAFE_GIT = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'diff.autoRefreshIndex=false']
+const SAFE_GIT = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.longpaths=true']
 
 /**
  * The git the app has running, by the folder each is about. On Windows a folder a process works
@@ -57,7 +60,7 @@ async function gitIdle(folder: string, ms = 10_000): Promise<void> {
 }
 
 /** Disable optional locks and the repository's file system monitor for git spawned by gh. */
-export const SAFE_GIT_ENV: Record<string, string> = { GIT_OPTIONAL_LOCKS: '0', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: 'false' }
+export const SAFE_GIT_ENV: Record<string, string> = { GIT_OPTIONAL_LOCKS: '0', GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: 'false', GIT_CONFIG_KEY_1: 'core.longpaths', GIT_CONFIG_VALUE_1: 'true' }
 
 /** The error of a read left out because its folder is being taken away. */
 export const GIT_LEFT_OUT = 'Its folder is being taken away'
