@@ -52,7 +52,8 @@ interface StreamSession {
   commands: CommandItem[]
   /**
    * Tells the window the permission mode it runs in now, which its chip follows (see
-   * followAgentChange): the one it started in, then each one an answer or a chip put it in.
+   * followAgentChange): the one its stream names as each turn begins (Claude Code 2.1 says it
+   * with each message, not before the first), and each one an answer or the chip puts it in.
    */
   tellPermission: (permission: string) => void
 }
