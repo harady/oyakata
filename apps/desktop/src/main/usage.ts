@@ -13,6 +13,7 @@
 //
 // When Codex, Antigravity and Grok Build are asked is in usageSources.ts.
 
+import { net } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { claudePlanText, signInAnswer } from './agentCheck'
@@ -194,7 +195,8 @@ async function readGrok(): Promise<VendorUsage | null> {
   }
   if (!token) return { vendor: 'grok', state: 'signed-out', windows: [], readAt: Date.now() }
   const ask = async (url: string): Promise<{ status: number; body: unknown }> => {
-    const res = await fetch(url, {
+    // net.fetch, not fetch: it goes by the proxy the computer names, as the rest of the app does.
+    const res = await net.fetch(url, {
       headers: { Authorization: `Bearer ${token}`, 'X-XAI-Token-Auth': 'xai-grok-cli', Accept: 'application/json', ...(userId ? { 'x-userid': userId } : {}) },
       signal: AbortSignal.timeout(10_000),
     })
