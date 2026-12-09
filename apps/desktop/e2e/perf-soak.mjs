@@ -277,25 +277,36 @@ try {
   /** The pane showing a session (or, with `anyTab`, holding it in a tab). */
   const paneOf = (title, anyTab = false) => page.locator('.pane').filter({ has: page.locator(anyTab ? '.tab .tab-title' : '.tab.on .tab-title', { hasText: new RegExp(`^${title}$`) }) })
   /**
-   * Waits for the sessions named to be shown, each drawn (a chat, or a terminal with something on
-   * it), to the frame: the milliseconds since `from` (performance.now() here).
+   * Clicks the first element of `selector` (holding `text`, if given) in the page, and waits for the
+   * sessions named to be shown, each drawn (a chat, or a terminal with something on it): the
+   * milliseconds from the click to the frame that shows them, measured in the page, so that driving
+   * it adds nothing. Null if they are not shown within 30 seconds.
    */
-  const shownBy = async (titles, from) => {
-    await page.waitForFunction(
-      (titles) =>
-        titles.every((title) => {
+  const switchBy = (selector, text, titles) =>
+    page.evaluate(
+      async ([selector, text, titles]) => {
+        const frame = () => new Promise((r) => requestAnimationFrame(r))
+        const drawn = (title) => {
           const pane = [...document.querySelectorAll('.pane')].find(
             (p) => p.checkVisibility() && [...p.querySelectorAll('.tab.on .tab-title')].some((e) => e.textContent.trim() === title),
           )
           if (!pane) return false
           const rows = pane.querySelector('.xterm-rows')
           return rows ? rows.checkVisibility() && rows.textContent.trim().length > 0 : !!pane.querySelector('.chat')?.checkVisibility()
-        }),
-      titles,
-      { polling: 'raf', timeout: 30_000 },
+        }
+        const target = [...document.querySelectorAll(selector)].find((el) => text === null || el.textContent.includes(text))
+        if (!target) return null
+        const at = performance.now()
+        target.click()
+        while (!titles.every(drawn)) {
+          if (performance.now() - at > 30_000) return null
+          await frame()
+        }
+        await frame()
+        return performance.now() - at
+      },
+      [selector, text, titles],
     )
-    return performance.now() - from
-  }
   const middle = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
 
   /** Keys typed into a chat's box: from each key going down to the frame that shows it. Left empty. */
@@ -392,18 +403,16 @@ try {
     // Another workbench, from its entry in the sidebar.
     if (BENCHES > 1) {
       const to = (bench + 1) % BENCHES
-      const from = performance.now()
-      await page.locator('.workbench', { hasText: `Bench ${to + 1}` }).first().click({ force: true })
-      result.switchBenchMs = await shownBy(shownAt[to].map((s) => s.title), from)
+      result.switchBenchMs = await switchBy('.workbench', `Bench ${to + 1}`, shownAt[to].map((s) => s.title))
       bench = to
+      await wait(500)
     }
     // A session on another workbench, picked in the sidebar: its workbench is shown.
     if (BENCHES > 1) {
       const target = shownAt[(bench + 1) % BENCHES][0]
-      const from = performance.now()
-      await page.locator(`.sidebar .session[data-session-id="${target.id}"]`).click({ force: true })
-      result.switchSessionMs = await shownBy([target.title], from)
+      result.switchSessionMs = await switchBy(`.sidebar .session[data-session-id="${target.id}"]`, null, [target.title])
       bench = benchOf.get(target.id)
+      await wait(500)
     }
     // The other tab of a pane, and back.
     const pair = tabPairs.find(([s]) => benchOf.get(s.id) === bench) ?? tabPairs[0]
@@ -411,13 +420,9 @@ try {
       if (benchOf.get(pair[0].id) !== bench) await show(benchOf.get(pair[0].id))
       await wait(500)
       const [first, second] = pair
-      let from = performance.now()
-      await tabOf(second).click({ force: true })
-      result.switchTabMs = await shownBy([second.title], from)
+      result.switchTabMs = await switchBy('.pane .tab', second.title, [second.title])
       await wait(500)
-      from = performance.now()
-      await tabOf(first).click({ force: true })
-      result.switchTabBackMs = await shownBy([first.title], from)
+      result.switchTabBackMs = await switchBy('.pane .tab', first.title, [first.title])
     }
     return result
   }
