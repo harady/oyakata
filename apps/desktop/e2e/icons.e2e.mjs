@@ -5,6 +5,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
+import { inflateSync } from 'node:zlib'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -40,6 +41,46 @@ function icoParts(path) {
   return parts
 }
 
+/** The color of the middle pixel of an 8-bit PNG (RGB or RGBA, not interlaced): red, green, blue or other. */
+function middleColor(png) {
+  let width = 0
+  let height = 0
+  let channels = 0
+  const data = []
+  for (let at = 8; at < png.length; ) {
+    const size = png.readUInt32BE(at)
+    const type = png.toString('latin1', at + 4, at + 8)
+    const body = png.subarray(at + 8, at + 8 + size)
+    if (type === 'IHDR') {
+      width = body.readUInt32BE(0)
+      height = body.readUInt32BE(4)
+      channels = body[9] === 6 ? 4 : body[9] === 2 ? 3 : 0
+    } else if (type === 'IDAT') data.push(body)
+    at += 12 + size
+  }
+  if (!channels) return 'unknown'
+  const raw = inflateSync(Buffer.concat(data))
+  const row = width * channels
+  const rows = []
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (row + 1)]
+    const line = Buffer.from(raw.subarray(y * (row + 1) + 1, (y + 1) * (row + 1)))
+    const above = rows[y - 1]
+    for (let x = 0; x < row; x++) {
+      const left = x >= channels ? line[x - channels] : 0
+      const up = above ? above[x] : 0
+      const upLeft = above && x >= channels ? above[x - channels] : 0
+      const p = left + up - upLeft
+      const near = Math.abs(p - left) <= Math.abs(p - up) && Math.abs(p - left) <= Math.abs(p - upLeft) ? left : Math.abs(p - up) <= Math.abs(p - upLeft) ? up : upLeft
+      line[x] = (line[x] + [0, left, up, (left + up) >> 1, near][filter]) & 255
+    }
+    rows.push(line)
+  }
+  const at = height >> 1
+  const [r, g, b] = [rows[at][(width >> 1) * channels], rows[at][(width >> 1) * channels + 1], rows[at][(width >> 1) * channels + 2]]
+  return r > 200 && g < 60 && b < 60 ? 'red' : b > 200 && r < 60 && g < 60 ? 'blue' : g > 200 && r < 60 && b < 60 ? 'green' : `other ${r},${g},${b}`
+}
+
 const square = (color, width = 64) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="64" viewBox="0 0 ${width} 64"><rect width="${width}" height="64" fill="${color}"/></svg>`
 const blue = join(temp, 'blue.svg')
 const red = join(temp, 'red.svg')
@@ -65,8 +106,11 @@ if (plain.status === 0 && withSmall.status === 0) {
   const a = icoParts(join(plain.out, 'icon.ico'))
   const b = icoParts(join(withSmall.out, 'icon.ico'))
   check('the ICO holds every size', [...a.keys()].join() === '16,24,32,48,64,128,256', [...a.keys()].join())
-  const changed = [...a.keys()].filter((px) => !a.get(px).equals(b.get(px)))
-  check('--small is used up to 32 px and no further', changed.join() === '16,24,32', changed.join())
+  // By the color of each size, not by its bytes: the same picture can be written in other bytes.
+  const small = [...b.keys()].filter((px) => middleColor(b.get(px)) === 'red')
+  const rest = [...b.keys()].filter((px) => middleColor(b.get(px)) === 'blue')
+  check('--small is used up to 32 px and no further', small.join() === '16,24,32' && rest.join() === '48,64,128,256', `red ${small.join()}, blue ${rest.join()}`)
+  check('without --small every size is the main picture', [...a.keys()].every((px) => middleColor(a.get(px)) === 'blue'), [...a.keys()].map((px) => middleColor(a.get(px))).join())
 } else check('--small makes every file', false, withSmall.said)
 const refused = make('wide', [wide])
 check('a picture that is not square is refused', refused.status === 2 && /Not a square/.test(refused.said), `${refused.status} ${refused.said}`)
