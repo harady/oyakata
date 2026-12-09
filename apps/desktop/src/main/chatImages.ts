@@ -124,6 +124,26 @@ export function grokImageAddress(file: string): string | null {
 }
 
 /**
+ * The address of an image a Grok Build conversation holds, by the name its reply gives it
+ * (`images/<name>`: the agent names an image it made in its own folder of the conversation's
+ * images, not in the project); null when the conversation has none of that name.
+ */
+export function grokImageNamed(conversation: string, name: string): string | null {
+  if (!CODEX_FOLDER.test(conversation) || !CODEX_FILE.test(name)) return null
+  let folders: string[]
+  try {
+    folders = readdirSync(grokSessionsFolder())
+  } catch {
+    return null
+  }
+  for (const folder of folders) {
+    const address = grokImageAddress(join(grokSessionsFolder(), folder, conversation, 'images', name))
+    if (address) return address
+  }
+  return null
+}
+
+/**
  * The addresses for the images a tool of an agent run over ACP gave: the files it saved them to
  * (an image made), and the data it returned (an image file read, which the app keeps a file of
  * its own for, as for the images of a conversation file).

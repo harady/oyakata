@@ -6,7 +6,7 @@ import type { ChangedFile } from '@oyakata/core'
 import type { ChatFileOrigin } from './files'
 
 /** Where the conversation and the files it names belong. */
-export const ChatLocation = createContext<{ folder: string; origin?: ChatFileOrigin }>({ folder: '' })
+export const ChatLocation = createContext<{ folder: string; origin?: ChatFileOrigin; grokConversation?: string }>({ folder: '' })
 
 /** The user's messages Send now brought into a turn, marked as such. */
 export const NO_STEERED_MESSAGES: ReadonlySet<string> = new Set()

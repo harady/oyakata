@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { acpImageAddresses, grokImageAddress, imagesWritten, serveChatImage, setChatImageFolder } from './main/chatImages.ts'
+import { acpImageAddresses, grokImageAddress, grokImageNamed, imagesWritten, serveChatImage, setChatImageFolder } from './main/chatImages.ts'
 
 // The images of an agent run over ACP: one it made is shown from the file it saved it to, one it read from the app's own copy.
 
@@ -59,6 +59,26 @@ test('the addresses of a tool’s images: the files it saved them to first, then
     await imagesWritten()
     assert.equal((await serveChatImage(addresses[1]!)).status, 200)
     assert.deepEqual(acpImageAddresses(undefined, undefined), [])
+  } finally {
+    if (was === undefined) delete process.env.GROK_HOME
+    else process.env.GROK_HOME = was
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('an image a Grok reply names is found in its conversation’s own images, and nowhere else', () => {
+  const home = mkdtempSync(join(tmpdir(), 'oyakata-grok-'))
+  const was = process.env.GROK_HOME
+  process.env.GROK_HOME = home
+  try {
+    const folder = join(home, 'sessions', PROJECT, CONVERSATION, 'images')
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, 'portrait.jpg'), Buffer.from(PNG, 'base64'))
+    assert.equal(grokImageNamed(CONVERSATION, 'portrait.jpg'), `oyakata-image://grok/${encodeURIComponent(PROJECT)}/${CONVERSATION}/portrait.jpg`)
+    assert.equal(grokImageNamed(CONVERSATION, 'other.jpg'), null)
+    assert.equal(grokImageNamed('01a14fa6-0000-7173-9619-11dc95cecb5f', 'portrait.jpg'), null)
+    assert.equal(grokImageNamed(CONVERSATION, '../portrait.jpg'), null)
+    assert.equal(grokImageNamed('..', 'portrait.jpg'), null)
   } finally {
     if (was === undefined) delete process.env.GROK_HOME
     else process.env.GROK_HOME = was
