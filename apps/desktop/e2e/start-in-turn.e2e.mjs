@@ -48,7 +48,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
     { id: 'wb-behind', name: 'Behind', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1, 1, 1], children: [...behind, shell].map(({ id }) => pane(id)) } },
   ],
   sessions: sessions.map(({ id, title, cwd, vendor }, i) => ({ id, title, cwd, vendor, createdAt: i + 1, view: 'terminal' })),
-  settings: { shell: "node '" + script + "' shell", commands: { claude: "node '" + script + "' claude" } },
+  settings: { commands: { claude: "node '" + script + "' claude" } },
 }))
 
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: {
@@ -69,10 +69,11 @@ const startsFile = `${roomFile}.starts`
 const granted = () => (existsSync(startsFile) ? readFileSync(startsFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [])
 
 try {
-  await app.firstWindow()
-  // The one shown starts at once, and the shell behind does not wait for room.
+  const page = await app.firstWindow()
+  // The one shown starts at once, and the shell behind (the computer's own) does not wait for room.
   assert(await until(() => started(front)), 'the session shown should start at once')
-  assert(await until(() => started(shell)), 'the shell no window shows should start without waiting for room')
+  const shellStatus = () => page.locator('.sidebar .session', { hasText: shell.title }).first().locator('.status').getAttribute('title').catch(() => null)
+  assert(await until(async () => !['Not started', null].includes(await shellStatus())), `the shell no window shows should start without waiting for room (${await shellStatus()})`)
   // The agents behind wait while the computer has no room.
   await new Promise((done) => setTimeout(done, 5000))
   const early = behind.filter(started).map(({ id }) => id)
