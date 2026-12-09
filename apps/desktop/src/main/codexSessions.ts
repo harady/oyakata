@@ -31,8 +31,11 @@ function sessionsRoot(): string {
 /** Local-date folders Codex may have written to since `since`. */
 function dayFolders(since: number): string[] {
   const days = new Set<string>()
-  for (let t = since - 86_400_000; t <= Date.now() + 86_400_000; t += 86_400_000) {
-    const d = new Date(t)
+  // A calendar day at a time: steps of 24 hours can pass over a day the clocks make shorter.
+  const d = new Date(since - 86_400_000)
+  d.setHours(12, 0, 0, 0)
+  const last = new Date(Date.now() + 86_400_000).setHours(23, 59, 59, 999)
+  for (; d.getTime() <= last; d.setDate(d.getDate() + 1)) {
     days.add(join(sessionsRoot(), String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')))
   }
   return [...days].filter((d) => existsSync(d))
