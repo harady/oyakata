@@ -718,6 +718,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Use the file on disk': 'ディスクのほうを取る',
   'Keep my edits (overwrite)': 'ここでの変更を残す（上書き）',
   'Try again': 'もう一度',
+  'This page could not be loaded.': 'このページを読み込めませんでした。',
   'This file is not text.': 'このファイルは文字のファイルではありません。',
   'This file is too large to open here.': 'このファイルは大きすぎて、ここでは開けません。',
   'This file cannot be read.': 'このファイルは読めません。',
