@@ -533,7 +533,7 @@ function UsageDataSetting({ enabled, update }: { enabled: boolean; update: Updat
       </label>
       <p className="hint setting-note">{block === 'environment' ? t('An environment variable has turned off collection.')
         : block === 'build' ? t('This build or test run does not send usage counts.')
-        : t('Sends daily feature and failure counts and, in hours with activity, a sign that the app is in use, with a random installation ID, to PostHog in the EU, which works out your approximate location. No conversation content is included.')}</p>
+        : t('Sends daily feature and failure counts and, in hours with activity, a sign that the app is in use, with a random installation ID, to PostHog in the EU, which works out your approximate location from the connection and does not keep the IP address. No conversation content is included.')}</p>
     </section>
   )
 }
