@@ -4,11 +4,22 @@
 // what the main process has waiting (timers and the like) and how long it was held up, and the
 // page's elements and event listeners. At the end it says what kept growing. Windows only.
 //
+// Each time it also measures what the person feels: how soon a key shows in a chat's box, and in
+// a terminal (the agent echoes it: the whole way through the session host and back), and how soon
+// another workbench, a session picked in the sidebar, or another tab in a pane is shown. Run with
+// fewer sessions (`--sessions 2 --per-bench 1`) to compare: what grows faster than the number of
+// sessions is what to look at. `--profile-seconds` records where the page's time goes, after each
+// sample, while the work goes on (page-<minutes>.cpuprofile, for the browser's profiler).
+//
 // No real agent is started. It runs for hours, so it takes no turn among the checks (turn.mjs):
 // run it on a computer that has the time. A file named `stop` in the output folder ends it early.
 //
 //   pnpm build && node e2e/perf-soak.mjs [--hours 6] [--sample-seconds 300] [--message-seconds 5] [--out <folder>]
+//     [--sessions 20] [--per-bench 4] [--tabs] [--profile-seconds 0]
 //   node e2e/perf-soak.mjs --report <output folder>     (the table again, from what was written)
+//
+// Sessions alternate chat, terminal, chat… and fill the workbenches `--per-bench` at a time. With
+// `--tabs`, the last two of each workbench share a pane, as tabs.
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
@@ -36,11 +47,17 @@ const MESSAGE_MS = Number(option('message-seconds', '5')) * 1000
 // Between sessions, under the app's limit of five a minute.
 const MAIL_MS = 15_000
 const SWITCH_MS = 120_000
-const BENCHES = 5
+const SESSIONS = Number(option('sessions', '20'))
+const PER_BENCH = Number(option('per-bench', '4'))
+const BENCHES = Math.ceil(SESSIONS / PER_BENCH)
+const TABS = process.argv.includes('--tabs')
+const PROFILE_MS = Number(option('profile-seconds', '0')) * 1000
 const out = resolve(option('out', join(appDir, '../..', '.scratch', 'soak')))
 if (!(HOURS > 0 && SAMPLE_MS > 0 && MESSAGE_MS > 0)) throw new Error('Hours and intervals must be above zero.')
+if (!(Number.isInteger(SESSIONS) && SESSIONS >= 1 && Number.isInteger(PER_BENCH) && PER_BENCH >= 1 && PROFILE_MS >= 0)) throw new Error('Sessions and sessions to a workbench must be whole numbers above zero.')
 mkdirSync(out, { recursive: true })
 for (const name of ['samples.jsonl', 'stop']) rmSync(join(out, name), { force: true })
+writeFileSync(join(out, 'setup.json'), JSON.stringify({ sessions: SESSIONS, perBench: PER_BENCH, benches: BENCHES, tabs: TABS, hours: HOURS, sampleSeconds: SAMPLE_MS / 1000, messageSeconds: MESSAGE_MS / 1000, profileSeconds: PROFILE_MS / 1000 }))
 
 // A prefix of its own: the checks end what they find left over under theirs.
 const userData = mkdtempSync(join(tmpdir(), 'oyakata-soak-'))
@@ -140,6 +157,11 @@ if (args.includes('-p')) {
   let buf = ''
   let pasted = ''
   process.stdin.on('data', async (d) => {
+    // A key typed (not pasted) shows, as in a shell: the measure of how soon it does.
+    if (!buf.includes('\\x1b[200~') && /^[\\x20-\\x7e]+$/.test(d)) {
+      process.stdout.write(d)
+      return
+    }
     buf += d
     if (buf.includes('\\x1b[200~') && !buf.includes('\\x1b[201~')) return
     const end = buf.indexOf('\\x1b[201~')
@@ -172,16 +194,32 @@ if (args.includes('-p')) {
 `,
 )
 
-// Each workbench holds two chats and two terminals side by side.
+// Each workbench holds chats and terminals side by side, by turns (with --tabs, the last two of
+// one share a pane).
 const sessions = []
+const benchOf = new Map()
+/** The sessions each workbench shows at first (a pane's first tab), and the pairs of tabs. */
+const shownAt = Array.from({ length: BENCHES }, () => [])
+const tabPairs = []
 const workbenches = Array.from({ length: BENCHES }, (_, b) => {
-  const panes = [0, 1, 2, 3].map((p) => {
-    const chat = p < 2
+  const ids = []
+  for (let p = 0; p < PER_BENCH && sessions.length < SESSIONS; p++) {
+    const chat = sessions.length % 2 === 0
     const id = `s_${b}_${p}`
-    sessions.push({ id, vendor: 'claude', cwd: work, title: `${chat ? 'Chat' : 'Term'} ${b + 1}${p % 2 ? 'b' : 'a'}`, createdAt: sessions.length + 1, ...(chat ? { view: 'chat', chatOnly: true } : {}) })
-    return { kind: 'pane', id: `p_${b}_${p}`, sessionId: id }
-  })
-  return { id: `wb_${b}`, name: `Bench ${b + 1}`, layout: { kind: 'split', id: `sp_${b}`, direction: 'row', sizes: [0.25, 0.25, 0.25, 0.25], children: panes } }
+    sessions.push({ id, vendor: 'claude', cwd: work, title: `${chat ? 'Chat' : 'Term'} ${b + 1}${'abcdefghijklmnopqrstuvwxyz'[p] ?? p}`, createdAt: sessions.length + 1, ...(chat ? { view: 'chat', chatOnly: true } : {}) })
+    benchOf.set(id, b)
+    ids.push(id)
+  }
+  const shared = TABS && ids.length >= 3 ? ids.slice(-2) : null
+  const own = shared ? ids.slice(0, -2) : ids
+  const panes = own.map((id) => ({ kind: 'pane', id: `p_${id}`, sessionId: id }))
+  if (shared) {
+    panes.push({ kind: 'pane', id: `p_${shared[0]}`, sessionId: shared[0], tabs: shared })
+    tabPairs.push(shared.map((id) => sessions.find((s) => s.id === id)))
+  }
+  shownAt[b] = panes.map((pane) => sessions.find((s) => s.id === pane.sessionId))
+  const layout = panes.length === 1 ? panes[0] : { kind: 'split', id: `sp_${b}`, direction: 'row', sizes: panes.map(() => 1 / panes.length), children: panes }
+  return { id: `wb_${b}`, name: `Bench ${b + 1}`, layout }
 })
 writeFileSync(
   join(userData, 'state.json'),
@@ -236,10 +274,163 @@ try {
     await page.locator('.workbench', { hasText: `Bench ${b + 1}` }).first().click()
     bench = b
   }
+  /** The pane showing a session (or, with `anyTab`, holding it in a tab). */
+  const paneOf = (title, anyTab = false) => page.locator('.pane').filter({ has: page.locator(anyTab ? '.tab .tab-title' : '.tab.on .tab-title', { hasText: new RegExp(`^${title}$`) }) })
+  /**
+   * Waits for the sessions named to be shown, each drawn (a chat, or a terminal with something on
+   * it), to the frame: the milliseconds since `from` (performance.now() here).
+   */
+  const shownBy = async (titles, from) => {
+    await page.waitForFunction(
+      (titles) =>
+        titles.every((title) => {
+          const pane = [...document.querySelectorAll('.pane')].find(
+            (p) => p.checkVisibility() && [...p.querySelectorAll('.tab.on .tab-title')].some((e) => e.textContent.trim() === title),
+          )
+          if (!pane) return false
+          const rows = pane.querySelector('.xterm-rows')
+          return rows ? rows.checkVisibility() && rows.textContent.trim().length > 0 : !!pane.querySelector('.chat')?.checkVisibility()
+        }),
+      titles,
+      { polling: 'raf', timeout: 30_000 },
+    )
+    return performance.now() - from
+  }
+  const middle = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
+
+  /** Keys typed into a chat's box: from each key going down to the frame that shows it. Left empty. */
+  const chatKeys = async (s) => {
+    const box = paneOf(s.title).locator('.chat').getByRole('textbox')
+    await box.click()
+    await box.evaluate((el) => {
+      const state = (window.__keys = { times: [], downAt: 0 })
+      state.down = () => (state.downAt = performance.now())
+      state.input = () => {
+        const from = state.downAt
+        requestAnimationFrame(() => state.times.push(performance.now() - from))
+      }
+      el.addEventListener('keydown', state.down, true)
+      el.addEventListener('input', state.input)
+      state.stop = () => {
+        el.removeEventListener('keydown', state.down, true)
+        el.removeEventListener('input', state.input)
+      }
+    })
+    await page.keyboard.type('the quick brown fox jumps over the lazy dog', { delay: 40 })
+    await wait(300)
+    const times = await page.evaluate(() => {
+      window.__keys.stop()
+      return window.__keys.times
+    })
+    await page.keyboard.press('Control+A')
+    await page.keyboard.press('Backspace')
+    return times.length ? { middle: middle(times), slowest: Math.max(...times) } : null
+  }
+
+  /**
+   * Keys typed into a terminal, one at a time: from the key going down to the frame that shows the
+   * agent's echo of it. A mark of this sample's own comes first, so that what an earlier one left
+   * on the screen is not taken for it.
+   */
+  let marks = 0
+  const terminalKeys = async (s) => {
+    const pane = paneOf(s.title)
+    await pane.locator('.xterm-screen').click()
+    const mark = `K${++marks}x`
+    await page.keyboard.type(mark, { delay: 30 })
+    await pane.locator('.xterm-rows').getByText(mark).first().waitFor({ timeout: 10_000 })
+    await pane.evaluate((el) => {
+      const rows = el.querySelector('.xterm-rows')
+      const keys = el.querySelector('.xterm-helper-textarea')
+      const state = (window.__echo = { expected: '', downAt: 0, times: [] })
+      const look = () => {
+        if (!state.downAt || !rows.textContent.includes(state.expected)) return
+        const from = state.downAt
+        state.downAt = 0
+        requestAnimationFrame(() => state.times.push(performance.now() - from))
+      }
+      const observer = new MutationObserver(look)
+      observer.observe(rows, { childList: true, subtree: true, characterData: true })
+      state.down = () => (state.downAt = performance.now())
+      keys.addEventListener('keydown', state.down, true)
+      state.stop = () => {
+        observer.disconnect()
+        keys.removeEventListener('keydown', state.down, true)
+      }
+    })
+    let typed = mark
+    let failed = 0
+    for (const key of 'abcdefghijkl') {
+      typed += key
+      await page.evaluate((expected) => (window.__echo.expected = expected), typed)
+      await page.keyboard.press(key)
+      const shown = await page.waitForFunction((n) => window.__echo.times.length >= n, typed.length - mark.length - failed, { timeout: 10_000 }).catch(() => null)
+      if (!shown) failed++
+    }
+    const times = await page.evaluate(() => {
+      window.__echo.stop()
+      return window.__echo.times
+    })
+    return { middle: times.length ? middle(times) : null, slowest: times.length ? Math.max(...times) : null, notShown: failed }
+  }
+
+  /** Each measure of what the person feels, from the workbench shown (it ends on another). */
+  const feel = async () => {
+    const result = {}
+    const chat = sessions.find((s) => s.chatOnly)
+    const terminal = sessions.find((s) => !s.chatOnly)
+    if (chat) {
+      await show(benchOf.get(chat.id))
+      await wait(1000)
+      result.chatKey = await chatKeys(chat)
+    }
+    if (terminal) {
+      await show(benchOf.get(terminal.id))
+      await wait(1000)
+      result.terminalKey = await terminalKeys(terminal)
+    }
+    // Another workbench, from its entry in the sidebar.
+    if (BENCHES > 1) {
+      const to = (bench + 1) % BENCHES
+      const from = performance.now()
+      await page.locator('.workbench', { hasText: `Bench ${to + 1}` }).first().click({ force: true })
+      result.switchBenchMs = await shownBy(shownAt[to].map((s) => s.title), from)
+      bench = to
+    }
+    // A session on another workbench, picked in the sidebar: its workbench is shown.
+    if (BENCHES > 1) {
+      const target = shownAt[(bench + 1) % BENCHES][0]
+      const from = performance.now()
+      await page.locator(`.sidebar .session[data-session-id="${target.id}"]`).click({ force: true })
+      result.switchSessionMs = await shownBy([target.title], from)
+      bench = benchOf.get(target.id)
+    }
+    // The other tab of a pane, and back.
+    const pair = tabPairs.find(([s]) => benchOf.get(s.id) === bench) ?? tabPairs[0]
+    if (pair) {
+      if (benchOf.get(pair[0].id) !== bench) await show(benchOf.get(pair[0].id))
+      await wait(500)
+      const [first, second] = pair
+      let from = performance.now()
+      await tabOf(second).click({ force: true })
+      result.switchTabMs = await shownBy([second.title], from)
+      await wait(500)
+      from = performance.now()
+      await tabOf(first).click({ force: true })
+      result.switchTabBackMs = await shownBy([first.title], from)
+    }
+    return result
+  }
+  const tabOf = (s) => paneOf(s.title, true).locator('.tab', { hasText: s.title }).first()
   // Every session is shown once, so that each agent has started.
   for (let b = 0; b < BENCHES; b++) {
     await show(b)
     await wait(5000)
+    for (const [first, second] of tabPairs.filter(([s]) => benchOf.get(s.id) === b)) {
+      await tabOf(second).click()
+      await wait(3000)
+      await tabOf(first).click()
+    }
   }
   await show(0)
   const terminals = sessions.filter((s) => !s.chatOnly)
@@ -260,12 +451,18 @@ try {
   }
   // Messages between sessions, to each in turn. The app lets only a few through a minute, so
   // they come seldom; the terminals take turns sending, never to itself.
+  let skipped = 0
   const sendNext = async () => {
-    const count = sent + refused
+    const count = sent + refused + skipped
     // Half a round away from what is being typed.
-    const to = sessions[(count + sessions.length / 2) % sessions.length]
+    const to = sessions[(count + Math.floor(sessions.length / 2)) % sessions.length]
     const next = terminals[count % terminals.length]
-    const from = next.id === to.id ? terminals[(count + 1) % terminals.length] : next
+    const from = next?.id === to.id ? terminals[(count + 1) % terminals.length] : next
+    // With one terminal or none, none can send to it.
+    if (!from || from.id === to.id) {
+      skipped++
+      return
+    }
     const args = ['session', 'send', '--to', to.title, `Message ${count + 1}: look at the next module and tidy it.`]
     // Each session has an address of its own to ask the command at.
     const answer = await fetch(readFileSync(urlOf(from), 'utf8'),{ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: from.id, cwd: work, args }), signal: AbortSignal.timeout(30_000) })
@@ -314,6 +511,8 @@ try {
       if (before) g.cpu += (Math.max(0, p.cpuSeconds - (was ?? 0)) / ((at - before.at) / 1000)) * 100
     }
     before = { at, processes: new Map(processes.map((p) => [`${p.pid}:${p.started}`, p.cpuSeconds])) }
+    // After the numbers above, so that they stay as they were measured before this was added.
+    const felt = await feel().catch((error) => ({ error: String(error?.message ?? error).slice(0, 300) }))
     const conversations = join(claudeConfig, 'projects', 'soak-project')
     const line = {
       minutes: (at - started) / 60_000,
@@ -327,10 +526,31 @@ try {
       main: { heapMb: main.heapMb, waiting: main.waiting, delayP99Ms: main.delayP99Ms, delayMaxMs: main.delayMaxMs },
       page: { heapMb: page_.JSHeapUsedSize / 1048576, elements: page_.Nodes, listeners: page_.JSEventListeners, documents: page_.Documents },
       groups,
+      feel: felt,
     }
     appendFileSync(join(out, 'samples.jsonl'), JSON.stringify(line) + '\n')
     const total = Object.entries(groups).filter(([k]) => k !== 'agent').reduce((n, [, g]) => n + g.privateMb, 0)
+    const ms = (n) => (typeof n === 'number' ? `${Math.round(n)} ms` : '-')
     console.log(`${new Date(at).toISOString()} ${line.minutes.toFixed(0)} min: ${Math.round(total)} MB private without the agents, ${typed} typed, ${sent} sent, ${line.turns} turns, ${refused} refused`)
+    console.log(
+      felt.error
+        ? `  could not measure what is felt: ${felt.error}`
+        : `  keys: chat ${ms(felt.chatKey?.middle)} (slowest ${ms(felt.chatKey?.slowest)}), terminal ${ms(felt.terminalKey?.middle)} (slowest ${ms(felt.terminalKey?.slowest)}); switch: workbench ${ms(felt.switchBenchMs)}, session ${ms(felt.switchSessionMs)}, tab ${ms(felt.switchTabMs)}`,
+    )
+  }
+
+  /** Where the page's time goes for a while, as the work goes on: for the browser's profiler. */
+  let profiling = null
+  const startProfile = async (minutes) => {
+    await cdp.send('Profiler.enable')
+    await cdp.send('Profiler.setSamplingInterval', { interval: 500 })
+    await cdp.send('Profiler.start')
+    profiling = { until: Date.now() + PROFILE_MS, minutes }
+  }
+  const stopProfile = async () => {
+    const { profile } = await cdp.send('Profiler.stop')
+    writeFileSync(join(out, `page-${Math.round(profiling.minutes)}.cpuprofile`), JSON.stringify(profile))
+    profiling = null
   }
 
   const started = Date.now()
@@ -340,9 +560,12 @@ try {
   let nextMail = started
   let nextSwitch = started + SWITCH_MS
   while (Date.now() < end && ended === null && !existsSync(join(out, 'stop'))) {
+    if (profiling && Date.now() >= profiling.until) await stopProfile()
     if (Date.now() >= nextSample) {
+      if (profiling) await stopProfile()
       await sample()
       nextSample += SAMPLE_MS
+      if (PROFILE_MS > 0) await startProfile((Date.now() - started) / 60_000)
     }
     if (Date.now() >= nextSwitch) {
       await show((bench + 1) % BENCHES)
@@ -356,9 +579,10 @@ try {
       await sendNext()
       nextMail = Date.now() + MAIL_MS
     }
-    await wait(Math.max(100, Math.min(nextSample, nextMessage, nextMail, nextSwitch, end) - Date.now()))
+    await wait(Math.max(100, Math.min(nextSample, nextMessage, nextMail, nextSwitch, end, profiling?.until ?? Infinity) - Date.now()))
   }
   if (ended !== null) throw new Error(`The app ended during the measure: ${ended}`)
+  if (profiling) await stopProfile()
   await sample()
 } catch (error) {
   appendFileSync(join(out, 'errors.log'), `${new Date().toISOString()} ${error?.stack ?? error}\n`)
@@ -448,6 +672,20 @@ function report(folder) {
   add('page: elements', (s) => s.page.elements)
   add('page: event listeners', (s) => s.page.listeners)
   add('conversations MB (written by the stand-ins)', (s) => s.conversationMb)
+  // What the person feels (runs from before it was measured have none).
+  for (const [name, read] of [
+    ['feel: key in a chat, middle ms', (s) => s.feel?.chatKey?.middle],
+    ['feel: key in a chat, slowest ms', (s) => s.feel?.chatKey?.slowest],
+    ['feel: key in a terminal, middle ms', (s) => s.feel?.terminalKey?.middle],
+    ['feel: key in a terminal, slowest ms', (s) => s.feel?.terminalKey?.slowest],
+    ['feel: keys in a terminal not shown', (s) => s.feel?.terminalKey?.notShown],
+    ['feel: another workbench ms', (s) => s.feel?.switchBenchMs],
+    ['feel: a session from the sidebar ms', (s) => s.feel?.switchSessionMs],
+    ['feel: another tab ms', (s) => s.feel?.switchTabMs],
+    ['feel: back to the first tab ms', (s) => s.feel?.switchTabBackMs],
+  ]) {
+    if (all.some((s) => typeof read(s) === 'number')) add(name, read)
+  }
 
   const middle = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
   const slope = (points) => {
@@ -458,20 +696,36 @@ function report(folder) {
     return spread ? points.reduce((n, p) => n + (p[0] - x) * (p[1] - y), 0) / spread : 0
   }
   const show = (n) => (Math.abs(n) >= 100 ? n.toFixed(0) : n.toFixed(1))
-  const fifth = Math.max(1, Math.floor(samples.length / 5))
   const rows = []
   for (const [name, read] of metrics) {
-    const start = middle(samples.slice(0, fifth).map(read))
-    const finish = middle(samples.slice(-fifth).map(read))
-    const points = samples.map((s) => [s.minutes / 60, read(s)])
+    // Only the samples that have it (one that could not be measured has none).
+    const these = samples.filter((s) => typeof read(s) === 'number')
+    if (!these.length) continue
+    const fifth = Math.max(1, Math.floor(these.length / 5))
+    const start = middle(these.slice(0, fifth).map(read))
+    const finish = middle(these.slice(-fifth).map(read))
+    const points = these.map((s) => [s.minutes / 60, read(s)])
     const perHour = slope(points)
     const later = slope(points.slice(Math.floor(points.length / 2)))
-    const rising = samples.length >= 6 && finish - start > Math.max(Math.abs(start) * 0.1, 2) && later > 0
+    const rising = these.length >= 6 && finish - start > Math.max(Math.abs(start) * 0.1, 2) && later > 0
     rows.push(`| ${name} | ${show(start)} | ${show(finish)} | ${show(perHour)} | ${show(later)} | ${rising ? 'rising' : ''} |`)
   }
   const last = all.at(-1)
+  const setupFile = join(folder, 'setup.json')
+  const setup = existsSync(setupFile) ? JSON.parse(readFileSync(setupFile, 'utf8')) : null
+  const worst = [...metrics]
+    .filter(([name]) => name.startsWith('feel: ') && name.endsWith(' ms'))
+    .map(([name, read]) => {
+      const values = all.map(read).filter((v) => typeof v === 'number')
+      return values.length ? `${name.slice(6, -3)} ${show(Math.max(...values))}` : null
+    })
+    .filter(Boolean)
+  const notMeasured = all.filter((s) => s.feel?.error).length
   return [
     `Soak: ${(length / 60).toFixed(1)} h, ${all.length} samples (the first ${warm.toFixed(0)} min left out), ${last.typed} messages typed, ${last.sent} sent between sessions, ${last.refused} refused, ${last.turns} turns finished, ${last.pageErrors} page errors.`,
+    ...(setup ? [`${setup.sessions} sessions, ${setup.perBench} to a workbench (${setup.benches} workbenches)${setup.tabs ? ', the last two of each in tabs' : ''}.`] : []),
+    ...(worst.length ? [`Slowest of every sample, in ms: ${worst.join(', ')}.`] : []),
+    ...(notMeasured ? [`What is felt could not be measured in ${notMeasured} samples (see samples.jsonl).`] : []),
     '',
     '| What | Start | End | Per hour | Per hour, second half | |',
     '| --- | ---: | ---: | ---: | ---: | --- |',
