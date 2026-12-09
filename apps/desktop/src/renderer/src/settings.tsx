@@ -146,13 +146,16 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'archive-finished-pull-requests': 'Archive when the pull request is finished',
     'repository-preferences': ['Repository preferences', 'Create worktrees from', 'Sidebar badge'],
     'worktree-setup': 'Setup command for new worktrees',
+    'github-budget': 'GitHub API budget',
   },
   agents: {
     ...Object.fromEntries(VENDORS.map((v) => [`agent-${v.id}`, vendorProgram(v.id)])),
     'allow-skipping-permissions': ['Permissions', 'Allow agents to run without asking'],
     'agent-status-hooks': 'Agent status hooks',
     'compact-idle-claude': ['Compact idle Claude conversations', 'Compact'],
+    'claude-prompt-suggestions': 'Suggest the next message in Claude Code chats',
     'other-agents': 'Other agents',
+    'agent-add': 'Add your own',
     'project-tools': ['Project tools', 'MCP servers', 'Skills', 'Plugins'],
   },
   phone: { phone: 'Open Oyakata on the phone' },
@@ -761,7 +764,7 @@ function GitHubBudgetSetting() {
     }
   }
   const names = { core: 'REST', graphql: 'GraphQL', search: t('Search') }
-  return <div className="setting">
+  return <div className="setting" {...settingTarget('github-budget')}>
     <span className="setting-name">{t('GitHub API budget')}</span>
     <div>
       <button type="button" disabled={loading} onClick={() => void load()}>{t(loading ? 'Loading…' : 'Check budget')}</button>
