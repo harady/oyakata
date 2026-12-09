@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { renameInTime, renameSyncInTime } from './main/fileInPlace.ts'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeFileInPlaceSync } from './main/fileInPlace.ts'
 
 const busy = (): Error => Object.assign(new Error('busy'), { code: 'EPERM' })
 
@@ -47,4 +50,66 @@ test('a write overtaken by a newer one stops trying', async () => {
   const r = busyFor(Infinity)
   await renameInTime('a-file-not-there', 'b', () => false, async () => r.once())
   assert.equal(r.calls(), 1)
+})
+
+/** A folder of its own for one test, removed after. */
+function withFolder(run: (dir: string) => void): void {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-inplace-'))
+  try {
+    run(dir)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+test('a saved file is whole after a write, and a leftover half file does not hurt the next one', () => {
+  withFolder((dir) => {
+    const file = join(dir, 'state.json')
+    writeFileSync(`${file}.tmp`, '{"half":')
+    writeFileInPlaceSync(file, '{"whole":true}')
+    assert.deepEqual(readJsonKeepingUnreadable(file), { whole: true })
+    assert.equal(existsSync(`${file}.tmp`), false)
+  })
+})
+
+test('a crash while writing leaves the old file as it was', () => {
+  withFolder((dir) => {
+    const file = join(dir, 'state.json')
+    writeFileInPlaceSync(file, '{"old":true}')
+    // The app went down after the half file was written, before it was put in place.
+    writeFileSync(`${file}.tmp`, '{"new":tru')
+    assert.deepEqual(readJsonKeepingUnreadable(file), { old: true })
+  })
+})
+
+test('a file that is cut off, empty or not JSON is put aside, not written over', () => {
+  for (const [name, text] of [['cut', '{"sessions":[{"id":"a"'], ['empty', ''], ['text', 'not json at all']] as const) {
+    withFolder((dir) => {
+      const file = join(dir, `${name}.json`)
+      writeFileSync(file, text)
+      assert.equal(readJsonKeepingUnreadable(file), null)
+      assert.equal(existsSync(file), false)
+      assert.equal(readFileSync(`${file}.unreadable`, 'utf8'), text)
+      // The next save starts a new file and leaves the kept one alone.
+      writeFileInPlaceSync(file, '{"fresh":1}')
+      assert.deepEqual(readJsonKeepingUnreadable(file), { fresh: 1 })
+      assert.equal(readFileSync(`${file}.unreadable`, 'utf8'), text)
+    })
+  }
+})
+
+test('no file is none, and a file with a byte order mark is read', () => {
+  withFolder((dir) => {
+    assert.equal(readJsonKeepingUnreadable(join(dir, 'none.json')), null)
+    const file = join(dir, 'bom.json')
+    writeFileSync(file, '﻿{"a":1}')
+    assert.deepEqual(readJsonKeepingUnreadable(file), { a: 1 })
+    assert.equal(existsSync(`${file}.unreadable`), false)
+  })
+})
+
+test('a write that fails (the folder is gone) says so and leaves no half file', () => {
+  withFolder((dir) => {
+    assert.throws(() => writeFileInPlaceSync(join(dir, 'missing', 'state.json'), '{}'))
+  })
 })

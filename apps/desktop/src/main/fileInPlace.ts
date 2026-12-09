@@ -7,7 +7,7 @@
 // again a few times, a little later each time. Only on a failure: nothing runs in the background.
 
 import { rename, unlink } from 'node:fs/promises'
-import { renameSync, unlinkSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 
 /** Whether a failed rename is one a moment later may not meet. */
 export function isBusy(err: unknown): boolean {
@@ -63,5 +63,50 @@ export function renameSyncInTime(from: string, to: string, doRename: (from: stri
       }
       pause(30 * 2 ** tries)
     }
+  }
+}
+
+/**
+ * Writes a small file so that a crash (or a full disk) never leaves half of it: the text goes to
+ * a file of its own name first, and that one is put in place only when it is whole.
+ */
+export function writeFileInPlaceSync(file: string, text: string): void {
+  const part = `${file}.tmp`
+  try {
+    writeFileSync(part, text, 'utf8')
+  } catch (err) {
+    try {
+      unlinkSync(part)
+    } catch {
+      // Not there.
+    }
+    throw err
+  }
+  renameSyncInTime(part, file)
+}
+
+/**
+ * What a JSON file holds: null when there is none. A file that is there but is not JSON (cut off
+ * by a crash, empty, written over) is put aside as its name with `.unreadable` added, not left
+ * for the next write to replace, so what was in it can still be got back by hand. A file that
+ * could not be read at all (busy, no rights) is left where it is.
+ */
+export function readJsonKeepingUnreadable(file: string): unknown {
+  if (!existsSync(file)) return null
+  let text: string
+  try {
+    text = readFileSync(file, 'utf8')
+  } catch {
+    return null
+  }
+  try {
+    return JSON.parse(text.replace(/^﻿/, ''))
+  } catch {
+    try {
+      renameSync(file, `${file}.unreadable`)
+    } catch {
+      // Left as it is.
+    }
+    return null
   }
 }
