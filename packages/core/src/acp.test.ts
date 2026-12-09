@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {
   acpAgentArgs,
   acpCarriesPermission,
+  acpLiveChange,
   acpSessionConfig,
   acpSetConfigLine,
   acpApproval,
@@ -152,6 +153,24 @@ test('which permission modes a chat run over ACP can carry', () => {
   for (const p of ['acceptEdits', 'plan', 'auto', 'bypassPermissions']) assert.equal(acpCarriesPermission('antigravity', p), true)
   // Agents not run over ACP are not limited here.
   assert.equal(acpCarriesPermission('claude', 'plan'), true)
+})
+
+test('a running ACP chat takes a new model, effort or mode at once where it can, and is started again where not', () => {
+  // Antigravity: config options and session modes, as it is given them as it opens.
+  assert.deepEqual(acpLiveChange('antigravity', { model: 'a' }, { model: 'b', effort: 'low' }), {
+    config: [{ configId: 'model', value: 'b' }, { configId: 'thought_level', value: 'low' }],
+  })
+  assert.deepEqual(acpLiveChange('antigravity', { permission: 'plan' }, { permission: 'acceptEdits' }), { config: [], mode: 'accept-edits' })
+  assert.deepEqual(acpLiveChange('antigravity', { permission: 'auto' }, {}), { config: [], mode: 'default' })
+  assert.deepEqual(acpLiveChange('antigravity', undefined, { permission: 'plan', model: 'm' }), { config: [{ configId: 'model', value: 'm' }], mode: 'plan' })
+  // Never asking is a start flag; a cleared model or effort has no name to set.
+  assert.equal(acpLiveChange('antigravity', {}, { permission: 'bypassPermissions' }), null)
+  assert.equal(acpLiveChange('antigravity', { permission: 'bypassPermissions' }, { permission: 'plan' }), null)
+  assert.equal(acpLiveChange('antigravity', { model: 'a' }, {}), null)
+  assert.equal(acpLiveChange('antigravity', { effort: 'low' }, {}), null)
+  // Grok Build takes them as flags only.
+  assert.equal(acpLiveChange('grok', { model: 'a' }, { model: 'b' }), null)
+  assert.equal(acpLiveChange('claude', { model: 'a' }, { model: 'b' }), null)
 })
 
 test('the model and effort an ACP chat sets once its session is open', () => {

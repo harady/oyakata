@@ -253,8 +253,10 @@ export function SessionOptionsChips(props: {
   const apply = (next: LaunchOptions, permissionChosen = false) => {
     if (sameLaunchOptions(next, session.launch)) return true
     // A chat-only session takes a new model or permission mode as it runs (Claude Code at once,
-    // Codex with its next turn), so nothing is cut off.
-    const live = usesClaudeStream(session) ? claudeStreamLiveChange(session.launch, next) !== null : usesCodexAppServer(session) && codexTurnOverrides(session.launch, next) !== null
+    // Codex with its next turn), so nothing is cut off. A chat over ACP takes what its agent can at
+    // once and is started again with the rest only once the turn has ended (see restartAfterTurn).
+    const live = usesAcp(session) ||
+      (usesClaudeStream(session) ? claudeStreamLiveChange(session.launch, next) !== null : usesCodexAppServer(session) && codexTurnOverrides(session.launch, next) !== null)
     if (running && !live && BUSY.includes(status) && !confirm(t('The agent is in the middle of a turn. Restart it now with this change? The turn will stop.'))) {
       return false
     }

@@ -19,6 +19,8 @@ import {
   forkCodexChat,
   claudeStreamLiveChange,
   codexTurnOverrides,
+  acpLiveChange,
+  usesAcp,
   usesCodexAppServer,
   runsChatOnly,
   usesClaudeStream,
@@ -1131,6 +1133,14 @@ export function App() {
       const nextTurn = restart && usesCodexAppServer(session) ? codexTurnOverrides(session.launch, launch) : null
       if (nextTurn) {
         void window.oyakata.codexSetTurnOptions(session.id, nextTurn).then((ok) => !ok && terminals.restart(next))
+        return
+      }
+      // A chat over ACP takes what its agent can as it runs (Antigravity's model, effort and modes);
+      // anything else waits for the turn under way to end, rather than stopping it.
+      if (restart && usesAcp(session)) {
+        const change = acpLiveChange(session.vendor, session.launch, launch)
+        if (change) void window.oyakata.acpSetOptions(session.id, change).then((ok) => !ok && terminals.restartAfterTurn(next))
+        else terminals.restartAfterTurn(next)
         return
       }
       // The stored conversation is kept, so the restart resumes it with the new options.

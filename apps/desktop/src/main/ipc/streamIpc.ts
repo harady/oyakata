@@ -1,7 +1,7 @@
 import { app, type IpcMain } from 'electron'
-import { type ChatAttachment, cleanCodexTurnOverrides, cleanStartingPoint, isPersonsPrompt, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
+import { acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexTurnOverrides, cleanStartingPoint, isPersonsPrompt, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
 import type { CodexSideQuestion } from '../../shared/api'
-import { acpCancel, acpSend } from '../acpSessions'
+import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
 import { appState } from '../appState'
 import { delegated } from '../attention'
 import { streamInterrupt, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
@@ -49,6 +49,24 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const model = c.model === null ? null : isValidOptionValue(c.model) ? c.model : undefined
     const permission = typeof c.permission === 'string' && /^[A-Za-z]{1,40}$/.test(c.permission) ? c.permission : undefined
     return streamSetOptions(sessionId, { ...(model !== undefined ? { model } : {}), ...(permission ? { permission } : {}) })
+  })
+  // A running ACP chat's new model, effort or mode (see acpLiveChange): only the option IDs and modes
+  // its agent takes as it runs.
+  ipcMain.handle('acp:set-options', (_e, sessionId: unknown, change: unknown) => {
+    if (typeof sessionId !== 'string' || chatKind(sessionId) !== 'acp' || !change || typeof change !== 'object') return false
+    const vendor = parseState(appState())?.sessions.find((s) => s.id === sessionId)?.vendor
+    if (!vendor) return false
+    const { config, mode } = change as { config?: unknown; mode?: unknown }
+    const ids = acpLiveConfigIds(vendor)
+    const items: unknown[] = Array.isArray(config) ? config.slice(0, 4) : []
+    const clean = items.filter((c): c is { configId: string; value: string } => {
+      const { configId, value } = (c ?? {}) as { configId?: unknown; value?: unknown }
+      return typeof configId === 'string' && ids.includes(configId) && isValidOptionValue(value)
+    })
+    if (clean.length !== items.length) return false
+    if (mode !== undefined && (typeof mode !== 'string' || !acpLiveModes(vendor).includes(mode))) return false
+    if (!clean.length && mode === undefined) return false
+    return acpSetOptions(sessionId, { config: clean.map((c) => ({ configId: c.configId, value: c.value })), ...(typeof mode === 'string' ? { mode } : {}) })
   })
   ipcMain.handle('codex:set-turn-options', (_e, sessionId: unknown, overrides: unknown) => typeof sessionId === 'string' && codexServerSetTurnOptions(sessionId, cleanCodexTurnOverrides(overrides)))
   ipcMain.handle('codex:side-question', async (event, req: CodexSideQuestion) => {
