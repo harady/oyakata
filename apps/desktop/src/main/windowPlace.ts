@@ -6,10 +6,10 @@
 // quits are.
 
 import { app, screen, type BrowserWindow } from 'electron'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { restoreWindows, type KeptWindow, type WindowPlace } from '@oyakata/core'
-import { renameSyncInTime } from './fileInPlace'
+import { readJsonKeepingUnreadable, renameSyncInTime } from './fileInPlace'
 
 const file = (): string => join(app.getPath('userData'), 'window.json')
 
@@ -29,7 +29,7 @@ let timer: ReturnType<typeof setTimeout> | undefined
 export function windowsToOpen(): KeptWindow[] {
   let raw: unknown = null
   try {
-    raw = JSON.parse(readFileSync(file(), 'utf8'))
+    raw = readJsonKeepingUnreadable(file())
   } catch {
     // First launch, or an unreadable file: one window of the default size, centered.
   }
