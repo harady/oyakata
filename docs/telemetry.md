@@ -59,7 +59,7 @@ The request sends no cookies. Its HTTP headers are the ones the app's runtime pu
 
 `in_use` is sent when Oyakata starts, and after that at the first activity of each clock hour (UTC): a click, a key press or scrolling in one of its windows, or an agent starting, continuing or finishing work. Moving the pointer over a window does not count, and nothing about what was done is sent. An hour with no activity, or one that passed unsent because the computer slept or was offline, is not sent.
 
-`first_start` is sent at once, the first time a new installation is started: once for an installation, so not after an update, a reinstall that kept the data folder, or turning the counts off and on again. If it cannot be sent, it is tried again like a day. It leaves before you can reach the switch in Settings; to send nothing at all, set one of the variables above before the first start.
+`first_start` is sent at once, the first time a new installation is started: once for an installation, so not after an update, a reinstall that kept the data folder, or turning the counts off and on again. If it cannot be sent, it is tried again like a day. It, and the first `in_use`, leave before you can reach the switch in Settings; to send nothing at all, set one of the variables above before the first start.
 
 A day's counts (`usage_day`) are sent once it is over (UTC): when Oyakata is first started on a later day, or, if it was left running, shortly after midnight. Today's counts never leave the computer today. Days that could not be sent go together in one later request, tried at the next start and every 15 minutes while running; at most the latest 30 such days are kept.
 
