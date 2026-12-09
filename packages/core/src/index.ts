@@ -345,8 +345,9 @@ export function canHandOffFrom(vendor: VendorId): boolean {
 }
 
 /**
- * A fresh session of another vendor in the same folder, shown beside the one
- * it takes over from. Its first message (see handoff.ts) is sent once it starts.
+ * A fresh session of another vendor in the same folder, which takes over from another. It goes in
+ * an empty pane if there is one, else in a tab just after that session's, so no pane is split.
+ * Its first message (see handoff.ts) is sent once it starts.
  */
 export function handOffSession(
   state: AppState,
@@ -360,15 +361,21 @@ export function handOffSession(
     id,
     vendor: toVendor,
     cwd: from.cwd,
+    // Kept, not replaced by the new agent's name for the conversation: that comes from the brief, so
+    // it reads like the source's name, and two sessions of one name cannot be told apart.
     title: `${from.title} → ${vendorById(toVendor).label}`,
     createdAt: Date.now(),
-    ...(toVendor === 'codex' ? { titleTracksCodex: true } : {}),
     ...newSessionViewFields(state.settings, toVendor),
     // Taking over the work in its worktree: neither is removed with the worktree while the other is there.
     ...(from.worktree ? { worktree: from.worktree } : {}),
   }
   const withSession = { ...state, sessions: [...state.sessions, session] }
-  return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => placeBeside(l, from.id, session.id)), session }
+  const place = (layout: LayoutNode) => {
+    const pane = paneHolding(layout, from.id)
+    if (!pane || panesOf(layout).some((p) => tabsOf(p).length === 0)) return placeSession(layout, id)
+    return setPaneSession(layout, pane.id, id, tabsOf(pane).indexOf(from.id) + 1)
+  }
+  return { state: updateLayout(withSession, state.activeWorkbenchId, place), session }
 }
 
 /**
