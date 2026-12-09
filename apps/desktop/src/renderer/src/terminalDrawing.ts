@@ -208,6 +208,17 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
       term.input('\\', true)
       return false
     })
+  } else if (window.oyakata.platform === 'win32') {
+    // Ctrl+C copies while text is selected, as Windows terminals do, and interrupts when none is:
+    // the selection goes with the copy, so the next press reaches the program.
+    term.attachCustomKeyEventHandler((e) => {
+      // 67 is C, as the terminal itself reads the key it would send as an interrupt.
+      if (e.type !== 'keydown' || e.keyCode !== 67 || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey || !term.hasSelection()) return true
+      e.preventDefault()
+      window.oyakata.copyText(term.getSelection())
+      term.clearSelection()
+      return false
+    })
   }
   const mutedReplies = muteReplayReplies(term, () => replaying(d))
   term.onData((data) => {
