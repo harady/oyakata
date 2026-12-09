@@ -77,7 +77,7 @@ function isSaid(value: unknown): value is Said {
     && typeof fact === 'string' && Object.hasOwn(facts, fact) && position(fact as Fact, said) >= 0
 }
 
-/** One writer (the primary app instance). Only a random ID and daily counter totals survive a restart. */
+/** One writer (the primary app instance). Only a random ID, daily counter totals and a first start not yet told survive a restart. */
 export class DailyCounts {
   private file: string
   private id: string
@@ -85,6 +85,8 @@ export class DailyCounts {
   private said = new Map<string, Said>()
   // The furthest setup step ever reached, so a day without its evidence still says it.
   private step = 0
+  // The first start of a new installation, held until the receiver has taken it.
+  private first?: [day: string, version: string]
   private saving?: NodeJS.Timeout
   private generation = 0
   private request?: AbortController
@@ -94,7 +96,8 @@ export class DailyCounts {
   private send: Send
   private day: () => string
 
-  constructor(folder: string, version: string, os: string, send: Send, day = () => new Date().toISOString().slice(0, 10)) {
+  /** `firstStart` says this is a new installation; it is heeded only while there is no file of counts yet. */
+  constructor(folder: string, version: string, os: string, send: Send, day = () => new Date().toISOString().slice(0, 10), firstStart = false) {
     if (!versionPattern.test(version) || !['win32', 'darwin', 'linux'].includes(os)) throw Error('Unsupported build')
     this.version = version
     this.os = os
@@ -107,6 +110,7 @@ export class DailyCounts {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       this.id = randomUUID()
+      if (firstStart) this.first = [day(), version]
       writeFileSync(this.file, this.snapshot(), { flag: 'wx', mode: 0o600 })
       return
     }
@@ -120,6 +124,10 @@ export class DailyCounts {
       if (isSaid(entry)) this.said.set(`${entry[0]}/${entry[2]}`, entry)
     }
     if (position('setup_step', stored.step) > 0) this.step = position('setup_step', stored.step)
+    const [firstDay, firstVersion] = Array.isArray(stored.first) ? stored.first : []
+    if (typeof firstDay === 'string' && dayPattern.test(firstDay) && typeof firstVersion === 'string' && versionPattern.test(firstVersion)) {
+      this.first = [firstDay, firstVersion]
+    }
     this.prune()
   }
 
@@ -148,14 +156,15 @@ export class DailyCounts {
     this.saveSoon()
   }
 
-  /** Sends the days that are over, one event for each, and forgets them once they are taken. */
+  /** Sends a first start at once and the days that are over, one event for each, and forgets them once they are taken. */
   async flush(): Promise<void> {
     if (this.closed || this.request) return
     this.prune()
     const today = this.day()
     const over = [...this.rows].filter(([, row]) => row[0] < today)
     const saidThen = [...this.said].filter(([, entry]) => entry[0] < today)
-    if (!over.length && !saidThen.length) return
+    const first = this.first
+    if (!first && !over.length && !saidThen.length) return
     const days = new Map<string, { version: string; properties: Record<string, number | string> }>()
     // A day with an update in it goes out once, under the newer version.
     const dayOf = (day: string, version: string) => {
@@ -169,17 +178,20 @@ export class DailyCounts {
       properties[metrics[metric]] = Math.min(maxCount, Number(properties[metrics[metric]] ?? 0) + total)
     }
     for (const [, [day, version, fact, value]] of saidThen) dayOf(day, version)[fact] = value
-    const events = [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, { version, properties }]) => ({
-      event: 'usage_day',
+    const record = (event: string, day: string, version: string, properties: Record<string, number | string> = {}) => ({
+      event,
       properties: { distinct_id: this.id, day, version, os: this.os, ...properties, $geoip_disable: true, $process_person_profile: false },
-    }))
+    })
+    const events = [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, { version, properties }]) => record('usage_day', day, version, properties))
+    if (first) events.unshift(record('first_start', ...first))
     const request = this.request = new AbortController()
     const timeout = setTimeout(() => request.abort(), 5000)
     try {
       if (await this.send(events, request.signal) && !this.closed && !request.signal.aborted) {
         for (const [key] of over) this.rows.delete(key)
         for (const [key] of saidThen) this.said.delete(key)
-        // Written at once: a day still on disk after a crash would be sent again.
+        this.first = undefined
+        // Written at once: what is still on disk after a crash would be sent again.
         this.checkpoint()
       }
     } catch {
@@ -200,7 +212,7 @@ export class DailyCounts {
   }
 
   private snapshot(): string {
-    return JSON.stringify({ id: this.id, rows: [...this.rows.values()], said: [...this.said.values()], step: facts.setup_step[this.step] })
+    return JSON.stringify({ id: this.id, rows: [...this.rows.values()], said: [...this.said.values()], step: facts.setup_step[this.step], first: this.first })
   }
 
   private saveSoon(): void {

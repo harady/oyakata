@@ -6,7 +6,7 @@ Set `DO_NOT_TRACK=1` or `OYAKATA_TELEMETRY_DISABLED=1` before starting Oyakata t
 
 ## What goes to the receiver
 
-A request carries the project's public ingestion token (`api_key`) and a `batch` of records. There is one record for each day Oyakata was used, an `event` named `usage_day` with these `properties`, and nothing else:
+A request carries the project's public ingestion token (`api_key`) and a `batch` of records. There is one record for each day Oyakata was used, an `event` named `usage_day` with these `properties`, and nothing else. A new installation also sends one record named `first_start` when it is first started, with only `distinct_id`, `day`, `version`, `os`, `$geoip_disable` and `$process_person_profile`:
 
 | Property | Value |
 | --- | --- |
@@ -54,9 +54,11 @@ The request sends no cookies. Its HTTP headers are the ones the app's runtime pu
 
 ## When it is sent
 
+`first_start` is sent at once, the first time a new installation is started: once for an installation, so not after an update, a reinstall that kept the data folder, or turning the counts off and on again. If it cannot be sent, it is tried again like a day. It leaves before you can reach the switch in Settings; to send nothing at all, set one of the variables above before the first start.
+
 A day is sent once it is over (UTC): when Oyakata is first started on a later day, or, if it was left running, shortly after midnight. Today's counts never leave the computer today. Days that could not be sent go together in one later request, tried at the next start and every 15 minutes while running; at most the latest 30 such days are kept.
 
-Until then the totals are in Oyakata's data folder (`telemetry-counts.json`). It does not store individual actions or their times. A day is removed from the file once the receiver has taken it. If the app stops while a request is under way, a day can arrive twice with the same totals: to aggregate, take one record for each installation and day.
+Until then the totals are in Oyakata's data folder (`telemetry-counts.json`). It does not store individual actions or their times. A day is removed from the file once the receiver has taken it. If the app stops while a request is under way, a day can arrive twice with the same totals: to aggregate, take one `usage_day` record for each installation and day, and one `first_start` for each installation.
 
 Requests go directly to PostHog Cloud in the EU. The endpoint sees the source IP while handling the connection. The event body has no IP address. Oyakata requests no geolocation or person profile. Before distributing a connected build, configure the EU project to discard client IPs and turn off GeoIP enrichment, verify the stored fields with synthetic data, then supply only the public ingestion token as `OYAKATA_POSTHOG_PROJECT_TOKEN` at build time. [PostHog data storage settings](https://posthog.com/docs/privacy/data-storage)
 

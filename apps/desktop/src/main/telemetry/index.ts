@@ -79,6 +79,8 @@ export function startTelemetry(state: () => unknown): void {
   // The state as last seen, to tell what a change of it used.
   let last: Seen | undefined
   let lastPreference: boolean | undefined
+  // Told once: turning collection off and on again is not another installation.
+  let newInstallation = firstRun
   const apply = (enabled: boolean | undefined) => {
     if (enabled === lastPreference) return
     lastPreference = enabled
@@ -99,8 +101,9 @@ export function startTelemetry(state: () => unknown): void {
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: token, batch }),
         })
         return response.ok
-      })
+      }, undefined, newInstallation)
     } catch { return }
+    newInstallation = false
     void counts.flush()
     timer = setInterval(() => {
       // A day the app is only left running still says how it was set up.

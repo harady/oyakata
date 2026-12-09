@@ -79,6 +79,39 @@ test('a day goes out once it is over, and a failed delivery waits for the next t
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).rows, [['2026-01-02', '1.1.0', 'codex', 1]])
 })
 
+test('a new installation says so once, at once, and tries again until it is taken', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'usage-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const list = readFileSync(new URL('../../../docs/telemetry.md', import.meta.url), 'utf8')
+  let today = '2026-01-01'
+  let online = false
+  const sent: { event: string; properties: Record<string, unknown> }[][] = []
+  const send = async (events: object[]) => { sent.push(events as (typeof sent)[number]); return online }
+  const first = new DailyCounts(folder, '1.0.0', 'win32', send, () => today, true)
+  first.add('app_started')
+  await first.flush()
+  first.close(false)
+  const { id } = JSON.parse(readFileSync(join(folder, 'telemetry-counts.json'), 'utf8'))
+
+  // The next start, on the same day and after an update: what was not taken goes now.
+  online = true
+  const next = new DailyCounts(folder, '1.1.0', 'win32', send, () => today)
+  await next.flush()
+  assert.deepEqual(sent[1], [{ event: 'first_start', properties: { distinct_id: id, day: '2026-01-01', version: '1.0.0',
+    os: 'win32', $geoip_disable: true, $process_person_profile: false } }])
+  assert.ok(list.includes('`first_start`'))
+  await next.flush()
+  assert.equal(sent.length, 2)
+  next.close(false)
+
+  // Never again, even if asked to; the day itself still goes once it is over.
+  today = '2026-01-02'
+  const later = new DailyCounts(folder, '1.1.0', 'win32', send, () => today, true)
+  await later.flush()
+  assert.deepEqual(sent[2]!.map((e) => e.event), ['usage_day'])
+  later.close(false)
+})
+
 test('an app left running sends the day after midnight, and an update within a day makes one record', async (t) => {
   const folder = mkdtempSync(join(tmpdir(), 'usage-'))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
