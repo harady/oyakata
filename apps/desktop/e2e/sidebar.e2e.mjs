@@ -14,6 +14,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { questionsOf } from './dialogs.mjs'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -193,7 +194,7 @@ try {
     (await sessionsSection.getByText('No sessions match this status.').isVisible()) &&
     (await page.locator('.pane .tab.on').count()) === 1 && (await clearFilter.isVisible()))
   await shot('sidebar-6-filtered.png')
-  await page.keyboard.press('Control+Shift+J')
+  await page.keyboard.press(command('Control+Shift+J'))
   await page.getByRole('textbox', { name: 'Jump to a session' }).fill('Zulu')
   check('jump search still finds sessions hidden by the filter', (await page.getByRole('option', { name: /Zulu/ }).count()) === 1)
   await page.keyboard.press('Escape')

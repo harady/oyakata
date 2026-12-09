@@ -9,6 +9,12 @@
 // lines would not come back as written) but through named pipes, byte for byte: the command line
 // redirects its input and output to them.
 //
+// Such a pipe lets every user account of the computer open it for reading, whatever its name (the
+// names can be listed), and Node cannot narrow that. One that only reads from the command (its
+// output) gives such a reader nothing; one that writes to it (its input) would. So input that is
+// private is given whole (`stdin`) and read from a file in the user's own profile, which other
+// accounts cannot open.
+//
 // Elsewhere, and for a command that needs neither, it is a plain child process.
 
 import { killTree } from '../shared/childEnd.ts'
@@ -16,7 +22,8 @@ import { spawnHidden } from '../shared/hiddenChild.ts'
 import { randomBytes } from 'node:crypto'
 import { createServer, type Server, type Socket } from 'node:net'
 import { EventEmitter } from 'node:events'
-import { accessSync, constants, statSync } from 'node:fs'
+import { accessSync, constants, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { constants as os, homedir, setPriority } from 'node:os'
 import { join } from 'node:path'
 
@@ -93,8 +100,16 @@ function canStartElsewhere(commandLine: string, path: string | undefined): boole
 export interface HiddenRunOptions {
   cwd?: string
   env?: NodeJS.ProcessEnv
-  /** Its input is given through `write`; otherwise it reads nothing. */
+  /**
+   * Its input is given through `write`, as the run goes; otherwise it reads nothing. On Windows
+   * another user account can read what goes this way: nothing private (see `stdin`).
+   */
   input?: boolean
+  /**
+   * All of its input, known before it starts (`write` and `end` are then not for it). On Windows it
+   * is read from a file in the user's own profile, removed when the run ends.
+   */
+  stdin?: string
   /** Its error output: with its output (a sign-in check reads both), apart, or left out (unset). */
   stderr?: boolean | 'apart'
   /** Nobody waits for it: it, and what it starts, run below normal priority. */
@@ -138,10 +153,11 @@ function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
   const child = spawnHidden(process.env.SHELL || '/bin/sh', ['-l', '-c', `exec ${commandLine}`], {
     cwd: options.cwd,
     env: options.env,
-    stdio: [options.input ? 'pipe' : 'ignore', 'pipe', options.stderr ? 'pipe' : 'ignore'],
+    stdio: [options.input || options.stdin !== undefined ? 'pipe' : 'ignore', 'pipe', options.stderr ? 'pipe' : 'ignore'],
     // Its own process group, ended as one (see killTree).
     detached: true,
   })
+  if (options.stdin !== undefined) child.stdin?.end(options.stdin)
   if (options.background) lowerPriority(child.pid)
   child.stdout?.on('data', (d: Buffer) => events.emit('data', d))
   child.stderr?.on('data', (d: Buffer) => events.emit(options.stderr === 'apart' ? 'error-data' : 'data', d))
@@ -165,6 +181,16 @@ function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
   }
 }
 
+/**
+ * The temporary folder inside the user's profile (Windows). Not `tmpdir()`: TEMP may point at a
+ * folder every account can read.
+ */
+function ownTempFolder(): string {
+  const folder = join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Temp')
+  mkdirSync(folder, { recursive: true })
+  return folder
+}
+
 function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): HiddenRun {
   const events = new EventEmitter()
   const name = `\\\\.\\pipe\\oyakata-run-${process.pid}-${randomBytes(6).toString('hex')}`
@@ -176,11 +202,26 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
   let exitCode: number | null = null
   let outputDone = false
   let processDone = false
+  const streamed = options.input && options.stdin === undefined
+  // The folder holding `stdin` while the command runs.
+  let inputFolder: string | null = null
+  const removeInput = () => {
+    const folder = inputFolder
+    if (!folder) return
+    inputFolder = null
+    try {
+      rmSync(folder, { recursive: true, force: true })
+    } catch {
+      // A command being stopped still holds the file for a moment.
+      void rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {})
+    }
+  }
   // Ends once both the command has ended and its output has all come.
   const finish = () => {
     if (ended || !processDone || !outputDone) return
     ended = true
     for (const s of servers) s.close()
+    removeInput()
     events.emit('exit', exitCode)
   }
   const listen = (suffix: string, onConnect: (socket: Socket) => void) => {
@@ -216,7 +257,7 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
       })
     })
   }
-  if (options.input) {
+  if (streamed) {
     listen('in', (socket) => {
       input = socket
       socket.on('error', () => {})
@@ -225,19 +266,28 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
     })
   }
   const errors = options.stderr === 'apart' ? ` 2> ${name}-err` : options.stderr ? ' 2>&1' : ' 2>NUL'
-  const redirect = `${options.input ? ` < ${name}-in` : ' < NUL'} > ${name}-out${errors}`
+  // The file's path goes in a variable: cmd.exe does not expand a `%` the value holds again.
+  const from = options.stdin !== undefined ? '"%OYAKATA_STDIN_FILE%"' : streamed ? `${name}-in` : 'NUL'
+  const redirect = ` < ${from} > ${name}-out${errors}`
   let term: import('node-pty').IPty | null = null
   // Loaded when first needed: the main process starts no pseudoconsole otherwise.
   void import('node-pty')
     .then((pty) => {
       if (ended) return
+      let env = options.env
+      if (options.stdin !== undefined) {
+        inputFolder = mkdtempSync(join(ownTempFolder(), 'oyakata-in-'))
+        const file = join(inputFolder, 'input')
+        writeFileSync(file, options.stdin)
+        env = { ...(env ?? process.env), OYAKATA_STDIN_FILE: file }
+      }
       term = pty.spawn(process.env.ComSpec || 'cmd.exe', // As one command line: given a list, each part would be quoted again.
         `/d /s /c "${commandLine}${redirect}"`, {
         name: 'xterm',
         cols: 200,
         rows: 30,
         cwd: options.cwd,
-        env: options.env as Record<string, string>,
+        env: env as Record<string, string>,
       })
       if (options.background) lowerPriority(term.pid)
       // What it draws is not read: its output comes through the pipe.

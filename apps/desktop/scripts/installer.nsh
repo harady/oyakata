@@ -33,8 +33,8 @@
     ClearErrors
   FunctionEnd
 
-  # Remove host copies without following reparse points, including junctions and symbolic links.
-  Function un.RemoveSessionHostDirectory
+  # Remove a folder of ours without following reparse points, including junctions and symbolic links.
+  Function un.RemoveOwnDirectory
     Exch $0
     Push $1
     Push $2
@@ -53,7 +53,7 @@
             IntOp $3 $3 & 0x410
             ${If} $3 = 0x10
               Push "$0\$2"
-              Call un.RemoveSessionHostDirectory
+              Call un.RemoveOwnDirectory
             ${ElseIf} $3 = 0
               Delete "$0\$2"
             ${EndIf}
@@ -119,7 +119,8 @@ sessionHostReady:
 !macroend
 
 !macro customUnInstall
-  # Updates run the old uninstaller. Its host can still be serving live sessions.
+  # Updates and installs over the app run the old uninstaller too (--updated). Its host can still
+  # be serving live sessions, and the updater still needs its cache.
   ${IfNot} ${isUpdated}
     ${If} $LOCALAPPDATA != ""
       Push $0
@@ -127,8 +128,12 @@ sessionHostReady:
       IntOp $0 $0 & 0x410
       ${If} $0 = 0x10
         Push "$LOCALAPPDATA\${PRODUCT_NAME}\host"
-        Call un.RemoveSessionHostDirectory
+        Call un.RemoveOwnDirectory
       ${EndIf}
+      # The updater's cache: the installer keeps a copy of itself there (over 100 MB), and
+      # downloaded updates wait there. electron-builder names it after the package.
+      Push "$LOCALAPPDATA\${APP_PACKAGE_NAME}-updater"
+      Call un.RemoveOwnDirectory
       ClearErrors
       Pop $0
     ${EndIf}

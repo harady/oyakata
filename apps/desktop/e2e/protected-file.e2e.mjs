@@ -11,6 +11,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const userData = tempFolder()
@@ -47,7 +48,7 @@ const page = await app.firstWindow()
 try {
   await page.waitForSelector('.pane .xterm')
   await page.locator('.pane').click({ position: { x: 40, y: 80 } })
-  await page.keyboard.press('Control+Shift+L')
+  await page.keyboard.press(command('Control+Shift+L'))
   const side = page.locator('.right-side')
   await side.waitFor()
   const row = (path) => side.locator(`.file-row[data-path="${path}"]`)
@@ -57,14 +58,14 @@ try {
   check('a settings file opens, with the line that says it is to read', await until(page, async () => (await note.count()) === 1 && (await page.locator('.pane .file-editor .view-lines').innerText()).includes('mcpServers')))
   await page.locator('.pane .file-editor .view-lines').click()
   await page.keyboard.type('x')
-  await page.keyboard.press('Control+S')
+  await page.keyboard.press(command('Control+S'))
   await page.waitForTimeout(600)
   check('typing in it changes nothing', !(await page.locator('.pane .file-editor .view-lines').innerText()).includes('x{') && readFileSync(guarded, 'utf8') === '{"mcpServers":{}}\n')
 
   await row('other.json').click()
   check('another file has no such line', await until(page, async () => (await note.count()) === 0 && (await page.locator('.pane .file-editor .view-lines').innerText()).includes('"a"')))
   await page.locator('.pane .file-editor .view-lines').click()
-  await page.keyboard.press('Control+Home')
+  await page.keyboard.press(command('Control+Home'))
   await page.keyboard.type('x')
   check('and can be typed in', await until(page, async () => (await page.locator('.pane .file-editor .view-lines').innerText()).includes('x{')))
 } finally {

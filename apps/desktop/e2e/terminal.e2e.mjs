@@ -16,6 +16,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { COMMAND, command, shownKeys } from './commandKey.mjs'
 
 // The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
 const RECENT = Date.now() - 3_600_000
@@ -172,7 +173,7 @@ try {
   await page.locator('.pane .xterm').first().click()
 
   // Ctrl+F finds in the terminal.
-  await page.keyboard.press('Control+KeyF')
+  await page.keyboard.press(command('Control+KeyF'))
   const search = page.locator('.terminal-search')
   check('Ctrl+F opens a search box over the terminal', await search.waitFor({ timeout: 5000 }).then(() => true, () => false))
   check('with the keyboard in it', await page.evaluate(() => document.activeElement?.closest('.terminal-search') !== null))
@@ -223,7 +224,7 @@ try {
   const host = page.locator('.pane .term-host').first()
   const fileEditors = await page.evaluate(() => window.oyakata.editors())
   await page.mouse.move(filePoint.x, filePoint.y)
-  check('a file the output names is a link', await until(page, async () => (await host.getAttribute('title')) === 'Ctrl+click to open', 4000))
+  check('a file the output names is a link', await until(page, async () => (await host.getAttribute('title')) === shownKeys('Ctrl+click to open'), 4000))
   await page.mouse.click(filePoint.x, filePoint.y, { button: 'right' })
   const linkMenu = page.locator('.link-menu')
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
@@ -239,7 +240,7 @@ try {
   // In steps, as a hand moves it: one jump is not seen as coming over the link.
   await page.mouse.move(filePoint.x, filePoint.y - 40)
   await page.mouse.move(filePoint.x, filePoint.y, { steps: 5 })
-  await until(page, async () => (await host.getAttribute('title')) === 'Ctrl+click to open', 4000)
+  await until(page, async () => (await host.getAttribute('title')) === shownKeys('Ctrl+click to open'), 4000)
   await page.mouse.click(filePoint.x, filePoint.y, { button: 'right' })
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
   await linkMenu.locator('.menu-item', { hasText: 'Copy relative path' }).click()
@@ -268,9 +269,9 @@ try {
   await page.mouse.click(urlPoint.x, urlPoint.y)
   check('modifier-only links ignore plain clicks', (await linkMenu.count()) === 0 &&
     (await app.evaluate(() => globalThis.oyakataTestOpened)) !== 'https://example.com/docs')
-  await page.keyboard.down(process.platform === 'darwin' ? 'Meta' : 'Control')
+  await page.keyboard.down(COMMAND)
   await page.mouse.click(urlPoint.x, urlPoint.y)
-  await page.keyboard.up(process.platform === 'darwin' ? 'Meta' : 'Control')
+  await page.keyboard.up(COMMAND)
   check('modifier-click opens the URL in modifier-only mode',
     await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestOpened)) === 'https://example.com/docs'))
   await app.evaluate(() => { globalThis.oyakataTestOpened = undefined })
@@ -288,10 +289,10 @@ try {
     // The link is known once the pointer is on it (whether the file is there is asked first).
     await page.mouse.move(point.x, point.y - 3)
     await page.mouse.move(point.x, point.y)
-    await until(page, async () => (await host.getAttribute('title')) === 'Ctrl+click to open', 4000)
-    await page.keyboard.down('Control')
+    await until(page, async () => (await host.getAttribute('title')) === shownKeys('Ctrl+click to open'), 4000)
+    await page.keyboard.down(COMMAND)
     await page.mouse.click(point.x, point.y)
-    await page.keyboard.up('Control')
+    await page.keyboard.up(COMMAND)
     await settle(page, 500)
     return app.evaluate(() => globalThis.oyakataTestOpened)
   }
@@ -395,11 +396,11 @@ try {
     if (!focused) console.log(`NOTE the keyboard did not move into the ${label} menu: ${await page.evaluate(() => document.activeElement?.className ?? '')} items=${await menu.locator('.menu-item').count()}`)
     return menu
   }
-  await openByKey('Control+Shift+KeyM', 'Permission mode')
+  await openByKey(command('Control+Shift+KeyM'), 'Permission mode')
   await page.keyboard.press('2')
   check('2 in the permission menu picks the second mode', await until(page, async () => launchOf('s_claude').permission === 'acceptEdits'), JSON.stringify(launchOf('s_claude')))
   // Typing a model ID: its digits are typing, not picks.
-  await openByKey('Control+Shift+KeyI', 'Model and effort')
+  await openByKey(command('Control+Shift+KeyI'), 'Model and effort')
   // Pointed at first, a moment before the click, as a person does: pointing opens it, and the
   // click must not close it again (it did, when the menu had been drawn again in between).
   const otherModel = page.locator('.options-menu .menu-item', { hasText: 'Other model' })
@@ -412,13 +413,13 @@ try {
   await settle(page, 600)
   check('digits typed into the model ID box are typing', (await modelBox.inputValue()) === 'opus[1m]' && launchOf('s_claude').model === 'claude-sonnet-5', `${await modelBox.inputValue()} ${JSON.stringify(launchOf('s_claude'))}`)
   await page.keyboard.press('Escape')
-  const modelMenu = await openByKey('Control+Shift+KeyI', 'Model and effort')
+  const modelMenu = await openByKey(command('Control+Shift+KeyI'), 'Model and effort')
   check('the fast mode switch is in the model menu, on', (await modelMenu.locator('.menu-item[role="menuitemcheckbox"][aria-checked="true"]', { hasText: 'Fast mode' }).count()) === 1)
   await modelMenu.locator('.menu-item', { hasText: 'Fast mode' }).click()
   check('switching it off restarts the agent without it', await until(page, async () => launchOf('s_claude').fast === false && !(await modelChip.innerText()).includes('Fast')), await modelChip.innerText())
   // Just after the restart the menu may still be reading the models: 2 is pressed once the
   // second one is there and the keyboard is in the menu, so it can only mean that model.
-  const pickMenu = await openByKey('Control+Shift+KeyI', 'Model and effort')
+  const pickMenu = await openByKey(command('Control+Shift+KeyI'), 'Model and effort')
   await pickMenu.locator('.menu-item[data-digit="2"]').waitFor({ timeout: 10_000 })
   const ready = await until(page, () => page.evaluate(() => document.activeElement?.closest('.options-menu') !== null), 5000)
   if (!ready) console.log(`NOTE the keyboard is not in the model menu: ${await page.evaluate(() => document.activeElement?.className ?? '')}`)

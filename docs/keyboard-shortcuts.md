@@ -1,18 +1,18 @@
 # Keyboard shortcuts
 
-Every shortcut of the app, as the app lists them. The same list drives the key handling and the sheet you open with **Ctrl+/** (the **Keyboard shortcuts** command), so the two never disagree.
+The app's shortcuts, as the app lists them. The same list drives the key handling and the sheet you open with **Ctrl+/** (the **Keyboard shortcuts** command), so the two never disagree.
 
 ## How the keys work
 
 - **Windows and Linux** use the keys as written.
-- **macOS** uses the same keys with **Control** where this page says Ctrl: the app's shortcuts do not take the Command key, except the ones listed here with Cmd (go to line, copy page URL, pick a part of the page, and send in the chat box and the notes box).
+- **macOS** uses **Command** where this page says Ctrl, and **Option** where it says Alt. Control itself is left to the terminal and the text box. The exceptions are Ctrl+Tab and Ctrl+Shift+Tab, which stay on Control, and picking a part of the page, which takes either key.
 - macOS also has its standard app keys from the system menus (Cmd+Q to quit, Cmd+H to hide, Cmd+M to minimize, and the editing keys Cmd+C, Cmd+V, Cmd+X, Cmd+Z, Cmd+A).
 - Keys are matched by the character typed and, when none is typed, by the key's place. They work on a Japanese keyboard as well as a US one, where `\`, `[` and `]` sit on different keys and Shift turns them into other characters.
 - While an input method is composing text, no shortcut fires.
 - A shortcut is the app's even while a terminal has the keyboard, except where noted.
 - While a dialog or palette is open, keys act on it, not on the sessions behind it.
 - Holding a key down repeats only the shortcuts that move between tabs or zoom. The others act once per press.
-- You can give some shortcuts other keys in the shortcut sheet (**Ctrl+/**): press **Change** beside a shortcut, then press the new keys; **Reset** puts the first keys back. A moved shortcut no longer answers to its first keys, and a key already in use is refused. A shortcut you choose must hold Ctrl or Alt (or be a function key), so it never takes the keys typed into a box.
+- You can give some shortcuts other keys in the shortcut sheet (**Ctrl+/**): press **Change** beside a shortcut, then press the new keys; **Reset** puts the first keys back. A moved shortcut no longer answers to its first keys, and a key already in use is refused. A shortcut you choose must hold Ctrl or Alt (on macOS, Cmd or Option) or be a function key, so it never takes the keys typed into a box.
 
 ## Sessions and tabs
 
@@ -43,8 +43,8 @@ Ctrl+[ and Ctrl+] are control input in a terminal, so a terminal that has the ke
 | Ctrl+Shift+\\ | Split down |
 | Ctrl+Shift+W | Close the pane |
 | Ctrl+Shift+B | Make the panes the same size |
-| Ctrl+\` | Switch to the terminal or back |
-| Ctrl+F | Find in the pane (the terminal, the browser page or the changes) |
+| Ctrl+\` | Go to a tab that shows a terminal, or back (nothing happens when there is none) |
+| Ctrl+F | Find in the pane (the chat, the terminal, the browser page or the changes) |
 | Ctrl+Shift+F | Find text in the project's files |
 | Ctrl+Shift+L | Show or hide the files, changes and history |
 | Ctrl+Shift+D | Show the changes of the session |
@@ -53,7 +53,7 @@ Ctrl+[ and Ctrl+] are control input in a terminal, so a terminal that has the ke
 | C | Add a note on a diff line |
 | Ctrl+Enter or Cmd+Enter | Send the notes to the agent working in the folder (with the changes in focus) |
 | Ctrl+L or Cmd+L | Go to line in the editor |
-| Alt+K | Reference the selection in the chat |
+| Alt+K | Reference the lines selected in the editor in the chat (the file must be saved) |
 | Ctrl+Shift+C or Shift+Cmd+C | Copy the page URL (in the browser) |
 | Ctrl+Shift+S or Shift+Cmd+S | Pick a part of the page (in the browser) |
 
@@ -61,8 +61,8 @@ Ctrl+[ and Ctrl+] are control input in a terminal, so a terminal that has the ke
 
 | Keys | What happens |
 | --- | --- |
-| Ctrl+Shift+F11 | Show the session as a chat or as a terminal |
-| Ctrl+O | Cycle the conversation view |
+| Ctrl+Shift+F11 | Show a session started in a terminal as a chat or as its terminal |
+| Ctrl+O | Cycle the conversation view (in a Claude chat) |
 | Ctrl+Shift+C | Copy the working folder (in a Codex chat) |
 | Ctrl+Alt+P | Pin or unpin the focused chat |
 | Ctrl+Alt+R | Rename the focused chat |
@@ -85,7 +85,8 @@ Ctrl+[ and Ctrl+] are control input in a terminal, so a terminal that has the ke
 | Shift+Esc | Mark all sessions as read (not in a terminal) |
 | Ctrl+/ | Keyboard shortcuts |
 | Ctrl+, | Settings |
-| Ctrl+Alt+1 to 9, Ctrl+Alt+0 | Switch to the workbench in that place, or create one |
+| Ctrl+Alt+1 to 9 | Switch to the workbench in that place |
+| Ctrl+Alt+0 | New workbench |
 | Ctrl+Shift+Backspace | Remove the workbench under the pointer |
 | Ctrl+= | Zoom in |
 | Ctrl+- | Zoom out |
@@ -95,4 +96,4 @@ Ctrl+[ and Ctrl+] are control input in a terminal, so a terminal that has the ke
 
 ## Where the list lives
 
-The list is `SHORTCUTS` in `packages/core/src/keyboardShortcuts.ts`. A shortcut with an ID is handled for the whole window. A row with no ID (Enter, Esc, `/`, `@`, the notes keys, the editor's keys, the browser's keys) is listed there but handled by the box, editor or page that has the keyboard. When you add or move a shortcut, change it there; this page follows it.
+The list is `SHORTCUTS` in `packages/core/src/keyboardShortcuts.ts`. A shortcut with an ID is handled for the whole window. A row with no ID (Enter, Esc, `/`, `@`, the notes keys, the editor's keys, the browser's keys) is listed there but handled by the box, editor or page that has the keyboard. Editors, viewers and lists also have keys of their own that neither the sheet nor this page lists. When you add or move a shortcut, change it there; this page follows it.

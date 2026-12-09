@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url'
 import { questionsOf } from './dialogs.mjs'
 import { advanceMainTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 // The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
 const RECENT = Date.now() - 3_600_000
@@ -214,14 +215,14 @@ try {
   check('Shift+Esc clears the marks and the taskbar count across workbenches', await until(page, allRead))
   await markElsewhere()
   await until(page, async () => (await badge()) === 2)
-  await page.keyboard.press('Control+Slash')
+  await page.keyboard.press(command('Control+Slash'))
   await page.getByRole('dialog', { name: 'Keyboard shortcuts' }).getByRole('button', { name: 'Mark all sessions as read', exact: true }).click()
   check('the shortcut sheet can mark all sessions read too', await until(page, allRead))
   await page.keyboard.press('Escape')
 
   cue('s_main', 'turn')
   check('the current session has finished', await until(page, async () => (await row('Main work').innerText()).includes('Done')))
-  await page.keyboard.press('Control+j')
+  await page.keyboard.press(command('Control+j'))
   const palette = page.getByRole('dialog', { name: 'Jump to a session' })
   const waiting = palette.getByRole('option').filter({ hasText: /Main work|Other work/ })
   await waiting.first().waitFor()

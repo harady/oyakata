@@ -21,7 +21,7 @@ Oyakata does not bundle the agents. It starts the official command-line program 
 | Grok Build | [Overview](https://docs.grok.com/build/overview) | run `grok` |
 | Antigravity | [Install](https://antigravity.google/docs/cli/install) | run `agy` |
 
-[Agents](agents.md) lists the others and what Oyakata can show for each. Check that the command runs in a terminal (for example `claude --version`) before you come back. If Oyakata was open while you installed, restart it so it sees the same `PATH` your terminal does.
+[Agents](agents.md) lists the others and what Oyakata can show for each. Check that the command runs in a terminal (for example `claude --version`) before you come back. If Oyakata was open while you installed, select **Check again** in **Settings → Agents**. If the program is still not found, choose **Quit completely** (closing the window is not enough) and start Oyakata again.
 
 ## 3. Open a new session
 
@@ -38,13 +38,13 @@ The first time Oyakata starts, it opens the **New session** page for you. Later,
 | **Not installed** | The command was not found on this computer. |
 | **Could not check** | The program did not answer, or its answer is not one Oyakata knows. It may still start, and it asks you to sign in when it does. |
 
-When you choose an agent that cannot start yet, a line under the list says what to do, for example **Run codex login in a terminal to sign in.**, with a link to the vendor's own page. Oyakata never signs in for you. After you have done it, choose the agent again or select **Check again**. [Troubleshooting](troubleshooting.md) has the steps for an agent that is not signed in and for one that is not found.
+When you choose an agent that cannot start yet, a line under the list says what to do, for example **Run codex login in a terminal to sign in.**, with a **Setup guide** link. **Sign in** or **Install** opens a terminal with the command already typed; you press Enter. Oyakata never signs in for you. When you come back to the window it checks again by itself; if the mark is still there, select **Check again** in **Settings → Agents**. [Troubleshooting](troubleshooting.md) has the steps for an agent that is not signed in and for one that is not found.
 
 **Folder.** The list holds the folders you used before, and the folders your Claude Code and Codex conversations were last in, so a first start already offers somewhere to go. **Choose a folder…** opens a folder picker. The agent works in this folder.
 
 ## 4. Send your first message
 
-Type what you want done in the box at the bottom, then press **Start chat** (Enter). You can leave the box empty and talk once the session opens. The first time a Claude chat starts in a folder Claude Code does not trust yet, it asks **Do you trust the files in this folder?** and your message waits until you answer. **Start in the terminal** (Ctrl+Enter) opens the agent's own terminal instead of the chat; both are views of the same agent, and you can switch between them later.
+Type what you want done in the box at the bottom, then press **Start chat** (Enter). You can leave the box empty and talk once the session opens. The first time a Claude chat starts in a folder Claude Code does not trust yet, it asks **Do you trust the files in this folder?** and your message waits until you answer. **Start in the terminal** (Ctrl+Enter) opens the agent's own terminal instead of the chat; [Using the chat](chat.md#move-between-chat-and-terminal) says how to move between the two later.
 
 The chips at the bottom right of the pane show the model, effort and permission mode the agent runs with. Select one to change it.
 

@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from '
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 // The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
 const RECENT = Date.now() - 3_600_000
@@ -123,10 +124,10 @@ try {
   check('→ opens it again', await until(page, async () => (await row('src/main.ts').count()) === 1))
 
   await row('src/main.ts').focus()
-  await page.keyboard.press('Control+Alt+Shift+KeyC')
+  await page.keyboard.press(command('Control+Alt+Shift+KeyC'))
   check('Ctrl+Alt+Shift+C copies the focused file relative to the session folder', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestClipboard)) === join('src', 'main.ts')))
   await row('src/added.ts').focus()
-  await page.keyboard.press('Control+Alt+Shift+KeyC')
+  await page.keyboard.press(command('Control+Alt+Shift+KeyC'))
   check('the shortcut follows the focused row', await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestClipboard)) === join('src', 'added.ts')))
 
   // Right-click: the menu a file a terminal names has.
@@ -237,9 +238,9 @@ try {
   await toggle.click()
   check('the button closes it again', await side.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
   await page.locator('.pane').first().click({ position: { x: 40, y: 80 } })
-  await page.keyboard.press('Control+Shift+L')
+  await page.keyboard.press(command('Control+Shift+L'))
   check('Ctrl+Shift+L opens it, from a terminal too', await side.waitFor({ timeout: 3000 }).then(() => true, () => false))
-  await page.keyboard.press('Control+Shift+L')
+  await page.keyboard.press(command('Control+Shift+L'))
   check('and closes it', await side.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
   await page.locator('.app-menu-button').click()
   await page.getByRole('menuitem', { name: 'View' }).click()
@@ -290,13 +291,13 @@ try {
   check('the box has focus and the name before its extension is selected', await until(page, async () =>
     JSON.stringify(await renameBox.evaluate((el) => [document.activeElement === el, el.selectionStart, el.selectionEnd])) === '[true,0,9]'))
   await renameBox.click()
-  await page.keyboard.press('Control+A')
+  await page.keyboard.press(command('Control+A'))
   await page.keyboard.type('src')
   await renameDialog.getByRole('button', { name: 'Rename', exact: true }).click()
   check('a name that is taken is refused, and nothing is written over', await until(page, async () =>
     await renameDialog.getByText('An entry with this name already exists.').isVisible()) && readFileSync(join(repo, 'rename-me.txt'), 'utf8') === 'rename me\n')
   await renameBox.click()
-  await page.keyboard.press('Control+A')
+  await page.keyboard.press(command('Control+A'))
   await page.keyboard.type('renamed.txt')
   await renameDialog.getByRole('button', { name: 'Rename', exact: true }).click()
   check('a renamed file keeps its content under the new name, and the tree shows it', await until(page, async () =>

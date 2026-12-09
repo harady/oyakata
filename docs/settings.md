@@ -1,6 +1,6 @@
 # Settings
 
-Open the settings with **Ctrl+,** (or **File → Settings…**). Every change is saved the moment you make it: there is no Save button, and nothing to edit by hand. The search box at the top finds a setting by its name, its group, or a word that belongs with it, and takes you to it.
+Open the settings with **⚙ Settings** in the top bar, **Ctrl+,** (Cmd+, on macOS) or **☰ → File → Settings…**. Every change is saved the moment you make it: there is no Save button, and nothing to edit by hand. The search box at the top finds a setting by its name, its group, or a word that belongs with it, and takes you to it.
 
 The settings have four groups. Names are as the screen shows them in English; with Japanese chosen, the screen shows the Japanese names. "Default" is the value you get until you change it.
 
@@ -102,16 +102,18 @@ The command each agent starts with, as you would type it in a terminal, with any
 | **Compact idle Claude conversations** | Compacts a Claude Code conversation over 200,000 tokens that has waited nearly an hour, before its cache expires, so the next turn does not read it all again. | On |
 | **Suggest the next message in Claude Code chats** | Shows the message Claude Code predicts you may send next, faintly in the empty message box; Tab or → puts it in the box. It asks for a short extra request after each reply, which counts toward your plan. Applies when a chat starts. | On |
 
-For each agent (Claude Code, Codex, Grok Build, Antigravity) and for Shell there is a row with:
+For each agent (Claude Code, Codex, Grok Build, Antigravity) there is a row with:
 
-- **the command it starts with.** Empty uses the agent's usual command (shown in the box). For Shell, with **Shell preset** on Windows (System default, Windows PowerShell, Command Prompt, WSL, Git Bash), the shell and its arguments that Shell sessions run. Agents themselves keep starting in the default shell.
+- **the command it starts with.** Empty uses the agent's usual command (shown in the box).
 - **Check again**, which looks again at whether the agent is installed and signed in.
-- **Show on the New session page**, to leave out an agent you do not use. A Shell is always shown.
+- **Show on the New session page**, to leave out an agent you do not use.
 - **Environment variables**, one `NAME=value` a line, that new sessions of that agent start with. They are saved as plain text: keep secrets such as API keys out.
+
+**Shell** has a row of its own, with only the shell and arguments that Shell sessions run and, on Windows, **Shell preset** (System default, Windows PowerShell, Command Prompt, and WSL and Git Bash when found). Agents keep starting in the default shell. Shell is always shown on the New session page.
 
 **Other agents** (folded away) lists other well-known agent CLIs: the command each starts with, and whether it is found on this computer. They run in a terminal, their status is read from it, and once found they appear on the New session page. **Add your own** adds a program of your own, with a name and the command it starts with (up to 12); **Remove** takes it away again.
 
-**Project tools** shows, read-only, what a session's folder declares: its MCP servers (`.mcp.json`), skills and plugins. The agent decides which entries it loads.
+**Project tools**: choose a **Session folder** and select **Show project tools** to see, read-only, what the folder declares: its MCP servers (`.mcp.json`), skills and plugins. The agent decides which entries it loads.
 
 ## Phone
 

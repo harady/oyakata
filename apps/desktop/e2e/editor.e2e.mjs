@@ -12,6 +12,7 @@ import { mkdirSync, readFileSync, renameSync, truncateSync, writeFileSync } from
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repoDir = resolve(appDir, '../..')
@@ -135,7 +136,7 @@ try {
   await shot('editor-terminal-forced-selection.png')
   await page.emulateMedia({ forcedColors: 'none', colorScheme: 'no-preference' })
   await page.locator('.pane').click({ position: { x: 40, y: 80 } })
-  await page.keyboard.press('Control+Shift+L')
+  await page.keyboard.press(command('Control+Shift+L'))
   const side = page.locator('.right-side')
   await side.waitFor()
   const row = (path) => side.locator(`.file-row[data-path="${path}"]`)
@@ -159,7 +160,7 @@ try {
   check('leaving system forced colors restores the editor theme', await until(page, async () => !/hc-(black|light)/.test(await editorElement.getAttribute('class') ?? '')))
   await shot('editor-1-open.png')
   await page.locator('.pane .file-editor .view-line').first().click()
-  const goToLine = process.platform === 'darwin' ? 'Meta+KeyL' : 'Control+KeyL'
+  const goToLine = command('Control+KeyL')
   await page.keyboard.press(goToLine)
   const lineInput = page.locator('.quick-input-widget input')
   await lineInput.waitFor({ timeout: 5000 })
@@ -204,13 +205,13 @@ try {
   await page.locator('.pane .tab.file-tab', { hasText: 'notes.md' }).click()
   await until(page, async () => (await editorText()).includes('First line.'))
   await page.locator('.pane .file-editor .view-lines').click()
-  await page.keyboard.press('Control+End')
+  await page.keyboard.press(command('Control+End'))
   await page.keyboard.type('Typed here.')
   check('saved by itself a moment after typing stops', await until(page, async () => disk(notes).includes('Typed here.'), 5000), JSON.stringify(disk(notes)))
   check('the rest of the file is as it was', disk(notes).startsWith('# Notes\n\nFirst line.\n'))
   // Ctrl+S saves at once.
   await page.keyboard.type(' More.')
-  await page.keyboard.press('Control+S')
+  await page.keyboard.press(command('Control+S'))
   check('Ctrl+S saves at once', await until(page, async () => disk(notes).includes('Typed here. More.'), 800))
 
   // Changed on disk with nothing typed since: taken.
@@ -223,9 +224,9 @@ try {
   const missed = []
   for (let round = 1; round <= 3; round++) {
     await page.locator('.pane .file-editor .view-lines').click()
-    await page.keyboard.press('Control+End')
+    await page.keyboard.press(command('Control+End'))
     await page.keyboard.type(` Mine ${round}.`)
-    await page.keyboard.press('Control+S')
+    await page.keyboard.press(command('Control+S'))
     // Written by the agent as soon as the save is on disk, with no wait in between.
     for (const end = Date.now() + 3000; Date.now() < end; ) if (disk(notes).includes(`Mine ${round}.`)) break
     writeFileSync(notes, `# Notes\n\nThe agent, round ${round}.\n`)
@@ -237,7 +238,7 @@ try {
 
   // Changed on disk while something was typed: nothing is overwritten; a bar asks.
   await page.locator('.pane .file-editor .view-lines').click()
-  await page.keyboard.press('Control+End')
+  await page.keyboard.press(command('Control+End'))
   await page.keyboard.type('Mine.')
   writeFileSync(notes, '# Notes\n\nThe agent again.\n')
   const bar = page.locator('.pane .file-editor-bar')
@@ -248,7 +249,7 @@ try {
   check('keeping the edits writes them over the file', await until(page, async () => disk(notes).includes('Mine.') && (await bar.count()) === 0, 5000), JSON.stringify(disk(notes)))
   // And taking the disk's: the other way.
   await page.locator('.pane .file-editor .view-lines').click()
-  await page.keyboard.press('Control+End')
+  await page.keyboard.press(command('Control+End'))
   await page.keyboard.type(' Again.')
   writeFileSync(notes, '# Notes\n\nThe agent once more.\n')
   await until(page, async () => (await bar.count()) === 1, 8000)
@@ -261,7 +262,7 @@ try {
   await page.getByRole('menuitemcheckbox', { name: 'Auto save' }).click()
   const edit = async (text) => {
     await page.locator('.pane .file-editor .view-lines').click()
-    await page.keyboard.press('Control+End')
+    await page.keyboard.press(command('Control+End'))
     await page.keyboard.type(text)
   }
   const before = disk(notes)
@@ -278,9 +279,9 @@ try {
   await shot('editor-markdown-preview.png')
   await page.getByRole('button', { name: 'Show source' }).click()
   await page.locator('.pane .file-editor .view-lines').click()
-  await page.keyboard.press('Control+Shift+M')
+  await page.keyboard.press(command('Control+Shift+M'))
   check('Ctrl+Shift+M in a Markdown editor opens its preview', await preview.waitFor({ timeout: 5000 }).then(() => true, () => false))
-  await page.keyboard.press('Control+Shift+M')
+  await page.keyboard.press(command('Control+Shift+M'))
   check('the next press returns to the original unsaved buffer', await until(page, async () =>
     !(await preview.count()) && (await editorText()).includes('Manual draft.') && disk(notes) === before))
   await shot('editor-4-manual-save.png')
@@ -306,7 +307,7 @@ try {
   await bar.getByRole('button', { name: 'Save', exact: true }).click()
   check('Save writes the manual edit and clears its indicator', await until(page, async () => disk(notes) === before + 'Manual save.' && (await bar.count()) === 0))
   await edit(' Shortcut.')
-  await page.keyboard.press('Control+S')
+  await page.keyboard.press(command('Control+S'))
   check('Ctrl+S also writes in manual mode', await until(page, async () => disk(notes).endsWith(' Shortcut.') && (await bar.count()) === 0))
   await edit('Unpublished.')
   check('the manual draft is visible before leaving its tab', await until(page, async () => (await editorText()).includes('Unpublished.') && (await bar.innerText()).includes('Unsaved changes')))
@@ -326,7 +327,7 @@ try {
   const palette = page.locator('.quick-open')
   await page.locator('.pane .tab', { hasText: 'Work' }).click()
   await page.locator('.pane .xterm').click()
-  await page.keyboard.press('Control+P')
+  await page.keyboard.press(command('Control+P'))
   check('Ctrl+P in a terminal opens the file palette', await palette.waitFor({ timeout: 3000 }).then(() => true, () => false))
   check('listing the folder’s files', await until(page, async () => (await palette.locator('.palette-title').count()) >= 3))
   await page.keyboard.type('sm')
@@ -345,7 +346,7 @@ try {
   check('and closes the palette', (await palette.count()) === 0)
   await until(page, async () => (await editorText()).includes('export const a = 1'))
   await page.locator('.pane .file-editor .view-lines').click()
-  await page.keyboard.press('Control+P')
+  await page.keyboard.press(command('Control+P'))
   check('Ctrl+P in the editor opens it too', await palette.waitFor({ timeout: 3000 }).then(() => true, () => false))
   check('with the file opened from it lately first', await until(page, async () => (await palette.locator('.palette-title').first().textContent()) === 'main.ts'))
   await page.keyboard.type('no')
@@ -353,7 +354,7 @@ try {
   await page.keyboard.press('Escape')
   check('Esc closes it', await palette.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false))
 
-  await page.keyboard.press('Control+P')
+  await page.keyboard.press(command('Control+P'))
   await palette.locator('input').fill('café')
   check('Quick Open matches decomposed file names', await until(page, async () => (await palette.locator('[aria-selected="true"] .palette-title').textContent()) === unicodeFile))
   await page.keyboard.press('Enter')
@@ -362,7 +363,7 @@ try {
   const contentPath = join(work, 'src', 'content-match.txt')
   const originalContents = 'heading\n  Literal [one]. original record\nlast line\n'
   writeFileSync(contentPath, originalContents)
-  await page.keyboard.press('Control+Shift+F')
+  await page.keyboard.press(command('Control+Shift+F'))
   const contents = page.getByRole('dialog', { name: 'Find text in project files' })
   const contentQuery = contents.getByRole('textbox')
   await contentQuery.fill('literal [one].')
@@ -377,7 +378,7 @@ try {
   check('a duplicate at the old search coordinates displays a prompt to search again',
     await staleResult.waitFor({ timeout: 5000 }).then(() => true, () => false) && disk(contentPath) === changedContents)
   await shot('editor-search-changed-on-disk.png')
-  await page.keyboard.press('Control+Shift+F')
+  await page.keyboard.press(command('Control+Shift+F'))
   await contentQuery.fill('literal [one].')
   await contentQuery.press('Enter')
   check('searching again finds the line in the updated file',
@@ -389,10 +390,10 @@ try {
   await page.keyboard.type('Found: ')
   check('the result opens at the matching column on the matching line', await until(page, async () =>
     (await editorText()).includes('Found: Literal [one]. original record')))
-  await page.keyboard.press('Control+Home')
+  await page.keyboard.press(command('Control+Home'))
   await page.keyboard.press('Enter')
   const reopenSavedResult = async () => {
-    await page.keyboard.press('Control+Shift+F')
+    await page.keyboard.press(command('Control+Shift+F'))
     await contentQuery.fill('literal [one].')
     await contentQuery.press('Enter')
     await hit.waitFor()
@@ -413,7 +414,7 @@ try {
   await shot('editor-stale-search-result.png')
   await page.keyboard.press('Escape')
   await page.locator('.pane .tab.file-tab.on .tab-x').click({ force: true })
-  await page.keyboard.press('Control+Shift+J')
+  await page.keyboard.press(command('Control+Shift+J'))
   const jump = page.getByRole('dialog', { name: 'Jump to a session' })
   await jump.getByRole('textbox').fill('café')
   const fileTab = jump.getByRole('option', { name: /cafe/ })
@@ -501,7 +502,7 @@ try {
   writeFileSync(illustrated, '# Illustrated\n\n![A pixel](pixel.png)\n')
   await page.locator('.pane .tab', { hasText: 'Work' }).click()
   await page.locator('.pane .xterm').click()
-  await page.keyboard.press('Control+P')
+  await page.keyboard.press(command('Control+P'))
   await palette.waitFor()
   await page.keyboard.type('illustrated')
   await until(page, async () => (await palette.locator('[aria-selected="true"] .palette-title').textContent()) === 'illustrated.md')
@@ -536,13 +537,13 @@ try {
   await recentBox.fill('Review the output')
   await recentBox.press('Home')
   for (let i = 0; i < 7; i++) await recentBox.press('ArrowRight')
-  await page.keyboard.press('Control+P')
+  await page.keyboard.press(command('Control+P'))
   await palette.locator('input').fill('reference.ts')
   await palette.getByRole('option').filter({ hasText: 'reference.ts' }).waitFor({ timeout: 8_000 })
   await palette.locator('input').press('Enter')
   const line = page.locator('.file-editor .view-line').first()
   await line.click()
-  const startOfEditor = process.platform === 'darwin' ? 'Meta+Home' : 'Control+Home'
+  const startOfEditor = command('Control+Home')
   await page.keyboard.press(startOfEditor)
   await page.keyboard.press('Shift+ArrowDown')
   await page.keyboard.press('Shift+ArrowDown')
@@ -615,9 +616,9 @@ try {
     globalThis.oyakataTestSayNoTo = 'Discard unsaved changes'
   })
   await edit('x')
-  await page.keyboard.press('Control+S')
+  await page.keyboard.press(command('Control+S'))
   check('the save is held before writing', await until(page, () => app.evaluate(() => !!globalThis.oyakataTestFinishSave)))
-  await page.keyboard.press('Control+Z')
+  await page.keyboard.press(command('Control+Z'))
   check('undo restores the old text while the save is held', await until(page, async () => !(await editorText()).includes('x') && disk(notes) === saved))
   await notesTab.locator('.tab-x').click({ force: true })
   await app.evaluate(({ app }) => app.quit())
@@ -631,11 +632,11 @@ try {
       !(await editorText()).includes('x') && disk(notes) === saved + 'x'))
   const editorsBeforeClosing = await fileTabs.count()
   await page.evaluate(() => { globalThis.oyakataTestDialogs = [] })
-  await page.keyboard.press('Control+Alt+w')
+  await page.keyboard.press(command('Control+Alt+w'))
   check('closing all editors asks about the draft and keeps all editors when canceled',
     await until(page, async () => (await closeAsked()) && (await fileTabs.count()) === editorsBeforeClosing && editorsBeforeClosing > 1))
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
-  await page.keyboard.press('Control+Alt+w')
+  await page.keyboard.press(command('Control+Alt+w'))
   check('closing all editors leaves the session tab open',
     await until(page, async () => (await fileTabs.count()) === 0 && (await page.locator('.pane .tab', { hasText: 'Work' }).count()) === 1))
   check('the editor’s helper started as a worker (not on the page)', !consoleLines.some((l) => /Could not create web worker/i.test(l)), consoleLines.filter((l) => /worker/i.test(l)).join(' | '))

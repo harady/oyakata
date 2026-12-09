@@ -4,28 +4,28 @@ Every session's terminal has an `oyakata` command on its `PATH`. It lets an agen
 
 Run `oyakata help` for the short list, and `oyakata guide` for the guide the agents themselves are given, with examples.
 
-Sessions and workbenches are named by name or by ID. Use the ID when a name is long or two sessions share it. Names are one line, up to 200 characters. Commands that list things take `--json` to print JSON for a script.
+Sessions and scheduled tasks are given by name or by ID. Use the ID when a name is long or two share it. Session and workbench names are one line, up to 200 characters (task names, 120). Commands that list things take `--json` to print JSON for a script.
 
-Starting sessions and sending messages are limited so that a loop cannot flood the app: one session may start at most 3 others a minute (5 for all sessions together), and send at most 3 messages a minute (5 together).
+Starting sessions and sending messages are limited so that a loop cannot flood the app: one session may start at most 3 others a minute (5 for all sessions together), and send at most 3 messages a minute (5 together). Compacting counts as a message, and `oyakata ask` has a limit of the same size of its own.
 
 ## Sessions
 
 ### `oyakata session list [--json]`
 
-Lists the sessions with their agent, status (Working, Done, Needs you, Idle), folder, ID, and the note each one gave of what it is doing.
+Lists the sessions with their agent, status (Working, Working in background, Done, Needs you, Idle, Not started, Exited), folder, ID, and the note each one gave of what it is doing.
 
 ### `oyakata session new --agent <agent> [options]`
 
-Starts another session as a tab beside this one. `<agent>` is any id the new session page offers (`claude`, `codex`, `grok`, `antigravity`, the terminal-only agents listed in [agents.md](agents.md), and `shell`). `oyakata agent installed` names the ones found on this computer.
+Starts another session as a tab beside this one. `<agent>` is the id of a built-in agent: `claude`, `codex`, `grok`, `antigravity`, a terminal-only agent of [agents.md](agents.md), or `shell`. An agent you added in Settings cannot be started this way, and an id is not always the command name (`cursor`, `minimax`); `oyakata help` lists them. `oyakata agent installed` names the ones found on this computer.
 
 | Option | Meaning |
 | --- | --- |
 | `--cwd <folder>` | Its folder. Default: this session's. It must exist. |
 | `--name <name>` | Its name. |
 | `--message <text>` | Its first message. For a shell, a command it runs. |
-| `--view <chat\|terminal>` | How to start it. Default: the app's setting. A shell is terminal only. |
+| `--view <chat\|terminal>` | How to start it. Default: the app's setting. A shell and the terminal-only agents start only in a terminal. |
 | `--worktree <new\|name>` | A new worktree of the folder's repository, or one there already (by its folder name or path). |
-| `--permission <mode>` | Its permission mode, one of that agent's own modes. |
+| `--permission <mode>` | Its permission mode, one of that agent's own. Claude: `manual`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Codex: `read-only`, `workspace-write`, `full-access`. Grok Build: `default`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`. Antigravity: `acceptEdits`, `auto`, `plan`, `bypassPermissions`. |
 | `--report` | Tell this session each time the new one finishes a turn (with its answer) or waits for a person. |
 
 Rules:
@@ -42,7 +42,7 @@ To try one task on several agents, start each in a worktree of its own with the 
 
 ### `oyakata session send --to <name> <message>`
 
-Sends a message to another session's agent. It is typed into the agent once its turn is over (until then the app holds it), after a line saying it came from this session. The answer says whether it was sent or held. Not to a shell, and not to a session that is not running.
+Sends a message to another session's agent. Claude Code, and a Codex chat, take it into the turn they are working on; other agents get it once their turn is over. Until it can go in, the app holds it. It comes after a line saying it came from this session. The answer says whether it was sent or held. Not to a shell, and not to a session that is not running. A session that runs commands without asking can send to, or compact, only a session that may do no more than it may.
 
 | Option | Meaning |
 | --- | --- |
@@ -52,11 +52,11 @@ Sends a message to another session's agent. It is typed into the agent once its 
 
 ### `oyakata session read <name> [--last <n>]`
 
-Prints the latest turns of a session's conversation, oldest first: what it was asked and what it answered (default 6 turns). Works for the agents whose conversation the app can read (Claude Code, Codex, Grok Build and Antigravity), and the session need not be running.
+Prints the latest turns of a session's conversation, oldest first: what it was asked and what it answered (default 6 turns, at most 40; a long turn is cut at 4000 characters). Works for the agents whose conversation the app can read (Claude Code, Codex, Grok Build and Antigravity), and the session need not be running.
 
 ### `oyakata session watch <name>`
 
-Tells this session once, the next time that session finishes its turn (with its answer) or waits for a person. Send first, then watch, to hear back when the work is done. The word arrives as a message, so end your turn after asking.
+Tells this session once, the next time that session finishes its turn (with its answer) or waits for a person. Send first, then watch, to hear back when the work is done. The word arrives as a message, so end your turn after asking. A session can watch 5 others at once (20 for all sessions together).
 
 ### `oyakata session compact <name> [<what to keep>]`
 
@@ -64,7 +64,7 @@ Compacts a session's conversation, as `/compact` typed there would (Claude Code 
 
 ### `oyakata session rename <name>`
 
-Renames the session the command runs in. With `--session <name or ID>` it renames another one, but not one that may do more than this session, and not to a name another session already has.
+Renames the session the command runs in. With `--session <name or ID>` it renames another one, but not one that may do more than this session. Neither form takes a name another session already has.
 
 ### `oyakata session note <text>`
 
@@ -106,7 +106,7 @@ Lists the tasks: when each runs, its agent and folder, its ID, the next time, ho
 | `--file <path>` | Read the prompt from a UTF-8 file, instead of `--prompt`. |
 | `--cwd <folder>` | Its folder. Default: this session's. It must exist. |
 | `--model <model>`, `--effort <level>`, `--permission <mode>` | What each run starts with. |
-| `--precheck <command>` | A short command run in the folder before each scheduled run. One that ends with an error skips that run. |
+| `--precheck <command>` | A short command run in the folder before each scheduled run. One that ends with an error, or does not end within 30 seconds, skips that run. |
 
 ```
 oyakata schedule add --name "Morning check" --agent claude --weekdays 09:00 --prompt "Summarize what changed since yesterday"
@@ -145,11 +145,11 @@ oyakata ask --agent codex "How does the sandbox work?"
 | Command | What it does |
 | --- | --- |
 | `oyakata open <file>` | Opens a file in the app as a tab beside this session. What is on screen does not change and the window is not brought forward. The file must exist. |
-| `oyakata file diff <file> [--staged] [--json]` | Opens the file's unstaged (or staged) diff in the Changes panel. |
+| `oyakata file diff <file> [--staged] [--json]` | Prepares the file's unstaged (or staged) diff: it is shown unfolded when you open the Changes panel for this session. |
 | `oyakata file open-changed [--json]` | Opens the changed files as tabs, up to 20 at a time. |
 | `oyakata repo list [--json]` | Lists the local Git repositories used in the app. |
 | `oyakata worktree list [--json]` | Lists the worktrees of this session's repository. |
-| `oyakata worktree ps [--json]` | Lists them with the sessions running in each, and their IDs. |
+| `oyakata worktree ps [--json]` | Lists only the worktrees that have running sessions, with those sessions' IDs. |
 | `oyakata worktree current [--json]` | Shows the worktree that contains the shell's current folder. |
 | `oyakata worktree show --worktree <current\|active\|path:PATH\|branch:NAME> [--json]` | Shows one worktree of the same repository. |
 | `oyakata reference list [--worktree <selector>] [--json]` | Lists the GitHub links saved for a worktree. |
@@ -161,7 +161,7 @@ oyakata ask --agent codex "How does the sandbox work?"
 | `oyakata status [--json]` | Checks that the app answers, and says how many sessions are in what state. |
 | `oyakata terminal list [--json]` | Lists the running terminal sessions. |
 | `oyakata agent installed [--json]` | Lists the agent programs found on this computer that `session new` can start. It looks for the programs without running them or checking sign-in. |
-| `oyakata debug profile [--seconds <n>]` | Measures where the app's time goes for a while (default 60 seconds, at most 300): CPU by function, file reads and messages. The result is kept in the app's logs folder and holds no conversation text. |
+| `oyakata debug profile [--seconds <n>]` | Measures where the app's time goes for a while (default 60 seconds, from 5 to 300): CPU by function, file reads and messages. The result is kept in the app's logs folder and holds no conversation text. |
 | `oyakata guide` | Prints the guide the agents are given. |
 | `oyakata help` | Prints the list of commands. |
 

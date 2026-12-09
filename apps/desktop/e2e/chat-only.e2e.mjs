@@ -19,6 +19,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, truncateSync,
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -497,11 +498,11 @@ try {
   })
   writeFileSync(join(shotsDir, 'chat-only-thought.png'), Buffer.from(transcriptShot, 'base64'))
   await thoughtRow.locator('summary').click()
-  await box.press('Control+o')
+  await box.press(command('Control+o'))
   const reads = page.locator('.chat-list .chat-tool .tool-name', { hasText: /^Read$/ })
   check('Ctrl+O switches to Verbose and shows each call', await until(async () =>
     (await reads.count()) === 2 && (await page.locator('.chat-list .chat-tool-run').count()) === 0 && (await thoughtRow.count()) === 1))
-  await box.press('Control+o')
+  await box.press(command('Control+o'))
   check('Ctrl+O cycles back to Normal and groups the calls', await until(async () =>
     (await page.locator('.chat-list .chat-tool-run').count()) === 1 && (await thoughtRow.count()) === 0))
   // With no status line, the stream says how full the context is and how much of the limits is used.

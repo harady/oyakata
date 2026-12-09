@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -55,7 +56,7 @@ try {
   const page = await app.firstWindow()
   await page.waitForSelector('.pane .xterm')
   await page.locator('.pane').click({ position: { x: 40, y: 80 } })
-  await page.keyboard.press('Control+Shift+L')
+  await page.keyboard.press(command('Control+Shift+L'))
   const side = page.locator('.right-side')
   const lines = page.locator('.pane .file-editor .view-lines')
   /** Opens a file, adds a line after its second, and saves. */
@@ -63,12 +64,12 @@ try {
     await side.locator(`.file-row[data-path="${name}"]`).dblclick()
     await until(async () => (await lines.innerText()).includes('two'))
     await lines.click()
-    await page.keyboard.press('Control+Home')
+    await page.keyboard.press(command('Control+Home'))
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('End')
     await page.keyboard.press('Enter')
     await page.keyboard.type('added')
-    await page.keyboard.press('Control+S')
+    await page.keyboard.press(command('Control+S'))
   }
   await editAndSave('crlf.txt')
   check('a file with CRLF ends, edited and saved, keeps CRLF ends only', await until(async () => disk(crlf) === 'one\r\ntwo\r\nadded\r\nthree'), JSON.stringify(disk(crlf)))
