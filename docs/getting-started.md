@@ -19,7 +19,7 @@ Oyakata does not bundle the agents. It starts the official command-line program 
 | Claude (Claude Code) | [Setup](https://code.claude.com/docs/en/setup) | run `claude` |
 | Codex | [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) | run `codex login` |
 | Grok Build | [Overview](https://docs.grok.com/build/overview) | run `grok` |
-| Antigravity | [Install](https://antigravity.google/docs/cli/install) | run `agy` |
+| Antigravity | [Get started](https://antigravity.google/docs/getting-started?tab=cli) | run `agy` |
 
 [Agents](agents.md) lists the others and what Oyakata can show for each. Check that the command runs in a terminal (for example `claude --version`) before you come back. If Oyakata was open while you installed, select **Check again** in **Settings → Agents**. If the program is still not found, choose **Quit completely** (closing the window is not enough) and start Oyakata again.
 

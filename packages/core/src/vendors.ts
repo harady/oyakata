@@ -78,7 +78,7 @@ export const VENDORS: readonly Vendor[] = [
   { id: 'grok', label: 'Grok Build', command: 'grok', setupUrl: 'https://docs.grok.com/build/overview', usageUrl: 'https://grok.com/?_s=usage', signIn: 'grok',
     // https://docs.grok.com/build/overview
     install: { windows: 'irm https://x.ai/cli/unified/install.ps1 | iex', others: 'curl -fsSL https://x.ai/cli/unified/install.sh | bash' } },
-  { id: 'antigravity', label: 'Antigravity', command: 'agy', setupUrl: 'https://antigravity.google/docs/cli/install', signIn: 'agy',
+  { id: 'antigravity', label: 'Antigravity', command: 'agy', setupUrl: 'https://antigravity.google/docs/getting-started?tab=cli', signIn: 'agy',
     // https://antigravity.google/docs/getting-started?tab=cli
     install: { windows: 'irm https://antigravity.google/cli/install.ps1 | iex', others: 'curl -fsSL https://antigravity.google/cli/install.sh | bash' } },
   { id: 'copilot', label: 'GitHub Copilot', command: 'copilot', extra: true },

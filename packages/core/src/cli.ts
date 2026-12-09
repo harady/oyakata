@@ -220,7 +220,7 @@ export const CLI_HELP = [
   '      --message <text>      Its first message (for a shell, a command it runs).',
   '                            An agent with no permission mode takes one only from',
   '                            a session that never asks, as a shell does',
-  '      --view <chat|terminal> How to start it (default: the app setting; shell is terminal only)',
+  '      --view <chat|terminal> How to start it (default: the app setting; a shell and terminal-only agents: terminal)',
   '      --worktree <new|name> A new worktree of the folder\'s repository, or one there already',
   '      --permission <mode>   Its permission mode; never looser than this session\'s',
   '      --report              Tell this session each time it finishes a turn (with its',

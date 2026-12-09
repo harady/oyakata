@@ -178,6 +178,8 @@ async function loadUpdater(): Promise<AppUpdater> {
   const imported = await import('electron-updater')
   const { autoUpdater } = imported.default ?? imported
   autoUpdater.autoDownload = true
+  // Only the full installer is built. Left unsaid, every download is warned about.
+  autoUpdater.disableWebInstaller = true
   autoUpdater.autoInstallOnAppQuit = installOnQuit && !isTestRun
   autoUpdater.on('update-available', (info) => set(onAvailable(status, info.version)))
   autoUpdater.on('download-progress', (p) => {
@@ -196,6 +198,9 @@ async function useSource(autoUpdater: AppUpdater): Promise<void> {
   const url = process.env.OYAKATA_UPDATE_URL
   const dir = sourceFolder()
   watchFolder(url ? undefined : dir)
+  // The folder's server sends whole files only: asked for the changed parts, it fails, the failure
+  // goes to the log, and the whole file is fetched after all.
+  autoUpdater.disableDifferentialDownload = !url && !!dir
   if (url) autoUpdater.setFeedURL({ provider: 'generic', url })
   else if (dir) autoUpdater.setFeedURL({ provider: 'generic', url: await serveFolder(dir) })
   else {
