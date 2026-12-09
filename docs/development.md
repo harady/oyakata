@@ -1,6 +1,6 @@
 # Development
 
-Requirements: Git, Node.js 22.12 or later and pnpm 10 (`npm install -g pnpm@10`). On Windows nothing else is needed: the terminal library comes built. On Linux it is built during `pnpm install`, which needs `make`, `g++` and `python3`.
+Requirements: Git, Node.js 22.15 or later and pnpm 10 (`npm install -g pnpm@10`). On Windows nothing else is needed: the terminal library comes built. On Linux it is built during `pnpm install`, which needs `make`, `g++` and `python3`.
 
 ```bash
 git clone https://github.com/harady/oyakata.git
