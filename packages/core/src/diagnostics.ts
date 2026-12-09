@@ -47,25 +47,35 @@ function pathPattern(path: string): string {
 }
 
 /** Folders and files whose names say nothing of the person: the system's, the app's and the agents'. */
-const PLAIN = new Set(['users', 'home', 'mnt', 'c', 'appdata', 'roaming', 'local', 'temp', 'tmp', 'programs', 'program files', 'windows', 'system32', 'oyakata', 'resources', 'logs', 'main.log', 'state.json', 'node_modules', '.claude', '.codex', '.config', '.local', 'bin', 'worktrees'])
+const PLAIN = new Set(['users', 'home', 'mnt', 'c', 'appdata', 'roaming', 'local', 'temp', 'tmp', 'programs', 'program files', 'windows', 'system32', 'oyakata', 'resources', 'logs', 'main.log', 'state.json', 'node_modules', '.claude', '.codex', '.config', '.local', 'bin', 'worktrees', 'opt', 'workspace', 'workspaces', 'var', 'root', 'npm', 'nodejs', 'windowspowershell', 'v1.0', 'powershell', 'cmd'])
+/** Programs the app starts, by their own names: which one was not found is what a report needs. */
+const PROGRAM = /^(claude|codex|grok|agy|gemini|node|npm|npx|pnpm|git|gh|powershell|pwsh|cmd|wsl|bash|zsh|sh|oyakata)(\.(exe|cmd|bat|ps1))?$/i
 /** From here on a path is the app's own files, which a stack trace needs. */
-const APP_FILES = new Set(['app.asar', 'app.asar.unpacked'])
+const APP_FILES = new Set(['app.asar', 'app.asar.unpacked', 'electron.asar'])
 
 /** Where a path begins: a stand-in, `~`, a drive, or (nothing of it taken) a Unix home or a share. */
-const ROOT = String.raw`<place>|<folder-\d+>|~(?=[\\/])|\b[A-Za-z]:(?=[\\/])|(?<![\p{L}\p{N}_.>…~-])(?=/(?:home|Users|mnt|media|srv|Volumes)/)|(?<![\p{L}\p{N}_.>…:\\])(?=\\\\[\p{L}\p{N}_.$-]+\\)`
-/** One part of a path: it may hold spaces when another part follows. */
-const PART = String.raw`[\\/]+(?:[^\\/\n"'<>|:*?]+(?=[\\/])|[^\\/\s"'<>|:*?),;\]]+)`
+const ROOT = String.raw`<place>|<folder-\d+>|~(?=[\\/])|\b[A-Za-z]:(?=[\\/])|(?<![\p{L}\p{N}_.>…~-])(?=/(?:home|Users|mnt|media|srv|Volumes|opt|workspaces?|var|root)/)|(?<![\p{L}\p{N}_.>…:\\])(?=\\\\[\p{L}\p{N}_.$-]+\\)`
+/** One part of a path: it may hold spaces (not at its end) when another part follows. */
+const PART = String.raw`[\\/]+(?:[^\\/\n"'<>|:*?]*[^\\/\s"'<>|:*?](?=[\\/])|[^\\/\s"'<>|:*?),;\]]+)`
 const PATHS = new RegExp(`(${ROOT})((?:${PART})+)`, 'gu')
+/** A path in quotes, as errors often write one: it ends at the quote, so every part may hold spaces. */
+const QUOTED_PATHS = new RegExp(String.raw`(?<=(["']))(${ROOT})((?:[\\/]+[^\\/\n"'<>|:*?]+)+)(?=[\\/]*\1)`, 'gu')
 
 /** The parts of a path after its root, those the person may have named written as "…". */
 function maskParts(tail: string): string {
   const pieces = tail.split(/([\\/]+)/)
   let out = ''
   let masked = false
+  let before = ''
   for (let i = 1; i + 1 < pieces.length; i += 2) {
     const part = pieces[i + 1]!
-    if (APP_FILES.has(part.toLowerCase())) return out + pieces.slice(i).join('')
-    const plain = !part || PLAIN.has(part.toLowerCase())
+    const name = part.toLowerCase()
+    // Packages installed for the whole computer (an agent's CLI) are public. Those of a person's
+    // own project may not be, so they are hidden like any folder.
+    const installed = name === 'node_modules' && (before === 'npm' || before === 'lib')
+    if (APP_FILES.has(name) || installed) return out + pieces.slice(i).join('')
+    before = name
+    const plain = !part || PLAIN.has(name) || PROGRAM.test(part)
     // Several in a row are one "…": how deep a folder lies is the person's own too.
     if (plain || !masked) out += pieces[i]! + (plain ? part : '…')
     masked = !plain
@@ -104,10 +114,14 @@ export function makeRedactor(names: RedactNames): (text: string) => string {
       .map((line) => logLine(line))
       .join('\n')
     // Before mail addresses: an address of git's (git@github.com:owner/name) reads as one.
-    out = out.replace(/(github\.com[/:])[\w.-]+\/[\w.-]+/gi, '$1<repo>')
+    out = out
+      .replace(/(github\.com[/:](?:repos\/)?|githubusercontent\.com\/)[\w.-]+\/[\w.-]+/gi, '$1<repo>')
+      // What `gh` says of a repository it cannot find.
+      .replace(/(with the name ')[\w.-]+\/[\w.-]+(?=')/g, '$1<repo>')
     out = out.replace(mail, '<mail>')
     for (const [re, stand] of placeSteps) out = out.replace(re, stand)
     // Before the names: a stand-in in the middle of a path would end it, and leave the rest.
+    out = out.replace(QUOTED_PATHS, (_m, _quote: string, root: string, tail: string) => root + maskParts(tail))
     out = out.replace(PATHS, (_m, root: string, tail: string) => root + maskParts(tail))
     for (const [re, stand] of steps) out = out.replace(re, stand)
     // Versions before this one wrote a session's title here.

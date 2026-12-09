@@ -69,3 +69,27 @@ test('a repository on GitHub and a title an older version logged are hidden', ()
   assert.equal(hide('Messages held for "Merge with \\"BigCo\\"" 5 minutes'), 'Messages held for "<session>" 5 minutes')
   assert.equal(hide('Messages held for "Fix the login bug" 5 minutes'), 'Messages held for "<session-1>" 5 minutes')
 })
+
+test('a repository is hidden in an API address and in what gh says of it', () => {
+  const hide = makeRedactor(names)
+  assert.equal(hide('GET https://api.github.com/repos/acme/plans/pulls'), 'GET https://api.github.com/repos/<repo>/pulls')
+  assert.equal(hide('https://raw.githubusercontent.com/acme/plans/main/a'), 'https://raw.githubusercontent.com/<repo>/main/a')
+  assert.equal(hide("Could not resolve to a Repository with the name 'acme/plans'."), "Could not resolve to a Repository with the name '<repo>'.")
+})
+
+test('a quoted path is hidden with its spaces; places outside the home are hidden too', () => {
+  const hide = makeRedactor(names)
+  assert.equal(hide("ENOENT: open 'D:\\clients\\Big Co Project' failed"), "ENOENT: open 'D:\\…' failed")
+  assert.equal(hide('in /opt/bigco/app and /workspace/bigco'), 'in /opt/… and /workspace/…')
+})
+
+test('which program was not found, and the public parts of a stack line, stay', () => {
+  const hide = makeRedactor(names)
+  const stay = (from: string, to = from) => assert.equal(hide(from), to)
+  stay('spawn C:\\Users\\alice\\AppData\\Roaming\\npm\\claude.cmd ENOENT', 'spawn <place>\\AppData\\Roaming\\npm\\claude.cmd ENOENT')
+  stay('spawn C:\\Program Files\\nodejs\\node.exe ENOENT')
+  stay('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe')
+  stay('C:\\Users\\bob\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js:10:2', 'C:\\Users\\…\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js:10:2')
+  stay('C:\\Program Files\\oyakata\\resources\\electron.asar\\browser\\init.js:3:4')
+  stay('D:\\work\\site\\node_modules\\@bigco\\secret\\a.js', 'D:\\…\\node_modules\\…')
+})
