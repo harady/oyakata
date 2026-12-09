@@ -24,6 +24,9 @@
 //   copy that quit with an update downloaded would replace the installed app.
 // - OYAKATA_UPDATE_URL points the check at another server that serves
 //   electron-builder's `latest.yml` and installer (for testing or self-hosting).
+// - OYAKATA_UPDATE_GITHUB_URL points the GitHub Releases check at a server on this computer that
+//   answers as GitHub does (its releases feed, its latest release, its downloads), to try the
+//   whole way an update comes from GitHub Releases without publishing one. Loopback only.
 
 import { app } from 'electron'
 import type { AppUpdater } from 'electron-updater'
@@ -34,6 +37,7 @@ import { join } from 'node:path'
 import { isLocalHost } from '@oyakata/core'
 import type { UpdateStatus } from '../shared/api'
 import { updateFileAsked } from './updateFolderFiles'
+import { githubStandIn } from './updateSource'
 import { endWhenSilent } from './updateTimeout'
 import { mayCheck, onAvailable, onDownloaded, onFailed, onNothingNewer, onProgress, whileChecking } from './updateState'
 
@@ -210,7 +214,7 @@ async function useSource(autoUpdater: AppUpdater): Promise<void> {
   else {
     closeFolderServer()
     // The same place as `publish` in electron-builder.yml.
-    autoUpdater.setFeedURL({ provider: 'github', owner: 'harady', repo: 'oyakata', releaseType: 'release' })
+    autoUpdater.setFeedURL({ provider: 'github', owner: 'harady', repo: 'oyakata', releaseType: 'release', ...githubStandIn(process.env.OYAKATA_UPDATE_GITHUB_URL) })
   }
 }
 
