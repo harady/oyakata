@@ -127,7 +127,7 @@ function shortReason(err: unknown): string {
   if (/ENOENT|404|Cannot find/i.test(text)) {
     return sourceFolder() ? 'No update files in the update folder yet.' : 'No release found.'
   }
-  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|net::/i.test(text)) return 'Could not reach the update server.'
+  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|net::/i.test(text)) return 'Could not reach the update server. Check your internet connection, then check for updates again.'
   return (text.split('\n')[0] ?? '').slice(0, 200)
 }
 

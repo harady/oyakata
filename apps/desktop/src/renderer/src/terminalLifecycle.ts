@@ -294,6 +294,11 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   } else {
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
     d.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error })}\x1b[0m\r\n`)
+    // What to do next. A folder that is not there has its own page, without Restart; a start that
+    // was stopped or replaced needs nothing.
+    if (!refusedForFolder.has(session.id) && !/^(Stopped before it started|Started again)/.test(res.error ?? '')) {
+      d.term.write(`${t('To try again, press Restart above. If it still does not start, check the command in Settings → Agents.')}\r\n`)
+    }
     notStarted(session.id)
     setupEnded(session.id, 1)
   }
