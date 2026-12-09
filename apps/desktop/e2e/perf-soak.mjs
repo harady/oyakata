@@ -285,8 +285,10 @@ try {
     bench = b
   }
   // Sessions are found by their rows in the sidebar, which carry their IDs: a session's name, as
-  // its tab shows it, may change as it works.
-  const rowOf = (s) => page.locator(`.sidebar .session[data-session-id="${s.id}"]`)
+  // its tab shows it, may change as it works. The rows under each workbench, which show a session
+  // where its workbench holds it (those in the list of folders show it in the focused pane).
+  const ROW = '.workbench-list .wb-sessions .session'
+  const rowOf = (s) => page.locator(`${ROW}[data-session-id="${s.id}"]`)
   /** Shows a session from its row in the sidebar: its workbench, its tab, its pane focused. */
   const focusOn = async (s) => {
     await rowOf(s).click()
@@ -321,7 +323,7 @@ try {
         target = pane && [...pane.querySelectorAll('.tab[data-vendor]')].find((t) => !t.classList.contains('on'))
         done = () => target.classList.contains('on') && drawn(pane)
       } else if (to.session) {
-        target = document.querySelector(`.sidebar .session[data-session-id="${to.session}"]`)
+        target = document.querySelector(`${to.row}[data-session-id="${to.session}"]`)
         done = () => onBench(to.workbench) && drawn(document.querySelector('.pane.focused'))
       } else {
         target = [...document.querySelectorAll('.workbench')].find((el) => el.textContent.includes(to.workbench))
@@ -431,7 +433,7 @@ try {
    * Each measure of what the person feels, from the workbench shown (it ends on another). One that
    * fails is written down, with what was on show, and the others are still taken.
    */
-  const feel = async () => {
+  const feel = async (minutes) => {
     const result = {}
     const errors = []
     const take = async (name, measure) => {
@@ -463,7 +465,7 @@ try {
     if (BENCHES > 1) {
       await take('session', async () => {
         const target = shownAt[(bench + 1) % BENCHES][0]
-        result.switchSessionMs = await switchBy({ session: target.id, workbench: `Bench ${benchOf.get(target.id) + 1}` })
+        result.switchSessionMs = await switchBy({ session: target.id, row: ROW, workbench: `Bench ${benchOf.get(target.id) + 1}` })
         bench = benchOf.get(target.id)
         drawnIn30s(result.switchSessionMs)
         await wait(500)
@@ -482,9 +484,29 @@ try {
         drawnIn30s(result.switchTabBackMs)
       })
     }
+    // Where a switch of workbench spends its time: one more switch, under the profiler (which slows
+    // it a little, so its time is kept apart from the one above).
+    if (PROFILE_MS > 0 && BENCHES > 1) {
+      await take('profiled workbench', async () => {
+        const to = (bench + 1) % BENCHES
+        await wait(500)
+        await cdp.send('Profiler.enable')
+        await cdp.send('Profiler.setSamplingInterval', { interval: 100 })
+        await cdp.send('Profiler.start')
+        result.switchBenchProfiledMs = await switchBy({ workbench: `Bench ${to + 1}`, panes: shownAt[to].length })
+        const { profile } = await cdp.send('Profiler.stop')
+        writeFileSync(join(out, `switch-${Math.round(minutes)}.cpuprofile`), JSON.stringify(profile))
+        bench = to
+        drawnIn30s(result.switchBenchProfiledMs)
+      })
+    }
     if (errors.length) result.errors = errors
     return result
   }
+  // Each workbench's sessions listed under it in the sidebar (folded at first).
+  const folded = page.locator('.workbench-list .wb-twisty[aria-expanded="false"]')
+  for (let n = 0; n < BENCHES && (await folded.count()); n++) await folded.first().click()
+  await page.locator(ROW).nth(sessions.length - 1).waitFor({ timeout: 10_000 })
   // Every session is shown once, so that each agent has started (one behind another tab too).
   for (let b = 0; b < BENCHES; b++) {
     await show(b)
@@ -575,7 +597,7 @@ try {
     }
     before = { at, processes: new Map(processes.map((p) => [`${p.pid}:${p.started}`, p.cpuSeconds])) }
     // After the numbers above, so that they stay as they were measured before this was added.
-    const felt = await feel().catch((error) => ({ error: String(error?.message ?? error).slice(0, 300) }))
+    const felt = await feel((at - started) / 60_000).catch((error) => ({ error: String(error?.message ?? error).slice(0, 300) }))
     const conversations = join(claudeConfig, 'projects', 'soak-project')
     const line = {
       minutes: (at - started) / 60_000,
