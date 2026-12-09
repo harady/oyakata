@@ -93,3 +93,14 @@ test('which program was not found, and the public parts of a stack line, stay', 
   stay('C:\\Program Files\\oyakata\\resources\\electron.asar\\browser\\init.js:3:4')
   stay('D:\\work\\site\\node_modules\\@bigco\\secret\\a.js', 'D:\\…\\node_modules\\…')
 })
+
+test('a project’s own lib does not show its packages; a global install’s lib does', () => {
+  const hide = makeRedactor(names)
+  assert.equal(hide('at C:\\work\\bigco\\lib\\node_modules\\@bigco\\secret-sdk\\index.js:1:1'), 'at C:\\…\\lib\\node_modules\\…:1:1')
+  assert.equal(hide('~/code/lib/node_modules/@bigco/sdk'), '~/…/lib/node_modules/…')
+  // A longer one is first taken for a token, and nothing after the mask stays.
+  assert.equal(hide('~/code/packages/lib/node_modules/@bigco/sdk'), '~[hidden]…')
+  assert.equal(hide('open /srv/clients/acme/website/source/お客様/a.txt failed'), 'open [hidden]… failed')
+  assert.equal(hide('/opt/homebrew/lib/node_modules/@openai/codex/bin/codex.js'), '/opt/homebrew/lib/node_modules/@openai/codex/bin/codex.js')
+  assert.equal(hide('~/.nvm/versions/node/v22.12.0/lib/node_modules/@anthropic-ai/claude-code/cli.js'), '~/.nvm/versions/node/v22.12.0/lib/node_modules/@anthropic-ai/claude-code/cli.js')
+})

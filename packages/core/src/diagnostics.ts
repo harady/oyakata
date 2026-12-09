@@ -47,7 +47,9 @@ function pathPattern(path: string): string {
 }
 
 /** Folders and files whose names say nothing of the person: the system's, the app's and the agents'. */
-const PLAIN = new Set(['users', 'home', 'mnt', 'c', 'appdata', 'roaming', 'local', 'temp', 'tmp', 'programs', 'program files', 'windows', 'system32', 'oyakata', 'resources', 'logs', 'main.log', 'state.json', 'node_modules', '.claude', '.codex', '.config', '.local', 'bin', 'worktrees', 'opt', 'workspace', 'workspaces', 'var', 'root', 'npm', 'nodejs', 'windowspowershell', 'v1.0', 'powershell', 'cmd'])
+const PLAIN = new Set(['users', 'home', 'mnt', 'c', 'appdata', 'roaming', 'local', 'temp', 'tmp', 'programs', 'program files', 'windows', 'system32', 'oyakata', 'resources', 'logs', 'main.log', 'state.json', 'node_modules', '.claude', '.codex', '.config', '.local', 'bin', 'worktrees', 'opt', 'workspace', 'workspaces', 'var', 'root', 'npm', 'nodejs', 'windowspowershell', 'v1.0', 'powershell', 'cmd', 'usr', 'homebrew', '.nvm', 'versions', 'node', 'lib'])
+/** A folder named for a version, as a version manager makes one (v22.12.0). */
+const VERSION = /^v\d+(\.\d+)*$/
 /** Programs the app starts, by their own names: which one was not found is what a report needs. */
 const PROGRAM = /^(claude|codex|grok|agy|gemini|node|npm|npx|pnpm|git|gh|powershell|pwsh|cmd|wsl|bash|zsh|sh|oyakata)(\.(exe|cmd|bat|ps1))?$/i
 /** From here on a path is the app's own files, which a stack trace needs. */
@@ -67,15 +69,20 @@ function maskParts(tail: string): string {
   let out = ''
   let masked = false
   let before = ''
+  let beforePlain = false
+  let earlierPlain = false
   for (let i = 1; i + 1 < pieces.length; i += 2) {
     const part = pieces[i + 1]!
     const name = part.toLowerCase()
     // Packages installed for the whole computer (an agent's CLI) are public. Those of a person's
-    // own project may not be, so they are hidden like any folder.
-    const installed = name === 'node_modules' && (before === 'npm' || before === 'lib')
+    // own project may not be, so they are hidden like any folder: a project may have a "lib" of
+    // its own, so what holds that "lib" (or "npm") must be a folder that is not hidden either.
+    const installed = name === 'node_modules' && (before === 'npm' || before === 'lib') && earlierPlain
     if (APP_FILES.has(name) || installed) return out + pieces.slice(i).join('')
     before = name
-    const plain = !part || PLAIN.has(name) || PROGRAM.test(part)
+    const plain = !part || PLAIN.has(name) || PROGRAM.test(part) || VERSION.test(part)
+    earlierPlain = beforePlain
+    beforePlain = plain
     // Several in a row are one "…": how deep a folder lies is the person's own too.
     if (plain || !masked) out += pieces[i]! + (plain ? part : '…')
     masked = !plain
@@ -113,6 +120,9 @@ export function makeRedactor(names: RedactNames): (text: string) => string {
       // What looks like a key or a token goes first, so a name inside one cannot leave a part of it.
       .map((line) => logLine(line))
       .join('\n')
+    // A long path written with "/" reads as one run to the rule for tokens, which stops at the
+    // first dot or "@" and would leave the names after it: what is stuck to a mask goes too.
+    out = out.replace(/(?<=\[hidden\])(?![\s"'()<>,;:&\]…]|\.(?:\s|$))[^\s"'()<>]+/g, '…')
     // Before mail addresses: an address of git's (git@github.com:owner/name) reads as one.
     out = out
       .replace(/(github\.com[/:](?:repos\/)?|githubusercontent\.com\/)[\w.-]+\/[\w.-]+/gi, '$1<repo>')
