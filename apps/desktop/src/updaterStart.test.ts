@@ -20,6 +20,7 @@ const updater = {
   checks: 0,
   autoDownload: false,
   autoInstallOnAppQuit: false,
+  httpExecutor: {} as { addTimeOutHandler?: unknown },
   on: () => {},
   setFeedURL: () => {},
   checkForUpdates: async () => {
@@ -108,6 +109,7 @@ test('the first check waits, is put off by a quit, and takes the setting chosen 
 
     await elapse()
     assert.equal(updater.loads, 1)
+    assert.equal(typeof updater.httpExecutor.addTimeOutHandler, 'function', 'a silent server is given up on')
     assert.equal(updater.checks, 1)
     assert.equal(updater.autoInstallOnAppQuit, false, 'the setting chosen before it was loaded holds')
 

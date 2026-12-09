@@ -1460,6 +1460,9 @@ button.p-branch:hover { text-decoration: underline; }
 .web-frame { position: fixed; display: flex; pointer-events: auto; background: #fff; }
 .web-frame.hidden { left: -10000px; top: 0; width: 1024px; height: 768px; visibility: hidden; pointer-events: none; }
 .web-view { flex: 1; width: 100%; height: 100%; border: 0; }
+.web-failed { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; text-align: center; overflow-wrap: anywhere; background: var(--bg); color: var(--ink); }
+.web-failed p { margin: 0; }
+.web-failed-reason { font-size: 11px; opacity: 0.7; }
 .web-frame.sized { overflow: auto; background: var(--bg); }
 .web-frame.sized .web-view { flex: none; width: var(--web-viewport-width); height: var(--web-viewport-height, 100%); margin-inline: auto; }
 .web-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
