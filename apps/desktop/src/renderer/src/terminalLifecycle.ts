@@ -364,7 +364,8 @@ async function startStream(session: Session, e: Entry): Promise<void> {
   if (res.error === FOLDER_NOT_TRUSTED) {
     // Not started yet, rather than ended: it starts once the person trusts the folder on the card
     // the chat shows, so nothing reads as ended or offers a Restart that would be refused again.
-    // Still starting meanwhile, so nothing starts it on its own (see attach and showSession).
+    // Still starting meanwhile, so nothing starts it on its own (see attach, startHidden and
+    // startInTurn).
     untrusted.add(session.id)
     setStatus(session.id, 'not-started')
     return
