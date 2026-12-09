@@ -19,6 +19,7 @@ import { cliAnswered } from '../cli'
 import { registerCodexHandoffIpc } from '../codexHandoff'
 import { currentCodexNames } from '../codexNames'
 import { discoveredCommands, findFileContents, folderFiles, imagePreview } from '../composerSources'
+import { acpCommands } from '../acpSessions'
 import { streamCommands } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
 import { editorById, editorUrl, installedEditors } from '../editors'
@@ -393,7 +394,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // takes, then those on disk), and a folder's files.
   ipcMain.handle('composer:commands', (_e, vendor: unknown, cwd: unknown, sessionId: unknown) =>
     typeof vendor === 'string' && typeof cwd === 'string'
-      ? [...(typeof sessionId === 'string' ? streamCommands(sessionId) : []), ...discoveredCommands(vendor, cwd)]
+      ? [...(typeof sessionId === 'string' ? [...streamCommands(sessionId), ...acpCommands(sessionId)] : []), ...discoveredCommands(vendor, cwd)]
       : [],
   )
   ipcMain.handle('composer:files', (_e, cwd: unknown) => (typeof cwd === 'string' ? folderFiles(cwd) : []))

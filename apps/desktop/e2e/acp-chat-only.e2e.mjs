@@ -65,7 +65,10 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
     rest = rest.slice(i + 1)
     appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
     if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
-    else if (m.method === 'session/new') out({ id: m.id, result: { sessionId: '${SESSION}' } })
+    else if (m.method === 'session/new') {
+      out({ id: m.id, result: { sessionId: '${SESSION}' } })
+      update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: '/review', description: 'Review the changes' }] })
+    }
     else if (m.method === 'session/set_mode' || m.method === 'session/set_config_option') out({ id: m.id, result: {} })
     else if (m.method === 'session/load') {
       for (const h of history) update({ sessionUpdate: h.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk', content: { type: 'text', text: h.text } })
@@ -160,6 +163,14 @@ try {
 
   const box = page.locator('.composer textarea')
   const list = page.locator('.chat-list')
+  // The slash commands the agent says it takes are in the list, with the app's own.
+  await box.fill('/')
+  const commandList = page.getByRole('listbox', { name: 'Commands and skills' })
+  check('the commands the agent takes are listed when typing a slash', await until(async () => {
+    const shown = await commandList.innerText().catch(() => '')
+    return shown.includes('/compact') && shown.includes('Summarize the conversation so far') && shown.includes('/review')
+  }), await commandList.innerText().catch(() => 'no list'))
+  await box.fill('')
   await box.fill('hello')
   await box.press('Enter')
   check('a message goes as a prompt', await until(() => sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'hello'))))

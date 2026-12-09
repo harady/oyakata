@@ -40,6 +40,8 @@ export type AcpUpdate =
   | { type: 'usage'; used: number; size: number }
   | { type: 'mode'; modeId: string }
   | { type: 'title'; title: string }
+  /** The slash commands the agent takes, whole each time it says (an empty list clears them). */
+  | { type: 'commands'; commands: { name: string; description?: string }[] }
 
 export type AcpEvent =
   | { kind: 'response'; id: RpcId; result?: unknown; error?: string }
@@ -207,6 +209,18 @@ function sessionUpdate(u: Record<string, unknown>): AcpUpdate | null {
     case 'current_mode_update': {
       const modeId = str(u.currentModeId) ?? str(u.modeId)
       return modeId ? { type: 'mode', modeId } : null
+    }
+    case 'available_commands_update': {
+      const seen = new Set<string>()
+      const commands = (Array.isArray(u.availableCommands) ? u.availableCommands : []).filter(isRecord).flatMap((c) => {
+        // Written with or without the slash; the app's own names have none.
+        const name = str(c.name)?.trim().replace(/^\/+/, '')
+        if (!name || /\s/.test(name) || name.length > 100 || seen.has(name)) return []
+        seen.add(name)
+        const description = str(c.description)?.trim()
+        return [{ name, ...(description ? { description: description.slice(0, 300) } : {}) }]
+      })
+      return { type: 'commands', commands: commands.slice(0, 200) }
     }
     default:
       return null
