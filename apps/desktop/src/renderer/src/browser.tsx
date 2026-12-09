@@ -246,6 +246,8 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; cleanUserAgent
   const cleanUserAgent = useRef(props.cleanUserAgent)
   cleanUserAgent.current = props.cleanUserAgent
   const holder = useRef<HTMLDivElement>(null)
+  // A page that did not load shows nothing by itself (offline, a server that is not there).
+  const [failed, setFailed] = useState<{ url: string; reason: string } | null>(null)
   useLayoutEffect(() => {
     const box = holder.current
     if (!box) return
@@ -285,6 +287,16 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; cleanUserAgent
       onChange.current(id, { title: (e as Event & { title?: string }).title ?? '' })
     })
     view.addEventListener('did-start-loading', update)
+    view.addEventListener('did-start-navigation', (e) => {
+      const { isMainFrame, isInPlace } = e as Event & { isMainFrame?: boolean; isInPlace?: boolean }
+      if (isMainFrame && !isInPlace) setFailed(null)
+    })
+    view.addEventListener('did-fail-load', (e) => {
+      const { errorCode, errorDescription, validatedURL, isMainFrame } = e as Event & { errorCode: number; errorDescription: string; validatedURL: string; isMainFrame: boolean }
+      // -3 is a load given up on (Stop, or another address asked for): the page there stays.
+      // An address of another kind (mailto:) leaves it there too.
+      if (isMainFrame && errorCode !== -3 && /^(https?|file):/i.test(validatedURL)) setFailed({ url: validatedURL, reason: errorDescription })
+    })
     view.addEventListener('did-stop-loading', update)
     view.src = page.url || 'about:blank'
     navs.set(id, { ...NO_NAV, url: page.url, title: page.title ?? '' })
@@ -312,7 +324,17 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; cleanUserAgent
   const style: (CSSProperties & { '--web-viewport-width'?: string; '--web-viewport-height'?: string }) | undefined = viewport
     ? { ...size, '--web-viewport-width': `${viewport.width}px`, '--web-viewport-height': viewport.height === undefined ? undefined : `${viewport.height}px` }
     : size
-  return <div ref={holder} className={`web-frame${r ? '' : ' hidden'}${viewport ? ' sized' : ''}`} data-page={page.id} style={style} />
+  return (
+    <div ref={holder} className={`web-frame${r ? '' : ' hidden'}${viewport ? ' sized' : ''}`} data-page={page.id} style={style}>
+      {failed && (
+        <div className="web-failed" role="alert">
+          <p>{t('This page could not be loaded.')}</p>
+          {failed.reason && <p className="web-failed-reason">{failed.reason}</p>}
+          <button type="button" onClick={() => void views.get(page.id)?.loadURL(failed.url).catch(() => {})}>{t('Try again')}</button>
+        </div>
+      )}
+    </div>
+  )
 }
 
 /**

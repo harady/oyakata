@@ -4,10 +4,15 @@
 // many small ones (a page asking for the same thing over and over). Either way its windows stop
 // answering, and on Windows one cannot even be moved: Windows moves a window through the thread
 // that made it, which is this one, so the mouse is held with it. What the work was is not known
-// here; `oyakata debug profile` measures that.
+// here; `oyakata debug profile` measures that. A hold's line says what it can to tell a slow computer
+// from work of the app's own: the process's CPU meanwhile, and the computer's free memory and
+// processors, read just after and only then.
 //
 // Looked at every few seconds, from the process's CPU time: Electron's main process runs its
 // Node event loop inside Chromium's, so Node's own measure of how busy the loop is reads nothing.
+
+import type { SystemRoom } from '@oyakata/core'
+import { readSystemRoom } from './goOnTurns.ts'
 
 /** How often it is looked at. */
 const EVERY_MS = 2000
@@ -26,7 +31,7 @@ const TELL_GAP_MS = 60_000
 const STILL_BUSY_MS = 5 * 60_000
 
 export class MainThreadWatch {
-  private readonly tell: (line: string) => void
+  private readonly tell: (line: string, held?: boolean) => void
   private busySince: number | null = null
   /** This time of being busy has been told. */
   private busyTold = false
@@ -36,7 +41,8 @@ export class MainThreadWatch {
   private heldUntold = 0
   private heldLongest = 0
 
-  constructor(tell: (line: string) => void) {
+  /** `held`: the line is of a hold. */
+  constructor(tell: (line: string, held?: boolean) => void) {
     this.tell = tell
   }
 
@@ -50,7 +56,7 @@ export class MainThreadWatch {
       this.heldLongest = Math.max(this.heldLongest, lateMs)
       if (now - this.toldHeldAt >= TELL_GAP_MS) {
         const more = this.heldUntold > 1 ? ` (${this.heldUntold} times since the log was last told, the longest ${seconds(this.heldLongest)})` : ''
-        this.tell(`The main process was held up for ${seconds(lateMs)}${more}`)
+        this.tell(`The main process was held up for ${seconds(lateMs)}${more}; its own CPU meanwhile ${Math.round(share * 100)}% of a core`, true)
         this.toldHeldAt = now
         this.heldUntold = 0
         this.heldLongest = 0
@@ -73,9 +79,15 @@ export class MainThreadWatch {
 
 const seconds = (ms: number): string => `${Math.round(ms / 100) / 10} s`
 
+/** A hold's line with the computer's room after it; as it is when that cannot be read. */
+export async function withRoom(line: string, read: () => Promise<SystemRoom | null> = readSystemRoom): Promise<string> {
+  const room = await read().catch(() => null)
+  return room ? `${line}; the computer just after: ${room.freeMB} of ${room.totalMB} MB free, processors ${Math.round(room.busy * 100)}% busy` : line
+}
+
 /** Starts looking; returns how to stop. */
 export function watchMainThread(tell: (line: string) => void = (line) => console.warn(line)): () => void {
-  const watch = new MainThreadWatch(tell)
+  const watch = new MainThreadWatch((line, held) => (held ? void withRoom(line).then(tell) : tell(line)))
   let at = performance.now()
   let cpu = process.cpuUsage()
   const timer = setInterval(() => {

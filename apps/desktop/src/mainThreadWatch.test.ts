@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { MainThreadWatch } from './main/mainThreadWatch.ts'
+import { MainThreadWatch, withRoom } from './main/mainThreadWatch.ts'
 
 /** Looks every 2 s from `from`, each with the given share of a core and how late it came. */
 function looks(watch: MainThreadWatch, from: number, shares: number[], late = 0): number {
@@ -49,10 +49,16 @@ test('held up for a second or more is told, at most once a minute, with how many
   watch.look(2000, 400, 0.1)
   assert.deepEqual(told, [])
   watch.look(5000, 1500, 0.6)
-  assert.deepEqual(told, ['The main process was held up for 1.5 s'])
+  assert.deepEqual(told, ['The main process was held up for 1.5 s; its own CPU meanwhile 60% of a core'])
   watch.look(9000, 2000, 0.6)
   watch.look(12_000, 1000, 0.6)
   assert.equal(told.length, 1)
   watch.look(70_000, 1200, 0.6)
-  assert.equal(told[1], 'The main process was held up for 1.2 s (3 times since the log was last told, the longest 2 s)')
+  assert.equal(told[1], 'The main process was held up for 1.2 s (3 times since the log was last told, the longest 2 s); its own CPU meanwhile 60% of a core')
+})
+
+test("a hold's line says the computer's room, or stays as it is without one", async () => {
+  assert.equal(await withRoom('held', async () => ({ freeMB: 900, totalMB: 16000, busy: 0.974 })), 'held; the computer just after: 900 of 16000 MB free, processors 97% busy')
+  assert.equal(await withRoom('held', async () => null), 'held')
+  assert.equal(await withRoom('held', () => Promise.reject(new Error('unreadable'))), 'held')
 })

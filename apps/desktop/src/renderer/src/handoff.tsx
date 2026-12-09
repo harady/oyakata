@@ -1,6 +1,6 @@
 // "Hand off": continue a conversation with another vendor's agent
 // (requirement 7). The pane's options menu lists the other
-// vendors; picking one opens that agent beside this one, in the same folder,
+// vendors; picking one opens that agent in the same folder (core: handOffSession),
 // and sends it the conversation so far as its first message (core/handoff.ts).
 
 import { handoffPrompt, reduceChat, vendorById, VENDORS, type Session, type VendorId } from '@oyakata/core'

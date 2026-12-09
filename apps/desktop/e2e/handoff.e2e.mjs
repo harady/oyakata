@@ -125,9 +125,10 @@ try {
   await shot('handoff-1-menu.png')
   await sub.getByRole('menuitemradio', { name: 'Codex', exact: true }).click()
 
-  await page.waitForFunction(() => document.querySelectorAll('.pane').length === 2, null, { timeout: 10_000 })
-  check('Codex opens beside Claude Code, which keeps its pane', (await page.locator('.pane .tab.on').evaluateAll((els) => els.map((e) => e.dataset.vendor))).join(',') === 'claude,codex')
-  const title = await page.locator('.pane .tab.on .tab-title').nth(1).innerText()
+  await page.waitForFunction(() => document.querySelectorAll('.pane .tab').length === 2, null, { timeout: 10_000 })
+  const tabs = await page.locator('.pane .tab').evaluateAll((els) => els.map((e) => e.dataset.vendor + (e.classList.contains('on') ? ' on' : '')))
+  check('Codex opens in a tab after Claude Code, and no pane is split', (await page.locator('.pane').count()) === 1 && tabs.join(',') === 'claude,codex on', tabs.join(','))
+  const title = await page.locator('.pane .tab.on .tab-title').innerText()
   check('its title says where it came from', title === 'Dark mode → Codex', title)
 
   const out = join(userData, 'codex.txt')
@@ -144,7 +145,7 @@ try {
   const sessions = saved().sessions
   check('the new session is saved as a chat in the same folder', sessions.length === 2 && sessions[1].vendor === 'codex' && sessions[1].cwd === repo && sessions[1].chatOnly === true)
   check('the source conversation file is untouched', readFileSync(transcript, 'utf8') === lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
-  await shot('handoff-2-beside.png')
+  await shot('handoff-2-tab.png')
 } finally {
   await app.close().catch(() => {})
 }
