@@ -284,7 +284,9 @@ export function Composer(props: {
       putInComposer(`/add-dir ${folder}`)
     }
     : undefined
-  const hold = session.vendor === 'claude' && (status === 'working' || status === 'needs-approval') && !chatTerminal().remote && !props.attachmentsLoading
+  // Every agent but Codex (which keeps its own follow-ups, edited below) takes a message sent mid-turn
+  // into its own queue and gives none back, so the app keeps the message until the turn ends.
+  const hold = session.vendor !== 'codex' && (status === 'working' || status === 'needs-approval') && !chatTerminal().remote && !props.attachmentsLoading
   const canSend = hasMessage && (!choosing || !!codexSideDraft)
   const showStatus = codex && attachments.length === 0 && text.trim() === '/status'
   const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
@@ -377,7 +379,7 @@ export function Composer(props: {
       }, () => setPlanError('Could not change plan mode.')).finally(() => { changingMode.current = false })
       return false
     }
-    // Claude Code takes a message into its own queue and cannot give one back, so while it works the
+    // The agent takes a message into its own queue and cannot give one back, so while it works the
     // app keeps the message itself: it can be cancelled, and goes when the turn ends or on Send now.
     if (hold && !attachments.length && !claudeSideDraft) {
       props.onHold(text.trim())
@@ -457,9 +459,10 @@ export function Composer(props: {
     if (wait > 0) setTimeout(press, wait)
     else press()
   }
-  // Held messages go to the agent first, then the step is stopped so it reads them.
+  // Held messages go to the agent first, then the step is stopped so it reads them. An agent that
+  // takes its prompts one turn at a time is stopped first: they go when its turn ends.
   const steerNow = () => {
-    if (heldOf(session.id).length) {
+    if (heldOf(session.id).length && session.vendor === 'claude') {
       void props.onReleaseHeld()
       lastSentAt.current = Date.now()
     }

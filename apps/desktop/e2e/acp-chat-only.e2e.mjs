@@ -83,6 +83,8 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
         update({ sessionUpdate: 'tool_call', toolCallId: 'call_1', status: 'pending', kind: 'execute', title: 'echo hi > c.txt' })
         asked.set(50, m.id)
         out({ id: 50, method: 'session/request_permission', params: { sessionId: '${SESSION}', toolCall: { toolCallId: 'call_1', kind: 'execute', title: 'echo hi > c.txt', rawInput: { CommandLine: 'echo hi > c.txt' } }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } })
+      } else if (text === 'refuse') {
+        out({ id: m.id, error: { code: -32603, message: 'Internal error', data: 'API error (status 403 Forbidden): permission-denied' } })
       } else if (text === 'slow') {
         update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Thinking for a long while' } })
         const promptId = m.id
@@ -180,6 +182,17 @@ try {
   check('the tool call shows, and the reply', await until(async () => (await list.innerText()).includes('Ran it: allow.')))
   await idle(page)
 
+  await box.fill('refuse')
+  await box.press('Enter')
+  check('a refused turn shows the reason, not only "Internal error"', await until(async () => (await list.innerText()).includes('permission-denied')), await list.innerText())
+  await idle(page)
+  await box.fill('after refusal')
+  await box.press('Enter')
+  check('a message sent after it is answered', await until(async () => (await list.innerText()).includes('Got it: after refusal.')))
+  await idle(page)
+  await page.waitForTimeout(9000)
+  check('and is not marked as not delivered', (await page.getByText('Not delivered?').count()) === 0 && (await page.locator('.chat-user', { hasText: 'after refusal' }).count()) === 1)
+
   await box.fill('slow')
   await box.press('Enter')
   check('a long reply shows as it comes', await until(async () => (await list.innerText()).includes('Thinking for a long while')))
@@ -204,6 +217,26 @@ try {
   const withPicture = () => sent().find((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text?.includes('see this')))
   check('the message goes with no picture block', (await until(() => !!withPicture())) && !withPicture().params.prompt.some((p) => p.type === 'image'), JSON.stringify(withPicture()?.params.prompt.map((p) => p.type)))
   check('and names the file instead', (withPicture()?.params.prompt ?? []).some((p) => /\.png/i.test(p.text ?? '')))
+  await idle(page)
+  // A message typed while a turn runs is kept by the app: it can be cancelled, and goes when the turn ends.
+  await box.fill('slow')
+  await box.press('Enter')
+  await until(async () => (await list.innerText()).includes('Thinking for a long while'))
+  const queuedCards = page.locator('.chat-sent-card')
+  await box.fill('dropme')
+  await box.press('Enter')
+  check('a message typed mid-turn shows as queued, with a way to cancel it', await until(async () => (await queuedCards.filter({ hasText: 'dropme' }).locator('button[aria-label="Cancel queued message"]').count()) === 1))
+  check('and is not sent to the agent yet', !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'dropme')))
+  await queuedCards.filter({ hasText: 'dropme' }).locator('button[aria-label="Cancel queued message"]').click()
+  check('cancelling it takes it away', await until(async () => (await queuedCards.filter({ hasText: 'dropme' }).count()) === 0))
+  await box.fill('next')
+  await box.press('Enter')
+  await queuedCards.filter({ hasText: 'next' }).waitFor()
+  await queuedCards.filter({ hasText: 'next' }).locator('.chat-sent-now').click()
+  check('Send now stops the turn', await until(() => sent().filter((m) => m.method === 'session/cancel').length >= 2))
+  check('and the queued message goes once the turn has ended', await until(() => sent().filter((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'next')).length === 1))
+  check('a cancelled message never goes', !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'dropme')))
+  check('and the agent answers the queued one', await until(async () => (await list.innerText()).includes('Got it: next.')))
   await idle(page)
 
   // From the New session page, Antigravity starts as a chat with no terminal too.
