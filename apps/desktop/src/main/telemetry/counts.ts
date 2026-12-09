@@ -77,7 +77,7 @@ function isSaid(value: unknown): value is Said {
     && typeof fact === 'string' && Object.hasOwn(facts, fact) && position(fact as Fact, said) >= 0
 }
 
-/** One writer (the primary app instance). Only a random ID, daily counter totals and a first start not yet told survive a restart. */
+/** One writer (the primary app instance). Only a random ID, daily counter totals, the last hour said to be in use and a first start not yet told survive a restart. */
 export class DailyCounts {
   private file: string
   private id: string
@@ -87,6 +87,8 @@ export class DailyCounts {
   private step = 0
   // The first start of a new installation, held until the receiver has taken it.
   private first?: [day: string, version: string]
+  // The last UTC hour the receiver was told the app is in use, as in 2026-01-01T09.
+  private pinged?: string
   private saving?: NodeJS.Timeout
   private generation = 0
   private request?: AbortController
@@ -94,15 +96,15 @@ export class DailyCounts {
   private version: string
   private os: string
   private send: Send
-  private day: () => string
+  private time: () => string
 
   /** `firstStart` says this is a new installation; it is heeded only while there is no file of counts yet. */
-  constructor(folder: string, version: string, os: string, send: Send, day = () => new Date().toISOString().slice(0, 10), firstStart = false) {
+  constructor(folder: string, version: string, os: string, send: Send, time = () => new Date().toISOString(), firstStart = false) {
     if (!versionPattern.test(version) || !['win32', 'darwin', 'linux'].includes(os)) throw Error('Unsupported build')
     this.version = version
     this.os = os
     this.send = send
-    this.day = day
+    this.time = time
     this.file = join(folder, 'telemetry-counts.json')
     let raw: string
     try {
@@ -110,7 +112,7 @@ export class DailyCounts {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       this.id = randomUUID()
-      if (firstStart) this.first = [day(), version]
+      if (firstStart) this.first = [this.day(), version]
       writeFileSync(this.file, this.snapshot(), { flag: 'wx', mode: 0o600 })
       return
     }
@@ -128,7 +130,12 @@ export class DailyCounts {
     if (typeof firstDay === 'string' && dayPattern.test(firstDay) && typeof firstVersion === 'string' && versionPattern.test(firstVersion)) {
       this.first = [firstDay, firstVersion]
     }
+    if (typeof stored.pinged === 'string' && stored.pinged.length <= 13) this.pinged = stored.pinged
     this.prune()
+  }
+
+  private day(): string {
+    return this.time().slice(0, 10)
   }
 
   add(metric: Metric, amount = 1): void {
@@ -156,15 +163,20 @@ export class DailyCounts {
     this.saveSoon()
   }
 
-  /** Sends a first start at once and the days that are over, one event for each, and forgets them once they are taken. */
+  /**
+   * Sends a first start at once, the days that are over, one event for each, and that the app is in use,
+   * once in a clock hour. Days are forgotten once taken; an hour that passed unsent is not made up for.
+   */
   async flush(): Promise<void> {
     if (this.closed || this.request) return
     this.prune()
     const today = this.day()
+    const hour = this.time().slice(0, 13)
+    const inUse = this.pinged !== hour
     const over = [...this.rows].filter(([, row]) => row[0] < today)
     const saidThen = [...this.said].filter(([, entry]) => entry[0] < today)
     const first = this.first
-    if (!first && !over.length && !saidThen.length) return
+    if (!inUse && !first && !over.length && !saidThen.length) return
     const days = new Map<string, { version: string; properties: Record<string, number | string> }>()
     // A day with an update in it goes out once, under the newer version.
     const dayOf = (day: string, version: string) => {
@@ -178,12 +190,14 @@ export class DailyCounts {
       properties[metrics[metric]] = Math.min(maxCount, Number(properties[metrics[metric]] ?? 0) + total)
     }
     for (const [, [day, version, fact, value]] of saidThen) dayOf(day, version)[fact] = value
+    // The receiver works out a country from the connection; it is set to keep neither the address nor anything finer.
     const record = (event: string, day: string, version: string, properties: Record<string, number | string> = {}) => ({
       event,
-      properties: { distinct_id: this.id, day, version, os: this.os, ...properties, $geoip_disable: true, $process_person_profile: false },
+      properties: { distinct_id: this.id, day, version, os: this.os, ...properties, $process_person_profile: false },
     })
     const events = [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, { version, properties }]) => record('usage_day', day, version, properties))
     if (first) events.unshift(record('first_start', ...first))
+    if (inUse) events.push(record('in_use', today, this.version))
     const request = this.request = new AbortController()
     const timeout = setTimeout(() => request.abort(), 5000)
     try {
@@ -191,6 +205,7 @@ export class DailyCounts {
         for (const [key] of over) this.rows.delete(key)
         for (const [key] of saidThen) this.said.delete(key)
         this.first = undefined
+        this.pinged = hour
         // Written at once: what is still on disk after a crash would be sent again.
         this.checkpoint()
       }
@@ -212,7 +227,7 @@ export class DailyCounts {
   }
 
   private snapshot(): string {
-    return JSON.stringify({ id: this.id, rows: [...this.rows.values()], said: [...this.said.values()], step: facts.setup_step[this.step], first: this.first })
+    return JSON.stringify({ id: this.id, rows: [...this.rows.values()], said: [...this.said.values()], step: facts.setup_step[this.step], first: this.first, pinged: this.pinged })
   }
 
   private saveSoon(): void {

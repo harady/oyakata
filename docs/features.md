@@ -80,4 +80,4 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 - A bar along the bottom shows how much of the Claude Code, Codex, Grok Build and Antigravity subscription limits has been used, and the day and time each resets, and can keep the computer from sleeping while agents work (off by default).
 - A grouped, searchable settings screen covers the light or dark theme and accent color, fonts and terminal colors (themes can be imported), notifications and defaults for new sessions.
 - **Help → Save diagnostic bundle…** collects what is useful for a problem report.
-- Usage counts, a few documented daily totals, can be turned off in Settings (see [Usage counts](telemetry.md)).
+- Usage counts, a few documented daily totals and an hourly sign of use, can be turned off in Settings (see [Usage counts](telemetry.md)).

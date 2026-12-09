@@ -8,13 +8,19 @@ import { DailyCounts, facts, metrics, type Fact, type Metric } from './main/tele
 import { memoryBand, seen, settingFacts, setupStep, startupBand, used } from './main/telemetry/observe.ts'
 import { collectionBlock, usagePreference } from './main/telemetry/policy.ts'
 
+/** For the tests of the other records: the hourly sign of use is left out, and a request of it alone goes unseen. */
+const withoutInUse = (send: (events: object[]) => Promise<boolean>) => async (events: object[]) => {
+  const rest = events.filter((e) => (e as { event: string }).event !== 'in_use')
+  return rest.length ? send(rest) : true
+}
+
 test('the published list names every event, field and category that is sent', async (t) => {
   const folder = mkdtempSync(join(tmpdir(), 'usage-'))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
   const list = readFileSync(new URL('../../../docs/telemetry.md', import.meta.url), 'utf8')
   let sent: { event: string; properties: Record<string, unknown> }[] = []
   let today = '2026-01-01'
-  const counts = new DailyCounts(folder, '1.0.0', 'win32', async (events) => { sent = events as typeof sent; return true }, () => today)
+  const counts = new DailyCounts(folder, '1.0.0', 'win32', withoutInUse(async (events) => { sent = events as typeof sent; return true }), () => today)
   for (const metric of Object.keys(metrics) as Metric[]) counts.add(metric)
   for (const [fact, values] of Object.entries(facts)) {
     counts.note(fact as Fact, values[0])
@@ -52,7 +58,7 @@ test('a day goes out once it is over, and a failed delivery waits for the next t
   const folder = mkdtempSync(join(tmpdir(), 'usage-'))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
   const file = join(folder, 'telemetry-counts.json')
-  const first = new DailyCounts(folder, '1.0.0', 'linux', async () => assert.fail('today is not over'), () => '2026-01-01')
+  const first = new DailyCounts(folder, '1.0.0', 'linux', withoutInUse(async () => assert.fail('today is not over')), () => '2026-01-01')
   first.add('crash')
   first.add('private message' as Metric)
   await first.flush()
@@ -64,12 +70,12 @@ test('a day goes out once it is over, and a failed delivery waits for the next t
 
   let online = false
   const sent: object[][] = []
-  const next = new DailyCounts(folder, '1.1.0', 'linux', async (events) => { sent.push(events); return online }, () => '2026-01-02')
+  const next = new DailyCounts(folder, '1.1.0', 'linux', withoutInUse(async (events) => { sent.push(events); return online }), () => '2026-01-02')
   await next.flush()
   online = true
   await next.flush()
   assert.deepEqual(sent[1], [{ event: 'usage_day', properties: { distinct_id: stored.id, day: '2026-01-01', version: '1.0.0',
-    os: 'linux', failed_crash: 1, $geoip_disable: true, $process_person_profile: false } }])
+    os: 'linux', failed_crash: 1, $process_person_profile: false } }])
   // Gone from the disk at once, so a crash now cannot send the day again.
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).rows, [])
   next.add('codex')
@@ -86,7 +92,7 @@ test('a new installation says so once, at once, and tries again until it is take
   let today = '2026-01-01'
   let online = false
   const sent: { event: string; properties: Record<string, unknown> }[][] = []
-  const send = async (events: object[]) => { sent.push(events as (typeof sent)[number]); return online }
+  const send = withoutInUse(async (events: object[]) => { sent.push(events as (typeof sent)[number]); return online })
   const first = new DailyCounts(folder, '1.0.0', 'win32', send, () => today, true)
   first.add('app_started')
   await first.flush()
@@ -98,7 +104,7 @@ test('a new installation says so once, at once, and tries again until it is take
   const next = new DailyCounts(folder, '1.1.0', 'win32', send, () => today)
   await next.flush()
   assert.deepEqual(sent[1], [{ event: 'first_start', properties: { distinct_id: id, day: '2026-01-01', version: '1.0.0',
-    os: 'win32', $geoip_disable: true, $process_person_profile: false } }])
+    os: 'win32', $process_person_profile: false } }])
   assert.ok(list.includes('`first_start`'))
   await next.flush()
   assert.equal(sent.length, 2)
@@ -112,12 +118,51 @@ test('a new installation says so once, at once, and tries again until it is take
   later.close(false)
 })
 
+test('a running app says it is in use once in a clock hour, and does not make up the hours it missed', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'usage-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const list = readFileSync(new URL('../../../docs/telemetry.md', import.meta.url), 'utf8')
+  let now = '2026-01-01T09:05:00.000Z'
+  let online = true
+  const sent: { event: string; properties: Record<string, unknown> }[][] = []
+  const send = async (events: object[]) => { sent.push(events as (typeof sent)[number]); return online }
+  const first = new DailyCounts(folder, '1.0.0', 'win32', send, () => now)
+  await first.flush()
+  const { id } = JSON.parse(readFileSync(join(folder, 'telemetry-counts.json'), 'utf8'))
+  assert.deepEqual(sent, [[{ event: 'in_use', properties: { distinct_id: id, day: '2026-01-01', version: '1.0.0',
+    os: 'win32', $process_person_profile: false } }]])
+  assert.ok(list.includes('`in_use`'))
+  for (const minute of ['20', '35', '50']) {
+    now = `2026-01-01T09:${minute}:00.000Z`
+    await first.flush()
+  }
+  first.close(false)
+  // Starting again within the hour says nothing new.
+  const next = new DailyCounts(folder, '1.0.0', 'win32', send, () => now)
+  await next.flush()
+  assert.equal(sent.length, 1)
+
+  // Offline for hours, as after sleep: the next delivery says the present hour only.
+  online = false
+  for (const hour of ['10', '11', '12']) {
+    now = `2026-01-01T${hour}:00:00.000Z`
+    await next.flush()
+  }
+  online = true
+  now = '2026-01-01T17:30:00.000Z'
+  await next.flush()
+  assert.equal(sent.at(-1)!.length, 1)
+  await next.flush()
+  assert.equal(sent.length, 5)
+  next.close(false)
+})
+
 test('an app left running sends the day after midnight, and an update within a day makes one record', async (t) => {
   const folder = mkdtempSync(join(tmpdir(), 'usage-'))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
   let today = '2026-01-01'
   const sent: { properties: Record<string, unknown> }[][] = []
-  const send = async (events: object[]) => { sent.push(events as (typeof sent)[number]); return true }
+  const send = withoutInUse(async (events: object[]) => { sent.push(events as (typeof sent)[number]); return true })
   const before = new DailyCounts(folder, '1.9.0', 'win32', send, () => today)
   before.add('app_started')
   before.close(false)
@@ -139,7 +184,7 @@ test('days that were not sent go together, and only the latest thirty are kept',
   let today = ''
   let online = false
   const sent: { properties: { day: string } }[][] = []
-  const counts = new DailyCounts(folder, '1.0.0', 'win32', async (events) => { sent.push(events as (typeof sent)[number]); return online }, () => today)
+  const counts = new DailyCounts(folder, '1.0.0', 'win32', withoutInUse(async (events) => { sent.push(events as (typeof sent)[number]); return online }), () => today)
   const date = (i: number) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10)
   for (let i = 0; i < 40; i += 2) {
     today = date(i)
@@ -173,7 +218,7 @@ test('a burst of launches occupies one bounded counter and does not request deli
   t.after(() => rmSync(folder, { recursive: true, force: true }))
   let requests = 0
   let today = '2026-01-01'
-  const counts = new DailyCounts(folder, '1.0.0', 'darwin', async () => { requests++; return true }, () => today)
+  const counts = new DailyCounts(folder, '1.0.0', 'darwin', withoutInUse(async () => { requests++; return true }), () => today)
   for (let i = 0; i < 70_000; i++) counts.add('claude')
   counts.checkpoint()
   const stored = JSON.parse(readFileSync(join(folder, 'telemetry-counts.json'), 'utf8'))
@@ -237,7 +282,7 @@ test('only values from the lists are said of a day, and a day keeps the furthest
   const next = new DailyCounts(folder, '1.0.0', 'win32', send, () => today)
   await next.flush()
   assert.deepEqual(sent[0]![0]!.properties, { distinct_id: stored.id, day: '2026-01-01', version: '1.0.0', os: 'win32',
-    setup_step: 'message_sent', memory_use: 'under_800mb', setting_theme: 'light', $geoip_disable: true, $process_person_profile: false })
+    setup_step: 'message_sent', memory_use: 'under_800mb', setting_theme: 'light', $process_person_profile: false })
   // The furthest step is remembered, though this day shows none of it.
   next.note('setup_step', 'installed')
   today = '2026-01-03'

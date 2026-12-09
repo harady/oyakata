@@ -17,7 +17,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Share usage counts': '使い方のデータを送る',
   'An environment variable has turned off collection.': '環境変数の指定により、使い方のデータの収集は停止しています。',
   'This build or test run does not send usage counts.': 'この版または試験環境では、使い方のデータは送信されません。',
-  'Sends daily feature and failure counts with a random installation ID to PostHog in the EU. No conversation content is included.': '機能の利用・失敗の日別回数を、乱数のインストール番号とともに EU の PostHog へ送ります。会話の内容は含まれません。',
+  'Sends daily feature and failure counts and an hourly sign that the app is in use, with a random installation ID, to PostHog in the EU, which works out your country. No conversation content is included.': '使った機能と失敗の 1 日ぶんの回数と、使っているあいだ 1 時間に 1 回の合図を、無作為の ID を付けて EU の PostHog に送ります。接続元から国が割り出されます。会話の中身は含みません。',
   'Resource manager…': 'リソース マネージャー…',
   'Resource manager': 'リソース マネージャー',
   'System CPU': 'システム全体の CPU 使用率',

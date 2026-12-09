@@ -52,7 +52,7 @@ The settings have four groups. Names are as the screen shows them in English; wi
 
 | Setting | What it changes | Default |
 | --- | --- | --- |
-| **Share usage counts** | Sends daily counts of features used and failures, with a random installation ID. See [Usage counts](telemetry.md) for exactly what is and is not sent. | On, in a release that is set up to send them |
+| **Share usage counts** | Sends daily counts of features used and failures and an hourly sign that the app is in use, with a random installation ID. The receiver works out your country from the connection. See [Usage counts](telemetry.md) for exactly what is and is not sent. | On, in a release that is set up to send them |
 
 ## New sessions
 
