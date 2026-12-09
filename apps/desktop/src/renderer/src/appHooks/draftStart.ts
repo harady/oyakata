@@ -6,6 +6,19 @@ import { t } from '../i18n'
 import { setUpWorktree } from './setUpWorktree'
 import { noteOlderBase } from '../worktreeSetupBar'
 
+/**
+ * Starting a session with Enter removes the page's box, and with it the keyboard: it is nowhere
+ * until the chat's own box is drawn. It goes there, unless it was put somewhere else meanwhile.
+ */
+function keyboardToChatWhenShown(sessionId: string, tries = 0): void {
+  const box = document.querySelector<HTMLTextAreaElement>(`.chat[data-session-id="${CSS.escape(sessionId)}"] .composer-box textarea`)
+  const now = document.activeElement
+  // Still on the page being left, or nowhere: it is the keyboard's to take. Anywhere else, it was put there.
+  if (now && now !== document.body && !now.closest('.new-page')) return
+  if (box && !box.disabled) box.focus()
+  else if (tries < 40) setTimeout(() => keyboardToChatWhenShown(sessionId, tries + 1), 50)
+}
+
 export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; update: (fn: (s: AppState) => AppState) => void; worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>; keepWorktreeAttempt: (id: string, attempt?: DraftWorktreeAttempt) => void }) {
   const { stateRef, update, worktreeAttempts, keepWorktreeAttempt } = ctx
   return async (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue): Promise<string | null> => {
@@ -66,6 +79,7 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
     // The first message, with its attached files, goes in once the agent has started and gone quiet.
     if (message.trim() || attachments.length) terminals.sendWhenReady(session.id, message, undefined, { vendor: session.vendor, attachments })
     else setTimeout(() => terminals.focusSession(session.id), 0)
+    if (view === 'chat') keyboardToChatWhenShown(session.id)
     return null
   }
 }

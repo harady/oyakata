@@ -2,7 +2,7 @@
 // groups on the left and shows one at a time; every change is saved at once,
 // so there is no Save button and nothing to hand-edit.
 
-import { useEffect, useRef, useState } from 'react'
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
 import {
   defaultVendor,
   defaultSessionView,
@@ -213,10 +213,38 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
     return () => window.removeEventListener('keydown', onKey, true)
   }, [props.onClose])
 
+  // The keyboard goes into the dialog when it opens, stays inside while it is open, and goes back
+  // to where it was when it closes. Without this, a key that opens it (Ctrl+,) leaves the keyboard in
+  // the chat or terminal behind it, where typing and Tab still act.
+  const dialog = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const back = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus()
+    return () => {
+      const now = document.activeElement
+      // Not when the person has put the keyboard somewhere else since.
+      if (back?.isConnected && (!now || now === document.body || now.closest('.modal-backdrop'))) back.focus()
+    }
+  }, [])
+  const keepTabInside = (e: ReactKeyboardEvent) => {
+    if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing) return
+    // A dialog opened from the settings (the setting's own) takes the keys itself.
+    if ((e.target as HTMLElement).closest('dialog[open]')) return
+    const stops = [...(dialog.current?.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], summary, [tabindex]') ?? [])]
+      .filter((el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.getClientRects().length > 0)
+    if (!stops.length) return
+    const at = stops.indexOf(document.activeElement as HTMLElement)
+    const last = stops.length - 1
+    if (e.shiftKey ? at <= 0 : at === last) {
+      e.preventDefault()
+      stops[e.shiftKey ? last : 0]!.focus()
+    }
+  }
+
   const settings = props.state.settings
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
-      <section className="modal settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <section ref={dialog} className="modal settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabIndex={-1} onKeyDown={keepTabInside}>
         <header className="modal-head">
           <h1 id="settings-title">{t('Settings')}</h1>
           <button className="mini" aria-label={t('Close settings')} title={t('Close settings')} onClick={props.onClose}>

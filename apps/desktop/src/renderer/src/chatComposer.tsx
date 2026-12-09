@@ -514,9 +514,19 @@ export function Composer(props: {
     ref.current?.focus()
   }
   const firstQueued = props.sent.find((m) => !m.lost)
+  // Answering a card with the keyboard (Enter on Yes) removes the button that had the keyboard, and
+  // the keyboard is then nowhere. It goes to the message box, unless it was put somewhere else.
+  const keyboardInCard = useRef(false)
+  const hasCard = !!approval
+  useEffect(() => {
+    if (hasCard || !keyboardInCard.current) return
+    keyboardInCard.current = false
+    const now = document.activeElement
+    if (!now || now === document.body) ref.current?.focus()
+  }, [hasCard])
 
   return (
-    <div className="composer">
+    <div className="composer" onFocusCapture={(e) => { keyboardInCard.current = !!(e.target as HTMLElement).closest('.approval, .question-card') }}>
       {approval?.questions?.length ? (
         <QuestionCard
           key={approval.id}
