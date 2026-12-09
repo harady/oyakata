@@ -52,6 +52,29 @@ const asked = new Map<number, (result: unknown) => void>()
 let failures = 0
 const FAILURES_MAX = 5
 
+/**
+ * With no chat followed and nothing asked for this long, the worker is stopped, and its memory
+ * given back (a window hidden to its icon follows none); it starts again when a chat is shown.
+ */
+const REST_MS = 60_000
+let restTimer: ReturnType<typeof setTimeout> | null = null
+
+/** Something the worker did ended: stops it a while later should it have nothing left to do. */
+function restWhenIdle(): void {
+  if (restTimer) clearTimeout(restTimer)
+  restTimer = null
+  if (!worker || watches.size || asked.size) return
+  restTimer = setTimeout(() => {
+    restTimer = null
+    const current = worker
+    if (!current || watches.size || asked.size) return
+    // Let go of first, so its stopping is not taken for a failure.
+    worker = null
+    void current.terminate()
+  }, REST_MS)
+  restTimer.unref()
+}
+
 function tell(request: ChatWorkerRequest): void {
   chatWorker()?.postMessage(request)
 }
@@ -66,6 +89,7 @@ function received(m: ChatWorkerMessage): void {
   if (m.kind === 'reply') {
     asked.get(m.id)?.(m.result)
     asked.delete(m.id)
+    restWhenIdle()
     return
   }
   const w = watches.get(m.key)
@@ -120,6 +144,7 @@ function ask<T>(request: (id: number) => ChatWorkerRequest, none: T): Promise<T>
       asked.delete(id)
       console.warn(`The chat worker did not answer in ${ASK_WAIT_MS / 1000} s (${request(id).kind})`)
       resolve(none)
+      restWhenIdle()
     }, ASK_WAIT_MS)
     asked.set(id, (result) => {
       clearTimeout(late)
@@ -163,6 +188,7 @@ export function watchChat(
 export function unwatchChat(key: string): void {
   if (!watches.delete(key)) return
   worker?.postMessage({ kind: 'unwatch', key } satisfies ChatWorkerRequest)
+  restWhenIdle()
 }
 
 /** Stops every reader's following that `gone` says has gone (a window closed, a phone away). */

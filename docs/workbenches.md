@@ -2,6 +2,8 @@
 
 A workbench is a named view for one piece of work: the sessions you want in front of you, and how their panes are laid out. Keep one for a release, one for bug triage, one for documentation, and move between them in a click.
 
+On macOS, use Cmd where this page says Ctrl, and Option where it says Alt.
+
 A workbench only decides **what you see**. The sessions themselves keep their own process, folder and conversation, so switching workbenches never stops or restarts anything.
 
 ![The workbenches list in the sidebar, with the Release workbench shown](images/workbenches-sidebar.png)
@@ -21,7 +23,7 @@ The **Workbenches** section at the top of the sidebar lists them. The one on scr
 - a colored dot (its color);
 - its name;
 - how many sessions it holds. Click the arrow at the left to list them, and click a session there to bring it into view;
-- a badge when a session in it is working, needs your approval or is waiting for you, so you can tell from another workbench that something wants you.
+- a badge when a session in it needs your approval or is waiting for you, so you can tell from another workbench that something wants you.
 
 The name of the workbench on screen is also shown in the top bar.
 
@@ -29,7 +31,7 @@ In the **Projects** list, a colored dot beside each session says which workbench
 
 ## Create one
 
-Click **+** beside **Workbenches**, or press **Ctrl+Alt+1** to **Ctrl+Alt+9** (or **Ctrl+Alt+0**) for a place in the list that has no workbench yet. A new workbench is named "Workbench 2", "Workbench 3" and so on, takes the next unused color, and opens with two empty panes side by side.
+Click **+** beside **Workbenches**, or press **Ctrl+Alt+0**. A new workbench is named "Workbench 2", "Workbench 3" and so on, takes the next unused color, and opens with two empty panes side by side.
 
 ## Fill it
 
@@ -53,7 +55,7 @@ Double-click a workbench to rename it, or right-click it and choose **Rename…*
 
 ## Open in its own window
 
-Right-click a workbench and choose **Open in new window** to see two workbenches side by side on screen, for example on two monitors. A workbench shown in another window is marked in the list, and clicking it goes to that window. The windows you leave open when you quit open again at the next start, each with its workbench.
+Right-click a workbench that is not on screen in this window and choose **Open in new window** to see two workbenches side by side on screen, for example on two monitors. A workbench shown in another window is marked in the list, and clicking it goes to that window. The windows you leave open when you quit open again at the next start, each with its workbench.
 
 ## Sleep
 
@@ -65,7 +67,7 @@ A workbench you are not looking at still runs its sessions. When you are done wi
 
 ## Remove
 
-Click **×** on a workbench's row, or right-click it and choose **Remove…**, then confirm. **Ctrl+Shift+Backspace** asks the same about the workbench under the pointer. Its sessions keep running; they are only no longer shown there, and they stay in the **Projects** list. The last workbench cannot be removed.
+Click **×** on a workbench's row, or right-click it and choose **Remove…**, then confirm. **Ctrl+Shift+Backspace** asks the same about the workbench under the pointer, unless you are typing in a box. Its sessions keep running; they are only no longer shown there, and they stay in the **Projects** list. The last workbench cannot be removed.
 
 ## From a session's terminal
 

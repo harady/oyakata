@@ -101,7 +101,8 @@ try {
   await page.waitForSelector('.chat', { timeout: 40000 })
   const stopped = page.locator('.composer-stopped')
 
-  check('the first resume ends', await until(async () => (await stopped.count()) === 1, 30000), JSON.stringify(launches()))
+  const why = page.locator('.composer-stopped .composer-error', { hasText: 'could not verify worktree' })
+  check('the first resume ends, saying why', await until(async () => (await why.count()) === 1, 30000), await page.locator('.pane').innerText())
   check('it is started again by itself', await until(() => launches().length === 2, 30000), JSON.stringify(launches()))
   check('continuing the same conversation', launches().every((a) => a[a.indexOf('--resume') + 1] === conversation), JSON.stringify(launches()))
   check('and the chat is running again', await until(async () => (await stopped.count()) === 0), await page.locator('.pane').innerText())

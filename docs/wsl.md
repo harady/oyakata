@@ -6,7 +6,7 @@ Oyakata is a Windows app. Agents that run inside a WSL distribution are not mana
 
 ### A WSL shell in a terminal session
 
-If a WSL 2 distribution is installed, **WSL** is offered as a shell for terminal sessions (**Settings → Agents → Shell**). The session opens a terminal in that distribution, and you can start an agent such as `claude` or `codex` in it by hand.
+If a WSL distribution is installed, choose **WSL** under **Settings → Agents → Shell preset**, then start a session with **Shell** as its agent. The session opens a terminal in the distribution, and you can start an agent such as `claude` or `codex` in it by hand.
 
 This is a plain terminal. Oyakata does not see inside the distribution, so:
 
@@ -23,6 +23,8 @@ Building it needs the usual tools (`make`, `g++`, `python3`) for the native part
 
 ```bash
 # inside the WSL distribution (Node.js 22 or later and pnpm 10)
+git clone https://github.com/harady/oyakata.git
+cd oyakata
 pnpm install
 pnpm dev
 ```
