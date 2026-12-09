@@ -75,7 +75,10 @@ for (const name of ['http', 'https']) {
     module[method] = function (...args) {
       const first = args[0]
       const host = typeof first === 'string' ? first : first && (first.hostname || first.host || first.href)
-      if (/posthog/i.test(String(host))) appendFileSync(log, JSON.stringify({ url: String(host), body: 'sent outside fetch' }) + '\\n')
+      if (/posthog/i.test(String(host))) {
+        appendFileSync(log, JSON.stringify({ url: String(host), body: 'sent outside fetch' }) + '\\n')
+        throw new Error('the stand-in receiver takes requests through fetch only')
+      }
       return original.apply(this, args)
     }
   }
