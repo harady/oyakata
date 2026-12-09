@@ -130,6 +130,17 @@ let hooks: HookKeys | null = null
 /** The last each session reported, passed on again to a client that takes its terminal up. */
 const lastEvents = new Map<string, AgentEvent>()
 const lastStatusLines = new Map<string, unknown>()
+
+/**
+ * A terminal let go of, with what its agent last reported. Its exit, which comes after, finds
+ * another (or none) under its ID and leaves those alone, so they go here; else every session
+ * closed while the host runs leaves its last reports behind.
+ */
+function forget(id: string): void {
+  terminals.delete(id)
+  lastEvents.delete(id)
+  lastStatusLines.delete(id)
+}
 /** Asked of the app, waiting for its answer. */
 let nextRid = 1
 const heldPrompts = new Map<number, (reply: string | null) => void>()
@@ -150,7 +161,8 @@ async function startHooks(): Promise<void> {
   try {
     const server = await startHookServer(
       (event) => {
-        if (event.sessionId) lastEvents.set(event.sessionId, event)
+        // Kept only for a terminal this host runs: nothing else is taken up again (see attach).
+        if (event.sessionId && terminals.has(event.sessionId)) lastEvents.set(event.sessionId, event)
         send({ t: 'hook-event', event })
         if (event.sessionId) terminals.get(event.sessionId)?.status.hook(event)
       },
@@ -165,7 +177,7 @@ async function startHooks(): Promise<void> {
         return true
       },
       (payload, sessionId) => {
-        if (sessionId) lastStatusLines.set(sessionId, payload)
+        if (sessionId && terminals.has(sessionId)) lastStatusLines.set(sessionId, payload)
         send({ t: 'status-line', sessionId, payload })
       },
       (payload, sessionId) =>
@@ -470,7 +482,7 @@ function handle(socket: Socket, raw: unknown): void {
     case 'kill': {
       const r = terminals.get(m.id)
       // Forgotten at once, so a terminal started again under the same ID is the one asked for.
-      terminals.delete(m.id)
+      forget(m.id)
       try {
         r?.p.kill()
       } catch {
@@ -488,7 +500,7 @@ function handle(socket: Socket, raw: unknown): void {
       if (!Array.isArray(m.ids)) return
       const wanted = new Set(m.ids.filter((x): x is string => typeof x === 'string'))
       const gone = [...terminals].filter(([id]) => toldOf.has(id) && !wanted.has(id))
-      for (const [id] of gone) terminals.delete(id)
+      for (const [id] of gone) forget(id)
       killTreesSync(gone.map(([, r]) => r.p.pid))
       return
     }
