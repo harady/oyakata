@@ -444,24 +444,43 @@ try {
   await page.clock.runFor(2_500)
   check('and never sent', await waitForSaved(() => trustInput().includes('x')) && trustInput() === '\rx', JSON.stringify(trustInput()))
   await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
-  // Answered and left alone: it goes, once the agent waits at its prompt.
+  // Answered and left alone: it goes, once the agent waits at its prompt. The computer sleeps two
+  // minutes before the answer (the page's clock jumps on, its waits past due run once on waking,
+  // longer than a first message waits for an agent to get ready): it still waits for the answer.
   const trustDir2 = join(userData, 'trust2')
   mkdirSync(trustDir2)
   await run(`oyakata session new --agent claude --view terminal --cwd "${trustDir2}" --name Answered --message "Now it goes"`)
   await waitForText(/Started "Answered"/)
   await page.locator('.pane .tab', { hasText: 'Answered' }).click()
   await waitForText(/sends the first message once this is answered/)
+  await page.clock.fastForward('02:00')
+  await page.clock.runFor(1_000)
+  const afterSleep = await terminalText()
+  check('a sleep while the first message waits for the answer does not give it up', !/could not send the first message/.test(afterSleep), afterSleep.slice(-300))
   await page.locator('.pane .xterm').click()
+  // Answered with the window hidden long enough that its page's timers come once a minute (as
+  // Chromium holds them back then): each look comes a minute late, like one after a sleep, and the
+  // message still goes. The page's clock is stopped and moved on a minute at a time. (Its terminal
+  // draws by timers too, so what it shows is not read meanwhile: what the agent got is.)
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100)
   await page.keyboard.press('Enter')
-  const answered = await waitForText(/Trusted\./)
-  const answeredDeadline = Date.now() + 20_000
+  for (let minutes = 0; minutes < 5 && !receivedIn(trustDir2)().includes('Now it goes'); minutes++) {
+    await page.waitForTimeout(2_000)
+    await page.clock.fastForward('01:00')
+  }
+  const answeredDeadline = Date.now() + 5_000
   while (!receivedIn(trustDir2)().includes('Now it goes') && Date.now() < answeredDeadline) await page.waitForTimeout(300)
+  await page.clock.resume()
+  const answered = await waitForText(/Trusted\./)
   const answeredStatus = await page.locator('.sidebar .session', { hasText: 'Answered' }).locator('.status').getAttribute('class').catch(() => '')
   check(
-    'answered and left alone, the first message goes',
+    'answered and left alone, its window’s timers once a minute, the first message goes',
     receivedIn(trustDir2)().includes('Now it goes'),
     `${JSON.stringify(receivedIn(trustDir2)())} answered=${answered} status=${answeredStatus} ${JSON.stringify((await terminalText()).slice(-200))}`,
   )
+  // The page's clock back to the real time after the sleep: the sessions started in the last minute,
+  // counted below, go by it.
+  await page.clock.setSystemTime(Date.now())
   await page.locator('.pane .tab', { hasText: 'Clicked away' }).click()
   // oyakata ask: the vendor's own CLI, changing no files, the question on stdin, its answer printed.
   // (Windows PowerShell drops the double quotes inside an argument it hands a program, so the

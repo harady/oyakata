@@ -5,6 +5,7 @@ import { entries, firstMessages, lastInputAt, mailHolds, isHeld, inputWithin, un
 import type { Entry, FirstMessage } from './terminalTypes'
 import { replaying, screenLines } from './terminalScreen'
 import { sendMessage } from './terminalSend'
+import { sleptThrough } from '../../shared/awakeTimer'
 
 /** The agent counts as ready for its first message once its screen has been still this long. */
 export const READY_AFTER_QUIET_MS = 1500
@@ -27,6 +28,11 @@ function endedForGood(sessionId: string, e: Entry | undefined): boolean {
  * page, with its attached files) once its agent has started and drawn its prompt: the
  * terminal has printed something and then stayed still for a moment. With `turnCome`, only once
  * that also says so (asked each time it is ready), however long that takes.
+ *
+ * A look that comes late (sleptThrough: the computer slept, or the window has been hidden long
+ * enough for its timers to come only once a minute) does not count the time it was late towards
+ * giving up. It changes nothing else: told apart or not, a sleep and a hidden window both still
+ * send the message once the agent is ready.
  */
 export function sendWhenReady(
   sessionId: string,
@@ -42,30 +48,39 @@ export function sendWhenReady(
     // Shown at once in the chat, waiting, until the conversation has it (see chat.tsx).
     firstMessageWaiting(sessionId, { text, files: files.attachments.length })
     let since = Date.now()
+    let tick = since
     const timer = setInterval(() => {
       const e = entries.get(sessionId)
       const running = !!e && e.status !== 'not-started' && e.status !== 'exited'
+      const now = Date.now()
+      // Time this look came late does not count (see above).
+      if (sleptThrough(now - tick)) since += now - tick
+      tick = now
       // Waiting for its worktree's setup, or for the person to trust its folder: the time to get
       // ready has not begun.
-      if (isHeld(sessionId) || (e && untrusted.has(sessionId))) since = Date.now()
-      if (!running && Date.now() - since < FIRST_MESSAGE_TIMEOUT_MS && !endedForGood(sessionId, e)) return
+      if (isHeld(sessionId) || (e && untrusted.has(sessionId))) since = now
+      if (!running && now - since < FIRST_MESSAGE_TIMEOUT_MS && !endedForGood(sessionId, e)) return
       clearInterval(timer)
       firstMessageDone(sessionId)
       void Promise.resolve(running && sendMessage(sessionId, text, files.vendor, files.attachments)).then((sent) => onDone?.(sent))
     }, 100)
     return
   }
+  let tick = Date.now()
   const m: FirstMessage = {
     text,
     vendor: files.vendor,
     attachments: files.attachments,
     waitsForTurn: !!turnCome,
     lastOutputAt: 0,
-    since: Date.now(),
+    since: tick,
     timer: setInterval(() => {
       const e = entries.get(sessionId)
       const d = e?.drawing
       const now = Date.now()
+      // Time this look came late does not count (see above).
+      if (sleptThrough(now - tick)) m.since += now - tick
+      tick = now
       const finish = (sent: boolean | Promise<boolean>) => {
         clearInterval(m.timer)
         firstMessages.delete(sessionId)
