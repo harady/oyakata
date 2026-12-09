@@ -9,13 +9,24 @@ import { join } from 'node:path'
 const MARK = 'first-run.json'
 
 let first: boolean | null = null
+/** Whether a state file was there when the state was first read (one put aside as unreadable after that does not make it a first run). */
+let hadState = false
 
 /**
  * Taken once, when the state is first read: the first run when no state was ever written and
  * the guide was not seen. Later calls change nothing (the state is written by then).
  */
 export function noteFirstRun(dataFolder: string, stateFile: string): void {
-  if (first === null) first = !existsSync(stateFile) && !existsSync(join(dataFolder, MARK))
+  if (first === null) {
+    hadState = existsSync(stateFile)
+    first = !hadState && !existsSync(join(dataFolder, MARK))
+  }
+}
+
+/** Whether a state file was there when the app started, even if it was unreadable and put aside (taken now, if the state was not read yet). */
+export function stateWasThere(stateFile: string, dataFolder: string): boolean {
+  noteFirstRun(dataFolder, stateFile)
+  return hadState
 }
 
 /** Whether to show the guide: the first run, until it was seen (taken now, if the state was not read yet). */

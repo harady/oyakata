@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, ipcMain } from 'electron'
 import type { AppState } from '@oyakata/core'
+import { stateWasThere } from '../firstRun'
 import { DailyCounts, discardCounts, type Fact, type Metric } from './counts'
 import { memoryBand, seen, settingFacts, setupStep, startupBand, used, type Seen } from './observe'
 import { collectionBlock, usagePreference } from './policy'
@@ -79,7 +80,7 @@ export function startTelemetry(state: () => unknown): void {
   const file = join(folder, 'telemetry-counts.json')
   if (block && !existsSync(file)) return
   const startState = state()
-  const firstRun = startState === null && !existsSync(join(folder, 'state.json'))
+  const firstRun = startState === null && !stateWasThere(join(folder, 'state.json'), folder)
   const preference = firstRun ? true : usagePreference(startState)
   // A failed settings read must not silently re-enable collection when a window starts afresh.
   const unreadable = preference === undefined
