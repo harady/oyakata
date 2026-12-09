@@ -872,6 +872,8 @@ button.p-branch:hover { text-decoration: underline; }
 .approval-detail { margin: 0; max-height: 160px; overflow: auto; font-family: Consolas, 'Cascadia Mono', monospace; font-size: var(--chat-code, 12px); background: var(--off-soft); border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; word-break: break-word; }
 .approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .approval-actions .primary { padding: 4px 16px; }
+/* A rule to remember can be long: its button wraps inside a narrow card. */
+.approval-actions > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .approval-terminal { margin-left: auto; font-size: 12px; }
 /* Messages sent while the agent works, held above the box until it takes them in. */
 .chat-sent { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }

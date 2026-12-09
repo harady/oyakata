@@ -39,7 +39,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       const options = ['Red', 'Blue', 'Green', 'Yellow'].map((label) => ({ label, description: 'One of the colors of the page' }))
       ask('q1', 'AskUserQuestion', { questions: [{ question: 'Which color should the page use?', header: 'Color', options, multiSelect: false }] }, { requires_user_interaction: true })
     } else {
-      ask('w1', 'Bash', { command: 'npm run build && npm test\\n'.repeat(8), description: 'Build and test' })
+      const rule = { toolName: 'Bash', ruleContent: 'npm run build -- --mode production --reporter verbose --output ./dist/the-release:*' }
+      ask('w1', 'Bash', { command: 'npm run build && npm test\\n'.repeat(8), description: 'Build and test' }, { permission_suggestions: [{ type: 'addRules', rules: [rule], behavior: 'allow', destination: 'localSettings' }] })
     }
   }
 })
@@ -105,6 +106,8 @@ for (const [kind, message, card] of [['permission', 'build', '.composer .approva
       ['the model chip', page.locator('.model-chip')],
       ['the permission chip', page.locator('.permission-chip')],
     ]) check(`with a ${kind} card in a short window, ${what} can be reached`, await reachable(locator))
+
+    check(`and nothing in the ${kind} card sticks out to the side`, await page.locator(card).evaluate((el) => el.scrollWidth <= el.clientWidth))
 
     const first = page.locator(card).getByRole('button', { name: kind === 'permission' ? 'Yes' : /Red/, exact: kind === 'permission' })
     await first.scrollIntoViewIfNeeded()
