@@ -189,6 +189,23 @@ try {
   check('and its status is done again', await idle(page))
   await page.screenshot({ path: join(shotsDir, 'acp-chat-only.png') })
 
+  // The agent said in its hello that it takes no images: pasting one says so before it is sent, and
+  // the message carries the picture's path in place of a picture.
+  await box.focus()
+  await page.evaluate(() => {
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0))
+    const data = new DataTransfer()
+    data.items.add(new File([png], 'shot.png', { type: 'image/png' }))
+    document.querySelector('.composer-box textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  check('pasting an image for an agent that takes none says so', await until(async () => (await page.locator('.composer-note', { hasText: 'does not take images' }).count()) === 1))
+  await box.fill('see this')
+  await box.press('Enter')
+  const withPicture = () => sent().find((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text?.includes('see this')))
+  check('the message goes with no picture block', (await until(() => !!withPicture())) && !withPicture().params.prompt.some((p) => p.type === 'image'), JSON.stringify(withPicture()?.params.prompt.map((p) => p.type)))
+  check('and names the file instead', (withPicture()?.params.prompt ?? []).some((p) => /\.png/i.test(p.text ?? '')))
+  await idle(page)
+
   // From the New session page, Antigravity starts as a chat with no terminal too.
   await page.getByRole('button', { name: '＋ New session', exact: true }).click()
   const draft = page.locator('.new-page')

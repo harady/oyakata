@@ -226,6 +226,18 @@ export function acpInitializeLine(id: RpcId, version: string): string {
   })
 }
 
+/**
+ * Whether the agent says, in its answer to the hello, that it takes images in a prompt
+ * (`agentCapabilities.promptCapabilities.image`). Undefined when it gave no capabilities at all, so
+ * nothing is known; false when it gave them without images (a prompt of text and links is all the
+ * protocol requires of it).
+ */
+export function acpPromptImages(result: unknown): boolean | undefined {
+  const caps = isRecord(result) && isRecord(result.agentCapabilities) ? result.agentCapabilities : undefined
+  if (!caps) return undefined
+  return isRecord(caps.promptCapabilities) && caps.promptCapabilities.image === true
+}
+
 /** Opens a new session in a folder. */
 export function acpNewSessionLine(id: RpcId, cwd: string): string {
   return request(id, 'session/new', { cwd, mcpServers: [] })

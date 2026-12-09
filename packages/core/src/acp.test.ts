@@ -13,6 +13,7 @@ import {
   acpInitializeLine,
   acpLoadSessionLine,
   acpNewSessionLine,
+  acpPromptImages,
   acpPromptLine,
   acpSessionMode,
   acpSetModeLine,
@@ -189,4 +190,14 @@ test('an error’s detail is added to its message, once', () => {
   assert.deepEqual(err('{"code":-32603,"message":"Internal error","data":{"message":"refused"}}'), { kind: 'response', id: 3, error: 'Internal error: refused' })
   assert.deepEqual(err('{"code":-32603,"message":"Internal error","data":"Internal error"}'), { kind: 'response', id: 3, error: 'Internal error' })
   assert.deepEqual(err('{"code":-32603,"message":"Internal error","data":42}'), { kind: 'response', id: 3, error: 'Internal error' })
+})
+
+test('whether the agent takes images, from its answer to the hello', () => {
+  assert.equal(acpPromptImages({ agentCapabilities: { promptCapabilities: { image: true } } }), true)
+  assert.equal(acpPromptImages({ agentCapabilities: { promptCapabilities: { image: false, audio: true } } }), false)
+  assert.equal(acpPromptImages({ agentCapabilities: { loadSession: true } }), false)
+  // No capabilities given at all: nothing is known, so nothing is claimed.
+  assert.equal(acpPromptImages({ protocolVersion: 1 }), undefined)
+  assert.equal(acpPromptImages(undefined), undefined)
+  assert.equal(acpPromptImages('x'), undefined)
 })

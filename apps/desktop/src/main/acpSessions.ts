@@ -29,6 +29,7 @@ import {
   acpInitializeLine,
   acpLoadSessionLine,
   acpNewSessionLine,
+  acpPromptImages,
   acpPromptLine,
   acpSetConfigLine,
   acpSetModeLine,
@@ -60,6 +61,8 @@ interface AcpSession {
   chat: AcpChat
   /** The page's chat, following this session's (see acpWatch). */
   /** The pages following its chat (one per window showing it), each with what it was last sent. */
+  /** Whether the agent said it takes images in a prompt; unset when it said nothing of the kind. */
+  images?: boolean
   watchers: Map<string, Watcher>
   flush: ReturnType<typeof setTimeout> | null
 }
@@ -153,8 +156,11 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
   }
   request(
     (id) => acpInitializeLine(id, start.version),
-    (_r, error) => {
+    (hello, error) => {
       if (error) return on.onFailed(error)
+      s.images = acpPromptImages(hello)
+      // Told to the page, which says so when an image is attached for an agent that does not take them.
+      if (s.images !== undefined) on.onInfo({ images: s.images })
       if (start.resume) {
         const resume = start.resume
         // Loading replays the history as updates, which fill the chat; then the answer comes.
@@ -266,11 +272,13 @@ function imageData(path: string): string | null {
 
 /** Sends a message from the chat, with its images; other files are named at its top. False when it does not run. */
 export function acpSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): boolean {
-  if (!sessions.has(sessionId)) return false
-  const images = attachments.filter((a) => a.image).map((a) => imageData(a.path))
-  const named = attachments.filter((a, i) => !a.image || images[i] === null).map((a) => a.path)
+  const s = sessions.get(sessionId)
+  if (!s) return false
+  // An agent that said it takes no images is sent their paths, as for any other file, not picture blocks it would refuse.
+  const pictures = attachments.map((a) => (a.image && s.images !== false ? imageData(a.path) : null))
+  const named = attachments.filter((_, i) => pictures[i] === null).map((a) => a.path)
   const body = chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? ''
-  const shown = images.filter((x): x is string => x !== null)
+  const shown = pictures.filter((x): x is string => x !== null)
   if (!body && !shown.length) return false
   prompt(sessionId, body, shown)
   return true
