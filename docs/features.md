@@ -33,7 +33,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 - Grok Build and Antigravity sessions can be started as a chat too, one with no terminal.
 - In the chat you can attach images and files, pick commands (Claude Code's everyday ones included), skills and files with `/` and `@`, send a queued message right away, quote part of a reply by selecting it, and click a file path in a reply to open it, an image in a viewer inside the app (while the agent waits for a choice in its own menu, the chat says so instead of sending into it).
 - A run of tool calls folds into one row, a finished turn keeps just its answer, the agent's to-do list sits above the message box, and the files a turn changed are listed with their line counts and diffs, which show line numbers and step from change to change (F7, Shift+F7); Mermaid code blocks in a reply are drawn as diagrams.
-- **Hand off** continues a Claude Code or Codex conversation with another vendor's agent, in the same folder, in a new tab next to it (or in an empty pane), with the conversation so far as its first message.
+- **Hand off** continues a Claude Code or Codex conversation with another vendor's agent, in the same folder. The new session opens in an empty pane, or in a new tab next to the first one, and is titled `<title> → <agent>`. Its first message is the conversation so far with a short note on how to carry on, in English, and shows in its conversation as a message sent to it.
 
 ## Terminal
 
