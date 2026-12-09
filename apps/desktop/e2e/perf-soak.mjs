@@ -395,45 +395,71 @@ try {
     return { middle: times.length ? middle(times) : null, slowest: times.length ? Math.max(...times) : null, notShown: failed }
   }
 
-  /** Each measure of what the person feels, from the workbench shown (it ends on another). */
+  /**
+   * Each measure of what the person feels, from the workbench shown (it ends on another). One that
+   * fails is written down, and the others are still taken.
+   */
   const feel = async () => {
     const result = {}
-    const chat = sessions.find((s) => s.chatOnly)
-    const terminal = sessions.find((s) => !s.chatOnly)
+    const errors = []
+    const take = async (name, measure) => {
+      try {
+        await measure()
+      } catch (error) {
+        errors.push(`${name}: ${String(error?.message ?? error).split('\n')[0].slice(0, 200)}`)
+      }
+    }
+    // The first chat and terminal on show (not one behind another tab).
+    const chat = shownAt.flat().find((s) => s.chatOnly)
+    const terminal = shownAt.flat().find((s) => !s.chatOnly)
     if (chat) {
-      await show(benchOf.get(chat.id))
-      await wait(1000)
-      result.chatKey = await chatKeys(chat)
+      await take('chat key', async () => {
+        await show(benchOf.get(chat.id))
+        await wait(1000)
+        result.chatKey = await chatKeys(chat)
+      })
     }
     if (terminal) {
-      await show(benchOf.get(terminal.id))
-      await wait(1000)
-      result.terminalKey = await terminalKeys(terminal)
+      await take('terminal key', async () => {
+        await show(benchOf.get(terminal.id))
+        await wait(1000)
+        result.terminalKey = await terminalKeys(terminal)
+      })
     }
     // Another workbench, from its entry in the sidebar.
     if (BENCHES > 1) {
-      const to = (bench + 1) % BENCHES
-      result.switchBenchMs = await switchBy('.workbench', `Bench ${to + 1}`, shownAt[to].map((s) => s.title))
-      bench = to
-      await wait(500)
+      await take('workbench', async () => {
+        const to = (bench + 1) % BENCHES
+        result.switchBenchMs = await switchBy('.workbench', `Bench ${to + 1}`, shownAt[to].map((s) => s.title))
+        bench = to
+        if (result.switchBenchMs === null) throw new Error('not shown within 30 seconds')
+        await wait(500)
+      })
     }
     // A session on another workbench, picked in the sidebar: its workbench is shown.
     if (BENCHES > 1) {
-      const target = shownAt[(bench + 1) % BENCHES][0]
-      result.switchSessionMs = await switchBy(`.sidebar .session[data-session-id="${target.id}"]`, null, [target.title])
-      bench = benchOf.get(target.id)
-      await wait(500)
+      await take('session', async () => {
+        const target = shownAt[(bench + 1) % BENCHES][0]
+        result.switchSessionMs = await switchBy(`.sidebar .session[data-session-id="${target.id}"]`, null, [target.title])
+        bench = benchOf.get(target.id)
+        if (result.switchSessionMs === null) throw new Error('not shown within 30 seconds')
+        await wait(500)
+      })
     }
     // The other tab of a pane, and back.
     const pair = tabPairs.find(([s]) => benchOf.get(s.id) === bench) ?? tabPairs[0]
     if (pair) {
-      if (benchOf.get(pair[0].id) !== bench) await show(benchOf.get(pair[0].id))
-      await wait(500)
-      const [first, second] = pair
-      result.switchTabMs = await switchBy('.pane .tab', second.title, [second.title])
-      await wait(500)
-      result.switchTabBackMs = await switchBy('.pane .tab', first.title, [first.title])
+      await take('tab', async () => {
+        if (benchOf.get(pair[0].id) !== bench) await show(benchOf.get(pair[0].id))
+        await wait(500)
+        const [first, second] = pair
+        result.switchTabMs = await switchBy('.pane .tab', second.title, [second.title])
+        await wait(500)
+        result.switchTabBackMs = await switchBy('.pane .tab', first.title, [first.title])
+        if (result.switchTabMs === null || result.switchTabBackMs === null) throw new Error('not shown within 30 seconds')
+      })
     }
+    if (errors.length) result.errors = errors
     return result
   }
   const tabOf = (s) => paneOf(s.title, true).locator('.tab', { hasText: s.title }).first()
@@ -552,6 +578,7 @@ try {
         ? `  could not measure what is felt: ${felt.error}`
         : `  keys: chat ${ms(felt.chatKey?.middle)} (slowest ${ms(felt.chatKey?.slowest)}), terminal ${ms(felt.terminalKey?.middle)} (slowest ${ms(felt.terminalKey?.slowest)}); switch: workbench ${ms(felt.switchBenchMs)}, session ${ms(felt.switchSessionMs)}, tab ${ms(felt.switchTabMs)}`,
     )
+    for (const error of felt.errors ?? []) console.log(`  could not measure ${error}`)
   }
 
   /** Where the page's time goes for a while, as the work goes on: for the browser's profiler. */
@@ -735,7 +762,7 @@ function report(folder) {
       return values.length ? `${name.slice(6, -3)} ${show(Math.max(...values))}` : null
     })
     .filter(Boolean)
-  const notMeasured = all.filter((s) => s.feel?.error).length
+  const notMeasured = all.filter((s) => s.feel?.error || s.feel?.errors).length
   return [
     `Soak: ${(length / 60).toFixed(1)} h, ${all.length} samples (the first ${warm.toFixed(0)} min left out), ${last.typed} messages typed, ${last.sent} sent between sessions, ${last.refused} refused, ${last.turns} turns finished, ${last.pageErrors} page errors.`,
     ...(setup ? [`${setup.sessions} sessions, ${setup.perBench} to a workbench (${setup.benches} workbenches)${setup.tabs ? ', the last two of each in tabs' : ''}.`] : []),
