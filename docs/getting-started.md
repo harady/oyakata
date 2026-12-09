@@ -19,7 +19,7 @@ Oyakata does not bundle the agents. It starts the official command-line program 
 | Claude (Claude Code) | [Setup](https://code.claude.com/docs/en/setup) | run `claude` |
 | Codex | [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) | run `codex login` |
 | Grok Build | [Overview](https://docs.grok.com/build/overview) | run `grok` |
-| Antigravity | [Install](https://antigravity.google/docs/cli/install) | run `agy` |
+| Antigravity | [Get started](https://antigravity.google/docs/getting-started?tab=cli) | run `agy` |
 
 [Agents](agents.md) lists the others and what Oyakata can show for each. Check that the command runs in a terminal (for example `claude --version`) before you come back. If Oyakata was open while you installed, select **Check again** in **Settings → Agents**. If the program is still not found, choose **Quit completely** (closing the window is not enough) and start Oyakata again.
 
@@ -40,7 +40,7 @@ The first time Oyakata starts, it opens the **New session** page for you. Later,
 
 When you choose an agent that cannot start yet, a line under the list says what to do, for example **Run codex login in a terminal to sign in.**, with a **Setup guide** link. **Sign in** or **Install** opens a terminal with the command already typed; you press Enter. Oyakata never signs in for you. When you come back to the window it checks again by itself; if the mark is still there, select **Check again** in **Settings → Agents**. [Troubleshooting](troubleshooting.md) has the steps for an agent that is not signed in and for one that is not found.
 
-**Folder.** The list holds the folders you used before, and the folders your Claude Code and Codex conversations were last in, so a first start already offers somewhere to go. **Choose a folder…** opens a folder picker. The agent works in this folder.
+**Folder.** The list holds the folders you used before, and the folders your Claude Code and Codex conversations were last in, so a first start already offers somewhere to go. Temporary folders from those conversations are left out. **Choose a folder…** opens a folder picker. The agent works in this folder.
 
 ## 4. Send your first message
 

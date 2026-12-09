@@ -4,19 +4,20 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+/** Each counter and the property that carries it. */
 export const metrics = {
-  app_started: { event: 'app_started' },
-  workbench_created: { event: 'workbench_created' },
-  chat_only_started: { event: 'chat_only_started' },
-  session_message_delivered: { event: 'session_message_delivered' },
-  claude: { event: 'agent_started', agent: 'claude' },
-  codex: { event: 'agent_started', agent: 'codex' },
-  grok: { event: 'agent_started', agent: 'grok' },
-  antigravity: { event: 'agent_started', agent: 'antigravity' },
-  other: { event: 'agent_started', agent: 'other' },
-  agent_start: { event: 'operation_failed', kind: 'agent_start' },
-  message_delivery: { event: 'operation_failed', kind: 'message_delivery' },
-  crash: { event: 'operation_failed', kind: 'crash' },
+  app_started: 'app_started',
+  workbench_created: 'workbench_created',
+  chat_only_started: 'chat_only_started',
+  session_message_delivered: 'session_message_delivered',
+  claude: 'agent_started_claude',
+  codex: 'agent_started_codex',
+  grok: 'agent_started_grok',
+  antigravity: 'agent_started_antigravity',
+  other: 'agent_started_other',
+  agent_start: 'failed_agent_start',
+  message_delivery: 'failed_message_delivery',
+  crash: 'failed_crash',
 } as const
 
 export type Metric = keyof typeof metrics
@@ -24,18 +25,19 @@ const versionPattern = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/
 const uuidPattern = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i
 const dayPattern = /^\d{4}-\d{2}-\d{2}$/
 const maxCount = 65_535
+// A computer that cannot reach the receiver keeps this many days; older ones are dropped.
+const keptDays = 30
 // Even an opt-out followed immediately by an opt-in uses just one temporary file.
 let writing = Promise.resolve()
-type Row = [day: string, version: string, metric: Metric, total: number, acknowledged: number]
+type Row = [day: string, version: string, metric: Metric, total: number]
 type Send = (events: object[], signal: AbortSignal) => Promise<boolean>
 
 function isRow(value: unknown): value is Row {
-  if (!Array.isArray(value) || value.length !== 5) return false
-  const [day, version, metric, total, acknowledged] = value
+  if (!Array.isArray(value) || value.length !== 4) return false
+  const [day, version, metric, total] = value
   return typeof day === 'string' && dayPattern.test(day) && typeof version === 'string' && versionPattern.test(version)
     && typeof metric === 'string' && Object.hasOwn(metrics, metric)
     && Number.isInteger(total) && total > 0 && total <= maxCount
-    && Number.isInteger(acknowledged) && acknowledged >= 0 && acknowledged <= total
 }
 
 /** One writer (the primary app instance). Only a random ID and daily counter totals survive a restart. */
@@ -81,32 +83,41 @@ export class DailyCounts {
     if (this.closed || !Object.hasOwn(metrics, metric) || !Number.isSafeInteger(amount) || amount < 1) return
     const day = this.day()
     const key = [day, this.version, metric].join('/')
-    const row = this.rows.get(key) ?? [day, this.version, metric, 0, 0]
+    const row = this.rows.get(key) ?? [day, this.version, metric, 0]
     row[3] = Math.min(maxCount, row[3] + amount)
     this.rows.set(key, row)
     this.saveSoon()
   }
 
+  /** Sends the days that are over, one event for each, and forgets them once they are taken. */
   async flush(): Promise<void> {
     if (this.closed || this.request) return
-    const pending = [...this.rows.values()].filter((r) => r[3] > r[4]).slice(0, 256)
-    if (!pending.length) return
-    const totals = pending.map((r) => r[3])
-    const events = pending.map(([day, version, metric], i) => {
-      const { event, ...category } = metrics[metric]
-      return { event, properties: { distinct_id: this.id, day, version, os: this.os, count: totals[i],
-        ...category, $geoip_disable: true, $process_person_profile: false } }
-    })
+    this.prune()
+    const today = this.day()
+    const over = [...this.rows].filter(([, row]) => row[0] < today)
+    if (!over.length) return
+    const days = new Map<string, { version: string; totals: Record<string, number> }>()
+    for (const [, [day, version, metric, total]] of over) {
+      const entry = days.get(day) ?? { version, totals: {} }
+      // A day with an update in it goes out once, under the newer version.
+      if (version.localeCompare(entry.version, 'en', { numeric: true }) > 0) entry.version = version
+      entry.totals[metrics[metric]] = Math.min(maxCount, (entry.totals[metrics[metric]] ?? 0) + total)
+      days.set(day, entry)
+    }
+    const events = [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, { version, totals }]) => ({
+      event: 'usage_day',
+      properties: { distinct_id: this.id, day, version, os: this.os, ...totals, $geoip_disable: true, $process_person_profile: false },
+    }))
     const request = this.request = new AbortController()
     const timeout = setTimeout(() => request.abort(), 5000)
     try {
       if (await this.send(events, request.signal) && !this.closed && !request.signal.aborted) {
-        pending.forEach((row, i) => { row[4] = totals[i]! })
-        this.prune()
-        this.saveSoon()
+        for (const [key] of over) this.rows.delete(key)
+        // Written at once: a day still on disk after a crash would be sent again.
+        this.checkpoint()
       }
     } catch {
-      // Offline or timed out. Retrying the same cumulative total is safe.
+      // Offline or timed out. The days stay for the next try.
     } finally {
       clearTimeout(timeout)
       this.request = undefined
@@ -115,7 +126,9 @@ export class DailyCounts {
 
   private prune(): void {
     const today = this.day()
-    for (const [key, row] of this.rows) if (row[0] < today && row[3] === row[4]) this.rows.delete(key)
+    const over = [...new Set([...this.rows.values()].map((row) => row[0]).filter((day) => day < today))].sort()
+    const dropped = new Set(over.slice(0, -keptDays))
+    for (const [key, row] of this.rows) if (dropped.has(row[0])) this.rows.delete(key)
   }
 
   private snapshot(): string {

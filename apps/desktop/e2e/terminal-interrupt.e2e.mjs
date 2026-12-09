@@ -38,26 +38,41 @@ const until = async (test, ms = 15_000) => {
   return false
 }
 
-const hasWsl = () => {
+/**
+ * An installed distribution a person works in: not one of Docker's (though one may be the default),
+ * and past its first start, which asks for a user name and would take what this check types.
+ */
+const wslDistribution = () => {
+  const wsl = (args, timeout) => execFileSync('wsl.exe', args, { windowsHide: true, timeout, stdio: ['ignore', 'pipe', 'ignore'] })
+  const setUp = (name) => {
+    try {
+      // The first user made there. Run directly, so the first-start questions are not asked.
+      wsl(['-d', name, '-e', 'getent', 'passwd', '1000'], 30_000)
+      return true
+    } catch {
+      return false
+    }
+  }
   try {
-    // The list is UTF-16 on some Windows builds: only whether anything is in it matters.
-    return execFileSync('wsl.exe', ['--list', '--quiet'], { windowsHide: true, timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] })
-      .toString().replaceAll('\0', '').trim().length > 0
+    // The list is UTF-16 on some Windows builds.
+    return wsl(['--list', '--quiet'], 10_000)
+      .toString().replaceAll('\0', '').split(/\r?\n/).map((line) => line.trim()).find((name) => name && !name.startsWith('docker-') && setUp(name))
   } catch {
-    return false
+    return undefined
   }
 }
+const distribution = wslDistribution()
 
 /** `sum` prints 41001, which the typed line itself does not hold: seen only once the shell reads again. */
 const shells = [
   { name: 'PowerShell', shell: '', ping: 'ping -t 127.0.0.1', sum: '41000+1' },
   { name: 'Command Prompt', shell: 'cmd.exe', ping: 'ping -t 127.0.0.1', sum: 'set /a 41000+1' },
-  { name: 'WSL', shell: 'wsl.exe', ping: 'ping 127.0.0.1', sum: 'echo $((41000+1))' },
+  { name: 'WSL', shell: `wsl.exe -d ${distribution}`, ping: 'ping 127.0.0.1', sum: 'echo $((41000+1))' },
 ]
 
 for (const { name, shell, ping, sum } of shells) {
-  if (name === 'WSL' && !hasWsl()) {
-    console.log('skipped: WSL (no distribution installed)')
+  if (name === 'WSL' && !distribution) {
+    console.log('skipped: WSL (no distribution set up)')
     continue
   }
   const userData = tempFolder()
