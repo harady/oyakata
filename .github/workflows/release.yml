@@ -3,7 +3,8 @@
 #
 # The macOS files are not built here: an unsigned app cannot update itself on macOS, and the
 # signing certificate stays on the Mac that signs. That Mac adds them to the same draft with
-# `APPLE_KEYCHAIN_PROFILE=<profile> GH_TOKEN=<token> pnpm --filter @oyakata/desktop release:mac:signed`. Then the draft is
+# `APPLE_KEYCHAIN_PROFILE=<profile> GH_TOKEN=<token> pnpm --filter @oyakata/desktop release:mac:signed`, with
+# OYAKATA_POSTHOG_PROJECT_TOKEN set too if its copies are to send usage counts. Then the draft is
 # published by hand (`gh release edit v<version> --draft=false`), and installed copies update
 # from it.
 #
@@ -109,6 +110,10 @@ jobs:
         run: pnpm --filter @oyakata/desktop ${{ matrix.script }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Where a release sends its usage counts (docs/telemetry.md). A public ingestion token,
+          # built into the app. With no such secret it is empty, and the app sends nothing. The
+          # builds made by hand below are not given it, so trying one out sends nothing either.
+          OYAKATA_POSTHOG_PROJECT_TOKEN: ${{ secrets.OYAKATA_POSTHOG_PROJECT_TOKEN }}
       - name: Build only
         if: steps.chosen.outputs.run == 'true' && github.event_name == 'workflow_dispatch'
         run: pnpm --filter @oyakata/desktop ${{ matrix.script == 'release' && 'dist' || (matrix.system == 'macos' && 'dist:mac' || 'dist:linux') }}

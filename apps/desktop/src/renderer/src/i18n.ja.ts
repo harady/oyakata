@@ -585,6 +585,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Add a note on the change shown (with the diff in focus)': '表示中の変更にメモを付ける（差分にフォーカスがあるとき）',
   'Add a note on a diff line': '差分の行にメモを付ける',
   'Send the notes to the agent working in the folder (with the changes in focus)': 'メモをそのフォルダのエージェントへ送る（変更にフォーカスがあるとき）',
+  'Take back a queued message, or bring back the previous prompt': '順番待ちの文を取り戻す／前に送った文を呼び戻す',
   'Stop the agent': 'エージェントを止める',
   'Open the list of commands and skills': 'コマンドとスキルの一覧を出す',
   'Mention a file in the folder': 'フォルダのファイルを指定する',
@@ -717,6 +718,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Use the file on disk': 'ディスクのほうを取る',
   'Keep my edits (overwrite)': 'ここでの変更を残す（上書き）',
   'Try again': 'もう一度',
+  'This page could not be loaded.': 'このページを読み込めませんでした。',
   'This file is not text.': 'このファイルは文字のファイルではありません。',
   'This file is too large to open here.': 'このファイルは大きすぎて、ここでは開けません。',
   'This file cannot be read.': 'このファイルは読めません。',
@@ -844,8 +846,8 @@ export const ja: Readonly<Record<string, string>> = {
   '{path} is not there: it was moved or renamed, or it is on a drive that is not connected. The session does not start, as in another folder it would work on other files.':
     '{path} がありません。動かしたか名前を変えたか、つながっていないドライブにあるのかもしれません。ほかのフォルダで始めると別のファイルを触ってしまうので、このセッションは始めません。',
   'It starts by itself when the folder is back. If it moved, choose where it is now.': 'フォルダが戻れば、ひとりでに始まります。動かした場合は、いまの場所を選んでください。',
-  'Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in the pane header starts a new one.':
-    'そのとき会話は続きから再開します。エージェントが会話を見つけられないときは止まるので、パネルの上の［新しい会話］で新しく始めてください。',
+  "Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in this session, in the tab's right-click menu, starts a new one.":
+    'そのとき会話は続きから再開します。エージェントが会話を見つけられないときは止まるので、タブを右クリックして［このセッションで新しい会話］から始めてください。',
   'Choose the folder…': 'フォルダを選ぶ…',
   'A worktree needs a folder in a git repository': '作業ブランチは、git のリポジトリのフォルダでだけ使えます',
   'Creating a worktree…': '作業ブランチを作っています…',

@@ -15,6 +15,9 @@ test('a path with spaces or shell characters goes in single quotes, which no she
 
 test('a quote in the path is doubled for PowerShell and closed and escaped for a POSIX shell', () => {
   assert.equal(pathForTerminal("C:\\work\\it's.txt", 'win32'), "'C:\\work\\it''s.txt' ")
+  // PowerShell takes a typographic quote as a quote too, so it is quoted and doubled as well.
+  assert.equal(pathForTerminal('C:\\work\\it\u2019s.txt', 'win32'), "'C:\\work\\it\u2019\u2019s.txt' ")
+  assert.equal(pathForTerminal('/work/it\u2019s.txt', 'linux'), '/work/it\u2019s.txt ')
   assert.equal(pathForTerminal("/work/it's.txt", 'linux'), "'/work/it'\\''s.txt' ")
   assert.equal(pathForTerminal('/work/a"b', 'linux'), "'/work/a\"b' ")
 })

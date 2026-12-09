@@ -21,22 +21,22 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | Claude (Claude Code) | `claude` | Chat and terminal | [Setup](https://code.claude.com/docs/en/setup) · sign in with `claude` |
 | Codex | `codex` | Chat and terminal | [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) · `codex login` |
 | Grok Build | `grok` | Chat or terminal | [Overview](https://docs.grok.com/build/overview) · sign in with `grok` |
-| Antigravity | `agy` | Chat or terminal | [Install](https://antigravity.google/docs/cli/install) · sign in with `agy` |
+| Antigravity | `agy` | Chat or terminal | [Get started](https://antigravity.google/docs/getting-started?tab=cli) · sign in with `agy` |
 | GitHub Copilot | `copilot` | Terminal only | [Install](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) |
 | OpenCode | `opencode` | Terminal only | [Docs](https://opencode.ai/docs/) |
 | Gemini CLI | `gemini` | Terminal only | [Repository](https://github.com/google-gemini/gemini-cli) |
 | Cursor CLI | `cursor-agent` | Terminal only | [Grok Build overview](https://docs.grok.com/build/overview) (see the note) |
-| Goose | `goose` | Terminal only | [Repository](https://github.com/block/goose) |
+| Goose | `goose` | Terminal only | [Repository](https://github.com/aaif-goose/goose) |
 | Kilo Code | `kilo` | Terminal only | [CLI docs](https://kilo.ai/docs/code-with-ai/platforms/cli) |
 | Qwen Code | `qwen` | Terminal only | [Repository](https://github.com/QwenLM/qwen-code) |
-| Kimi Code | `kimi` | Terminal only | [Docs](https://moonshotai.github.io/kimi-code/en/reference/kimi-acp.html) |
+| Kimi Code | `kimi` | Terminal only | [Getting started](https://moonshotai.github.io/kimi-code/en/guides/getting-started.html) |
 | Amp | `amp` | Terminal only | [CLI docs](https://ampcode.com/docs/cli) |
 | Aider | `aider` | Terminal only | [Install](https://aider.chat/docs/install.html) |
 | Crush | `crush` | Terminal only | [Repository](https://github.com/charmbracelet/crush) |
-| Cline | `cline` | Terminal only | [CLI docs](https://docs.cline.bot/cline-cli/acp-editor-integrations) |
-| Droid | `droid` | Terminal only | [Docs](https://docs.factory.com/cli/droid-exec/overview) |
-| Kiro | `kiro-cli chat --tui` | Terminal only | [Docs](https://kiro.dev/docs/cli/acp/) |
-| Auggie | `auggie` | Terminal only | [Docs](https://docs.augmentcode.com/cli/acp) |
+| Cline | `cline` | Terminal only | [Installation](https://docs.cline.bot/getting-started/installing-cline) |
+| Droid | `droid` | Terminal only | [Quickstart](https://docs.factory.com/droid-cli/quickstart) |
+| Kiro | `kiro-cli chat --tui` | Terminal only | [Setup](https://kiro.dev/docs/cli/setup/) |
+| Auggie | `auggie` | Terminal only | [Install](https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli) |
 | Muse Code | `muse` | Terminal only | [Docs](https://dev.meta.ai/docs/muse-code) |
 | Pi | `pi` | Terminal only | [Quickstart](https://pi.dev/docs/latest/quickstart) · `/login` inside Pi |
 | Mistral Vibe | `vibe` | Terminal only | [Install and setup](https://docs.mistral.ai/vibe/code/cli/install-setup) |

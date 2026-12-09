@@ -34,6 +34,7 @@ import { join } from 'node:path'
 import { isLocalHost } from '@oyakata/core'
 import type { UpdateStatus } from '../shared/api'
 import { updateFileAsked } from './updateFolderFiles'
+import { endWhenSilent } from './updateTimeout'
 import { mayCheck, onAvailable, onDownloaded, onFailed, onNothingNewer, onProgress, whileChecking } from './updateState'
 
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000
@@ -127,7 +128,7 @@ function shortReason(err: unknown): string {
   if (/ENOENT|404|Cannot find/i.test(text)) {
     return sourceFolder() ? 'No update files in the update folder yet.' : 'No release found.'
   }
-  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|net::/i.test(text)) return 'Could not reach the update server.'
+  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|timed out|net::/i.test(text)) return 'Could not reach the update server.'
   return (text.split('\n')[0] ?? '').slice(0, 200)
 }
 
@@ -178,6 +179,11 @@ async function loadUpdater(): Promise<AppUpdater> {
   const imported = await import('electron-updater')
   const { autoUpdater } = imported.default ?? imported
   autoUpdater.autoDownload = true
+  // Its own limit on a silent server never starts under Electron (see updateTimeout.ts).
+  const { httpExecutor } = autoUpdater as unknown as { httpExecutor?: object }
+  if (httpExecutor) Object.assign(httpExecutor, { addTimeOutHandler: endWhenSilent })
+  // Only the full installer is built. Left unsaid, every download is warned about.
+  autoUpdater.disableWebInstaller = true
   autoUpdater.autoInstallOnAppQuit = installOnQuit && !isTestRun
   autoUpdater.on('update-available', (info) => set(onAvailable(status, info.version)))
   autoUpdater.on('download-progress', (p) => {
@@ -196,6 +202,9 @@ async function useSource(autoUpdater: AppUpdater): Promise<void> {
   const url = process.env.OYAKATA_UPDATE_URL
   const dir = sourceFolder()
   watchFolder(url ? undefined : dir)
+  // The folder's server sends whole files only: asked for the changed parts, it fails, the failure
+  // goes to the log, and the whole file is fetched after all.
+  autoUpdater.disableDifferentialDownload = !url && !!dir
   if (url) autoUpdater.setFeedURL({ provider: 'generic', url })
   else if (dir) autoUpdater.setFeedURL({ provider: 'generic', url: await serveFolder(dir) })
   else {

@@ -275,7 +275,8 @@ export function ShortcutSheet(props: { choices?: ShortcutKeyChoices; onChoose: (
     return { ...shortcut, keys, shown: keysForPlatform(keys), label: t(shortcut.label) }
   })
     .filter((shortcut) => byKey
-      ? !stroke || (stroke.id !== null && stroke.id === shortcut.id) || shortcut.keys.split(' / ').includes(stroke.keys)
+      // The list writes the up arrow as "Up".
+      ? !stroke || (stroke.id !== null && stroke.id === shortcut.id) || shortcut.keys.split(' / ').includes(stroke.keys === 'ArrowUp' ? 'Up' : stroke.keys)
       : shortcut.label.normalize('NFKC').toLowerCase().includes(search))
   const groups = GROUPS.map((group) => ({ group, rows: matches.filter((shortcut) => shortcut.group === group) }))
     .filter(({ rows }) => rows.length > 0)
