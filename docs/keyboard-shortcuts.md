@@ -23,7 +23,7 @@ The app's shortcuts, as the app lists them. The same list drives the key handlin
 | Ctrl+Shift+T | Reopen the last closed browser page |
 | Ctrl+J | Jump to a session |
 | Ctrl+P | Find a file of the session and open it |
-| Ctrl+W | Close the tab (the session keeps running) |
+| Ctrl+W | Close the tab (the session keeps running). On a New session page: close the page without starting it |
 | Ctrl+Alt+W | Close all editor tabs. With no editor tab open: remove the session from the split view |
 | Ctrl+Shift+] | Next tab |
 | Ctrl+Shift+[ or Ctrl+Shift+Tab | Previous tab |
@@ -34,6 +34,8 @@ The app's shortcuts, as the app lists them. The same list drives the key handlin
 | Ctrl+] | Forward in conversation history |
 
 Ctrl+[ and Ctrl+] are control input in a terminal, so a terminal that has the keyboard keeps them.
+
+With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the quick commands are under Terminal); Esc closes it and returns to the tab.
 
 ## Panes, search and changes
 

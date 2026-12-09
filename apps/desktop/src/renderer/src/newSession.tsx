@@ -235,7 +235,7 @@ export function NewSessionPage(props: {
   }
 
   return (
-    <div className={`new-page${dropping ? ' dropping' : ''}`} {...dropHandlers}>
+    <div className={`new-page${dropping ? ' dropping' : ''}`} data-session-id={session.id} {...dropHandlers}>
       <div className="new-scroll">
         <div className="new-picks">
           <section className="new-card" aria-label={t('Agent')}>

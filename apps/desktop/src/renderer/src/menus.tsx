@@ -498,6 +498,8 @@ function TranscriptViewItems(props: { session: Session; onClose: () => void }) {
  */
 export function TabMenu(props: {
   at: { x: number; y: number }
+  /** The tab it was opened from by keyboard: focus goes into the menu, and back to the tab when it closes. */
+  keyboardFrom?: HTMLElement
   session: Session
   onView: (view: SessionView) => void
   /** Continues the conversation the other way: in a terminal (as a copy) or as a chat with no terminal. */
@@ -522,8 +524,11 @@ export function TabMenu(props: {
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const { onClose } = props
-  useMenuDismiss(ref, onClose)
+  useMenuDismiss(ref, onClose, props.keyboardFrom)
   const place = useInWindow(ref, props.at.x, props.at.y)
+  useLayoutEffect(() => {
+    if (props.keyboardFrom) ref.current?.querySelector<HTMLElement>('.menu-item')?.focus()
+  }, [props.keyboardFrom])
   const view = props.session.view ?? 'terminal'
   // A terminal session's own ID; a chat has none to show.
   const showsSessionId = !props.session.draft && view === 'terminal' && !runsChatOnly(props.session)
