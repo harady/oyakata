@@ -66,6 +66,18 @@ const rpcIdOf = (v: unknown): RpcId | undefined => (typeof v === 'number' && Num
 const TOOL_STATUSES = new Set(['pending', 'in_progress', 'completed', 'failed'])
 const PLAN_STATUSES = new Set(['pending', 'in_progress', 'completed'])
 
+/**
+ * An agent's error text. A refused turn often comes back as a bare "Internal error" with the real reason in
+ * `data` (a string, or an object with a message), so add that, unless it only repeats the message.
+ */
+export function acpErrorText(error: Record<string, unknown>): string {
+  const message = str(error.message) ?? 'Failed'
+  const data = error.data
+  const detail = (str(data) ?? (isRecord(data) ? (str(data.message) ?? str(data.error) ?? str(data.details)) : undefined))?.trim()
+  if (!detail || message.includes(detail)) return message
+  return `${message}: ${detail.slice(0, 500)}`
+}
+
 /** Reads one line from an ACP agent. Lines the app has no use for give nothing. */
 export function parseAcpLine(line: string): AcpEvent[] {
   if (!line || line.length > MAX_LINE) return []
@@ -80,7 +92,7 @@ export function parseAcpLine(line: string): AcpEvent[] {
   const id = rpcIdOf(o.id)
   if (!method) {
     if (id === undefined) return []
-    const error = isRecord(o.error) ? (str(o.error.message) ?? 'Failed') : undefined
+    const error = isRecord(o.error) ? acpErrorText(o.error) : undefined
     return [error !== undefined ? { kind: 'response', id, error } : { kind: 'response', id, result: o.result }]
   }
   const params = isRecord(o.params) ? o.params : {}

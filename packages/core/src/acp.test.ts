@@ -182,3 +182,11 @@ test('a chat that cannot carry a permission mode starts without it; a terminal k
   assert.deepEqual(started({ permission: 'bypassPermissions' }, 'chat'), [{ permission: 'bypassPermissions' }, 'bypassPermissions'])
   assert.deepEqual(started({ permission: 'plan' }, 'terminal'), [{ permission: 'plan' }, 'plan'])
 })
+
+test('an error’s detail is added to its message, once', () => {
+  const err = (e: string) => one(`{"jsonrpc":"2.0","id":3,"error":${e}}`)
+  assert.deepEqual(err('{"code":-32603,"message":"Internal error","data":"API error (status 403 Forbidden): permission-denied"}'), { kind: 'response', id: 3, error: 'Internal error: API error (status 403 Forbidden): permission-denied' })
+  assert.deepEqual(err('{"code":-32603,"message":"Internal error","data":{"message":"refused"}}'), { kind: 'response', id: 3, error: 'Internal error: refused' })
+  assert.deepEqual(err('{"code":-32603,"message":"Internal error","data":"Internal error"}'), { kind: 'response', id: 3, error: 'Internal error' })
+  assert.deepEqual(err('{"code":-32603,"message":"Internal error","data":42}'), { kind: 'response', id: 3, error: 'Internal error' })
+})
