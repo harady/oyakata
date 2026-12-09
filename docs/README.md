@@ -23,7 +23,7 @@ Oyakata runs the coding agents you already use side by side in one window. New h
 
 ## When something is wrong
 
-- [Troubleshooting on Windows](troubleshooting.md): a slow app, an agent that is not signed in or not found, and preparing a problem report.
+- [Troubleshooting on Windows](troubleshooting.md): the installer, a slow app, agents that are not found, signed out or cannot connect, updates, and preparing a problem report.
 - [Using Oyakata with WSL](wsl.md): what works with agents inside a WSL distribution, and what does not yet.
 
 ## The data it collects

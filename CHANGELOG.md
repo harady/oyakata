@@ -17,7 +17,7 @@ The first release: a desktop workbench for running coding agents from several ve
 - A session whose folder is gone (moved, renamed, on a drive that is not connected) does not start somewhere else: it starts by itself when the folder is back, or you point it at the folder's new place and its conversation goes on.
 - Choose the model, effort and permission mode per session, and change them later from the chips at the bottom right of the pane. The chips name what the agent will actually run with, and follow changes made inside the agent.
 - Resume: Claude Code and Codex sessions pick their conversation up again after a restart, and one cut short mid-turn is asked to carry on.
-- Hand off a Claude Code or Codex conversation to another vendor's agent, opened beside it in the same folder with the conversation so far as its first message.
+- Hand off a Claude Code or Codex conversation to another vendor's agent in the same folder. It opens in an empty pane, or in a new tab next to the first, titled `<title> → <agent>`, and gets the conversation so far as its first message.
 - Agents can use the `oyakata` command from any session's terminal to work with the other sessions: list them, message them, read what they answered, be told when one finishes, start a new one beside their own, say what they are doing, or ask another vendor's agent a question. It never lets a session do more than it may already do.
 
 **Status at a glance**

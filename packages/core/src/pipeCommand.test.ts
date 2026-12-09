@@ -67,6 +67,11 @@ test('a command line read as PowerShell passes it to a program, for the plain pa
   assert.deepEqual(powershellWords("node 'C:\\stand-in.mjs' codex"), ['node', 'C:\\stand-in.mjs', 'codex'])
   assert.deepEqual(powershellWords("claude --name 'It''s'"), ['claude', '--name', "It's"])
   assert.deepEqual(powershellWords('C:\\tools\\agent.exe --fast'), ['C:\\tools\\agent.exe', '--fast'])
+  // A folder named with typographic quotes, as the app writes it, is read back whole.
+  for (const quote of ['\u2018', '\u2019', '\u201a', '\u201b']) {
+    const file = `C:\\Users\\O${quote}Brien\\s.json`
+    assert.deepEqual(powershellWords(`claude --settings ${quoteShellArg(file, 'win32')}`), ['claude', '--settings', file])
+  }
   // Left to PowerShell: anything it would read as more than words.
   for (const line of [
     '$env:X=1; claude',

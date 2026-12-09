@@ -1,5 +1,11 @@
 # Troubleshooting on Windows
 
+On Linux (experimental), see [Install and update](install-and-update.md#linux-experimental): what to do when the AppImage asks for FUSE, and where it runs [without the sandbox](install-and-update.md#the-sandbox).
+
+## Windows stops the installer
+
+The installer is not code-signed yet, so Windows SmartScreen may say **Windows protected your PC**. Check that you downloaded the file from the project's [Releases](https://github.com/harady/oyakata/releases/latest) page, then choose **More info** and **Run anyway**. On a computer your organization manages, **Run anyway** may be missing: ask its administrator.
+
 ## The app feels slow
 
 1. Open **Settings → General → Memory usage** and select **Measure memory usage**. Compare the computer's free memory with its total memory. The other number sums the working sets of the app's Electron processes. Shared pages may be counted more than once, and the session host and agents have their own processes.
@@ -27,12 +33,62 @@ An agent that cannot be found is marked **Not installed**, and the line under th
 
 If the command runs in your terminal but the app still says it was not found, check that the command in Settings → Agents is the one you ran, and that it does not need a shell alias, which the app does not read.
 
+## A running session says the agent is not signed in
+
+A sign-in can run out while you work. For Claude and Codex, the pane then shows a bar saying the agent is not signed in.
+
+1. Select **Sign in** on the bar. The agent's own sign-in starts in a terminal.
+2. Finish it. If the bar then offers **Continue**, select it to ask the agent to go on.
+
+For another agent, run its sign-in command in a terminal ([Agents](agents.md) lists them), then start the session again.
+
+## A session ends as soon as it starts
+
+1. Read the last lines in the session's terminal: the program usually says why it stopped.
+2. Open a normal terminal in the same folder and run the same command. If it fails there too, the cause is in the agent or the folder, not in Oyakata.
+3. If it works there, compare what **Settings → Agents** has for that agent: the command and any environment variables.
+4. Select **Restart** at the top of the pane. If it ends again, [prepare a problem report](#prepare-a-problem-report): the logs say why a session did not start or ended.
+
+## An agent behaves differently from what you expect
+
+The vendors change their programs often, and an old version may lack something Oyakata relies on, such as a model, a permission mode or the chat.
+
+1. Run the program with `--version` in a terminal, for example `claude --version`.
+2. Update it the way its vendor describes ([Agents](agents.md) links each one).
+3. A session that is already running keeps the old program. Choose **Quit completely** and start Oyakata again. [Agents](agents.md) says which conversations a restart continues.
+
+If a new version of an agent is what broke it, please report it with both version numbers.
+
+## An agent cannot connect, for example behind a proxy
+
+Agents connect to their vendors themselves. Oyakata has no proxy setting of its own.
+
+1. Run the agent in the terminal where you normally use it. If it cannot connect there either, ask the vendor's guide or your network's administrator.
+2. If it works there but not in Oyakata, that terminal probably sets variables Oyakata does not have. Put the ones your agent's vendor documents (often `HTTPS_PROXY`) under **Environment variables** for the agent in **Settings → Agents**, one `NAME=value` a line, and start a new session. They are saved as plain text, so keep passwords and keys out.
+
+## A folder on the network or inside WSL does not work
+
+Oyakata does not read paths that start with `\\`, which includes network shares and a WSL distribution's `\\wsl.localhost\...`. Use a folder on a drive of this computer. [Using Oyakata with WSL](wsl.md) says what works with WSL.
+
+## An update does not arrive
+
+1. Open **Settings → General → Updates** and select **Check for updates**. The line beside the version says what happened.
+2. **Could not reach the update server.** means the computer could not connect to GitHub: check the network, then try again.
+3. If it keeps failing, download the latest installer from [Releases](https://github.com/harady/oyakata/releases/latest) and run it over the installed app. Your sessions and settings are kept.
+
 ## Prepare a problem report
 
 The **Help** menu is in the ☰ menu at the left of the top bar.
 
 Use **Help → Copy problem report template** to copy the version and build details along with places to describe what happened. Add the steps to reproduce the problem and what you expected. If the problem came up just after an update, include the previous version if you know it.
 
-Use **Help → Open logs folder** to find the local logs. Review any lines you want to share and remove personal paths, project names, and credentials before attaching them. **Help → Save diagnostic bundle…** puts the logs and the facts of this build and its sessions in one zip file, with the names you gave and the places on your computer hidden. It shows what goes in before you choose where to save it.
+**Help → Save diagnostic bundle…** puts one zip file together to attach. It holds:
+
+- `about.txt`: the version and build, the versions of the agents in use, and for each session its agent, status, view and model.
+- `main.log` and `main.old.log`: the app's own record of what went wrong. It does not record conversations or the contents of files, but it keeps the error messages of agents and programs, which may name files.
+
+In the bundle, session and workbench names, your user name, mail addresses, repository names on GitHub, the folder names in paths, and anything that looks like a key are hidden. It shows what goes in, and lets you read the files, before you choose where to save it. Hiding is done by pattern, so read the files before you attach them.
+
+**Help → Open logs folder** opens the logs themselves. In them your home folder is written as `~` and keys are masked, but other folder and project names are not: remove what you do not want to share.
 
 Nothing is sent for you: report the problem in an [issue](https://github.com/harady/oyakata/issues), with what you chose to attach.

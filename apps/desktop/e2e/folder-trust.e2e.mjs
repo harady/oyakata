@@ -75,6 +75,18 @@ const until = async (fn, ms = 15000) => {
   return false
 }
 const launches = () => (existsSync(argsLog) ? readFileSync(argsLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+// A chat the app starts on its own as it opens waits for the session host to start too, which the
+// app gives 10 seconds (sessionHost.ts): on a busy computer the whole start can take longer than
+// the 15 seconds the other waits here allow.
+const START_ON_OPEN_MS = 40000
+const startedOnOpen = async (fn) => {
+  const since = Date.now()
+  const ok = await until(fn, START_ON_OPEN_MS)
+  if (ok) return { ok, detail: '' }
+  // Slow, or refused: what the pane says tells which.
+  const pane = await page.locator('.pane').first().innerText().catch(() => '')
+  return { ok, detail: `after ${((Date.now() - since) / 1000).toFixed(1)} s; the pane says ${JSON.stringify(pane.slice(0, 400))}; started ${JSON.stringify(launches())}` }
+}
 const launch = async () => {
   // This check asks the question itself: the blanket answer other checks give is taken away.
   const env = { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, TMP: join(userData, 'tmp'), TEMP: join(userData, 'tmp') }
@@ -104,6 +116,9 @@ try {
   await shot(app, 'chat-folder-trust.png')
   await page.waitForTimeout(1500)
   check('nothing is started while it waits', launches().length === 0, JSON.stringify(launches()))
+  // Not started yet, rather than ended: the card is the way on.
+  check('while it waits nothing says it ended', (await page.locator('.st-exited, .ts-exited').count()) === 0, await page.locator('.sidebar').innerText())
+  check('and nothing offers a Restart', (await page.getByRole('button', { name: 'Restart', exact: true }).count()) === 0)
   await card.getByRole('button', { name: 'Trust this folder' }).click()
   check('trusting starts the chat in that folder', await until(() => launches().some((l) => l.args.includes('stream-json'))), JSON.stringify(launches()))
   const first = launches().find((l) => l.args.includes('stream-json'))
@@ -119,7 +134,8 @@ try {
 const before = launches().length
 ;({ app, page } = await launch())
 try {
-  check('a trusted folder starts without asking', await until(() => launches().length > before))
+  const started = await startedOnOpen(() => launches().length > before)
+  check('a trusted folder starts without asking', started.ok, started.detail)
   check('and shows no card', (await page.getByRole('alertdialog', { name: 'Trust this folder?' }).count()) === 0)
 } finally {
   await app.close().catch(() => {})
@@ -131,7 +147,8 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({ ...saved(), setting
 const again = launches().length
 ;({ app, page } = await launch())
 try {
-  check('a folder Claude Code trusts starts without asking', await until(() => launches().length > again && launches().at(-1).cwd.toLowerCase().endsWith('known')), JSON.stringify(launches()))
+  const started = await startedOnOpen(() => launches().length > again && launches().at(-1).cwd.toLowerCase().endsWith('known'))
+  check('a folder Claude Code trusts starts without asking', started.ok, started.detail)
   check('and shows no card', (await page.getByRole('alertdialog', { name: 'Trust this folder?' }).count()) === 0)
 } finally {
   await app.close().catch(() => {})
@@ -152,6 +169,7 @@ try {
   check('a new chat in an untrusted folder asks first', await until(() => card.isVisible()))
   // Answered at leisure: the message is still there to go.
   await page.waitForTimeout(3000)
+  check('a new chat waiting for it does not say it ended', (await page.locator('.st-exited, .ts-exited').count()) === 0, await page.locator('.sidebar').innerText())
   await card.getByRole('button', { name: 'Trust this folder' }).click()
   check('trusted, the first message reaches the agent', await until(() => existsSync(inputLog) && readFileSync(inputLog, 'utf8').includes('the first words')))
 } finally {

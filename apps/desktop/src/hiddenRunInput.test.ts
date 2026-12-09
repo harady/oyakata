@@ -34,9 +34,13 @@ function standInFolder(): { folder: string; line: (...args: string[]) => string 
   return { folder, line: (...args) => `"${process.execPath}" "${script}" ${process.pid} ${args.join(' ')}` }
 }
 
-/** The accounts a file's permissions name, as their identifiers (the same in every language). */
+/**
+ * The accounts a file's permissions name, as their identifiers (the same in every language). Read
+ * without `Get-Acl`: started under PowerShell 7, whose module path it inherits, Windows PowerShell
+ * cannot load the module that has it.
+ */
 function accountsOf(file: string): string[] {
-  const script = `(Get-Acl -LiteralPath $env:ACL_FILE).Access | ForEach-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value }`
+  const script = `[System.IO.File]::GetAccessControl($env:ACL_FILE).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value }`
   return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, encoding: 'utf8', env: { ...process.env, ACL_FILE: file } })
     .split(/\r?\n/)
     .filter(Boolean)
@@ -63,6 +67,13 @@ test('input given whole reaches the command as written, through no input pipe', 
   } finally {
     rmSync(folder, { recursive: true, force: true })
   }
+})
+
+// Elsewhere than on Windows the input goes through a pipe, which breaks when it is not read: the
+// error is taken where the command is started (see shared/hiddenChild.ts).
+test('a command that ends without reading its input does no harm', { timeout: 60_000 }, async () => {
+  const run = runHidden(`"${process.execPath}" -e "0"`, { stdin: 'x'.repeat(8_000_000) })
+  assert.equal(await new Promise((done) => run.onExit(done)), 0)
 })
 
 test('the file of a stopped command is for this user only, and is removed', { skip: !windows, timeout: 60_000 }, async (t) => {

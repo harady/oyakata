@@ -36,7 +36,7 @@ try {
   })
   assert(await until(() => lines(/held up/).length > 0, 5_000), 'held up is told')
   const [held] = lines(/held up/)
-  assert.match(held, / warn The main process was held up for \d+(\.\d)? s$/)
+  assert.match(held, / warn The main process was held up for \d+(\.\d)? s; its own CPU meanwhile \d+% of a core; the computer just after: \d+ of \d+ MB free, processors \d+% busy$/)
   const late = Number(/held up for ([\d.]+) s/.exec(held)[1])
   assert(late >= 1 && late <= 3.3, held)
   // Many small pieces, one after another, for 14 s. A thread of the process works alongside, as

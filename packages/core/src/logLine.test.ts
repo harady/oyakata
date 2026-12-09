@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { LOG_LINE_MAX, logLine } from './index.ts'
+import { hideHome, LOG_LINE_MAX, logLine } from './index.ts'
 
 test('values named as secrets are masked', () => {
   assert.equal(logLine('failed with token=abc123def'), 'failed with token=[hidden]')
@@ -31,4 +31,13 @@ test('a long line is cut, and a line break kept within the entry', () => {
   assert.ok(long.length < LOG_LINE_MAX + 60)
   assert.match(long, /more characters not kept\)$/)
   assert.equal(logLine('Error: x\n    at one'), 'Error: x\n        at one')
+})
+
+test('the home folder is written as ~, in either slash style and as WSL names it', () => {
+  const home = 'C:\\Users\\alice'
+  assert.equal(hideHome('in C:\\Users\\alice\\code and c:/users/alice.', home), 'in ~\\code and ~.')
+  assert.equal(hideHome('{"cwd":"C:\\\\Users\\\\alice\\\\a"} /mnt/c/Users/alice/b', home), '{"cwd":"~\\\\a"} ~/b')
+  assert.equal(hideHome('C:\\Users\\alice2 and C:\\Users\\alice.old', home), 'C:\\Users\\alice2 and C:\\Users\\alice.old')
+  assert.equal(hideHome('/home/al/x', '/home/al/'), '~/x')
+  assert.equal(hideHome('/usr/bin', '/'), '/usr/bin')
 })

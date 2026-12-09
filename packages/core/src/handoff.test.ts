@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addSession, createInitialState, handOffSession, handoffPrompt, panesOf, activeWorkbench, type ChatItem } from './index.ts'
+import { addSession, applyCodexThreadNames, createInitialState, handOffSession, handoffPrompt, panesOf, activeWorkbench, tabsOf, type ChatItem } from './index.ts'
 
 const items: ChatItem[] = [
   { kind: 'user', id: 'u1', text: 'Add dark mode to the settings page', images: [] },
@@ -43,15 +43,33 @@ test('an empty conversation still makes a usable brief', () => {
   assert.match(handoffPrompt({ from: 'Codex', items: [], cwd: '/w' }), /\(No messages were found\.\)/)
 })
 
-test('handing off opens the other vendor in the same folder, beside the source', () => {
+test('handing off opens the other vendor in the same folder, in a tab after the source', () => {
   const one = addSession(createInitialState(), { vendor: 'claude', cwd: '/w/app', title: 'Dark mode' })
-  const done = handOffSession(one.state, one.session.id, 'codex')!
+  // Both panes taken, so there is no empty one to fill.
+  const full = addSession(one.state, { vendor: 'shell', cwd: '/w/app' })
+  const done = handOffSession(full.state, one.session.id, 'codex')!
   assert.equal(done.session.vendor, 'codex')
   assert.equal(done.session.cwd, '/w/app')
   assert.equal(done.session.title, 'Dark mode → Codex')
-  const shown = panesOf(activeWorkbench(done.state).layout).map((p) => p.sessionId)
-  assert.ok(shown.includes(one.session.id) && shown.includes(done.session.id))
+  const panes = panesOf(activeWorkbench(done.state).layout)
+  assert.equal(panes.length, 2, 'no pane is split')
+  assert.deepEqual(tabsOf(panes[0]!), [one.session.id, done.session.id])
+  assert.equal(panes[0]!.sessionId, done.session.id)
   assert.equal(handOffSession(one.state, one.session.id, 'shell'), null)
   const grok = addSession(one.state, { vendor: 'grok', cwd: '/w' })
   assert.equal(handOffSession(grok.state, grok.session.id, 'claude'), null, 'Grok has no readable conversation yet')
+})
+
+test('handing off fills an empty pane rather than adding a tab', () => {
+  const one = addSession(createInitialState(), { vendor: 'claude', cwd: '/w/app' })
+  const done = handOffSession(one.state, one.session.id, 'codex')!
+  assert.deepEqual(panesOf(activeWorkbench(done.state).layout).map((p) => tabsOf(p)), [[one.session.id], [done.session.id]])
+})
+
+test('a handed-off session keeps saying so when Codex names its conversation', () => {
+  const one = addSession(createInitialState(), { vendor: 'claude', cwd: '/w/app', title: 'Dark mode' })
+  const done = handOffSession(one.state, one.session.id, 'codex', 's_to')!
+  const started = { ...done.state, sessions: done.state.sessions.map((s) => (s.id === 's_to' ? { ...s, vendorSessionId: 'thread-1' } : s)) }
+  const named = applyCodexThreadNames(started, [['thread-1', 'Dark mode']])
+  assert.equal(named.sessions.find((s) => s.id === 's_to')!.title, 'Dark mode → Codex')
 })
