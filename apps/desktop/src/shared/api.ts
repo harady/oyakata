@@ -761,6 +761,7 @@ export interface OyakataApi {
    * of the agents, running only the CLIs that may run unasked (see agentCheck.ts).
    */
   checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string, light?: boolean): Promise<AgentCheck>
+  antigravityUpdate(): Promise<string | null>
   /** The person's home folder. */
   homeFolder(): Promise<string>
   /** The permission mode the agent starts in when none is passed to it, in that folder, as its settings set it. */
