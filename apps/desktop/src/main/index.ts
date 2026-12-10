@@ -43,6 +43,7 @@ import { DraftAttachments } from './draftAttachments'
 import { actInWindow, INTO_TURN_ACT_MS, phoneAct, startScheduledRun } from './pageActs'
 import { unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
+import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
@@ -404,6 +405,7 @@ app.whenReady().then(async () => {
             : !session.chatOnly
           return { folder: sessionFolders.get(id) ?? session.cwd, terminal }
         }),
+        holdSecret,
       ),
   }
   startSessionMail(
@@ -468,6 +470,23 @@ app.whenReady().then(async () => {
   } catch (err) {
     console.error('Could not install the oyakata command:', err)
   }
+  setupSecrets(() => join(app.getPath('userData'), 'secrets'), {
+    // The session is the person's turn while the card is open, as with a question: marked in the
+    // sidebar and tabs, and given back the status it had when the card goes.
+    request: (request) => {
+      send('secret:request', request)
+      const before = statuses.get(request.sessionId)?.status ?? 'working'
+      send('agent:status', request.sessionId, 'needs-approval', 'hooks')
+      noteStatus(request.sessionId, before, 'needs-approval')
+    },
+    cleared: (id, sessionId) => {
+      send('secret:cleared', id, sessionId)
+      const now = statuses.get(sessionId)
+      if (!now) return
+      send('agent:status', sessionId, now.status, now.source)
+      noteStatus(sessionId, 'needs-approval', now.status)
+    },
+  })
   onApprovals({
     request: (request) => {
       send('approval:request', request)
@@ -500,6 +519,15 @@ app.whenReady().then(async () => {
       console.warn('Oyakata could not clear old session settings:', err)
     }
     forgetEndedCliTokens()
+    // The files of secrets an agent asked for stay a day at most, and go with their session.
+    const sweepSecretFiles = () => {
+      const state = parseState(appState())
+      if (!state) return
+      const known = new Set(state.sessions.map((s) => secretFolderName(s.id)))
+      sweepSecrets((name) => known.has(name))
+    }
+    sweepSecretFiles()
+    setInterval(sweepSecretFiles, 60 * 60_000).unref()
     // No session host to run the hooks' endpoint: the app runs its own.
     if (hostHookKeys()) return
     try {

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
-import { type AgentHookEvent, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_PORT_FILE, CLI_PORT_FILE_VAR, CLI_RUNTIME_VAR, CLI_SESSION_VAR, CLI_TOKENS_DIR, CLI_URL_VAR, cliTokensFileName, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, parseState, quoteShellArg, sessionEnv, allVendors, withCliEnv, withCliTokenHash } from '@oyakata/core'
+import { type AgentHookEvent, claudeSecretServer, CLAUDE_SECRET_TOOL, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_PORT_FILE, CLI_PORT_FILE_VAR, CLI_RUNTIME_VAR, CLI_SCRIPT_NAME, CLI_SESSION_VAR, CLI_TOKENS_DIR, CLI_URL_VAR, cliTokensFileName, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, parseState, quoteShellArg, sessionEnv, allVendors, withCliEnv, withCliTokenHash } from '@oyakata/core'
 import { cliTokenHash, hookEndpoints, type HookServer } from '../host/hookServer'
 import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
 import { appState, savedSettings, sessionById } from './appState'
@@ -212,7 +212,7 @@ export const AGENT_VENDORS = { has: (id: string) => allVendors().some((v) => v.i
  * Other vendors, and these two when their hooks cannot be set up, fall back
  * to activity-based status.
  */
-export function withStatusHooks(req: SpawnRequest): { command: string; statusSource: StatusSource; settingsFile?: string } {
+export function withStatusHooks(req: SpawnRequest): { command: string; statusSource: StatusSource; settingsFile?: string; mcpConfigFile?: string } {
   if (!req.command || !AGENT_VENDORS.has(req.vendor)) return { command: req.command, statusSource: 'none' }
   const fallback = { command: req.command, statusSource: 'activity' as const }
   const hookServer = hooks()
@@ -237,9 +237,22 @@ export function withStatusHooks(req: SpawnRequest): { command: string; statusSou
     addUsageStatusLine(settings, dir, existsSync(req.cwd) ? req.cwd : homedir(), req.sessionId)
     // Settings passed with --settings hold for this session only; the user's own file is not touched.
     if (req.fastMode !== undefined) settings.fastMode = req.fastMode
+    // The tool that asks the person for a secret: allowed, as all it does is show a card.
+    // Only for a session shown as a chat: the card is drawn in the chat's input area, so one in a terminal would wait for nothing.
+    const secretServer = hookSetup.cliBinDir && req.stream ? claudeSecretServer(process.execPath, join(hookSetup.cliBinDir, CLI_SCRIPT_NAME)) : null
+    if (secretServer) settings.permissions = { allow: [CLAUDE_SECRET_TOOL] }
     writeFileSync(file, JSON.stringify(settings, null, 2), 'utf8')
     claudeSessions.add(req.sessionId)
-    return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource, settingsFile: file }
+    let command = `${req.command} --settings ${quoteShellArg(file, process.platform)}`
+    let mcpConfigFile: string | undefined
+    if (secretServer) {
+      // Added to the user's own servers, never in place of them (no --strict-mcp-config).
+      const mcpFile = join(dir, 'claude-mcp.json')
+      writeFileSync(mcpFile, JSON.stringify(secretServer, null, 2), 'utf8')
+      mcpConfigFile = mcpFile
+      command += ` --mcp-config ${quoteShellArg(mcpFile, process.platform)}`
+    }
+    return { command, statusSource, settingsFile: file, ...(mcpConfigFile ? { mcpConfigFile } : {}) }
   }
   if (req.vendor === 'codex') {
     const relay = codexHookRelay(endpoint, process.platform)

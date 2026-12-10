@@ -18,6 +18,8 @@ import {
 } from '@oyakata/core'
 import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type CodexSideReply } from '../../shared/api'
 import * as approvals from './approvals'
+import { SecretCard } from './secretCard'
+import { useSecretRequest } from './secrets'
 import { AttachmentList, type PendingAttachment } from './attachments'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { CHAT_DRAFT_EVENT, draftCaret, draftText, isDraftQueueing, saveDraftText, setDraftCaret, setDraftQueueing, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
@@ -116,6 +118,7 @@ export function Composer(props: {
   }, [session.id])
   const stoppedError = running ? undefined : chatTerminal().exitError(session.id)
   const approval = approvals.useApproval(session.id, status === 'needs-approval')
+  const secretRequest = useSecretRequest(session.id)
   const plan = approval?.plan === undefined ? props.plan : undefined
   const checklist = props.todos ?? []
   const showChecklist = checklist.length > 0 && (session.vendor === 'codex' || checklist.some((todo) => todo.status !== 'completed'))
@@ -557,6 +560,7 @@ export function Composer(props: {
 
   return (
     <div className="composer" onFocusCapture={(e) => { keyboardInCard.current = !!(e.target as HTMLElement).closest('.approval, .question-card') }}>
+      {secretRequest && <SecretCard key={secretRequest.id} request={secretRequest} label={label} />}
       {approval?.questions?.length ? (
         <QuestionCard
           key={approval.id}
