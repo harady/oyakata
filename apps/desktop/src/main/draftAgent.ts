@@ -8,7 +8,7 @@ import { savedSettings } from './appState'
 
 const DEADLINE_MS = 120_000
 const OUTPUT_LIMIT = 64_000
-/** Every tool Claude Code has to read, change or reach out with: none is allowed while it drafts. */
+/** Listed as well as switched off by `--tools ""`, in case a tool the list does not know of is let through. */
 const NO_TOOLS = 'Bash,Edit,Write,Read,Glob,Grep,WebFetch,WebSearch,Task,NotebookEdit,TodoWrite'
 
 export type DraftRun = { ok: true; text: string } | { ok: false; error: string }
@@ -24,7 +24,7 @@ export function askClaudeOnce(prompt: string, cwd: string): Promise<DraftRun> {
   return new Promise((resolve) => {
     let out = ''
     let err = ''
-    const line = `${command} -p --output-format text --no-session-persistence --disable-slash-commands --strict-mcp-config --disallowedTools ${NO_TOOLS}`
+    const line = `${command} -p --output-format text --no-session-persistence --disable-slash-commands --strict-mcp-config --tools "" --disallowedTools ${NO_TOOLS}`
     // The prompt holds the person's changes: it is given as the command's input, not on its command line.
     const run = runHidden(line, { cwd, stdin: prompt, stderr: 'apart', background: true, env: { ...sessionEnv(process.env), NO_COLOR: '1' } })
     const deadline = withDeadline(DEADLINE_MS, () => run.kill())
