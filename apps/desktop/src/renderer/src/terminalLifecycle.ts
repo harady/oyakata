@@ -179,7 +179,7 @@ function resumeAgainLater(id: string, e: Entry, error: string | undefined): void
     const session = sessionsSource().find((s) => s.id === id)
     // Gone, running again meanwhile, or another window's to start.
     if (!session || session.archived || entries.get(id) !== e || e.status !== 'exited' || !looksAfter(id)) return
-    if (goingOn) interruptedStill(id)
+    if (goingOn) interruptedStill(id, goingOn)
     void start(session, e, openHiddenDrawing(session, e))
   }, wait)
   resumedAgain.set(id, { tries: tries + 1, timer })
@@ -259,11 +259,13 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   })
   if (plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   if (plan.resumed) d.term.write(`\x1b[90m[${t('resuming the previous conversation')}]\x1b[0m\r\n`)
-  // Its turn was cut short when the app went away: ask it to go on once it is ready, and its turn
-  // has come (see goOnNow). Set up before it starts, so its first output counts towards being ready.
-  if (plan.resumed && (await wasInterrupted(session.id))) {
+  // Its turn was cut short when the app went away (or the session host was restarted): ask it to go
+  // on once it is ready, and its turn has come (see goOnNow). Set up before it starts, so its first
+  // output counts towards being ready.
+  const cut = plan.resumed ? await wasInterrupted(session.id) : null
+  if (cut) {
     goOnSince.set(session.id, Date.now())
-    sendWhenReady(session.id, goOnWords(), undefined, undefined, () => goOnNow(session.id))
+    sendWhenReady(session.id, goOnWords(cut), undefined, undefined, () => goOnNow(session.id))
   }
   const task = commandShells.get(session.id)
   commandShells.delete(session.id)
@@ -362,16 +364,17 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     if ('assignedId' in plan && plan.assignedId) emitVendorSession(session.id, plan.assignedId)
     e.statusSource = res.statusSource
     refusedForFolder.delete(session.id)
-    // Its turn was cut short when the app went away: asked to go on when its turn has come, as a
-    // terminal's is.
-    if (plan.resumed && (await wasInterrupted(session.id))) {
-      e.goingOn = true
+    // Its turn was cut short when the app went away (or the session host was restarted): asked to go
+    // on when its turn has come, as a terminal's is.
+    const cut = plan.resumed ? await wasInterrupted(session.id) : null
+    if (cut) {
+      e.goingOn = cut
       goOnSince.set(session.id, Date.now())
       const timer = setInterval(() => {
         const now = entries.get(session.id)
         if (now === e && now.status !== 'exited') {
           if (!goOnNow(session.id)) return
-          sendMessage(session.id, goOnWords(), session.vendor)
+          sendMessage(session.id, goOnWords(cut), session.vendor)
         }
         clearInterval(timer)
       }, GO_ON_LOOK_MS)

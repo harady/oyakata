@@ -207,7 +207,9 @@ try {
   }, 20_000), String(await resources.getByRole('row').count()))
 
   // Cut off mid-turn: asked to go on. What was held for it is typed in once it rests, not lost.
-  check('Lead, cut off mid-turn, is asked to go on', await until(() => read('lead', 'paste').includes('Please continue'), 60_000), read('lead', 'paste').slice(-300))
+  // Told the session host was restarted, not the app: the agent should not take it for the app gone down.
+  const goOn = "Oyakata's session host was restarted while you were working, so your work stopped partway. Please continue from where you left off."
+  check('Lead, cut off mid-turn, is asked to go on, told the session host was restarted', await until(() => read('lead', 'paste').includes(goOn), 60_000), read('lead', 'paste').slice(-300))
   check('the message held for Lead is typed in after the restart', await until(() => read('lead', 'paste').includes(MESSAGE), 60_000), read('lead', 'paste').slice(-300))
   check('its sender is not told it was lost', !read('sender', 'paste').includes('was not delivered'), read('sender', 'paste').slice(-300))
   check('nothing is held any more', await until(() => heldFor(lead.id).length === 0))

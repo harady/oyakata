@@ -1461,6 +1461,7 @@ export const ja: Readonly<Record<string, string>> = {
   'process exited with code {code}': 'プロセスが終了しました（コード {code}）',
   'resuming the previous conversation': '前の会話を再開しています',
   'Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.': '親方が再起動したため、作業が途中で止まりました。止まったところから続けてください。',
+  "Oyakata's session host was restarted while you were working, so your work stopped partway. Please continue from where you left off.": '親方のセッションホストを再起動したため、作業が途中で止まりました。止まったところから続けてください。',
   'Could not start: {error}': '起動できませんでした：{error}',
   'To try again, press Restart above. If it still does not start, check the command in Settings → Agents.': 'もう一度試すには、上の［再起動］を押してください。それでも起動しないときは、［設定］→［エージェント］でコマンドを確かめてください。',
   'Oyakata could not send the first message: the agent did not get ready. Once it is ready, type the message here': '親方は最初のメッセージを送れませんでした：エージェントの準備ができませんでした。準備ができたら、ここに入力してください',
