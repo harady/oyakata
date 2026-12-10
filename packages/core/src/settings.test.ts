@@ -20,12 +20,16 @@ import {
   installsUpdatesOnQuit,
   compactsIdleClaude,
   suggestsPrompts,
+  followUpsOf,
+  sendWhileWorking,
   keepsProcessorsFree,
   lowersAgentPriority,
   themeSetting,
   updateSettings,
   languageSetting,
   parseSettings,
+  repositoryPreference,
+  setRepositoryPreference,
   resolvedLanguage,
   keepAwakeMode,
   shouldKeepAwake,
@@ -34,6 +38,18 @@ import {
   setVendorEnv,
   vendorEnv,
 } from './index.ts'
+
+test('merge choices survive reload per repository alongside existing preferences', () => {
+  const old = setRepositoryPreference(createInitialState(), '/app', { base: 'main' }, 'linux')
+  const selected = setRepositoryPreference(old, '/app', { mergeMethod: 'rebase' }, 'linux')
+  const both = setRepositoryPreference(selected, '/docs', { mergeMethod: 'squash' }, 'linux')
+  const restored = parseSettings(JSON.parse(JSON.stringify(both.settings)))
+  assert.deepEqual(repositoryPreference(restored, '/app', 'linux'), { folder: '/app', base: 'main', mergeMethod: 'rebase' })
+  assert.equal(repositoryPreference(restored, '/docs', 'linux')?.mergeMethod, 'squash')
+  assert.equal(repositoryPreference(restored, '/other', 'linux'), undefined)
+  assert.deepEqual(parseSettings({ repositoryPreferences: [{ folder: '/app', base: 'main', mergeMethod: 'invalid' }] }).repositoryPreferences,
+    [{ folder: '/app', base: 'main' }])
+})
 
 test('the session format defaults to chat where available and accepts explicit choices', () => {
   const terminal = updateSettings(createInitialState(), { defaultSessionView: 'terminal' })
@@ -203,6 +219,52 @@ test('Claude Code chats offer the next message it predicts unless turned off', (
   assert.equal(suggestsPrompts(parseState(JSON.parse(JSON.stringify(off)))!.settings), false)
   const on = updateSettings(off, { claudePromptSuggestions: true })
   assert.equal('claudePromptSuggestions' in on.settings!, false, 'the default is not stored')
+})
+
+test('a message sent while an agent works goes as each agent did unless chosen', () => {
+  const fresh = createInitialState()
+  assert.equal(followUpsOf(fresh.settings), 'agent', 'settings saved before it was added read as each agent did')
+  for (const choice of ['queue', 'steer'] as const) {
+    const chosen = updateSettings(fresh, { followUps: choice })
+    assert.equal(followUpsOf(parseState(JSON.parse(JSON.stringify(chosen)))!.settings), choice)
+    assert.equal('followUps' in updateSettings(chosen, { followUps: 'agent' }).settings!, false, 'the default is not stored')
+  }
+  const odd = parseState({ ...JSON.parse(JSON.stringify(fresh)), settings: { followUps: 'interrupt' } })!
+  assert.equal(followUpsOf(odd.settings), 'agent', 'a value it does not know reads as the default')
+})
+
+test('Enter sends a message written while an agent works as set, Ctrl+Enter the other way', () => {
+  const as = (vendor: string, followUps: 'agent' | 'queue' | 'steer', chord: boolean, status: 'working' | 'needs-approval' = 'working', appServer = vendor === 'codex') => {
+    const { into, now } = sendWhileWorking({ vendor, status, appServer, followUps, chord })
+    return now ? 'now' : into ? 'into' : 'wait'
+  }
+  // Claude Code: waiting by default, Ctrl+Enter sends every waiting message now; set to go into the turn, the other way.
+  assert.equal(as('claude', 'queue', false), 'wait')
+  assert.equal(as('claude', 'queue', true), 'now')
+  assert.equal(as('claude', 'steer', false), 'into')
+  assert.equal(as('claude', 'steer', true), 'wait')
+  // Codex: its turn takes one either way, without being stopped.
+  assert.equal(as('codex', 'queue', false), 'wait')
+  assert.equal(as('codex', 'queue', true), 'into')
+  assert.equal(as('codex', 'steer', false), 'into')
+  assert.equal(as('codex', 'steer', true), 'wait')
+  // Not chosen: each as before, Claude Code waiting and Codex going into the turn, Ctrl+Enter the other.
+  assert.equal(as('claude', 'agent', false), 'wait')
+  assert.equal(as('claude', 'agent', true), 'now')
+  assert.equal(as('codex', 'agent', false), 'into')
+  assert.equal(as('codex', 'agent', true), 'wait')
+  // An agent that takes one turn at a time: it always waits, and Ctrl+Enter stops the turn to send it.
+  for (const followUps of ['agent', 'queue', 'steer'] as const) {
+    assert.equal(as('grok', followUps, false), 'wait')
+    assert.equal(as('grok', followUps, true), 'now')
+  }
+  // Asking for an answer: what is typed into the terminal would answer it, so it waits; Codex's app server takes it.
+  for (const chord of [false, true]) {
+    assert.equal(as('claude', 'steer', chord, 'needs-approval'), 'wait')
+    assert.equal(as('codex', 'steer', chord, 'needs-approval', false), 'wait')
+    assert.equal(as('grok', 'queue', chord, 'needs-approval'), 'wait')
+  }
+  assert.equal(as('codex', 'steer', false, 'needs-approval'), 'into')
 })
 
 test('agents run below normal priority unless turned off, apart from the processors', () => {

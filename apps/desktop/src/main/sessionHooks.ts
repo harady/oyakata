@@ -86,7 +86,7 @@ export function contextOf(sessionId: string): ContextUsage | undefined {
  * itself (model, effort, fast mode, context), sent to the renderer when it changed.
  */
 export function onStatusLine(payload: unknown, sessionId: string): void {
-  recordClaudeStatusLine(payload)
+  recordClaudeStatusLine(payload, sessionId)
   if (!sessionId || !ptys.has(sessionId)) return
   const info = parseClaudeStatusLineInfo(payload)
   if (!info) return

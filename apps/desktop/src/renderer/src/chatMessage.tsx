@@ -114,6 +114,12 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
           {files.length > 0 && choice('both', t('Restore code and conversation'), true)}
           {choice('conversation', t('Restore conversation'), files.length === 0)}
           {files.length > 0 && choice('code', t('Restore code'))}
+          {!codex && point !== null && (
+            <>
+              <p className="chat-rewind-note">{t('Or continue in a new chat from before this message. Its text goes into the new chat\'s box, this chat is kept, and both use the same files.')}</p>
+              {choice('fork', t('Continue in a new chat'))}
+            </>
+          )}
           <button type="button" role="menuitem" disabled={doing} onClick={close}>
             {t('Never mind')}
           </button>

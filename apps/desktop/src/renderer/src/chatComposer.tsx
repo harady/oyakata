@@ -8,6 +8,7 @@ import {
   isCodexPlanCommand,
   isNetworkPath,
   runsChatOnly,
+  sendWhileWorking,
   usesCodexAppServer,
   vendorById,
   type ChatTodo,
@@ -34,6 +35,7 @@ import { useAgentInfo } from './agents'
 import { changeHeld, heldOf, type HeldMessage } from './heldMessages'
 import { QueuedMessageRows } from './queuedMessageRows'
 import { recordSteer } from './steers'
+import { useFollowUps } from './followUpsChoice'
 
 export const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
 
@@ -291,9 +293,14 @@ export function Composer(props: {
       putInComposer(`/add-dir ${folder}`)
     }
     : undefined
-  // Every agent but Codex (which keeps its own follow-ups, edited below) takes a message sent mid-turn
-  // into its own queue and gives none back, so the app keeps the message until the turn ends.
-  const hold = session.vendor !== 'codex' && (status === 'working' || status === 'needs-approval') && !chatTerminal().remote && !props.attachmentsLoading
+  // A message sent while the agent works waits for the turn to end, or goes into the running turn,
+  // as the settings say; Ctrl+Enter does the other (see core sendWhileWorking).
+  const followUpsChosen = useFollowUps()
+  const whileWorking = (chord: boolean) => sendWhileWorking({ vendor: session.vendor, status, appServer: codex, followUps: followUpsChosen, chord })
+  // An agent takes a message sent mid-turn into its own queue and gives none back, so the app keeps
+  // one that waits until the turn ends (Codex's app server keeps its own follow-ups, edited below).
+  const hold = (into: boolean) => !codex && !into && (status === 'working' || status === 'needs-approval') &&
+    !chatTerminal().remote && !props.attachmentsLoading
   const canSend = hasMessage && (!choosing || !!codexSideDraft)
   const showStatus = codex && attachments.length === 0 && text.trim() === '/status'
   const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
@@ -337,13 +344,27 @@ export function Composer(props: {
   useEffect(() => {
     if (!sendQueued || props.attachmentsLoading || queueing) return
     setSendQueued(false)
-    void send()
+    void submit(submittedChord.current)
   })
+  // Whether the message waiting for its files was sent with Ctrl+Enter.
+  const submittedChord = useRef(false)
+  /**
+   * Enter or the send button; `chord` for Ctrl+Enter, which does the other with a message sent while
+   * the agent works (see core sendWhileWorking).
+   */
+  const submit = async (chord: boolean): Promise<void> => {
+    submittedChord.current = chord
+    // `now`: the message waits with the others, and they all go now (Esc in the agent, as on Send now).
+    const { into, now } = whileWorking(chord)
+    if (canQueue && !codexSideDraft && !into) return void queueFollowUp()
+    if ((await send(false, into)) && now) steerNow()
+  }
   /**
    * Sends the box. True when it went to the agent. `anyway` sends it although a selector
-   * seems to be waiting in the terminal, for when the screen was misread.
+   * seems to be waiting in the terminal, for when the screen was misread; `into` sends one
+   * written while the agent works into its turn, which otherwise waits for the turn to end.
    */
-  const send = async (anyway = false): Promise<boolean> => {
+  const send = async (anyway = false, into = false): Promise<boolean> => {
     // Looked at again now: a screen may have opened since the last look.
     if (sending.current || isDraftQueueing(session.id) || !hasMessage) return false
     setSideError(undefined)
@@ -388,7 +409,7 @@ export function Composer(props: {
     }
     // The agent takes a message into its own queue and cannot give one back, so while it works the
     // app keeps the message itself: it can be cancelled, and goes when the turn ends or on Send now.
-    if (hold && !attachments.length && !claudeSideDraft) {
+    if (hold(into) && !attachments.length && !claudeSideDraft) {
       props.onHold(text.trim())
       dropPromptSuggestion(session.id)
       setText('')
@@ -516,8 +537,7 @@ export function Composer(props: {
     }
     if (e.shiftKey) return
     e.preventDefault()
-    // Codex already steers a running turn on send. Other agents can need an explicit steer.
-    void send().then((sent) => { if (sent && chord && working && !codex) steerNow() })
+    void submit(chord)
   }
 
   // A message that did not arrive goes back into the box, after anything typed since.
@@ -733,7 +753,7 @@ export function Composer(props: {
           dir="auto"
           rows={1}
           value={text}
-          placeholder={suggestion || (!running ? t('{agent} is not running', { agent: label }) : working ? t('Add a message to the queue…') : t('Message {agent}…', { agent: label }))}
+          placeholder={suggestion || (!running ? t('{agent} is not running', { agent: label }) : working ? (whileWorking(false).into ? t('Message {agent} in its turn…', { agent: label }) : t('Add a message to the queue…')) : t('Message {agent}…', { agent: label }))}
           disabled={!running}
           aria-label={t('Message {agent}', { agent: label })}
           onChange={(e) => {
@@ -754,14 +774,19 @@ export function Composer(props: {
           }}
           onPaste={onPaste}
         />
-        {canQueue && !codexSideDraft && !claudeSideDraft && <button className="mini" disabled={queueing} title={t('Queue for the next turn')} onClick={() => void queueFollowUp()}>{t('Queue')}</button>}
+        {/* Codex's follow-ups: the other of what Enter does, as Ctrl+Enter does. */}
+        {canQueue && !codexSideDraft && !claudeSideDraft && (whileWorking(false).into ? (
+          <button className="mini" disabled={queueing} title={keysForPlatform(t('Queue for the next turn (Ctrl+Enter)'))} onClick={() => void queueFollowUp()}>{t('Queue')}</button>
+        ) : (
+          <button className="mini" disabled={queueing} title={keysForPlatform(t('Sends it into the running turn (Ctrl+Enter)'))} onClick={() => void submit(true)}>{t('Send now')}</button>
+        ))}
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
         {working && !hasMessage ? (
           <button className="primary send stop" onClick={() => chatTerminal().sendEscape(session.id)} aria-label={t('Stop')} title={t('Stops the current turn (Esc)')}>
             ■
           </button>
         ) : (
-          <button className="primary send" disabled={!running || !canSend || queueing} onClick={() => send()} aria-label={t('Send')} title={t('Send')}>
+          <button className="primary send" disabled={!running || !canSend || queueing} onClick={() => void submit(false)} aria-label={t('Send')} title={t('Send')}>
             ↑
           </button>
         )}

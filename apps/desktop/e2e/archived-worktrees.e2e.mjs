@@ -165,6 +165,14 @@ try {
     JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.some((s) => s.id === 's_done' && s.archived))
   await cleanup.getByRole('button', { name: 'Refresh' }).click()
   await choose('s_unselected').waitFor()
+  await cleanup.getByText(/^Kept: \d+$/).click()
+  await cleanup.getByText('Recent cleanups', { exact: true }).click()
+  const keptText = await cleanup.locator('.worktree-cleanup-kept').first().innerText()
+  const recordText = await cleanup.locator('.worktree-cleanup-kept').nth(1).innerText()
+  check('old worktrees that are not removed are listed with what keeps them',
+    keptText.includes('Has changes not committed') && keptText.includes('Has commits not pushed to a remote'))
+  check('the last cleanup is listed with what it did',
+    recordText.includes(done.branch) && recordText.includes('Removed') && recordText.includes(stale.branch) && recordText.includes('Kept'))
   check('refresh drops the checkout that now has changes from the candidates', await cleanup.getByRole('checkbox').count() === 1)
   await cleanup.getByRole('button', { name: 'Close', exact: true }).click()
   await page.evaluate(() => { window.archiveAnswer = false })

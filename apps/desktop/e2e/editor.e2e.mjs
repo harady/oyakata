@@ -185,8 +185,10 @@ try {
   }
   const drawing = page.locator('.pane .file-editor .view-lines')
   const editorUses = (font) => until(page, () => drawing.evaluate((el, expected) => getComputedStyle(el).fontFamily.includes(expected), font))
+  await settings.getByRole('button', { name: 'Terminal', exact: true }).click()
   await changeFont('Terminal font', 'Consolas')
   check('an unset editor font follows the terminal font', await editorUses('Consolas'))
+  await settings.getByRole('button', { name: 'General', exact: true }).click()
   await changeFont('Editor font', 'Courier New')
   check('an open editor applies its own font immediately', await editorUses('Courier New'))
   await settings.locator('[data-setting="editor-font"]').getByRole('button', { name: 'Reset' }).click()

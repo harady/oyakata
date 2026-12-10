@@ -1,7 +1,8 @@
 // App-wide settings. They are few and grouped, and only Oyakata's own: a
 // vendor's own settings are never read or written here (requirement 12).
 //
-//   General       theme, terminal text size, where updates come from
+//   General       theme, where updates come from
+//   Terminal      terminal appearance, scrollback and clipboard
 //   New sessions  which agent the form starts with, and each agent's default
 //                 model, effort and permission mode
 //   Agents        the command each agent starts with
@@ -16,6 +17,7 @@ import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
 import { parseQuickCommands, type QuickCommand } from './quickCommands.ts'
 import { validShortcutKeyChoices, type ShortcutKeyChoices } from './keyboardShortcuts.ts'
 import { cleanTerminalPalette, type TerminalPalette } from './terminalPalette.ts'
+import type { SessionStatus } from './status.ts'
 
 export type ThemeSetting = 'system' | 'light' | 'dark'
 export const THEME_CHOICES: readonly { id: ThemeSetting; label: string }[] = [
@@ -250,6 +252,11 @@ export interface AppSettings {
   compactIdleClaude?: false
   /** A Claude Code chat offers its predicted next message in the empty box. Missing means yes; only `false` is stored. */
   claudePromptSuggestions?: false
+  /**
+   * What a message sent while an agent works does (see FollowUps): it waits for the turn to end, or
+   * goes into the running turn where the agent can take one. Missing means each agent's own way.
+   */
+  followUps?: 'queue' | 'steer'
   /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
   keepAwake?: KeepAwakeMode
   /** Sessions run below normal priority (see lowersAgentPriority). Missing means yes; only `false` is stored. */
@@ -288,6 +295,39 @@ export function compactsIdleClaude(settings: AppSettings | undefined): boolean {
 /** Whether a Claude Code chat offers the next message it predicts (on unless turned off). */
 export function suggestsPrompts(settings: AppSettings | undefined): boolean {
   return settings?.claudePromptSuggestions !== false
+}
+
+/**
+ * A message sent while an agent works: `queue` keeps it until the turn ends (it can be edited or
+ * cancelled until then); `steer` hands it to an agent that takes one into its running turn; `agent`
+ * does as each agent did before there was a choice: Claude Code's wait, Codex's go into the turn.
+ * Ctrl+Enter does the other, for that message. An agent that takes none always queues.
+ */
+export type FollowUps = 'agent' | 'queue' | 'steer'
+export const FOLLOW_UP_CHOICES: readonly { id: FollowUps; label: string }[] = [
+  { id: 'agent', label: 'Per agent' },
+  { id: 'queue', label: 'After the turn' },
+  { id: 'steer', label: 'Into the turn' },
+]
+
+export function followUpsOf(settings: AppSettings | undefined): FollowUps {
+  return settings?.followUps ?? 'agent'
+}
+
+/**
+ * What Enter does with a message written while an agent works, as the settings say, or Ctrl+Enter
+ * (`chord`), the other. `into`: into the running turn, for an agent that takes one there (Claude
+ * Code reads it after its current step; Codex adds it to the turn, and its app server takes one
+ * while asking too: an agent asking in its terminal would read the text as its answer). Otherwise
+ * it waits for the turn to end, and with `now` the agent's step is stopped so that it goes at once:
+ * Ctrl+Enter to an agent that takes one turn at a time, or to Claude Code with messages waiting.
+ */
+export function sendWhileWorking(o: { vendor: string; status: SessionStatus; appServer: boolean; followUps: FollowUps; chord: boolean }): { into: boolean; now: boolean } {
+  const steerable = o.vendor === 'claude' || o.vendor === 'codex'
+  const steers = o.followUps === 'steer' || (o.followUps === 'agent' && o.vendor === 'codex')
+  const now = o.chord && o.status === 'working' && (!steerable || (o.vendor === 'claude' && !steers))
+  const takesOne = o.status === 'working' || (o.appServer && o.status === 'needs-approval')
+  return { into: !now && steerable && takesOne && steers !== o.chord, now }
 }
 
 /**
@@ -530,6 +570,7 @@ export function updateSettings(
     installUpdatesOnQuit?: boolean
     compactIdleClaude?: boolean
     claudePromptSuggestions?: boolean
+    followUps?: FollowUps
     lowerAgentPriority?: boolean
     keepProcessorsFree?: boolean
     notifyFinished?: boolean | 'sound'
@@ -656,6 +697,10 @@ export function updateSettings(
   if ('claudePromptSuggestions' in patch) {
     if (patch.claudePromptSuggestions === false) next.claudePromptSuggestions = false
     else delete next.claudePromptSuggestions
+  }
+  if ('followUps' in patch) {
+    if (patch.followUps === 'queue' || patch.followUps === 'steer') next.followUps = patch.followUps
+    else delete next.followUps
   }
   if ('lowerAgentPriority' in patch) {
     if (patch.lowerAgentPriority === false) next.lowerAgentPriority = false
@@ -948,6 +993,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
   if (r.compactIdleClaude === false) settings.compactIdleClaude = false
   if (r.claudePromptSuggestions === false) settings.claudePromptSuggestions = false
+  if (r.followUps === 'queue' || r.followUps === 'steer') settings.followUps = r.followUps
   if (r.lowerAgentPriority === false) settings.lowerAgentPriority = false
   if (r.keepProcessorsFree === true) settings.keepProcessorsFree = true
   const shell = cleanCommand(r.shell)
