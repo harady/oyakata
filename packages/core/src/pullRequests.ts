@@ -279,3 +279,70 @@ export function reviewerChoices(requested: unknown, assignees: unknown, author: 
     .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
   return { requested: asked, candidates }
 }
+
+/** A commit of a pull request (`GET …/pulls/{number}/commits`). */
+export interface PullRequestCommit {
+  sha: string
+  /** The first line of its message. */
+  headline: string
+  author: string
+  /** When it was made (ISO), or '' when GitHub gave none. */
+  at: string
+}
+
+/** A pull request's commits, oldest first as GitHub lists them; anything that cannot be read is left out. */
+export function parsePullRequestCommits(list: unknown): PullRequestCommit[] {
+  if (!Array.isArray(list)) return []
+  return list.flatMap((item) => {
+    const c = (item && typeof item === 'object' ? item : {}) as { sha?: unknown; author?: { login?: unknown } | null;
+      commit?: { message?: unknown; author?: { name?: unknown; date?: unknown } } }
+    if (typeof c.sha !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(c.sha)) return []
+    const message = typeof c.commit?.message === 'string' ? c.commit.message : ''
+    const login = c.author?.login
+    const name = c.commit?.author?.name
+    const at = c.commit?.author?.date
+    return [{
+      sha: c.sha,
+      headline: (message.split('\n')[0] ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 300),
+      author: isGitHubLogin(login) ? login : typeof name === 'string' ? name.slice(0, 100) : '',
+      at: typeof at === 'string' && Number.isFinite(Date.parse(at)) ? at : '',
+    }]
+  })
+}
+
+export type PullRequestFileStatus = 'added' | 'removed' | 'modified' | 'renamed' | 'copied' | 'changed' | 'unchanged'
+
+/** A file a pull request changes (`GET …/pulls/{number}/files`). */
+export interface PullRequestFile {
+  path: string
+  /** Its path before a rename. */
+  oldPath?: string
+  status: PullRequestFileStatus
+  added: number
+  removed: number
+  /** Its changed lines as a unified diff's parts (`@@ … @@`); absent for a binary file, or one too large to show here. */
+  patch?: string
+}
+
+const FILE_STATUSES: readonly PullRequestFileStatus[] = ['added', 'removed', 'modified', 'renamed', 'copied', 'changed', 'unchanged']
+/** A file's diff longer than this is not kept: its page on GitHub shows it. */
+export const PULL_REQUEST_PATCH_LIMIT = 200_000
+
+/** The files a pull request changes, as GitHub lists them; anything that cannot be read is left out. */
+export function parsePullRequestFiles(list: unknown): PullRequestFile[] {
+  if (!Array.isArray(list)) return []
+  const count = (n: unknown) => (typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : 0)
+  return list.flatMap((item) => {
+    const f = (item && typeof item === 'object' ? item : {}) as { filename?: unknown; previous_filename?: unknown; status?: unknown;
+      additions?: unknown; deletions?: unknown; patch?: unknown }
+    if (typeof f.filename !== 'string' || !f.filename || f.filename.length > 4096) return []
+    const status = FILE_STATUSES.find((s) => s === f.status) ?? 'modified'
+    const patch = typeof f.patch === 'string' && f.patch.length <= PULL_REQUEST_PATCH_LIMIT ? f.patch : undefined
+    const oldPath = typeof f.previous_filename === 'string' && f.previous_filename && f.previous_filename.length <= 4096 ? f.previous_filename : undefined
+    return [{
+      path: f.filename, ...(oldPath ? { oldPath } : {}),
+      status, added: count(f.additions), removed: count(f.deletions),
+      ...(patch !== undefined ? { patch } : {}),
+    }]
+  })
+}

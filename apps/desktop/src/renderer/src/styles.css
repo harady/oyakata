@@ -521,7 +521,27 @@ button.p-branch:hover { text-decoration: underline; }
 @keyframes image-viewer-out-left { to { transform: translateX(-40%); opacity: 0; } }
 @keyframes image-viewer-out-right { to { transform: translateX(40%); opacity: 0; } }
 .modal { width: min(560px, calc(100vw - 32px)); max-height: 80vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px 18px; box-shadow: 0 12px 40px var(--shadow); }
-.pr-activity { margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
+.pr-activity { width: min(820px, calc(100vw - 32px)); height: 80vh; margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
+.pr-activity .modal-head { gap: 8px; }
+.pr-activity .modal-head h1 { flex: 1; min-width: 0; }
+.pr-view-title { margin: 2px 0 8px; font-weight: 600; overflow-wrap: anywhere; }
+.pr-view-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.pr-view-tabs [role="tab"] { border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); padding: 6px 10px; margin-bottom: -1px; }
+.pr-view-tabs [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.pr-view-panel .checks-rows { padding: 0; }
+.pr-view-panel .check-log-view pre { max-height: 40vh; }
+.pr-commits, .pr-files { list-style: none; margin: 0; padding: 0; }
+.pr-commits li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.pr-commit-sha { border: 0; background: none; padding: 0; color: var(--accent); font-family: 'Cascadia Mono', Consolas, monospace; cursor: pointer; }
+.pr-commit-headline { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pr-commit-by { color: var(--muted); font-size: 12px; }
+.pr-files li { border-top: 1px solid var(--line); }
+.pr-file-row { display: flex; align-items: baseline; gap: 8px; width: 100%; border: 0; background: none; color: inherit; padding: 6px 0; text-align: left; cursor: pointer; }
+.pr-file-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pr-file-status { color: var(--muted); font-size: 12px; }
+.pr-file-added { color: var(--done); font-variant-numeric: tabular-nums; }
+.pr-file-removed { color: var(--ask); font-variant-numeric: tabular-nums; }
+.pr-files .diff-box { margin: 0 0 8px; }
 .pr-activity::backdrop { background: var(--backdrop); }
 .pr-land { width: min(440px, calc(100vw - 32px)); margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
 .pr-land::backdrop { background: var(--backdrop); }

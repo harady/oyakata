@@ -62,6 +62,18 @@ writeFileSync(
 )
 const reviewView = join(userData, 'pr-view.json')
 writeFileSync(reviewView, JSON.stringify({ 7: { comments: [], reviews: [] } }))
+// The commits and files of pull request #7, as GitHub lists them.
+const parts = join(userData, 'pr-parts.json')
+writeFileSync(parts, JSON.stringify({
+  commits: [
+    { sha: 'a'.repeat(40), author: { login: 'first-user' }, commit: { message: 'Read the loader config\n\nMore words', author: { name: 'First', date: '2026-12-01T00:00:00Z' } } },
+    { sha: 'b'.repeat(40), author: null, commit: { message: 'Keep the fallback', author: { name: 'Second Person', date: '2026-12-02T00:00:00Z' } } },
+  ],
+  files: [
+    { filename: 'src/loader.ts', status: 'modified', additions: 2, deletions: 1, patch: '@@ -1,3 +1,4 @@\n const a = 1\n-const b = 2\n+const b = 3\n+const c = 4\n export { a }' },
+    { filename: 'assets/logo.png', status: 'added', additions: 0, deletions: 0 },
+  ],
+}))
 const reviewComments = join(userData, 'review-comments.json')
 const comment = { id: 81, path: 'src/loader.ts', line: 3, body: 'Keep the fallback.',
   user: { login: 'reviewer' }, reactions: { total_count: 1 }, pull_request_url: 'https://api.github.com/repos/example/app/pulls/7' }
@@ -160,6 +172,7 @@ const app = await electron.launch({
     OYAKATA_E2E_PULL_REQUEST_VIEW: reviewView,
     OYAKATA_E2E_REVIEW_COMMENTS: reviewComments,
     OYAKATA_E2E_PULL_REQUEST_LAND: land,
+    OYAKATA_E2E_PULL_REQUEST_PARTS: parts,
   },
 })
 const page = await app.firstWindow()
@@ -273,8 +286,8 @@ try {
   await refresh()
 
   await openRowMenu()
-  await sessionMenu.getByText('Show pull request activity', { exact: true }).click()
-  const activity = page.getByRole('dialog', { name: 'Activity for pull request #7' })
+  await sessionMenu.getByText('Show pull request', { exact: true }).click()
+  const activity = page.getByRole('dialog', { name: 'Pull request #7' })
   await activity.getByRole('button', { name: 'Load inline review comments' }).click()
   const thread = activity.locator('li').filter({ hasText: 'Keep the fallback.' })
   await thread.getByRole('button', { name: 'Reply…' }).click()
@@ -307,6 +320,36 @@ try {
   await child.getByRole('button', { name: 'Add reaction', exact: true }).click()
   await activity.getByText('Reaction added.').waitFor()
   check('a reaction is sent to the selected comment', writes().length === 2 && writes()[1].id === 82 && writes()[1].reaction === 'heart')
+
+  // The pull request's other tabs: commits, checks and the files it changes, each read when first shown.
+  const tab = (name) => activity.getByRole('tab', { name, exact: true })
+  check('the view opens on its conversation, with four tabs',
+    await activity.getByRole('tab').count() === 4 && await tab('Conversation').getAttribute('aria-selected') === 'true' &&
+    await activity.getByText('Fix the loader', { exact: true }).isVisible())
+  await tab('Commits').click()
+  await activity.getByText('Read the loader config', { exact: true }).waitFor()
+  check('commits show their first line, short commit and author',
+    await activity.getByRole('button', { name: 'aaaaaaa' }).isVisible() && await activity.getByText('Keep the fallback', { exact: true }).isVisible() &&
+    await activity.getByText(/Second Person/).isVisible() && await activity.getByText('More words').count() === 0)
+  await page.keyboard.press('ArrowRight')
+  check('the arrow keys move between the tabs', await tab('Checks').getAttribute('aria-selected') === 'true' &&
+    await tab('Checks').evaluate((el) => el === document.activeElement))
+  await activity.getByRole('tabpanel').getByText('build', { exact: true }).waitFor()
+  check('checks list each one with its state', await activity.getByRole('tabpanel').getByText('1 failed, 1 running, 1 passed').isVisible() &&
+    await activity.getByRole('tabpanel').getByText('Running', { exact: true }).isVisible())
+  await tab('Files changed').click()
+  const loader = activity.getByRole('button', { name: /src\/loader\.ts/ })
+  await loader.waitFor()
+  check('files show their status and counts, diffs folded', await activity.getByText('2 files').isVisible() &&
+    await loader.getAttribute('aria-expanded') === 'false' && await activity.locator('.diff-box').count() === 0)
+  await loader.click()
+  await activity.locator('.diff-box').getByText('const c = 4').waitFor()
+  check('a file opens its diff in place', await activity.locator('.diff-box').count() === 1)
+  await activity.getByRole('button', { name: /assets\/logo\.png/ }).click()
+  check('a file with no diff says where to see it', await activity.getByText(/No diff to show here/).isVisible())
+  await shot('pr-view-files.png')
+  await tab('Conversation').click()
+  check('going back keeps what was read', await activity.getByText('Keep the fallback.').first().isVisible())
   await activity.getByRole('button', { name: 'Close' }).click()
   await openRowMenu()
   await sessionMenu.getByText('GitHub issues…', { exact: true }).click()
