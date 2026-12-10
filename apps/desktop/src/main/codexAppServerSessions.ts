@@ -106,8 +106,8 @@ interface CodexSession {
   /** A follow-up the person queued was sent: into the turn under way, or as the next one. */
   followUpSent: () => void
   tasks: CodexTasks
-  /** Requests about its tasks waiting for their answers: they never keep it busy. */
-  taskAsks: Set<number>
+  /** Requests that only read (its tasks, its goal) waiting for their answers: they never keep it busy. */
+  quietAsks: Set<number>
   /** The conversation's goal (/goal), as Codex last told it; null with none. */
   goal: AgentGoal | null
   setGoal: (goal: AgentGoal | null) => void
@@ -191,15 +191,8 @@ export function codexServerStarted(
     advanceFollowUps: false,
     reportFollowUps,
     followUpSent: onFollowUpSent,
-    tasks: new CodexTasks((method, params, then) => {
-      const id = s.nextId
-      s.taskAsks.add(id)
-      request(method, params, (result, error) => {
-        s.taskAsks.delete(id)
-        then(result, error)
-      })
-    }, (list) => page('stream:tasks', sessionId, list)),
-    taskAsks: new Set(),
+    tasks: new CodexTasks((method, params, then) => quietRequest(method, params, then), (list) => page('stream:tasks', sessionId, list)),
+    quietAsks: new Set(),
     goal: null,
     setGoal: (goal) => {
       if (JSON.stringify(goal) === JSON.stringify(s.goal)) return
@@ -215,6 +208,16 @@ export function codexServerStarted(
     const id = s.nextId++
     s.answers.set(id, then)
     write(codexRequestLine(id, method, params))
+  }
+  // A request that only reads, left out of whether it is busy: one a Codex never answers (one too
+  // old to know it) must not keep a handoff from moving it.
+  const quietRequest = (method: string, params: Record<string, unknown>, then: (result: unknown, error?: string) => void) => {
+    const id = s.nextId
+    s.quietAsks.add(id)
+    request(method, params, (result, error) => {
+      s.quietAsks.delete(id)
+      then(result, error)
+    })
   }
   function report(event: ClaudeStreamEvent): void {
     page('stream:event', sessionId, event)
@@ -254,7 +257,7 @@ export function codexServerStarted(
     s.threadOpened = true
     s.tasks.setThread(threadId)
     // Its goal, kept beside the conversation: Codex tells of it as it changes, not of one set before.
-    request('thread/goal/get', { threadId }, (result) => {
+    quietRequest('thread/goal/get', { threadId }, (result) => {
       if (s.threadId === threadId && sessions.get(sessionId) === s) s.setGoal(codexGoal((result as { goal?: unknown } | undefined)?.goal))
     })
     // Taken up: the commands it left running started before this app was attached.
@@ -473,7 +476,7 @@ export async function codexServerIdle(sessionId: string, threadId: string, cwd: 
   if (!s) return false
   // A follow-up can return to the queue if its server reply is still pending.
   const idle = () => !s.turnId && !s.startingTurn && !s.reviewTurnId && !s.compaction && !s.queued.length && !s.followUps.length &&
-    [...s.answers.keys()].every((id) => typeof id === 'number' && s.taskAsks.has(id))
+    [...s.answers.keys()].every((id) => typeof id === 'number' && s.quietAsks.has(id))
   if (!idle()) return false
   if (!s.adopted) return s.threadId === threadId
   return (await readIdleThread(sessionId, s, threadId, cwd)) && idle()
