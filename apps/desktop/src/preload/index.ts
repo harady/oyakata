@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { StatePatch, AgentInfo, ApprovalRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
+import type { StatePatch, AgentInfo, ApprovalRequest, SecretRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
 import type { AgentEvent, BrowserDownload, BrowserShortcut, KeepAwakeStatus, OyakataApi, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -329,6 +329,18 @@ const api: OyakataApi = {
     const handler = (_e: IpcRendererEvent, id: string, sessionId: string) => listener(id, sessionId)
     ipcRenderer.on('approval:cleared', handler)
     return () => ipcRenderer.removeListener('approval:cleared', handler)
+  },
+  pendingSecrets: () => ipcRenderer.invoke('secret:pending'),
+  answerSecret: (id, value) => ipcRenderer.invoke('secret:answer', id, value),
+  onSecretRequest: (listener) => {
+    const handler = (_e: IpcRendererEvent, request: SecretRequest) => listener(request)
+    ipcRenderer.on('secret:request', handler)
+    return () => ipcRenderer.removeListener('secret:request', handler)
+  },
+  onSecretCleared: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, sessionId: string) => listener(id, sessionId)
+    ipcRenderer.on('secret:cleared', handler)
+    return () => ipcRenderer.removeListener('secret:cleared', handler)
   },
   spawn: (req) => ipcRenderer.invoke('pty:spawn', req),
   adoptable: (sessionId) => ipcRenderer.invoke('host:adoptable', sessionId),

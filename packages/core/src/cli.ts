@@ -16,6 +16,7 @@ import type { SessionWorktree } from './worktrees.ts'
 import type { BranchFile } from './branchChanges.ts'
 import { canStartAsChat, newSessionViewFields, withoutForbiddenPermission } from './settings.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
+import { parseSecretCommand, type SecretCommand } from './secretRequest.ts'
 import { OYAKATA_GUIDE } from './agentGuide.ts'
 import { SESSION_SEND_HELP, parseSessionRead,parseSessionSend, parseSessionWatch, type SessionListRequest, type SessionReadRequest, type SessionSendRequest, type SessionWatchRequest } from './sessionSend.ts'
 import { parseSessionCompact, type SessionCompactRequest } from './sessionCompact.ts'
@@ -159,6 +160,7 @@ export type CliRequest =
   | { kind: 'session-note'; note: string }
   | SessionNewRequest
   | AskRequest
+  | SecretCommand
   | SessionListRequest
   | SessionSendRequest
   | SessionReadRequest
@@ -184,7 +186,7 @@ export const DEBUG_PROFILE_SECONDS = 60
 export const DEBUG_PROFILE_MAX_SECONDS = 300
 
 /** The requests the app's main process answers itself; the others go to the window. */
-export type MainCliRequest = AskRequest | SessionRenameOtherRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest | CliInventoryRequest | CliFileRequest | ScheduleRequest
+export type MainCliRequest = AskRequest | SecretCommand | SessionRenameOtherRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest | CliInventoryRequest | CliFileRequest | ScheduleRequest
 /** The requests the window answers, as it holds the state they change. */
 export type WindowCliRequest = Exclude<CliRequest, MainCliRequest>
 
@@ -287,6 +289,7 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (target === 'session' && action === 'compact') return parseSessionCompact(rest)
   if (target === 'session' && action === 'note') return parseSessionNote(rest)
   if (target === 'ask') return parseAsk(words.slice(1))
+  if (target === 'secret') return parseSecretCommand(action, rest)
   if (target === 'debug' && action === 'profile') return parseDebugProfile(rest)
   if ((target !== 'session' && target !== 'workbench') || action !== 'rename') {
     return { ok: false, message: `oyakata: unknown command "${words.join(' ')}"\n\n${CLI_HELP}` }
@@ -757,7 +760,6 @@ const fail = (message, code = 1) => {
 if (!url || !session) fail('oyakata: run this inside a session started by Oyakata')
 const args = process.argv.slice(2)
 const waitSend = args[0] === 'session' && args[1] === 'send' && args.includes('--wait')
-const body = JSON.stringify({ session, args, cwd: process.cwd() })
 // The same address at the port the app is on now, when it moved (see ${CLI_PORT_FILE_VAR}); still on this computer.
 const movedUrl = (tried) => {
   if (!portFile) return null
@@ -773,7 +775,8 @@ const movedUrl = (tried) => {
   return next.port === port ? next.href : null
 }
 // Tried again only when the request surely did not reach the app: nothing listens at the old port.
-const post = (to, again) => {
+// done(ok, message, exitCode) is told once, as the app answered or as it could not be reached.
+const post = (body, to, again, done) => {
   const req = http.request(to, { method: 'POST', headers: { 'content-type': 'application/json' }, timeout: waitSend ? 2147483647 : 1900000 }, (res) => {
     let text = ''
     res.setEncoding('utf8')
@@ -783,21 +786,81 @@ const post = (to, again) => {
       try {
         reply = JSON.parse(text)
       } catch {
-        fail('oyakata: unexpected reply from the app (HTTP ' + res.statusCode + ')')
+        return done(false, 'oyakata: unexpected reply from the app (HTTP ' + res.statusCode + ')')
       }
-      if (!reply.ok) fail(String(reply.message), reply.exitCode === 2 ? 2 : 1)
-      process.stdout.write(String(reply.message) + '\\n')
+      done(Boolean(reply.ok), String(reply.message), reply.exitCode === 2 ? 2 : 1)
     })
   })
   req.on('timeout', () => req.destroy(new Error('timed out')))
   req.on('error', (err) => {
     const next = again && err.code === 'ECONNREFUSED' ? movedUrl(to) : null
-    if (next) post(next, false)
-    else fail('oyakata: cannot reach the app (' + err.message + '). Is Oyakata still running?')
+    if (next) post(body, next, false, done)
+    else done(false, 'oyakata: cannot reach the app (' + err.message + '). Is Oyakata still running?')
   })
   req.end(body)
 }
-post(url, true)
+const call = (args, done) => post(JSON.stringify({ session, args, cwd: process.cwd() }), url, true, done)
+if (args[0] !== 'mcp') {
+  call(args, (ok, message, exitCode) => {
+    if (!ok) fail(message, exitCode)
+    process.stdout.write(message + '\\n')
+  })
+} else {
+  // A server of the Model Context Protocol on standard input and output, with the one tool that asks
+  // the person for a secret. Each message is one line of JSON. What the person types is never here:
+  // it goes from the card to a file, and the reply only names the file.
+  const tool = {
+    name: 'request_secret',
+    description: 'Ask the person for a secret only they can give (a login, token, API key, PIN or password) with a private card. Use this instead of asking in the chat: what they type never enters the conversation. The result names a file that holds it; read it where it is needed, for example "$(cat <file>)" in a command, and never print it or write it into the project.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        label: { type: 'string', description: 'What is asked for, as a short title, such as "GitHub token".' },
+        reason: { type: 'string', description: 'What it is for, and where the person can get it.' },
+        url: { type: 'string', description: 'A page where the person can get it (http or https).' },
+      },
+      required: ['label'],
+    },
+    _meta: { 'anthropic/alwaysLoad': true },
+  }
+  const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n')
+  const handle = (msg) => {
+    if (!msg || typeof msg !== 'object' || msg.method === undefined) return
+    const id = msg.id
+    if (id === undefined) return
+    if (msg.method === 'initialize') {
+      const asked = msg.params && typeof msg.params.protocolVersion === 'string' ? msg.params.protocolVersion : '2025-06-18'
+      return send({ id, result: { protocolVersion: asked, capabilities: { tools: {} }, serverInfo: { name: 'oyakata', version: '1' } } })
+    }
+    if (msg.method === 'ping') return send({ id, result: {} })
+    if (msg.method === 'tools/list') return send({ id, result: { tools: [tool] } })
+    if (msg.method !== 'tools/call') return send({ id, error: { code: -32601, message: 'Method not found' } })
+    const p = msg.params || {}
+    if (p.name !== 'request_secret') return send({ id, error: { code: -32602, message: 'Unknown tool' } })
+    const a = p.arguments && typeof p.arguments === 'object' ? p.arguments : {}
+    const args = ['secret', 'request', '--label=' + String(a.label || '')]
+    if (typeof a.reason === 'string' && a.reason) args.push('--reason=' + a.reason)
+    if (typeof a.url === 'string' && a.url) args.push('--url=' + a.url)
+    call(args, (ok, message) => send({ id, result: { content: [{ type: 'text', text: message }], isError: !ok } }))
+  }
+  let pending = ''
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data', (chunk) => {
+    pending += chunk
+    let at
+    while ((at = pending.indexOf('\\n')) >= 0) {
+      const line = pending.slice(0, at).trim()
+      pending = pending.slice(at + 1)
+      if (!line) continue
+      try {
+        handle(JSON.parse(line))
+      } catch {
+        // Not a message; nothing to answer.
+      }
+    }
+  })
+  process.stdin.on('end', () => process.exit(0))
+}
 `
 
 /** The file name of `CLI_SCRIPT`, next to the launchers. */

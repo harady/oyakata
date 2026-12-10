@@ -1058,18 +1058,34 @@ button.p-branch:hover { text-decoration: underline; }
 
 /* Tabs in a pane */
 .pane-head.tabbed { padding: 0 8px 0 0; align-items: stretch; }
-.pane-head.tabbed > :not(.tab-row) { align-self: center; }
-.tab-row { flex: 1; min-width: 0; display: flex; align-items: stretch; overflow-x: auto; scrollbar-width: none; margin-right: auto; }
-.tab-row::-webkit-scrollbar { display: none; }
-.tab { position: relative; display: flex; align-items: center; gap: 5px; padding: 4px 6px 4px 9px; border-right: 1px solid var(--line); color: var(--muted); white-space: nowrap; max-width: 300px; min-width: 144px; cursor: pointer; user-select: none; }
+.pane-head.tabbed > :not(.pane-tabs) { align-self: center; }
+.pane-tabs { flex: 1; min-width: 0; display: flex; }
+.tab-row { flex: 0 1 auto; min-width: 0; display: flex; overflow-x: auto; overflow-y: hidden; }
+.tab-row::-webkit-scrollbar { height: 4px; }
+.tab-row::-webkit-scrollbar-track { background: var(--head); }
+.tab-row::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 2px; }
+/* Short names stop growing at their natural width. The selected tab keeps room for its title. */
+.tab-slot { display: flex; flex: 1 1 0; min-width: 88px; max-width: max-content; }
+.tab-slot:has(.tab.on) { flex: 0 0 auto; width: max-content; max-width: min(220px, 100%); }
+.tab-slot:has(.tab-edit) { flex: 0 0 auto; width: 220px; max-width: 100%; }
+.tab { position: relative; display: flex; align-items: center; gap: 5px; padding: 4px 6px 4px 9px; border-right: 1px solid var(--line); color: var(--muted); white-space: nowrap; width: 100%; max-width: 220px; min-width: 0; cursor: pointer; user-select: none; }
 .tab:hover { background: var(--panel); color: var(--ink); }
-/* A session's tab is one width whatever its name (a long name is cut with an ellipsis), and shrinks only when the tabs do not fit; a file or page tab is as wide as its name, up to the same cap (300px, as in the established tab strips). */
-.tab[data-vendor] { flex: 0 1 300px; }
+.tab-scroll { flex: 0 0 20px; padding: 0; border: 0; background: var(--head); color: var(--ink); font-size: 17px; cursor: pointer; }
+.tab-scroll:hover:enabled { background: var(--panel); }
+.tab-scroll:disabled { color: var(--muted); opacity: .4; cursor: default; }
 .tab.on { background: var(--panel); color: var(--ink); font-weight: 600; box-shadow: inset 0 2px 0 var(--agent, var(--accent)); }
 .tab.dragging { opacity: .5; }
 .tab.drop-before::before, .tab-end.drop-before::before { content: ''; position: absolute; left: -1px; top: 3px; bottom: 3px; width: 2px; border-radius: 1px; background: var(--accent); }
-.tab-end { position: sticky; right: 0; flex: 1; min-width: 12px; background: var(--head); }
+.tab-end { position: relative; flex: 1 0 28px; background: var(--head); }
 .tab-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+/* Keep the full name as one readable, measurable label. Only its painted copy truncates in parts. */
+.tab-name { position: relative; display: block; }
+.tab-name-full { display: block; overflow: hidden; opacity: 0; }
+.tab-name-parts { position: absolute; inset: 0; display: flex; pointer-events: none; }
+.tab-name-parts::before, .tab-name-rest { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.tab-name-parts::before { content: attr(data-prefix); }
+.tab-name-rest { flex: none; max-width: 100%; }
+.tab-name-rest::before { content: attr(data-text); }
 .tab-rename { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; white-space: nowrap; cursor: text; }
 .tab-rename:hover { text-decoration: underline; }
 .tab-edit { width: 14em; min-width: 6em; border: 1px solid var(--focus); border-radius: 5px; padding: 1px 5px; background: var(--field); color: var(--ink); font: inherit; }
