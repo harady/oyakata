@@ -44,6 +44,9 @@ const history = [
   { type: 'assistant', uuid: 'h4c', message: { content: [{ type: 'text', text: 'To check it:\n\n```ts\nconst a = 1\nconst b = 2\n```\n\nThen run:\n\n```\npnpm test\n```\n\nIt reads:\n\n```\ndocs/requirements.md\n```' }] } },
   // The agent's task list, one item done and one under way.
   { type: 'assistant', uuid: 'h4t', message: { content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Read the roadmap', status: 'completed', activeForm: 'Reading the roadmap' }, { content: 'Draft the summary', status: 'in_progress', activeForm: 'Drafting the summary' }, { content: 'Check the links', status: 'pending', activeForm: 'Checking the links' }] } }] } },
+  // A figure the agent showed with the app's own tool: drawn in the chat, in a frame that runs nothing.
+  { type: 'assistant', uuid: 'h4v', message: { content: [{ type: 'tool_use', id: 'toolu_visual', name: 'mcp__oyakata__show_html', input: { title: 'Sizes', html: '<table><tr><th>File</th><th>Lines</th></tr><tr><td>roadmap.md</td><td>120</td></tr></table><script>document.title="ran"</script>' } }] } },
+  { type: 'user', uuid: 'h4w', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_visual', content: 'Shown to the person in the chat.' }] } },
   // A message another session sent: it is shown as a card with its sender's name, not as the user's words.
   { type: 'user', uuid: 'h4m', message: { role: 'user', content: [{ type: 'text', text: mailFromAnotherSession }] } },
   { type: 'user', uuid: 'h5', isSidechain: true, message: { content: 'a subagent prompt that must not show' } },
@@ -627,6 +630,15 @@ try {
   await sentQuestion.getByRole('button', { name: 'Copy message' }).click()
   check('copying a sent message copies its text', await soon(async () => (await copiedText()) === 'Which files are in the docs folder?'))
   check('subagent lines are left out', !(await chat.innerText()).includes('a subagent prompt'))
+  // A figure the agent showed is drawn in its own frame: titled, fitted to its content, and run by nothing.
+  const visual = chat.locator('.chat-visual')
+  check('a figure the agent showed is drawn in the chat, with its title', (await visual.count()) === 1 && (await visual.locator('figcaption').innerText()) === 'Sizes', String(await visual.count()))
+  const visualFrame = visual.locator('iframe')
+  check('in a frame with no script and no way out', (await visualFrame.getAttribute('sandbox')) === 'allow-same-origin')
+  check('showing its table', await soon(async () => (await visualFrame.evaluate((f) => f.contentDocument?.body.innerText ?? '')).includes('roadmap.md')))
+  check('with its script not run', (await visualFrame.evaluate((f) => f.contentDocument?.title ?? '')) !== 'ran')
+  const visualHeight = (await visualFrame.boundingBox())?.height ?? 0
+  check('and the frame as tall as the table, not the default', visualHeight >= 40 && visualHeight < 200, String(visualHeight))
   // The agent's task list sits above the message box while some of it is left.
   const tasks = chat.locator('.task-panel')
   const taskHead = (await tasks.locator('summary').innerText()).replace(/\s+/g, ' ').trim()

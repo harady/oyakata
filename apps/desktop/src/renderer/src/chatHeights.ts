@@ -86,6 +86,8 @@ export function estimatedHeight(block: ChatShown, columns: ChatColumns): number 
       return replyHeight(width, breaks, columns)
     }
     case 'tool': {
+      // A figure is guessed at; it is measured once drawn.
+      if (block.html) return ROW_HEIGHT + 160
       if (block.plan) {
         const { width, breaks } = textWidth(block.plan)
         return ROW_HEIGHT + Math.min(PLAN_LINES, linesOf(width, breaks, columns.content)) * LINE_HEIGHT

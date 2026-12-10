@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
-import { type AgentHookEvent, claudeSecretServer, CLAUDE_SECRET_TOOL, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_PORT_FILE, CLI_PORT_FILE_VAR, CLI_RUNTIME_VAR, CLI_SCRIPT_NAME, CLI_SESSION_VAR, CLI_TOKENS_DIR, CLI_URL_VAR, cliTokensFileName, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, parseState, quoteShellArg, sessionEnv, allVendors, withCliEnv, withCliTokenHash } from '@oyakata/core'
+import { type AgentHookEvent, claudeSecretServer, CLAUDE_HTML_TOOL, CLAUDE_SECRET_TOOL, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_PORT_FILE, CLI_PORT_FILE_VAR, CLI_RUNTIME_VAR, CLI_SCRIPT_NAME, CLI_SESSION_VAR, CLI_TOKENS_DIR, CLI_URL_VAR, cliTokensFileName, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, parseState, quoteShellArg, sessionEnv, allVendors, withCliEnv, withCliTokenHash } from '@oyakata/core'
 import { cliTokenHash, hookEndpoints, type HookServer } from '../host/hookServer'
 import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
 import { appState, savedSettings, sessionById } from './appState'
@@ -237,10 +237,10 @@ export function withStatusHooks(req: SpawnRequest): { command: string; statusSou
     addUsageStatusLine(settings, dir, existsSync(req.cwd) ? req.cwd : homedir(), req.sessionId)
     // Settings passed with --settings hold for this session only; the user's own file is not touched.
     if (req.fastMode !== undefined) settings.fastMode = req.fastMode
-    // The tool that asks the person for a secret: allowed, as all it does is show a card.
+    // The tools that ask the person for a secret and that show a figure: allowed, as all they do is show a card or a frame.
     // Only for a session shown as a chat: the card is drawn in the chat's input area, so one in a terminal would wait for nothing.
     const secretServer = hookSetup.cliBinDir && req.stream ? claudeSecretServer(process.execPath, join(hookSetup.cliBinDir, CLI_SCRIPT_NAME)) : null
-    if (secretServer) settings.permissions = { allow: [CLAUDE_SECRET_TOOL] }
+    if (secretServer) settings.permissions = { allow: [CLAUDE_SECRET_TOOL, CLAUDE_HTML_TOOL] }
     writeFileSync(file, JSON.stringify(settings, null, 2), 'utf8')
     claudeSessions.add(req.sessionId)
     let command = `${req.command} --settings ${quoteShellArg(file, process.platform)}`
