@@ -1,6 +1,38 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { gitHubReadError, parseGitHubBudget, parsePullRequestActivity, parsePullRequests, parsePullRequestView, pullRequestActivityArgs, pullRequestAsked } from './index.ts'
+import { allowedMergeMethods, gitHubReadError, isGitHubLogin, parseGitHubBudget, parsePullRequestActivity, parsePullRequests, parsePullRequestView, pullRequestActivityArgs, pullRequestAsked, pullRequestToMerge, reviewerChoices } from './index.ts'
+
+const SHA = 'a'.repeat(40)
+const pull = (o: Record<string, unknown> = {}) => ({ number: 7, state: 'open', merged: false, draft: false, title: 'Fix it', mergeable_state: 'clean', head: { sha: SHA }, ...o })
+
+test('merge methods are the ones the repository allows, all when GitHub does not say', () => {
+  assert.deepEqual(allowedMergeMethods({ allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: true }), ['squash', 'merge', 'rebase'])
+  assert.deepEqual(allowedMergeMethods({ allow_squash_merge: false, allow_merge_commit: true, allow_rebase_merge: false }), ['merge'])
+  assert.deepEqual(allowedMergeMethods({ name: 'app' }), ['squash', 'merge', 'rebase'])
+  assert.deepEqual(allowedMergeMethods(null), ['squash', 'merge', 'rebase'])
+})
+
+test('a pull request to merge says what is in the way', () => {
+  assert.deepEqual(pullRequestToMerge(pull(), {}, 7), { title: 'Fix it', head: SHA, methods: ['squash', 'merge', 'rebase'], failing: false, behind: false })
+  assert.equal(pullRequestToMerge(pull({ draft: true }), {}, 7)?.blocker, 'draft')
+  assert.equal(pullRequestToMerge(pull({ mergeable_state: 'dirty' }), {}, 7)?.blocker, 'conflicts')
+  assert.equal(pullRequestToMerge(pull({ mergeable_state: 'blocked' }), {}, 7)?.blocker, 'blocked')
+  assert.equal(pullRequestToMerge(pull({ mergeable_state: undefined }), {}, 7)?.blocker, 'checking')
+  assert.equal(pullRequestToMerge(pull({ state: 'closed' }), {}, 7)?.blocker, 'closed')
+  assert.equal(pullRequestToMerge(pull({ merged: true }), {}, 7)?.blocker, 'closed')
+  assert.equal(pullRequestToMerge(pull({ mergeable_state: 'unstable' }), {}, 7)?.failing, true)
+  assert.equal(pullRequestToMerge(pull({ mergeable_state: 'behind' }), {}, 7)?.behind, true)
+  assert.equal(pullRequestToMerge(pull(), {}, 8), null, 'another number')
+  assert.equal(pullRequestToMerge(pull({ head: { sha: 'main' } }), {}, 7), null, 'no commit to pin')
+})
+
+test('reviewer choices leave out the author and those already asked', () => {
+  const choices = reviewerChoices({ users: [{ login: 'bea' }, { login: 'Author' }] },
+    [{ login: 'zed' }, { login: 'author' }, { login: 'Bea' }, { login: 'amy' }, { login: 'bad name' }, { login: 'amy' }], 'author')
+  assert.deepEqual(choices, { requested: ['bea'], candidates: ['amy', 'zed'] })
+  assert.deepEqual(reviewerChoices(null, null, 'x'), { requested: [], candidates: [] })
+  assert.ok(isGitHubLogin('first-user') && !isGitHubLogin('-x') && !isGitHubLogin('a b') && !isGitHubLogin('x'.repeat(40)))
+})
 
 const pr = (o: Record<string, unknown>) => ({ headRefName: 'feature/a', number: 1, state: 'OPEN', isDraft: false, url: 'https://github.com/o/r/pull/1', updatedAt: '2026-01-01T00:00:00Z', ...o })
 

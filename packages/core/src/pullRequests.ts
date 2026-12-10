@@ -206,3 +206,76 @@ export function parsePullRequestActivity(json: string): PullRequestActivity | nu
   })
   return { comments: rows(data.comments, false), reviews: rows(data.reviews, true) }
 }
+
+/** How a pull request can be merged, as GitHub names them. */
+export type MergeMethod = 'squash' | 'merge' | 'rebase'
+/** In the order offered: the first one the repository allows is picked to begin with. */
+export const MERGE_METHODS: readonly MergeMethod[] = ['squash', 'merge', 'rebase']
+
+/**
+ * The ways a repository lets its pull requests be merged (from `GET /repos/{repo}`). GitHub
+ * tells them only to people who may push; when it says nothing, all are offered and GitHub
+ * refuses a way it does not allow.
+ */
+export function allowedMergeMethods(repo: unknown): MergeMethod[] {
+  const r = (repo && typeof repo === 'object' ? repo : {}) as Record<string, unknown>
+  const allows: Record<MergeMethod, unknown> = { squash: r.allow_squash_merge, merge: r.allow_merge_commit, rebase: r.allow_rebase_merge }
+  if (MERGE_METHODS.every((m) => typeof allows[m] !== 'boolean')) return [...MERGE_METHODS]
+  return MERGE_METHODS.filter((m) => allows[m] === true)
+}
+
+/** What keeps a pull request from being merged now. */
+export type MergeBlocker = 'closed' | 'draft' | 'conflicts' | 'blocked' | 'checking'
+
+export interface PullRequestToMerge {
+  title: string
+  /** The commit the person saw: the merge is refused if the branch moved since. */
+  head: string
+  methods: MergeMethod[]
+  blocker?: MergeBlocker
+  /** It can be merged, but a check failed. */
+  failing: boolean
+  /** It can be merged, but the base branch has moved on. */
+  behind: boolean
+}
+
+/** A pull request (`GET /repos/{repo}/pulls/{number}`) as it stands for merging, or null if it is not that one. */
+export function pullRequestToMerge(pull: unknown, repo: unknown, number: number): PullRequestToMerge | null {
+  if (!pull || typeof pull !== 'object') return null
+  const p = pull as { number?: unknown; state?: unknown; merged?: unknown; draft?: unknown; title?: unknown; mergeable_state?: unknown; head?: { sha?: unknown } }
+  const head = p.head?.sha
+  if (p.number !== number || typeof head !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head)) return null
+  const state = typeof p.mergeable_state === 'string' ? p.mergeable_state : 'unknown'
+  const blocker: MergeBlocker | undefined = p.state !== 'open' || p.merged === true ? 'closed'
+    : p.draft === true ? 'draft'
+    : state === 'dirty' ? 'conflicts'
+    : state === 'blocked' ? 'blocked'
+    : state === 'unknown' ? 'checking'
+    : undefined
+  return {
+    title: typeof p.title === 'string' ? p.title.slice(0, 256) : '',
+    head, methods: allowedMergeMethods(repo), ...(blocker ? { blocker } : {}),
+    failing: state === 'unstable', behind: state === 'behind',
+  }
+}
+
+/** A GitHub user name, as one can be asked for a review. */
+export function isGitHubLogin(text: unknown): text is string {
+  return typeof text === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(text)
+}
+
+/**
+ * Who has been asked to review (`GET …/requested_reviewers`) and who else could be (the
+ * repository's assignable people, `GET …/assignees`), leaving out the author, who cannot be.
+ */
+export function reviewerChoices(requested: unknown, assignees: unknown, author: string): { requested: string[]; candidates: string[] } {
+  const logins = (list: unknown) => Array.isArray(list)
+    ? [...new Set(list.map((u) => (u as { login?: unknown } | null)?.login).filter(isGitHubLogin))]
+    : []
+  const notAuthor = (login: string) => login.toLowerCase() !== author.toLowerCase()
+  const asked = logins((requested as { users?: unknown } | null)?.users).filter(notAuthor)
+  const askedKeys = new Set(asked.map((l) => l.toLowerCase()))
+  const candidates = logins(assignees).filter((l) => notAuthor(l) && !askedKeys.has(l.toLowerCase()))
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+  return { requested: asked, candidates }
+}

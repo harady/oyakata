@@ -42,6 +42,7 @@ import * as terminals from './terminalPool'
 import { AgentMark, BranchIcon } from './agentMark'
 import { t } from './i18n'
 import { ChecksMark, PullRequestActivityDialog } from './checks'
+import { PullRequestMergeDialog, PullRequestReviewersDialog } from './pullRequestLand'
 import { GitHubIssuesDialog } from './githubIssues'
 import { useDetachedWorktreePaths } from './gitHead'
 import { ScheduledTaskLinks } from './scheduled'
@@ -94,6 +95,8 @@ export function Sidebar(props: {
   /** Puts a message asking its agent to fix the failing checks in its box: why it could not be, or null. */
   onFixChecks: (session: Session) => Promise<string | null>
   onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
+  /** The branch's pull request `was` is now `now` (merged from its menu). */
+  onPullRequestChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => void
   /** Opens the New session page, with this folder chosen when given (a project's ＋). */
   onNew: (cwd?: string) => void
   /** Opens the scheduled tasks' page, choosing a task when given. */
@@ -192,6 +195,11 @@ export function Sidebar(props: {
     setPrActivity(null)
     prActivity?.from?.focus()
   }, [prActivity])
+  const [prLand, setPrLand] = useState<{ kind: 'merge' | 'reviewers'; root: string; branch: string; pr: PullRequest; from?: HTMLElement } | null>(null)
+  const closePrLand = useCallback(() => {
+    setPrLand(null)
+    prLand?.from?.focus()
+  }, [prLand])
   const [renaming, setRenaming] = useState<string | null>(null)
   const sessionList = useRef<HTMLElement>(null)
   const renameReturn = useRef<string | null>(null)
@@ -965,6 +973,7 @@ export function Sidebar(props: {
           pullRequest={props.pullRequestOf(menuSession)}
           onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onPullRequestState={props.onPullRequestState}
+          onPullRequestLand={(kind, root, branch, pr) => setPrLand({ kind, root, branch, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onRename={() => setRenaming(menuSession.id)}
           onTakeOut={nestedParents.has(menuSession.id) ? () => props.update((st) => setSessionsParent(st, [menuSession.id], '')) : undefined}
@@ -989,6 +998,9 @@ export function Sidebar(props: {
         />
       )}
       {prActivity && <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />}
+      {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand}
+        onMerged={(merged) => props.onPullRequestChanged(prLand.root, prLand.branch, prLand.pr, merged)} />}
+      {prLand?.kind === 'reviewers' && <PullRequestReviewersDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand} />}
       {issues && <GitHubIssuesDialog folder={issues.folder} onClose={() => {
         setIssues(null)
         issues.from?.focus()

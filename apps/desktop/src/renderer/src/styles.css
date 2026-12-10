@@ -516,6 +516,14 @@ button.p-branch:hover { text-decoration: underline; }
 .modal { width: min(560px, calc(100vw - 32px)); max-height: 80vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px 18px; box-shadow: 0 12px 40px var(--shadow); }
 .pr-activity { margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
 .pr-activity::backdrop { background: var(--backdrop); }
+.pr-land { width: min(440px, calc(100vw - 32px)); margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
+.pr-land::backdrop { background: var(--backdrop); }
+.pr-land-title { margin: 0 0 8px; font-weight: 600; overflow-wrap: anywhere; }
+.pr-land fieldset { border: 0; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.pr-land legend { padding: 0; margin-bottom: 4px; color: var(--muted); }
+.pr-reviewer-choices { max-height: 30vh; overflow: auto; }
+.pr-reviewer-typed { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.pr-land-actions { display: flex; gap: 6px; margin-top: 12px; }
 .pr-activity-section h2 { font-size: 14px; margin: 12px 0 6px; }
 .pr-activity-section ul, .github-budget-rows { list-style: none; margin: 0; padding: 0; }
 .pr-activity-section li { padding: 8px 0; border-top: 1px solid var(--line); }
