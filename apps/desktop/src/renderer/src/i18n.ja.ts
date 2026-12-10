@@ -364,6 +364,10 @@ export const ja: Readonly<Record<string, string>> = {
   'Pairing code': 'つなぐための QR',
   Connected: 'つながっています',
   'Reconnecting…': 'つなぎ直しています…',
+  'First message': '最初のメッセージ',
+  'Starting…': '始めています…',
+  'It could not be started.': '始められませんでした。',
+  'Start a session on the computer first; its folder shows here.': 'まず PC でセッションを始めてください。そのフォルダがここに出ます。',
   'Pairing…': 'つないでいます…',
   'This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.':
     'このスマホはまだつながっていません。PC の親方で「設定 → スマホ」を開き、出てくる QR を読んでください。',

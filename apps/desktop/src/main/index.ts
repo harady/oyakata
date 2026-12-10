@@ -21,6 +21,8 @@ import {
   sessionOfConversation,
   parseState,
   mobileSnapshot,
+  mobileStartFolder,
+  PHONE_START_TASK_ID,
   type MobileSnapshot,
   type MailNotNow,
   type AppState,
@@ -202,7 +204,7 @@ function testTailscaleState(): TailscaleState {
 /** What a phone is shown: the sessions as the state has them, with their status here. */
 function phoneSnapshot(): MobileSnapshot {
   const state = parseState(appState())
-  if (!state) return { sessions: [], language: ui.language }
+  if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] } }
   return mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language)
 }
 
@@ -568,6 +570,13 @@ app.whenReady().then(async () => {
       },
       unwatchChat: (key) => unwatchChat(key),
       act: phoneAct,
+      // As a scheduled run starts: a window's page makes the session with the new-session defaults (see useScheduledStarts).
+      startSession: async (start) => {
+        const state = parseState(appState())
+        const cwd = state ? mobileStartFolder(state, start) : null
+        if (!cwd) return { ok: false, error: 'That agent or folder is not available.' }
+        return startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now() })
+      },
       pendingApprovals: () => pendingApprovals(),
       answerApproval: (id, answer) => {
         const asked = pendingApprovals().find((r) => r.id === id)

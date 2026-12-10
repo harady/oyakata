@@ -3,10 +3,10 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { installPhoneBridge, setPhoneStatuses, setPhoneToken, takeApprovalEvent } from './bridge'
+import { installPhoneBridge, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent } from './bridge'
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type Session } from '@oyakata/core'
+import { STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ChatView } from '../chat'
 import { setLanguage, t } from '../i18n'
@@ -57,6 +57,8 @@ function App() {
   const [phase, setPhase] = useState<Phase>({ kind: 'pairing' })
   // The session whose chat is open; none: the list.
   const [open, setOpen] = useState<string | null>(null)
+  // The page to start a new session on, over the list.
+  const [starting, setStarting] = useState(false)
 
   useEffect(() => {
     let stopped = false
@@ -136,6 +138,9 @@ function App() {
   const sessions = phase.kind === 'live' ? (phase.snapshot?.sessions ?? []) : []
   const opened = open ? sessions.find((s) => s.id === open) : undefined
   const link = phase.kind === 'live' && <span className={`phone-link ${phase.connected ? 'on' : ''}`}>{phase.connected ? t('Connected') : t('Reconnecting…')}</span>
+  if (starting && phase.kind === 'live' && phase.snapshot) {
+    return <NewSession choices={phase.snapshot.start} link={link} onBack={() => setStarting(false)} onStarted={(id) => { setStarting(false); show(id) }} />
+  }
   if (opened) return <ChatScreen session={opened} link={link} onBack={() => history.back()} />
 
   return (
@@ -143,6 +148,7 @@ function App() {
       <header className="phone-head">
         <span className="phone-title">Oyakata</span>
         {link}
+        {phase.kind === 'live' && phase.snapshot && <button className="phone-new" onClick={() => setStarting(true)}>{t('New session')}</button>}
       </header>
       {phase.kind === 'pairing' && <p className="phone-note">{t('Pairing…')}</p>}
       {phase.kind === 'unpaired' && (
@@ -186,6 +192,57 @@ function SessionList(props: { sessions: readonly MobileSession[]; onOpen: (id: s
         </li>
       ))}
     </ul>
+  )
+}
+
+/**
+ * Starts a session from the phone, in the smallest way: an agent, one of the folders last worked in,
+ * and the first message. The rest (model, permission, branch) is what a new session has on the
+ * computer by default: the app starts it as it starts a scheduled run.
+ */
+function NewSession(props: { choices: MobileStartChoices; link: React.ReactNode; onBack: () => void; onStarted: (id: string) => void }) {
+  const { agents, folders } = props.choices
+  const [vendor, setVendor] = useState(agents[0]?.id ?? '')
+  const [folder, setFolder] = useState(folders[0]?.path ?? '')
+  const [prompt, setPrompt] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const ready = !!vendor && !!folder && !!prompt.trim() && !busy
+  const start = async () => {
+    setBusy(true)
+    setError('')
+    const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt })
+    setBusy(false)
+    if (result.ok) props.onStarted(result.sessionId)
+    else setError(result.error || t('It could not be started.'))
+  }
+  return (
+    <div className="phone">
+      <header className="phone-head">
+        <button className="phone-back" onClick={props.onBack} aria-label={t('Back')}>‹</button>
+        <span className="phone-chat-title">{t('New session')}</span>
+        {props.link}
+      </header>
+      {folders.length === 0 ? <p className="phone-note">{t('Start a session on the computer first; its folder shows here.')}</p> : (
+        <form className="phone-new-form" onSubmit={(e) => { e.preventDefault(); if (ready) void start() }}>
+          <label>{t('Agent')}
+            <select value={vendor} onChange={(e) => setVendor(e.currentTarget.value as typeof vendor)}>
+              {agents.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+            </select>
+          </label>
+          <label>{t('Folder')}
+            <select value={folder} onChange={(e) => setFolder(e.currentTarget.value)}>
+              {folders.map((f) => <option key={f.path} value={f.path}>{f.name}</option>)}
+            </select>
+          </label>
+          <label>{t('First message')}
+            <textarea rows={5} value={prompt} onChange={(e) => setPrompt(e.currentTarget.value)} />
+          </label>
+          {error && <p className="warn" role="status">{error}</p>}
+          <button type="submit" className="phone-start" disabled={!ready}>{busy ? t('Starting…') : t('Start')}</button>
+        </form>
+      )}
+    </div>
   )
 }
 

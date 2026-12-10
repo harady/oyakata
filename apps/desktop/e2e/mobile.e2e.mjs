@@ -267,6 +267,18 @@ try {
   await phone.goBack().catch(() => {})
   check('back goes to the list', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
 
+  // A new session from the phone: an agent, a folder worked in lately, and the first message.
+  const before = saved().sessions.length
+  await phone.getByRole('button', { name: 'New session' }).click()
+  check('a new session is asked for on the phone with an agent and a recent folder to pick', await phone.locator('.phone-new-form select').count() === 2 && (await phone.locator('.phone-new-form select').nth(1).innerText()).trim().length > 0)
+  check('and cannot be started with no message', await phone.getByRole('button', { name: 'Start', exact: true }).isDisabled())
+  await phone.locator('.phone-new-form textarea').fill('hello from a new phone session')
+  await phone.getByRole('button', { name: 'Start', exact: true }).click()
+  check('started, the app has a new session in that folder', await until(async () => saved().sessions.length === before + 1 && saved().sessions.at(-1)?.cwd === work && saved().sessions.at(-1)?.vendor === 'claude', 30_000), JSON.stringify(saved().sessions.at(-1)))
+  check('and the phone shows it, as its chat', await until(async () => (await phone.locator('.phone-chat').count()) === 1))
+  await phone.goBack().catch(() => {})
+  check('back goes to the list again', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
+
   // The computer's window closed and folded, a message from the phone still reaches the agent: a
   // window is made again, unseen, to send it. (On Linux closing the window quits the app.)
   if (process.platform !== 'linux') {
@@ -291,6 +303,8 @@ try {
   check('with the phone’s token, the sessions are given', (await ask('/api/sessions', withToken())).status === 200)
   check('through Tailscale, from the computer’s owner, too', (await ask('/api/sessions', withToken({ 'tailscale-user-login': 'Owner@Example.com' }))).status === 200)
   check('but not from anyone else in the tailnet, token or not', (await ask('/api/sessions', withToken({ 'tailscale-user-login': 'guest@example.com' }))).status === 403)
+  const refused = await ask('/api/new', { method: 'POST', ...withToken({ 'content-type': 'application/json' }), body: JSON.stringify({ vendor: 'claude', folder: '/somewhere/else', prompt: 'x' }) })
+  check('a new session in a folder the app does not list is refused', refused.status === 200 && refused.body.includes('not available'), refused.body)
 
   // A chat followed under the same token, held open from outside the page (which would let go of it
   // by itself).

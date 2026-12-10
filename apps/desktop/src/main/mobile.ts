@@ -10,7 +10,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { dirname, extname, join, normalize, relative } from 'node:path'
-import { MOBILE_PAIR_MS, mobileDeviceName, parseMobileAct, parseMobileAnswer, phoneHostAllowed, tailscaleCallerAllowed, type ApprovalAnswer, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileSnapshot } from '@oyakata/core'
+import { MOBILE_PAIR_MS, mobileDeviceName, parseMobileAct, parseMobileAnswer, parseMobileStart, phoneHostAllowed, tailscaleCallerAllowed, type ApprovalAnswer, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileSnapshot, type MobileStart } from '@oyakata/core'
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
 import { readJsonKeepingUnreadable, renameSyncInTime } from './fileInPlace'
 
@@ -31,6 +31,8 @@ export interface MobileHooks {
   unwatchChat(key: string): void
   /** Does in a session's terminal what the phone asked (see MobileAct); whether it was done. */
   act(sessionId: string, act: MobileAct): Promise<boolean>
+  /** Starts a new session as a phone asked (see MobileStart); the id of the session, or why not. */
+  startSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>
   pendingApprovals(): ApprovalRequest[]
   answerApproval(id: string, answer: ApprovalAnswer): boolean
   /** The sessions a phone shows as a chat now (an approval that waits for a chat waits for these too). */
@@ -43,7 +45,7 @@ let chatStreams = 0
 const chatReaders = new Set<{ deviceId: string; end: () => void }>()
 
 /** What the phones are shown now, worked out from the app's state when asked (see initMobile). */
-let snapshotOf: () => MobileSnapshot = () => ({ sessions: [], language: 'en' })
+let snapshotOf: () => MobileSnapshot = () => ({ sessions: [], language: 'en', start: { folders: [], agents: [] } })
 /** What the open streams were sent last, so the same is not sent again. */
 let lastSent = ''
 let changeTimer: ReturnType<typeof setTimeout> | null = null
@@ -351,6 +353,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const act = parseMobileAct(body?.act)
     if (!sessionId || !act) return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, { ok: await hooks.act(sessionId, act) })
+  }
+  if (req.method === 'POST' && url === '/api/new' && hooks) {
+    const start = parseMobileStart(await readBody(req, 256 * 1024))
+    if (!start) return send(res, 400, { error: 'Not something a phone can start.' })
+    return send(res, 200, await hooks.startSession(start))
   }
   if (req.method === 'POST' && url === '/api/answer' && hooks) {
     const body = (await readBody(req, 64 * 1024)) as { id?: unknown; answer?: unknown } | null
