@@ -14,6 +14,7 @@ import { saveAttachment } from '../attachments'
 import { clearUnread, setUnread } from '../attention'
 import { chatImageFile, grokImageNamed } from '../chatImages'
 import { readCodexInfo } from '../chatWatch'
+import { codexServerPermissions } from '../codexAppServerSessions'
 import { currentClaudeNames } from '../claudeNames'
 import { cliAnswered } from '../cli'
 import { registerCodexHandoffIpc } from '../codexHandoff'
@@ -175,7 +176,12 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
 
   registerChatIpc(ipcMain)
   // A whole conversation, once, for handing it to another vendor.
-  ipcMain.handle('agent:codex-info', (_e, vendorSessionId: unknown) => (typeof vendorSessionId === 'string' ? readCodexInfo(vendorSessionId) : null))
+  ipcMain.handle('agent:codex-info', (_e, threadId: unknown, sessionId: unknown) => {
+    if (typeof threadId !== 'string') return null
+    const live = typeof sessionId === 'string' ? codexServerPermissions(sessionId, threadId) : undefined
+    if (live?.codexActivePermission) return live
+    return readCodexInfo(threadId)
+  })
 
   // The window frame, scroll bars and native menus follow the Theme setting.
   ipcMain.on('theme:set', (_e, theme: unknown) => {
@@ -498,7 +504,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     ptys.get(sessionId)?.statusHook({ ...(e as AgentEvent), sessionId: '' })
   })
   ipcMain.on('agent:approval-answered', (_e, sessionId: unknown) => {
-    if (typeof sessionId === 'string') ptys.get(sessionId)?.approvalAnswered()
+    if (typeof sessionId === 'string' && !pendingApprovals().some((r) => r.sessionId === sessionId)) ptys.get(sessionId)?.approvalAnswered()
   })
   ipcMain.on('host:keep-only', (_e, ids: unknown) => {
     if (Array.isArray(ids) && ids.every((id) => typeof id === 'string')) void keepOnlySessions(ids)
@@ -510,7 +516,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('approval:pending', () => pendingApprovals())
   ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
   // Escape or Ctrl+C in the terminal declined the prompt there.
-  ipcMain.on('approval:release', (_e, sessionId: string) => releaseSession(sessionId))
+  ipcMain.on('approval:release', (_e, sessionId: string) => releaseSession(sessionId, { hooksOnly: true }))
   ipcMain.on('approval:chats', (e, ids: unknown) => {
     const w = windowOf(e.sender)
     if (!w || !Array.isArray(ids) || !ids.every((s) => typeof s === 'string')) return

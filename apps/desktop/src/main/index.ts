@@ -365,6 +365,8 @@ app.whenReady().then(async () => {
       }
     },
     permission: (sessionId, body, reply, gone) => {
+      // A chat-only Codex gets its decision through JSON-RPC. Let its hook return immediately.
+      if (isCodexServerSession(sessionId)) return false
       // Codex shows its own prompt only once the hook has answered, so it is held only while
       // a chat shows the session (see setChatsShown); otherwise it is answered at once with no decision.
       if (codexSessions.has(sessionId)) return holdApproval(sessionId, body, reply, gone, { waitsForChat: true })
@@ -538,7 +540,7 @@ app.whenReady().then(async () => {
         const asked = pendingApprovals().find((r) => r.id === id)
         const ok = answerApproval(id, answer)
         // Answered from the phone: the session's status takes it, as from the app's chat.
-        if (ok && asked) ptys.get(asked.sessionId)?.approvalAnswered()
+        if (ok && asked && !pendingApprovals().some((r) => r.sessionId === asked.sessionId)) ptys.get(asked.sessionId)?.approvalAnswered()
         return ok
       },
       chatsShown: (deviceId, ids) => {

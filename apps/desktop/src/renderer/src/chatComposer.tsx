@@ -109,7 +109,7 @@ export function Composer(props: {
     })
   }, [session.id])
   const stoppedError = running ? undefined : chatTerminal().exitError(session.id)
-  const approval = approvals.useApproval(session.id)
+  const approval = approvals.useApproval(session.id, status === 'needs-approval')
   const plan = approval?.plan === undefined ? props.plan : undefined
   const checklist = props.todos ?? []
   const showChecklist = checklist.length > 0 && (session.vendor === 'codex' || checklist.some((todo) => todo.status !== 'completed'))
@@ -557,9 +557,11 @@ export function Composer(props: {
               !{' '}
               {chatTerminal().remote
                 ? t('{agent} is asking for your approval. Answer it on the computer.', { agent: label })
+                : runsChatOnly(session)
+                ? t('{agent} is waiting for approval in this chat.', { agent: label })
                 : t('{agent} is asking for your approval. Answer it in the terminal.', { agent: label })}
             </span>
-            {props.onShowTerminal && (
+            {!runsChatOnly(session) && props.onShowTerminal && (
               <button className="mini" onClick={props.onShowTerminal}>
                 {t('Show terminal')}
               </button>

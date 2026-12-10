@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { ApprovalAnswer, ApprovalRequest } from '@oyakata/core'
+import { answerApproval, dropApproval, holdStreamApproval, onApprovals, pendingApprovals, releaseSession, setChatsShown } from './main/approvals.ts'
+
+test('background Codex approvals wait for individual decisions until the server withdraws them', ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const shown: string[][] = []
+  const replies: Array<[string, ApprovalAnswer | null]> = []
+  onApprovals({ request: (request) => shown.push([request.id, ...(request.followingApprovals ?? []).map((r) => r.id)]), cleared: () => {} })
+  const ask = (id: string) => {
+    const request: ApprovalRequest = { id, sessionId: 'chat', viaStream: true, answerInTerminal: false, toolName: 'Shell', summary: id, detail: '', suggestions: [] }
+    holdStreamApproval(request, (answer) => replies.push([id, answer]), { untilAnswered: true })
+  }
+  ask('first')
+  ask('withdrawn')
+  ask('last')
+  setChatsShown([])
+  releaseSession('chat', { hooksOnly: true })
+  mock.timers.tick(37 * 60_000)
+  assert.deepEqual(replies, [])
+  assert.deepEqual(shown.at(-1), ['first', 'withdrawn', 'last'])
+  assert.deepEqual(pendingApprovals().map((r) => r.id), ['first'])
+  assert.equal(answerApproval('last', { behavior: 'allow' }), false)
+  dropApproval('withdrawn')
+  assert.deepEqual(shown.at(-1), ['first', 'last'])
+  assert.equal(answerApproval('first', { behavior: 'deny' }), true)
+  assert.deepEqual(shown.at(-1), ['last'])
+  assert.equal(answerApproval('last', { behavior: 'allow' }), true)
+  assert.deepEqual(replies, [['first', { behavior: 'deny' }], ['last', { behavior: 'allow' }]])
+  assert.deepEqual(pendingApprovals(), [])
+})
+
+test('a review stops at a question and never includes another chat or later arrivals', () => {
+  const answered: string[] = []
+  onApprovals({ request: () => {}, cleared: () => {} })
+  const ask = (id: string, sessionId = 'review', question = false) => {
+    const request: ApprovalRequest = {
+      id, sessionId, viaStream: true, answerInTerminal: false, toolName: question ? 'Question' : 'Shell',
+      summary: id, detail: id, suggestions: [], ...(question ? { questions: [] } : {}),
+    }
+    holdStreamApproval(request, () => answered.push(id), { untilAnswered: true })
+  }
+  ask('a')
+  ask('other', 'another chat')
+  ask('b')
+  const first = pendingApprovals().find((r) => r.id === 'a')!
+  const reviewed = [first, ...(first.followingApprovals ?? [])]
+  ask('c')
+  ask('question', 'review', true)
+  ask('d')
+  assert.deepEqual(reviewed.map((r) => r.id), ['a', 'b'])
+  assert.deepEqual(pendingApprovals()[0]?.followingApprovals?.map((r) => r.id), ['b', 'c'])
+  for (const item of reviewed) assert.equal(answerApproval(item.id, { behavior: 'allow' }), true)
+  assert.deepEqual(answered, ['a', 'b'])
+  assert.deepEqual(pendingApprovals().map((r) => [r.id, r.followingApprovals]), [['other', undefined], ['c', undefined]])
+  releaseSession('another chat')
+  releaseSession('review')
+})

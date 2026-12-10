@@ -23,7 +23,7 @@ interface Pending {
   request: ApprovalRequest
   /** Gives the answer to the agent: the hook's reply, or a line to its stream. No answer: none given. */
   answer: (answer: ApprovalAnswer | null) => void
-  timer: ReturnType<typeof setTimeout>
+  timer?: ReturnType<typeof setTimeout>
 }
 
 const pending = new Map<string, Pending>()
@@ -31,6 +31,7 @@ let notify: { request: (r: ApprovalRequest) => void; cleared: (id: string, sessi
 
 export function onApprovals(handlers: NonNullable<typeof notify>): void {
   notify = handlers
+  for (const request of pendingApprovals()) handlers.request(request)
 }
 
 /** Sessions the window shows as a chat now. */
@@ -46,14 +47,41 @@ export function setChatsShown(sessionIds: readonly string[]): void {
   for (const [id, p] of pending) if (p.request.waitsForChat && !chatsShown.has(p.request.sessionId)) finish(id, null)
 }
 
-function finish(id: string, answer: ApprovalAnswer | null): boolean {
+/** Only the oldest unanswered request in each session is offered for a decision. */
+function firstPending(sessionId: string): Pending | undefined {
+  for (const p of pending.values()) if (p.request.sessionId === sessionId) return p
+}
+
+function visibleRequest(sessionId: string): ApprovalRequest | undefined {
+  const first = firstPending(sessionId)?.request
+  if (!first || first.questions || first.plan !== undefined || first.answerInTerminal || !first.viaStream) return first
+  const following: ApprovalRequest[] = []
+  for (const { request } of pending.values()) {
+    if (request === first || request.sessionId !== sessionId) continue
+    // Questions and plans require their own answers, even if more approvals follow them.
+    if (request.questions || request.plan !== undefined || request.answerInTerminal || !request.viaStream) break
+    following.push(request)
+  }
+  return following.length ? { ...first, followingApprovals: following } : first
+}
+
+function removePending(id: string, sendAnswer?: (p: Pending) => void, advance = true): boolean {
   const p = pending.get(id)
   if (!p) return false
+  const shown = firstPending(p.request.sessionId) === p
   pending.delete(id)
   clearTimeout(p.timer)
-  p.answer(answer)
-  notify?.cleared(id, p.request.sessionId)
+  sendAnswer?.(p)
+  if (shown) notify?.cleared(id, p.request.sessionId)
+  if (advance) {
+    const next = visibleRequest(p.request.sessionId)
+    if (next) notify?.request(next)
+  }
   return true
+}
+
+function finish(id: string, answer: ApprovalAnswer | null): boolean {
+  return removePending(id, (p) => p.answer(answer))
 }
 
 /**
@@ -88,32 +116,32 @@ export function holdApproval(
 
 /**
  * Takes something an agent's stream asks (see claudeStreamApproval): shown like a hook's request,
- * answered through `answer`. Unanswered (the session moved on or stopped, or too long), it is
- * answered with no answer, which declines it, so the agent never waits on the app.
+ * answered through `answer`. A Codex request lasts until its turn ends or a person answers.
  */
-export function holdStreamApproval(request: ApprovalRequest, answer: (answer: ApprovalAnswer | null) => void): void {
-  if (!notify) {
+export function holdStreamApproval(request: ApprovalRequest, answer: (answer: ApprovalAnswer | null) => void, options: { untilAnswered?: boolean } = {}): void {
+  if (!notify && !options.untilAnswered) {
     answer(null)
     return
   }
-  releaseSession(request.sessionId)
-  const timer = setTimeout(() => finish(request.id, null), HOLD_MS)
+  // A Codex app-server request has no terminal fallback or hook deadline. Concurrent calls
+  // must each receive the person's own decision, even when their chat is in the background.
+  if (!options.untilAnswered) releaseSession(request.sessionId)
+  const timer = options.untilAnswered ? undefined : setTimeout(() => finish(request.id, null), HOLD_MS)
   pending.set(request.id, { request, answer, timer })
-  notify.request(request)
+  const shown = visibleRequest(request.sessionId)
+  if (shown) notify?.request(shown)
 }
 
 /** The user clicked in the chat. False when the question was already settled. */
 export function answerApproval(id: string, answer: ApprovalAnswer): boolean {
+  const p = pending.get(id)
+  if (!p || firstPending(p.request.sessionId) !== p) return false
   return finish(id, answer)
 }
 
 /** Claude Code hung up (the hook timed out, or the agent stopped). */
 export function dropApproval(id: string): void {
-  const p = pending.get(id)
-  if (!p) return
-  pending.delete(id)
-  clearTimeout(p.timer)
-  notify?.cleared(id, p.request.sessionId)
+  removePending(id)
 }
 
 /**
@@ -122,16 +150,20 @@ export function dropApproval(id: string): void {
  * (they arrive apart): what the stream asked goes only when its turn or its process ends.
  */
 export function releaseSession(sessionId: string, options: { hooksOnly?: boolean } = {}): void {
-  for (const [id, p] of pending) if (p.request.sessionId === sessionId && !(options.hooksOnly && p.request.viaStream)) finish(id, null)
+  for (const [id, p] of pending) {
+    if (p.request.sessionId !== sessionId || (options.hooksOnly && p.request.viaStream)) continue
+    removePending(id, (item) => item.answer(null), false)
+  }
 }
 
 export function releaseAll(): void {
-  for (const id of [...pending.keys()]) finish(id, null)
+  for (const id of [...pending.keys()]) removePending(id, (p) => p.answer(null), false)
 }
 
 /** Questions still open, for a window that loads after they arrived. */
 export function pendingApprovals(): ApprovalRequest[] {
-  return [...pending.values()].map((p) => p.request)
+  const sessions = new Set(Array.from(pending.values(), (p) => p.request.sessionId))
+  return Array.from(sessions, (id) => visibleRequest(id)!)
 }
 
 /** Hook events after which a session's open question has been answered. */
