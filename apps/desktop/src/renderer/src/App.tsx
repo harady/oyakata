@@ -128,6 +128,7 @@ import {
   pruneDrafts,
   recentFolders,
   updateDraft,
+  followUpsOf,
   vendorById,
   sessionsInLayout,
   focusedPaneOf,
@@ -157,7 +158,7 @@ import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
 import { togglePagePick, type PageNotesActions } from './pageNotes'
 import { pathsOf, TerminalLinkMenu } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
-import { openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
+import { openPdf, showMedia, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { cycleTranscriptView, keptChatViews } from './chatViewState'
 import { addToChatDraft, insertChatReference } from './chatDraft'
@@ -166,12 +167,14 @@ import { UsageBar } from './usage'
 import { buildHandoff } from './handoff'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
+import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
 import { RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { hasFileEdits, setEditorFinalNewline } from './editorDocument'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { useAppearance } from './appearance'
+import { setFollowUps } from './followUpsChoice'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
 import { canStopCommandPreview, closeFileTabs, countBadge, removeQuestion, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
@@ -388,6 +391,9 @@ export function App() {
   // The unread marks and each session's last activity, as the main process keeps them.
   useEffect(() => window.oyakata.onAttention((marks) => update((s) => withAttentionMarks(s, marks))), [update])
   useAppearance(state?.settings, state !== null)
+  // Every chat's message box reads it there.
+  const followUps = followUpsOf(state?.settings)
+  useEffect(() => setFollowUps(followUps), [followUps])
   const editorFont = cleanFontFamily(state?.settings?.editorFontFamily) ?? terminalLook(state?.settings).fontFamily
   const editorWrap = editorWordWrap(state?.settings)
   const editorMinimap = state?.settings?.editorMinimap === true
@@ -850,6 +856,7 @@ export function App() {
     return target.id
   }
   const openFileTab = (path: string, keep: boolean, position?: FileLinkPosition) => {
+    if (showMedia(path)) return
     if (isPdfFile(path)) {
       void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
     } else {
@@ -1615,6 +1622,7 @@ export function App() {
       </div>
       <UsageBar state={state} update={update} />
       <ImageViewer />
+      <MediaViewer />
       {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
       {overlay === 'shortcuts' && <ShortcutSheet choices={state.settings?.shortcutKeys} onChoose={(shortcutKeys) => update((s) => updateSettings(s, { shortcutKeys }))} onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}
       {overlay === 'resources' && (
