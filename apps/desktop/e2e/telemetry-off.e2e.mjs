@@ -7,8 +7,8 @@
 // A test run (OYAKATA_HIDDEN, OYAKATA_USER_DATA) never collects, so it cannot show that turning
 // collection off matters. This one runs a copy of the build that carries a stand-in project token,
 // as a packaged app (ELECTRON_FORCE_IS_PACKAGED), in a data folder given as --user-data-dir. Its
-// requests are caught in the main process before they leave: a small preload replaces `fetch` to the
-// receiver with a recorder that answers "taken" and writes what it was given to a file.
+// requests are caught in the main process before they leave: a small preload replaces `fetch` and
+// Electron's `net.fetch` to the receiver with a recorder that answers "taken" and writes what it was given to a file.
 //
 // The window is shown (hidden runs never collect), so this runs only where nobody is at the
 // computer: a CI runner, or OYAKATA_E2E_SHOWS_WINDOWS=1 to say so.
@@ -59,8 +59,9 @@ const hook = join(root, 'record-sends.cjs')
 writeFileSync(hook, `
 const { appendFileSync } = require('node:fs')
 const log = process.env.E2E_SENT_LOG
-const real = globalThis.fetch
-globalThis.fetch = async (input, init) => {
+// The app sends through Electron's net.fetch (it follows the proxy the computer names); fetch is
+// caught too, so a send that went back to it would still be seen.
+const recording = (real) => async (input, init) => {
   const url = String(input && input.url ? input.url : input)
   if (/posthog/i.test(url)) {
     appendFileSync(log, JSON.stringify({ url, body: String(init && init.body) }) + '\\n')
@@ -68,6 +69,9 @@ globalThis.fetch = async (input, init) => {
   }
   return real(input, init)
 }
+globalThis.fetch = recording(globalThis.fetch)
+const { net } = require('electron')
+net.fetch = recording(net.fetch.bind(net))
 for (const name of ['http', 'https']) {
   const module = require('node:' + name)
   for (const method of ['request', 'get']) {
