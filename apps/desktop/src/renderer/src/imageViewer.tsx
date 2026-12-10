@@ -6,7 +6,7 @@
 // picks. The keyboard stays inside while it is open (Tab goes round its buttons) and goes back
 // to what opened it when it closes.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { ATTACH_EVENT, chatTakesFiles } from './attachments'
 import { addToChatDraft } from './chatDraft'
 import { SHOW_IMAGE_EVENT, type ShownImage } from './files'
@@ -310,7 +310,7 @@ export function ImageViewer() {
             <div
               ref={canvas}
               className="image-viewer-canvas"
-              style={{ width: natural?.w, height: natural?.h, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})`, opacity: natural ? 1 : 0, ['--mark-unit' as string]: 1 / view.s }}
+              style={{ width: natural?.w, height: natural?.h, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})`, opacity: natural ? 1 : 0, '--mark-unit': 1 / view.s } as CSSProperties}
             >
               <img
                 src={image.url}
