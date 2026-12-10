@@ -96,6 +96,7 @@ const GROUPS = [
   { id: 'new-sessions', label: 'New sessions' },
   { id: 'agents', label: 'Agents' },
   { id: 'phone', label: 'Phone' },
+  { id: 'terminal', label: 'Terminal' },
 ] as const
 type GroupId = (typeof GROUPS)[number]['id']
 
@@ -114,15 +115,6 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'editor-font': 'Editor font',
     'editor-minimap': 'Editor minimap',
     'editor-final-newline': 'Insert final newline on save',
-    'terminal-text-size': 'Terminal text size',
-    'terminal-font': 'Terminal font',
-    'terminal-line-spacing': 'Terminal line spacing',
-    'terminal-color-theme': 'Terminal color theme',
-    'terminal-padding': 'Terminal padding',
-    'terminal-cursor': 'Terminal cursor',
-    'terminal-scrollback': 'Terminal scrollback',
-    'terminal-clipboard': 'Terminal clipboard',
-    ...(window.oyakata.platform === 'darwin' ? { 'terminal-yen-key': 'Japanese yen key' } : {}),
     'chat-text-size': 'Chat text size',
     'browser-links': ['Open web links in', 'Built-in browser'],
     'terminal-url-click': 'Terminal URL clicks',
@@ -163,6 +155,17 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'project-tools': ['Project tools', 'MCP servers', 'Skills', 'Plugins'],
   },
   phone: { phone: 'Open Oyakata on the phone' },
+  terminal: {
+    'terminal-text-size': 'Terminal text size',
+    'terminal-font': 'Terminal font',
+    'terminal-line-spacing': 'Terminal line spacing',
+    'terminal-color-theme': 'Terminal color theme',
+    'terminal-padding': 'Terminal padding',
+    'terminal-cursor': 'Terminal cursor',
+    'terminal-scrollback': 'Terminal scrollback',
+    'terminal-clipboard': 'Terminal clipboard',
+    ...(window.oyakata.platform === 'darwin' ? { 'terminal-yen-key': 'Japanese yen key' } : {}),
+  },
 }
 
 const settingTarget = (name: string) => ({ 'data-setting': name, tabIndex: -1 })
@@ -296,6 +299,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
               {group === 'general' && <GeneralGroup settings={settings} shareUsageCounts={props.state.shareUsageCounts} update={props.update} />}
               {group === 'new-sessions' && <NewSessionsGroup state={props.state} settings={settings} update={props.update} />}
               {group === 'agents' && <AgentsGroup state={props.state} settings={settings} update={props.update} />}
+              {group === 'terminal' && <TerminalGroup settings={settings} update={props.update} />}
               {group === 'phone' && <PhoneGroup settings={settings} update={props.update} />}
             </div>
           </div>
@@ -309,19 +313,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
   const hiddenUsage = useHiddenUsageVendors()
   const theme = themeSetting(props.settings)
   const language = languageSetting(props.settings)
-  const size = terminalFontSize(props.settings)
-  const [sizeDraft, setSizeDraft] = useState<string | null>(null)
   const chatText = chatTextSize(props.settings)
-  const scrollback = terminalScrollback(props.settings)
-  const setSize = (terminalFontSize: number) => props.update((s) => updateSettings(s, { terminalFontSize }))
-  const commitSize = () => {
-    setSizeDraft(null)
-    if (!sizeDraft) return
-    const value = Number(sizeDraft)
-    if (!Number.isFinite(value)) return
-    const next = terminalFontSize({ terminalFontSize: value })
-    if (next !== size) setSize(next)
-  }
   return (
     <>
       <h2>{t('General')}</h2>
@@ -413,88 +405,6 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
           ))}
         </div>
       </div>
-      <div className="setting" {...settingTarget('terminal-text-size')}>
-        <span className="setting-name" id="font-label">
-          {t('Terminal text size')}
-        </span>
-        <div className="stepper" role="group" aria-labelledby="font-label">
-          <button aria-label={t('Smaller')} title={t('Smaller')} disabled={size <= TERMINAL_FONT_SIZE.min} onClick={() => setSize(size - 1)}>
-            −
-          </button>
-          <input
-            className="terminal-size-input"
-            type="number"
-            min={TERMINAL_FONT_SIZE.min}
-            max={TERMINAL_FONT_SIZE.max}
-            step={1}
-            aria-labelledby="font-label"
-            value={sizeDraft ?? size}
-            onChange={(e) => setSizeDraft(e.currentTarget.value)}
-            onBlur={commitSize}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
-              e.preventDefault()
-              e.currentTarget.blur()
-            }}
-          />
-          <span aria-hidden="true">px</span>
-          <button aria-label={t('Larger')} title={t('Larger')} disabled={size >= TERMINAL_FONT_SIZE.max} onClick={() => setSize(size + 1)}>
-            ＋
-          </button>
-          {size !== TERMINAL_FONT_SIZE.default && (
-            <button className="link" onClick={() => setSize(TERMINAL_FONT_SIZE.default)}>
-              {t('Reset')}
-            </button>
-          )}
-        </div>
-      </div>
-      <TerminalLookSettings settings={props.settings} update={props.update} />
-      <div className="setting" {...settingTarget('terminal-scrollback')}>
-        <span className="setting-name" id="scrollback-label">
-          {t('Terminal scrollback')}
-        </span>
-        <div className="segmented" role="radiogroup" aria-labelledby="scrollback-label">
-          {TERMINAL_SCROLLBACK_CHOICES.map((lines) => (
-            <button
-              key={lines}
-              role="radio"
-              aria-checked={lines === scrollback}
-              className={lines === scrollback ? 'on' : ''}
-              onClick={() => props.update((s) => updateSettings(s, { terminalScrollback: lines }))}
-            >
-              {t('{n} lines', { n: lines.toLocaleString('en-US') })}
-            </button>
-          ))}
-        </div>
-      </div>
-      <p className="hint setting-note">{t('Each terminal keeps this many lines to scroll back to. More use more memory.')}</p>
-      <div className="setting" {...settingTarget('terminal-clipboard')}>
-        <span className="setting-name">{t('Terminal clipboard')}</span>
-        <div className="checks">
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={terminalClipboardWrites(props.settings)}
-              onChange={(e) => props.update((s) => updateSettings(s, { terminalClipboardWrites: e.target.checked }))}
-            />
-            {t('Let programs in a terminal copy to the clipboard (OSC 52)')}
-          </label>
-        </div>
-      </div>
-      <p className="hint setting-note">{t('Editors, tmux and agents copy this way. They can never read the clipboard.')}</p>
-      {window.oyakata.platform === 'darwin' && (
-        <div className="setting" {...settingTarget('terminal-yen-key')}>
-          <span className="setting-name">{t('Japanese yen key')}</span>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={props.settings?.terminalYenBackslash === true}
-              onChange={(e) => props.update((s) => updateSettings(s, { terminalYenBackslash: e.target.checked }))}
-            />
-            {t('Send a backslash from the yen key in terminals')}
-          </label>
-        </div>
-      )}
       <div className="setting" {...settingTarget('chat-text-size')}>
         <span className="setting-name" id="chat-text-label">
           {t('Chat text size')}
@@ -1382,6 +1292,108 @@ function FontFamilySetting(props: { id: string; label: string; value?: string; p
         {props.value && <button className="link" onClick={() => props.save('')}>{t('Reset')}</button>}
       </div>
     </div>
+  )
+}
+
+function TerminalGroup(props: { settings: AppSettings | undefined; update: Update }) {
+  const size = terminalFontSize(props.settings)
+  const [sizeDraft, setSizeDraft] = useState<string | null>(null)
+  const scrollback = terminalScrollback(props.settings)
+  const setSize = (terminalFontSize: number) => props.update((s) => updateSettings(s, { terminalFontSize }))
+  const commitSize = () => {
+    setSizeDraft(null)
+    if (!sizeDraft) return
+    const value = Number(sizeDraft)
+    if (!Number.isFinite(value)) return
+    const next = terminalFontSize({ terminalFontSize: value })
+    if (next !== size) setSize(next)
+  }
+  return (
+    <>
+      <h2>{t('Terminal')}</h2>
+      <div className="setting" {...settingTarget('terminal-text-size')}>
+        <span className="setting-name" id="font-label">
+          {t('Terminal text size')}
+        </span>
+        <div className="stepper" role="group" aria-labelledby="font-label">
+          <button aria-label={t('Smaller')} title={t('Smaller')} disabled={size <= TERMINAL_FONT_SIZE.min} onClick={() => setSize(size - 1)}>
+            −
+          </button>
+          <input
+            className="terminal-size-input"
+            type="number"
+            min={TERMINAL_FONT_SIZE.min}
+            max={TERMINAL_FONT_SIZE.max}
+            step={1}
+            aria-labelledby="font-label"
+            value={sizeDraft ?? size}
+            onChange={(e) => setSizeDraft(e.currentTarget.value)}
+            onBlur={commitSize}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+              e.preventDefault()
+              e.currentTarget.blur()
+            }}
+          />
+          <span aria-hidden="true">px</span>
+          <button aria-label={t('Larger')} title={t('Larger')} disabled={size >= TERMINAL_FONT_SIZE.max} onClick={() => setSize(size + 1)}>
+            ＋
+          </button>
+          {size !== TERMINAL_FONT_SIZE.default && (
+            <button className="link" onClick={() => setSize(TERMINAL_FONT_SIZE.default)}>
+              {t('Reset')}
+            </button>
+          )}
+        </div>
+      </div>
+      <TerminalLookSettings settings={props.settings} update={props.update} />
+      <div className="setting" {...settingTarget('terminal-scrollback')}>
+        <span className="setting-name" id="scrollback-label">
+          {t('Terminal scrollback')}
+        </span>
+        <div className="segmented" role="radiogroup" aria-labelledby="scrollback-label">
+          {TERMINAL_SCROLLBACK_CHOICES.map((lines) => (
+            <button
+              key={lines}
+              role="radio"
+              aria-checked={lines === scrollback}
+              className={lines === scrollback ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { terminalScrollback: lines }))}
+            >
+              {t('{n} lines', { n: lines.toLocaleString('en-US') })}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="hint setting-note">{t('Each terminal keeps this many lines to scroll back to. More use more memory.')}</p>
+      <div className="setting" {...settingTarget('terminal-clipboard')}>
+        <span className="setting-name">{t('Terminal clipboard')}</span>
+        <div className="checks">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={terminalClipboardWrites(props.settings)}
+              onChange={(e) => props.update((s) => updateSettings(s, { terminalClipboardWrites: e.target.checked }))}
+            />
+            {t('Let programs in a terminal copy to the clipboard (OSC 52)')}
+          </label>
+        </div>
+      </div>
+      <p className="hint setting-note">{t('Editors, tmux and agents copy this way. They can never read the clipboard.')}</p>
+      {window.oyakata.platform === 'darwin' && (
+        <div className="setting" {...settingTarget('terminal-yen-key')}>
+          <span className="setting-name">{t('Japanese yen key')}</span>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={props.settings?.terminalYenBackslash === true}
+              onChange={(e) => props.update((s) => updateSettings(s, { terminalYenBackslash: e.target.checked }))}
+            />
+            {t('Send a backslash from the yen key in terminals')}
+          </label>
+        </div>
+      )}
+    </>
   )
 }
 

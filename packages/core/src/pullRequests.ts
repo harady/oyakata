@@ -213,7 +213,7 @@ export function parsePullRequestActivity(json: string): PullRequestActivity | nu
 
 /** How a pull request can be merged, as GitHub names them. */
 export type MergeMethod = 'squash' | 'merge' | 'rebase'
-/** In the order offered: the first one the repository allows is picked to begin with. */
+/** The order of the choices offered in the merge dialog. */
 export const MERGE_METHODS: readonly MergeMethod[] = ['squash', 'merge', 'rebase']
 
 /**

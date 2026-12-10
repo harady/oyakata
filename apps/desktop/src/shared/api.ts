@@ -350,7 +350,7 @@ export type PullRequestPartsReply =
   | { ok: true; part: 'commits'; commits: PullRequestCommit[]; more: boolean }
   | { ok: true; part: 'files'; files: PullRequestFile[]; more: boolean }
   | { ok: false; error: string }
-export type PullRequestMergeView ={ ok: true; merge: PullRequestToMerge; login: string } | { ok: false; error: string }
+export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login: string } | { ok: false; error: string }
 /** Who has been asked to review a pull request, and who else could be. */
 export type PullRequestReviewers = { ok: true; requested: string[]; candidates: string[]; login: string } | { ok: false; error: string }
 export interface GitHubIssue {

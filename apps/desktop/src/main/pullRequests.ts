@@ -351,7 +351,7 @@ export async function pullRequestParts(root: unknown, number: unknown, part: unk
   }
 }
 
-type CreateFixture ={ login: string; repo: string; base: string; published?: string; url: string }
+type CreateFixture = { login: string; repo: string; base: string; published?: string; url: string }
 const createFixturePath = () => process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_CREATE_PR : undefined
 const createFixture = (): CreateFixture | undefined => {
   const fixture = createFixturePath()

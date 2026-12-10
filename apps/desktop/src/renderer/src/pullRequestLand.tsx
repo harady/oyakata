@@ -64,14 +64,18 @@ function useRead<T>(read: () => Promise<T>, failed: T): [T | undefined, () => vo
  * is done as. While GitHub holds it back for checks or reviews, auto-merge can be turned on
  * instead (GitHub merges it once they allow), and turned off again.
  */
-export function PullRequestMergeDialog({ root, branch, pr, onChanged, onClose }: Target & { onChanged: (pr: PullRequest) => void; onClose: () => void }) {
+export function PullRequestMergeDialog({ root, branch, pr, method, onMethodChange, onChanged, onClose }: Target & {
+  method?: MergeMethod
+  onMethodChange: (method: MergeMethod) => void
+  onChanged: (pr: PullRequest) => void
+  onClose: () => void
+}) {
   const [view, readAgain] = useRead<PullRequestMergeView>(() => window.oyakata.pullRequestMergeView(root, branch, pr.url),
     { ok: false, error: 'The GitHub request failed.' })
-  const [method, setMethod] = useState<MergeMethod>()
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   const merge = view?.ok ? view.merge : undefined
-  const chosen = merge && (method && merge.methods.includes(method) ? method : merge.methods[0])
+  const chosen = merge && (method && merge.methods.includes(method) ? method : merge.methods.find((m) => m === 'merge') ?? merge.methods[0])
   // What the button does: merge now, turn auto-merge on, or off; nothing while something is in the way.
   const action = !merge || merge.blocker === 'closed' ? undefined
     : merge.autoMerge ? 'auto-off'
@@ -94,7 +98,7 @@ export function PullRequestMergeDialog({ root, branch, pr, onChanged, onClose }:
     <fieldset className="pr-merge-methods" disabled={sending}>
       <legend>{t('How to merge')}</legend>
       {merge.methods.map((m) => <label key={m}>
-        <input type="radio" name="merge-method" value={m} checked={chosen === m} onChange={() => setMethod(m)} />
+        <input type="radio" name="merge-method" value={m} checked={chosen === m} onChange={() => onMethodChange(m)} />
         {t(METHOD_LABEL[m])}
       </label>)}
     </fieldset>
