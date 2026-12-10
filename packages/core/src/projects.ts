@@ -76,6 +76,18 @@ export function projectKey(path: string, platform: string): string {
   return platform === 'win32' || platform === 'darwin' ? unified.toLowerCase() : unified
 }
 
+/** The folder under the app's data where each project-less session gets a folder of its own. */
+export const SCRATCH_FOLDER = 'oyakata-scratch'
+
+/** A folder made for a session started without a project (its parent is the scratch folder). */
+export function isScratchFolder(path: string): boolean {
+  const parts = path.split(/[\\/]/).filter(Boolean)
+  return parts.length >= 2 && parts[parts.length - 2] === SCRATCH_FOLDER
+}
+
+/** The sidebar group the project-less sessions go in. */
+export const NO_PROJECT_KEY = 'no-project'
+
 function lastParts(path: string, count: number): string {
   const parts = path.split(/[\\/]/).filter(Boolean)
   return parts.slice(-count).join('/') || path
@@ -174,9 +186,10 @@ export function groupSessions(allSessions: readonly Session[], view: ListView, c
   const byKey = new Map<string, SessionGroup>()
   for (const s of sorted) {
     const folder = projectFolder(s)
-    const key = projectKey(folder, ctx.platform)
+    const scratch = isScratchFolder(folder)
+    const key = scratch ? NO_PROJECT_KEY : projectKey(folder, ctx.platform)
     let group = byKey.get(key)
-    if (!group) byKey.set(key, (group = { key, label: lastParts(folder, 1), detail: folder, sessions: [] }))
+    if (!group) byKey.set(key, (group = scratch ? { key, label: 'No project', sessions: [] } : { key, label: lastParts(folder, 1), detail: folder, sessions: [] }))
     group.sessions.push(s)
   }
   const groups = [...byKey.values()]

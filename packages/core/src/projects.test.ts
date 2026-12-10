@@ -5,6 +5,7 @@ import {
   createInitialState,
   DEFAULT_LIST_VIEW,
   groupSessions,
+  isScratchFolder,
   isDefaultListView,
   parseListView,
   parseState,
@@ -34,6 +35,14 @@ test('the default is by folder, last updated first', () => {
   assert.deepEqual(DEFAULT_LIST_VIEW, { groupBy: 'folder', sortBy: 'updated', ascending: false })
   assert.equal(isDefaultListView(parseListView(undefined)), true)
   assert.deepEqual(parseListView({ groupBy: 'status', sortBy: 'bogus', ascending: true }), { groupBy: 'status', sortBy: 'updated', ascending: true })
+})
+
+test('sessions started without a project share one group, each in a folder of its own', () => {
+  const sessions = [s('a', '/data/oyakata-scratch/2026-01-01-aa', NOW - HOUR), s('b', '/data/oyakata-scratch/2026-01-02-bb', NOW - 2 * HOUR), s('c', '/work/api', NOW - 3 * HOUR)]
+  assert.deepEqual(labels(groupSessions(sessions, DEFAULT_LIST_VIEW, ctx())), [['No project', ['a', 'b']], ['api', ['c']]])
+  assert.equal(isScratchFolder('/data/oyakata-scratch/x'), true)
+  assert.equal(isScratchFolder('/data/oyakata-scratch'), false)
+  assert.equal(isScratchFolder('/work/api'), false)
 })
 
 test('by folder, the most recently active project and session come first', () => {

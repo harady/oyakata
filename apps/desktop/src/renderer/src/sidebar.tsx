@@ -20,6 +20,7 @@ import {
   DEFAULT_LIST_VIEW,
   parseListView,
   projectKey,
+  NO_PROJECT_KEY,
   type ListView,
   renameWorkbench,
   renameSession,
@@ -624,7 +625,7 @@ export function Sidebar(props: {
             {groups.map((g, index) => {
               const folded = g.label !== '' && isFolded(g.key)
               // Folder names are the user's own; status and date headings are the app's words.
-              const heading = listView.groupBy === 'folder' ? g.label : t(g.label)
+              const heading = listView.groupBy === 'folder' && g.key !== NO_PROJECT_KEY ? g.label : t(g.label)
               const badge = listView.groupBy === 'folder' && g.detail
                 ? repositoryPreference(props.state.settings, g.detail, window.oyakata.platform)?.badge : undefined
               return (

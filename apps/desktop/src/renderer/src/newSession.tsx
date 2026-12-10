@@ -13,6 +13,7 @@ import {
   folderKey,
   type SetupStep,
   folderName,
+  isScratchFolder,
   canStartAsChat,
   cleanCommitId,
   newSessionView,
@@ -168,7 +169,8 @@ export function NewSessionPage(props: {
       live = false
     }
   }, [haveFew])
-  const ownFolders = haveFew ? withAgentFolders(props.folders, agentFolders, RECENT_FOLDERS) : props.folders
+  // A project-less session's own folder is not a place to pick again.
+  const ownFolders = (haveFew ? withAgentFolders(props.folders, agentFolders, RECENT_FOLDERS) : props.folders).filter((f) => !isScratchFolder(f))
   const folders = shownFolder && !ownFolders.includes(shownFolder) ? [shownFolder, ...ownFolders] : ownFolders
   // Chosen from the list, by click or by Enter in the search: the folder already chosen through
   // its worktree stays on that worktree.
@@ -222,6 +224,10 @@ export function NewSessionPage(props: {
     e.preventDefault()
     takeFiles(pasted)
   }
+  const startWithoutProject = () => void window.oyakata.createScratchFolder().then((p) => {
+    props.onPickFolder(p)
+    setFolderQuery('')
+  }).catch(() => undefined)
   const chooseFolder = () => void window.oyakata.pickFolder().then((p) => {
     if (!p) return
     props.onPickFolder(p)
@@ -312,8 +318,8 @@ export function NewSessionPage(props: {
                   onClick={() => pickListedFolder(f)}
                 >
                   <span className="pi-text">
-                    <span className="pi-label">{folderName(f)}</span>
-                    <span className="pi-detail">{f}</span>
+                    <span className="pi-label">{isScratchFolder(f) ? t('No project') : folderName(f)}</span>
+                    {!isScratchFolder(f) && <span className="pi-detail">{f}</span>}
                   </span>
                   {f === shownFolder && (
                     <span className="pi-check" aria-hidden="true">
@@ -323,6 +329,12 @@ export function NewSessionPage(props: {
                 </button>
               ))}
               {folderNeedle && matchingFolders.length === 0 && <p className="hint" role="status">{t('No matching folders')}</p>}
+              <button className="pick-item more" onClick={startWithoutProject}>
+                <span className="pi-text">
+                  <span className="pi-label">{t('No project')}</span>
+                  <span className="pi-detail">{t('A folder of its own, for a short talk')}</span>
+                </span>
+              </button>
               <button className="pick-item more" onClick={chooseFolder}>
                 <span className="pi-text">
                   <span className="pi-label">{t('Choose a folder…')}</span>

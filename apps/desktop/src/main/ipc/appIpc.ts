@@ -2,10 +2,11 @@
 // windows and workbenches, sessions and their terminals, the oyakata command, phones and more.
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme } from 'electron'
 import { existsSync, readFileSync, type Stats } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { mkdir, stat } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
 import { freemem, totalmem } from 'node:os'
 import { join } from 'node:path'
-import { allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, isStatePatch, keepAwakeMode, parseSettings, rememberModel, type StatePatch, type VendorId } from '@oyakata/core'
+import { allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, SCRATCH_FOLDER, isStatePatch, keepAwakeMode, parseSettings, rememberModel, type StatePatch, type VendorId } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -173,6 +174,14 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (!w) return null
     const result = await dialog.showOpenDialog(w, { properties: ['openDirectory'] })
     return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+
+  // One folder per session, kept when the session is removed.
+  ipcMain.handle('scratch:create', async () => {
+    const day = new Date().toISOString().slice(0, 10)
+    const folder = join(app.getPath('userData'), SCRATCH_FOLDER, `${day}-${randomBytes(4).toString('hex')}`)
+    await mkdir(folder, { recursive: true })
+    return folder
   })
 
   registerChatIpc(ipcMain)

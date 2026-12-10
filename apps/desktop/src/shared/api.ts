@@ -581,6 +581,8 @@ export interface OyakataApi {
    */
   onOwnedTerminals(listener: (sessionIds: string[]) => void): () => void
   pickFolder(): Promise<string | null>
+  /** Makes a folder of its own for a session started without a project. */
+  createScratchFolder(): Promise<string>
   /** Asks for files to attach; empty when none were chosen. */
   pickFiles(): Promise<string[]>
   /** A small picture of an image file, as a data URL; null when it is not one. */
