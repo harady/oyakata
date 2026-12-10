@@ -652,3 +652,10 @@ test('a resume Claude Code could not check is run again, a few times, and nothin
   assert.equal(claudeResumeAgainMs('Error: No conversation found with session ID: 0', 0), null)
   assert.equal(claudeResumeAgainMs(undefined, 0), null)
 })
+
+test('claudeStreamArgs adds the app\'s MCP servers file beside the user\'s own, never in place of them', () => {
+  const args = claudeStreamArgs({ mcpConfigFile: '/data/mcp.json' })
+  assert.equal(args[args.indexOf('--mcp-config') + 1], '/data/mcp.json')
+  assert.ok(!args.includes('--strict-mcp-config'))
+  assert.ok(!claudeStreamArgs({}).includes('--mcp-config'))
+})

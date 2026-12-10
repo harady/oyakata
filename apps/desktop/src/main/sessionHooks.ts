@@ -212,7 +212,7 @@ export const AGENT_VENDORS = { has: (id: string) => allVendors().some((v) => v.i
  * Other vendors, and these two when their hooks cannot be set up, fall back
  * to activity-based status.
  */
-export function withStatusHooks(req: SpawnRequest): { command: string; statusSource: StatusSource; settingsFile?: string } {
+export function withStatusHooks(req: SpawnRequest): { command: string; statusSource: StatusSource; settingsFile?: string; mcpConfigFile?: string } {
   if (!req.command || !AGENT_VENDORS.has(req.vendor)) return { command: req.command, statusSource: 'none' }
   const fallback = { command: req.command, statusSource: 'activity' as const }
   const hookServer = hooks()
@@ -244,13 +244,15 @@ export function withStatusHooks(req: SpawnRequest): { command: string; statusSou
     writeFileSync(file, JSON.stringify(settings, null, 2), 'utf8')
     claudeSessions.add(req.sessionId)
     let command = `${req.command} --settings ${quoteShellArg(file, process.platform)}`
+    let mcpConfigFile: string | undefined
     if (secretServer) {
       // Added to the user's own servers, never in place of them (no --strict-mcp-config).
       const mcpFile = join(dir, 'claude-mcp.json')
       writeFileSync(mcpFile, JSON.stringify(secretServer, null, 2), 'utf8')
+      mcpConfigFile = mcpFile
       command += ` --mcp-config ${quoteShellArg(mcpFile, process.platform)}`
     }
-    return { command, statusSource, settingsFile: file }
+    return { command, statusSource, settingsFile: file, ...(mcpConfigFile ? { mcpConfigFile } : {}) }
   }
   if (req.vendor === 'codex') {
     const relay = codexHookRelay(endpoint, process.platform)
