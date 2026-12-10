@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, us
 import {
   activeWorkbench,
   githubWorkItem,
+  hidesDetachedWorktrees,
   projectFolder,
   repositoryPreference,
   nestStartedSessions,
