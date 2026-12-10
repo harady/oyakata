@@ -892,7 +892,11 @@ try {
   check('and goes once the conversation shows it', await soon(async () => (await cards.count()) === 0), await compactShown())
 
   // Esc in the chat stops the agent while it works (its turn goes on until stopped). Not while the compaction before it is still being recorded: the message would wait.
-  await page.locator('.pane .tab-status.ts-working').waitFor({ state: 'detached', timeout: 30_000 }).catch(() => {})
+  for (let i = 0; i < 120; i++) {
+    if (await compactingRow.count()) writeFileSync(join(claudeConfig, 'compact-done'), '')
+    else if (!(await page.locator('.pane .tab-status.ts-working').count())) break
+    await page.waitForTimeout(250)
+  }
   await box.fill('busy')
   await box.press('Enter')
   // The last message shown is the one just sent (older ones may be out of the drawn window, as the chat draws only the rows near its end).
