@@ -33,7 +33,7 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | Amp | `amp` | Terminal only | [CLI docs](https://ampcode.com/docs/cli) |
 | Aider | `aider` | Terminal only | [Install](https://aider.chat/docs/install.html) |
 | Crush | `crush` | Terminal only | [Repository](https://github.com/charmbracelet/crush) |
-| Cline | `cline` | Terminal only | [Installation](https://docs.cline.bot/getting-started/installing-cline) |
+| Cline | `cline` | Terminal only | [CLI overview](https://docs.cline.bot/usage/cli-overview) |
 | Droid | `droid` | Terminal only | [Quickstart](https://docs.factory.com/droid-cli/quickstart) |
 | Kiro | `kiro-cli chat --tui` | Terminal only | [Setup](https://kiro.dev/docs/cli/setup/) |
 | Auggie | `auggie` | Terminal only | [Install](https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli) |
