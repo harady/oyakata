@@ -42,6 +42,37 @@ try {
   }, { x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.floor(rect.width), height: Math.ceil(rect.height) })
   mkdirSync(shots, { recursive: true })
   writeFileSync(join(shots, 'pane-tab-overflow.png'), Buffer.from(image, 'base64'))
+
+  const row = header.getByRole('tablist')
+  const left = header.getByRole('button', { name: 'Scroll tabs left' })
+  const right = header.getByRole('button', { name: 'Scroll tabs right' })
+  const selectedFits = () => page.waitForFunction(() => {
+    const tab = document.querySelector('.tab[aria-selected="true"]')
+    const label = tab.querySelector('.tab-title')
+    const viewport = tab.closest('.tab-row').getBoundingClientRect()
+    const rect = tab.getBoundingClientRect()
+    return rect.left >= viewport.left - 1 && rect.right <= viewport.right + 1 && label.scrollWidth <= label.clientWidth + 1
+  })
+  await selectedFits()
+  assert.ok((await last.getAttribute('title')).includes(sessions.at(-1).title))
+  assert.ok(await left.isEnabled() && await right.isDisabled())
+  await left.click()
+  await page.waitForFunction(() => document.querySelector('.tab-row').scrollLeft === 0)
+  assert.ok(await left.isDisabled() && await right.isEnabled())
+  assert.equal(await last.getAttribute('aria-selected'), 'true')
+  await row.hover()
+  await page.mouse.wheel(0, 100)
+  await page.waitForFunction(() => document.querySelector('.tab-row').scrollLeft > 0)
+  await right.click({ force: true })
+  await selectedFits()
+
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(2100, 700))
+  await left.waitFor({ state: 'hidden' })
+  const widths = await row.getByRole('tab').evaluateAll(tabs => tabs.map(tab => tab.getBoundingClientRect().width))
+  assert.ok(widths.every(w => w >= 88 && w <= 220) && widths[0] < widths[1], JSON.stringify(widths))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1150, 700))
+  await left.waitFor({ state: 'visible' })
+  await selectedFits()
 } finally {
   await app.close()
 }

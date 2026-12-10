@@ -35,6 +35,7 @@ import {
   type SetupStep,
 } from '@oyakata/core'
 import * as terminals from './terminalPool'
+import { PaneTabStrip } from './paneTabStrip'
 import { SessionOptionsChips } from './agents'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark } from './agentMark'
@@ -458,10 +459,6 @@ export function Pane(props: {
   const shownFile = props.shownFile
   const shownPage = props.shownPage
   const shownTab = shownFile ?? shownPage ?? (props.shownScheduled ? SCHEDULED_TAB : null) ?? session?.id ?? null
-  // With more tabs than the row holds it scrolls sideways; the one shown stays in view.
-  useEffect(() => {
-    headRef.current?.querySelector('.tab[aria-selected="true"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-  }, [shownTab, props.tabIds.length])
   // Two or more tabs: one of them can be dragged to an edge of this same pane to split it off.
   const tabbed = props.tabIds.length > 1
   // The New session page: nothing runs until it is started.
@@ -764,7 +761,7 @@ export function Pane(props: {
           <button
             type="button"
             className="tab-title tab-rename"
-            title={t('Rename…')}
+            title={`${tab.title}\n${t('Rename…')}`}
             onClick={(e) => {
               e.stopPropagation()
               setRenaming(tab.id)
@@ -790,6 +787,9 @@ export function Pane(props: {
       </div>
     )
   }
+
+  const tabStrip = <PaneTabStrip ids={props.tabIds} selected={shownTab} renderTab={renderTab}
+    end={<div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}`}>{newButton}</div>} />
 
   return (
     <section
@@ -851,10 +851,7 @@ export function Pane(props: {
       {shownFile || shownPage || props.shownScheduled ? (
         <>
           <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
-            <div className="tab-row" role="tablist" aria-label={t('Sessions in this pane')}>
-              {props.tabIds.map(renderTab)}
-              <div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}`}>{newButton}</div>
-            </div>
+            {tabStrip}
             {shownFile && !isHtmlPreviewTab(shownFile) && <div ref={setFileTools} />}
             {paneButtons}
           </header>
@@ -895,12 +892,7 @@ export function Pane(props: {
         <>
           {/* Tabs even for one session: each says by its mark which agent it runs. */}
           <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
-            <div className="tab-row" role="tablist" aria-label={t('Sessions in this pane')}>
-                {props.tabIds.map(renderTab)}
-                <div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}`}>
-                  {newButton}
-                </div>
-            </div>
+            {tabStrip}
             {isDraft && (
               <button className="mini" title={t('Close the New session page')} onClick={() => props.draft.onDraftCancel(session)}>
                 {t('Cancel')}
@@ -1107,7 +1099,7 @@ function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean
       aria-selected={props.on}
       tabIndex={props.on ? 0 : -1}
       className={`tab web-tab ${props.on ? 'on' : ''} ${props.dropBefore ? 'drop-before' : ''}`}
-      title={props.page?.url || title}
+      title={props.page?.url && props.page.url !== title ? `${title}\n${props.page.url}` : title}
       onClick={props.onActivate}
       {...props.menuEvents}
       onMouseDown={(e) => {
