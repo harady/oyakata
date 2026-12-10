@@ -51,6 +51,7 @@ const finishHello = join(userData, 'finish-hello')
 const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prompt')
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
 const finishHelper = join(userData, 'finish-helper')
+const sendThirdApproval = join(userData, 'send-third-approval')
 const ordinaryCompactPrompt = '/compact is a command I want to learn about'
 const usageReset = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
@@ -282,6 +283,9 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         asked.set('second-change', 'second')
         out({ method: 'item/commandExecution/requestApproval', id: 'first-command', params: { threadId, turnId: turn, itemId: 'cmd', command: 'echo first', reason: 'Check the first command' } })
         out({ method: 'item/fileChange/requestApproval', id: 'second-change', params: { threadId, turnId: turn, itemId: 'patch', reason: 'Check the second change' } })
+        await waitForSignal(${JSON.stringify(sendThirdApproval)})
+        asked.set('later-command', 'last')
+        out({ method: 'item/commandExecution/requestApproval', id: 'later-command', params: { threadId, turnId: turn, itemId: 'later', command: 'echo later', reason: 'Check the later command' } })
       } else if (text === 'run') {
         asked.set(100 + n, 'run')
         out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })
@@ -313,7 +317,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       const was = asked.get(m.id)
       asked.delete(m.id)
       if (was === 'run') await reply('Ran it: ' + m.result?.decision + '.')
-      if (was === 'second') await reply('Reviewed both requests.')
+      if (was === 'last') await reply('Reviewed the requests.')
       if (was === 'ask') await reply('You chose ' + (m.result?.answers?.color?.answers ?? []).join(', ') + '.')
       if (was.endsWith(' access')) await reply('Received the decision.')
     }
@@ -400,11 +404,21 @@ async function checkBackgroundApprovals(app, page) {
     appServers() === serverCount && !hasDecision('first-command') && !hasDecision('second-change') &&
     await approvalCard.filter({ hasText: 'Check the first command' }).isVisible() &&
     !await page.locator('.composer').getByText(/answer it in the terminal/i).count())
+  await approvalCard.getByRole('button', { name: 'Review pending requests' }).click()
+  const reviewed = approvalCard.getByRole('listitem')
+  check('the batch shows each command or change before asking for consent', await reviewed.count() === 2 &&
+    (await reviewed.first().innerText()).includes('echo first') && (await reviewed.last().innerText()).includes('Check the second change'))
   await captureWindow(app, join(shotsDir, 'codex-pending-approval.png'))
-  await approvalCard.getByRole('button', { name: 'Yes', exact: true }).click()
-  await approvalCard.filter({ hasText: 'Check the second change' }).waitFor()
+  writeFileSync(sendThirdApproval, '')
+  check('a request arriving during review is held separately', await until(() => page.evaluate(() =>
+    window.oyakata.pendingApprovals().then((open) => open.some((r) => r.followingApprovals?.some((item) => item.detail.includes('echo later')))))) &&
+    await reviewed.count() === 2)
+  await approvalCard.getByRole('button', { name: 'Allow listed requests (2)', exact: true }).click()
+  await approvalCard.filter({ hasText: 'Check the later command' }).waitFor()
+  check('the batch only approves the two listed requests', await until(() => hasDecision('first-command')?.result.decision === 'accept' &&
+    hasDecision('second-change')?.result.decision === 'accept') && !hasDecision('later-command'))
   await approvalCard.getByRole('button', { name: 'No', exact: true }).click()
-  check('the server receives each decision for its own request', await until(() => hasDecision('first-command')?.result.decision === 'accept' && hasDecision('second-change')?.result.decision === 'decline'))
+  check('the remaining request receives its own decision', await until(() => hasDecision('later-command')?.result.decision === 'decline'))
 }
 
 async function checkAdoptedHandoff() {

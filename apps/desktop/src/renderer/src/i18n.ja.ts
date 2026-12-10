@@ -1249,6 +1249,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Write access to {path}': '{path} への書き込み',
   'Reason: {reason}': '理由：{reason}',
   'Allow for this turn': 'このターンだけ許可',
+  'Review pending requests': '待っている要求をまとめて確認',
+  'Allow listed requests ({count})': '表示した{count}件を許可',
   Yes: 'はい',
   No: 'いいえ',
   Interrupted: '中断',

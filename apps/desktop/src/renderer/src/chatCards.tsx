@@ -481,6 +481,19 @@ function suggestionText(s: PermissionSuggestion): string {
   return words ? t(words.text, words.values) : t(s.label)
 }
 
+function approvalDetail(request: ApprovalRequest): string {
+  const permissions = request.turnPermissions
+  if (!permissions) return requestDetail(request, t)
+  return [
+    [
+      ...(permissions.network ? [t('Network access')] : []),
+      ...permissions.read.map((path) => t('Read access to {path}', { path })),
+      ...permissions.write.map((path) => t('Write access to {path}', { path })),
+    ].join('\n'),
+    ...(request.detail ? [t('Reason: {reason}', { reason: request.detail })] : []),
+  ].join('\n\n')
+}
+
 /**
  * A permission prompt, answered from the chat through the agent's hook. Claude Code shows
  * the same prompt in its terminal, and whichever is answered first counts; Codex shows
@@ -489,6 +502,7 @@ function suggestionText(s: PermissionSuggestion): string {
 export function ApprovalCard(props: { request: ApprovalRequest; label: string; onShowTerminal?: () => void }) {
   const { request, label } = props
   const [busy, setBusy] = useState(false)
+  const [reviewIds, setReviewIds] = useState<Set<string> | null>(null)
   const followLatest = useContext(FollowLatest)
   const reply = (a: Parameters<typeof approvals.answer>[1]) => {
     followLatest()
@@ -498,16 +512,36 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
   const oneLine = request.detail === request.summary
   const permissions = request.turnPermissions
   const permissionTitle = t('{agent} requests additional permissions', { agent: label })
-  const detail = permissions
-    ? [
-        [
-          ...(permissions.network ? [t('Network access')] : []),
-          ...permissions.read.map((path) => t('Read access to {path}', { path })),
-          ...permissions.write.map((path) => t('Write access to {path}', { path })),
-        ].join('\n'),
-        ...(request.detail ? [t('Reason: {reason}', { reason: request.detail })] : []),
-      ].join('\n\n')
-    : requestDetail(request, t)
+  const detail = approvalDetail(request)
+  const group = [request, ...(request.followingApprovals ?? [])]
+  if (reviewIds) {
+    const reviewed = group.filter((item) => reviewIds.has(item.id))
+    const allowReviewed = async () => {
+      followLatest()
+      setBusy(true)
+      try {
+        for (const item of reviewed) await approvals.answer(item, { behavior: 'allow' })
+      } finally {
+        setBusy(false)
+        setReviewIds(null)
+      }
+    }
+    return (
+      <div className="approval" role="alertdialog" aria-label={t('Review pending requests')}>
+        <b>{t('Review pending requests')}</b>
+        <ol className="approval-review">
+          {reviewed.map((item) => <li key={item.id}>
+            <b>{standIn(item.toolName, t)}</b>
+            <pre className="approval-detail">{approvalDetail(item) || standIn(item.summary, t)}</pre>
+          </li>)}
+        </ol>
+        <div className="approval-actions">
+          <button className="primary" disabled={busy} onClick={() => void allowReviewed()}>{t('Allow listed requests ({count})', { count: String(reviewed.length) })}</button>
+          <button className="mini" disabled={busy} onClick={() => setReviewIds(null)}>{t('Back')}</button>
+        </div>
+      </div>
+    )
+  }
   // The bold tool name sits inside the sentence, so the translated sentence is split at it.
   const [wantsBefore, wantsAfter] = t('{agent} wants to use {tool}', { agent: label, tool: '{tool}' }).split('{tool}')
   return (
@@ -536,6 +570,9 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
         <button className="mini" disabled={busy} onClick={() => reply({ behavior: 'deny' })}>
           {t('No')}
         </button>
+        {group.length > 1 && <button className="mini" disabled={busy} onClick={() => setReviewIds(new Set(group.map((item) => item.id)))}>
+          {t('Review pending requests')}
+        </button>}
         {props.onShowTerminal && (
           <button className="link approval-terminal" onClick={props.onShowTerminal}>
             {t('Show terminal')}

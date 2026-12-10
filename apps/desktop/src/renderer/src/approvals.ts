@@ -84,7 +84,7 @@ export function useApproval(sessionId: string, waiting: boolean): ApprovalReques
       if (reading.get(sessionId) !== token) return
       reading.delete(sessionId)
       const request = open.find((r) => r.sessionId === sessionId)
-      if (request?.id === bySession.get(sessionId)?.id) return
+      if (!request && !bySession.has(sessionId)) return
       if (request) bySession.set(sessionId, request)
       else bySession.delete(sessionId)
       changed()

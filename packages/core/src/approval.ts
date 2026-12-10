@@ -34,6 +34,8 @@ export interface ApprovalRequest {
   summary: string
   /** The full command, file or input the agent wants to use. */
   detail: string
+  /** Consecutive pending approvals in the same chat, available for the person to review together. */
+  followingApprovals?: ApprovalRequest[]
   /** Additional access, shown separately from the agent's reason. */
   turnPermissions?: TurnPermissions
   suggestions: PermissionSuggestion[]

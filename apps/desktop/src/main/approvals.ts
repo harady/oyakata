@@ -52,6 +52,19 @@ function firstPending(sessionId: string): Pending | undefined {
   for (const p of pending.values()) if (p.request.sessionId === sessionId) return p
 }
 
+function visibleRequest(sessionId: string): ApprovalRequest | undefined {
+  const first = firstPending(sessionId)?.request
+  if (!first || first.questions || first.plan !== undefined || first.answerInTerminal || !first.viaStream) return first
+  const following: ApprovalRequest[] = []
+  for (const { request } of pending.values()) {
+    if (request === first || request.sessionId !== sessionId) continue
+    // Questions and plans require their own answers, even if more approvals follow them.
+    if (request.questions || request.plan !== undefined || request.answerInTerminal || !request.viaStream) break
+    following.push(request)
+  }
+  return following.length ? { ...first, followingApprovals: following } : first
+}
+
 function removePending(id: string, sendAnswer?: (p: Pending) => void, advance = true): boolean {
   const p = pending.get(id)
   if (!p) return false
@@ -59,10 +72,10 @@ function removePending(id: string, sendAnswer?: (p: Pending) => void, advance = 
   pending.delete(id)
   clearTimeout(p.timer)
   sendAnswer?.(p)
-  if (shown) {
-    notify?.cleared(id, p.request.sessionId)
-    const next = advance && firstPending(p.request.sessionId)
-    if (next) notify?.request(next.request)
+  if (shown) notify?.cleared(id, p.request.sessionId)
+  if (advance) {
+    const next = visibleRequest(p.request.sessionId)
+    if (next) notify?.request(next)
   }
   return true
 }
@@ -115,7 +128,8 @@ export function holdStreamApproval(request: ApprovalRequest, answer: (answer: Ap
   if (!options.untilAnswered) releaseSession(request.sessionId)
   const timer = options.untilAnswered ? undefined : setTimeout(() => finish(request.id, null), HOLD_MS)
   pending.set(request.id, { request, answer, timer })
-  if (firstPending(request.sessionId)?.request.id === request.id) notify?.request(request)
+  const shown = visibleRequest(request.sessionId)
+  if (shown) notify?.request(shown)
 }
 
 /** The user clicked in the chat. False when the question was already settled. */
@@ -148,9 +162,8 @@ export function releaseAll(): void {
 
 /** Questions still open, for a window that loads after they arrived. */
 export function pendingApprovals(): ApprovalRequest[] {
-  const shown = new Map<string, ApprovalRequest>()
-  for (const { request } of pending.values()) if (!shown.has(request.sessionId)) shown.set(request.sessionId, request)
-  return [...shown.values()]
+  const sessions = new Set(Array.from(pending.values(), (p) => p.request.sessionId))
+  return Array.from(sessions, (id) => visibleRequest(id)!)
 }
 
 /** Hook events after which a session's open question has been answered. */
