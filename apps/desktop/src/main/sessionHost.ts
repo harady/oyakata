@@ -47,7 +47,7 @@ import {
   HOST_TOKEN_VAR,
   MAX_LINE,
   messageLine,
-  readMessages,
+  MessageReader,
   type FromHost,
   type HostHooks,
   type HostInfo,
@@ -272,7 +272,7 @@ function foundProcess(pid: number): HostProcess {
 }
 
 class HostConnection {
-  private rest = ''
+  private readonly reader = new MessageReader()
   private nextRid = 1
   private readonly asked = new Map<number, { id: string; source: StatusSource; done: (t: HostedTerminal | Error) => void; stopWaiting: () => void }>()
   /** Starts given up on (see SPAWN_MS): which session each was for, and when, for the log if the host answers after all. */
@@ -308,10 +308,9 @@ class HostConnection {
     })
     socket.setEncoding('utf8')
     socket.on('data', (piece: string) => {
-      const read = readMessages(this.rest, piece)
-      this.rest = read.rest
-      if (this.rest.length > MAX_LINE) socket.destroy()
-      for (const m of read.messages) this.handle(m as FromHost)
+      const messages = this.reader.read(piece)
+      if (this.reader.pending > MAX_LINE) socket.destroy()
+      for (const m of messages) this.handle(m as FromHost)
     })
     socket.on('error', () => socket.destroy())
     socket.on('close', () => this.close())
@@ -661,7 +660,7 @@ function removeNote(pid: number): void {
 /** Says hello on a socket to the host and resolves with its answer, or null. */
 function greet(socket: Socket, token: string, ms: number): Promise<Extract<FromHost, { t: 'hello' }> | null> {
   return new Promise((resolve) => {
-    let rest = ''
+    const reader = new MessageReader()
     const timer = setTimeout(() => finish(null), ms)
     const finish = (answer: Extract<FromHost, { t: 'hello' }> | null) => {
       clearTimeout(timer)
@@ -670,9 +669,7 @@ function greet(socket: Socket, token: string, ms: number): Promise<Extract<FromH
     }
     // The host says nothing more until it is asked, so nothing comes after its answer.
     const onData = (piece: string) => {
-      const read = readMessages(rest, piece)
-      rest = read.rest
-      const answer = read.messages[0] as FromHost | undefined
+      const answer = reader.read(piece)[0] as FromHost | undefined
       if (!answer) return
       finish(answer.t === 'hello' ? answer : null)
     }

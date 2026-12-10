@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto'
 import { lstat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { gitFailureLines } from '@oyakata/core'
+import { draftPrompt, gitFailureLines, parseCommitDraft, parsePullRequestDraft, type DraftKind } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, type Repo } from './changes'
 import { git } from './worktrees'
 import { createGitHubPullRequest, prepareGitHubPullRequest } from './pullRequests'
-import type { ChangesPublishState, PublishResult, PullRequestDraft, PullRequestDraftResult } from '../shared/api'
+import { sessionById } from './appState'
+import { askClaudeOnce } from './draftAgent'
+import type { ChangesPublishState, ChangesTextDraftResult, PublishResult, PullRequestDraft, PullRequestDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const active = new Set<string>()
@@ -167,5 +169,53 @@ export function publishChangesPullRequest(folder: unknown, revision: unknown, dr
     const state = await snapshot(repo)
     if (!state?.origin?.github || !state.head.oid || state.revision !== revision) return stale()
     return createGitHubPullRequest(repo.top, state.origin.github, state.head.branch, state.head.oid, input as PullRequestDraft)
+  })
+}
+
+/**
+ * A draft of the commit message, or of the pull request's title and description, written by the
+ * session's agent (Claude Code only, for now) from the changes it would commit or send. It is
+ * only text for the person to read and edit; nothing is committed or posted.
+ */
+export function draftChangesText(folder: unknown, revision: unknown, kind: unknown, sessionId: unknown, base: unknown): Promise<ChangesTextDraftResult> {
+  if ((kind !== 'commit' && kind !== 'pr') || typeof sessionId !== 'string' || typeof revision !== 'string') return Promise.resolve(failed('A draft could not be written.'))
+  const what: DraftKind = kind
+  const session = sessionById(sessionId)
+  if (session?.vendor !== 'claude') return Promise.resolve(failed('Drafts are written by Claude Code only.'))
+  if (what === 'pr' && (typeof base !== 'string' || !/^[\w][\w./-]{0,199}$/.test(base) || base.includes('..'))) return Promise.resolve(failed('A draft could not be written.'))
+  return inCheckout(folder, async (repo): Promise<ChangesTextDraftResult> => {
+    const state = await snapshot(repo)
+    if (!state) return stale()
+    const input = { kind: what, branch: state.head.branch, stat: '', diff: '', commits: undefined as string[] | undefined }
+    if (what === 'commit') {
+      if (!state.index?.files.length || hash(state.revision, state.index.fingerprint) !== revision) return stale()
+      const [stat, diff] = await Promise.all([
+        gitIn(repo, ['diff', '--cached', '--stat', '--no-ext-diff', '--no-textconv']),
+        gitIn(repo, ['diff', '--cached', '--no-ext-diff', '--no-textconv', '--no-color']),
+      ])
+      if (!stat.ok || !diff.ok) return failed('Git could not read the changes.')
+      input.stat = stat.out
+      input.diff = diff.out
+    } else {
+      if (state.revision !== revision) return stale()
+      const range = `origin/${base as string}`
+      const [stat, diff, log] = await Promise.all([
+        gitIn(repo, ['diff', '--stat', '--no-ext-diff', '--no-textconv', `${range}...HEAD`, '--']),
+        gitIn(repo, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', `${range}...HEAD`, '--']),
+        gitIn(repo, ['log', '--format=%s', '-n', '30', `${range}..HEAD`, '--']),
+      ])
+      if (!stat.ok || !diff.ok) return failed('Git could not read the changes.')
+      input.stat = stat.out
+      input.diff = diff.out
+      input.commits = log.ok ? log.out.split('\n').filter(Boolean) : undefined
+    }
+    const answer = await askClaudeOnce(draftPrompt(input), repo.top)
+    if (!answer.ok) return failed(answer.error)
+    if (what === 'commit') {
+      const message = parseCommitDraft(answer.text)
+      return message ? { ok: true, message } : failed('Claude Code did not give a draft.')
+    }
+    const pr = parsePullRequestDraft(answer.text)
+    return pr ? { ok: true, title: pr.title, body: pr.body } : failed('Claude Code did not give a draft.')
   })
 }

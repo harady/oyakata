@@ -1,6 +1,6 @@
 import type { IpcMain } from 'electron'
 import { abortGitOperation, branchChanges, changeConflict, changeDiff, changeImages, comparisonBranches, comparisonCommits, discardChangeFile, gitOperation, stageChangeFile, stageDiffHunk } from '../changes'
-import { changesPublishState, commitStagedChanges, previewChangesPullRequest, publishChangesPullRequest, pushChangesBranch } from '../changePublish'
+import { changesPublishState, commitStagedChanges, draftChangesText, previewChangesPullRequest, publishChangesPullRequest, pushChangesBranch } from '../changePublish'
 
 export function registerChangesIpc(ipcMain: IpcMain): void {
   // What a session's folder has changed (see changes.ts). Only read.
@@ -12,6 +12,7 @@ export function registerChangesIpc(ipcMain: IpcMain): void {
   ipcMain.handle('changes:push', (_e, folder, revision) => pushChangesBranch(folder, revision))
   ipcMain.handle('changes:preview-pr', (_e, folder, revision) => previewChangesPullRequest(folder, revision))
   ipcMain.handle('changes:create-pr', (_e, folder, revision, draft) => publishChangesPullRequest(folder, revision, draft))
+  ipcMain.handle('changes:draft-text', (_e, folder, revision, kind, sessionId, base) => draftChangesText(folder, revision, kind, sessionId, base))
   ipcMain.handle('changes:discard', (_e, folder, path, untracked) => discardChangeFile(folder, path, untracked))
   ipcMain.handle('changes:operation', (_e, folder) => gitOperation(folder))
   ipcMain.handle('changes:abort', (_e, folder, kind, token) => abortGitOperation(folder, kind, token))
