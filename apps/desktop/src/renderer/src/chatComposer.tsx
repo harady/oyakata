@@ -292,8 +292,8 @@ export function Composer(props: {
     : undefined
   // A message sent while the agent works waits for the turn to end, or goes into the running turn,
   // as the settings say; Ctrl+Enter does the other (see core sendWhileWorking).
-  const followUps = useFollowUps()
-  const whileWorking = (chord: boolean) => sendWhileWorking({ vendor: session.vendor, status, appServer: codex, followUps, chord })
+  const followUpsChosen = useFollowUps()
+  const whileWorking = (chord: boolean) => sendWhileWorking({ vendor: session.vendor, status, appServer: codex, followUps: followUpsChosen, chord })
   // An agent takes a message sent mid-turn into its own queue and gives none back, so the app keeps
   // one that waits until the turn ends (Codex's app server keeps its own follow-ups, edited below).
   const hold = (into: boolean) => !codex && !into && (status === 'working' || status === 'needs-approval') &&
