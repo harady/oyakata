@@ -36,6 +36,9 @@ test('a session idle since a reset repeats old numbers, which are not news', () 
   assert.equal(claudeReadingIsNew(reading(4, NOW), undefined, week(95), NOW + 60_000, NOW), false)
   // ...a stale one, or none, does not.
   assert.equal(claudeReadingIsNew(reading(4, NOW), undefined, week(95), NOW + CLAUDE_READING_FRESH_MS + 1, NOW), true)
+  // After a start no session has spoken yet (spokeAt 0): the reading kept from the last minutes stays; an old one does not.
+  assert.equal(claudeReadingIsNew(reading(4, NOW), undefined, week(95), NOW + 60_000, 0), false)
+  assert.equal(claudeReadingIsNew(reading(4, NOW), undefined, week(95), NOW + CLAUDE_READING_FRESH_MS + 1, 0), true)
   assert.equal(claudeReadingIsNew(undefined, undefined, week(95), NOW, 0), true)
   assert.equal(claudeReadingIsNew({ vendor: 'claude', state: 'waiting', windows: [], readAt: NOW }, undefined, week(95), NOW, NOW), true)
 })

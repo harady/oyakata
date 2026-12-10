@@ -115,7 +115,7 @@ export function claudeReadingIsNew(
   const same = (a: UsageWindow[], b: UsageWindow[]) => JSON.stringify(a) === JSON.stringify(b)
   if (sessionLast) return !same(sessionLast, next)
   if (!current || current.state !== 'ok') return true
-  return same(current.windows, next) || now - spokeAt > CLAUDE_READING_FRESH_MS
+  return same(current.windows, next) || now - Math.max(spokeAt, current.readAt) > CLAUDE_READING_FRESH_MS
 }
 
 /** Plan names Codex reports, as people know them. */
