@@ -9,6 +9,7 @@ import { allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, typ
 import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
+import { answerSecret, pendingSecrets } from '../secrets'
 import { appState, keepState, savedSettings, statePath } from '../appState'
 import { saveAttachment } from '../attachments'
 import { clearUnread, setUnread } from '../attention'
@@ -532,6 +533,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('claude:names', () => currentClaudeNames())
   ipcMain.handle('codex:names', () => currentCodexNames())
   ipcMain.handle('approval:pending', () => pendingApprovals())
+  // The value of a secret goes by this channel and no other: to the file, never to a reply or a log.
+  ipcMain.handle('secret:pending', () => pendingSecrets())
+  ipcMain.handle('secret:answer', (_e, id: unknown, value: unknown) => answerSecret(id, value))
   ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
   // Escape or Ctrl+C in the terminal declined the prompt there.
   ipcMain.on('approval:release', (_e, sessionId: string) => releaseSession(sessionId, { hooksOnly: true }))

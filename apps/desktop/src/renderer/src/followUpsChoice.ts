@@ -5,7 +5,8 @@ import { useSyncExternalStore } from 'react'
 import type { FollowUps } from '@oyakata/core'
 import { createListeners } from './listeners'
 
-let current: FollowUps = 'queue'
+// As when nothing is chosen, until the settings are read: each agent's own way.
+let current: FollowUps = 'agent'
 const listeners = createListeners()
 
 /** Set by the app as the settings are read and changed. */
