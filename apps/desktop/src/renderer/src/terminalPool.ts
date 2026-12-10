@@ -40,7 +40,7 @@ export { typeMail, mailNotTypedWhy } from './terminalMail'
 export { looksAfter, inputWithin } from './terminalState'
 export type { Appearance } from './terminalAppearance'
 import { dispose } from './terminalLifecycle'
-export { approvalAnswered, askCodexSideQuestion, cancelCodexSideQuestion, exitError, isStreamSession, refusedForMissingFolder, attach, canOpenTerminalWindow, openTerminalWindow, startHidden, startInTurn, prepareCommandShell, onSetupDone, runSetup, retrySetup, startWithoutSetup, detach, showSession, restart, restartAfterTurn, continueInChat, onStartOptions, onVendorSession, dispose, setFolderTrustSaver, needsFolderTrust, trustFolderAndStart } from './terminalLifecycle'
+export { approvalAnswered, askCodexSideQuestion, cancelCodexSideQuestion, exitError, isStreamSession, refusedForMissingFolder, attach, canOpenTerminalWindow, openTerminalWindow, canResetTerminal, resetTerminal, startHidden, startInTurn, prepareCommandShell, onSetupDone, runSetup, retrySetup, startWithoutSetup, detach, showSession, restart, restartAfterTurn, continueInChat, onStartOptions, onVendorSession, dispose, setFolderTrustSaver, needsFolderTrust, trustFolderAndStart } from './terminalLifecycle'
 
 /** Applies the theme, text, lines kept and cursor to every terminal, shown or parked. */
 export function setAppearance(next: Appearance): void {

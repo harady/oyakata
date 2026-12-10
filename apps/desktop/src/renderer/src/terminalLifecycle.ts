@@ -449,6 +449,34 @@ export function canOpenTerminalWindow(id: string): boolean {
   return !!d.detached || (!!d.host.parentElement && d.host.parentElement !== currentPool())
 }
 
+/** A terminal that is drawn and running: the one the Reset terminal entry applies to (a chat has none). */
+export function canResetTerminal(id: string): boolean {
+  const e = entries.get(id)
+  const d = e?.drawing
+  return !!e && !!d?.opened && !e.stream && e.status !== 'exited' && e.status !== 'not-started' && !replaying(d)
+}
+
+/**
+ * Puts a terminal back to a clean state: the input modes a program left on (mouse reporting, a
+ * different screen, a hidden or odd cursor) are cleared, and the agent is asked to draw again by
+ * a one-column size change and back. The conversation and the agent keep running.
+ */
+export function resetTerminal(id: string): void {
+  const d = entries.get(id)?.drawing
+  if (!d || !canResetTerminal(id)) return
+  d.term.reset()
+  const { cols, rows } = d.term
+  if (cols > 2) {
+    window.oyakata.resize(id, cols - 1, rows)
+    // Two size changes in a row can reach the program as one, which sees no change: let it see the first.
+    setTimeout(() => {
+      if (entries.get(id)?.drawing === d) window.oyakata.resize(id, d.term.cols, d.term.rows)
+    }, RESET_REDRAW_MS)
+  }
+  d.term.focus()
+}
+const RESET_REDRAW_MS = 100
+
 function moveTerminalDrawing(d: Drawing, container: HTMLElement): void {
   // Moving a focused element can schedule another frame as it loses focus. Cancel the old
   // window's queued frame after the move, while xterm still uses that window to cancel it.
