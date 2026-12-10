@@ -833,6 +833,7 @@ export function Pane(props: {
           }}
           onContinueIn={(form) => props.onContinueIn(menuSession, form)}
           onQuickCommands={menuSession.draft || !menuSession.cwd ? undefined : () => props.onQuickCommands(menuSession.id, tabMenu)}
+          onResetTerminal={!menuSession.draft && (menuSession.view ?? 'terminal') === 'terminal' && terminals.canResetTerminal(menuSession.id) ? () => terminals.resetTerminal(menuSession.id) : undefined}
           onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
           onOpenTerminalWindow={menuSession.id === shownId && terminals.canOpenTerminalWindow(menuSession.id) ? () => terminals.openTerminalWindow(menuSession) : undefined}
           onOpenShell={menuSession.draft || !menuSession.cwd ? undefined : (side) => props.onOpenShell(menuSession.id, side)}

@@ -40,6 +40,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 
 - In a terminal, Ctrl+F searches its output, and Ctrl+click opens a web address or a file it names (a file that could run is only shown in its folder).
 - On Windows, Ctrl+C in a terminal copies the selected text, and with nothing selected it interrupts the running program.
+- A terminal whose mouse or keys act oddly (a program that crashed can leave input modes on) is put right from the tab's right-click menu, **Terminal → Reset terminal**: the modes are cleared and the program is asked to draw again, while the agent and its conversation keep running.
 
 ## Git and GitHub
 

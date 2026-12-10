@@ -526,6 +526,8 @@ export function TabMenu(props: {
   handOffTargets?: readonly { id: VendorId; label: string }[]
   onHandOff?: (vendor: VendorId) => void
   onQuickCommands?: () => void
+  /** Clears the input modes a program left on in this terminal and has it draw again; unset when it shows no terminal. */
+  onResetTerminal?: () => void
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -635,7 +637,7 @@ export function TabMenu(props: {
           </MenuSub>
         )}
         {!props.session.draft && <OpenInItems folder={props.session.cwd} pick={pick} />}
-        {(props.onOpenTerminalWindow || props.onOpenShell || props.onQuickCommands) && (
+        {(props.onOpenTerminalWindow || props.onOpenShell || props.onQuickCommands || props.onResetTerminal) && (
           <MenuSub label={t('Terminal')}>
             {props.onOpenTerminalWindow && <MenuItem label={t('Open terminal in new window')} onPick={pick(props.onOpenTerminalWindow)} />}
             {props.onOpenShell && <MenuItem label={t('Open terminal here')} onPick={pick(() => props.onOpenShell?.())} />}
@@ -646,6 +648,13 @@ export function TabMenu(props: {
               </>
             )}
             {props.onQuickCommands && <MenuItem label={t('Quick commands…')} onPick={pick(props.onQuickCommands)} />}
+            {props.onResetTerminal && (
+              <MenuItem
+                label={t('Reset terminal')}
+                detail={t('Use it when the mouse or keys act oddly. The agent keeps running.')}
+                onPick={pick(props.onResetTerminal)}
+              />
+            )}
           </MenuSub>
         )}
         <hr />

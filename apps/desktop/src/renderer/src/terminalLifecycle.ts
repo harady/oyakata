@@ -452,6 +452,41 @@ export function canOpenTerminalWindow(id: string): boolean {
   return !!d.detached || (!!d.host.parentElement && d.host.parentElement !== currentPool())
 }
 
+/** A terminal that is drawn and running: the one the Reset terminal entry applies to (a chat has none). */
+export function canResetTerminal(id: string): boolean {
+  const e = entries.get(id)
+  const d = e?.drawing
+  return !!e && !!d?.opened && !e.stream && e.status !== 'exited' && e.status !== 'not-started' && !replaying(d)
+}
+
+/**
+ * What a program that crashed can leave on: mouse reporting (each kind and encoding), focus
+ * reports, the other screen, bracketed paste and application cursor keys, turned off one by one;
+ * then the cursor shown, and a soft reset (DECSTR) for the rest. The output kept so far stays.
+ */
+const INPUT_MODES_OFF = [1000, 1001, 1002, 1003, 1004, 1005, 1006, 1015, 1016, 1047, 1049, 47, 2004, 1]
+  .map((mode) => `\x1b[?${mode}l`).join('') + '\x1b[?25h\x1b>\x1b[!p'
+
+/**
+ * Puts a terminal's input back to normal: the modes above are cleared, and the agent is asked to
+ * draw again by a one-column size change and back. The conversation and the agent keep running.
+ */
+export function resetTerminal(id: string): void {
+  const d = entries.get(id)?.drawing
+  if (!d || !canResetTerminal(id)) return
+  d.term.write(INPUT_MODES_OFF)
+  const { cols, rows } = d.term
+  if (cols > 2) {
+    window.oyakata.resize(id, cols - 1, rows)
+    // Two size changes in a row can reach the program as one, which sees no change: let it see the first.
+    setTimeout(() => {
+      if (entries.get(id)?.drawing === d) window.oyakata.resize(id, d.term.cols, d.term.rows)
+    }, RESET_REDRAW_MS)
+  }
+  d.term.focus()
+}
+const RESET_REDRAW_MS = 100
+
 function moveTerminalDrawing(d: Drawing, container: HTMLElement): void {
   // Moving a focused element can schedule another frame as it loses focus. Cancel the old
   // window's queued frame after the move, while xterm still uses that window to cancel it.
