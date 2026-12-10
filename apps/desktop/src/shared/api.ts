@@ -161,6 +161,23 @@ export interface ArchivedWorktreeCandidate {
   head: string
 }
 
+/** An archived worktree that is old enough to clean up but is kept, and what keeps it. */
+export interface KeptArchivedWorktree {
+  id: string
+  title: string
+  branch: string
+  path: string
+  reason: 'changes' | 'unpushed' | 'moved' | 'other'
+}
+
+/** One worktree a manual cleanup removed, or tried to and kept. */
+export interface WorktreeCleanupRecord {
+  at: number
+  title: string
+  branch: string
+  removed: boolean
+}
+
 /**
  * A session's worktree taken away: its branch deleted, kept (it has commits merged nowhere),
  * or gone already. Not done when the worktree has changes not committed, unless asked.
@@ -711,6 +728,8 @@ export interface OyakataApi {
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
   archivedWorktreeCandidates(): Promise<ArchivedWorktreeCandidate[]>
   cleanArchivedWorktree(id: string, head: string): Promise<boolean>
+  /** The worktrees ready to clean up, those kept with the reason, and what earlier cleanups did. */
+  archivedWorktreeReport(): Promise<{ ready: ArchivedWorktreeCandidate[]; kept: KeptArchivedWorktree[]; records: WorktreeCleanupRecord[] }>
   worktreeHasChanges(root: string, path: string): Promise<boolean>
   /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
   makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }>
