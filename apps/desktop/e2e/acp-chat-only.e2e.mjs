@@ -244,10 +244,15 @@ try {
   check('and its status is done again', await idle(page))
   await page.screenshot({ path: join(shotsDir, 'acp-chat-only.png') })
 
+  const longReplies = async () => (await list.innerText()).split('Thinking for a long while').length
+  const startLongTurn = async () => {
+    const before = await longReplies()
+    await box.fill('slow')
+    await box.press('Enter')
+    check('a new long turn is active', await until(async () => (await longReplies()) > before))
+  }
   // A message typed while a turn runs is kept by the app: it can be cancelled, and goes when the turn ends.
-  await box.fill('slow')
-  await box.press('Enter')
-  await until(async () => (await list.innerText()).includes('Thinking for a long while'))
+  await startLongTurn()
   const queuedCards = page.locator('.chat-sent-card')
   await box.fill('dropme')
   await box.press('Enter')
@@ -267,10 +272,62 @@ try {
   await queuedCards.first().getByRole('button', { name: 'Save' }).click()
   await queuedCards.first().locator('.chat-sent-now').click()
   check('Send now stops the turn', await until(() => sent().filter((m) => m.method === 'session/cancel').length >= 2))
-  check('the agent answers both queued messages', await until(async () => (await list.innerText()).includes('Got it: later.')))
+  check('the agent answers the edited messages in display order', await until(async () => {
+    const transcript = await list.innerText()
+    const first = transcript.indexOf('Got it: next.')
+    return first >= 0 && transcript.indexOf('Got it: later.') > first
+  }))
   const queuedPrompts = sent().filter((m) => m.method === 'session/prompt').flatMap((m) => m.params.prompt.map((p) => p.text))
     .filter((text) => ['dropme', 'next draft', 'next', 'later'].includes(text))
   check('only the saved texts go, once each in the chosen order', JSON.stringify(queuedPrompts) === JSON.stringify(['next', 'later']), JSON.stringify(queuedPrompts))
+  check('Send now hides the interruption and marks the message as sent now',
+    (await list.locator('.chat-notice', { hasText: 'Interrupted' }).count()) === 1 &&
+    (await list.locator('.chat-user.sent-now', { hasText: 'next' }).count()) === 1)
+  await idle(page)
+
+  // Two messages queued mid-turn go one turn at a time, and a mid-turn attachment queues without splitting the reply.
+  await startLongTurn()
+  await box.fill('queued one')
+  await box.press('Enter')
+  await box.fill('queued two')
+  await box.press('Enter')
+  await queuedCards.filter({ hasText: 'queued two' }).waitFor()
+  check('multiple mid-turn text messages stay queued until the turn ends',
+    !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'queued one' || p.text === 'queued two')))
+  await page.locator('.composer .stop').click()
+  await until(() => sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'queued one')))
+  await until(async () => (await list.innerText()).includes('Got it: queued one.'))
+  // Second queued message must not start before the first finishes.
+  await until(async () => (await list.innerText()).includes('Got it: queued two.'))
+  const orderText = await list.innerText()
+  const q1At = orderText.indexOf('queued one')
+  const r1At = orderText.indexOf('Got it: queued one.')
+  const q2At = orderText.indexOf('queued two')
+  const r2At = orderText.indexOf('Got it: queued two.')
+  check('multiple queued messages run in turn order without overlapping',
+    q1At >= 0 && q1At < r1At && r1At < q2At && q2At < r2At, orderText.slice(-300))
+  await idle(page)
+
+  // A message with an image attached mid-turn queues behind the running turn instead of splitting it.
+  await startLongTurn()
+  await page.evaluate((b64) => {
+    const dt = new DataTransfer()
+    dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'mid.png', { type: 'image/png' }))
+    document.querySelector('.composer textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+  }, PIXEL)
+  await page.locator('.composer-attachments .attachment img').waitFor({ timeout: 5000 })
+  await box.fill('attached mid-turn')
+  await box.press('Enter')
+  await queuedCards.filter({ hasText: 'attached mid-turn' }).waitFor()
+  check('a mid-turn message with an attachment shows as queued and does not send yet',
+    !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'attached mid-turn')) &&
+    (await list.locator('.chat-user', { hasText: 'attached mid-turn' }).count()) === 0)
+  await queuedCards.filter({ hasText: 'attached mid-turn' }).locator('.chat-sent-now').click()
+  check('Send now on a queued attachment message runs it next and gets its reply',
+    await until(async () => (await list.innerText()).includes('Got it: attached mid-turn.')))
+  check('the attachment message sent now is marked Sent now without showing Interrupted',
+    (await list.locator('.chat-notice', { hasText: 'Interrupted' }).count()) === 2 &&
+    (await list.locator('.chat-user.sent-now', { hasText: 'attached mid-turn' }).count()) === 1)
   await idle(page)
 
   // Options changed in a turn: a mode the agent takes as it runs goes at once; never asking, a flag
@@ -278,7 +335,6 @@ try {
   const runsBefore = runs().length
   const cancels = () => sent().filter((m) => m.method === 'session/cancel').length
   const cancelsBefore = cancels()
-  const longReplies = async () => (await list.innerText()).split('Thinking for a long while').length
   const longBefore = await longReplies()
   await box.fill('slow')
   await box.press('Enter')
@@ -334,6 +390,15 @@ try {
   await page.waitForSelector('.chat', { timeout: 40000 })
   check('started again, it loads its session', await until(() => sent().some((m) => m.method === 'session/load' && m.params.sessionId === SESSION)))
   check('and the chat shows what came before', await until(async () => (await page.locator('.chat-list').innerText()).includes('This reply came in chunks.')), await page.locator('.chat-list').innerText().catch(() => ''))
+  const reloadedText = await page.locator('.chat-list').innerText()
+  const rq1 = reloadedText.indexOf('queued one')
+  const rr1 = reloadedText.indexOf('Got it: queued one.')
+  const rq2 = reloadedText.indexOf('queued two')
+  const rr2 = reloadedText.indexOf('Got it: queued two.')
+  const ra = reloadedText.indexOf('attached mid-turn')
+  const rra = reloadedText.indexOf('Got it: attached mid-turn.')
+  check('reopening preserves the exact order of mid-turn queued and attached messages',
+    rq1 >= 0 && rq1 < rr1 && rr1 < rq2 && rq2 < rr2 && rr2 < ra && ra < rra)
 } finally {
   await app.close().catch(() => {})
 }

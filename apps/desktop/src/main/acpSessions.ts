@@ -46,9 +46,9 @@ import {
   type ChatItem,
   type CommandItem,
 } from '@oyakata/core'
-import { holdStreamApproval, releaseSession } from './approvals'
-import { acpImageAddresses } from './chatImages'
-import type { Terminal } from './sessionHost'
+import { holdStreamApproval, releaseSession } from './approvals.ts'
+import { acpImageAddresses } from './chatImages.ts'
+import type { Terminal } from './sessionHost.ts'
 
 interface AcpSession {
   p: Terminal
@@ -67,6 +67,7 @@ interface AcpSession {
   watchers: Map<string, Watcher>
   /** The slash commands the agent said it takes (see acpCommands); until it says, none. */
   commands: CommandItem[]
+  onQueued?: (pending: boolean) => void
   flush: ReturnType<typeof setTimeout> | null
 }
 
@@ -125,6 +126,8 @@ export interface AcpCallbacks {
   onInfo: (info: AgentInfo) => void
   /** The agent said which slash commands it takes (the whole list). */
   onCommands: (commands: CommandItem[]) => void
+  /** Whether any messages wait in the main-process queue (keeps the composer card from timing out). */
+  onQueued?: (pending: boolean) => void
   onFailed: (message: string) => void
 }
 
@@ -147,7 +150,7 @@ function tell(s: AcpSession): void {
 
 /** A session's ACP agent started: returns what to do with what it prints. */
 export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: AcpCallbacks): (data: string) => void {
-  const s: AcpSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, watchers: new Map(), commands: [], flush: null }
+  const s: AcpSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, watchers: new Map(), commands: [], onQueued: on.onQueued, flush: null }
   for (const [key, send] of waitingWatchers.get(sessionId) ?? []) s.watchers.set(key, { send, sent: [] })
   waitingWatchers.delete(sessionId)
   sessions.set(sessionId, s)
@@ -157,6 +160,14 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     s.answers.set(id, then)
     write(line(id))
   }
+  const drainQueue = (): boolean => {
+    if (!s.acpSessionId || s.turn) return false
+    const next = s.queued.shift()
+    if (!next) return false
+    if (!s.queued.length) s.onQueued?.(false)
+    prompt(sessionId, next.text, next.images)
+    return true
+  }
   const opened = (acpSessionId: string) => {
     const go = () => {
       s.acpSessionId = acpSessionId
@@ -164,7 +175,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
       // The model and effort, told before any prompt (the agent reads its lines in order). An
       // answer that refuses one is let be: the session goes on with what the agent has.
       for (const c of start.config ?? []) request((id) => acpSetConfigLine(id, acpSessionId, c.configId, c.value), () => {})
-      for (const m of s.queued.splice(0)) prompt(sessionId, m.text, m.images)
+      drainQueue()
     }
     // Until the mode is set, prompts stay queued: the first message must not run in the
     // agent's own default (Antigravity's chat starts by asking).
@@ -199,8 +210,11 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     },
   )
   promptOf.set(sessionId, (text, images) => {
-    if (!s.acpSessionId) {
+    // ACP runs one session/prompt turn at a time: queue mid-turn or pre-open sends so the live chat
+    // and the agent's own history keep the same turn order.
+    if (!s.acpSessionId || s.turn) {
       s.queued.push({ text, images })
+      if (s.queued.length === 1) s.onQueued?.(true)
       return
     }
     s.chat = acpChatUserMessage(s.chat, text, images, Date.now())
@@ -217,7 +231,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
         tell(s)
         // What the turn asked and was not answered goes with it.
         releaseSession(sessionId)
-        on.onStatus(end)
+        if (!drainQueue()) on.onStatus(end)
       },
     )
   })
@@ -275,9 +289,12 @@ export function acpEnded(sessionId: string, p: Terminal): void {
   const s = sessions.get(sessionId)
   if (s?.p !== p) return
   if (s.flush) clearTimeout(s.flush)
+  const hadQueued = s.queued.length > 0
+  s.queued.length = 0
   sessions.delete(sessionId)
   promptOf.delete(sessionId)
   releaseSession(sessionId)
+  if (hadQueued) s.onQueued?.(false)
 }
 
 function imageData(path: string): string | null {

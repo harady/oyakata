@@ -1,0 +1,155 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import type { ChatEntry } from '@oyakata/core'
+import { acpCancel, acpEnded, acpSend, acpStarted, acpWatch } from './main/acpSessions.ts'
+import type { Terminal } from './main/sessionHost.ts'
+
+function fakeTerminal() {
+  const written: string[] = []
+  const terminal = {
+    pid: 1,
+    write: (data: string) => {
+      written.push(data)
+    },
+    resize: () => {},
+    kill: () => {},
+    onData: () => {},
+    onExit: () => {},
+    onStatus: () => {},
+    statusHook: () => {},
+    approvalAnswered: () => {},
+    replay: () => true,
+  } as unknown as Terminal
+  const sent = () => written.flatMap((chunk) => chunk.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>))
+  return { terminal, sent }
+}
+
+const rpc = (o: Record<string, unknown>) => JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n'
+
+test('mid-turn sends queue behind the active turn, notify queued state, and keep turn order', async () => {
+  const { terminal, sent } = fakeTerminal()
+  const statuses: string[] = []
+  const queuedEvents: boolean[] = []
+  const watched: { entries: ChatEntry[]; reset: boolean }[] = []
+
+  const feed = acpStarted('s_queue', terminal, { cwd: '/repo', version: '0.1.0' }, {
+    onSession: () => {},
+    onStatus: (e) => statuses.push(e.name),
+    onInfo: () => {},
+    onCommands: () => {},
+    onQueued: (pending) => queuedEvents.push(pending),
+    onFailed: (m) => assert.fail(`unexpected failure: ${m}`),
+  })
+  acpWatch('s_queue', 'win-1', (entries, reset) => watched.push({ entries, reset }))
+
+  // Complete initialize and session/new.
+  const initId = sent().find((m) => m.method === 'initialize')!.id as number
+  feed(rpc({ id: initId, result: { protocolVersion: 1 } }))
+  const newId = sent().find((m) => m.method === 'session/new')!.id as number
+  feed(rpc({ id: newId, result: { sessionId: 'acp-1' } }))
+
+  // First turn starts immediately.
+  assert.equal(acpSend('s_queue', 'first', []), true)
+  const prompts1 = sent().filter((m) => m.method === 'session/prompt')
+  assert.equal(prompts1.length, 1)
+  const p1Id = prompts1[0]!.id as number
+
+  // Agent streams part of reply 1.
+  feed(rpc({ method: 'session/update', params: { sessionId: 'acp-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'part 1 ' } } } }))
+
+  // Two messages arrive mid-turn: both must queue without sending session/prompt yet or splitting reply 1.
+  assert.equal(acpSend('s_queue', 'second', []), true)
+  assert.equal(acpSend('s_queue', 'third', []), true)
+  assert.deepEqual(queuedEvents, [true])
+  assert.equal(sent().filter((m) => m.method === 'session/prompt').length, 1)
+
+  // Finish reply 1.
+  feed(rpc({ method: 'session/update', params: { sessionId: 'acp-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'part 2' } } } }))
+  feed(rpc({ id: p1Id, result: { stopReason: 'end_turn' } }))
+
+  // Turn 2 ("second") starts immediately after turn 1, keeping status active and queued=true (because "third" remains).
+  assert.deepEqual(queuedEvents, [true])
+  assert.deepEqual(statuses, ['UserPromptSubmit', 'UserPromptSubmit'])
+  const prompts2 = sent().filter((m) => m.method === 'session/prompt')
+  assert.equal(prompts2.length, 2)
+  assert.deepEqual(prompts2[1]!.params, { sessionId: 'acp-1', prompt: [{ type: 'text', text: 'second' }] })
+  const p2Id = prompts2[1]!.id as number
+
+  feed(rpc({ method: 'session/update', params: { sessionId: 'acp-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'reply 2' } } } }))
+  feed(rpc({ id: p2Id, result: { stopReason: 'end_turn' } }))
+
+  // Turn 3 ("third") starts and drains the queue (queued=false).
+  assert.deepEqual(queuedEvents, [true, false])
+  const prompts3 = sent().filter((m) => m.method === 'session/prompt')
+  assert.equal(prompts3.length, 3)
+  const p3Id = prompts3[2]!.id as number
+  feed(rpc({ method: 'session/update', params: { sessionId: 'acp-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'reply 3' } } } }))
+  feed(rpc({ id: p3Id, result: { stopReason: 'end_turn' } }))
+
+  assert.deepEqual(statuses, ['UserPromptSubmit', 'UserPromptSubmit', 'UserPromptSubmit', 'Stop'])
+
+  await new Promise((r) => setTimeout(r, 200))
+  // Re-attach watcher to snapshot the full chat items in order.
+  let snapshot: ChatEntry[] = []
+  acpWatch('s_queue', 'win-2', (entries) => { snapshot = entries })
+  assert.deepEqual(
+    snapshot.map((item) => ('text' in item ? `${item.kind}:${item.text}` : item.kind)),
+    ['user:first', 'text:part 1 part 2', 'user:second', 'text:reply 2', 'user:third', 'text:reply 3'],
+  )
+  assert.ok(watched.length > 0)
+
+  acpEnded('s_queue', terminal)
+})
+
+test('pre-open queued messages run one turn at a time, and cancelling a turn drains the next queued message', () => {
+  const { terminal, sent } = fakeTerminal()
+  const queuedEvents: boolean[] = []
+
+  const feed = acpStarted('s_pre', terminal, { cwd: '/repo', version: '0.1.0' }, {
+    onSession: () => {},
+    onStatus: () => {},
+    onInfo: () => {},
+    onCommands: () => {},
+    onQueued: (pending) => queuedEvents.push(pending),
+    onFailed: (m) => assert.fail(`unexpected failure: ${m}`),
+  })
+
+  // Queue two messages before the ACP session opens.
+  assert.equal(acpSend('s_pre', 'first', []), true)
+  assert.equal(acpSend('s_pre', 'second', []), true)
+  assert.deepEqual(queuedEvents, [true])
+  assert.equal(sent().filter((m) => m.method === 'session/prompt').length, 0)
+
+  const initId = sent().find((m) => m.method === 'initialize')!.id as number
+  feed(rpc({ id: initId, result: { protocolVersion: 1 } }))
+  const newId = sent().find((m) => m.method === 'session/new')!.id as number
+  feed(rpc({ id: newId, result: { sessionId: 'acp-2' } }))
+
+  // Only "first" starts when opened; "second" stays queued until turn 1 finishes or is cancelled.
+  const prompts1 = sent().filter((m) => m.method === 'session/prompt')
+  assert.equal(prompts1.length, 1)
+  assert.deepEqual(queuedEvents, [true])
+
+  // Cancel turn 1 (as Send now does): "second" drains immediately after turn 1 resolves cancelled.
+  assert.equal(acpCancel('s_pre'), true)
+  assert.equal(sent().some((m) => m.method === 'session/cancel'), true)
+  feed(rpc({ id: prompts1[0]!.id, result: { stopReason: 'cancelled' } }))
+
+  assert.deepEqual(queuedEvents, [true, false])
+  const prompts2 = sent().filter((m) => m.method === 'session/prompt')
+  assert.equal(prompts2.length, 2)
+  assert.deepEqual(prompts2[1]!.params, { sessionId: 'acp-2', prompt: [{ type: 'text', text: 'second' }] })
+
+  let snapshot: ChatEntry[] = []
+  acpWatch('s_pre', 'win-1', (entries) => { snapshot = entries })
+  assert.deepEqual(
+    snapshot.map((item) => ('text' in item ? `${item.kind}:${item.text}` : item.kind)),
+    ['user:first', 'notice:Interrupted', 'user:second'],
+  )
+
+  // Queue another message while turn 2 runs, then end the process: queued state clears cleanly.
+  assert.equal(acpSend('s_pre', 'third', []), true)
+  assert.deepEqual(queuedEvents, [true, false, true])
+  acpEnded('s_pre', terminal)
+  assert.deepEqual(queuedEvents, [true, false, true, false])
+})
