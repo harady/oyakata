@@ -28,6 +28,9 @@ const local = join(userData, 'local')
 const worktree = join(userData, 'worktree')
 const work = join(local, 'project')
 const destination = join(worktree, 'project')
+const helperFolder = join(userData, 'helper')
+const callerUrl = join(userData, 'caller-url')
+mkdirSync(helperFolder)
 mkdirSync(work, { recursive: true })
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgSign=false', ...args], { cwd, windowsHide: true, encoding: 'utf8' }).trim()
 writeFileSync(join(work, 'tracked.txt'), 'example\n')
@@ -85,7 +88,7 @@ if (!args.includes('app-server')) {
 const dir = join(process.env.CODEX_HOME, 'sessions', '2026', '11', '30')
 mkdirSync(dir, { recursive: true })
 const rollout = (id) => join(dir, 'rollout-2026-11-30T09-00-00-' + id + '.jsonl')
-let threadId = '${THREAD}'
+let threadId = process.cwd() === ${JSON.stringify(helperFolder)} ? randomUUID() : '${THREAD}'
 let file = rollout(threadId)
 const record = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload }) + '\\n')
 const recordEvent = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload }) + '\\n')
@@ -128,6 +131,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
     else if (m.method === 'account/read') out({ id: m.id, result: { account: { type: 'chatgpt' } } })
     else if (m.method === 'account/rateLimits/read') out({ id: m.id, result: { rateLimits: rateLimits(10) } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') {
+      if (process.env.OYAKATA_SESSION_ID === 's_codex') writeFileSync(${JSON.stringify(callerUrl)}, process.env.OYAKATA_CLI_URL)
       if (m.method === 'thread/resume') {
         threadId = m.params.threadId
         file = rollout(threadId)
@@ -136,7 +140,8 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         await new Promise((r) => setTimeout(r, 350))
         out({ id: m.id, result: { thread: { id: threadId, cwd: ${JSON.stringify(work)} } } })
       } else {
-        out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'stand-in' } })
+        const sandbox = { 'workspace-write': 'workspaceWrite', 'read-only': 'readOnly', 'danger-full-access': 'dangerFullAccess' }
+        out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'stand-in', sandbox: { type: sandbox[m.params.sandbox] ?? 'workspaceWrite' }, approvalPolicy: m.params.approvalPolicy ?? 'on-request' } })
       }
     } else if (m.method === 'thread/read') {
       const active = turn || existsSync(${JSON.stringify(activeOnRead)})
@@ -271,6 +276,11 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         out({ method: 'turn/completed', params: { threadId: 'agent-thread-1', turn: { id: 'agent-turn-1', rootTurnId: turn, status: 'completed', error: null } } })
         item('started', { ...agent, id: 'done-1', kind: 'completed' })
         await reply('Started them.')
+      } else if (text === 'review two changes') {
+        asked.set('first-command', 'first')
+        asked.set('second-change', 'second')
+        out({ method: 'item/commandExecution/requestApproval', id: 'first-command', params: { threadId, turnId: turn, itemId: 'cmd', command: 'echo first', reason: 'Check the first command' } })
+        out({ method: 'item/fileChange/requestApproval', id: 'second-change', params: { threadId, turnId: turn, itemId: 'patch', reason: 'Check the second change' } })
       } else if (text === 'run') {
         asked.set(100 + n, 'run')
         out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })
@@ -302,6 +312,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       const was = asked.get(m.id)
       asked.delete(m.id)
       if (was === 'run') await reply('Ran it: ' + m.result?.decision + '.')
+      if (was === 'second') await reply('Reviewed both requests.')
       if (was === 'ask') await reply('You chose ' + (m.result?.answers?.color?.answers ?? []).join(', ') + '.')
       if (was.endsWith(' access')) await reply('Received the decision.')
     }
@@ -361,6 +372,30 @@ const sent = () => (existsSync(sentLog) ? readFileSync(sentLog, 'utf8').trim().s
 // The short-lived usage reader also starts app-server, with the client version "0".
 const appServers = () => sent().filter((m) => m.method === 'initialize' && m.params.clientInfo.version !== '0').length
 const settled = (page) => until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+
+async function checkBackgroundApprovals(page) {
+  // Start a background chat as the CLI does, with no explicit permission mode. Its two pending
+  // requests should still be there when the person switches to its tab.
+  const chip = page.locator('.pane .permission-chip')
+  const started = await fetch(readFileSync(callerUrl, 'utf8'), {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ args: ['session', 'new', '--agent', 'codex', '--view', 'chat', '--cwd', helperFolder, '--name', 'Review helper', '--message', 'review two changes'] }),
+  }).then((r) => r.json())
+  check('the CLI says which mode the new chat was given', started.ok && started.message.includes('(Codex, Workspace)'), started.message)
+  check('the helper starts in that workspace mode', await until(() => sent().some((m) => m.method === 'thread/start' && m.params.cwd === helperFolder && m.params.sandbox === 'workspace-write' && m.params.approvalPolicy === 'on-request')))
+  const hasDecision = (id) => sent().find((m) => m.id === id && m.result?.decision)
+  const helperTab = page.locator('.pane .tab', { hasText: 'Review helper' })
+  check('its approval is pending while the caller stays visible', await until(async () =>
+    (await page.evaluate(() => window.oyakata.pendingApprovals())).some((r) => r.detail.includes('Check the first command'))) && !await helperTab.evaluate((el) => el.classList.contains('on')))
+  await helperTab.click()
+  const approvalCard = page.locator('.composer .approval')
+  await approvalCard.filter({ hasText: 'Check the first command' }).waitFor()
+  check('both decisions wait for a person in the background chat', !hasDecision('first-command') && !hasDecision('second-change') && await chip.innerText() === 'Workspace')
+  await approvalCard.getByRole('button', { name: 'Yes', exact: true }).click()
+  await approvalCard.filter({ hasText: 'Check the second change' }).waitFor()
+  await approvalCard.getByRole('button', { name: 'No', exact: true }).click()
+  check('the server receives each decision for its own request', await until(() => hasDecision('first-command')?.result.decision === 'accept' && hasDecision('second-change')?.result.decision === 'decline'))
+}
 
 async function checkAdoptedHandoff() {
   const data = join(userData, 'adopted')
@@ -425,6 +460,8 @@ async function checkAdoptedHandoff() {
     check('an idle adopted conversation can move to its worktree', await until(() => session()?.cwd === destination && session()?.vendorSessionId === THREAD))
     check('the adopted thread was checked without loading turns', sent().some((m) =>
       m.method === 'thread/read' && m.params.threadId === THREAD && m.params.includeTurns === false))
+    await dialog.waitFor({ state: 'hidden' })
+    await checkBackgroundApprovals(page)
   } finally {
     if (browser) await browser.close().catch(() => {})
     if (retained.exitCode === null && retained.signalCode === null) retained.kill()
@@ -452,6 +489,8 @@ try {
   await page.waitForSelector('.chat', { timeout: 40000 })
   check('it starts codex app-server, with no shell', await until(() => appServers() === 1))
   check('and opens a conversation in the session’s folder', await until(() => sent().some((m) => m.method === 'thread/start' && m.params.cwd === work)), JSON.stringify(sent()).slice(0, 300))
+  const chip = page.locator('.pane .permission-chip')
+  check('the chat shows the permissions its server reported on open', await until(async () => await chip.innerText() === 'Workspace'))
   check('it shows as a chat, with no terminal', (await page.locator('.pane .xterm:visible').count()) === 0)
   check('the conversation’s ID is kept', await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].vendorSessionId === THREAD))
 
@@ -692,7 +731,7 @@ try {
   await page.waitForTimeout(1500)
   check('a permission chosen mid-turn does not start it again', appServers() === serversBefore, String(appServers()))
   check('nor stop the turn', !sent().some((m) => m.method === 'turn/interrupt') && (await page.locator('.composer .stop').count()) === 1)
-  check('the chip shows it', (await page.locator('.pane .permission-chip').innerText()) === 'Full access', await page.locator('.pane .permission-chip').innerText())
+  check('the chip still shows the active mode and labels the selection for the next turn', await chip.innerText() === 'Workspace' && await page.getByText('Next turn: Full access', { exact: true }).isVisible())
   await page.locator('.composer .stop').click()
   check('Stop interrupts the turn', await until(() => sent().some((m) => m.method === 'turn/interrupt' && m.params.threadId === THREAD)))
   check('and what it had written goes', await until(async () => (await page.locator('.chat-streaming').count()) === 0))
@@ -706,6 +745,7 @@ try {
     JSON.stringify(afterTurn()?.params),
   )
   await settled(page)
+  check('the new mode becomes current once the server accepts the turn', await until(async () => await chip.innerText() === 'Full access' && !await page.getByText('Next turn: Full access', { exact: true }).count()))
   await box.fill('later')
   await box.press('Enter')
   const laterTurn = () => sent().find((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'later'))

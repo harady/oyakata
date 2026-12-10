@@ -35,6 +35,7 @@ export function isCodexPlanCommand(text: string, attachmentCount: number): boole
 /** What one line from `codex app-server` says, as far as the app needs. */
 export type CodexServerEvent =
   | { kind: 'response'; id: RpcId; result?: unknown; error?: string }
+  | { kind: 'request-resolved'; rpcId: RpcId }
   /** `subagent`: the turn of an agent this conversation started, not of the conversation itself. */
   | { kind: 'turn-start'; threadId: string; turnId: string; subagent?: true }
   | { kind: 'line-too-large' }
@@ -129,6 +130,10 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
     return threadId && turnId ? [{ kind: 'turn-start', threadId, turnId }] : []
   }
   switch (method) {
+    case 'serverRequest/resolved': {
+      const resolved = rpcId(p.requestId)
+      return resolved === undefined ? [] : [{ kind: 'request-resolved', rpcId: resolved }]
+    }
     case 'turn/started': {
       const turnId = isRecord(p.turn) ? str(p.turn.id) : undefined
       const threadId = str(p.threadId)

@@ -278,6 +278,21 @@ export function SessionOptionsChips(props: {
   const shownModel = !modelId ? t('Default model') : findModel(models, modelId) ? modelName(models, modelId) : (info?.model === modelId && info.modelName) || modelId
   const fast = hasFastMode(session.vendor) && (launch.fast ?? info?.fast ?? false)
   const permissionDefault = defaultPermissionName(session.vendor, defaults)
+  const serverRunning = running && usesCodexAppServer(session)
+  const [snapshot, setSnapshot] = useState<AgentInfo | null>(null)
+  useEffect(() => {
+    let current = true
+    setSnapshot(null)
+    if (serverRunning && session.vendorSessionId) {
+      void window.oyakata.readCodexInfo(session.vendorSessionId, session.id).then((s) => current && setSnapshot(s))
+    }
+    return () => { current = false }
+  }, [serverRunning, session.id, session.vendorSessionId])
+  const active = info?.codexActivePermission ?? snapshot?.codexActivePermission ?? info?.permission ?? snapshot?.permission
+  const activeMode = permissionChoices(session.vendor).find((p) => p.id === active)
+  const activeLabel = activeMode ? t(activeMode.label) : active === 'custom' ? t('Custom permissions') : t('Checking permissions…')
+  const queuedPermission = info?.codexNextPermission === undefined ? snapshot?.codexNextPermission : info.codexNextPermission
+  const pendingMode = serverRunning && permissionChoices(session.vendor).find((p) => p.id === queuedPermission && p.id !== active)
   // The chip shows the mode the agent runs in; its next start is never looser than chosen. On the
   // New session page the chips show what is chosen, and it starts with that (see startDraft).
   const next = session.draft ? launch : startLaunchOptions(session)
@@ -314,7 +329,7 @@ export function SessionOptionsChips(props: {
       {permissions.length > 0 && (
         <ChipMenu
           className="permission-chip"
-          label={permission ? t(permission.label) : (permissionDefault ?? t('Default permissions'))}
+          label={serverRunning ? activeLabel : permission ? t(permission.label) : (permissionDefault ?? t('Default permissions'))}
           title={t('Permission mode')}
           onOpen={reread}
           openRequest={request.which === 'permission' ? request.n : 0}
@@ -342,6 +357,7 @@ export function SessionOptionsChips(props: {
           )}
         </ChipMenu>
       )}
+      {pendingMode && <span className="chip-note">{t('Next turn: {mode}', { mode: t(pendingMode.label) })}</span>}
       {permissions.length > 0 && nextLabel && (
         <span className="chip-note" title={t('It is never started looser than the mode chosen for it')}>
           {t('Next start: {mode}', { mode: nextLabel })}

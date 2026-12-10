@@ -557,9 +557,11 @@ export function Composer(props: {
               !{' '}
               {chatTerminal().remote
                 ? t('{agent} is asking for your approval. Answer it on the computer.', { agent: label })
+                : runsChatOnly(session)
+                ? t('{agent} is waiting for approval in this chat.', { agent: label })
                 : t('{agent} is asking for your approval. Answer it in the terminal.', { agent: label })}
             </span>
-            {props.onShowTerminal && (
+            {!runsChatOnly(session) && props.onShowTerminal && (
               <button className="mini" onClick={props.onShowTerminal}>
                 {t('Show terminal')}
               </button>

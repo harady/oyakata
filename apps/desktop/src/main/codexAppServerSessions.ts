@@ -21,6 +21,7 @@ import {
   JsonLineSplitter,
   chatInput,
   codexInitializeLines,
+  codexPreset,
   codexRequestLine,
   codexServerAnswerLine,
   codexServerApproval,
@@ -32,8 +33,9 @@ import {
   type ChatAttachment,
   type ClaudeStreamEvent,
   type LaunchOptions,
+  type AgentInfo,
 } from '@oyakata/core'
-import { holdStreamApproval, pendingApprovals, releaseSession } from './approvals'
+import { dropApproval, holdStreamApproval, pendingApprovals, releaseSession } from './approvals'
 import { CodexTasks } from './codexTasks'
 import type { Terminal } from './sessionHost'
 import { sameFolder } from './worktrees'
@@ -44,6 +46,8 @@ interface StartingTurn {
   review: boolean
   endedTurnId?: string
 }
+
+type ServerPermissions = Pick<AgentInfo, 'codexActivePermission' | 'codexNextPermission'>
 
 interface CodexSession {
   p: Terminal
@@ -77,6 +81,8 @@ interface CodexSession {
    * it starts: Codex takes them with a turn, and keeps them for the turns after.
    */
   nextTurn: Record<string, unknown>
+  permissions: ServerPermissions
+  reportPermissions: (info: ServerPermissions) => void
   model?: string
   effort: string | null
   /** Unset until the user chooses a collaboration mode. */
@@ -97,6 +103,12 @@ const sessions = new Map<string, CodexSession>()
 
 export function isCodexServerSession(sessionId: string): boolean {
   return sessions.has(sessionId)
+}
+
+/** A window can open a chat after the server last told the app its permissions. */
+export function codexServerPermissions(sessionId: string, threadId: string): ServerPermissions | undefined {
+  const session = sessions.get(sessionId)
+  return session?.threadId === threadId ? session.permissions : undefined
 }
 
 export interface CodexServerStart {
@@ -133,6 +145,7 @@ export function codexServerStarted(
   retained?: { id: string; cwd: string },
 ): (data: string) => void {
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
+  const approvalIds = new Map<string | number, string>()
   const s: CodexSession = {
     p,
     adopted: start === null,
@@ -151,6 +164,11 @@ export function codexServerStarted(
     showQueued,
     replyItem: null,
     nextTurn: {},
+    permissions: {},
+    reportPermissions: (info) => {
+      Object.assign(s.permissions, info)
+      page('agent:info', sessionId, s.permissions)
+    },
     model: start?.options?.model,
     effort: start?.options?.effort ?? null,
     report,
@@ -224,14 +242,18 @@ export function codexServerStarted(
     const [hello, ready] = codexInitializeLines(initializeId, start.version, true)
     const thread = { ...codexThreadOptions(start.cwd, start.options), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) }
     const then = (result: unknown, error?: string) => {
-      const openedThread = result as { thread?: { id?: unknown; cwd?: unknown }; model?: unknown; reasoningEffort?: unknown } | undefined
+      const openedThread = result as { thread?: { id?: unknown; cwd?: unknown }; model?: unknown; reasoningEffort?: unknown; approvalPolicy?: unknown; sandbox?: { type?: unknown } } | undefined
       const resumedThread = openedThread?.thread
       const id = resumedThread?.id
       const verified = !start.verifyResume || (id === start.resume && typeof resumedThread?.cwd === 'string' && sameFolder(resumedThread.cwd, start.cwd))
       if (typeof openedThread?.model === 'string') s.model = openedThread.model
       if (typeof openedThread?.reasoningEffort === 'string' || openedThread?.reasoningEffort === null) s.effort = openedThread.reasoningEffort
-      if (typeof id === 'string' && id !== start.fork && verified) opened(id)
-      else onFailed(error ?? 'Codex did not open the conversation')
+      if (typeof id === 'string' && id !== start.fork && verified) {
+        if (openedThread?.sandbox && openedThread.approvalPolicy) {
+          s.reportPermissions({ codexActivePermission: codexPreset(openedThread.approvalPolicy, openedThread.sandbox.type) ?? 'custom' })
+        }
+        opened(id)
+      } else onFailed(error ?? 'Codex did not open the conversation')
     }
     const openThread = () => {
       write(ready!)
@@ -318,7 +340,7 @@ export function codexServerStarted(
               compactFailed(event.error ?? (event.status === 'interrupted' ? 'Compaction was interrupted.' : 'Codex could not finish compaction.'))
             }
             // What the turn asked and was not answered goes with it.
-            releaseSession(sessionId)
+            if (!s.threadId || event.threadId === s.threadId) releaseSession(sessionId)
             if (s.reviewTurnId === event.turnId) s.reviewTurnId = undefined
             if (s.startingTurn) s.startingTurn.endedTurnId = event.turnId
             if (!s.threadOpened) void s.recoverThread?.()
@@ -348,9 +370,18 @@ export function codexServerStarted(
               break
             }
             const approval = codexServerApproval(`codex-${randomBytes(8).toString('hex')}`, sessionId, ask)
+            if (approvalIds.has(ask.rpcId)) break
+            approvalIds.set(ask.rpcId, approval.id)
             holdStreamApproval(approval, (answer) => {
+              approvalIds.delete(ask.rpcId)
               if (sessions.get(sessionId) === s) write(codexServerAnswerLine(ask, answer))
-            })
+            }, { untilAnswered: true })
+            break
+          }
+          case 'request-resolved': {
+            const id = approvalIds.get(event.rpcId)
+            if (id) dropApproval(id)
+            approvalIds.delete(event.rpcId)
             break
           }
           case 'unsupported-request':
@@ -640,6 +671,8 @@ function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typ
     if (result === 'started') {
       s.model = model ?? s.model
       s.effort = effort
+      const applied = overridePermission(overrides)
+      if (applied) s.reportPermissions({ codexActivePermission: applied, codexNextPermission: overridePermission(s.nextTurn) ?? null })
       onStarted?.()
     } else {
       // A rejected start never applied these settings. Preserve choices made while it was pending.
@@ -711,7 +744,13 @@ export function codexServerSetTurnOptions(sessionId: string, overrides: Record<s
   const s = sessions.get(sessionId)
   if (!s) return false
   s.nextTurn = { ...s.nextTurn, ...overrides }
+  const next = overridePermission(overrides)
+  if (next) s.reportPermissions({ codexNextPermission: next })
   return true
+}
+
+function overridePermission(overrides: Record<string, unknown>): string | undefined {
+  return codexPreset(overrides.approvalPolicy, (overrides.sandboxPolicy as { type?: unknown } | undefined)?.type)
 }
 
 /** Requests an inline review. The server writes the findings to the conversation as a reply. */
