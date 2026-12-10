@@ -358,6 +358,47 @@ try {
   check('a pull request with conflicts cannot be merged from here', await merge.getByRole('button', { name: 'Squash and merge' }).isDisabled())
   await page.keyboard.press('Escape')
 
+  // Held back for checks or reviews: auto-merge instead, only where the repository allows it.
+  const heldBack = (o = {}) => landPull({ mergeable_state: 'blocked', node_id: 'PR_seven', ...o })
+  landFixture({ pull: heldBack(), repo: { allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false, allow_auto_merge: false } })
+  await openMerge()
+  await merge.getByText('This repository does not allow auto-merge. It can be allowed in its settings on GitHub.').waitFor()
+  check('a repository without auto-merge says so, and nothing can be pressed',
+    await merge.getByRole('button', { name: 'Enable auto-merge' }).count() === 0 && await merge.getByRole('button', { name: 'Squash and merge' }).isDisabled())
+  await page.keyboard.press('Escape')
+  const before = landWrites().length
+  landFixture({ pull: heldBack(), repo: { allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false, allow_auto_merge: true }, refuseAuto: 'not-ready' })
+  await openMerge()
+  await merge.getByRole('button', { name: 'Enable auto-merge' }).waitFor()
+  check('held back, it offers auto-merge in the ways the repository allows, and writes nothing yet',
+    await merge.getByText('GitHub is not letting it merge yet: required reviews or checks are missing.').isVisible() &&
+    await merge.getByRole('radio').count() === 2 && await merge.getByRole('radio', { name: 'Squash and merge' }).isChecked() &&
+    await merge.getByText('This will turn on auto-merge on GitHub as @first-user using gh. The branch is kept.').isVisible() &&
+    landWrites().length === before)
+  await shot('pr-auto-merge.png')
+  await merge.getByRole('radio', { name: 'Create a merge commit' }).check()
+  await merge.getByRole('button', { name: 'Enable auto-merge' }).click()
+  await merge.getByRole('alert').getByText(/did not turn on auto-merge/).waitFor()
+  check('auto-merge asks for the shown commit and the chosen way; a refusal keeps the dialog',
+    JSON.stringify(landWrites().at(-1)) === JSON.stringify({ autoMerge: 'repos/example/app/pulls/7', method: 'merge', head: HEAD }) && await merge.isVisible())
+  landFixture({ pull: heldBack(), repo: { allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false, allow_auto_merge: true } })
+  await merge.getByRole('button', { name: 'Enable auto-merge' }).click()
+  check('turning auto-merge on closes the dialog', await until(page, async () => !await merge.isVisible()))
+  const badge = page.locator('.s-pr', { hasText: '#7' }).first()
+  check('the pull request shows it is waiting to be merged by GitHub',
+    await until(page, async () => (await badge.getAttribute('aria-label'))?.includes('Auto-merge on') === true) && await badge.locator('.pr-auto-merge').count() === 1)
+  landFixture({ pull: heldBack({ auto_merge: { merge_method: 'merge', enabled_by: { login: 'first-user' } } }) })
+  await openMerge()
+  await merge.getByRole('button', { name: 'Turn off auto-merge' }).waitFor()
+  check('with auto-merge on, the dialog says how and by whom, and offers to turn it off',
+    await merge.getByText('Auto-merge is on: GitHub will merge it (Create a merge commit) once its checks and reviews allow.').isVisible() &&
+    await merge.getByText('Turned on by @first-user.').isVisible() && await merge.getByRole('radio').count() === 0)
+  await merge.getByRole('button', { name: 'Turn off auto-merge' }).click()
+  check('turning it off sends no way to merge, and the mark goes',
+    await until(page, async () => !await merge.isVisible()) &&
+    JSON.stringify(landWrites().at(-1)) === JSON.stringify({ autoMerge: 'repos/example/app/pulls/7', method: null, head: HEAD }) &&
+    await until(page, async () => await badge.locator('.pr-auto-merge').count() === 0))
+
   // Only the ways the repository allows, and only the commit that was shown.
   landFixture({ refuse: 'moved' })
   await openMerge()
