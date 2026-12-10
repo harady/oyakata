@@ -226,6 +226,7 @@ const api: OyakataApi = {
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
   archivedWorktreeCandidates: () => ipcRenderer.invoke('worktree:cleanup-preview'),
   cleanArchivedWorktree: (id, head) => ipcRenderer.invoke('worktree:cleanup', id, head),
+  archivedWorktreeReport: () => ipcRenderer.invoke('worktree:cleanup-report'),
   worktreeHasChanges: (root, path) => ipcRenderer.invoke('worktree:has-changes', root, path),
   listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
   worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),

@@ -1120,6 +1120,8 @@ button.p-branch:hover { text-decoration: underline; }
 .worktree-cleanup-list label { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
 .worktree-cleanup-list span { min-width: 0; }
 .worktree-cleanup-list small { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.worktree-cleanup-kept { margin-top: 10px; }
+.worktree-cleanup-kept summary { cursor: pointer; color: var(--muted); }
 .worktree-cleanup-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
 .new-scroll { flex: 1; min-height: 0; overflow: auto; padding: 16px 12px 8px; }
 .new-picks { margin-inline: auto; max-width: 640px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; align-items: start; }
