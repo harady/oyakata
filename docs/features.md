@@ -83,3 +83,4 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 - A grouped, searchable settings screen covers the light or dark theme and accent color, fonts and terminal colors (themes can be imported), notifications and defaults for new sessions.
 - **Help → Save diagnostic bundle…** collects what is useful for a problem report.
 - Usage counts, a few documented daily totals and an hourly sign of use, can be turned off in Settings (see [Usage counts](telemetry.md)).
+- Behind a company proxy: the app follows the system's proxy settings, and on Windows also `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY` (with `NO_PROXY` for hosts to skip) when one is set, for update checks, usage counts, the usage bar and the in-app browser. Agents started in a session read the same variables themselves.
