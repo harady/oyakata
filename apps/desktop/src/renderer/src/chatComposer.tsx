@@ -137,9 +137,12 @@ export function Composer(props: {
     putInComposer(text.trim() ? `${m.text}\n${text}` : m.text, m.text.length)
   }
   const askCodexSideQuestion = chatTerminal().askCodexSideQuestion
-  const localSide = session.vendor === 'codex' && !!askCodexSideQuestion
-  const codexSideDraft = localSide && /^\/(?:side|btw)(?:\s+([\s\S]*))?$/.exec(text.trim())
-  const claudeSideDraft = session.vendor === 'claude' && /^\/btw(?:\s|$)/.test(text.trim())
+  // Claude Code answers a side question in a copy of the conversation when it runs as a chat; with a
+  // terminal it answers on its own screen.
+  const claudeChatSide = session.vendor === 'claude' && runsChatOnly(session) && !!askCodexSideQuestion
+  const localSide = (session.vendor === 'codex' && !!askCodexSideQuestion) || claudeChatSide
+  const codexSideDraft = localSide && (claudeChatSide ? /^\/btw(?:\s+([\s\S]*))?$/ : /^\/(?:side|btw)(?:\s+([\s\S]*))?$/).exec(text.trim())
+  const claudeSideDraft = session.vendor === 'claude' && !claudeChatSide && /^\/btw(?:\s|$)/.test(text.trim())
   const [sideOpen, setSideOpen] = useState(false)
   const [sideText, setSideText] = useState('')
   const [sideReply, setSideReply] = useState<CodexSideReply>()
@@ -697,7 +700,7 @@ export function Composer(props: {
           {sideReply?.ok && <MessageText text={sideReply.answer} />}
           {sideReply && !sideReply.ok && (
             <p role="alert">{t(sideReply.error === 'not-ready'
-              ? 'Wait for Codex to save the conversation, then ask again.'
+              ? (session.vendor === 'claude' ? 'Wait for Claude Code to save the conversation, then ask again.' : 'Wait for Codex to save the conversation, then ask again.')
               : sideReply.error === 'stopped' ? 'The side question stopped.'
                 : 'Could not answer the side question.')}</p>
           )}
