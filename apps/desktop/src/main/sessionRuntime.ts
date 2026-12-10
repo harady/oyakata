@@ -316,6 +316,7 @@ export function createSessionRuntime() {
               onStatus: (event) => p.statusHook({ ...event, sessionId: '' }),
               onInfo: (info) => send('agent:info', req.sessionId, info),
               onCommands: (commands) => send('stream:event', req.sessionId, { kind: 'commands', commands } satisfies ClaudeStreamEvent),
+              onQueued: (pending) => send('stream:event', req.sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent),
               onFailed: (message) => {
                 codexFailures.set(req.sessionId, message)
                 p.kill()
