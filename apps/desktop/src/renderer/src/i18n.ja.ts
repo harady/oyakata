@@ -960,6 +960,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Close pane': 'パネルを閉じる',
   'Make the panes the same size': 'パネルを等間隔にそろえる',
   'Sessions in this pane': 'このパネルのセッション',
+  'Scroll tabs left': 'タブ列を左へスクロール',
+  'Scroll tabs right': 'タブ列を右へスクロール',
   'Right-click to show it as a chat or as its terminal': '右クリックで、チャットとターミナルを切り替えられます',
   'Close tab {title}': 'タブ {title} を閉じる',
   'Close this tab (the session keeps running)': 'このタブを閉じる（セッションは動き続けます）',

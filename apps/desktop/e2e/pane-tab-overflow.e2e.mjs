@@ -1,0 +1,93 @@
+// Five tabs in a split pane, including short names and names with the same prefix.
+import assert from 'node:assert/strict'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { _electron as electron } from 'playwright-core'
+import { tempFolder } from './testData.mjs'
+
+const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const shots = resolve(desktop, '../../.scratch/e2e')
+const data = tempFolder('pane-tab-overflow-')
+const sessions = ['API', 'Client · Accessibility', 'Client · Translations', 'UI', 'Client · Notifications'].map((title, i) => ({
+  id: `s_${i}`, title, vendor: 'shell', cwd: data, createdAt: i,
+}))
+const tabs = sessions.map(s => s.id)
+writeFileSync(join(data, 'state.json'), JSON.stringify({
+  version: 2, sessions, activeWorkbenchId: 'wb',
+  workbenches: [{ id: 'wb', name: 'Workspace', layout: { kind: 'split', id: 'split', direction: 'row', sizes: [1, 1], children: [
+    { kind: 'pane', id: 'left', sessionId: tabs[0], tabs },
+    { kind: 'pane', id: 'right', sessionId: null },
+  ] } }],
+}))
+const app = await electron.launch({
+  executablePath: createRequire(join(desktop, 'package.json'))('electron'), args: [desktop],
+  env: { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+})
+try {
+  const page = await app.firstWindow()
+  const header = page.locator('.pane-head.tabbed')
+  const last = header.getByRole('tab').last()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1150, 700))
+  await last.click()
+  await page.waitForFunction(() => document.querySelector('.tab.on .tab-title')?.textContent === 'Client · Notifications')
+  assert.equal(await header.getByRole('tab').count(), 5)
+  const rect = await header.boundingBox()
+  const image = await app.evaluate(async ({ BrowserWindow }, rect) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise(resolve => setTimeout(resolve, 400))
+    return (await wc.capturePage(rect)).toPNG().toString('base64')
+  }, { x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.floor(rect.width), height: Math.ceil(rect.height) })
+  mkdirSync(shots, { recursive: true })
+  writeFileSync(join(shots, 'pane-tab-overflow.png'), Buffer.from(image, 'base64'))
+
+  const row = header.getByRole('tablist')
+  const left = header.getByRole('button', { name: 'Scroll tabs left' })
+  const right = header.getByRole('button', { name: 'Scroll tabs right' })
+  const selectedFits = () => page.waitForFunction(() => {
+    const tab = document.querySelector('.tab[aria-selected="true"]')
+    const label = tab.querySelector('.tab-title')
+    const viewport = tab.closest('.tab-row').getBoundingClientRect()
+    const rect = tab.getBoundingClientRect()
+    return rect.left >= viewport.left - 1 && rect.right <= viewport.right + 1 && label.scrollWidth <= label.clientWidth + 1
+  })
+  await selectedFits()
+  assert.ok((await last.getAttribute('title')).includes(sessions.at(-1).title))
+  // Even with the shared "Client · " clipped, the start of each distinguishing word is visible.
+  for (const name of ['Accessibility', 'Translations']) {
+    const title = row.getByRole('tab').filter({ hasText: `Client · ${name}` }).locator('.tab-title')
+    assert.equal(await title.innerText(), `Client · ${name}`)
+    const readable = await title.evaluate((el, word) => {
+      const text = el.querySelector('.tab-name-full').firstChild
+      const range = document.createRange()
+      const offset = text.textContent.indexOf(word)
+      range.setStart(text, offset)
+      range.setEnd(text, offset + 3)
+      const rest = el.querySelector('.tab-name-rest')
+      return rest.dataset.text === word && range.getBoundingClientRect().width <= rest.clientWidth
+    }, name)
+    assert.ok(readable, name)
+  }
+  assert.ok(await left.isEnabled() && await right.isDisabled())
+  await left.click()
+  await page.waitForFunction(() => document.querySelector('.tab-row').scrollLeft === 0)
+  assert.ok(await left.isDisabled() && await right.isEnabled())
+  assert.equal(await last.getAttribute('aria-selected'), 'true')
+  await row.hover()
+  await page.mouse.wheel(0, 100)
+  await page.waitForFunction(() => document.querySelector('.tab-row').scrollLeft > 0)
+  await right.click({ force: true })
+  await selectedFits()
+
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(2100, 700))
+  await left.waitFor({ state: 'hidden' })
+  const widths = await row.getByRole('tab').evaluateAll(tabs => tabs.map(tab => tab.getBoundingClientRect().width))
+  assert.ok(widths.every(w => w >= 88 && w <= 220) && widths[0] < widths[1], JSON.stringify(widths))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1150, 700))
+  await left.waitFor({ state: 'visible' })
+  await selectedFits()
+} finally {
+  await app.close()
+}
