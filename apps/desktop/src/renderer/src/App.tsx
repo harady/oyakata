@@ -130,6 +130,8 @@ import {
   updateDraft,
   vendorById,
   sessionsInLayout,
+  focusedPaneOf,
+  noteFocusedPane,
   type AppState,
   type DropSide,
   type LayoutNode,
@@ -577,8 +579,18 @@ export function App() {
   // Each pane's tabs in the order they were last shown, for Ctrl+Tab.
   const recentTabs = useRef(new Map<string, string[]>()).current
   const active = state ? activeWorkbench(state) : null
-  const activePane = active ? (focusedPaneId && findPane(active.layout, focusedPaneId)) || panesOf(active.layout)[0]! : null
+  // The pane chosen in this window; else the one in use when the workbench was last shown (after a
+  // restart too, or as another workbench is chosen); else the first.
+  const savedPaneId = active ? focusedPaneOf(active) : null
+  const activePane = active
+    ? (focusedPaneId && findPane(active.layout, focusedPaneId)) || (savedPaneId && findPane(active.layout, savedPaneId)) || panesOf(active.layout)[0]!
+    : null
   const activeId = active?.id
+  const activePaneId = activePane?.id
+  // Noted on the workbench, to be given the focus again when it is shown again.
+  useEffect(() => {
+    if (activeId && activePaneId) update((s) => noteFocusedPane(s, activeId, activePaneId))
+  }, [activeId, activePaneId, update])
   const conversationId = state?.sessions.find((s) => s.id === activePane?.sessionId &&
     s.vendor !== 'shell' && !s.draft && !s.archived)?.id
   useLayoutEffect(() => {
