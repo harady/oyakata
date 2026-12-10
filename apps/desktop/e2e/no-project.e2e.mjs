@@ -85,7 +85,7 @@ try {
   const again = page.locator('.new-page')
   await again.waitFor()
   const radios = await again.locator('[aria-label="Folder"] [role=radio]').allInnerTexts()
-  check('its folder is not offered among the folders to pick', radios.every((t) => !t.includes('scratch') && !t.includes('No project')), radios.join(' | '))
+  check('its folder is not offered among the folders to pick', radios.every((t) => !t.includes('scratch')) && radios.filter((t) => t.includes('No project')).length === 1, radios.join(' | '))
   check('"No project" itself is still offered', (await again.getByRole('button', { name: /^No project/ }).count()) === 1)
 } finally {
   await app.close().catch(() => {})
