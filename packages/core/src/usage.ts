@@ -103,7 +103,7 @@ export const CLAUDE_READING_FRESH_MS = 10 * 60_000
  * last API reply, so a session idle since before a reset repeats the old numbers (95% after the week
  * was reset to 0). Numbers a session repeats unchanged say nothing new. The first a session says since
  * the app started cannot be told from a repeat: a reading that some session said within the last
- * minutes (`spokeAt`) stays.
+ * minutes (`spokeAt`; 0 after a start, when the saved reading's time counts) stays.
  */
 export function claudeReadingIsNew(
   current: VendorUsage | undefined,
