@@ -33,7 +33,11 @@ const labels = (groups: { label: string; sessions: Session[] }[]) => groups.map(
 test('the default is by folder, last updated first', () => {
   assert.deepEqual(DEFAULT_LIST_VIEW, { groupBy: 'folder', sortBy: 'updated', ascending: false })
   assert.equal(isDefaultListView(parseListView(undefined)), true)
-  assert.deepEqual(parseListView({ groupBy: 'status', sortBy: 'bogus', ascending: true }), { groupBy: 'status', sortBy: 'updated', ascending: true })
+  // What an older version saved for the grouping and the direction is read as the default; A to Z goes with the name.
+  assert.deepEqual(parseListView({ groupBy: 'status', sortBy: 'bogus', ascending: true }), DEFAULT_LIST_VIEW)
+  assert.deepEqual(parseListView({ sortBy: 'name' }), { groupBy: 'folder', sortBy: 'name', ascending: true })
+  assert.deepEqual(parseListView({ projectsBy: 'hand' }), { ...DEFAULT_LIST_VIEW, projectsBy: 'hand' })
+  assert.equal(isDefaultListView(parseListView({ projectsBy: 'hand' })), false)
 })
 
 test('by folder, the most recently active project and session come first', () => {
@@ -91,12 +95,18 @@ test('by status, groups go Needs you, Working, Done, Idle and empty groups are l
 test('a saved status filter applies before grouping and sorting, including estimated status', () => {
   const sessions = [s('waiting', '/a', 2), s('working', '/b', 3, { pinned: true }), s('quiet', '/a', 1)]
   const statuses = { waiting: 'waiting', working: 'working', quiet: 'quiet' } as const
-  const saved = parseListView({ sortBy: 'created', ascending: true, statusFilter: 'status:waiting' })
-  assert.equal(saved.statusFilter, 'status:waiting')
+  const saved = parseListView({ sortBy: 'created', statusFilter: 'status:attention' })
+  assert.equal(saved.statusFilter, 'status:attention')
   assert.equal(isDefaultListView(parseListView({ statusFilter: saved.statusFilter })), false)
   assert.equal(isDefaultListView(parseListView({ statusFilter: 'unknown' })), true)
-  assert.deepEqual(labels(groupSessions(sessions, saved, ctx(statuses))), [['a', ['quiet', 'waiting']]])
-  assert.deepEqual(labels(groupSessions(sessions, { ...saved, groupBy: 'status' }, ctx(statuses))), [['Done', ['quiet', 'waiting']]])
+  // A filter an older version offered (one status of its own) is read as none.
+  assert.equal(isDefaultListView(parseListView({ statusFilter: 'status:waiting' })), true)
+  assert.deepEqual(labels(groupSessions(sessions, saved, ctx(statuses))), [['a', ['waiting', 'quiet']]])
+  assert.deepEqual(labels(groupSessions(sessions, { ...saved, groupBy: 'status' }, ctx(statuses))), [['Done', ['waiting', 'quiet']]])
+  // Working takes a subagent running in the background as well.
+  const background = [s('now', '/a', 1), s('bg', '/a', 2), s('idle', '/a', 3)]
+  const kinds = { now: 'working', bg: 'background', idle: 'running' } as const
+  assert.deepEqual(labels(groupSessions(background, parseListView({ statusFilter: 'status:working' }), ctx(kinds))), [['a', ['bg', 'now']]])
 })
 
 test('the detached filter uses Git paths and leaves other rows and older views intact', () => {
@@ -108,11 +118,11 @@ test('the detached filter uses Git paths and leaves other rows and older views i
   ]
   const checkoutContext = { ...ctx(), detachedWorktrees: new Set(['/trees/one']) }
   assert.deepEqual(labels(groupSessions(sessions, parseListView({}), checkoutContext)), [['src', ['detached']], ['app', ['branch', 'root']]])
-  const filtered = parseListView({ hideDetached: true })
-  assert.deepEqual(labels(groupSessions(sessions, filtered, checkoutContext)), [['app', ['branch', 'root']]])
-  assert.deepEqual(groupSessions(sessions, { ...filtered, projectFilter: '/app/src' }, checkoutContext), [])
-  assert.equal(isDefaultListView(parseListView({ hideDetached: true })), false)
-  assert.equal(isDefaultListView(parseListView({ hideDetached: 'true' })), true)
+  const hiding = { ...checkoutContext, hideDetached: true }
+  assert.deepEqual(labels(groupSessions(sessions, parseListView({}), hiding)), [['app', ['branch', 'root']]])
+  assert.deepEqual(groupSessions(sessions, { ...parseListView({}), projectFilter: '/app/src' }, hiding), [])
+  // An older version kept this in the view; it is a setting now, so what was saved there is ignored.
+  assert.equal(isDefaultListView(parseListView({ hideDetached: true })), true)
 })
 
 test('by date, sessions fall into today, yesterday, the last week, the last month and older', () => {

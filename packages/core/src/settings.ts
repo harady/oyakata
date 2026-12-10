@@ -195,6 +195,8 @@ export interface AppSettings {
   terminalYenBackslash?: true
   /** Put a session away once the pull request of its branch is merged or closed. Off unless turned on; only `true` is stored. */
   archiveFinishedPullRequests?: true
+  /** Leave sessions in worktrees with no branch checked out out of the sidebar. Off unless turned on; only `true` is stored. */
+  hideDetachedWorktrees?: true
   /** Open web links from desktop chats and terminals in the app by default. */
   browserLinksInApp?: true
   /** What an unmodified click on an HTTP(S) link in a terminal does. Omit for the actions menu. */
@@ -405,6 +407,11 @@ export function archivesFinishedPullRequests(settings: AppSettings | undefined):
   return settings?.archiveFinishedPullRequests === true
 }
 
+/** Whether the sidebar leaves out sessions in worktrees with no branch checked out (see AppSettings.hideDetachedWorktrees). */
+export function hidesDetachedWorktrees(settings: AppSettings | undefined): boolean {
+  return settings?.hideDetachedWorktrees === true
+}
+
 /** Whether a program in a terminal may put text on the clipboard (see AppSettings.terminalClipboardWrites). */
 export function terminalClipboardWrites(settings: AppSettings | undefined): boolean {
   return settings?.terminalClipboardWrites !== false
@@ -536,6 +543,7 @@ export function updateSettings(
     terminalClipboardWrites?: boolean
     terminalYenBackslash?: boolean
     archiveFinishedPullRequests?: boolean
+    hideDetachedWorktrees?: boolean
     /** Replaces all the chosen keys; empty or missing removes them. */
     shortcutKeys?: ShortcutKeyChoices
     /** Replaces the whole list; empty or missing removes it. */
@@ -692,6 +700,10 @@ export function updateSettings(
   if ('archiveFinishedPullRequests' in patch) {
     if (patch.archiveFinishedPullRequests === true) next.archiveFinishedPullRequests = true
     else delete next.archiveFinishedPullRequests
+  }
+  if ('hideDetachedWorktrees' in patch) {
+    if (patch.hideDetachedWorktrees === true) next.hideDetachedWorktrees = true
+    else delete next.hideDetachedWorktrees
   }
   if ('terminalYenBackslash' in patch) {
     if (patch.terminalYenBackslash === true) next.terminalYenBackslash = true
@@ -971,6 +983,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
   if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
   if (r.archiveFinishedPullRequests === true) settings.archiveFinishedPullRequests = true
+  if (r.hideDetachedWorktrees === true) settings.hideDetachedWorktrees = true
   const shortcutKeys = validShortcutKeyChoices(r.shortcutKeys)
   if (shortcutKeys) settings.shortcutKeys = shortcutKeys
   const customAgents = validCustomAgents(r.customAgents)

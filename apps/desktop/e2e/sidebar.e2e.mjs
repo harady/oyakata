@@ -95,8 +95,8 @@ const groupView = () =>
     groups.map((g) => `${g.querySelector('.project-name')?.textContent ?? ''}:${[...g.querySelectorAll('.s-title')].map((t) => t.textContent).join(',')}`).join(' | '),
   )
 const openMenu = async () => {
-  await sessionsSection.getByRole('button', { name: 'Group, sort and filter' }).click()
-  const menu = page.getByRole('menu', { name: 'Group, sort and filter' })
+  await sessionsSection.getByRole('button', { name: 'Filter and sort' }).click()
+  const menu = page.getByRole('menu', { name: 'Filter and sort' })
   await menu.waitFor()
   return menu
 }
@@ -145,6 +145,14 @@ try {
   await workbenchSection.getByRole('button', { name: /Main/ }).click()
   await settle(page)
   check('and back, the projects are as they were when each has the same number', (await groupView()) === defaultView, await groupView())
+  // What moves because of activity waits three seconds once the pointer is off the list, and all of it moves at
+  // once: the session typed into leads its project, which then leads (Main has one session in each).
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type('echo moved\n')
+  check('activity is recorded on the session', await waitForSave((state) => state.sessions.find((s) => s.id === 's_alpha')?.lastActiveAt !== undefined))
+  check('the list does not move at once', (await groupView()) === defaultView, await groupView())
+  await page.waitForTimeout(3600)
+  check('three seconds later it moves in one go', (await groupView()) === 'oyakata:Alpha,Beta | desktop:Zulu', await groupView())
   await workbenchSection.getByRole('button', { name: /Review/ }).click()
   await settle(page)
   await workbenchSection.locator('.workbench', { hasText: 'Review' }).dblclick()
@@ -173,23 +181,23 @@ try {
   let menu = await openMenu()
   check('Reset to default is off while the default is in use', await menu.getByRole('menuitem', { name: 'Reset to default' }).isDisabled())
   await shot('sidebar-3-menu.png')
-  await menu.getByRole('menuitemradio', { name: 'None' }).click()
-  check('no grouping lists every session, last updated first', (await groupView()) === ':Zulu,Beta,Alpha', await groupView())
+  // Three parts: what shows, how the projects are ordered, how the sessions are. No grouping or direction to pick.
+  const headings = await menu.locator('.menu-heading').allInnerTexts()
+  check('the menu has three parts: Show, Projects and Sessions', headings.join(',') === 'Show,Projects,Sessions', headings.join(','))
+  check('it offers no grouping, direction or pull request choice', (await menu.getByRole('menuitemradio', { name: /^(None|Date|Status|Folder|A to Z|Z to A|Newest first|Oldest first|Open for review)$/ }).count()) === 0)
+  check('the projects are ordered by the workbench unless arranged', await menu.getByRole('menuitemradio', { name: 'Workbench first' }).getAttribute('aria-checked') === 'true')
   await menu.getByRole('menuitemradio', { name: 'Name' }).click()
-  await menu.getByRole('menuitemradio', { name: 'A to Z' }).click()
-  check('by name, A to Z', (await groupView()) === ':Alpha,Beta,Zulu', await groupView())
-  await menu.getByRole('menuitemradio', { name: 'Status', exact: true }).click()
-  const byStatus = await groupView()
-  check('by status, each status is a heading', /^Idle:/.test(byStatus), byStatus)
-  check('the heading says Sessions when not grouped by folder', (await sessionsSection.locator('.section-name').textContent()) === 'Sessions')
+  check('by name, the sessions go A to Z, and the workbench’s project stays first', (await groupView()) === 'oyakata:Alpha,Beta | desktop:Zulu', await groupView())
+  await menu.getByRole('menuitemradio', { name: 'As arranged' }).click()
+  check('as arranged, the projects go back to their own order', (await groupView()) === 'desktop:Zulu | oyakata:Alpha,Beta', await groupView())
   await menu.getByRole('menuitem', { name: 'Reset to default' }).click()
-  check('Reset to default goes back to folders, last updated first', (await groupView()) === switchedView, await groupView())
+  check('Reset to default goes back to the workbench’s project first, last updated first', (await groupView()) === switchedView, await groupView())
 
   // The choice is remembered after a restart.
   menu = await openMenu()
   await menu.getByRole('menuitemradio', { name: 'Created' }).click()
   await page.keyboard.press('Escape')
-  check('Escape closes the menu', (await page.getByRole('menu', { name: 'Group, sort and filter' }).count()) === 0)
+  check('Escape closes the menu', (await page.getByRole('menu', { name: 'Filter and sort' }).count()) === 0)
   check('by creation, the newest session leads', (await groupView()) === 'oyakata:Beta,Alpha | desktop:Zulu', await groupView())
   await page.reload()
   await page.waitForSelector('.pane .xterm-rows')

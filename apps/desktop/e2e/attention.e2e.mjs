@@ -232,7 +232,7 @@ try {
   await page.keyboard.press('Enter')
   check('Enter jumps to the session waiting for approval', await until(page, async () => saved().workbenches[0].layout.sessionId === 's_other'))
 
-  await page.getByRole('button', { name: 'Group, sort and filter' }).click()
+  await page.getByRole('button', { name: 'Filter and sort' }).click()
   await page.getByRole('menuitemradio', { name: 'Needs attention', exact: true }).click()
   const clear = page.getByRole('button', { name: 'Clear status filter (Needs attention)' })
   await page.keyboard.press('Escape')

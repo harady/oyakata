@@ -73,6 +73,7 @@ How new sessions start. Agents that only support a terminal always use it.
 | **Location** | Where the worktrees of new sessions are created: inside the repository (`.claude/worktrees`), or in a folder you choose, with one subfolder for each repository. | Inside the repository |
 | **Branch prefix** | What the branch of a new worktree starts with. A new worktree's branch is the prefix followed by its name. Existing worktrees stay as they are. | `worktree-` |
 | **Archive when the pull request is finished** | Archives a session that waits for a prompt once the pull request of its branch is merged or closed. A session whose worktree has changes not committed stays; the files are kept. | Off |
+| **Hide detached worktrees** | Leaves the sessions in worktrees with no branch checked out out of the sidebar list. | Off |
 | **GitHub API budget** | **Check budget** shows how many GitHub requests (REST, GraphQL, search) remain and when they reset. Needs the GitHub CLI. | (A button; nothing is saved) |
 
 ### Setup command for new worktrees

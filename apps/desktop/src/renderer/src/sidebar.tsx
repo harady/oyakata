@@ -49,13 +49,15 @@ import { ScheduledTaskLinks } from './scheduled'
 import { AttentionBadge, AttentionDot, ClockIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { removeQuestion, showsChat } from './appHelpers'
-import { DRAG_TYPE, type PullFilter } from './appTypes'
+import { DRAG_TYPE } from './appTypes'
 import { ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchRowMenu } from './menus'
 import { loadJson, saveJson } from './storage'
 
 // Which projects are folded in the sidebar. A view preference of this window only, so it is not part of the saved state.
 const COLLAPSED_KEY = 'oyakata.collapsedProjects'
 const PROJECT_ORDER_KEY = 'oyakata.projectOrder'
+/** How long what has moved in the list waits, once the pointer is away from it, to be shown all at once. */
+const SETTLE_MS = 3000
 
 function loadSidebarKeys(key: string): string[] {
   const raw = loadJson(key)
@@ -145,7 +147,6 @@ export function Sidebar(props: {
   const menuWorkbench = wbMenu ? props.state.workbenches.find((w) => w.id === wbMenu.workbenchId) : undefined
   const [showScheduledTasks, setShowScheduledTasks] = useState(false)
   const [listView, setListView] = useState<ListView>(loadListView)
-  const [pullFilter, setPullFilter] = useState<PullFilter>()
   const [foldedChildren, setFoldedChildren] = useState<ReadonlySet<string>>(() => new Set())
   const [sleepingSessions, setSleepingSessions] = useState<ReadonlySet<string>>(() => new Set())
   const [selectedWorktreeRows, setSelectedWorktreeRows] = useState<readonly string[]>([])
@@ -176,6 +177,24 @@ export function Sidebar(props: {
   const [sessionsPointerOver, setSessionsPointerOver] = useState(false)
   const [sessionsPressed, setSessionsPressed] = useState(false)
   const shownOrder = useRef<{ basis: string; groups: string[]; rows: Map<string, string[]> } | null>(null)
+  // What has moved while the pointer was away is shown three seconds after the first move, all at once.
+  const [, setSettled] = useState(0)
+  const settleNow = useRef(false)
+  const waitingToSettle = useRef(false)
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => {
+    if (waitingToSettle.current && !settleTimer.current) {
+      settleTimer.current = setTimeout(() => {
+        settleTimer.current = null
+        settleNow.current = true
+        setSettled((n) => n + 1)
+      }, SETTLE_MS)
+    } else if (!waitingToSettle.current && settleTimer.current) {
+      clearTimeout(settleTimer.current)
+      settleTimer.current = null
+    }
+  })
+  useEffect(() => () => { if (settleTimer.current) clearTimeout(settleTimer.current) }, [])
   // What was behind "Show more", and what of it was on screen: held with the order, for the same reason.
   const shownBehind = useRef<{ basis: string; behind: ReadonlySet<string>; onScreen: ReadonlySet<string> } | null>(null)
   /** How many more than the first ten an opened "Show more" lists, by group. */
@@ -200,7 +219,8 @@ export function Sidebar(props: {
   const statusOf = (id: string) => props.statuses[id] ?? terminals.statusOf(id)
   // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
   const { listed, archived } = listedSessions(props.state.sessions)
-  const detachedWorktrees = useDetachedWorktreePaths(listed, !!listView.hideDetached)
+  const hideDetached = hidesDetachedWorktrees(props.state.settings)
+  const detachedWorktrees = useDetachedWorktreePaths(listed, hideDetached)
   const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id))
   const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; from?: HTMLButtonElement; keyboardFrom?: HTMLButtonElement } | null>(null)
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
@@ -292,45 +312,50 @@ export function Sidebar(props: {
   const worktreeCanSleep = sleepTargets.length > 0 && sleepGroup.every((s) =>
     !openWindowTabs?.has(s.id) && !detachedTerminals.has(s.id) &&
     !['working', 'background', 'needs-approval'].includes(statusOf(s.id)))
-  const listContext = { platform: window.oyakata.platform, statusOf, detachedWorktrees, startOfToday: new Date().setHours(0, 0, 0, 0) }
-  const matchingPulls = pullFilter ? listed.filter((s) => (props.pullRequestOf(s)?.state ?? 'none') === pullFilter) : listed
-  const groups = groupSessions(matchingPulls, listView, listContext)
+  const listContext = { platform: window.oyakata.platform, statusOf, detachedWorktrees, hideDetached, startOfToday: new Date().setHours(0, 0, 0, 0) }
+  const groups = groupSessions(listed, listView, listContext)
   const projectChoices = () => groupSessions(listed, { ...DEFAULT_LIST_VIEW, sortBy: 'name', ascending: true }, listContext)
   if (listView.groupBy === 'folder' && projectOrder.length) {
     const ranks = new Map(projectOrder.map((key, i) => [key, i]))
     const rank = (key: string) => ranks.get(key) ?? ranks.size
     groups.sort((a, b) => rank(a.key) - rank(b.key))
   }
-  // The projects with the most sessions in this workbench come first; the same count keeps the order above.
-  if (listView.groupBy === 'folder' && inWorkbench.size) groups.sort((a, b) => (inWorkbench.get(b.key) ?? 0) - (inWorkbench.get(a.key) ?? 0))
+  // The projects with the most sessions in this workbench come first (unless they are left as arranged); the same
+  // count keeps the order above. The counts are taken only when the window opens or another workbench is switched to.
+  if (listView.groupBy === 'folder' && listView.projectsBy !== 'hand' && inWorkbench.size) groups.sort((a, b) => (inWorkbench.get(b.key) ?? 0) - (inWorkbench.get(a.key) ?? 0))
   // What the user chose (the view, a pin, a move under another, a session added or removed) shows at once;
-  // only the movement that comes of activity (what was last active) waits for the pointer to leave.
-  const orderBasis = JSON.stringify([listView, pullFilter, [...inWorkbench], listed.map((s) => [s.id, s.pinned, s.archived, s.nestedUnder, s.foldedAt])])
-  if (sessionsPointerOver || sessionsPressed || rowMenu) {
-    // Keep the order last shown; what is new goes to the end of its group until the pointer leaves.
-    const kept = shownOrder.current
-    if (kept && kept.basis === orderBasis) {
-      const rankIn = (keys: string[]) => {
-        const ranks = new Map(keys.map((key, i) => [key, i]))
-        return (key: string) => ranks.get(key) ?? ranks.size
-      }
-      const groupRank = rankIn(kept.groups)
-      groups.sort((a, b) => groupRank(a.key) - groupRank(b.key))
-      groups.forEach((g, i) => {
-        const rowRank = rankIn(kept.rows.get(g.key) ?? [])
-        groups[i] = { ...g, sessions: [...g.sessions].sort((a, b) => rowRank(a.id) - rowRank(b.id)) }
-      })
+  // only the movement that comes of activity (what was last active) waits: while the pointer is on the list,
+  // and then three seconds more, all of what changed meanwhile shown at once.
+  const orderBasis = JSON.stringify([listView, hideDetached, [...inWorkbench], listed.map((s) => [s.id, s.pinned, s.archived, s.nestedUnder, s.foldedAt])])
+  const holding = sessionsPointerOver || sessionsPressed || !!rowMenu
+  const orderOf = (keys: string[], rows: Map<string, string[]>) => JSON.stringify(keys.map((key) => [key, rows.get(key)]))
+  const kept = shownOrder.current
+  const differs = !!kept && kept.basis === orderBasis && orderOf(groups.map((g) => g.key), new Map(groups.map((g) => [g.key, g.sessions.map((s) => s.id)]))) !== orderOf(kept.groups, kept.rows)
+  const holdOrder = differs && (holding || !settleNow.current)
+  settleNow.current = false
+  waitingToSettle.current = differs && !holding
+  if (holdOrder && kept) {
+    // Keep the order last shown until it settles.
+    const rankIn = (keys: string[]) => {
+      const ranks = new Map(keys.map((key, i) => [key, i]))
+      return (key: string) => ranks.get(key) ?? ranks.size
     }
+    const groupRank = rankIn(kept.groups)
+    groups.sort((a, b) => groupRank(a.key) - groupRank(b.key))
+    groups.forEach((g, i) => {
+      const rowRank = rankIn(kept.rows.get(g.key) ?? [])
+      groups[i] = { ...g, sessions: [...g.sessions].sort((a, b) => rowRank(a.id) - rowRank(b.id)) }
+    })
   }
-  if (!(sessionsPointerOver || sessionsPressed || rowMenu) || shownOrder.current?.basis !== orderBasis) {
+  if (!holdOrder || kept?.basis !== orderBasis) {
     shownOrder.current = { basis: orderBasis, groups: groups.map((g) => g.key), rows: new Map(groups.map((g) => [g.key, g.sessions.map((s) => s.id)])) }
   }
-  // Quiet sessions go behind their project's "Show more". Not in the other groupings, nor while the
-  // list is narrowed to a status or a pull request state: what was asked for is all shown.
-  const foldsQuiet = listView.groupBy === 'folder' && !listView.statusFilter && !pullFilter
+  // Quiet sessions go behind their project's "Show more". Not while the list is narrowed to a status:
+  // what was asked for is all shown.
+  const foldsQuiet = listView.groupBy === 'folder' && !listView.statusFilter
   const behindNow = new Set(foldsQuiet ? groups.flatMap((g) => [...sessionsBehindMore(g.sessions, statusOf, Date.now())]) : [])
   const onScreenNow = [...behindNow].filter((id) => props.shownSessionIds.has(id))
-  const heldBehind = (sessionsPointerOver || sessionsPressed || rowMenu) && shownBehind.current?.basis === orderBasis ? shownBehind.current : null
+  const heldBehind = (holding || holdOrder) && shownBehind.current?.basis === orderBasis ? shownBehind.current : null
   const behind: ReadonlySet<string> = heldBehind?.behind ?? behindNow
   // One on screen stays in sight with "Show more" closed.
   const keptInSight: ReadonlySet<string> = new Set([...(heldBehind?.onScreen ?? []), ...onScreenNow])
@@ -436,7 +461,7 @@ export function Sidebar(props: {
   }
   const menuFrom = rowMenu?.keyboardFrom ?? rowMenu?.from
   const bulkArchive = !!menuSession && !!menuFrom && selectedHere.length > 1 && selectedHere.includes(menuSession.id)
-  const canReorderProjects = listView.groupBy === 'folder' && !listView.statusFilter && !pullFilter && groups.length > 1
+  const canReorderProjects = listView.groupBy === 'folder' && !listView.statusFilter && groups.length > 1
   const saveProjectOrder = (keys: string[]) => {
     setProjectOrder(keys)
     saveSidebarKeys(PROJECT_ORDER_KEY, keys)
@@ -448,6 +473,8 @@ export function Sidebar(props: {
     if (at < 0) return
     keys.splice(at + Number(after), 0, source)
     saveProjectOrder(keys)
+    // Moved by hand, they stay as arranged: the workbench would put them back otherwise.
+    if (listView.projectsBy !== 'hand') changeListView({ ...listView, projectsBy: 'hand' })
   }
   const afterMiddle = (event: ReactDragEvent<HTMLElement>) => {
     const box = event.currentTarget.getBoundingClientRect()
@@ -629,7 +656,6 @@ export function Sidebar(props: {
             <span className="section-name">{listView.groupBy === 'folder' ? t('Projects') : t('Sessions')}</span>
           </button>
           <ListViewMenu view={listView} onChange={changeListView} projectChoices={projectChoices}
-            pullFilter={pullFilter} onPullFilterChange={(value) => { setPullFilter(value); clearWorktreeSelection() }}
             resetProjectOrder={projectOrder.length ? () => saveProjectOrder([]) : undefined} />
           <button className="head-action" title={t('New session')} aria-label={t('New session in a folder')} onClick={open}>
             ＋
@@ -639,7 +665,7 @@ export function Sidebar(props: {
           <>
             {listed.length === 0 && <p className="hint">{t('No sessions yet.')}</p>}
             {listed.length > 0 && groups.length === 0 && (
-              <p className="hint">{t(listView.projectFilter || listView.hideDetached ? 'No sessions match these filters.' : 'No sessions match this status.')}</p>
+              <p className="hint">{t(listView.projectFilter || hideDetached ? 'No sessions match these filters.' : 'No sessions match this status.')}</p>
             )}
             {groups.map((g, index) => {
               const folded = g.label !== '' && isFolded(g.key)

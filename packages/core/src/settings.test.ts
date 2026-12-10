@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   archivesFinishedPullRequests,
+  hidesDetachedWorktrees,
   chatTextSize,
   createInitialState,
   agentShown,
@@ -387,4 +388,14 @@ test('archiving finished pull requests: off by default, stored only when on, and
   assert.equal('archiveFinishedPullRequests' in off.settings!, false, 'the default is not stored')
   assert.equal(archivesFinishedPullRequests(parseSettings({ archiveFinishedPullRequests: 'yes' })), false)
   assert.equal(archivesFinishedPullRequests(parseSettings({ terminalYenBackslash: true })), false)
+})
+
+test('hiding detached worktrees in the sidebar: off by default, stored only when on', () => {
+  const fresh = createInitialState()
+  assert.equal(hidesDetachedWorktrees(fresh.settings), false)
+  const on = updateSettings(fresh, { hideDetachedWorktrees: true })
+  assert.equal(hidesDetachedWorktrees(on.settings), true)
+  assert.equal(hidesDetachedWorktrees(parseSettings(JSON.parse(JSON.stringify(on.settings)))), true)
+  assert.equal('hideDetachedWorktrees' in updateSettings(on, { hideDetachedWorktrees: false }).settings!, false)
+  assert.equal(hidesDetachedWorktrees(parseSettings({ hideDetachedWorktrees: 'yes' })), false)
 })

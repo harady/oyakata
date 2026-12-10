@@ -99,6 +99,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     worktreeFolder: 'Location',
     branchPrefix: 'Branch prefix',
     archiveFinishedPullRequests: 'Archive when the pull request is finished',
+    hideDetachedWorktrees: 'Hide detached worktrees',
     worktreeSetups: 'Setup command for new worktrees',
     repositoryPreferences: 'Repository preferences',
     allowSkippingPermissions: 'Allow agents to run without asking',
