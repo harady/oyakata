@@ -275,6 +275,9 @@ try {
   await phone.locator('.phone-new-form textarea').fill('hello from a new phone session')
   await phone.getByRole('button', { name: 'Start', exact: true }).click()
   check('started, the app has a new session in that folder', await until(async () => saved().sessions.length === before + 1 && saved().sessions.at(-1)?.cwd === work && saved().sessions.at(-1)?.vendor === 'claude', 30_000), JSON.stringify(saved().sessions.at(-1)))
+  check('and the phone shows it, as its chat', await until(async () => (await phone.locator('.phone-chat').count()) === 1))
+  await phone.goBack().catch(() => {})
+  check('back goes to the list again', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
 
   // The computer's window closed and folded, a message from the phone still reaches the agent: a
   // window is made again, unseen, to send it. (On Linux closing the window quits the app.)
