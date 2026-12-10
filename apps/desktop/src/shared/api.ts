@@ -2,6 +2,7 @@
 // exposes an object of this shape as `window.oyakata`.
 
 import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PullRequestCheck } from '@oyakata/core'
+import type { McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestToMerge, ShortcutKeyChoices, SystemRoom } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 import type { ChatOutline } from './chatOutline'
@@ -432,6 +433,12 @@ export interface ProjectTools {
   plugins: { name: string; enabled: boolean }[]
 }
 
+/** A server of `claude mcp list`; `project` is declared in the folder's .mcp.json, and `off` is turned off there for this person. */
+export interface McpServerInfo extends McpServerRow { project: boolean; off: boolean }
+export type McpListResult = { ok: true; servers: McpServerInfo[] } | { ok: false; error: string }
+/** `error` is the CLI's own last words, empty when the request was not fit to run. */
+export type McpResult = { ok: true } | { ok: false; error: string }
+
 export interface MemorySnapshot {
   freeBytes: number
   totalBytes: number
@@ -440,6 +447,14 @@ export interface MemorySnapshot {
 
 export interface OyakataApi {
   projectTools(folder: string): Promise<ProjectTools | null>
+  /** Claude Code's MCP servers in a folder, as its own `claude mcp list` reports them (it checks each one). */
+  mcpList(folder: string): Promise<McpListResult>
+  mcpAdd(folder: string, request: McpAddRequest): Promise<McpResult>
+  mcpRemove(folder: string, name: string, scope?: McpScope): Promise<McpResult>
+  /** Opens the CLI's own sign-in for a server (it may open the browser) and waits for it to end. */
+  mcpLogin(folder: string, name: string): Promise<McpResult>
+  mcpLogout(folder: string, name: string): Promise<McpResult>
+  mcpSwitch(folder: string, name: string, enabled: boolean): Promise<McpResult>
   memorySnapshot(): Promise<MemorySnapshot>
   platform: string
   /** An automated test drives this window (it is hidden, and counts as the one in front). */

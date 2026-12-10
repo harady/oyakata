@@ -78,6 +78,7 @@ import {
 import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
 import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
 import { t } from './i18n'
+import { McpServers } from './mcpServers'
 import { KeepAwakeSetting } from './keepAwake'
 import { PhoneGroup } from './mobileSettings'
 import { BrowserSiteDataDialog } from './browserSiteData'
@@ -1125,8 +1126,7 @@ function ProjectToolsSettings({ state }: { state: AppState }) {
         {tools && <>
           <p className="hint">{t('Read-only project declarations. The agent determines which entries it loads.')}</p>
           <h4>{t('MCP servers')}</h4>
-          {tools.servers.length ? <ul>{tools.servers.map((name) => <li key={name}>{name}</li>)}</ul>
-            : <p className="hint">{t('No servers found in .mcp.json.')}</p>}
+          <McpServers folder={folder} declared={tools.servers} />
           <h4>{t('Skills')}</h4>
           {tools.skills.length ? <ul>{tools.skills.map(({ name, source }) => <li key={`${source}/${name}`}>{name} · <code>{source}</code></li>)}</ul>
             : <p className="hint">{t('No project skills found.')}</p>}

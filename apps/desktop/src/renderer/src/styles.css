@@ -1581,3 +1581,14 @@ button.check-name:hover { text-decoration: underline; }
   .wb-swatch[aria-checked='true'] { outline: 2px solid ButtonText; outline-offset: 2px; }
   .pane.focused, .tab.on, .project-head.project-drop-before, .project-head.project-drop-after, .diff-line.current { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+.mcp-rows { list-style: none; padding: 0; margin: 0 0 8px; }
+.mcp-rows li { display: grid; grid-template-columns: minmax(120px, 1fr) auto; gap: 2px 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.mcp-name { font-weight: 600; }
+.mcp-state { justify-self: end; font-size: 12px; color: var(--muted); }
+.mcp-state.connected { color: var(--ok, #2e7d32); }
+.mcp-state.needs-auth, .mcp-state.pending { color: var(--warn, #b26a00); }
+.mcp-state.failed { color: var(--danger, #c62828); }
+.mcp-target { grid-column: 1; font-size: 12px; }
+.mcp-actions { grid-column: 2; display: flex; gap: 4px; justify-self: end; }
+.mcp-add { margin-top: 8px; }
+.mcp-add input, .mcp-add textarea { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); min-width: 0; }

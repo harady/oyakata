@@ -55,12 +55,27 @@ for (const key of ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL', 'CLAUDE_CODE_EF
 const systemRoom = join(userData, 'system-room.json')
 writeFileSync(systemRoom, JSON.stringify({ busy: 0.35, freeMB: 4096, totalMB: 8192 }))
 
+// A stand-in for "claude mcp ...", on PATH as Claude Code is installed (see fakeClaudeMcp.mjs): no real
+// server is started and no sign-in opens. The project's own file (.mcp.json) is still the app's.
+const fakeServers = join(userData, 'mcp-fake.json')
+writeFileSync(fakeServers, JSON.stringify([
+  { name: 'bibliography', target: 'https://example.invalid/mcp (HTTP)', state: 'auth' },
+  { name: 'notes-tool', target: 'node notes.js', state: 'ok' },
+]))
+const fakeScript = join(appDir, 'e2e', 'fakeClaudeMcp.mjs')
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+writeFileSync(join(userData, process.platform === 'win32' ? 'claude.cmd' : 'claude'),
+  process.platform === 'win32' ? '@ECHO off\r\nnode "' + fakeScript + '" %*\r\n' : '#!/bin/sh\nexec node \'' + fakeScript + '\' "$@"\n',
+  { mode: 0o755 })
+
 const launchOptions = {
   executablePath: electronPath,
   args: [appDir],
   env: {
     ...env,
+    [pathKey]: `${userData}${process.platform === 'win32' ? ';' : ':'}${process.env[pathKey] ?? ''}`,
     OYAKATA_USER_DATA: userData,
+    FAKE_MCP_FILE: fakeServers,
     OYAKATA_HIDDEN: '1',
     OYAKATA_LANGUAGE: 'en',
     OYAKATA_TEST_SYSTEM_ROOM: systemRoom,
@@ -194,6 +209,33 @@ try {
   check('only inventory metadata reaches the page, and other folders are refused', !JSON.stringify(inventory).includes('fixture-private-value') &&
     !JSON.stringify(inventory).includes('example.invalid') &&
     await page.evaluate((folder) => window.oyakata.projectTools(folder), userData) === null)
+  // MCP servers: how each stands, and changes made through the CLI's own commands.
+  await tools.getByRole('button', { name: 'Check servers' }).click()
+  const row = (name) => tools.locator('.mcp-rows li', { has: page.getByText(name, { exact: true }) })
+  await row('bibliography').getByText('Sign-in needed').waitFor()
+  check('each server shows how it stands', await row('notes-tool').getByText('Connected').isVisible())
+  await row('bibliography').getByRole('button', { name: 'Sign in' }).click()
+  await row('bibliography').getByText('Connected').waitFor()
+  check('a server that needs sign-in signs in through the CLI', JSON.parse(readFileSync(fakeServers, 'utf8')).find((s) => s.name === 'bibliography').state === 'ok')
+  await row('bibliography').getByRole('button', { name: 'Turn off' }).click()
+  await row('bibliography').getByText('Off', { exact: true }).waitFor()
+  const localFile = join(project, '.claude', 'settings.local.json')
+  const afterOff = JSON.parse(readFileSync(localFile, 'utf8'))
+  check("a project server turns off in the folder's own local settings, leaving the rest", afterOff.disabledMcpjsonServers?.join() === 'bibliography' && afterOff.enabledPlugins?.['review@examples'] === false)
+  await row('bibliography').getByRole('button', { name: 'Turn on' }).click()
+  await row('bibliography').getByText('Connected').waitFor()
+  check('and turns back on', !('disabledMcpjsonServers' in JSON.parse(readFileSync(localFile, 'utf8'))))
+  await tools.getByText('Add a server', { exact: true }).click()
+  await tools.getByLabel('Name', { exact: true }).fill('added-one')
+  await tools.getByLabel('Command', { exact: true }).fill('node')
+  await tools.getByLabel('Arguments', { exact: true }).fill('server.js "two words"')
+  await tools.getByRole('button', { name: 'Add server', exact: true }).click()
+  await row('added-one').waitFor()
+  const added = JSON.parse(readFileSync(fakeServers, 'utf8')).find((s) => s.name === 'added-one')
+  check('adding a server runs the CLI with the command kept apart from the options', added?.args.join('|') === '--scope|local|--transport|stdio|added-one|--|node|server.js|two words')
+  await row('added-one').getByRole('button', { name: 'Remove' }).click()
+  await row('notes-tool').waitFor()
+  check('removing one goes through the CLI too', !JSON.parse(readFileSync(fakeServers, 'utf8')).some((s) => s.name === 'added-one') && !await row('added-one').isVisible())
   await search.fill('memory usage')
   await modal.getByRole('button', { name: 'Memory usage General', exact: true }).click()
   const memory = modal.getByRole('region', { name: 'Memory usage' })
