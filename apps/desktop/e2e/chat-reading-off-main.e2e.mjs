@@ -135,6 +135,19 @@ try {
   assert.ok(read.n > 100 && read.path?.endsWith(`${big}.jsonl`))
   assert.ok(readHeld < HELD_MAX_MS, `reading it for a handoff held the main thread for ${readHeld} ms`)
 
+  // The first image request also initializes Electron's protocol handler. Measure it on its
+  // own so its cost is visible separately from reading the conversation or its older calls.
+  await watch()
+  const width = await page.evaluate(async (src) => {
+    const thumbnail = new Image()
+    thumbnail.src = src
+    await thumbnail.decode()
+    return thumbnail.naturalWidth
+  }, image)
+  const imageHeld = await mostHeld()
+  assert.equal(width, 10)
+  console.log(`loaded the first chat image; the main thread's own work took at most ${imageHeld} ms at a time`)
+
   const log = join(userData, 'logs', 'main.log')
   assert.doesNotMatch(existsSync(log) ? readFileSync(log, 'utf8') : '', /chat worker stopped/)
   console.log('chat-reading-off-main: ok')
