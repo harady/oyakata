@@ -51,8 +51,8 @@ try {
   console.log('PASS Reset terminal has the program draw again: the size changes by a column and back')
 
   // The program keeps running: the tab is still there and its screen is still drawn.
-  assert.equal(await page.getByRole('tab', { name: 'Stuck terminal' }).count(), 1)
   assert.equal(await page.locator('.xterm-rows').count(), 1)
+  assert.equal(await page.getByRole('tab', { name: 'Stuck terminal' }).count(), 1)
   console.log('PASS The terminal keeps running after a reset')
 } finally {
   await app.close().catch(() => {})

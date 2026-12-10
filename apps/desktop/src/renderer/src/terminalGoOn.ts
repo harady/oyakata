@@ -1,13 +1,22 @@
 import { entries } from './terminalState'
+import type { GoOnCause } from './terminalTypes'
 
 // Sessions whose agent was in the middle of a turn when the app went away (quit, update,
-// crash): each is asked once to continue when it is resumed. The main process keeps the list
-// from the statuses, and keeps the computer awake while agents work.
-let interruptedAtStart: Promise<Set<string>> | null = null
-/** Whether a session's turn was cut short when the app last went away; true once per session. */
-export async function wasInterrupted(sessionId: string): Promise<boolean> {
-  interruptedAtStart ??= window.oyakata.workingAtStart().then((ids) => new Set(ids), () => new Set<string>())
-  return (await interruptedAtStart).delete(sessionId)
+// crash), or when the session host was restarted from the app: each is asked once to continue when
+// it is resumed, told what was restarted. The main process keeps the list of the first from the
+// statuses, and keeps the computer awake while agents work.
+let interruptedAtStart: Promise<Map<string, GoOnCause>> | null = null
+const interrupted = () =>
+  (interruptedAtStart ??= window.oyakata.workingAtStart().then(
+    (ids) => new Map<string, GoOnCause>(ids.map((id) => [id, 'app'])),
+    () => new Map<string, GoOnCause>(),
+  ))
+/** What cut a session's turn short when it last stopped, if anything did; told once per session. */
+export async function wasInterrupted(sessionId: string): Promise<GoOnCause | null> {
+  const cut = await interrupted()
+  const cause = cut.get(sessionId) ?? null
+  cut.delete(sessionId)
+  return cause
 }
 
 /** Sessions whose turn to be asked to go on is asked about now, and those given it, and when, to be asked when next ready. */
@@ -61,14 +70,24 @@ export function forgetGoOn(sessionId: string): void {
   goOnGiven.delete(sessionId)
 }
 
-/** A start that ended before its agent read anything: the next one is asked to go on instead. */
-export function interruptedStill(id: string): void {
-  void interruptedAtStart?.then((ids) => ids.add(id))
+/** A start that ended before its agent read anything: the next one is asked to go on instead, for the same reason. */
+export function interruptedStill(id: string, cause: GoOnCause): void {
+  void interruptedAtStart?.then((cut) => cut.set(id, cause))
+}
+
+/**
+ * Sessions cut off in the middle of a turn as the session host was restarted: each is asked once to
+ * go on when it is resumed, as one cut off by the app going away is, told the session host was.
+ */
+export function noteInterrupted(ids: readonly string[]): void {
+  if (!ids.length) return
+  void interrupted().then((cut) => {
+    for (const id of ids) cut.set(id, 'host')
+  })
 }
 
 /** A session taken away is not continued from the last time the app went away, if it was working then. */
 export function forgetInterrupted(id: string): void {
   // (The main process forgets it from its own list once the state no longer lists it.)
-  interruptedAtStart ??= window.oyakata.workingAtStart().then((ids) => new Set(ids), () => new Set<string>())
-  void interruptedAtStart.then((ids) => ids.delete(id))
+  void interrupted().then((cut) => cut.delete(id))
 }

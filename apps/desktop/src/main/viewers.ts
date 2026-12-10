@@ -45,8 +45,8 @@ export function terminalOutput(sessionId: string, data: string, again: boolean, 
  */
 function tellOwners(): void {
   const owned = new Map<number, string[]>()
-  for (const [sessionId, pages] of viewers) {
-    const first = [...pages.keys()].find((id) => !!appWindows.get(id) && !appWindows.get(id)!.win.isDestroyed())
+  for (const sessionId of viewers.keys()) {
+    const first = ownerOf(sessionId)
     if (first !== undefined) owned.set(first, [...(owned.get(first) ?? []), sessionId])
   }
   for (const w of openWindows()) {
@@ -55,6 +55,12 @@ function tellOwners(): void {
     w.owns = owns
     w.win.webContents.send('pty:owns', owns)
   }
+}
+
+/** The page that looks after a session's terminal: the first of the open pages to draw it (see tellOwners). */
+export function ownerOf(sessionId: string): number | undefined {
+  const pages = viewers.get(sessionId)
+  return pages && [...pages.keys()].find((id) => !!appWindows.get(id) && !appWindows.get(id)!.win.isDestroyed())
 }
 
 /** Whether the person can see the window: shown, not minimized, and in front (a test run's hidden window counts). */

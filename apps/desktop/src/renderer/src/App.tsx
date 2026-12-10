@@ -502,6 +502,9 @@ export function App() {
     // Once, when the state is first read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded])
+  // The session host restarted (from the Resource manager): the sessions it ran that this window
+  // looked after start again, their conversations continued.
+  useEffect(() => window.oyakata.onHostRestarted((ids, working) => terminals.startAgainAfterHostRestart(ids, working)), [])
   // Started no looser than chosen: its options say what it started with.
   useEffect(() => terminals.onStartOptions((id, options) => update((s) => setLaunchOptions(s, id, options ?? {}))), [update])
   // A name given in the app also goes to the Claude Code conversation, between turns.
@@ -1210,11 +1213,13 @@ export function App() {
     if (!confirm(`${t(question, { number: pr.number })}\n${pr.url}`)) return
     const reply = await window.oyakata.changePullRequestState(root, branch, pr.url, state).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
     if (!reply.ok) return alert(t(reply.error))
-    setPulls((current) => current[root]?.[branch]?.url === pr.url
-      ? { ...current, [root]: { ...current[root], [branch]: reply.pullRequest } }
-      : current)
+    changePullRequest(root, branch, pr, reply.pullRequest)
     if (state === 'open') readChecks([{ root, number: pr.number }])
   }
+  const changePullRequest = (root: string, branch: string, was: PullRequest, now: PullRequest) =>
+    setPulls((current) => current[root]?.[branch]?.url === was.url
+      ? { ...current, [root]: { ...current[root], [branch]: now } }
+      : current)
   /**
    * A past conversation (from the History tab or the jump palette): shown where a session holds
    * it already (brought back when archived), else resumed in a new session, as a tab of the pane
@@ -1532,6 +1537,7 @@ export function App() {
           checksOf={checksOf}
           onFixChecks={fixChecks}
           onPullRequestState={updatePullRequestState}
+          onPullRequestChanged={changePullRequest}
           onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
           update={update}

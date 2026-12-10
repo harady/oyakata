@@ -29,6 +29,7 @@ import {
   acpInitializeLine,
   acpLoadSessionLine,
   acpNewSessionLine,
+  acpPromptImages,
   acpPromptLine,
   acpSetConfigLine,
   acpSetModeLine,
@@ -58,12 +59,14 @@ interface AcpSession {
   /** The agent's session, once opened. */
   acpSessionId: string | null
   /** Prompts waiting for the session to open. */
-  queued: { text: string; images: string[] }[]
+  queued: { text: string; images: string[]; again?: () => { text: string; images: string[] } }[]
   /** A prompt is being answered (a turn is under way). */
   turn: boolean
   chat: AcpChat
   /** The page's chat, following this session's (see acpWatch). */
   /** The pages following its chat (one per window showing it), each with what it was last sent. */
+  /** Whether the agent said it takes images in a prompt; unset when it said nothing of the kind. */
+  images?: boolean
   watchers: Map<string, Watcher>
   /** The slash commands the agent said it takes (see acpCommands); until it says, none. */
   commands: CommandItem[]
@@ -165,7 +168,8 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     const next = s.queued.shift()
     if (!next) return false
     if (!s.queued.length) s.onQueued?.(false)
-    prompt(sessionId, next.text, next.images)
+    const m = next.again ? next.again() : next
+    prompt(sessionId, m.text, m.images)
     return true
   }
   const opened = (acpSessionId: string) => {
@@ -188,8 +192,11 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
   }
   request(
     (id) => acpInitializeLine(id, start.version),
-    (_r, error) => {
+    (hello, error) => {
       if (error) return on.onFailed(error)
+      s.images = acpPromptImages(hello)
+      // Told to the page, which says so when an image is attached for an agent that does not take them.
+      if (s.images !== undefined) on.onInfo({ images: s.images })
       if (start.resume) {
         const resume = start.resume
         // Loading replays the history as updates, which fill the chat; then the answer comes.
@@ -308,15 +315,26 @@ function imageData(path: string): string | null {
   }
 }
 
+/** What a message from the chat is sent as: other files, and images an agent will not take, are named at its top. */
+function promptFrom(s: AcpSession, text: string, attachments: readonly ChatAttachment[]): { text: string; images: string[] } {
+  const pictures = attachments.map((a) => (a.image && s.images !== false ? imageData(a.path) : null))
+  const named = attachments.filter((_, i) => pictures[i] === null).map((a) => a.path)
+  return { text: chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? '', images: pictures.filter((x): x is string => x !== null) }
+}
+
 /** Sends a message from the chat, with its images; other files are named at its top. False when it does not run. */
 export function acpSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): boolean {
-  if (!sessions.has(sessionId)) return false
-  const images = attachments.filter((a) => a.image).map((a) => imageData(a.path))
-  const named = attachments.filter((a, i) => !a.image || images[i] === null).map((a) => a.path)
-  const body = chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? ''
-  const shown = images.filter((x): x is string => x !== null)
-  if (!body && !shown.length) return false
-  prompt(sessionId, body, shown)
+  const s = sessions.get(sessionId)
+  if (!s) return false
+  // Before the session opens the agent has not yet said whether it takes images: the message waits, and is built when it is sent.
+  if (!s.acpSessionId && attachments.some((a) => a.image)) {
+    s.queued.push({ text, images: [], again: () => promptFrom(s, text, attachments) })
+    if (s.queued.length === 1) s.onQueued?.(true)
+    return true
+  }
+  const m = promptFrom(s, text, attachments)
+  if (!m.text && !m.images.length) return false
+  prompt(sessionId, m.text, m.images)
   return true
 }
 
