@@ -12,10 +12,12 @@ export interface PullRequest {
   title?: string
   /** What the reviewers have decided of an open one; absent while none has (or when GitHub says nothing). */
   review?: 'approved' | 'changes'
+  /** How an open one will be merged by GitHub once its checks and reviews allow (auto-merge); absent when it is not waiting to. */
+  autoMerge?: MergeMethod
 }
 
 /** The fields asked of `gh pr list`. */
-export const PULL_REQUEST_FIELDS = 'headRefName,number,state,isDraft,url,updatedAt,title,reviewDecision'
+export const PULL_REQUEST_FIELDS = 'headRefName,number,state,isDraft,url,updatedAt,title,reviewDecision,autoMergeRequest'
 
 /**
  * Each branch's pull request, from `gh pr list` output: one that is still open (or a draft)
@@ -49,7 +51,9 @@ export function parsePullRequests(json: string): Record<string, PullRequest> {
     // Only an open one is still being reviewed; GitHub's REVIEW_REQUIRED (or no rule) says nothing yet.
     const decision = typeof o.reviewDecision === 'string' ? o.reviewDecision.toUpperCase() : ''
     const review = state === 'open' || state === 'draft' ? (decision === 'APPROVED' ? 'approved' : decision === 'CHANGES_REQUESTED' ? 'changes' : undefined) : undefined
-    best[branch] = { number, state, url, updatedAt, ...(title ? { title } : {}), ...(review ? { review } : {}) }
+    const asked = (o.autoMergeRequest as { mergeMethod?: unknown } | null | undefined)?.mergeMethod
+    const autoMerge = state === 'open' || state === 'draft' ? mergeMethodOf(asked) : undefined
+    best[branch] = { number, state, url, updatedAt, ...(title ? { title } : {}), ...(review ? { review } : {}), ...(autoMerge ? { autoMerge } : {}) }
   }
   return Object.fromEntries(Object.entries(best).map(([branch, { updatedAt: _at, ...pr }]) => [branch, pr]))
 }
@@ -209,7 +213,7 @@ export function parsePullRequestActivity(json: string): PullRequestActivity | nu
 
 /** How a pull request can be merged, as GitHub names them. */
 export type MergeMethod = 'squash' | 'merge' | 'rebase'
-/** In the order offered: the first one the repository allows is picked to begin with. */
+/** The order of the choices offered in the merge dialog. */
 export const MERGE_METHODS: readonly MergeMethod[] = ['squash', 'merge', 'rebase']
 
 /**
@@ -222,6 +226,12 @@ export function allowedMergeMethods(repo: unknown): MergeMethod[] {
   const allows: Record<MergeMethod, unknown> = { squash: r.allow_squash_merge, merge: r.allow_merge_commit, rebase: r.allow_rebase_merge }
   if (MERGE_METHODS.every((m) => typeof allows[m] !== 'boolean')) return [...MERGE_METHODS]
   return MERGE_METHODS.filter((m) => allows[m] === true)
+}
+
+/** A merge method as GitHub writes it, in REST (`squash`) or GraphQL (`SQUASH`); undefined for anything else. */
+export function mergeMethodOf(text: unknown): MergeMethod | undefined {
+  const method = typeof text === 'string' ? text.toLowerCase() : ''
+  return MERGE_METHODS.find((m) => m === method)
 }
 
 /** What keeps a pull request from being merged now. */
@@ -237,12 +247,27 @@ export interface PullRequestToMerge {
   failing: boolean
   /** It can be merged, but the base branch has moved on. */
   behind: boolean
+  /**
+   * Whether its repository lets GitHub merge a pull request by itself once checks and reviews
+   * allow (auto-merge); undefined when GitHub does not say (it says only to people who may push).
+   */
+  autoMergeAllowed?: boolean
+  /** Auto-merge is on: how it will be merged, and who turned it on. */
+  autoMerge?: { method: MergeMethod; by: string }
+  /** Its GraphQL id, which turning auto-merge on or off names; absent if GitHub gave none. */
+  node?: string
+}
+
+/** Whether auto-merge can be turned on now: only while GitHub holds it back for checks or reviews. */
+export function canAutoMerge(merge: PullRequestToMerge): boolean {
+  return merge.blocker === 'blocked' && !merge.autoMerge && merge.autoMergeAllowed !== false && !!merge.node
 }
 
 /** A pull request (`GET /repos/{repo}/pulls/{number}`) as it stands for merging, or null if it is not that one. */
 export function pullRequestToMerge(pull: unknown, repo: unknown, number: number): PullRequestToMerge | null {
   if (!pull || typeof pull !== 'object') return null
-  const p = pull as { number?: unknown; state?: unknown; merged?: unknown; draft?: unknown; title?: unknown; mergeable_state?: unknown; head?: { sha?: unknown } }
+  const p = pull as { number?: unknown; state?: unknown; merged?: unknown; draft?: unknown; title?: unknown; mergeable_state?: unknown; head?: { sha?: unknown };
+    node_id?: unknown; auto_merge?: { merge_method?: unknown; enabled_by?: { login?: unknown } } | null }
   const head = p.head?.sha
   if (p.number !== number || typeof head !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head)) return null
   const state = typeof p.mergeable_state === 'string' ? p.mergeable_state : 'unknown'
@@ -256,6 +281,20 @@ export function pullRequestToMerge(pull: unknown, repo: unknown, number: number)
     title: typeof p.title === 'string' ? p.title.slice(0, 256) : '',
     head, methods: allowedMergeMethods(repo), ...(blocker ? { blocker } : {}),
     failing: state === 'unstable', behind: state === 'behind',
+    ...autoMergeOf(p, repo),
+  }
+}
+
+function autoMergeOf(p: { node_id?: unknown; auto_merge?: { merge_method?: unknown; enabled_by?: { login?: unknown } } | null }, repo: unknown):
+  Pick<PullRequestToMerge, 'autoMergeAllowed' | 'autoMerge' | 'node'> {
+  const allowed = (repo && typeof repo === 'object' ? (repo as { allow_auto_merge?: unknown }).allow_auto_merge : undefined)
+  const method = mergeMethodOf(p.auto_merge?.merge_method)
+  const by = p.auto_merge?.enabled_by?.login
+  const node = typeof p.node_id === 'string' && /^[A-Za-z0-9_=-]{1,200}$/.test(p.node_id) ? p.node_id : undefined
+  return {
+    ...(typeof allowed === 'boolean' ? { autoMergeAllowed: allowed } : {}),
+    ...(method ? { autoMerge: { method, by: isGitHubLogin(by) ? by : '' } } : {}),
+    ...(node ? { node } : {}),
   }
 }
 
@@ -278,4 +317,71 @@ export function reviewerChoices(requested: unknown, assignees: unknown, author: 
   const candidates = logins(assignees).filter((l) => notAuthor(l) && !askedKeys.has(l.toLowerCase()))
     .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
   return { requested: asked, candidates }
+}
+
+/** A commit of a pull request (`GET …/pulls/{number}/commits`). */
+export interface PullRequestCommit {
+  sha: string
+  /** The first line of its message. */
+  headline: string
+  author: string
+  /** When it was made (ISO), or '' when GitHub gave none. */
+  at: string
+}
+
+/** A pull request's commits, oldest first as GitHub lists them; anything that cannot be read is left out. */
+export function parsePullRequestCommits(list: unknown): PullRequestCommit[] {
+  if (!Array.isArray(list)) return []
+  return list.flatMap((item) => {
+    const c = (item && typeof item === 'object' ? item : {}) as { sha?: unknown; author?: { login?: unknown } | null;
+      commit?: { message?: unknown; author?: { name?: unknown; date?: unknown } } }
+    if (typeof c.sha !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(c.sha)) return []
+    const message = typeof c.commit?.message === 'string' ? c.commit.message : ''
+    const login = c.author?.login
+    const name = c.commit?.author?.name
+    const at = c.commit?.author?.date
+    return [{
+      sha: c.sha,
+      headline: (message.split('\n')[0] ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 300),
+      author: isGitHubLogin(login) ? login : typeof name === 'string' ? name.slice(0, 100) : '',
+      at: typeof at === 'string' && Number.isFinite(Date.parse(at)) ? at : '',
+    }]
+  })
+}
+
+export type PullRequestFileStatus = 'added' | 'removed' | 'modified' | 'renamed' | 'copied' | 'changed' | 'unchanged'
+
+/** A file a pull request changes (`GET …/pulls/{number}/files`). */
+export interface PullRequestFile {
+  path: string
+  /** Its path before a rename. */
+  oldPath?: string
+  status: PullRequestFileStatus
+  added: number
+  removed: number
+  /** Its changed lines as a unified diff's parts (`@@ … @@`); absent for a binary file, or one too large to show here. */
+  patch?: string
+}
+
+const FILE_STATUSES: readonly PullRequestFileStatus[] = ['added', 'removed', 'modified', 'renamed', 'copied', 'changed', 'unchanged']
+/** A file's diff longer than this is not kept: its page on GitHub shows it. */
+export const PULL_REQUEST_PATCH_LIMIT = 200_000
+
+/** The files a pull request changes, as GitHub lists them; anything that cannot be read is left out. */
+export function parsePullRequestFiles(list: unknown): PullRequestFile[] {
+  if (!Array.isArray(list)) return []
+  const count = (n: unknown) => (typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : 0)
+  return list.flatMap((item) => {
+    const f = (item && typeof item === 'object' ? item : {}) as { filename?: unknown; previous_filename?: unknown; status?: unknown;
+      additions?: unknown; deletions?: unknown; patch?: unknown }
+    if (typeof f.filename !== 'string' || !f.filename || f.filename.length > 4096) return []
+    const status = FILE_STATUSES.find((s) => s === f.status) ?? 'modified'
+    const patch = typeof f.patch === 'string' && f.patch.length <= PULL_REQUEST_PATCH_LIMIT ? f.patch : undefined
+    const oldPath = typeof f.previous_filename === 'string' && f.previous_filename && f.previous_filename.length <= 4096 ? f.previous_filename : undefined
+    return [{
+      path: f.filename, ...(oldPath ? { oldPath } : {}),
+      status, added: count(f.additions), removed: count(f.deletions),
+      ...(patch !== undefined ? { patch } : {}),
+    }]
+  })
 }

@@ -5,6 +5,8 @@ import {
   addWorkbench,
   moveSession,
   createInitialState,
+  focusedPaneOf,
+  noteFocusedPane,
   openDraft,
   pruneDrafts,
   recentFolders,
@@ -81,6 +83,29 @@ test('a workbench put to sleep stays asleep through a save, stops only what no a
   assert.equal(wakeWorkbench(woken, main), woken, 'awake already: nothing changes')
   // Review asleep too: then the shared session is stopped with Main.
   assert.deepEqual(sessionsToSleep(sleepWorkbench(state, review), main).sort(), [one.session.id, two.session.id].sort())
+})
+
+test('the pane in use in each workbench is kept through a save, while it is there', () => {
+  let state = addWorkbench(createInitialState(), 'Review')
+  const [main, review] = state.workbenches.map((w) => w.id) as [string, string]
+  const [, second] = panesOf(state.workbenches[0]!.layout)
+  const [first] = panesOf(state.workbenches[1]!.layout)
+  assert.equal(focusedPaneOf(state.workbenches[0]!), null, 'none noted: the first pane, as before')
+  state = noteFocusedPane(state, main, second!.id)
+  state = noteFocusedPane(state, review, first!.id)
+  assert.equal(noteFocusedPane(state, main, second!.id), state, 'noted already: nothing changes')
+  assert.equal(noteFocusedPane(state, main, first!.id), state, "another workbench's pane is not noted")
+  const read = parseState(JSON.parse(JSON.stringify(savedState(state))))!
+  assert.equal(focusedPaneOf(read.workbenches.find((w) => w.id === main)!), second!.id)
+  assert.equal(focusedPaneOf(read.workbenches.find((w) => w.id === review)!), first!.id)
+  // A pane gone since (or a value that is not one) is not kept, and saved state without it reads as before.
+  const raw = JSON.parse(JSON.stringify(savedState(state)))
+  raw.workbenches[0].focusedPaneId = 'p_gone'
+  raw.workbenches[1].focusedPaneId = 7
+  const odd = parseState(raw)!
+  assert.equal(odd.workbenches[0]!.focusedPaneId, undefined)
+  assert.equal(odd.workbenches[1]!.focusedPaneId, undefined)
+  assert.equal(focusedPaneOf({ ...state.workbenches[0]!, focusedPaneId: 'p_gone' }), null)
 })
 
 test('removing a session clears it from every workbench but keeps the panes', () => {

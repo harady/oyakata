@@ -176,7 +176,7 @@ export function createSessionRuntime() {
       return { ok: false, error: FOLDER_NOT_TRUSTED }
     }
     const base = req.command.trim() || 'claude'
-    const { statusSource, settingsFile } = withStatusHooks({ ...req, command: base })
+    const { statusSource, settingsFile, mcpConfigFile } = withStatusHooks({ ...req, command: base })
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
     const stopped = stops.get(req.sessionId) ?? 0
     try {
@@ -189,7 +189,7 @@ export function createSessionRuntime() {
       const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
       const p = await spawnPipe(req.sessionId, {
         file,
-        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions })],
+        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions })],
         cols: 0,
         rows: 0,
         cwd: req.cwd,
@@ -387,7 +387,7 @@ export function createSessionRuntime() {
         mobileChanged()
         noteWorking(req.sessionId, status.status)
         noteStatus(req.sessionId, before, status.status)
-        mailStatusChanged(req.sessionId, status.status)
+        mailStatusChanged(req.sessionId, status.status, status.turnFailed)
       })
       p.onExit(({ exitCode, error: printed, tail }) => {
         const error = stripVTControlCharacters(printed ?? codexFailures.get(req.sessionId) ?? '').trim() || undefined

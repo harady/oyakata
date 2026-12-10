@@ -6,6 +6,7 @@ import {
   githubWorkItem,
   projectFolder,
   repositoryPreference,
+  setRepositoryPreference,
   nestStartedSessions,
   folderName,
   listedSessions,
@@ -94,6 +95,9 @@ export function Sidebar(props: {
   checksOf: (session: Session) => readonly PullRequestCheck[] | undefined
   /** Puts a message asking its agent to fix the failing checks in its box: why it could not be, or null. */
   onFixChecks: (session: Session) => Promise<string | null>
+  /** Whether auto-fix is on for a session, and turning it on or off. */
+  autoFixOn: (session: Session) => boolean
+  onToggleAutoFix: (session: Session) => void
   onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
   /** The branch's pull request `was` is now `now` (merged from its menu). */
   onPullRequestChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => void
@@ -974,6 +978,7 @@ export function Sidebar(props: {
           onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onPullRequestState={props.onPullRequestState}
           onPullRequestLand={(kind, root, branch, pr) => setPrLand({ kind, root, branch, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
+          autoFix={showsChat(menuSession) ? { on: props.autoFixOn(menuSession), toggle: () => props.onToggleAutoFix(menuSession) } : undefined}
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onRename={() => setRenaming(menuSession.id)}
           onTakeOut={nestedParents.has(menuSession.id) ? () => props.update((st) => setSessionsParent(st, [menuSession.id], '')) : undefined}
@@ -999,7 +1004,9 @@ export function Sidebar(props: {
       )}
       {prActivity && <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />}
       {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand}
-        onMerged={(merged) => props.onPullRequestChanged(prLand.root, prLand.branch, prLand.pr, merged)} />}
+        method={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.mergeMethod}
+        onMethodChange={(mergeMethod) => props.update((s) => setRepositoryPreference(s, prLand.root, { mergeMethod }, window.oyakata.platform))}
+        onChanged={(now) => props.onPullRequestChanged(prLand.root, prLand.branch, prLand.pr, now)} />}
       {prLand?.kind === 'reviewers' && <PullRequestReviewersDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand} />}
       {issues && <GitHubIssuesDialog folder={issues.folder} onClose={() => {
         setIssues(null)

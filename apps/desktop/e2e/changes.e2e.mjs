@@ -386,8 +386,10 @@ try {
   }
   const code = committedDiff.locator('.diff-line.add').first()
   const diffUses = (font) => until(page, () => code.evaluate((el, expected) => getComputedStyle(el).fontFamily.includes(expected), font))
+  await settings.getByRole('button', { name: 'Terminal', exact: true }).click()
   await changeFont('Terminal font', 'Lucida Console')
   check('an unset editor font follows the terminal font in diffs', await diffUses('Lucida Console'))
+  await settings.getByRole('button', { name: 'General', exact: true }).click()
   await changeFont('Editor font', 'Courier New')
   check('an open diff applies the editor font immediately', await diffUses('Courier New'))
   await page.keyboard.press('Escape')

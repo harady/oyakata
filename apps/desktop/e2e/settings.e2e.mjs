@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -55,12 +55,27 @@ for (const key of ['ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_MODEL', 'CLAUDE_CODE_EF
 const systemRoom = join(userData, 'system-room.json')
 writeFileSync(systemRoom, JSON.stringify({ busy: 0.35, freeMB: 4096, totalMB: 8192 }))
 
+// A stand-in for "claude mcp ...", on PATH as Claude Code is installed (see fakeClaudeMcp.mjs): no real
+// server is started and no sign-in opens. The project's own file (.mcp.json) is still the app's.
+const fakeServers = join(userData, 'mcp-fake.json')
+writeFileSync(fakeServers, JSON.stringify([
+  { name: 'bibliography', target: 'https://example.invalid/mcp (HTTP)', state: 'auth' },
+  { name: 'notes-tool', target: 'node notes.js', state: 'ok' },
+]))
+copyFileSync(join(appDir, 'e2e', 'fakeClaudeMcp.mjs'), join(userData, 'fake-claude.mjs'))
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+writeFileSync(join(userData, process.platform === 'win32' ? 'claude.cmd' : 'claude'),
+  process.platform === 'win32' ? '@ECHO off\r\nSET dp0=%~dp0\r\nnode "%dp0%\\fake-claude.mjs" %*\r\n' : `#!/bin/sh\nexec node '${join(userData, 'fake-claude.mjs')}' "$@"\n`,
+  { mode: 0o755 })
+
 const launchOptions = {
   executablePath: electronPath,
   args: [appDir],
   env: {
     ...env,
+    [pathKey]: `${userData}${process.platform === 'win32' ? ';' : ':'}${process.env[pathKey] ?? ''}`,
     OYAKATA_USER_DATA: userData,
+    FAKE_MCP_FILE: fakeServers,
     OYAKATA_HIDDEN: '1',
     OYAKATA_LANGUAGE: 'en',
     OYAKATA_TEST_SYSTEM_ROOM: systemRoom,
@@ -172,7 +187,7 @@ try {
   const modal = page.locator('.modal.settings')
   await modal.waitFor()
   const groups = await modal.locator('.settings-nav button').allInnerTexts()
-  check('settings have four groups', groups.join(',') === 'General,New sessions,Agents,Phone', groups.join(','))
+  check('settings groups are listed in order', groups.join(',') === 'General,New sessions,Agents,Phone,Terminal', groups.join(','))
   check('General opens first', (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'General')
   const search = modal.getByRole('searchbox', { name: 'Search settings' })
   await search.fill('privacy')
@@ -194,6 +209,33 @@ try {
   check('only inventory metadata reaches the page, and other folders are refused', !JSON.stringify(inventory).includes('fixture-private-value') &&
     !JSON.stringify(inventory).includes('example.invalid') &&
     await page.evaluate((folder) => window.oyakata.projectTools(folder), userData) === null)
+  // MCP servers: how each stands, and changes made through the CLI's own commands.
+  await tools.getByRole('button', { name: 'Check servers' }).click()
+  const row = (name) => tools.locator('.mcp-rows li', { has: page.getByText(name, { exact: true }) })
+  await row('bibliography').getByText('Sign-in needed').waitFor()
+  check('each server shows how it stands', await row('notes-tool').getByText('Connected').isVisible())
+  await row('bibliography').getByRole('button', { name: 'Sign in' }).click()
+  await row('bibliography').getByText('Connected').waitFor()
+  check('a server that needs sign-in signs in through the CLI', JSON.parse(readFileSync(fakeServers, 'utf8')).find((s) => s.name === 'bibliography').state === 'ok')
+  await row('bibliography').getByRole('button', { name: 'Turn off' }).click()
+  await row('bibliography').getByText('Off', { exact: true }).waitFor()
+  const localFile = join(project, '.claude', 'settings.local.json')
+  const afterOff = JSON.parse(readFileSync(localFile, 'utf8'))
+  check("a project server turns off in the folder's own local settings, leaving the rest", afterOff.disabledMcpjsonServers?.join() === 'bibliography' && afterOff.enabledPlugins?.['review@examples'] === false)
+  await row('bibliography').getByRole('button', { name: 'Turn on' }).click()
+  await row('bibliography').getByText('Connected').waitFor()
+  check('and turns back on', !('disabledMcpjsonServers' in JSON.parse(readFileSync(localFile, 'utf8'))))
+  await tools.getByText('Add a server', { exact: true }).click()
+  await tools.getByLabel('Name', { exact: true }).fill('added-one')
+  await tools.getByLabel('Command', { exact: true }).fill('node')
+  await tools.getByLabel('Arguments', { exact: true }).fill('server.js "two words"')
+  await tools.getByRole('button', { name: 'Add server', exact: true }).click()
+  await row('added-one').waitFor()
+  const added = JSON.parse(readFileSync(fakeServers, 'utf8')).find((s) => s.name === 'added-one')
+  check('adding a server runs the CLI with the command kept apart from the options', added?.args.join('|') === '--scope|local|--transport|stdio|added-one|--|node|server.js|two words')
+  await row('added-one').getByRole('button', { name: 'Remove' }).click()
+  await row('added-one').waitFor({ state: 'detached' })
+  check('removing one goes through the CLI too', !JSON.parse(readFileSync(fakeServers, 'utf8')).some((s) => s.name === 'added-one') && !await row('added-one').isVisible())
   await search.fill('memory usage')
   await modal.getByRole('button', { name: 'Memory usage General', exact: true }).click()
   const memory = modal.getByRole('region', { name: 'Memory usage' })
@@ -229,6 +271,13 @@ try {
   check('turning it off is kept, as false', await waitUntil(() => saved().settings?.allowSkippingPermissions === false))
   await allowSkipping.check()
   check('and on again keeps nothing', await waitUntil(() => saved().settings?.allowSkippingPermissions === undefined))
+  // A message sent while an agent works goes as each agent's did until another way is chosen.
+  const followUps = modal.getByRole('radiogroup', { name: 'Messages sent while an agent works' })
+  check('messages sent while an agent works go per agent by default', (await followUps.getByRole('radio', { checked: true }).innerText()) === 'Per agent' && saved().settings?.followUps === undefined)
+  await followUps.getByRole('radio', { name: 'Into the turn' }).click()
+  check('going into the turn is kept', await waitUntil(() => saved().settings?.followUps === 'steer'))
+  await followUps.getByRole('radio', { name: 'Per agent' }).click()
+  check('and per agent again keeps nothing', await waitUntil(() => saved().settings?.followUps === undefined))
   // Putting a session away when its pull request ends is off until turned on, and then kept as true.
   await modal.getByRole('button', { name: 'New sessions', exact: true }).click()
   const archiveFinished = modal.getByRole('checkbox', { name: 'Archive when the pull request is finished' })
@@ -292,6 +341,13 @@ try {
   const { x, y, width, height } = await modal.boundingBox()
   await shot('settings-appearance.png', { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) })
 
+  check('General leaves terminal text size to its own group', await modal.locator('[data-setting="terminal-text-size"]').count() === 0)
+  await search.fill('Terminal text size')
+  await modal.getByRole('button', { name: 'Terminal text size Terminal', exact: true }).click()
+  check('search opens the Terminal group and focuses text size',
+    (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'Terminal' &&
+    (await modal.locator('[data-setting="terminal-text-size"]:focus').count()) === 1)
+
   // Terminal text size.
   const before = await termFontSize()
   await modal.getByRole('button', { name: 'Larger' }).click()
@@ -320,6 +376,7 @@ try {
   check('more can be chosen', (await scrollback.getByRole('radio', { checked: true }).innerText()) === '10,000 lines')
   await shot('settings-2-dark.png')
 
+  await modal.getByRole('button', { name: 'General', exact: true }).click()
   const interfaceFont = modal.getByRole('textbox', { name: 'Interface font' })
   const editorFont = modal.getByRole('textbox', { name: 'Editor font' })
   await interfaceFont.fill('Georgia')
@@ -443,10 +500,17 @@ try {
   await page.waitForTimeout(500)
   check('choosing 日本語 is saved', saved().settings.language === 'ja')
   const jaNav = await page.locator('.modal.settings .settings-nav button').allInnerTexts()
-  check('the settings speak Japanese', jaNav.join(',') === '一般,新しいセッション,エージェント,スマホ', jaNav.join(','))
+  check('the settings speak Japanese', jaNav.join(',') === '一般,新しいセッション,エージェント,スマホ,ターミナル', jaNav.join(','))
   check('so does the sidebar', (await page.locator('.side-new').innerText()).includes('新しいセッション'))
   check('the page says it is Japanese', (await page.evaluate(() => document.documentElement.lang)) === 'ja')
   await shot('settings-5-japanese.png')
+  await modal.getByRole('searchbox', { name: '設定を検索' }).fill('巻き戻し')
+  await modal.getByRole('button', { name: 'ターミナルの巻き戻し ターミナル', exact: true }).click()
+  check('Japanese search opens Terminal with the saved scrollback selected',
+    (await modal.locator('[data-setting="terminal-scrollback"]:focus').count()) === 1 &&
+    (await modal.locator('[data-setting="terminal-scrollback"] [aria-checked=true]').innerText()).includes('10,000'))
+  await modal.getByRole('button', { name: 'ターミナル', exact: true }).click()
+  await shot('settings-terminal-ja.png', { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) })
   await modal.getByRole('searchbox', { name: '設定を検索' }).fill('終了するとき')
   await modal.getByRole('button', { name: '終了するとき 一般', exact: true }).click()
   check('the update setting is also searchable by its Japanese name', (await modal.locator('[data-setting="install-update"]:focus').count()) === 1)

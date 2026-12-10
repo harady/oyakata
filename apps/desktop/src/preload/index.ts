@@ -11,6 +11,12 @@ const api: OyakataApi = {
   telemetryBlock: () => ipcRenderer.invoke('telemetry:block'),
   countFeature: (feature) => ipcRenderer.send('telemetry:feature', feature),
   projectTools: (folder) => ipcRenderer.invoke('project:tools', folder),
+  mcpList: (folder) => ipcRenderer.invoke('mcp:list', folder),
+  mcpAdd: (folder, request) => ipcRenderer.invoke('mcp:add', folder, request),
+  mcpRemove: (folder, name, scope) => ipcRenderer.invoke('mcp:remove', folder, name, scope),
+  mcpLogin: (folder, name) => ipcRenderer.invoke('mcp:login', folder, name),
+  mcpLogout: (folder, name) => ipcRenderer.invoke('mcp:logout', folder, name),
+  mcpSwitch: (folder, name, enabled) => ipcRenderer.invoke('mcp:switch', folder, name, enabled),
   memorySnapshot: () => ipcRenderer.invoke('app:memory'),
   updateStatus: () => ipcRenderer.invoke('update:status'),
   onUpdateStatus: (listener) => {
@@ -183,6 +189,8 @@ const api: OyakataApi = {
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
   openFile: (path, cwd, how) => ipcRenderer.invoke('file:open', path, cwd, how),
   sessionPdfUrl: (path, cwd) => ipcRenderer.invoke('file:pdf', path, cwd),
+  openMedia: (path, cwd) => ipcRenderer.invoke('media:open', path, cwd),
+  closeMedia: (url) => ipcRenderer.send('media:close', url),
   openChatImage: (address) => ipcRenderer.invoke('chat-image:open', address),
   grokImageNamed: (conversation, name) => ipcRenderer.invoke('chat-image:grok-named', conversation, name),
   editors: () => ipcRenderer.invoke('editors:list'),
@@ -226,6 +234,7 @@ const api: OyakataApi = {
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
   archivedWorktreeCandidates: () => ipcRenderer.invoke('worktree:cleanup-preview'),
   cleanArchivedWorktree: (id, head) => ipcRenderer.invoke('worktree:cleanup', id, head),
+  archivedWorktreeReport: () => ipcRenderer.invoke('worktree:cleanup-report'),
   worktreeHasChanges: (root, path) => ipcRenderer.invoke('worktree:has-changes', root, path),
   listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
   worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),
@@ -277,9 +286,11 @@ const api: OyakataApi = {
   pullRequestReviewActor: (root, number) => ipcRenderer.invoke('pr:review-actor', root, number),
   writePullRequestReviewComment: (root, number, request) => ipcRenderer.invoke('pr:review-write', root, number, request),
   pullRequestActivity: (root, number) => ipcRenderer.invoke('pr:activity', root, number),
+  pullRequestParts: (root, number, part) => ipcRenderer.invoke('pr:parts', root, number, part),
   changePullRequestState: (root, branch, confirmedUrl, state) => ipcRenderer.invoke('pr:state', root, branch, confirmedUrl, state),
   pullRequestMergeView: (root, branch, confirmedUrl) => ipcRenderer.invoke('pr:merge-view', root, branch, confirmedUrl),
   mergePullRequest: (root, branch, confirmedUrl, method, head) => ipcRenderer.invoke('pr:merge', root, branch, confirmedUrl, method, head),
+  autoMergePullRequest: (root, branch, confirmedUrl, method, head) => ipcRenderer.invoke('pr:auto-merge', root, branch, confirmedUrl, method, head),
   pullRequestReviewers: (root, branch, confirmedUrl) => ipcRenderer.invoke('pr:reviewers', root, branch, confirmedUrl),
   requestPullRequestReviewers: (root, branch, confirmedUrl, logins) => ipcRenderer.invoke('pr:request-reviewers', root, branch, confirmedUrl, logins),
   githubIssues: (folder) => ipcRenderer.invoke('github:issues', folder),
@@ -374,6 +385,13 @@ const api: OyakataApi = {
     const receive = (_event: Electron.IpcRendererEvent, id: string, entries: Parameters<typeof listener>[1]) => listener(id, entries)
     ipcRenderer.on('codex:follow-ups-changed', receive)
     return () => ipcRenderer.removeListener('codex:follow-ups-changed', receive)
+  },
+  codexGoal: (sessionId) => ipcRenderer.invoke('codex:goal', sessionId),
+  changeCodexGoal: (sessionId, change) => ipcRenderer.invoke('codex:goal-change', sessionId, change),
+  onCodexGoal: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, id: string, goal: Parameters<typeof listener>[1]) => listener(id, goal)
+    ipcRenderer.on('codex:goal-changed', receive)
+    return () => ipcRenderer.removeListener('codex:goal-changed', receive)
   },
   codexReview: (sessionId, branch) => ipcRenderer.invoke('codex:review', sessionId, branch),
   streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),

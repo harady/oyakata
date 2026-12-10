@@ -209,6 +209,8 @@ export function SessionRowMenu(props: {
   onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
   /** Opens the dialog to merge the pull request, or to ask people to review it. */
   onPullRequestLand: (kind: 'merge' | 'reviewers', root: string, branch: string, pr: PullRequest) => void
+  /** Auto-fix of the pull request, offered for a session shown as a chat. */
+  autoFix?: { on: boolean; toggle: () => void }
   onGitHubIssues: () => void
   onSplit: () => void
   onRename: () => void
@@ -263,10 +265,12 @@ export function SessionRowMenu(props: {
             />
             <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
             <MenuItem label={t('Copy pull request number')} onPick={pick(() => window.oyakata.copyText('#' + pullRequest.number))} />
-            <MenuItem label={t('Show pull request activity')} onPick={pick(() => props.onPullRequestActivity(worktree.root, pullRequest))} />
+            <MenuItem label={t('Show pull request')} onPick={pick(() => props.onPullRequestActivity(worktree.root, pullRequest))} />
             {(pullRequest.state === 'open' || pullRequest.state === 'draft') && <>
               <MenuItem label={t('Request review…')} onPick={pick(() => props.onPullRequestLand('reviewers', worktree.root, worktree.branch, pullRequest))} />
               <MenuItem label={t('Merge pull request…')} onPick={pick(() => props.onPullRequestLand('merge', worktree.root, worktree.branch, pullRequest))} />
+              {props.autoFix && <MenuItem toggle checked={props.autoFix.on} label={t('Auto-fix')}
+                detail={t('Its agent answers failing checks and new review comments by itself, when it is waiting')} onPick={pick(props.autoFix.toggle)} />}
             </>}
             {pullRequest.state !== 'merged' && <MenuItem
               label={t(pullRequest.state === 'closed' ? 'Reopen pull request…' : 'Close pull request…')}

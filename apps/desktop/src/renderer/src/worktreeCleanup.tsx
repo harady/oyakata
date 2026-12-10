@@ -1,26 +1,35 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { ArchivedWorktreeCandidate } from '../../shared/api'
+import type { ArchivedWorktreeCandidate, KeptArchivedWorktree, WorktreeCleanupRecord } from '../../shared/api'
 import { t } from './i18n'
+
+const KEPT_REASON = {
+  changes: 'Has changes not committed',
+  unpushed: 'Has commits not pushed to a remote',
+  moved: 'Is no longer on its own branch',
+  other: 'Could not be checked safely',
+} as const
 
 export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
   const [request, setRequest] = useState(0)
-  const [result, setResult] = useState<{ request: number; candidates: ArchivedWorktreeCandidate[] | null }>()
+  const [result, setResult] = useState<{ request: number; candidates: ArchivedWorktreeCandidate[] | null; kept: KeptArchivedWorktree[]; records: WorktreeCleanupRecord[] }>()
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([])
   const [removing, setRemoving] = useState(false)
   const [reported, setReported] = useState<{ removed: number; kept: number }>()
   useEffect(() => { dialog.current?.showModal() }, [])
   useEffect(() => {
     let live = true
-    void window.oyakata.archivedWorktreeCandidates().then(
-      (candidates) => { if (live) setResult({ request, candidates }) },
-      () => { if (live) setResult({ request, candidates: null }) },
+    void window.oyakata.archivedWorktreeReport().then(
+      ({ ready, kept, records }) => { if (live) setResult({ request, candidates: ready, kept, records }) },
+      () => { if (live) setResult({ request, candidates: null, kept: [], records: [] }) },
     )
     return () => { live = false }
   }, [request])
   const waiting = result?.request !== request
   const candidates = result?.candidates
+  const kept = result?.kept ?? []
+  const records = result?.records ?? []
   const close = () => {
     dialog.current?.close()
     onClose()
@@ -68,6 +77,36 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
               ))}
             </ul>
           ) : <p className="hint" role="status">{t('No archived worktrees are ready to clean up.')}</p>}
+      {kept.length > 0 && (
+        <details className="worktree-cleanup-kept">
+          <summary>{t('Kept: {count}', { count: kept.length })}</summary>
+          <ul className="worktree-cleanup-list">
+            {kept.map((item) => (
+              <li key={item.id}>
+                <span>
+                  <strong>{item.title || item.branch}</strong>
+                  <small title={item.path}>{t(KEPT_REASON[item.reason])} · {item.branch}</small>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {records.length > 0 && (
+        <details className="worktree-cleanup-kept">
+          <summary>{t('Recent cleanups')}</summary>
+          <ul className="worktree-cleanup-list">
+            {records.map((item, index) => (
+              <li key={`${item.at}-${index}`}>
+                <span>
+                  <strong>{item.title || item.branch}</strong>
+                  <small>{new Date(item.at).toLocaleString()} · {t(item.removed ? 'Removed' : 'Kept')} · {item.branch}</small>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {reported && <p role="status">{t('Removed: {removed}. Kept: {kept}.', reported)}</p>}
       <footer className="worktree-cleanup-actions">
         <button type="button" className="mini" disabled={waiting || removing} onClick={() => {

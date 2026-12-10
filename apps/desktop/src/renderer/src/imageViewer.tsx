@@ -170,7 +170,7 @@ export function ImageViewer() {
     if (natural) setView({ s: fitScale(), x: 0, y: 0 })
   }, [natural, fitScale, setView])
 
-  const drag = useRef<{ id: number; x: number; y: number } | null>(null)
+  const drag = useRef<{ id: number; x: number; y: number; startX: number; startY: number; moved: boolean } | null>(null)
 
   if (!image) return null
   const name = image.path.split(/[\\/]/).pop() || image.path
@@ -189,54 +189,9 @@ export function ImageViewer() {
   return (
     <div className="image-viewer-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <section ref={dialog} className="image-viewer" role="dialog" aria-modal="true" aria-label={name} onKeyDown={keepTabInside}>
-        <header className="image-viewer-head">
-          {images.length > 1 && (
-            <>
-              <button className="mini" aria-label={t('Previous image')} title={t('Previous image')} disabled={at === 0} onClick={() => go(-1)}>
-                ‹
-              </button>
-              <span className="image-viewer-size">
-                {at + 1} / {images.length}
-              </span>
-              <button className="mini" aria-label={t('Next image')} title={t('Next image')} disabled={at === images.length - 1} onClick={() => go(1)}>
-                ›
-              </button>
-            </>
-          )}
-          <span className="image-viewer-name" title={image.path}>
-            {name}
-          </span>
-          {natural && (
-            <span className="image-viewer-size">
-              {natural.w} × {natural.h}
-            </span>
-          )}
-          <button className="mini" aria-label={t('Zoom out')} title={t('Zoom out')} onClick={() => zoomCentre(1 / 1.5)}>
-            −
-          </button>
-          <span className="image-viewer-size image-viewer-percent">{percent}%</span>
-          <button className="mini" aria-label={t('Zoom in')} title={t('Zoom in')} onClick={() => zoomCentre(1.5)}>
-            +
-          </button>
-          <button className="mini" onClick={atFit ? actualSize : fit}>
-            {atFit ? t('Actual size') : t('Fit to window')}
-          </button>
-          {/* A pasted image has no file of its own to open; one a tool gave has (the app keeps it). */}
-          {(!image.inChat || image.url.startsWith('oyakata-image:')) && (
-            <button
-              className="mini"
-              onClick={() => {
-                void (image.inChat ? window.oyakata.openChatImage(image.url) : window.oyakata.openFile(image.path, image.cwd))
-                close()
-              }}
-            >
-              {t('Open in another app')}
-            </button>
-          )}
-          <button ref={closeButton} className="mini" aria-label={t('Close')} title={t('Close')} onClick={close}>
-            ×
-          </button>
-        </header>
+        <button ref={closeButton} className="image-viewer-close" aria-label={t('Close')} title={t('Close')} onClick={close}>
+          ×
+        </button>
         <div
           ref={body}
           className={`image-viewer-body ${dragging ? 'dragging' : ''}`}
@@ -244,20 +199,25 @@ export function ImageViewer() {
           onPointerDown={(e) => {
             if (e.button !== 0) return
             e.currentTarget.setPointerCapture(e.pointerId)
-            drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
+            drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, moved: false }
             setDragging(true)
           }}
           onPointerMove={(e) => {
             const d = drag.current
             if (!d || d.id !== e.pointerId) return
             const v = viewRef.current
+            if (Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) > 4) d.moved = true
             setView({ s: v.s, x: v.x + e.clientX - d.x, y: v.y + e.clientY - d.y })
             d.x = e.clientX
             d.y = e.clientY
           }}
           onPointerUp={(e) => {
-            if (drag.current?.id === e.pointerId) drag.current = null
+            const d = drag.current
+            if (d?.id === e.pointerId) drag.current = null
             setDragging(false)
+            // A click on the dark around the image (not a drag) closes it, as the backdrop did. The
+            // pointer is captured, so what is under it is looked up rather than taken from the event.
+            if (d?.id === e.pointerId && !d.moved && document.elementFromPoint(e.clientX, e.clientY)?.tagName !== 'IMG') close()
           }}
           onPointerCancel={() => {
             drag.current = null
@@ -289,6 +249,53 @@ export function ImageViewer() {
             />
           </div>
         </div>
+        <footer className="image-viewer-foot">
+          <span className="image-viewer-name" title={image.path}>
+            {name}
+          </span>
+          <span className="image-viewer-pager">
+            {images.length > 1 && (
+              <>
+                <button aria-label={t('Previous image')} title={t('Previous image')} disabled={at === 0} onClick={() => go(-1)}>
+                  ‹
+                </button>
+                <span className="image-viewer-count">
+                  {at + 1} / {images.length}
+                </span>
+                <button aria-label={t('Next image')} title={t('Next image')} disabled={at === images.length - 1} onClick={() => go(1)}>
+                  ›
+                </button>
+              </>
+            )}
+          </span>
+          <span className="image-viewer-tools">
+            {natural && (
+              <span className="image-viewer-size">
+                {natural.w} × {natural.h}
+              </span>
+            )}
+            {/* The zoom, and a click on it goes between the fitted and the actual size (the wheel and + − keys zoom). */}
+            <button
+              className="image-viewer-percent"
+              aria-label={atFit ? t('Actual size') : t('Fit to window')}
+              title={atFit ? t('Actual size') : t('Fit to window')}
+              onClick={atFit ? actualSize : fit}
+            >
+              {percent}%
+            </button>
+            {/* A pasted image has no file of its own to open; one a tool gave has (the app keeps it). */}
+            {(!image.inChat || image.url.startsWith('oyakata-image:')) && (
+              <button
+                onClick={() => {
+                  void (image.inChat ? window.oyakata.openChatImage(image.url) : window.oyakata.openFile(image.path, image.cwd))
+                  close()
+                }}
+              >
+                {t('Open in another app')}
+              </button>
+            )}
+          </span>
+        </footer>
       </section>
     </div>
   )

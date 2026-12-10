@@ -104,6 +104,15 @@ export interface ChatNotice {
   compaction?: { fromTokens: number }
   /** The conversation was cleared here (/clear): it starts anew, with nothing of the one before. */
   cleared?: true
+  /** What the agent recorded here of its goal (/goal): set, checked and not met yet, met, or cleared. */
+  goal?: ChatGoalMark
+}
+/** A goal the agent works toward across turns (/goal), at one point of the conversation. */
+export interface ChatGoalMark {
+  objective: string
+  state: 'set' | 'not-met' | 'met' | 'cleared'
+  /** Why a check found it met or not, as the agent said. */
+  reason?: string
 }
 
 /** Where a conversation was cleared: it follows the /clear that cleared it. */
@@ -506,6 +515,33 @@ function queuedPrompt(entry: Record<string, unknown>): ChatEntry[] {
   return userBlocks(id, a.prompt as Block[]).filter((e) => e.kind !== 'tool-result')
 }
 
+/** The line each shows in the conversation. */
+export const GOAL_NOTICES: Record<ChatGoalMark['state'], string> = {
+  set: 'Goal set',
+  'not-met': 'Goal not met yet',
+  met: 'Goal met',
+  cleared: 'Goal cleared',
+}
+/** Longest goal kept, in characters: Claude Code and Codex take no longer one. */
+export const GOAL_LIMIT = 4000
+
+/**
+ * Where Claude Code recorded its goal (/goal): a `goal_status` attachment, `sentinel` and not met
+ * when the goal is set, `sentinel` and met when it is cleared, and after each turn the check of it
+ * with its `reason`, which clears it once met (seen with Claude Code 2.1.341). One line in the
+ * conversation, as Claude Code shows each in its own.
+ */
+function goalMark(entry: Record<string, unknown>): ChatEntry[] {
+  const a = entry.attachment as Record<string, unknown> | undefined
+  if (!a || typeof a !== 'object' || a.type !== 'goal_status' || typeof a.met !== 'boolean') return []
+  const objective = str(a.condition).trim()
+  if (!objective) return []
+  const state: ChatGoalMark['state'] = a.sentinel === true ? (a.met ? 'cleared' : 'set') : a.met ? 'met' : 'not-met'
+  const reason = str(a.reason).trim()
+  const goal: ChatGoalMark = { objective: truncate(objective, GOAL_LIMIT), state, ...(reason ? { reason: truncate(reason, TOOL_RESULT_LIMIT) } : {}) }
+  return [{ kind: 'notice', id: `${str(entry.uuid) || 'goal'}:goal`, text: GOAL_NOTICES[state], goal }]
+}
+
 /**
  * Reads one line of a Claude Code conversation file. Lines from subagents,
  * Claude Code's bookkeeping and text it injects are left out. Messages the
@@ -529,7 +565,7 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
   const fromPeer = (entry.origin as { kind?: unknown } | undefined)?.kind === 'peer'
   if (entry.isSidechain === true || (entry.isMeta === true && !fromPeer) || entry.isCompactSummary === true) return []
   const type = entry.type
-  if (type === 'attachment') return stamped(queuedPrompt(entry), entry)
+  if (type === 'attachment') return stamped([...queuedPrompt(entry), ...goalMark(entry)], entry)
   const uuid = str(entry.uuid) || 'line'
   // Where the conversation was compacted (by /compact or on its own). The summary that follows is
   // marked as such and left out above: it is not the user's words.

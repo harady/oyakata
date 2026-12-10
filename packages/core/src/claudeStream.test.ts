@@ -16,6 +16,7 @@ import {
   claudeStreamApproval,
   continueInChat,
   continueInTerminal,
+  forkClaudeChat,
   forkCodexChat,
   setVendorSessionId,
   pane,
@@ -589,6 +590,26 @@ test('a Codex chat forks into a named chat in the same folder and resumes by its
   assert.equal(forkCodexChat({ ...state, sessions: [{ ...chat, vendorSessionId: undefined }] }, chat.id, 'Work (fork)'), null)
 })
 
+test('a Claude chat forks up to before a message into a new chat, the original kept', () => {
+  const source = '0140f63e-375c-4363-ab0a-9f192e0a26f5'
+  const after = 'bbbbbbbb-375c-4363-ab0a-9f192e0a26f5'
+  const chat: Session = { id: 's_chat', vendor: 'claude', cwd: '/work', title: 'Work', createdAt: 0, chatOnly: true, view: 'chat', vendorSessionId: source }
+  const state: AppState = { version: 2, sessions: [chat], workbenches: [{ id: 'w', name: 'W', layout: pane(chat.id) }], activeWorkbenchId: 'w' }
+  const fork = forkClaudeChat(state, chat.id, 'Work (fork)', 's_fork', after)!
+  assert.equal(fork.state.sessions[0], chat)
+  assert.equal(fork.session.forkOf, source)
+  assert.equal(fork.session.forkAt, after)
+  assert.equal(fork.session.chatOnly, true)
+  // It starts as a copy of the conversation up to there (see claudeStreamPlan).
+  const plan = claudeStreamPlan(fork.session, 'cccccccc-375c-4363-ab0a-9f192e0a26f5')
+  assert.deepEqual(plan.start.forkSession, { at: after })
+  assert.equal(plan.start.resume, source)
+  // Not from another vendor's chat, an invalid point, or a chat with no conversation yet.
+  assert.equal(forkClaudeChat(state, chat.id, 'x', 's_x', 'invalid'), null)
+  assert.equal(forkClaudeChat({ ...state, sessions: [{ ...chat, vendorSessionId: undefined }] }, chat.id, 'x'), null)
+  assert.equal(forkClaudeChat({ ...state, sessions: [{ ...chat, vendor: 'codex' }] }, chat.id, 'x'), null)
+})
+
 test('a Claude session started as a chat with no terminal runs in the stream mode, and starts with its conversation', () => {
   const base = { id: 's', vendor: 'claude' as const, cwd: '/w', title: 'T', createdAt: 0 }
   assert.equal(usesClaudeStream({ ...base, chatOnly: true }), true)
@@ -651,4 +672,11 @@ test('a resume Claude Code could not check is run again, a few times, and nothin
   assert.deepEqual([0, 1, 2, 3, 4, 5].map((tries) => claudeResumeAgainMs(error, tries)), [5_000, 15_000, 45_000, 120_000, 300_000, null])
   assert.equal(claudeResumeAgainMs('Error: No conversation found with session ID: 0', 0), null)
   assert.equal(claudeResumeAgainMs(undefined, 0), null)
+})
+
+test('claudeStreamArgs adds the app\'s MCP servers file beside the user\'s own, never in place of them', () => {
+  const args = claudeStreamArgs({ mcpConfigFile: '/data/mcp.json' })
+  assert.equal(args[args.indexOf('--mcp-config') + 1], '/data/mcp.json')
+  assert.ok(!args.includes('--strict-mcp-config'))
+  assert.ok(!claudeStreamArgs({}).includes('--mcp-config'))
 })
