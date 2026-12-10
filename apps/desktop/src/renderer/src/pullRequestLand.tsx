@@ -1,0 +1,165 @@
+// Merging a session's pull request, and asking people to review it, from the session's menu.
+// Each opens a dialog that reads the pull request as GitHub has it now, says what is in the
+// way, and writes nothing until the person presses its button: that press is the confirmation.
+
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import type { MergeBlocker, MergeMethod, PullRequest } from '@oyakata/core'
+import type { PullRequestMergeView, PullRequestReviewers } from '../../shared/api'
+import { t } from './i18n'
+
+const METHOD_LABEL: Record<MergeMethod, string> = { squash: 'Squash and merge', merge: 'Create a merge commit', rebase: 'Rebase and merge' }
+const BLOCKER_TEXT: Record<MergeBlocker, string> = {
+  closed: 'It is closed or merged already.',
+  draft: 'It is a draft: mark it ready for review on GitHub first.',
+  conflicts: 'It has conflicts with its base branch. Resolve them first.',
+  blocked: 'GitHub is not letting it merge yet: required reviews or checks are missing.',
+  checking: 'GitHub is still working out whether it can merge. Try again in a moment.',
+}
+
+interface Target { root: string; branch: string; pr: PullRequest }
+
+function PullRequestDialog(props: { title: string; className: string; onClose: () => void; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const title = useId()
+  useEffect(() => { dialog.current?.showModal() }, [])
+  const close = () => {
+    dialog.current?.close()
+    props.onClose()
+  }
+  return <dialog
+    ref={dialog}
+    className={`modal pr-land ${props.className}`}
+    aria-labelledby={title}
+    onCancel={(event) => { event.preventDefault(); close() }}
+    onMouseDown={(event) => {
+      if (event.target !== event.currentTarget) return
+      const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect()
+      if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) close()
+    }}
+  >
+    <header className="modal-head">
+      <h1 id={title}>{props.title}</h1>
+      <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={close} autoFocus>×</button>
+    </header>
+    {props.children}
+  </dialog>
+}
+
+/** Reads once when shown, and again on `again()`. */
+function useRead<T>(read: () => Promise<T>, failed: T): [T | undefined, () => void] {
+  const [count, setCount] = useState(0)
+  const [result, setResult] = useState<T>()
+  useEffect(() => {
+    let live = true
+    setResult(undefined)
+    void read().then((value) => { if (live) setResult(value) }, () => { if (live) setResult(failed) })
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [count])
+  return [result, () => setCount((n) => n + 1)]
+}
+
+/** Merge the pull request: the ways its repository allows, what is in the way, and the account it is done as. */
+export function PullRequestMergeDialog({ root, branch, pr, onMerged, onClose }: Target & { onMerged: (pr: PullRequest) => void; onClose: () => void }) {
+  const [view, readAgain] = useRead<PullRequestMergeView>(() => window.oyakata.pullRequestMergeView(root, branch, pr.url),
+    { ok: false, error: 'The GitHub request failed.' })
+  const [method, setMethod] = useState<MergeMethod>()
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
+  const merge = view?.ok ? view.merge : undefined
+  const chosen = merge && (method && merge.methods.includes(method) ? method : merge.methods[0])
+  const send = async () => {
+    if (!merge || !chosen || merge.blocker || sending) return
+    setSending(true)
+    setError('')
+    const reply = await window.oyakata.mergePullRequest(root, branch, pr.url, chosen, merge.head)
+      .catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
+    setSending(false)
+    if (!reply.ok) return setError(reply.error)
+    onMerged(reply.pullRequest)
+    onClose()
+  }
+  return <PullRequestDialog title={t('Merge pull request #{number}', { number: pr.number })} className="pr-merge" onClose={onClose}>
+    {!view ? <p className="hint" role="status">{t('Loading…')}</p>
+      : !view.ok || !merge ? <p className="hint" role="status">{t(view.ok ? 'The GitHub request failed.' : view.error)}</p>
+      : <>
+        {merge.title && <p className="pr-land-title">{merge.title}</p>}
+        {merge.blocker ? <div role="status">
+          <p>{t(BLOCKER_TEXT[merge.blocker])}</p>
+          {merge.blocker === 'checking' && <button type="button" className="mini" onClick={readAgain}>{t('Try again')}</button>}
+        </div> : <>
+          {merge.failing && <p className="hint">{t('A check failed. It can still be merged.')}</p>}
+          {merge.behind && <p className="hint">{t('Its base branch has moved on since. It can still be merged.')}</p>}
+          {merge.methods.length > 1 && <fieldset className="pr-merge-methods" disabled={sending}>
+            <legend>{t('How to merge')}</legend>
+            {merge.methods.map((m) => <label key={m}>
+              <input type="radio" name="merge-method" value={m} checked={chosen === m} onChange={() => setMethod(m)} />
+              {t(METHOD_LABEL[m])}
+            </label>)}
+          </fieldset>}
+          <p className="hint">{t('This will merge it on GitHub as @{login} using gh. The branch is kept.', { login: view.login })}</p>
+        </>}
+        {error && <p role="alert">{t(error)}</p>}
+        <div className="pr-land-actions">
+          <button type="button" className="primary" disabled={!!merge.blocker || !chosen || sending} onClick={() => void send()}>
+            {chosen ? t(METHOD_LABEL[chosen]) : t('Merge')}
+          </button>
+          <button type="button" className="mini" disabled={sending} onClick={onClose}>{t('Cancel')}</button>
+        </div>
+      </>}
+  </PullRequestDialog>
+}
+
+/** Ask people to review the pull request: those already asked, the repository's people to choose from, or a name typed in. */
+export function PullRequestReviewersDialog({ root, branch, pr, onClose }: Target & { onClose: () => void }) {
+  const [view] = useRead<PullRequestReviewers>(() => window.oyakata.pullRequestReviewers(root, branch, pr.url),
+    { ok: false, error: 'The GitHub request failed.' })
+  const [asked, setAsked] = useState<string[]>()
+  const [picked, setPicked] = useState<string[]>([])
+  const [typed, setTyped] = useState('')
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
+  const requested = asked ?? (view?.ok ? view.requested : [])
+  const isAsked = (login: string) => requested.some((r) => r.toLowerCase() === login.toLowerCase())
+  const extra = typed.trim().replace(/^@/, '')
+  const logins = [...new Set([...picked, ...(extra ? [extra] : [])])].filter((login) => !isAsked(login))
+  const toggle = (login: string) => setPicked((now) => now.includes(login) ? now.filter((l) => l !== login) : [...now, login])
+  const send = async () => {
+    if (!logins.length || sending) return
+    setSending(true)
+    setError('')
+    const reply = await window.oyakata.requestPullRequestReviewers(root, branch, pr.url, logins)
+      .catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
+    setSending(false)
+    if (!reply.ok) return setError(reply.error)
+    setAsked(reply.requested)
+    setPicked([])
+    setTyped('')
+  }
+  return <PullRequestDialog title={t('Request review for pull request #{number}', { number: pr.number })} className="pr-reviewers" onClose={onClose}>
+    {!view ? <p className="hint" role="status">{t('Loading…')}</p>
+      : !view.ok ? <p className="hint" role="status">{t(view.error)}</p>
+      : <>
+        <p role="status">{requested.length
+          ? t('Asked: {names}', { names: requested.map((l) => '@' + l).join(', ') })
+          : t('No one has been asked yet.')}</p>
+        {view.candidates.some((l) => !isAsked(l)) && <fieldset className="pr-reviewer-choices" disabled={sending}>
+          <legend>{t('People in this repository')}</legend>
+          {view.candidates.filter((l) => !isAsked(l)).map((login) => <label key={login}>
+            <input type="checkbox" checked={picked.includes(login)} onChange={() => toggle(login)} />@{login}
+          </label>)}
+        </fieldset>}
+        <label className="pr-reviewer-typed">{t('Someone else')}
+          <input type="text" value={typed} disabled={sending} spellCheck={false} placeholder={t('GitHub user name')}
+            onChange={(event) => setTyped(event.currentTarget.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter') void send() }} />
+        </label>
+        <p className="hint">{t('This will ask on GitHub as @{login} using gh.', { login: view.login })}</p>
+        {error && <p role="alert">{t(error)}</p>}
+        <div className="pr-land-actions">
+          <button type="button" className="primary" disabled={!logins.length || sending} onClick={() => void send()}>{t('Request review')}</button>
+          <button type="button" className="mini" disabled={sending} onClick={onClose}>{t('Close')}</button>
+        </div>
+      </>}
+  </PullRequestDialog>
+}

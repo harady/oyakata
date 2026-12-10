@@ -72,6 +72,20 @@ const reviewFixture = (login, fail = false) => writeFileSync(reviewComments, JSO
 reviewFixture('first-user')
 const reviewWrites = reviewComments + '.writes'
 const writes = () => existsSync(reviewWrites) ? readFileSync(reviewWrites, 'utf8').trim().split('\n').map(JSON.parse) : []
+// What GitHub says of pull request #7 for merging and reviews, and the writes asked of it.
+const land = join(userData, 'land.json')
+const HEAD = 'c'.repeat(40)
+const landPull = (o = {}) => ({ number: 7, state: 'open', merged: false, draft: false, title: 'Fix the loader', mergeable_state: 'clean', head: { sha: HEAD }, user: { login: 'first-user' }, ...o })
+const landFixture = (o = {}) => writeFileSync(land, JSON.stringify({
+  login: 'first-user',
+  repo: { allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false },
+  pull: landPull(),
+  requested: { users: [{ login: 'bea' }] },
+  assignees: [{ login: 'first-user' }, { login: 'zed' }, { login: 'bea' }, { login: 'amy' }],
+  ...o,
+}))
+landFixture()
+const landWrites = () => existsSync(land + '.writes') ? readFileSync(land + '.writes', 'utf8').trim().split('\n').map(JSON.parse) : []
 const logsFile = join(userData, 'logs.json')
 writeFileSync(logsFile, JSON.stringify({
   [JSON.stringify(['run', 'view', '11', '--repo', 'github.com/other-org/build-checks', '--job', '2', '--log-failed'])]:
@@ -145,6 +159,7 @@ const app = await electron.launch({
     OYAKATA_E2E_CHECK_LOGS: logsFile,
     OYAKATA_E2E_PULL_REQUEST_VIEW: reviewView,
     OYAKATA_E2E_REVIEW_COMMENTS: reviewComments,
+    OYAKATA_E2E_PULL_REQUEST_LAND: land,
   },
 })
 const page = await app.firstWindow()
@@ -310,6 +325,60 @@ try {
   await shot('github-issues.png')
   await page.keyboard.press('Escape')
   check('Escape closes the issue dialog', !await issueList.isVisible())
+
+  // Asking for a review, from the session's menu.
+  await openRowMenu()
+  await sessionMenu.getByText('Request review…', { exact: true }).click()
+  const reviewers = page.getByRole('dialog', { name: 'Request review for pull request #7' })
+  await reviewers.getByText('Asked: @bea', { exact: true }).waitFor()
+  check('the people offered leave out the author and those already asked',
+    await reviewers.getByRole('checkbox').count() === 2 && await reviewers.getByRole('checkbox', { name: '@amy' }).isVisible() &&
+    await reviewers.getByRole('checkbox', { name: '@zed' }).isVisible())
+  check('the account is named and nothing is written before the button',
+    await reviewers.getByText('This will ask on GitHub as @first-user using gh.').isVisible() && landWrites().length === 0)
+  await reviewers.getByRole('checkbox', { name: '@amy' }).check()
+  await reviewers.getByRole('textbox', { name: 'Someone else' }).fill('@carl')
+  await reviewers.getByRole('button', { name: 'Request review' }).click()
+  await reviewers.getByText('Asked: @bea, @amy, @carl', { exact: true }).waitFor()
+  check('asking sends the chosen and the typed names, for that pull request',
+    JSON.stringify(landWrites().at(-1)) === JSON.stringify({ reviewers: 'repos/example/app/pulls/7', logins: ['amy', 'carl'] }))
+  await shot('pr-reviewers.png')
+  await page.keyboard.press('Escape')
+  check('Escape closes the review dialog', !await reviewers.isVisible())
+
+  // Merging: not while it has conflicts.
+  const openMerge = async () => {
+    await openRowMenu()
+    await sessionMenu.getByText('Merge pull request…', { exact: true }).click()
+  }
+  const merge = page.getByRole('dialog', { name: 'Merge pull request #7' })
+  landFixture({ pull: landPull({ mergeable_state: 'dirty' }) })
+  await openMerge()
+  await merge.getByText('It has conflicts with its base branch. Resolve them first.').waitFor()
+  check('a pull request with conflicts cannot be merged from here', await merge.getByRole('button', { name: 'Squash and merge' }).isDisabled())
+  await page.keyboard.press('Escape')
+
+  // Only the ways the repository allows, and only the commit that was shown.
+  landFixture({ refuse: 'moved' })
+  await openMerge()
+  await merge.getByText('This will merge it on GitHub as @first-user using gh. The branch is kept.').waitFor()
+  check('only the ways the repository allows are offered, the first one chosen',
+    await merge.getByRole('radio').count() === 2 && await merge.getByRole('radio', { name: 'Squash and merge' }).isChecked() &&
+    await merge.getByRole('radio', { name: 'Rebase and merge' }).count() === 0)
+  await shot('pr-merge.png')
+  await merge.getByRole('radio', { name: 'Create a merge commit' }).check()
+  await merge.getByRole('button', { name: 'Create a merge commit' }).click()
+  await merge.getByRole('alert').getByText(/new commits/).waitFor()
+  check('the merge asks for the shown commit and the chosen way, and a branch that moved is not merged',
+    JSON.stringify(landWrites().at(-1)) === JSON.stringify({ merge: 'repos/example/app/pulls/7', method: 'merge', head: HEAD }) && await merge.isVisible())
+  landFixture()
+  await merge.getByRole('button', { name: 'Create a merge commit' }).click()
+  check('merging closes the dialog', await until(page, async () => !await merge.isVisible()))
+  await openRowMenu()
+  check('then the pull request shows as merged, with nothing left to merge or close',
+    await sessionMenu.getByText('Merged', { exact: true }).isVisible() &&
+    await sessionMenu.getByText('Merge pull request…', { exact: true }).count() === 0 && await closePr.count() === 0)
+  await page.keyboard.press('Escape')
 
   writeFileSync(join(docs, 'README.md'), 'Docs version\n')
   git(docs, 'commit', '-qam', 'Edit docs')
