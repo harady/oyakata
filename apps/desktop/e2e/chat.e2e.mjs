@@ -894,7 +894,8 @@ try {
   // Esc in the chat stops the agent while it works (its turn goes on until stopped).
   await box.fill('busy')
   await box.press('Enter')
-  await page.waitForFunction(() => [...document.querySelectorAll('.chat-user-text')].filter((el) => el.textContent === 'busy').length === 3)
+  // The last message shown is the one just sent (older ones may be out of the drawn window, as the chat draws only the rows near its end).
+  await page.waitForFunction(() => [...document.querySelectorAll('.chat-user-text')].at(-1)?.textContent === 'busy')
   await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   await box.press('Escape')
   const stopped = await page
