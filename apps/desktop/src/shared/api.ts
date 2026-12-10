@@ -370,6 +370,14 @@ export interface CodexSideQuestion {
   question: string
 }
 
+export interface ClaudeSideQuestion {
+  id: string
+  sessionId: string
+  conversationId: string
+  model?: string
+  question: string
+}
+
 export type CodexSideReply =
   | { ok: true; answer: string }
   | { ok: false; error: 'not-ready' | 'busy' | 'stopped' | 'failed' }
@@ -831,6 +839,7 @@ export interface OyakataApi {
   streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): Promise<boolean>
   codexSideQuestion(req: CodexSideQuestion): Promise<CodexSideReply>
   cancelCodexSideQuestion(sessionId: string, id: string): void
+  claudeSideQuestion(req: ClaudeSideQuestion): Promise<CodexSideReply>
   codexPlanMode(sessionId: string, toggle?: boolean): Promise<{ enabled: boolean; error?: string }>
   codexFollowUps(sessionId: string): Promise<CodexFollowUp[]>
   editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): Promise<boolean>

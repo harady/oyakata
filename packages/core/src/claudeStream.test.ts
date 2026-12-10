@@ -9,6 +9,8 @@ import {
   claudeSessionCommands,
   claudePlanAnswerLine,
   claudeResumeAgainMs,
+  claudeSideAnswer,
+  claudeSideQuestionArgs,
   claudeStreamAnswerLine,
   claudeStreamAnswerMode,
   claudeStreamApproval,
@@ -292,6 +294,21 @@ test('splits output into lines across chunks', () => {
 test('reads the next message Claude Code predicts', () => {
   assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'prompt_suggestion', suggestion: ' add tests too ', uuid: 'u', session_id: 's' })), [{ kind: 'prompt-suggestion', text: 'add tests too' }])
   assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'prompt_suggestion', suggestion: '  ' })), [])
+})
+
+test('asks a side question in an unsaved copy with no tools', () => {
+  const args = claudeSideQuestionArgs('c-1', 'opus')
+  assert.deepEqual(args.slice(0, 6), ['-p', '--output-format', 'json', '--resume', 'c-1', '--fork-session'])
+  assert.ok(args.includes('--no-session-persistence'))
+  assert.equal(args[args.indexOf('--tools') + 1], '')
+  assert.equal(args[args.indexOf('--model') + 1], 'opus')
+  assert.ok(!claudeSideQuestionArgs('c-1').includes('--model'))
+  assert.ok(!claudeSideQuestionArgs('c-1', 'bad value; x').includes('--model'))
+})
+
+test('takes a side answer from Claude Code’s one JSON result', () => {
+  assert.deepEqual(claudeSideAnswer(JSON.stringify({ type: 'result', is_error: false, result: '  It is in src/a.ts.\n' })), { ok: true, answer: 'It is in src/a.ts.' })
+  for (const bad of [JSON.stringify({ is_error: true, result: 'x' }), JSON.stringify({ result: ' ' }), 'not json', 'null']) assert.deepEqual(claudeSideAnswer(bad), { ok: false, error: 'failed' })
 })
 
 test('starts Claude Code in its stream mode, with the session’s options', () => {

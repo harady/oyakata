@@ -1179,6 +1179,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Side question': '脇の質問',
   'Close side question': '脇の質問を閉じる',
   'Answering the side question…': '脇の質問に回答中…',
+  'Wait for Claude Code to save the conversation, then ask again.': 'Claude Code が会話を保存してから、もう一度お試しください。',
   'Wait for Codex to save the conversation, then ask again.': 'Codex が会話を保存してから、もう一度お試しください。',
   'The side question stopped.': '脇の質問を停止しました。',
   'Could not answer the side question.': '脇の質問に回答できませんでした。',

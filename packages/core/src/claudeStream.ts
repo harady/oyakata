@@ -20,7 +20,7 @@
 import { parseAskQuestions, type AskQuestion, type AskSelection } from './agentPrompts.ts'
 import { parsePermissionRequest, type ApprovalAnswer, type ApprovalRequest } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
-import { launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
+import { isValidOptionValue, launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { ChatItem } from './chat.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import type { Session } from './index.ts'
@@ -458,6 +458,26 @@ export function claudeStreamArgs(start: ClaudeStreamStart): string[] {
   } else if (start.sessionId) args.push('--session-id', start.sessionId)
   args.push(...launchOptionArgv('claude', start.options))
   return args
+}
+
+/**
+ * Arguments to answer one side question: a copy of the conversation, given no tools, MCP servers or
+ * slash commands and saved nowhere, that takes its question on standard input and answers once.
+ */
+export function claudeSideQuestionArgs(conversation: string, model?: string): string[] {
+  const args = ['-p', '--output-format', 'json', '--resume', conversation, '--fork-session', '--no-session-persistence', '--tools', '', '--strict-mcp-config', '--disable-slash-commands', '--max-turns', '1']
+  if (isValidOptionValue(model)) args.push('--model', model)
+  return args
+}
+
+/** What `claude -p --output-format json` printed for a side question: the answer, or nothing usable. */
+export function claudeSideAnswer(output: string): { ok: true; answer: string } | { ok: false; error: 'failed' } {
+  let value: unknown
+  try { value = JSON.parse(output) } catch { return { ok: false, error: 'failed' } }
+  const result = value && typeof value === 'object' ? value as Record<string, unknown> : {}
+  const answer = typeof result.result === 'string' ? result.result.trim() : ''
+  if (result.is_error === true || !answer || answer.length > 64 * 1024) return { ok: false, error: 'failed' }
+  return { ok: true, answer }
 }
 
 const IMAGE_DATA_URL = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/
