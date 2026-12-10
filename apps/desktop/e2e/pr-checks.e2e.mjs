@@ -335,8 +335,9 @@ try {
   check('the arrow keys move between the tabs', await tab('Checks').getAttribute('aria-selected') === 'true' &&
     await tab('Checks').evaluate((el) => el === document.activeElement))
   await activity.getByRole('tabpanel').getByText('build', { exact: true }).waitFor()
-  check('checks list each one with its state', await activity.getByRole('tabpanel').getByText('1 failed, 1 running, 1 passed').isVisible() &&
-    await activity.getByRole('tabpanel').getByText('Running', { exact: true }).isVisible())
+  // By now its one check (build) has passed: see "once they pass" above.
+  check('checks list each one with its state', await activity.getByRole('tabpanel').getByText('1 passed', { exact: true }).isVisible() &&
+    await activity.getByRole('tabpanel').getByText('Passed', { exact: true }).isVisible())
   await tab('Files changed').click()
   const loader = activity.getByRole('button', { name: /src\/loader\.ts/ })
   await loader.waitFor()
