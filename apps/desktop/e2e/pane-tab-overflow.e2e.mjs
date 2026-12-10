@@ -55,6 +55,16 @@ try {
   })
   await selectedFits()
   assert.ok((await last.getAttribute('title')).includes(sessions.at(-1).title))
+  // Even with the shared "Client · " clipped, the start of each distinguishing word is visible.
+  for (const name of ['Accessibility', 'Translations']) {
+    const readable = await row.getByText(name, { exact: true }).evaluate(el => {
+      const range = document.createRange()
+      range.setStart(el.firstChild, 0)
+      range.setEnd(el.firstChild, 3)
+      return range.getBoundingClientRect().right <= el.getBoundingClientRect().right
+    })
+    assert.ok(readable, name)
+  }
   assert.ok(await left.isEnabled() && await right.isDisabled())
   await left.click()
   await page.waitForFunction(() => document.querySelector('.tab-row').scrollLeft === 0)

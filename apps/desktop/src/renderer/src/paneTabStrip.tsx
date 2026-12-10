@@ -1,6 +1,27 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from './i18n'
 
+/** A name's longest shared beginning is shared with a neighbor in sorted order. */
+export function sharedTitlePrefixes(titles: string[]): Map<string, number> {
+  const names = [...new Set(titles)].sort()
+  const lengths = new Map<string, number>()
+  for (let i = 1; i < names.length; i++) {
+    const a = names[i - 1]!
+    const b = names[i]!
+    let end = 0
+    for (const char of a) {
+      if (!b.startsWith(char, end)) break
+      end += char.length
+    }
+    // A couple of matching letters still leave the names easy to tell apart.
+    if (end < 3) continue
+    for (const name of [a, b]) {
+      if (end < name.length) lengths.set(name, Math.max(end, lengths.get(name) ?? 0))
+    }
+  }
+  return lengths
+}
+
 export function PaneTabStrip({ ids, selected, renderTab, end }: {
   ids: readonly string[]
   selected: string | null

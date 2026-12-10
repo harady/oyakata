@@ -35,7 +35,7 @@ import {
   type SetupStep,
 } from '@oyakata/core'
 import * as terminals from './terminalPool'
-import { PaneTabStrip } from './paneTabStrip'
+import { PaneTabStrip, sharedTitlePrefixes } from './paneTabStrip'
 import { SessionOptionsChips } from './agents'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark } from './agentMark'
@@ -455,6 +455,7 @@ export function Pane(props: {
   const auxiliaryIndex = auxiliaryTab ? props.tabIds.indexOf(auxiliaryTab) : -1
   const { session } = props
   const tabById = new Map(props.tabs.map((tab) => [tab.id, tab]))
+  const titlePrefixes = sharedTitlePrefixes(props.tabs.filter(tab => !tab.draft).map(tab => tab.title))
   // The tab shown: a session's, a file's, or a page's.
   const shownFile = props.shownFile
   const shownPage = props.shownPage
@@ -682,6 +683,13 @@ export function Pane(props: {
     const st = props.statusOf(tab.id)
     const on = tab.id === shownTab
     const renameFromTitle = on && !tab.draft && tab.vendor === 'claude' && showsChat(tab)
+    const prefix = !tab.draft && titlePrefixes.get(tab.title)
+    const label = prefix ? (
+      <span className="tab-name">
+        <span className="tab-name-prefix">{tab.title.slice(0, prefix)}</span>
+        <span className="tab-name-rest">{tab.title.slice(prefix)}</span>
+      </span>
+    ) : tab.draft ? t('New session') : tab.title
     return (
       <div
         key={tab.id}
@@ -767,10 +775,10 @@ export function Pane(props: {
               setRenaming(tab.id)
             }}
           >
-            {tab.title}
+            {label}
           </button>
         ) : (
-          <span className="tab-title">{tab.draft ? t('New session') : tab.title}</span>
+          <span className="tab-title">{label}</span>
         )}
         <TabStatus status={st} />
         <button
