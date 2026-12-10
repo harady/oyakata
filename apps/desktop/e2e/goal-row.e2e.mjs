@@ -14,9 +14,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
+import { captureWindow } from './captureWindow.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
 const conversation = '11111111-2222-4333-8444-666666666666'
 
 let failed = 0
@@ -89,6 +92,13 @@ async function open(vendor, standIn) {
       await box.press('Enter')
     },
     boxText: () => box.inputValue(),
+    /** A picture of the message box and what is above it, to see the row as drawn. */
+    shot: async (name) => {
+      const area = await page.locator('.composer').last().boundingBox()
+      await captureWindow(app, join(shotsDir, `goal-row-${name}.png`), area ? {
+        x: Math.floor(area.x), y: Math.max(0, Math.floor(area.y) - 8), width: Math.ceil(area.width), height: Math.ceil(area.height) + 8,
+      } : undefined)
+    },
   }
 }
 
@@ -148,17 +158,19 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
   return process.platform === 'win32' ? `node "${fake}"` : `node '${fake}'`
 })
 try {
-  const { log, row, state, words, button, send, boxText, page } = codex
+  const { log, row, state, words, button, send, boxText, page, shot } = codex
   const asked = (method) => linesOf(log).filter((l) => l.method === method)
   const lastSet = () => asked('thread/goal/set').at(-1)?.params
 
   check('Codex is asked for the goal it keeps once the conversation opens', await until(() => asked('thread/goal/get').length === 1, 30000))
   check('its goal shows in a row above the message box', await until(async () => (await state()) === 'Pursuing goal' && (await words()) === 'Make the tests pass'))
   check('with the time Codex worked toward it', (await row.locator('.chat-goal-meta').innerText()) === '12m')
+  await shot('codex')
 
   await button('Pause').click()
   check('Pause asks Codex to pause it, as the person', await until(() => lastSet()?.status === 'paused' && lastSet()?.origin === 'user'), JSON.stringify(lastSet()))
   check('and the row says it is paused, offering to resume it', await until(async () => (await state()) === 'Goal paused' && (await button('Resume').count()) === 1 && (await button('Pause').count()) === 0))
+  await shot('codex-paused')
   await button('Resume').click()
   check('Resume sets it going again', await until(async () => lastSet()?.status === 'active' && (await state()) === 'Pursuing goal'))
 
@@ -170,6 +182,7 @@ try {
   check('Esc leaves it as it was', await until(async () => (await editor.count()) === 0 && (await words()) === 'Make the tests pass') && asked('thread/goal/set').length === 2)
   await button('Edit').click()
   await editor.fill('Make every test pass')
+  await shot('codex-editing')
   await editor.press('Enter')
   check('Enter gives Codex the new words, keeping how it stands', await until(async () => lastSet()?.objective === 'Make every test pass' && lastSet()?.status === undefined && (await words()) === 'Make every test pass'), JSON.stringify(lastSet()))
 
@@ -183,6 +196,7 @@ try {
   await send('/goal Reach the end')
   check('/goal with words sets a new one going', await until(async () => lastSet()?.objective === 'Reach the end' && lastSet()?.status === 'active' && (await words()) === 'Reach the end'), JSON.stringify(lastSet()))
   check('once Codex finds it met, the row says so', await until(async () => (await state()) === 'Goal met' && (await button('Pause').count()) === 0 && (await button('Resume').count()) === 0))
+  await shot('codex-met')
   await pause(300)
   check('a goal command never went to Codex as a message', asked('turn/start').length === 0, JSON.stringify(asked('turn/start')))
   await button('Clear').click()
@@ -257,7 +271,7 @@ setInterval(() => {}, 1000)
   return 'claude'
 })
 try {
-  const { log, row, state, words, button, page } = claude
+  const { log, row, state, words, button, page, shot } = claude
   const sentToClaude = () => linesOf(log).filter((l) => l.method === 'user').map((l) => l.text)
   const list = page.locator('.chat-list')
 
@@ -270,6 +284,7 @@ try {
   check('Claude Code cannot pause a goal: no Pause', (await button('Pause').count()) === 0 && (await button('Resume').count()) === 0)
   await row.locator('.chat-goal-objective').click()
   check('a click shows the whole goal with what its last check said', await until(async () => (await row.locator('.chat-goal-check').innerText()).includes('count.txt holds only 1.')))
+  await shot('claude-open')
 
   await button('Edit').click()
   const editor = row.locator('textarea.chat-goal-words')
