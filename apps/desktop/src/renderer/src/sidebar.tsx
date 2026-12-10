@@ -45,7 +45,7 @@ import { ChecksMark, PullRequestActivityDialog } from './checks'
 import { GitHubIssuesDialog } from './githubIssues'
 import { useDetachedWorktreePaths } from './gitHead'
 import { ScheduledTaskLinks } from './scheduled'
-import { AttentionBadge, AttentionDot, ClockIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
+import { AttentionBadge, AttentionDot, ClockIcon, PinIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { removeQuestion, showsChat } from './appHelpers'
 import { DRAG_TYPE, type PullFilter } from './appTypes'
@@ -815,12 +815,7 @@ export function Sidebar(props: {
                               <span className="s-title">{s.title}</span>
                               <PullRequestBadge pr={props.pullRequestOf(s)} />
                               {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
-                              {s.pinned && (
-                                <svg className="s-pin" width="11" height="11" viewBox="0 0 16 16" role="img" aria-label={t('Pinned')}>
-                                  <title>{t('Pinned')}</title>
-                                  <path d="M10.5 1.5 14.5 5.5 12.6 6.2 9.8 9 10.3 12.6 9.3 13.6 6.4 10.7 2.5 14.6 1.4 14.6 1.4 13.5 5.3 9.6 2.4 6.7 3.4 5.7 7 6.2 9.8 3.4Z" fill="currentColor" />
-                                </svg>
-                              )}
+                              {s.pinned && <PinIcon />}
                               {shownInWorkbenches.length > 0 && (
                                 <span className="wb-dots">
                                   {shownInWorkbenches.map((w) => (

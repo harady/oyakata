@@ -80,6 +80,7 @@ import {
   closeTab,
   archivesFinishedPullRequests,
   closeTabsBeside,
+  setTabPinned,
   setSessionPinned,
   setSessionUnread,
   unarchiveSession,
@@ -624,6 +625,11 @@ export function App() {
     }
     setDrag(null)
   }
+  const mayCloseTab = (paneId: string, id: string) =>
+    !findPane(wb.layout, paneId)?.pinnedTabs?.includes(id) || confirm(t('Close this pinned tab?'))
+  const startTabDrag = (source: DragSource) => setDrag({
+    ...source, pinned: paneHolding(wb.layout, source.sessionId)?.pinnedTabs?.includes(source.sessionId),
+  })
   const closeFromLayout = (fn: (layout: LayoutNode) => LayoutNode) => {
     closeFileTabs(() => stateRef.current, wb.id, () => update((s) => forgetClosedPages(updateLayout(s, wb.id, fn))), fn)
   }
@@ -1016,7 +1022,7 @@ export function App() {
     focusedId,
     drag,
     onFocus: setFocusedPaneId,
-    onDragStart: setDrag,
+    onDragStart: startTabDrag,
     onDragEnd: () => setDrag(null),
     onDrop: (targetPaneId: string, side: DropSide) => {
       if (drag) changeLayout((l) => dropSession(l, drag.sessionId, targetPaneId, side, drag.fromPaneId))
@@ -1037,7 +1043,13 @@ export function App() {
       setFocusedPaneId(paneId)
       setTimeout(() => terminals.focusSession(sessionId), 0)
     },
-    onCloseTab: (paneId: string, sessionId: string) => closeFromLayout((l) => closeTab(l, paneId, sessionId)),
+    onCloseTab: (paneId: string, id: string) => {
+      if (mayCloseTab(paneId, id)) closeFromLayout((l) => closeTab(l, paneId, id))
+    },
+    onPinTab: (paneId: string, id: string, pinned: boolean) => {
+      if (pinned && isFileTab(id)) keepFile(id)
+      changeLayout((layout) => setTabPinned(layout, paneId, id, pinned))
+    },
     onTabDrop: (paneId: string, index: number) => {
       if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
       setFocusedPaneId(paneId)
@@ -1406,7 +1418,7 @@ export function App() {
     clearUnread: window.oyakata.clearUnread,
     closeTab: () => {
       if (shownHere && isFileTab(shownHere)) return paneProps.onCloseTab(focusedId, shownHere)
-      if (!shownSession) return
+      if (!shownSession || !mayCloseTab(focusedId, shownSession.id)) return
       if (shownSession.draft) update((s) => removeSession(s, shownSession.id))
       else changeLayout((l) => closeTab(l, focusedId, shownSession.id))
       keyboardToFocusedPane()
@@ -1532,7 +1544,7 @@ export function App() {
           checksOf={checksOf}
           onFixChecks={fixChecks}
           onPullRequestState={updatePullRequestState}
-          onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
+          onDragStart={(id) => startTabDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
           update={update}
           onNewWorkbench={newWorkbench}

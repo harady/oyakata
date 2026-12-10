@@ -33,15 +33,18 @@ try {
   await last.click()
   await page.waitForFunction(() => document.querySelector('.tab.on .tab-title')?.textContent === 'Client · Notifications')
   assert.equal(await header.getByRole('tab').count(), 5)
-  const rect = await header.boundingBox()
-  const image = await app.evaluate(async ({ BrowserWindow }, rect) => {
-    const wc = BrowserWindow.getAllWindows()[0].webContents
-    wc.invalidate()
-    await new Promise(resolve => setTimeout(resolve, 400))
-    return (await wc.capturePage(rect)).toPNG().toString('base64')
-  }, { x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.floor(rect.width), height: Math.ceil(rect.height) })
-  mkdirSync(shots, { recursive: true })
-  writeFileSync(join(shots, 'pane-tab-overflow.png'), Buffer.from(image, 'base64'))
+  const captureHeader = async (name) => {
+    const rect = await header.boundingBox()
+    const image = await app.evaluate(async ({ BrowserWindow }, rect) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents
+      wc.invalidate()
+      await new Promise(resolve => setTimeout(resolve, 400))
+      return (await wc.capturePage(rect)).toPNG().toString('base64')
+    }, { x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.floor(rect.width), height: Math.ceil(rect.height) })
+    mkdirSync(shots, { recursive: true })
+    writeFileSync(join(shots, name), Buffer.from(image, 'base64'))
+  }
+  await captureHeader('pane-tab-overflow.png')
 
   const row = header.getByRole('tablist')
   const left = header.getByRole('button', { name: 'Scroll tabs left' })
@@ -88,6 +91,25 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1150, 700))
   await left.waitFor({ state: 'visible' })
   await selectedFits()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(2100, 700))
+  await left.waitFor({ state: 'hidden' })
+  const api = row.getByRole('tab').filter({ hasText: 'API' })
+  const ui = row.getByRole('tab').filter({ hasText: /^UI/ })
+  await ui.dragTo(api, { targetPosition: { x: 3, y: 10 } })
+  assert.equal(await row.getByRole('tab').first().locator('.tab-title').innerText(), 'UI')
+  await api.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Pin tab', exact: true }).click()
+  assert.equal(await row.getByRole('tab').first().locator('.tab-title').innerText(), 'API')
+  assert.equal(await api.getByRole('button', { name: 'Close tab API' }).count(), 0)
+  await api.getByRole('img', { name: 'Pinned' }).waitFor()
+  await captureHeader('pane-tab-pinned.png')
+  await ui.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Close other tabs' }).click()
+  assert.deepEqual(await row.locator('.tab-title').allInnerTexts(), ['API', 'UI'])
+  await api.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Unpin tab', exact: true }).click()
+  assert.equal(await api.getByRole('button', { name: 'Close tab API' }).count(), 1)
+
 } finally {
   await app.close()
 }
