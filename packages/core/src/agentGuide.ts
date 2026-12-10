@@ -45,6 +45,7 @@ holds, and \`oyakata status\` checks that the app answers.
     oyakata session send --to "<name>" --message "<text>"
     oyakata session send --to "<name>" --wait [--timeout <seconds>] --message "<text>"
         Print the final answer (default wait: 30 minutes). Exit 0 on success, 1 on failure, 2 on timeout.
+        Set --timeout shorter than the time limit of the tool running this command.
     oyakata session send --to "<name>" --file <path>     (long messages, or quotes the shell mangles)
 
 The message goes to that agent after a line saying it came from this session. Claude Code and a
