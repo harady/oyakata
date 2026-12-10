@@ -36,17 +36,28 @@ async function picture(path) {
   let image
   if (path.toLowerCase().endsWith('.svg')) {
     const svg = readFileSync(path).toString('base64')
-    const win = new BrowserWindow({ show: false })
+    // Not throttled: a hidden window can draw its first frame blank (the machine that runs the tests was seen to).
+    const win = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } })
     await win.loadURL('about:blank')
     const drawn = await win.webContents.executeJavaScript(`new Promise((done) => {
       const img = new Image()
       img.onerror = () => done('')
-      img.onload = () => {
+      img.onload = async () => {
         if (img.naturalWidth !== img.naturalHeight) return done('')
-        const canvas = document.createElement('canvas')
-        canvas.width = canvas.height = 1024
-        canvas.getContext('2d').drawImage(img, 0, 0, 1024, 1024)
-        done(canvas.toDataURL('image/png'))
+        // The picture is decoded before it is drawn, and a blank drawing is drawn again.
+        for (let attempt = 0; attempt < 5; attempt++) {
+          await img.decode().catch(() => {})
+          const canvas = document.createElement('canvas')
+          canvas.width = canvas.height = 1024
+          const context = canvas.getContext('2d')
+          context.drawImage(img, 0, 0, 1024, 1024)
+          const pixels = context.getImageData(0, 0, 1024, 1024).data
+          let seen = false
+          for (let i = 3; i < pixels.length; i += 4) if (pixels[i]) { seen = true; break }
+          if (seen) return done(canvas.toDataURL('image/png'))
+          await new Promise((wait) => setTimeout(wait, 100))
+        }
+        done('')
       }
       img.src = 'data:image/svg+xml;base64,${svg}'
     })`)
