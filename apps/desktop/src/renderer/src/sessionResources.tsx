@@ -13,6 +13,8 @@ export function SessionResources(props: {
   const title = useId()
   const [read, setRead] = useState(0)
   const [stopping, setStopping] = useState(false)
+  const [restarting, setRestarting] = useState(false)
+  const [restartError, setRestartError] = useState<string>()
   const [result, setResult] = useState<{ read: number; snapshot: SessionResourcesSnapshot | null }>()
   useEffect(() => { dialog.current?.showModal() }, [])
   useEffect(() => {
@@ -38,6 +40,18 @@ export function SessionResources(props: {
     setStopping(false)
     setRead((n) => n + 1)
   }
+  // For a session host that has stuck: offered with no session running too, as then a new one may
+  // not start.
+  const restartHost = async () => {
+    if (restarting || stopping) return
+    if (!confirm(t('Restart the session host? Every running session stops and starts again, continuing its conversation. One in the middle of a turn is asked to go on.'))) return
+    setRestarting(true)
+    setRestartError(undefined)
+    const reply = await window.oyakata.restartSessionHost().catch(() => null)
+    setRestarting(false)
+    if (!reply?.ok) setRestartError(reply ? reply.error : 'Could not restart the session host.')
+    setRead((n) => n + 1)
+  }
   const close = () => {
     dialog.current?.close()
     props.onClose()
@@ -52,7 +66,8 @@ export function SessionResources(props: {
       <header className="modal-head">
         <h1 id={title}>{t('Resource manager')}</h1>
         <div className="session-resource-actions">
-          <button type="button" className="mini" onClick={() => void stopAll()} disabled={busy || stopping || !running.length}>{t('Stop all')}</button>
+          <button type="button" className="mini" onClick={() => void stopAll()} disabled={busy || stopping || restarting || !running.length}>{t('Stop all')}</button>
+          <button type="button" className="mini" onClick={() => void restartHost()} disabled={stopping || restarting}>{t(restarting ? 'Restarting…' : 'Restart session host')}</button>
           <button type="button" className="mini" onClick={() => setRead(read + 1)} disabled={busy}>{t('Refresh')}</button>
           <button type="button" className="mini" onClick={close} autoFocus aria-label={t('Close')} title={t('Close')}>×</button>
         </div>
@@ -66,6 +81,7 @@ export function SessionResources(props: {
           </div>
         </dl>
       )}
+      {restartError && <p className="hint" role="alert">{t(restartError)}</p>}
       {snapshot ? (
         <section aria-label={t('Running sessions')} aria-busy={busy}>
           {running.length ? (

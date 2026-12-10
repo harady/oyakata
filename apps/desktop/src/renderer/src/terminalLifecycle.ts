@@ -41,7 +41,7 @@ import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted } from './terminalState'
 import type { Drawing, Entry } from './terminalTypes'
 import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
-import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill } from './terminalGoOn'
+import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { sendWhenReady } from './terminalFirstMessage'
 import { sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo } from './terminalStores'
@@ -179,7 +179,7 @@ function resumeAgainLater(id: string, e: Entry, error: string | undefined): void
     const session = sessionsSource().find((s) => s.id === id)
     // Gone, running again meanwhile, or another window's to start.
     if (!session || session.archived || entries.get(id) !== e || e.status !== 'exited' || !looksAfter(id)) return
-    if (goingOn) interruptedStill(id)
+    if (goingOn) interruptedStill(id, goingOn)
     void start(session, e, openHiddenDrawing(session, e))
   }, wait)
   resumedAgain.set(id, { tries: tries + 1, timer })
@@ -259,11 +259,13 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   })
   if (plan.assignedId) emitVendorSession(session.id, plan.assignedId)
   if (plan.resumed) d.term.write(`\x1b[90m[${t('resuming the previous conversation')}]\x1b[0m\r\n`)
-  // Its turn was cut short when the app went away: ask it to go on once it is ready, and its turn
-  // has come (see goOnNow). Set up before it starts, so its first output counts towards being ready.
-  if (plan.resumed && (await wasInterrupted(session.id))) {
+  // Its turn was cut short when the app went away (or the session host was restarted): ask it to go
+  // on once it is ready, and its turn has come (see goOnNow). Set up before it starts, so its first
+  // output counts towards being ready.
+  const cut = plan.resumed ? await wasInterrupted(session.id) : null
+  if (cut) {
     goOnSince.set(session.id, Date.now())
-    sendWhenReady(session.id, goOnWords(), undefined, undefined, () => goOnNow(session.id))
+    sendWhenReady(session.id, goOnWords(cut), undefined, undefined, () => goOnNow(session.id))
   }
   const task = commandShells.get(session.id)
   commandShells.delete(session.id)
@@ -362,16 +364,17 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     if ('assignedId' in plan && plan.assignedId) emitVendorSession(session.id, plan.assignedId)
     e.statusSource = res.statusSource
     refusedForFolder.delete(session.id)
-    // Its turn was cut short when the app went away: asked to go on when its turn has come, as a
-    // terminal's is.
-    if (plan.resumed && (await wasInterrupted(session.id))) {
-      e.goingOn = true
+    // Its turn was cut short when the app went away (or the session host was restarted): asked to go
+    // on when its turn has come, as a terminal's is.
+    const cut = plan.resumed ? await wasInterrupted(session.id) : null
+    if (cut) {
+      e.goingOn = cut
       goOnSince.set(session.id, Date.now())
       const timer = setInterval(() => {
         const now = entries.get(session.id)
         if (now === e && now.status !== 'exited') {
           if (!goOnNow(session.id)) return
-          sendMessage(session.id, goOnWords(), session.vendor)
+          sendMessage(session.id, goOnWords(cut), session.vendor)
         }
         clearInterval(timer)
       }, GO_ON_LOOK_MS)
@@ -587,6 +590,40 @@ export function startInTurn(sessions: readonly Session[]): void {
     }
     inTurnRunning = false
   })()
+}
+
+/**
+ * Starts again the sessions whose terminals ended with the session host as it was restarted (see
+ * onHostRestarted), those this window looked after, their conversations continued: one shown at
+ * once, as when the app opens, the others in turn (see startInTurn). `working`: those cut off in the
+ * middle of a turn, asked to go on. One started again meanwhile (its Restart pressed) is left as it is.
+ */
+export function startAgainAfterHostRestart(ids: readonly string[], working: readonly string[]): void {
+  noteInterrupted(working)
+  const later: Session[] = []
+  for (const id of ids) {
+    const session = sessionsSource().find((s) => s.id === id)
+    if (!session || session.archived || session.draft) continue
+    forgetResumeAgain(id)
+    restartsAfterTurn.delete(id)
+    const e = entries.get(id)
+    if (e) {
+      if (e.starting || (e.status !== 'exited' && e.status !== 'not-started')) continue
+      e.exit = undefined
+      const d = e.drawing
+      if (d) {
+        d.term.reset()
+        screenChanged(id)
+      }
+      setStatus(id, 'not-started')
+      if (d && !held.has(id) && (d.detached || (d.host.parentElement && d.host.parentElement !== currentPool()))) {
+        void start(session, e, d)
+        continue
+      }
+    }
+    later.push(session)
+  }
+  startInTurn(later)
 }
 
 /** The shells that run a setup command in place of a shell. */
