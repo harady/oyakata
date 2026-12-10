@@ -110,6 +110,8 @@ export function RightSidebar(props: {
   notes?: ChangesNotes
   onAskToResolve?: (paths: string[]) => string | null
   reviewSessionId?: string
+  /** The session whose agent can write a draft of a commit message or a pull request's text. */
+  draftSessionId?: string
 }) {
   const s = useSide()
   const { folder } = props
@@ -140,7 +142,7 @@ export function RightSidebar(props: {
         ) : s.tab === 'files' ? (
           <FileTree key={folder} folder={folder} onOpen={props.onOpenFile} />
         ) : (
-          <ChangesView folder={folder} busy={props.busy} notes={props.notes} reviewSessionId={props.reviewSessionId} onAskToResolve={props.onAskToResolve}
+          <ChangesView folder={folder} busy={props.busy} notes={props.notes} reviewSessionId={props.reviewSessionId} draftSessionId={props.draftSessionId} onAskToResolve={props.onAskToResolve}
             onOpenFile={props.onOpenFile} onPreviewHtml={props.onPreviewHtml} />
         )}
       </div>

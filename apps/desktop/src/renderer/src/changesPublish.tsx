@@ -10,7 +10,7 @@ const TEXT = {
   pr: { open: 'Create pull request…', title: 'Create pull request', submit: 'Create pull request', done: 'Pull request created.' },
 } as const
 
-export function ChangesPublish({ folder, disabled, onChanged }: { folder: string; disabled: boolean; onChanged: () => void }) {
+export function ChangesPublish({ folder, disabled, onChanged, draftSessionId }: { folder: string; disabled: boolean; onChanged: () => void; draftSessionId?: string }) {
   const [action, setAction] = useState<PublishAction>()
   const [done, setDone] = useState<{ action: PublishAction; url?: string }>()
   const controls = useRef<HTMLDivElement>(null)
@@ -30,7 +30,7 @@ export function ChangesPublish({ folder, disabled, onChanged }: { folder: string
       <span>{t(TEXT[done.action].done)}</span>
       {done.url && <button type="button" className="mini" onClick={() => window.open(done.url)}>{t('Open the pull request')}</button>}
     </div>}
-    {action && <PublishDialog folder={folder} action={action} onClose={close} onDone={(result) => {
+    {action && <PublishDialog folder={folder} action={action} draftSessionId={draftSessionId} onClose={close} onDone={(result) => {
       setDone({ action, url: result.url })
       close()
       onChanged()
@@ -38,9 +38,10 @@ export function ChangesPublish({ folder, disabled, onChanged }: { folder: string
   </>
 }
 
-function PublishDialog({ folder, action, onClose, onDone }: {
+function PublishDialog({ folder, action, draftSessionId, onClose, onDone }: {
   folder: string
   action: PublishAction
+  draftSessionId?: string
   onClose: () => void
   onDone: (result: Extract<PublishResult, { ok: true }>) => void
 }) {
@@ -87,6 +88,31 @@ function PublishDialog({ folder, action, onClose, onDone }: {
   }, [folder, action])
   const canSubmit = state && (action === 'commit' ? !!state.commitRevision && !!message.trim()
     : action === 'push' ? !!state.origin : !!draft?.title.trim())
+  const [drafting, setDrafting] = useState(false)
+  // The draft is text to read and change: it fills the fields, and nothing is committed or posted by it.
+  const writeDraft = async () => {
+    if (busy || drafting || !draftSessionId || !state) return
+    const revision = action === 'commit' ? state.commitRevision : state.revision
+    if (!revision || (action === 'pr' && !draft)) return
+    setError('')
+    setDetail('')
+    setDrafting(true)
+    try {
+      const result = await window.oyakata.draftChangesText(folder, revision, action === 'commit' ? 'commit' : 'pr', draftSessionId, draft?.base)
+      if (!result.ok) setError(result.error)
+      else if (action === 'commit' && result.message) setMessage(result.message)
+      else if (action === 'pr' && draft && result.title) setDraft({ ...draft, title: result.title, body: result.body ?? '' })
+    } catch {
+      setError('A draft could not be written.')
+    } finally {
+      setDrafting(false)
+    }
+  }
+  const draftButton = draftSessionId && (action === 'commit' || action === 'pr')
+    ? <button type="button" className="mini" disabled={busy || drafting} onClick={() => void writeDraft()}>
+      {t(drafting ? 'Writing a draft…' : 'Write a draft')}
+    </button>
+    : null
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (busy || !state || !canSubmit) return
@@ -119,8 +145,9 @@ function PublishDialog({ folder, action, onClose, onDone }: {
       {state && action === 'commit' && state.commitRevision && <>
         <p>{t('Staged changes on {branch}', { branch: state.branch })}</p>
         <ul className="changes-publish-files">{state.staged.map((path) => <li key={path}>{path}</li>)}</ul>
+        {draftButton}
         <label>{t('Commit message')}
-          <textarea autoFocus rows={4} maxLength={16000} value={message} disabled={busy}
+          <textarea autoFocus rows={4} maxLength={16000} value={message} disabled={busy || drafting}
             onChange={(event) => setMessage(event.currentTarget.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && commandKey(event) && !event.nativeEvent.isComposing && event.keyCode !== 229) {
@@ -135,12 +162,13 @@ function PublishDialog({ folder, action, onClose, onDone }: {
       {state && action === 'pr' && draft && <>
         <p>{t('This will be posted to GitHub as @{login} using gh.', { login: draft.login })}</p>
         <p>{t('From {branch} into {base} in {repository}', { branch: state.branch, base: draft.base, repository: state.github ?? '' })}</p>
+        {draftButton}
         <label>{t('Pull request title')}
-          <input autoFocus value={draft.title} disabled={busy} maxLength={256}
+          <input autoFocus value={draft.title} disabled={busy || drafting} maxLength={256}
             onChange={(event) => setDraft({ ...draft, title: event.currentTarget.value })} />
         </label>
         <label>{t('Pull request description')}
-          <textarea rows={6} value={draft.body} disabled={busy} maxLength={65000}
+          <textarea rows={6} value={draft.body} disabled={busy || drafting} maxLength={65000}
             onChange={(event) => setDraft({ ...draft, body: event.currentTarget.value })} />
         </label>
       </>}
@@ -150,7 +178,7 @@ function PublishDialog({ folder, action, onClose, onDone }: {
       </div>}
       <footer className="changes-publish-actions">
         <button type="button" className="mini" disabled={busy} onClick={onClose}>{t('Cancel')}</button>
-        <button type="submit" className="primary" disabled={!canSubmit || busy}>{t(busy ? 'Working…' : TEXT[action].submit)}</button>
+        <button type="submit" className="primary" disabled={!canSubmit || busy || drafting}>{t(busy ? 'Working…' : TEXT[action].submit)}</button>
       </footer>
     </form>
   </dialog>
