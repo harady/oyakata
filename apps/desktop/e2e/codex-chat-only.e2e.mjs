@@ -52,6 +52,7 @@ const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prom
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
 const finishHelper = join(userData, 'finish-helper')
 const sendThirdApproval = join(userData, 'send-third-approval')
+const sendFourthApproval = join(userData, 'send-fourth-approval')
 const ordinaryCompactPrompt = '/compact is a command I want to learn about'
 const usageReset = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
@@ -290,6 +291,9 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         await waitForSignal(${JSON.stringify(sendThirdApproval)})
         asked.set('later-command', 'last')
         out({ method: 'item/commandExecution/requestApproval', id: 'later-command', params: { threadId, turnId: turn, itemId: 'later', command: 'echo later', reason: 'Check the later command' } })
+        await waitForSignal(${JSON.stringify(sendFourthApproval)})
+        asked.set('fourth-change', 'fourth')
+        out({ method: 'item/fileChange/requestApproval', id: 'fourth-change', params: { threadId, turnId: turn, itemId: 'patch-2', reason: 'Check the fourth change' } })
       } else if (text === 'run') {
         asked.set(100 + n, 'run')
         out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })
@@ -400,14 +404,6 @@ async function checkBackgroundApprovals(app, page) {
   const approvalCard = page.locator('.composer .approval')
   await approvalCard.filter({ hasText: 'Check the first command' }).waitFor()
   check('both decisions wait for a person in the background chat', !hasDecision('first-command') && !hasDecision('second-change') && await chip.innerText() === 'Workspace')
-  const serverCount = appServers()
-  await chip.click()
-  await page.locator('.options-menu').getByRole('menuitemradio', { name: /Full access/ }).click()
-  await page.getByText('Next turn: Full access', { exact: true }).waitFor()
-  check('changing permissions keeps both pending requests for review in the same chat',
-    appServers() === serverCount && !hasDecision('first-command') && !hasDecision('second-change') &&
-    await approvalCard.filter({ hasText: 'Check the first command' }).isVisible() &&
-    !await page.locator('.composer').getByText(/answer it in the terminal/i).count())
   await approvalCard.getByRole('button', { name: 'Review pending requests' }).click()
   const reviewed = approvalCard.getByRole('listitem')
   check('the batch shows each command or change before asking for consent', await reviewed.count() === 2 &&
@@ -421,6 +417,22 @@ async function checkBackgroundApprovals(app, page) {
   await approvalCard.filter({ hasText: 'Check the later command' }).waitFor()
   check('the batch only approves the two listed requests', await until(() => hasDecision('first-command')?.result.decision === 'accept' &&
     hasDecision('second-change')?.result.decision === 'accept') && !hasDecision('later-command'))
+  // Full access chosen as the turn runs: the request shown still waits for the person, who saw it
+  // under Workspace; what the turn asks after that is allowed as it comes.
+  const serverCount = appServers()
+  await chip.click()
+  await page.locator('.options-menu').getByRole('menuitemradio', { name: /Full access/ }).click()
+  await page.getByText('Next turn: Full access', { exact: true }).waitFor()
+  check('changing permissions keeps the shown request for review in the same chat',
+    appServers() === serverCount && !hasDecision('later-command') &&
+    await approvalCard.filter({ hasText: 'Check the later command' }).isVisible() &&
+    !await page.locator('.composer').getByText(/answer it in the terminal/i).count())
+  writeFileSync(sendFourthApproval, '')
+  check('a request that comes after full access was chosen is allowed for the rest of the turn',
+    await until(() => hasDecision('fourth-change')?.result.decision === 'accept') && !hasDecision('later-command') &&
+    !await approvalCard.filter({ hasText: 'Check the fourth change' }).count())
+  check('the chat says why it was allowed', await until(() =>
+    page.locator('.chat-notice', { hasText: 'Allowed, as full access was turned on' }).isVisible()))
   await approvalCard.getByRole('button', { name: 'No', exact: true }).click()
   check('the remaining request receives its own decision', await until(() => hasDecision('later-command')?.result.decision === 'decline'))
 }

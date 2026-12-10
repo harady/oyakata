@@ -391,6 +391,7 @@ export const ja: Readonly<Record<string, string>> = {
   'About {used} of {size} tokens after compacting. The next reply gives the full count.': '圧縮後はおよそ {used} / {size} トークンです。全体の数は次の返事で出ます',
   'Compact the conversation': '会話を圧縮する',
   'Could not compact the conversation: {error}': '会話を圧縮できませんでした：{error}',
+  'Allowed, as full access was turned on': 'フルアクセスにしたので通しました',
   'Wait for Codex to open the conversation, then try again.': 'Codex が会話を開いてから、もう一度お試しください。',
   'Wait for the current turn to finish, then try again.': 'いまのターンが終わってから、もう一度お試しください。',
   'Compaction was interrupted.': '圧縮が中断されました。',

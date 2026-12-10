@@ -82,6 +82,13 @@ interface CodexSession {
    * it starts: Codex takes them with a turn, and keeps them for the turns after.
    */
   nextTurn: Record<string, unknown>
+  /**
+   * The turn whose requests the app allows as they come, as full access was chosen while it ran
+   * ('starting': chosen before Codex named it). Codex takes the permission only with the next turn.
+   */
+  allowTurn?: string
+  /** The chat was told requests were allowed for full access, until the next turn starts. */
+  toldAllowed?: boolean
   permissions: ServerPermissions
   reportPermissions: (info: ServerPermissions) => void
   model?: string
@@ -306,6 +313,14 @@ export function codexServerStarted(
             break
           }
           case 'turn-start':
+            if (event.threadId === s.threadId) {
+              if (s.allowTurn === STARTING) s.allowTurn = event.turnId
+              else if (s.allowTurn !== event.turnId) s.allowTurn = undefined
+              if (s.toldAllowed && s.allowTurn !== event.turnId) {
+                s.toldAllowed = false
+                page('stream:event', sessionId, { kind: 'codex-allowed', on: false } satisfies ClaudeStreamEvent)
+              }
+            }
             s.turnId = event.turnId
             if (event.threadId === s.threadId && s.turnDiff?.id !== event.turnId) {
               s.turnDiff = { id: event.turnId, phase: 'working' }
@@ -331,6 +346,7 @@ export function codexServerStarted(
               s.reportTurnDiff()
             }
             if (s.turnId === event.turnId) s.turnId = null
+            if (s.allowTurn === event.turnId) s.allowTurn = undefined
             const compacted = s.compaction?.turnId === event.turnId && event.threadId === s.threadId
             if (compacted) s.compaction = null
             s.replyItem = null
@@ -368,6 +384,17 @@ export function codexServerStarted(
             const ask = event
             if (ask.kind === 'permissions' && (ask.threadId !== s.threadId || ask.turnId !== s.turnId)) {
               write(codexServerAnswerLine(ask, null))
+              break
+            }
+            // Full access chosen during this turn: what it asks to run, change or be given is
+            // allowed as it comes. A question still waits for the person.
+            if (ask.kind !== 'question' && s.allowTurn && s.allowTurn === s.turnId) {
+              write(codexServerAnswerLine(ask, { behavior: 'allow' }))
+              if (!pendingApprovals().some((request) => request.sessionId === sessionId)) s.p.approvalAnswered()
+              if (!s.toldAllowed) {
+                s.toldAllowed = true
+                page('stream:event', sessionId, { kind: 'codex-allowed', on: true } satisfies ClaudeStreamEvent)
+              }
               break
             }
             const approval = codexServerApproval(`codex-${randomBytes(8).toString('hex')}`, sessionId, ask)
@@ -750,9 +777,17 @@ export function codexServerSetTurnOptions(sessionId: string, overrides: Record<s
   if (!s) return false
   s.nextTurn = { ...s.nextTurn, ...overrides }
   const next = overridePermission(overrides)
-  if (next) s.reportPermissions({ codexNextPermission: next })
+  if (next) {
+    s.reportPermissions({ codexNextPermission: next })
+    // The turn under way keeps its permission, but what it asks from now on is allowed for it.
+    // Requests already shown wait for the person, who saw them under the permission before.
+    s.allowTurn = next === 'full-access' && (s.turnId || s.startingTurn) ? (s.turnId ?? STARTING) : undefined
+  }
   return true
 }
+
+/** The turn full access was chosen in, before Codex said its ID. */
+const STARTING = 'starting'
 
 function overridePermission(overrides: Record<string, unknown>): string | undefined {
   return codexPreset(overrides.approvalPolicy, (overrides.sandboxPolicy as { type?: unknown } | undefined)?.type)
