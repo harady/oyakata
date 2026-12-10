@@ -5,7 +5,7 @@ import { existsSync, readFileSync, type Stats } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { freemem, totalmem } from 'node:os'
 import { join } from 'node:path'
-import { allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, isStatePatch, keepAwakeMode, parseSettings, rememberModel, type StatePatch, type VendorId } from '@oyakata/core'
+import { allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -40,6 +40,7 @@ import { scheduledDone, scheduledQueue } from '../pageActs'
 import { isFullPath, isLocalPath, previewProjectRoot, sessionPath } from '../pathChecks'
 import { pipeCommand } from '../pipeCommand'
 import { projectPreviews } from '../projectPreviews'
+import { mcpAdd, mcpList, mcpLogin, mcpLogout, mcpRemove, mcpSwitch } from '../mcpManage'
 import { projectTools } from '../projectTools'
 import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves } from '../quit'
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
@@ -114,6 +115,19 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   registerMediaPreview(ipcMain)
   ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), isDevBuild, defaultUpdateFolder: builtInUpdateFolder() }))
   ipcMain.handle('project:tools', (_e, folder: unknown) => projectTools(folder))
+  const claudeAgent = () => {
+    const state = parseState(appState())
+    return { command: vendorCommand(state?.settings, 'claude'), env: { ...process.env, ...vendorEnv(state?.settings, 'claude') } }
+  }
+  const mcpName = (name: unknown) => typeof name === 'string' ? name : ''
+  ipcMain.handle('mcp:list', (_e, folder: unknown) => mcpList(folder, claudeAgent()))
+  ipcMain.handle('mcp:add', (_e, folder: unknown, request: unknown) =>
+    mcpAdd(folder, request && typeof request === 'object' ? request as McpAddRequest : {} as McpAddRequest, claudeAgent()))
+  ipcMain.handle('mcp:remove', (_e, folder: unknown, name: unknown, scope: unknown) =>
+    mcpRemove(folder, mcpName(name), typeof scope === 'string' ? scope as McpScope : undefined, claudeAgent()))
+  ipcMain.handle('mcp:login', (_e, folder: unknown, name: unknown) => mcpLogin(folder, mcpName(name), claudeAgent()))
+  ipcMain.handle('mcp:logout', (_e, folder: unknown, name: unknown) => mcpLogout(folder, mcpName(name), claudeAgent()))
+  ipcMain.handle('mcp:switch', (_e, folder: unknown, name: unknown, enabled: unknown) => mcpSwitch(folder, mcpName(name), enabled === true))
   ipcMain.handle('app:memory', () => {
     const workingSets = app.getAppMetrics().flatMap((metric) => metric.memory ? [metric.memory.workingSetSize] : [])
     return { freeBytes: freemem(), totalBytes: totalmem(),
