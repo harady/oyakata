@@ -11,6 +11,7 @@ import {
   isNetworkPath,
   runsChatOnly,
   sendWhileWorking,
+  takesMessagesInTurn,
   usesCodexAppServer,
   vendorById,
   type AgentGoal,
@@ -48,7 +49,10 @@ export const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-a
 /** Long clipboard text is kept as a file rather than added to the prompt. */
 const LARGE_PASTE_BYTES = 32 * 1024
 
-/** After Ctrl+Enter, time for the message to reach the agent's queue before Esc steers it in. */
+/**
+ * After a message is handed over, time for it to reach the queue of an agent that takes one turn
+ * at a time, before Esc steers it in.
+ */
 const STEER_AFTER_MS = 1500
 
 /**
@@ -556,8 +560,8 @@ export function Composer(props: {
     e.preventDefault()
     props.onAddFiles(files)
   }
-  // Steering: Esc stops the agent's current step, and Claude Code then takes the queued
-  // messages at once instead of after the step.
+  // Steering, for an agent that takes its prompts one turn at a time: Esc stops its current step,
+  // so the queued messages go at once instead of when the turn ends.
   const working = status === 'working'
   // Not while the conversation is compacted: Esc would stop the compaction.
   const compacting = useCompacting(session.id)
@@ -580,14 +584,17 @@ export function Composer(props: {
     if (wait > 0) setTimeout(press, wait)
     else press()
   }
-  // Held messages go to the agent first, then the step is stopped so it reads them. An agent that
-  // takes its prompts one turn at a time is stopped first: they go when its turn ends.
+  // Held messages go to the agent now. Claude Code and Codex take them into the running turn, after
+  // the step they are on, so nothing is stopped: Esc would stop the turn that is to answer them, the
+  // agent having taken them in meanwhile (Esc or ■ stops it when that is wanted). An agent that takes
+  // its prompts one turn at a time is stopped instead: they go when its turn ends.
+  const intoTurn = takesMessagesInTurn(session.vendor)
   const steerNow = () => {
     if (heldOf(session.id).length && session.vendor === 'claude') {
       void props.onReleaseHeld()
       lastSentAt.current = Date.now()
     }
-    steer()
+    if (!intoTurn) steer()
   }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (picker.onKeyDown(e)) return
@@ -749,7 +756,9 @@ export function Composer(props: {
                 ×
               </button>
               {index === 0 && working && !compacting && (
-                <button type="button" className="mini chat-sent-now" title={keysForPlatform(t('Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)'))} onClick={steerNow}>
+                <button type="button" className="mini chat-sent-now" title={keysForPlatform(intoTurn
+                  ? t('Sends the queued messages into the running turn: the agent reads them after its current step (Ctrl+Shift+Enter)')
+                  : t('Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)'))} onClick={steerNow}>
                   {t('Send now')}
                 </button>
               )}
@@ -770,7 +779,8 @@ export function Composer(props: {
                 </>
               )}
               {!m.lost && !chatTerminal().remote && m.text && <CopyTextButton label="Copy message" read={() => m.text} />}
-              {m === firstQueued && !props.held.length && working && !compacting && (
+              {/* An agent that takes it into the running turn already has it: only stopping would be left. */}
+              {m === firstQueued && !props.held.length && working && !compacting && !intoTurn && (
                 <button
                   type="button"
                   className="mini chat-sent-now"

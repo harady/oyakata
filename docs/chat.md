@@ -19,7 +19,7 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 
 - The message appears in a list above the box as **Queued**, and goes to the agent when the turn ends. A message with attachments goes to the agent at once and cannot be cancelled.
 - Select **×** to cancel a queued message before it is sent. Its text goes back into the box, in front of anything you have typed, so you can change it and send it again. **Up** on the first line of the box does the same with the last queued message. **Copy** puts a message's text on the clipboard.
-- Select **Send now** (or press **Ctrl+Shift+Enter**) to stop the current step so the agent reads the queued messages right away. **Ctrl+Enter** sends the message in the box and does the same.
+- Select **Send now** (or press **Ctrl+Shift+Enter**) to hand the queued messages to the agent now. Claude Code takes them into the running turn after the step it is on, without stopping it. **Ctrl+Enter** sends the message in the box the same way. To stop the step, press **Esc** or select **■**. An agent that takes one turn at a time has its current step stopped instead, so it reads the messages right away.
 - A message the conversation never shows is marked **Not delivered?**. Select **Put back in the box** to send it again, or **×** to drop it.
 
 ![A queued message above the box, with copy, cancel and Send now buttons](images/chat-queued.png)
