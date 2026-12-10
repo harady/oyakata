@@ -76,13 +76,14 @@ export function projectKey(path: string, platform: string): string {
   return platform === 'win32' || platform === 'darwin' ? unified.toLowerCase() : unified
 }
 
-/** The folder under the app's data where each project-less session gets a folder of its own. */
-export const SCRATCH_FOLDER = 'oyakata-scratch'
+/** Where each project-less session gets a folder of its own: <home>/Oyakata/scratch/<name>, outside the app's own data. */
+export const SCRATCH_PARENT = 'Oyakata'
+export const SCRATCH_FOLDER = 'scratch'
 
-/** A folder made for a session started without a project (its parent is the scratch folder). */
+/** A folder made for a session started without a project. */
 export function isScratchFolder(path: string): boolean {
   const parts = path.split(/[\\/]/).filter(Boolean)
-  return parts.length >= 2 && parts[parts.length - 2] === SCRATCH_FOLDER
+  return parts.length >= 3 && parts[parts.length - 3] === SCRATCH_PARENT && parts[parts.length - 2] === SCRATCH_FOLDER
 }
 
 /** The sidebar group the project-less sessions go in. */

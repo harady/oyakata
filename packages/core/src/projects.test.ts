@@ -38,10 +38,11 @@ test('the default is by folder, last updated first', () => {
 })
 
 test('sessions started without a project share one group, each in a folder of its own', () => {
-  const sessions = [s('a', '/data/oyakata-scratch/2026-01-01-aa', NOW - HOUR), s('b', '/data/oyakata-scratch/2026-01-02-bb', NOW - 2 * HOUR), s('c', '/work/api', NOW - 3 * HOUR)]
+  const sessions = [s('a', '/home/me/Oyakata/scratch/2026-01-01-aa', NOW - HOUR), s('b', '/home/me/Oyakata/scratch/2026-01-02-bb', NOW - 2 * HOUR), s('c', '/work/api', NOW - 3 * HOUR)]
   assert.deepEqual(labels(groupSessions(sessions, DEFAULT_LIST_VIEW, ctx())), [['No project', ['a', 'b']], ['api', ['c']]])
-  assert.equal(isScratchFolder('/data/oyakata-scratch/x'), true)
-  assert.equal(isScratchFolder('/data/oyakata-scratch'), false)
+  assert.equal(isScratchFolder('/home/me/Oyakata/scratch/x'), true)
+  assert.equal(isScratchFolder('/home/me/Oyakata/scratch'), false)
+  assert.equal(isScratchFolder('/data/scratch/x'), false)
   assert.equal(isScratchFolder('/work/api'), false)
 })
 

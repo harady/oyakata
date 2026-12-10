@@ -26,7 +26,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 - When an agent finishes or waits for you while you look elsewhere, the system shows a notification, the session turns bold as unread, and the taskbar button counts the unread ones.
 - Sessions can be pinned to the top of the list or archived (stopped and put away, conversation kept).
 - Clean up archived worktrees (menu): lists the worktrees archived for 30 days or more that are clean and fully pushed, and removes the ones you select. The ones kept for uncommitted changes or unpushed commits are listed with the reason, and the last 50 cleanups are listed with what each did.
-- A session can start with no project: "No project" in the folder list gives it a folder of its own under the app's data (kept when the session is removed). Such sessions are listed together under "No project".
+- A session can start with no project: "No project" in the folder list gives it a folder of its own under `~/Oyakata/scratch`, outside the app's own data (kept when the session is removed). Such sessions are listed together under "No project".
 - In each project, sessions with no exchange for a week are kept behind "Show more" (pinned, unread and busy ones stay). A session can also be put there from its menu; a new exchange brings it back.
 
 ## Chat
