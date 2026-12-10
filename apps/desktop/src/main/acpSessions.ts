@@ -168,7 +168,8 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     const next = s.queued.shift()
     if (!next) return false
     if (!s.queued.length) s.onQueued?.(false)
-    prompt(sessionId, next.text, next.images)
+    const m = next.again ? next.again() : next
+    prompt(sessionId, m.text, m.images)
     return true
   }
   const opened = (acpSessionId: string) => {
