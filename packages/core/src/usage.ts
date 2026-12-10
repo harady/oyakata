@@ -102,18 +102,20 @@ export const CLAUDE_READING_FRESH_MS = 10 * 60_000
  * Whether a status line's usage is news. A session's status line keeps running with the numbers of its
  * last API reply, so a session idle since before a reset repeats the old numbers (95% after the week
  * was reset to 0). Numbers a session repeats unchanged say nothing new. The first a session says since
- * the app started cannot be told from a repeat: a recent reading from another session stays.
+ * the app started cannot be told from a repeat: a reading that some session said within the last
+ * minutes (`spokeAt`; 0 after a start, when the saved reading's time counts) stays.
  */
 export function claudeReadingIsNew(
   current: VendorUsage | undefined,
   sessionLast: UsageWindow[] | undefined,
   next: UsageWindow[],
   now: number,
+  spokeAt: number,
 ): boolean {
   const same = (a: UsageWindow[], b: UsageWindow[]) => JSON.stringify(a) === JSON.stringify(b)
   if (sessionLast) return !same(sessionLast, next)
   if (!current || current.state !== 'ok') return true
-  return same(current.windows, next) || now - current.readAt > CLAUDE_READING_FRESH_MS
+  return same(current.windows, next) || now - Math.max(spokeAt, current.readAt) > CLAUDE_READING_FRESH_MS
 }
 
 /** Plan names Codex reports, as people know them. */

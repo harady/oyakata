@@ -5,6 +5,7 @@
 import { isImageFile, isPdfFile, type ChatAttachment, type FileLinkPosition } from '@oyakata/core'
 import { useEffect, useState } from 'react'
 import { t } from './i18n'
+import { mediaType } from '../../shared/mediaType'
 
 export const PASTED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
@@ -39,6 +40,15 @@ export interface ShownImage {
   group?: { images: ShownImage[]; at: number }
 }
 export const SHOW_IMAGE_EVENT = 'oyakata:show-image'
+export const SHOW_MEDIA_EVENT = 'oyakata:show-media'
+export interface ShownMedia { path: string; cwd?: string; type: string }
+
+export function showMedia(path: string, cwd?: string): boolean {
+  const type = mediaType(path)
+  if (!type) return false
+  window.dispatchEvent(new CustomEvent<ShownMedia>(SHOW_MEDIA_EVENT, { detail: { path, cwd, type } }))
+  return true
+}
 export const OPEN_PDF_EVENT = 'oyakata:open-pdf'
 export const OPEN_CHAT_EDITOR_EVENT = 'oyakata:open-chat-editor-file'
 
@@ -89,6 +99,7 @@ export async function openPdf(path: string, cwd?: string): Promise<boolean> {
  * system picks. A relative path is taken from the session's folder.
  */
 export async function openFile(path: string, cwd?: string, origin?: ChatFileOrigin, position?: FileLinkPosition): Promise<string> {
+  if (showMedia(path, cwd)) return ''
   if (isPdfFile(path) && await openPdf(path, cwd)) return ''
   if (VIEWABLE_IMAGE.test(path)) {
     const url = await window.oyakata.imageFile(path, cwd).catch(() => null)

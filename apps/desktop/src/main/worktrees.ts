@@ -790,24 +790,35 @@ export async function worktreeHasChanges(root: string, path: string): Promise<bo
   return status.ok && status.out.length > 0
 }
 
-/** A clean checkout whose commits are all present in the repository's known remote refs. */
-export async function cleanArchivedWorktreeHead(tree: Pick<SessionWorktree, 'root' | 'path' | 'branch'>): Promise<string | null> {
+/** Why an archived worktree is not offered for cleanup: what keeps it. */
+export type CleanupKeptReason = 'moved' | 'unpushed' | 'changes' | 'other'
+
+/** A clean checkout whose commits are all present in the repository's known remote refs, or what keeps it. */
+export async function checkArchivedWorktree(tree: Pick<SessionWorktree, 'root' | 'path' | 'branch'>): Promise<{ head: string } | { reason: CleanupKeptReason }> {
   const { root, path, branch } = tree
   if (isNetworkPath(root) || isNetworkPath(path) || sameFolder(root, path) ||
-      !sameFolder(await realpath(path).catch(() => ''), path) || !(await registered(root, path))) return null
+      !sameFolder(await realpath(path).catch(() => ''), path) || !(await registered(root, path))) return { reason: 'other' }
   const ref = await git(path, ['symbolic-ref', '-q', 'HEAD'], 5_000)
-  if (!ref.ok || ref.out.trim() !== `refs/heads/${branch}`) return null
+  if (!ref.ok || ref.out.trim() !== `refs/heads/${branch}`) return { reason: 'moved' }
   const head = await git(path, ['rev-parse', '--verify', 'HEAD'], 5_000)
   const commit = head.ok ? cleanCommitId(head.out.trim()) : undefined
-  if (!commit) return null
+  if (!commit) return { reason: 'other' }
   const unique = await git(root, ['rev-list', '-1', commit, '--not', '--remotes'], 10_000, undefined, { localObjectsOnly: true })
-  if (!unique.ok || unique.out.trim()) return null
+  if (!unique.ok) return { reason: 'other' }
+  if (unique.out.trim()) return { reason: 'unpushed' }
   const status = await git(path, ['status', '--porcelain', '--ignored', '--untracked-files=normal', '--ignore-submodules=none'], 15_000)
-  if (!status.ok || status.out) return null
+  if (!status.ok) return { reason: 'other' }
+  if (status.out) return { reason: 'changes' }
   // Status and worktree remove can both skip tracked files marked assume-unchanged or skip-worktree.
   // Only ordinary cached entries (H) let us rely on a clean status.
   const indexed = await git(path, ['ls-files', '-v', '-z'], 15_000)
-  return indexed.ok && indexed.out.split('\0').every((entry) => !entry || entry.startsWith('H ')) ? commit : null
+  if (!indexed.ok) return { reason: 'other' }
+  return indexed.out.split('\0').every((entry) => !entry || entry.startsWith('H ')) ? { head: commit } : { reason: 'changes' }
+}
+
+export async function cleanArchivedWorktreeHead(tree: Pick<SessionWorktree, 'root' | 'path' | 'branch'>): Promise<string | null> {
+  const found = await checkArchivedWorktree(tree)
+  return 'head' in found ? found.head : null
 }
 
 /** A new change after listing keeps the checkout. The branch stays available to recreate it. */
