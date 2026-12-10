@@ -403,6 +403,8 @@ export interface ChangesPublishState {
   github?: string
 }
 export interface PullRequestDraft { login: string; base: string; title: string; body: string }
+/** A drafted commit message (`message`) or pull request text (`title`, `body`), for the person to edit. */
+export type ChangesTextDraftResult = { ok: true; message?: string; title?: string; body?: string } | { ok: false; error: string }
 export type PullRequestDraftResult = { ok: true; draft: PullRequestDraft } | { ok: false; error: string }
 /** `detail` is Git's own lines about a failure, shown under the app's sentence. */
 export type PublishResult = { ok: true; url?: string } | { ok: false; error: string; detail?: string }
@@ -579,6 +581,8 @@ export interface OyakataApi {
   previewChangesPullRequest(folder: string, revision: string): Promise<PullRequestDraftResult>
   /** Create the pull request shown in the draft, for the pushed branch. */
   publishChangesPullRequest(folder: string, revision: string, draft: PullRequestDraft): Promise<PublishResult>
+  /** Ask the session's agent (Claude Code) to draft a commit message or a pull request's text from the changes. */
+  draftChangesText(folder: string, revision: string, kind: 'commit' | 'pr', sessionId: string, base?: string): Promise<ChangesTextDraftResult>
   /** Discard a file's uncommitted changes. */
   discardChangeFile(folder: string, path: string, untracked: boolean): Promise<OperationResult>
   gitOperation(folder: string): Promise<GitOperation | null>

@@ -1579,6 +1579,7 @@ export function App() {
               'Preserve unrelated changes. Leave the merge or rebase in progress and explain the proposed resolutions.',
               'Conflicting files:', ...paths.map((path) => JSON.stringify(path))].join('\n')) : undefined}
           reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
+          draftSessionId={sideFolder && shownSession?.vendor === 'claude' ? shownSession.id : undefined}
         />}
         <BrowserLayer pages={shownPages} openPages={state.browserPages} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
