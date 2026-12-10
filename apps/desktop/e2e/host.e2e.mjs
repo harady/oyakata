@@ -40,6 +40,8 @@ writeFileSync(
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_one', tabs: ['s_one', 's_two'] } }],
     activeWorkbenchId: 'wb_main',
+    // Off by default: on here, so that the host keeps to fewer processors from the start.
+    settings: { keepProcessorsFree: true },
   }),
 )
 
@@ -136,7 +138,8 @@ try {
     const cores = (pid) => [...BigInt(ps(`[long](Get-Process -Id ${pid}).ProcessorAffinity`) || '0').toString(2)].filter((b) => b === '1').length
     const appCores = cores(appPid)
     const want = Math.max(1, Math.floor((appCores * 3) / 4))
-    // Set by a PowerShell of the host's own once the app has told it to, as it connects: a moment after.
+    // Turned on in the settings above (off by default). Set by a PowerShell of the host's own once the
+    // app has told it to, as it connects: a moment after.
     const kept = appCores < 2 || (await until(() => cores(firstHost) === want && cores(shell) === want, 30_000))
     check('the host, and a session’s program, keep to three quarters of the app’s processors', kept, `app ${appCores} host ${cores(firstHost)} session ${cores(shell)}`)
 

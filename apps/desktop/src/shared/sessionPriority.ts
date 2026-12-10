@@ -1,10 +1,11 @@
 // A session's program, and everything it starts in turn (an agent's builds, tests and installs),
-// runs below normal priority and, on Windows, on three quarters of the processors. Agents work for
-// minutes at a time, many at once; at the usual priority on every processor they could take the
+// runs below normal priority and, on Windows when turned on, on three quarters of the processors.
+// Agents work for minutes at a time, many at once; at the usual priority they could take the
 // computer from the person using it: windows stopped answering and the mouse lagged. Below normal,
-// they still use all the time the person leaves unused; the processors left over (a quarter) are
-// the person's whatever the agents do, at the cost of work spread over every processor taking up
-// to a third longer.
+// they still use all the time the person leaves unused, and the person's work goes first: measured
+// with every processor kept busy, it was done as soon as with nothing else running. Keeping to
+// fewer processors leaves some idle for the person whatever the agents do, but agents then got
+// about half as much done, so it is off unless turned on.
 //
 // Nothing has to follow the processes a program starts: each gets the priority and the processors
 // of the one that starts it.
@@ -17,15 +18,16 @@
 //   tells the host how sessions share the computer (as it connects, not as the host starts).
 //   Programs started before that are set the same way just after.
 //
-// Each is a setting, on unless turned off (lowersAgentPriority, keepsProcessorsFree). Changed while
-// sessions run, it is changed at once for them and all they have started (changeTrees): the host
-// goes back to every processor, or keeps to fewer again, and so does all under it. A priority
+// Each is a setting: the priority on unless turned off (lowersAgentPriority), the processors off
+// unless turned on (keepsProcessorsFree). Changed while sessions run, it is changed at once for
+// them and all they have started (changeTrees): the host goes back to every processor, or keeps to
+// fewer again, and so does all under it. A priority
 // lowered elsewhere than Windows is not raised again (the system lets only an administrator raise
 // one): there, turned off, it is the usual for what starts next.
 //
 // The app's own windows keep the usual priority and every processor, and the session host the usual
-// priority (on the sessions' processors, plenty for its light work): the screen, and what the person
-// types into a session, are not held up behind an agent's build.
+// priority (on the sessions' processors when they are kept to fewer, plenty for its light work): the
+// screen, and what the person types into a session, are not held up behind an agent's build.
 
 import { constants, getPriority, setPriority } from 'node:os'
 import { execFileHidden } from './hiddenChild.ts'

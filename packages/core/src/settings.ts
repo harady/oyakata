@@ -256,9 +256,9 @@ export interface AppSettings {
   lowerAgentPriority?: false
   /**
    * Sessions keep to three quarters of the processors, leaving the rest for using the computer
-   * (Windows; see keepsProcessorsFree). Missing means yes; only `false` is stored.
+   * (Windows; see keepsProcessorsFree). Missing means no; only `true` is stored.
    */
-  keepProcessorsFree?: false
+  keepProcessorsFree?: true
   /** When an agent finishes: absent means the OS notification, false means the unread mark only. */
   notifyFinished?: false | 'sound'
   /** When an agent needs the user: absent means the OS notification, false means the unread mark only. */
@@ -301,12 +301,12 @@ export function lowersAgentPriority(settings: AppSettings | undefined): boolean 
 
 /**
  * Whether the sessions' programs, and all they start, keep to three quarters of the processors,
- * leaving the rest for the person using the computer (on unless turned off). Off, they may use
- * every one: work spread over all of them ends sooner, and the computer may answer slowly while
- * agents work. Only Windows keeps them to fewer.
+ * leaving the rest for the person using the computer (off unless turned on). Below normal priority
+ * alone already lets the person's work go first, with agents getting much more done than on fewer
+ * processors: this is for keeping processors free beyond that. Only Windows keeps them to fewer.
  */
 export function keepsProcessorsFree(settings: AppSettings | undefined): boolean {
-  return settings?.keepProcessorsFree !== false
+  return settings?.keepProcessorsFree === true
 }
 
 /** A usable folder path, or undefined. */
@@ -662,7 +662,7 @@ export function updateSettings(
     else delete next.lowerAgentPriority
   }
   if ('keepProcessorsFree' in patch) {
-    if (patch.keepProcessorsFree === false) next.keepProcessorsFree = false
+    if (patch.keepProcessorsFree === true) next.keepProcessorsFree = true
     else delete next.keepProcessorsFree
   }
   if ('keepAwake' in patch) {
@@ -949,7 +949,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.compactIdleClaude === false) settings.compactIdleClaude = false
   if (r.claudePromptSuggestions === false) settings.claudePromptSuggestions = false
   if (r.lowerAgentPriority === false) settings.lowerAgentPriority = false
-  if (r.keepProcessorsFree === false) settings.keepProcessorsFree = false
+  if (r.keepProcessorsFree === true) settings.keepProcessorsFree = true
   const shell = cleanCommand(r.shell)
   if (shell) settings.shell = shell
   const worktreeFolder = cleanFolder(r.worktreeFolder)

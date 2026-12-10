@@ -559,7 +559,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
               onChange={(e) => props.update((s) => updateSettings(s, { keepProcessorsFree: e.target.checked }))} />
           </label>
           <p className="hint setting-note">
-            {t('Agents, and what they start, use three quarters of the processors, leaving the rest for you. Turned off, they may use all of them: work spread over every processor finishes up to a third sooner, but the computer may answer slowly while agents work. Applies at once.')}
+            {t('Agents, and what they start, use three quarters of the processors, leaving the rest for you. Low priority already lets what you do go first; this keeps processors free as well, and agents get less done meanwhile. Applies at once.')}
           </p>
         </>
       )}

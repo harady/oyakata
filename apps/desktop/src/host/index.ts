@@ -129,12 +129,12 @@ let keepTimer: ReturnType<typeof setTimeout> | null = null
 // --- The processors the sessions run on (Windows) ------------------------------------------------
 
 /**
- * The host keeps to the processors sessions may use, and every program it starts copies them (see
- * sessionPriority.ts). They are set once the app has said whether to (its first `cpu`, sent as it
- * connects, before it asks for any session), not as the host starts: the PowerShell that sets them
- * would hold up the host's start on a busy computer, and would be wasted where the app turns it
- * off. A program started before they are set is set the same way just after. The host's own work is
- * light: three quarters of the processors are plenty for it.
+ * Where the setting is on, the host keeps to the processors sessions may use, and every program it
+ * starts copies them (see sessionPriority.ts). They are set once the app has said whether to (its
+ * first `cpu`, sent as it connects, before it asks for any session), not as the host starts: the
+ * PowerShell that sets them would hold up the host's start on a busy computer, and would be wasted
+ * where the setting is off. A program started before they are set is set the same way just after.
+ * The host's own work is light: three quarters of the processors are plenty for it.
  */
 const processors = availableParallelism()
 const sessionCores = process.platform === 'win32' ? coresForSessions(processors) : null

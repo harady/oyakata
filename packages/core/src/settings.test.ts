@@ -212,21 +212,23 @@ test('agents run below normal priority unless turned off, apart from the process
   const off = updateSettings(fresh, { lowerAgentPriority: false })
   const read = parseState(JSON.parse(JSON.stringify(off)))!.settings
   assert.equal(lowersAgentPriority(read), false)
-  assert.equal(keepsProcessorsFree(read), true, 'the other choice stays as it was')
+  assert.equal(keepsProcessorsFree(read), false, 'the other choice stays as it was')
   const on = updateSettings(off, { lowerAgentPriority: true })
   assert.equal('lowerAgentPriority' in on.settings!, false, 'the default is not stored')
 })
 
-test('processors are kept free for using the computer unless turned off', () => {
+test('processors are kept free for using the computer only when turned on', () => {
   const fresh = createInitialState()
-  assert.equal(keepsProcessorsFree(fresh.settings), true)
-  // Settings saved before there was a choice read as before.
-  assert.equal(keepsProcessorsFree(parseSettings({ theme: 'dark' })), true)
-  const off = updateSettings(fresh, { keepProcessorsFree: false })
-  assert.equal(keepsProcessorsFree(parseState(JSON.parse(JSON.stringify(off)))!.settings), false)
-  const on = updateSettings(off, { keepProcessorsFree: true })
-  assert.equal('keepProcessorsFree' in on.settings!, false, 'the default is not stored')
-  assert.equal(keepsProcessorsFree(parseSettings({ keepProcessorsFree: 'no' })), true, 'only false turns it off')
+  assert.equal(keepsProcessorsFree(fresh.settings), false)
+  // Settings saved before there was a choice: off, as priority alone keeps the computer answering.
+  assert.equal(keepsProcessorsFree(parseSettings({ theme: 'dark' })), false)
+  const on = updateSettings(fresh, { keepProcessorsFree: true })
+  const read = parseState(JSON.parse(JSON.stringify(on)))!.settings
+  assert.equal(keepsProcessorsFree(read), true)
+  assert.equal(lowersAgentPriority(read), true, 'the other choice stays as it was')
+  const off = updateSettings(on, { keepProcessorsFree: false })
+  assert.equal('keepProcessorsFree' in off.settings!, false, 'the default is not stored')
+  assert.equal(keepsProcessorsFree(parseSettings({ keepProcessorsFree: 'yes' })), false, 'only true turns it on')
 })
 
 test('idle Claude Code conversations are compacted unless turned off', () => {

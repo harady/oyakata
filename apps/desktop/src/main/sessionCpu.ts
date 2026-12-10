@@ -11,10 +11,10 @@ export interface CpuShare {
   keepProcessorsFree: boolean
 }
 
-let share: CpuShare = { belowNormal: true, keepProcessorsFree: true }
+let share: CpuShare = { belowNormal: true, keepProcessorsFree: false }
 const listeners = new Set<(share: CpuShare) => void>()
 
-/** The choice now (both on until the state says otherwise). */
+/** The choice now (the defaults until the state says otherwise: below normal, every processor). */
 export function cpuShare(): CpuShare {
   return share
 }
