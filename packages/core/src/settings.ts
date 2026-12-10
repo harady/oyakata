@@ -315,17 +315,26 @@ export function followUpsOf(settings: AppSettings | undefined): FollowUps {
 }
 
 /**
+ * Whether the agent takes a message into its running turn without being stopped: Claude Code
+ * reads it after the step it is on, and Codex adds it to the turn. Sending one now to either goes
+ * that way; only Esc or the stop button stops the step.
+ */
+export function takesMessagesInTurn(vendor: string): boolean {
+  return vendor === 'claude' || vendor === 'codex'
+}
+
+/**
  * What Enter does with a message written while an agent works, as the settings say, or Ctrl+Enter
  * (`chord`), the other. `into`: into the running turn, for an agent that takes one there (Claude
  * Code reads it after its current step; Codex adds it to the turn, and its app server takes one
  * while asking too: an agent asking in its terminal would read the text as its answer). Otherwise
  * it waits for the turn to end, and with `now` the agent's step is stopped so that it goes at once:
- * Ctrl+Enter to an agent that takes one turn at a time, or to Claude Code with messages waiting.
+ * Ctrl+Enter to an agent that takes one turn at a time, which has no other way to read it sooner.
  */
 export function sendWhileWorking(o: { vendor: string; status: SessionStatus; appServer: boolean; followUps: FollowUps; chord: boolean }): { into: boolean; now: boolean } {
-  const steerable = o.vendor === 'claude' || o.vendor === 'codex'
+  const steerable = takesMessagesInTurn(o.vendor)
   const steers = o.followUps === 'steer' || (o.followUps === 'agent' && o.vendor === 'codex')
-  const now = o.chord && o.status === 'working' && (!steerable || (o.vendor === 'claude' && !steers))
+  const now = o.chord && o.status === 'working' && !steerable
   const takesOne = o.status === 'working' || (o.appServer && o.status === 'needs-approval')
   return { into: !now && steerable && takesOne && steers !== o.chord, now }
 }
