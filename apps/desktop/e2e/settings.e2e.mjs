@@ -187,7 +187,7 @@ try {
   const modal = page.locator('.modal.settings')
   await modal.waitFor()
   const groups = await modal.locator('.settings-nav button').allInnerTexts()
-  check('settings have four groups', groups.join(',') === 'General,New sessions,Agents,Phone', groups.join(','))
+  check('settings groups are listed in order', groups.join(',') === 'General,New sessions,Agents,Phone,Terminal', groups.join(','))
   check('General opens first', (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'General')
   const search = modal.getByRole('searchbox', { name: 'Search settings' })
   await search.fill('privacy')
@@ -271,6 +271,13 @@ try {
   check('turning it off is kept, as false', await waitUntil(() => saved().settings?.allowSkippingPermissions === false))
   await allowSkipping.check()
   check('and on again keeps nothing', await waitUntil(() => saved().settings?.allowSkippingPermissions === undefined))
+  // A message sent while an agent works goes as each agent's did until another way is chosen.
+  const followUps = modal.getByRole('radiogroup', { name: 'Messages sent while an agent works' })
+  check('messages sent while an agent works go per agent by default', (await followUps.getByRole('radio', { checked: true }).innerText()) === 'Per agent' && saved().settings?.followUps === undefined)
+  await followUps.getByRole('radio', { name: 'Into the turn' }).click()
+  check('going into the turn is kept', await waitUntil(() => saved().settings?.followUps === 'steer'))
+  await followUps.getByRole('radio', { name: 'Per agent' }).click()
+  check('and per agent again keeps nothing', await waitUntil(() => saved().settings?.followUps === undefined))
   // Putting a session away when its pull request ends is off until turned on, and then kept as true.
   await modal.getByRole('button', { name: 'New sessions', exact: true }).click()
   const archiveFinished = modal.getByRole('checkbox', { name: 'Archive when the pull request is finished' })
@@ -334,6 +341,13 @@ try {
   const { x, y, width, height } = await modal.boundingBox()
   await shot('settings-appearance.png', { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) })
 
+  check('General leaves terminal text size to its own group', await modal.locator('[data-setting="terminal-text-size"]').count() === 0)
+  await search.fill('Terminal text size')
+  await modal.getByRole('button', { name: 'Terminal text size Terminal', exact: true }).click()
+  check('search opens the Terminal group and focuses text size',
+    (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'Terminal' &&
+    (await modal.locator('[data-setting="terminal-text-size"]:focus').count()) === 1)
+
   // Terminal text size.
   const before = await termFontSize()
   await modal.getByRole('button', { name: 'Larger' }).click()
@@ -362,6 +376,7 @@ try {
   check('more can be chosen', (await scrollback.getByRole('radio', { checked: true }).innerText()) === '10,000 lines')
   await shot('settings-2-dark.png')
 
+  await modal.getByRole('button', { name: 'General', exact: true }).click()
   const interfaceFont = modal.getByRole('textbox', { name: 'Interface font' })
   const editorFont = modal.getByRole('textbox', { name: 'Editor font' })
   await interfaceFont.fill('Georgia')
@@ -485,10 +500,17 @@ try {
   await page.waitForTimeout(500)
   check('choosing 日本語 is saved', saved().settings.language === 'ja')
   const jaNav = await page.locator('.modal.settings .settings-nav button').allInnerTexts()
-  check('the settings speak Japanese', jaNav.join(',') === '一般,新しいセッション,エージェント,スマホ', jaNav.join(','))
+  check('the settings speak Japanese', jaNav.join(',') === '一般,新しいセッション,エージェント,スマホ,ターミナル', jaNav.join(','))
   check('so does the sidebar', (await page.locator('.side-new').innerText()).includes('新しいセッション'))
   check('the page says it is Japanese', (await page.evaluate(() => document.documentElement.lang)) === 'ja')
   await shot('settings-5-japanese.png')
+  await modal.getByRole('searchbox', { name: '設定を検索' }).fill('巻き戻し')
+  await modal.getByRole('button', { name: 'ターミナルの巻き戻し ターミナル', exact: true }).click()
+  check('Japanese search opens Terminal with the saved scrollback selected',
+    (await modal.locator('[data-setting="terminal-scrollback"]:focus').count()) === 1 &&
+    (await modal.locator('[data-setting="terminal-scrollback"] [aria-checked=true]').innerText()).includes('10,000'))
+  await modal.getByRole('button', { name: 'ターミナル', exact: true }).click()
+  await shot('settings-terminal-ja.png', { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) })
   await modal.getByRole('searchbox', { name: '設定を検索' }).fill('終了するとき')
   await modal.getByRole('button', { name: '終了するとき 一般', exact: true }).click()
   check('the update setting is also searchable by its Japanese name', (await modal.locator('[data-setting="install-update"]:focus').count()) === 1)

@@ -3,7 +3,7 @@
 
 import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PullRequestCheck } from '@oyakata/core'
 import type { McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
-import type { GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestToMerge, ShortcutKeyChoices, SystemRoom } from '@oyakata/core'
+import type { GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ShortcutKeyChoices, SystemRoom } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 import type { ChatOutline } from './chatOutline'
 
@@ -160,6 +160,23 @@ export interface ArchivedWorktreeCandidate {
   branch: string
   path: string
   head: string
+}
+
+/** An archived worktree that is old enough to clean up but is kept, and what keeps it. */
+export interface KeptArchivedWorktree {
+  id: string
+  title: string
+  branch: string
+  path: string
+  reason: 'changes' | 'unpushed' | 'moved' | 'other'
+}
+
+/** One worktree a manual cleanup removed, or tried to and kept. */
+export interface WorktreeCleanupRecord {
+  at: number
+  title: string
+  branch: string
+  removed: boolean
 }
 
 /**
@@ -346,6 +363,11 @@ export interface FolderTextSearch {
 
 export type PullRequestStateReply = { ok: true; pullRequest: PullRequest } | { ok: false; error: string }
 /** A pull request as it stands for merging, and the account the merge would be made as. */
+/** A pull request's commits or files, as read for its view; `more` when there are more than were read. */
+export type PullRequestPartsReply =
+  | { ok: true; part: 'commits'; commits: PullRequestCommit[]; more: boolean }
+  | { ok: true; part: 'files'; files: PullRequestFile[]; more: boolean }
+  | { ok: false; error: string }
 export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login: string } | { ok: false; error: string }
 /** Who has been asked to review a pull request, and who else could be. */
 export type PullRequestReviewers = { ok: true; requested: string[]; candidates: string[]; login: string } | { ok: false; error: string }
@@ -584,6 +606,8 @@ export interface OyakataApi {
    */
   openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor' | `editor:${string}`): Promise<string>
   sessionPdfUrl(path: string, cwd?: string): Promise<string | null>
+  openMedia(path: string, cwd?: string): Promise<string | null>
+  closeMedia(url: string): void
   /** The code editors installed here (VS Code, Cursor, …), in the order they are offered. */
   editors(): Promise<{ id: string; label: string }[]>
   /** Opens an image a tool gave (its `oyakata-image:` address) in the program the system picks; resolves to why it could not, or ''. */
@@ -669,11 +693,18 @@ export interface OyakataApi {
   pullRequestReviewActor(root: string, number: number): Promise<{ ok: true; login: string } | { ok: false; error: string }>
   writePullRequestReviewComment(root: string, number: number, request: ReviewCommentWrite): Promise<{ ok: true } | { ok: false; error: string }>
   pullRequestActivity(root: string, number: number): Promise<{ ok: true; activity: PullRequestActivity } | { ok: false; error: string }>
+  /** A pull request's commits or the files it changes (with their diffs), read when its view shows them. */
+  pullRequestParts(root: string, number: number, part: 'commits' | 'files'): Promise<PullRequestPartsReply>
   changePullRequestState(root: string, branch: string, confirmedUrl: string, state: 'open' | 'closed'): Promise<PullRequestStateReply>
   /** The branch's pull request as it stands for merging (read when the person opens the merge). */
   pullRequestMergeView(root: string, branch: string, confirmedUrl: string): Promise<PullRequestMergeView>
   /** Merges the branch's pull request, only if its head is still the commit the person saw. The branch is kept. */
   mergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod, head: string): Promise<PullRequestStateReply>
+  /**
+   * Turns GitHub's auto-merge on (merged this way once checks and reviews allow, only while its
+   * head is the commit the person saw) or off (method null) for the branch's pull request.
+   */
+  autoMergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod | null, head: string): Promise<PullRequestStateReply>
   pullRequestReviewers(root: string, branch: string, confirmedUrl: string): Promise<PullRequestReviewers>
   /** Asks these people to review the branch's pull request; who is asked now, or why not. */
   requestPullRequestReviewers(root: string, branch: string, confirmedUrl: string, logins: string[]): Promise<{ ok: true; requested: string[] } | { ok: false; error: string }>
@@ -721,6 +752,8 @@ export interface OyakataApi {
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
   archivedWorktreeCandidates(): Promise<ArchivedWorktreeCandidate[]>
   cleanArchivedWorktree(id: string, head: string): Promise<boolean>
+  /** The worktrees ready to clean up, those kept with the reason, and what earlier cleanups did. */
+  archivedWorktreeReport(): Promise<{ ready: ArchivedWorktreeCandidate[]; kept: KeptArchivedWorktree[]; records: WorktreeCleanupRecord[] }>
   worktreeHasChanges(root: string, path: string): Promise<boolean>
   /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
   makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }>

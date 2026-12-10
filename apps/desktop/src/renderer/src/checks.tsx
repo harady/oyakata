@@ -7,6 +7,7 @@ import { actionsJobOf, checksMark, failingChecks, type CheckState, type PullRequ
 import { GITHUB_REACTIONS, type PullRequestReviewComment } from '../../shared/api'
 import { t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
+import { PullRequestCommits, PullRequestFiles } from './pullRequestParts'
 
 const STATE_LABEL: Record<CheckState, string> = { pass: 'Passed', fail: 'Failed', pending: 'Running', skipped: 'Skipped', cancelled: 'Cancelled' }
 const STATE_ICON: Record<CheckState, string> = { pass: '✓', fail: '✕', pending: '●', skipped: '–', cancelled: '✕' }
@@ -139,11 +140,14 @@ const REACTION_LABEL: Record<ReviewCommentReaction, string> = {
   heart: '❤️ Heart', hooray: '🎉 Hooray', rocket: '🚀 Rocket', eyes: '👀 Eyes',
 }
 
-/** Reviews and comments for the current pull request. */
-export function PullRequestActivityDialog({ root, pr, onClose }: { root: string; pr: PullRequest; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const title = useId()
-  const closeButton = useRef<HTMLButtonElement>(null)
+type PullRequestTab = 'conversation' | 'commits' | 'checks' | 'files'
+const PULL_REQUEST_TABS: readonly { id: PullRequestTab; label: string }[] = [
+  { id: 'conversation', label: 'Conversation' }, { id: 'commits', label: 'Commits' },
+  { id: 'checks', label: 'Checks' }, { id: 'files', label: 'Files changed' },
+]
+
+/** The reviews and comments of a pull request, and its comments on lines: its Conversation tab. */
+function PullRequestConversation({ root, pr }: { root: string; pr: PullRequest }) {
   const [result, setResult] = useState<Awaited<ReturnType<typeof window.oyakata.pullRequestActivity>>>()
   useEffect(() => {
     let live = true
@@ -153,6 +157,52 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
     )
     return () => { live = false }
   }, [root, pr.number])
+  return <>
+    {result?.ok ? <>
+      <ActivityRows title={t('Reviews')} empty={t('No reviews yet.')} rows={result.activity.reviews} />
+      <ActivityRows title={t('Comments')} empty={t('No comments yet.')} rows={result.activity.comments} />
+    </> : <p className="hint" role="status">{t(result?.error ?? 'Loading…')}</p>}
+    <InlineReviewComments key={pr.url} root={root} number={pr.number} url={pr.url} />
+  </>
+}
+
+/** A pull request's checks, read when its tab is first shown. */
+function PullRequestChecks({ root, pr }: { root: string; pr: PullRequest }) {
+  const [checks, setChecks] = useState<readonly PullRequestCheck[] | null>()
+  useEffect(() => {
+    let live = true
+    void window.oyakata.pullRequestChecks([{ root, number: pr.number }]).then(
+      (found) => { if (live) setChecks(found[`${root}\n${pr.number}`] ?? []) },
+      () => { if (live) setChecks(null) },
+    )
+    return () => { live = false }
+  }, [root, pr.number])
+  if (checks === undefined) return <p className="hint" role="status">{t('Loading…')}</p>
+  if (checks === null) return <p className="hint" role="status">{t('Its checks could not be read.')}</p>
+  if (!checks.length) return <p className="hint" role="status">{t('No checks have run.')}</p>
+  return <>
+    <p className="hint">{checksSummary(checks)}</p>
+    <CheckRows root={root} number={pr.number} checks={checks} />
+  </>
+}
+
+/**
+ * A session's pull request inside the app: its reviews and comments, commits, checks and the
+ * files it changes, in tabs. Each tab is read from GitHub when first shown, and kept while the
+ * view is open.
+ */
+export function PullRequestActivityDialog({ root, pr, onClose }: { root: string; pr: PullRequest; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const title = useId()
+  const closeButton = useRef<HTMLButtonElement>(null)
+  const [tab, setTab] = useState<PullRequestTab>('conversation')
+  const [shown, setShown] = useState<ReadonlySet<PullRequestTab>>(() => new Set(['conversation']))
+  const tabs = useRef<(HTMLButtonElement | null)[]>([])
+  const choose = (next: PullRequestTab, focus = false) => {
+    setTab(next)
+    setShown((had) => (had.has(next) ? had : new Set([...had, next])))
+    if (focus) tabs.current[PULL_REQUEST_TABS.findIndex((x) => x.id === next)]?.focus()
+  }
   useEffect(() => { dialog.current?.showModal() }, [])
   const close = () => {
     dialog.current?.close()
@@ -170,14 +220,31 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
     }}
   >
     <header className="modal-head">
-      <h1 id={title}>{t('Activity for pull request #{number}', { number: pr.number })}</h1>
+      <h1 id={title}>{t('Pull request #{number}', { number: pr.number })}</h1>
+      <button type="button" className="mini" onClick={() => window.open(pr.url)}>{t('Open on GitHub')}</button>
       <button ref={closeButton} type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={close} autoFocus>×</button>
     </header>
-    {result?.ok ? <>
-      <ActivityRows title={t('Reviews')} empty={t('No reviews yet.')} rows={result.activity.reviews} />
-      <ActivityRows title={t('Comments')} empty={t('No comments yet.')} rows={result.activity.comments} />
-    </> : <p className="hint" role="status">{t(result?.error ?? 'Loading…')}</p>}
-    <InlineReviewComments key={pr.url} root={root} number={pr.number} url={pr.url} />
+    {pr.title && <p className="pr-view-title">{pr.title}</p>}
+    <div className="pr-view-tabs" role="tablist" aria-label={t('Pull request #{number}', { number: pr.number })}
+      onKeyDown={(event) => {
+        const at = PULL_REQUEST_TABS.findIndex((x) => x.id === tab)
+        const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+        const to = event.key === 'Home' ? 0 : event.key === 'End' ? PULL_REQUEST_TABS.length - 1 : step ? (at + step + PULL_REQUEST_TABS.length) % PULL_REQUEST_TABS.length : -1
+        if (to < 0) return
+        event.preventDefault()
+        choose(PULL_REQUEST_TABS[to]!.id, true)
+      }}>
+      {PULL_REQUEST_TABS.map((x, i) => <button key={x.id} ref={(el) => { tabs.current[i] = el }} type="button" role="tab"
+        id={`${title}-${x.id}`} aria-controls={`${title}-${x.id}-panel`} aria-selected={tab === x.id} tabIndex={tab === x.id ? 0 : -1}
+        onClick={() => choose(x.id)}>{t(x.label)}</button>)}
+    </div>
+    {PULL_REQUEST_TABS.filter((x) => shown.has(x.id)).map((x) => <div key={x.id} role="tabpanel" id={`${title}-${x.id}-panel`}
+      aria-labelledby={`${title}-${x.id}`} className="pr-view-panel" hidden={tab !== x.id}>
+      {x.id === 'conversation' ? <PullRequestConversation root={root} pr={pr} />
+        : x.id === 'checks' ? <PullRequestChecks root={root} pr={pr} />
+        : x.id === 'commits' ? <PullRequestCommits root={root} pr={pr} />
+        : <PullRequestFiles root={root} pr={pr} />}
+    </div>)}
   </dialog>
 }
 
@@ -226,21 +293,56 @@ export function ChecksMark(props: { root?: string; pr: PullRequest; checks: read
   )
 }
 
-/** The list of a pull request's checks (failing and running first), each opening its page; and fixing the failing ones. */
-function ChecksList(props: { root?: string; pr: PullRequest; checks: readonly PullRequestCheck[]; at: { left: number; top: number }; onFix: () => Promise<string | null>; onClose: () => void }) {
-  const { pr, checks, onClose } = props
-  const ref = useRef<HTMLDivElement>(null)
+/** A pull request's checks, each opening its page, and a failed GitHub Actions job's log shown under them. */
+export function CheckRows(props: { root?: string; number: number; checks: readonly PullRequestCheck[] }) {
+  const { root, number, checks } = props
   const [job, setJob] = useState<{ name: string; link: string }>()
   const [log, setLog] = useState<Awaited<ReturnType<typeof window.oyakata.pullRequestCheckLog>>>()
   useEffect(() => {
-    if (!job || !props.root) return
+    if (!job || !root) return
     let live = true
-    void window.oyakata.pullRequestCheckLog(props.root, pr.number, job.link).then(
+    void window.oyakata.pullRequestCheckLog(root, number, job.link).then(
       (result) => { if (live) setLog(result) },
       () => { if (live) setLog({ ok: false, error: 'The failed job log could not be read.' }) },
     )
     return () => { live = false }
-  }, [job, props.root, pr.number])
+  }, [job, root, number])
+  return <>
+    <ul className="checks-rows">
+      {checks.map((c, i) => (
+        <li key={`${c.name}\n${i}`} className={`check-row check-${c.state}`}>
+          <span className="check-icon" aria-hidden="true">
+            {STATE_ICON[c.state]}
+          </span>
+          {c.link ? (
+            <button type="button" className="check-name" title={c.link} onClick={() => window.open(c.link)}>
+              {c.name}
+            </button>
+          ) : (
+            <span className="check-name">{c.name}</span>
+          )}
+          {c.workflow && <span className="check-workflow">{c.workflow}</span>}
+          <span className="check-state">{t(STATE_LABEL[c.state])}</span>
+          {root && c.state === 'fail' && c.link && actionsJobOf(c.link) &&
+            <button type="button" className="mini check-log" aria-label={t('View failed log for {name}', { name: c.name })}
+              onClick={() => {
+                setLog(undefined)
+                if (c.link) setJob(job?.link === c.link ? undefined : { name: c.name, link: c.link })
+              }}>{t('View log')}</button>}
+        </li>
+      ))}
+    </ul>
+    {job && <section className="check-log-view" aria-label={t('Failed log for {name}', { name: job.name })}>
+      <p className="menu-heading">{t('Failed log for {name}', { name: job.name })}</p>
+      {log?.ok ? <pre tabIndex={0}>{log.text}</pre> : <p className="menu-note" role="status">{t(log?.error ?? 'Loading…')}</p>}
+    </section>}
+  </>
+}
+
+/** The list of a pull request's checks (failing and running first), each opening its page; and fixing the failing ones. */
+function ChecksList(props: { root?: string; pr: PullRequest; checks: readonly PullRequestCheck[]; at: { left: number; top: number }; onFix: () => Promise<string | null>; onClose: () => void }) {
+  const { pr, checks, onClose } = props
+  const ref = useRef<HTMLDivElement>(null)
   const [fixing, setFixing] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
   useMenuDismiss(ref, onClose)
@@ -268,34 +370,7 @@ function ChecksList(props: { root?: string; pr: PullRequest; checks: readonly Pu
       <p className="menu-heading">
         {t('Checks of pull request #{number}', { number: String(pr.number) })} · {checksSummary(checks)}
       </p>
-      <ul className="checks-rows">
-        {checks.map((c, i) => (
-          <li key={`${c.name}\n${i}`} className={`check-row check-${c.state}`}>
-            <span className="check-icon" aria-hidden="true">
-              {STATE_ICON[c.state]}
-            </span>
-            {c.link ? (
-              <button type="button" className="check-name" title={c.link} onClick={() => window.open(c.link)}>
-                {c.name}
-              </button>
-            ) : (
-              <span className="check-name">{c.name}</span>
-            )}
-            {c.workflow && <span className="check-workflow">{c.workflow}</span>}
-            <span className="check-state">{t(STATE_LABEL[c.state])}</span>
-            {props.root && c.state === 'fail' && c.link && actionsJobOf(c.link) &&
-              <button type="button" className="mini check-log" aria-label={t('View failed log for {name}', { name: c.name })}
-                onClick={() => {
-                  setLog(undefined)
-                  if (c.link) setJob(job?.link === c.link ? undefined : { name: c.name, link: c.link })
-                }}>{t('View log')}</button>}
-          </li>
-        ))}
-      </ul>
-      {job && <section className="check-log-view" aria-label={t('Failed log for {name}', { name: job.name })}>
-        <p className="menu-heading">{t('Failed log for {name}', { name: job.name })}</p>
-        {log?.ok ? <pre tabIndex={0}>{log.text}</pre> : <p className="menu-note" role="status">{t(log?.error ?? 'Loading…')}</p>}
-      </section>}
+      <CheckRows root={props.root} number={pr.number} checks={checks} />
       {refused && <p className="menu-note checks-why">{refused}</p>}
       <div className="checks-actions">
         {failing > 0 && (

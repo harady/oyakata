@@ -490,6 +490,12 @@ button.p-branch:hover { text-decoration: underline; }
 .modal-backdrop { position: fixed; inset: 0; background: var(--backdrop); display: flex; align-items: flex-start; justify-content: center; padding-top: 10vh; z-index: 100; }
 /* An image the chat names, shown over the app (imageViewer.tsx). */
 .image-viewer-backdrop { position: fixed; inset: 0; z-index: 110; display: flex; background: rgba(0, 0, 0, .82); }
+.media-viewer { margin: 0; padding: 0; border: 0; width: 100%; height: 100%; max-width: none; max-height: none; color-scheme: dark; }
+.media-viewer::backdrop { background: transparent; }
+.media-viewer-body { flex: 1; min-height: 0; display: grid; place-items: center; padding: 50px 16px 12px; }
+.media-viewer-body video { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
+.media-viewer-body audio { width: min(32rem, 100%); }
+.media-viewer .image-viewer-foot { grid-template-columns: 1fr auto; }
 /* No frame: the image floats on the dark, the close button sits in the window's top-right corner, and the rest is in one row along the bottom. */
 .image-viewer { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; color: #e8e8e8; font-size: 12px; }
 .image-viewer-close { position: absolute; top: 12px; right: 14px; z-index: 1; width: 32px; height: 32px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .12); color: #fff; font-size: 20px; line-height: 1; }
@@ -521,7 +527,27 @@ button.p-branch:hover { text-decoration: underline; }
 @keyframes image-viewer-out-left { to { transform: translateX(-40%); opacity: 0; } }
 @keyframes image-viewer-out-right { to { transform: translateX(40%); opacity: 0; } }
 .modal { width: min(560px, calc(100vw - 32px)); max-height: 80vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px 18px; box-shadow: 0 12px 40px var(--shadow); }
-.pr-activity { margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
+.pr-activity { width: min(820px, calc(100vw - 32px)); height: 80vh; margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
+.pr-activity .modal-head { gap: 8px; }
+.pr-activity .modal-head h1 { flex: 1; min-width: 0; }
+.pr-view-title { margin: 2px 0 8px; font-weight: 600; overflow-wrap: anywhere; }
+.pr-view-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.pr-view-tabs [role="tab"] { border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); padding: 6px 10px; margin-bottom: -1px; }
+.pr-view-tabs [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.pr-view-panel .checks-rows { padding: 0; }
+.pr-view-panel .check-log-view pre { max-height: 40vh; }
+.pr-commits, .pr-files { list-style: none; margin: 0; padding: 0; }
+.pr-commits li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.pr-commit-sha { border: 0; background: none; padding: 0; color: var(--accent); font-family: 'Cascadia Mono', Consolas, monospace; cursor: pointer; }
+.pr-commit-headline { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pr-commit-by { color: var(--muted); font-size: 12px; }
+.pr-files li { border-top: 1px solid var(--line); }
+.pr-file-row { display: flex; align-items: baseline; gap: 8px; width: 100%; border: 0; background: none; color: inherit; padding: 6px 0; text-align: left; cursor: pointer; }
+.pr-file-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pr-file-status { color: var(--muted); font-size: 12px; }
+.pr-file-added { color: var(--done); font-variant-numeric: tabular-nums; }
+.pr-file-removed { color: var(--ask); font-variant-numeric: tabular-nums; }
+.pr-files .diff-box { margin: 0 0 8px; }
 .pr-activity::backdrop { background: var(--backdrop); }
 .pr-land { width: min(440px, calc(100vw - 32px)); margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
 .pr-land::backdrop { background: var(--backdrop); }
@@ -1032,18 +1058,34 @@ button.p-branch:hover { text-decoration: underline; }
 
 /* Tabs in a pane */
 .pane-head.tabbed { padding: 0 8px 0 0; align-items: stretch; }
-.pane-head.tabbed > :not(.tab-row) { align-self: center; }
-.tab-row { flex: 1; min-width: 0; display: flex; align-items: stretch; overflow-x: auto; scrollbar-width: none; margin-right: auto; }
-.tab-row::-webkit-scrollbar { display: none; }
-.tab { position: relative; display: flex; align-items: center; gap: 5px; padding: 4px 6px 4px 9px; border-right: 1px solid var(--line); color: var(--muted); white-space: nowrap; max-width: 300px; min-width: 144px; cursor: pointer; user-select: none; }
+.pane-head.tabbed > :not(.pane-tabs) { align-self: center; }
+.pane-tabs { flex: 1; min-width: 0; display: flex; }
+.tab-row { flex: 0 1 auto; min-width: 0; display: flex; overflow-x: auto; overflow-y: hidden; }
+.tab-row::-webkit-scrollbar { height: 4px; }
+.tab-row::-webkit-scrollbar-track { background: var(--head); }
+.tab-row::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 2px; }
+/* Short names stop growing at their natural width. The selected tab keeps room for its title. */
+.tab-slot { display: flex; flex: 1 1 0; min-width: 88px; max-width: max-content; }
+.tab-slot:has(.tab.on) { flex: 0 0 auto; width: max-content; max-width: min(220px, 100%); }
+.tab-slot:has(.tab-edit) { flex: 0 0 auto; width: 220px; max-width: 100%; }
+.tab { position: relative; display: flex; align-items: center; gap: 5px; padding: 4px 6px 4px 9px; border-right: 1px solid var(--line); color: var(--muted); white-space: nowrap; width: 100%; max-width: 220px; min-width: 0; cursor: pointer; user-select: none; }
 .tab:hover { background: var(--panel); color: var(--ink); }
-/* A session's tab is one width whatever its name (a long name is cut with an ellipsis), and shrinks only when the tabs do not fit; a file or page tab is as wide as its name, up to the same cap (300px, as in the established tab strips). */
-.tab[data-vendor] { flex: 0 1 300px; }
+.tab-scroll { flex: 0 0 20px; padding: 0; border: 0; background: var(--head); color: var(--ink); font-size: 17px; cursor: pointer; }
+.tab-scroll:hover:enabled { background: var(--panel); }
+.tab-scroll:disabled { color: var(--muted); opacity: .4; cursor: default; }
 .tab.on { background: var(--panel); color: var(--ink); font-weight: 600; box-shadow: inset 0 2px 0 var(--agent, var(--accent)); }
 .tab.dragging { opacity: .5; }
 .tab.drop-before::before, .tab-end.drop-before::before { content: ''; position: absolute; left: -1px; top: 3px; bottom: 3px; width: 2px; border-radius: 1px; background: var(--accent); }
-.tab-end { position: sticky; right: 0; flex: 1; min-width: 12px; background: var(--head); }
+.tab-end { position: relative; flex: 1 0 28px; background: var(--head); }
 .tab-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+/* Keep the full name as one readable, measurable label. Only its painted copy truncates in parts. */
+.tab-name { position: relative; display: block; }
+.tab-name-full { display: block; overflow: hidden; opacity: 0; }
+.tab-name-parts { position: absolute; inset: 0; display: flex; pointer-events: none; }
+.tab-name-parts::before, .tab-name-rest { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.tab-name-parts::before { content: attr(data-prefix); }
+.tab-name-rest { flex: none; max-width: 100%; }
+.tab-name-rest::before { content: attr(data-text); }
 .tab-rename { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; white-space: nowrap; cursor: text; }
 .tab-rename:hover { text-decoration: underline; }
 .tab-edit { width: 14em; min-width: 6em; border: 1px solid var(--focus); border-radius: 5px; padding: 1px 5px; background: var(--field); color: var(--ink); font: inherit; }
@@ -1127,6 +1169,8 @@ button.p-branch:hover { text-decoration: underline; }
 .worktree-cleanup-list label { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
 .worktree-cleanup-list span { min-width: 0; }
 .worktree-cleanup-list small { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.worktree-cleanup-kept { margin-top: 10px; }
+.worktree-cleanup-kept summary { cursor: pointer; color: var(--muted); }
 .worktree-cleanup-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
 .new-scroll { flex: 1; min-height: 0; overflow: auto; padding: 16px 12px 8px; }
 .new-picks { margin-inline: auto; max-width: 640px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; align-items: start; }
@@ -1450,6 +1494,7 @@ button.p-branch:hover { text-decoration: underline; }
 /* What the reviewers decided: a mark after the number (the words are in its tooltip). */
 .s-pr .pr-review-approved { color: var(--done); }
 .s-pr .pr-review-changes { color: var(--ask); }
+.s-pr .pr-auto-merge { width: 10px; height: 10px; }
 /* Renaming a session in place, as a workbench is renamed. */
 .session-edit { width: 100%; }
 /* Archived sessions, folded at the end of the list. */

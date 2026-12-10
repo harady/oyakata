@@ -6,7 +6,8 @@ import { ending, ptys, starting } from '../mainContext'
 import { viewPullRequest } from '../pullRequests'
 import { isFullPath, isLocalPath } from '../pathChecks'
 import { foundTerminal } from '../sessionHost'
-import { cleanArchivedWorktree, cleanArchivedWorktreeHead, createWorktree, createWorktreeForPullRequest, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
+import { addCleanupRecord, readCleanupRecords } from '../worktreeCleanupLog'
+import { checkArchivedWorktree, cleanArchivedWorktree, createWorktree, createWorktreeForPullRequest, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
 
 export function registerWorktreeIpc(ipcMain: IpcMain): void {
   // Worktrees for sessions (see worktrees.ts).
@@ -61,20 +62,29 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
       return [{ id: sessionId, title: session.title, root: realRoot, path: realPath, savedPath: path, branch }]
     })
   }
-  ipcMain.handle('worktree:cleanup-preview', async () => {
-    const found = []
+  // Old enough to clean up: those safe to remove, and those kept because of what is in them.
+  const cleanupReport = async () => {
+    const ready = []
+    const kept = []
     for (const tree of await cleanupCandidates()) {
-      const head = await cleanArchivedWorktreeHead(tree)
-      if (head) found.push({ id: tree.id, title: tree.title, branch: tree.branch, path: tree.path, head })
+      const found = await checkArchivedWorktree(tree)
+      const shown = { id: tree.id, title: tree.title, branch: tree.branch, path: tree.path }
+      if ('head' in found) ready.push({ ...shown, head: found.head })
+      else kept.push({ ...shown, reason: found.reason })
     }
-    return found
-  })
+    return { ready, kept }
+  }
+  ipcMain.handle('worktree:cleanup-preview', async () => (await cleanupReport()).ready)
+  ipcMain.handle('worktree:cleanup-report', async () => ({ ...(await cleanupReport()), records: await readCleanupRecords() }))
   ipcMain.handle('worktree:cleanup', async (_e, id: unknown, head: unknown) => {
     if (typeof id !== 'string' || typeof head !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) return false
     const tree = (await cleanupCandidates()).find((candidate) => candidate.id === id)
-    return tree ? cleanArchivedWorktree(tree, head, async () => (await cleanupCandidates(true)).some((candidate) =>
+    if (!tree) return false
+    const removed = await cleanArchivedWorktree(tree, head, async () => (await cleanupCandidates(true)).some((candidate) =>
       candidate.id === id && candidate.root === tree.root && candidate.path === tree.path && candidate.savedPath === tree.savedPath && candidate.branch === tree.branch,
-    )) : false
+    ))
+    await addCleanupRecord({ at: Date.now(), title: tree.title || tree.branch, branch: tree.branch, removed })
+    return removed
   })
   ipcMain.handle('worktree:has-changes', (_e, root: unknown, path: unknown) => {
     if (!isLocalPath(root) || !isLocalPath(path)) return false
