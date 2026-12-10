@@ -17,6 +17,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rootArgs, tempFolder } from './testData.mjs'
 import { command, mac } from './commandKey.mjs'
+import { captureWindow } from './captureWindow.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -373,7 +374,7 @@ const sent = () => (existsSync(sentLog) ? readFileSync(sentLog, 'utf8').trim().s
 const appServers = () => sent().filter((m) => m.method === 'initialize' && m.params.clientInfo.version !== '0').length
 const settled = (page) => until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
-async function checkBackgroundApprovals(page) {
+async function checkBackgroundApprovals(app, page) {
   // Start a background chat as the CLI does, with no explicit permission mode. Its two pending
   // requests should still be there when the person switches to its tab.
   const chip = page.locator('.pane .permission-chip')
@@ -391,6 +392,15 @@ async function checkBackgroundApprovals(page) {
   const approvalCard = page.locator('.composer .approval')
   await approvalCard.filter({ hasText: 'Check the first command' }).waitFor()
   check('both decisions wait for a person in the background chat', !hasDecision('first-command') && !hasDecision('second-change') && await chip.innerText() === 'Workspace')
+  const serverCount = appServers()
+  await chip.click()
+  await page.locator('.options-menu').getByRole('menuitemradio', { name: /Full access/ }).click()
+  await page.getByText('Next turn: Full access', { exact: true }).waitFor()
+  check('changing permissions keeps both pending requests for review in the same chat',
+    appServers() === serverCount && !hasDecision('first-command') && !hasDecision('second-change') &&
+    await approvalCard.filter({ hasText: 'Check the first command' }).isVisible() &&
+    !await page.locator('.composer').getByText(/answer it in the terminal/i).count())
+  await captureWindow(app, join(shotsDir, 'codex-pending-approval.png'))
   await approvalCard.getByRole('button', { name: 'Yes', exact: true }).click()
   await approvalCard.filter({ hasText: 'Check the second change' }).waitFor()
   await approvalCard.getByRole('button', { name: 'No', exact: true }).click()
@@ -401,7 +411,9 @@ async function checkAdoptedHandoff() {
   const data = join(userData, 'adopted')
   mkdirSync(data)
   const stateFile = join(data, 'state.json')
-  writeFileSync(stateFile, JSON.stringify(initialState))
+  // The caller may delegate workspace access. The child is still created without --permission.
+  const caller = { ...initialState.sessions[0], chosenPermission: 'workspace-write', launch: { permission: 'workspace-write' } }
+  writeFileSync(stateFile, JSON.stringify({ ...initialState, sessions: [caller] }))
   const session = () => JSON.parse(readFileSync(stateFile, 'utf8')).sessions[0]
   const host = () => JSON.parse(readFileSync(join(data, 'session-host.json'), 'utf8')).pid
   const env = { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome }
@@ -461,7 +473,7 @@ async function checkAdoptedHandoff() {
     check('the adopted thread was checked without loading turns', sent().some((m) =>
       m.method === 'thread/read' && m.params.threadId === THREAD && m.params.includeTurns === false))
     await dialog.waitFor({ state: 'hidden' })
-    await checkBackgroundApprovals(page)
+    await checkBackgroundApprovals(reopened, page)
   } finally {
     if (browser) await browser.close().catch(() => {})
     if (retained.exitCode === null && retained.signalCode === null) retained.kill()

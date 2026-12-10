@@ -109,7 +109,7 @@ export function Composer(props: {
     })
   }, [session.id])
   const stoppedError = running ? undefined : chatTerminal().exitError(session.id)
-  const approval = approvals.useApproval(session.id)
+  const approval = approvals.useApproval(session.id, status === 'needs-approval')
   const plan = approval?.plan === undefined ? props.plan : undefined
   const checklist = props.todos ?? []
   const showChecklist = checklist.length > 0 && (session.vendor === 'codex' || checklist.some((todo) => todo.status !== 'completed'))
