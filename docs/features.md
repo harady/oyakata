@@ -7,7 +7,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 - On Windows the top bar is the title bar, with a ☰ menu at its left. The app reopens at the size and place you left it.
 - Every pane shows its sessions as tabs, each marked with its agent.
 - A workbench can be opened in a window of its own, and one you are done with for a while can be put to sleep, which stops its sessions and keeps their conversations (see [Workbenches](workbenches.md)).
-- You can split the window freely (drag borders, drop sessions on pane edges), make the panes the same size at once (Ctrl+Shift+B), and switch workbenches without stopping them; a chat keeps where you were reading.
+- You can split the window freely (drag borders, drop sessions on pane edges), make the panes the same size at once (Ctrl+Shift+B), and switch workbenches without stopping them; a chat keeps where you were reading, and each workbench keeps the tab chosen in each pane and the pane in use, after a restart too.
 - Keyboard shortcuts cover new sessions, closing, splitting, moving between tabs and opening the chips' menus (Ctrl+/ lists them), and a jump palette (Ctrl+J) goes to any session, those waiting for you first.
 - The app speaks English or Japanese (Settings → General → Language, following the system by default).
 - The app uses a plain grey palette with a near-black accent by default, and each pane is framed in its agent's color.

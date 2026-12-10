@@ -231,6 +231,11 @@ export interface Workbench {
   asleep?: boolean
   /** Its colour, for the dots that say which workbench a session is open in (see workbenchColors.ts). */
   color?: WorkbenchColor
+  /**
+   * The pane in use when it was last shown, given the focus again when it is shown again, after a
+   * restart too. Unset in state saved before: the first pane then, as always.
+   */
+  focusedPaneId?: string
 }
 
 export interface AppState {
@@ -296,6 +301,19 @@ export function removeWorkbench(state: AppState, id: string): AppState {
 export function setActiveWorkbench(state: AppState, id: string): AppState {
   if (!state.workbenches.some((w) => w.id === id)) return state
   return { ...state, activeWorkbenchId: id }
+}
+
+/** Notes the pane in use in a workbench (see Workbench.focusedPaneId); the state as it was when it is noted already, or not one of its panes. */
+export function noteFocusedPane(state: AppState, id: string, paneId: string): AppState {
+  const w = state.workbenches.find((x) => x.id === id)
+  if (!w || w.focusedPaneId === paneId || !findPane(w.layout, paneId)) return state
+  return mapWorkbench(state, id, (x) => ({ ...x, focusedPaneId: paneId }))
+}
+
+/** The pane to give the focus to as a workbench is shown: the one in use when it was last shown, while it is still there. */
+export function focusedPaneOf(workbench: Workbench): string | null {
+  const id = workbench.focusedPaneId
+  return id && findPane(workbench.layout, id) ? id : null
 }
 
 /** Puts a workbench to sleep (see Workbench.asleep). Its sessions are stopped by the app. */
@@ -877,16 +895,18 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
   const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
-  const workbenches = withWorkbenchColors((s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; recentLocalPages?: unknown; color?: unknown }[]).map((w): Workbench => {
-    const layout = (s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1)
+  const workbenches = withWorkbenchColors((s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; recentLocalPages?: unknown; color?: unknown; focusedPaneId?: unknown }[]).map((w): Workbench => {
+    const layout = keepKnownSessions((s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1), ids)
     const recentLocalPages = parseRecentLocalPages(w.recentLocalPages)
     return {
       id: w.id,
       name: w.name,
-      layout: keepKnownSessions(layout, ids),
+      layout,
       ...(w.asleep === true ? { asleep: true } : {}),
       ...(isWorkbenchColor(w.color) ? { color: w.color } : {}),
       ...(recentLocalPages.length ? { recentLocalPages } : {}),
+      // Only while that pane is still there.
+      ...(typeof w.focusedPaneId === 'string' && findPane(layout, w.focusedPaneId) ? { focusedPaneId: w.focusedPaneId } : {}),
     }
   }))
   const activeWorkbenchId = workbenches.some((w) => w.id === s.activeWorkbenchId)
