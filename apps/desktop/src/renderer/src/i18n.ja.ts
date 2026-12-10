@@ -588,6 +588,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Next image': '次の画像',
   'Scroll to zoom, drag to move, double-click to fit or zoom': 'ホイールで拡大・縮小、ドラッグで移動、ダブルクリックで全体 ⇄ 拡大',
   'Open in another app': 'ほかのアプリで開く',
+  'This file could not be played.': 'このファイルは再生できませんでした。',
   'Click to fit the window': '押すとウィンドウに合わせます',
   'Click for the actual size': '押すと実寸で見ます',
   'Keyboard shortcuts': 'キーボードショートカット',

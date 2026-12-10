@@ -591,6 +591,8 @@ export interface OyakataApi {
    */
   openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor' | `editor:${string}`): Promise<string>
   sessionPdfUrl(path: string, cwd?: string): Promise<string | null>
+  openMedia(path: string, cwd?: string): Promise<string | null>
+  closeMedia(url: string): void
   /** The code editors installed here (VS Code, Cursor, …), in the order they are offered. */
   editors(): Promise<{ id: string; label: string }[]>
   /** Opens an image a tool gave (its `oyakata-image:` address) in the program the system picks; resolves to why it could not, or ''. */
