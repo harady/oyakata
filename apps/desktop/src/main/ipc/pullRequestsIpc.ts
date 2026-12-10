@@ -1,6 +1,6 @@
 import type { IpcMain } from 'electron'
 import { openUrl } from '../outsideApp'
-import { changePullRequestState, fixChecksText, githubBudget, githubIssues, listPullRequestReviewComments, mergePullRequest, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestMergeView, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestReviewers, pullRequestsOf, requestPullRequestReviewers, writePullRequestReviewComment } from '../pullRequests'
+import { autoMergePullRequest, changePullRequestState, fixChecksText, githubBudget, githubIssues, listPullRequestReviewComments, mergePullRequest, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestMergeView, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestReviewers, pullRequestsOf, requestPullRequestReviewers, writePullRequestReviewComment } from '../pullRequests'
 
 export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
@@ -16,6 +16,7 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('pr:state', (_e, root, branch, confirmedUrl, state) => changePullRequestState(root, branch, confirmedUrl, state))
   ipcMain.handle('pr:merge-view', (_e, root, branch, confirmedUrl) => pullRequestMergeView(root, branch, confirmedUrl))
   ipcMain.handle('pr:merge', (_e, root, branch, confirmedUrl, method, head) => mergePullRequest(root, branch, confirmedUrl, method, head))
+  ipcMain.handle('pr:auto-merge', (_e, root, branch, confirmedUrl, method, head) => autoMergePullRequest(root, branch, confirmedUrl, method, head))
   ipcMain.handle('pr:reviewers', (_e, root, branch, confirmedUrl) => pullRequestReviewers(root, branch, confirmedUrl))
   ipcMain.handle('pr:request-reviewers', (_e, root, branch, confirmedUrl, logins) => requestPullRequestReviewers(root, branch, confirmedUrl, logins))
   ipcMain.handle('github:issues', (_e, folder) => githubIssues(folder))

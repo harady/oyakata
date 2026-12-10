@@ -281,6 +281,7 @@ const api: OyakataApi = {
   changePullRequestState: (root, branch, confirmedUrl, state) => ipcRenderer.invoke('pr:state', root, branch, confirmedUrl, state),
   pullRequestMergeView: (root, branch, confirmedUrl) => ipcRenderer.invoke('pr:merge-view', root, branch, confirmedUrl),
   mergePullRequest: (root, branch, confirmedUrl, method, head) => ipcRenderer.invoke('pr:merge', root, branch, confirmedUrl, method, head),
+  autoMergePullRequest: (root, branch, confirmedUrl, method, head) => ipcRenderer.invoke('pr:auto-merge', root, branch, confirmedUrl, method, head),
   pullRequestReviewers: (root, branch, confirmedUrl) => ipcRenderer.invoke('pr:reviewers', root, branch, confirmedUrl),
   requestPullRequestReviewers: (root, branch, confirmedUrl, logins) => ipcRenderer.invoke('pr:request-reviewers', root, branch, confirmedUrl, logins),
   githubIssues: (folder) => ipcRenderer.invoke('github:issues', folder),

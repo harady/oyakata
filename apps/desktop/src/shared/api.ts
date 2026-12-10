@@ -666,6 +666,11 @@ export interface OyakataApi {
   pullRequestMergeView(root: string, branch: string, confirmedUrl: string): Promise<PullRequestMergeView>
   /** Merges the branch's pull request, only if its head is still the commit the person saw. The branch is kept. */
   mergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod, head: string): Promise<PullRequestStateReply>
+  /**
+   * Turns GitHub's auto-merge on (merged this way once checks and reviews allow, only while its
+   * head is the commit the person saw) or off (method null) for the branch's pull request.
+   */
+  autoMergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod | null, head: string): Promise<PullRequestStateReply>
   pullRequestReviewers(root: string, branch: string, confirmedUrl: string): Promise<PullRequestReviewers>
   /** Asks these people to review the branch's pull request; who is asked now, or why not. */
   requestPullRequestReviewers(root: string, branch: string, confirmedUrl: string, logins: string[]): Promise<{ ok: true; requested: string[] } | { ok: false; error: string }>

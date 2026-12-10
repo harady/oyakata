@@ -3,7 +3,7 @@
 // way, and writes nothing until the person presses its button: that press is the confirmation.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import type { MergeBlocker, MergeMethod, PullRequest } from '@oyakata/core'
+import { canAutoMerge, type MergeBlocker, type MergeMethod, type PullRequest } from '@oyakata/core'
 import type { PullRequestMergeView, PullRequestReviewers } from '../../shared/api'
 import { t } from './i18n'
 
@@ -59,8 +59,12 @@ function useRead<T>(read: () => Promise<T>, failed: T): [T | undefined, () => vo
   return [result, () => setCount((n) => n + 1)]
 }
 
-/** Merge the pull request: the ways its repository allows, what is in the way, and the account it is done as. */
-export function PullRequestMergeDialog({ root, branch, pr, onMerged, onClose }: Target & { onMerged: (pr: PullRequest) => void; onClose: () => void }) {
+/**
+ * Merge the pull request: the ways its repository allows, what is in the way, and the account it
+ * is done as. While GitHub holds it back for checks or reviews, auto-merge can be turned on
+ * instead (GitHub merges it once they allow), and turned off again.
+ */
+export function PullRequestMergeDialog({ root, branch, pr, onChanged, onClose }: Target & { onChanged: (pr: PullRequest) => void; onClose: () => void }) {
   const [view, readAgain] = useRead<PullRequestMergeView>(() => window.oyakata.pullRequestMergeView(root, branch, pr.url),
     { ok: false, error: 'The GitHub request failed.' })
   const [method, setMethod] = useState<MergeMethod>()
@@ -68,41 +72,64 @@ export function PullRequestMergeDialog({ root, branch, pr, onMerged, onClose }: 
   const [error, setError] = useState('')
   const merge = view?.ok ? view.merge : undefined
   const chosen = merge && (method && merge.methods.includes(method) ? method : merge.methods[0])
+  // What the button does: merge now, turn auto-merge on, or off; nothing while something is in the way.
+  const action = !merge || merge.blocker === 'closed' ? undefined
+    : merge.autoMerge ? 'auto-off'
+    : !merge.blocker ? 'merge'
+    : canAutoMerge(merge) ? 'auto-on'
+    : undefined
   const send = async () => {
-    if (!merge || !chosen || merge.blocker || sending) return
+    if (!merge || !action || (action !== 'auto-off' && !chosen) || sending) return
     setSending(true)
     setError('')
-    const reply = await window.oyakata.mergePullRequest(root, branch, pr.url, chosen, merge.head)
+    const reply = await (action === 'merge' ? window.oyakata.mergePullRequest(root, branch, pr.url, chosen!, merge.head)
+      : window.oyakata.autoMergePullRequest(root, branch, pr.url, action === 'auto-on' ? chosen! : null, merge.head))
       .catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
     setSending(false)
     if (!reply.ok) return setError(reply.error)
-    onMerged(reply.pullRequest)
+    onChanged(reply.pullRequest)
     onClose()
   }
+  const methods = merge && (action === 'merge' || action === 'auto-on') && merge.methods.length > 1 &&
+    <fieldset className="pr-merge-methods" disabled={sending}>
+      <legend>{t('How to merge')}</legend>
+      {merge.methods.map((m) => <label key={m}>
+        <input type="radio" name="merge-method" value={m} checked={chosen === m} onChange={() => setMethod(m)} />
+        {t(METHOD_LABEL[m])}
+      </label>)}
+    </fieldset>
   return <PullRequestDialog title={t('Merge pull request #{number}', { number: pr.number })} className="pr-merge" onClose={onClose}>
     {!view ? <p className="hint" role="status">{t('Loading…')}</p>
       : !view.ok || !merge ? <p className="hint" role="status">{t(view.ok ? 'The GitHub request failed.' : view.error)}</p>
       : <>
         {merge.title && <p className="pr-land-title">{merge.title}</p>}
-        {merge.blocker ? <div role="status">
-          <p>{t(BLOCKER_TEXT[merge.blocker])}</p>
-          {merge.blocker === 'checking' && <button type="button" className="mini" onClick={readAgain}>{t('Try again')}</button>}
-        </div> : <>
+        {action === 'auto-off' ? <div role="status">
+          <p>{t('Auto-merge is on: GitHub will merge it ({method}) once its checks and reviews allow.', { method: t(METHOD_LABEL[merge.autoMerge!.method]) })}</p>
+          {merge.autoMerge!.by && <p className="hint">{t('Turned on by @{login}.', { login: merge.autoMerge!.by })}</p>}
+          <p className="hint">{t('This will turn off auto-merge on GitHub as @{login} using gh.', { login: view.login })}</p>
+        </div>
+        : merge.blocker ? <>
+          <div role="status">
+            <p>{t(BLOCKER_TEXT[merge.blocker])}</p>
+            {merge.blocker === 'checking' && <button type="button" className="mini" onClick={readAgain}>{t('Try again')}</button>}
+            {merge.blocker === 'blocked' && merge.autoMergeAllowed === false &&
+              <p className="hint">{t('This repository does not allow auto-merge. It can be allowed in its settings on GitHub.')}</p>}
+          </div>
+          {action === 'auto-on' && <>
+            <p className="hint">{t('With auto-merge, GitHub merges it by itself once they allow.')}</p>
+            {methods}
+            <p className="hint">{t('This will turn on auto-merge on GitHub as @{login} using gh. The branch is kept.', { login: view.login })}</p>
+          </>}
+        </> : <>
           {merge.failing && <p className="hint">{t('A check failed. It can still be merged.')}</p>}
           {merge.behind && <p className="hint">{t('Its base branch has moved on since. It can still be merged.')}</p>}
-          {merge.methods.length > 1 && <fieldset className="pr-merge-methods" disabled={sending}>
-            <legend>{t('How to merge')}</legend>
-            {merge.methods.map((m) => <label key={m}>
-              <input type="radio" name="merge-method" value={m} checked={chosen === m} onChange={() => setMethod(m)} />
-              {t(METHOD_LABEL[m])}
-            </label>)}
-          </fieldset>}
+          {methods}
           <p className="hint">{t('This will merge it on GitHub as @{login} using gh. The branch is kept.', { login: view.login })}</p>
         </>}
         {error && <p role="alert">{t(error)}</p>}
         <div className="pr-land-actions">
-          <button type="button" className="primary" disabled={!!merge.blocker || !chosen || sending} onClick={() => void send()}>
-            {chosen ? t(METHOD_LABEL[chosen]) : t('Merge')}
+          <button type="button" className="primary" disabled={!action || (action !== 'auto-off' && !chosen) || sending} onClick={() => void send()}>
+            {action === 'auto-off' ? t('Turn off auto-merge') : action === 'auto-on' ? t('Enable auto-merge') : chosen ? t(METHOD_LABEL[chosen]) : t('Merge')}
           </button>
           <button type="button" className="mini" disabled={sending} onClick={onClose}>{t('Cancel')}</button>
         </div>

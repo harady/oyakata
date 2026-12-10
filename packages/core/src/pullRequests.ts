@@ -12,10 +12,12 @@ export interface PullRequest {
   title?: string
   /** What the reviewers have decided of an open one; absent while none has (or when GitHub says nothing). */
   review?: 'approved' | 'changes'
+  /** How an open one will be merged by GitHub once its checks and reviews allow (auto-merge); absent when it is not waiting to. */
+  autoMerge?: MergeMethod
 }
 
 /** The fields asked of `gh pr list`. */
-export const PULL_REQUEST_FIELDS = 'headRefName,number,state,isDraft,url,updatedAt,title,reviewDecision'
+export const PULL_REQUEST_FIELDS = 'headRefName,number,state,isDraft,url,updatedAt,title,reviewDecision,autoMergeRequest'
 
 /**
  * Each branch's pull request, from `gh pr list` output: one that is still open (or a draft)
@@ -49,7 +51,9 @@ export function parsePullRequests(json: string): Record<string, PullRequest> {
     // Only an open one is still being reviewed; GitHub's REVIEW_REQUIRED (or no rule) says nothing yet.
     const decision = typeof o.reviewDecision === 'string' ? o.reviewDecision.toUpperCase() : ''
     const review = state === 'open' || state === 'draft' ? (decision === 'APPROVED' ? 'approved' : decision === 'CHANGES_REQUESTED' ? 'changes' : undefined) : undefined
-    best[branch] = { number, state, url, updatedAt, ...(title ? { title } : {}), ...(review ? { review } : {}) }
+    const asked = (o.autoMergeRequest as { mergeMethod?: unknown } | null | undefined)?.mergeMethod
+    const autoMerge = state === 'open' || state === 'draft' ? mergeMethodOf(asked) : undefined
+    best[branch] = { number, state, url, updatedAt, ...(title ? { title } : {}), ...(review ? { review } : {}), ...(autoMerge ? { autoMerge } : {}) }
   }
   return Object.fromEntries(Object.entries(best).map(([branch, { updatedAt: _at, ...pr }]) => [branch, pr]))
 }
@@ -224,6 +228,12 @@ export function allowedMergeMethods(repo: unknown): MergeMethod[] {
   return MERGE_METHODS.filter((m) => allows[m] === true)
 }
 
+/** A merge method as GitHub writes it, in REST (`squash`) or GraphQL (`SQUASH`); undefined for anything else. */
+export function mergeMethodOf(text: unknown): MergeMethod | undefined {
+  const method = typeof text === 'string' ? text.toLowerCase() : ''
+  return MERGE_METHODS.find((m) => m === method)
+}
+
 /** What keeps a pull request from being merged now. */
 export type MergeBlocker = 'closed' | 'draft' | 'conflicts' | 'blocked' | 'checking'
 
@@ -237,12 +247,27 @@ export interface PullRequestToMerge {
   failing: boolean
   /** It can be merged, but the base branch has moved on. */
   behind: boolean
+  /**
+   * Whether its repository lets GitHub merge a pull request by itself once checks and reviews
+   * allow (auto-merge); undefined when GitHub does not say (it says only to people who may push).
+   */
+  autoMergeAllowed?: boolean
+  /** Auto-merge is on: how it will be merged, and who turned it on. */
+  autoMerge?: { method: MergeMethod; by: string }
+  /** Its GraphQL id, which turning auto-merge on or off names; absent if GitHub gave none. */
+  node?: string
+}
+
+/** Whether auto-merge can be turned on now: only while GitHub holds it back for checks or reviews. */
+export function canAutoMerge(merge: PullRequestToMerge): boolean {
+  return merge.blocker === 'blocked' && !merge.autoMerge && merge.autoMergeAllowed !== false && !!merge.node
 }
 
 /** A pull request (`GET /repos/{repo}/pulls/{number}`) as it stands for merging, or null if it is not that one. */
 export function pullRequestToMerge(pull: unknown, repo: unknown, number: number): PullRequestToMerge | null {
   if (!pull || typeof pull !== 'object') return null
-  const p = pull as { number?: unknown; state?: unknown; merged?: unknown; draft?: unknown; title?: unknown; mergeable_state?: unknown; head?: { sha?: unknown } }
+  const p = pull as { number?: unknown; state?: unknown; merged?: unknown; draft?: unknown; title?: unknown; mergeable_state?: unknown; head?: { sha?: unknown };
+    node_id?: unknown; auto_merge?: { merge_method?: unknown; enabled_by?: { login?: unknown } } | null }
   const head = p.head?.sha
   if (p.number !== number || typeof head !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head)) return null
   const state = typeof p.mergeable_state === 'string' ? p.mergeable_state : 'unknown'
@@ -256,6 +281,20 @@ export function pullRequestToMerge(pull: unknown, repo: unknown, number: number)
     title: typeof p.title === 'string' ? p.title.slice(0, 256) : '',
     head, methods: allowedMergeMethods(repo), ...(blocker ? { blocker } : {}),
     failing: state === 'unstable', behind: state === 'behind',
+    ...autoMergeOf(p, repo),
+  }
+}
+
+function autoMergeOf(p: { node_id?: unknown; auto_merge?: { merge_method?: unknown; enabled_by?: { login?: unknown } } | null }, repo: unknown):
+  Pick<PullRequestToMerge, 'autoMergeAllowed' | 'autoMerge' | 'node'> {
+  const allowed = (repo && typeof repo === 'object' ? (repo as { allow_auto_merge?: unknown }).allow_auto_merge : undefined)
+  const method = mergeMethodOf(p.auto_merge?.merge_method)
+  const by = p.auto_merge?.enabled_by?.login
+  const node = typeof p.node_id === 'string' && /^[A-Za-z0-9_=-]{1,200}$/.test(p.node_id) ? p.node_id : undefined
+  return {
+    ...(typeof allowed === 'boolean' ? { autoMergeAllowed: allowed } : {}),
+    ...(method ? { autoMerge: { method, by: isGitHubLogin(by) ? by : '' } } : {}),
+    ...(node ? { node } : {}),
   }
 }
 
