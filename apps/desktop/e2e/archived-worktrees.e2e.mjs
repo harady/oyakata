@@ -6,7 +6,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -18,8 +18,15 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const DAY = 24 * 60 * 60 * 1000
 const now = Date.now()
 
-const repo = join(userData, 'app')
+// Save sessions through a directory alias while Git registers their physical paths,
+// as on macOS where a temporary folder under /var also lives under /private/var.
+const projects = join(userData, 'projects')
+const alias = join(userData, 'project-alias')
+mkdirSync(projects)
+symlinkSync(realpathSync(projects), alias, 'junction')
+const repo = join(alias, 'app')
 mkdirSync(repo)
+const realRepo = realpathSync(repo)
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' }).trim()
 git(repo, 'init', '-q', '-b', 'main')
 writeFileSync(join(repo, 'README.md'), '# app\n')
@@ -32,7 +39,7 @@ git(repo, 'remote', 'add', 'origin', remote)
 git(repo, 'push', '-q', '-u', 'origin', 'main')
 const tree = (name) => {
   const path = join(repo, '.claude', 'worktrees', name)
-  git(repo, 'worktree', 'add', '-q', '-b', `worktree-${name}`, path, 'main')
+  git(realRepo, 'worktree', 'add', '-q', '-b', `worktree-${name}`, join(realRepo, '.claude', 'worktrees', name), 'main')
   return { root: repo, path, branch: `worktree-${name}` }
 }
 const done = tree('done')
@@ -65,6 +72,10 @@ const dirty = tree('dirty')
 writeFileSync(join(dirty.path, 'draft.txt'), 'keep this draft\n')
 const clean = tree('clean')
 const spare = tree('spare')
+const shared = tree('shared')
+const linked = tree('linked')
+const shortcut = join(repo, '.claude', 'worktrees', 'shortcut')
+symlinkSync(realpathSync(linked.path), shortcut, 'junction')
 const work = join(userData, 'work')
 mkdirSync(work)
 const archived = (id, t, archivedAt, extra = {}) => ({ id, vendor: 'shell', cwd: t.path, title: id, createdAt: 1, archived: true, archivedAt, worktree: t, ...extra })
@@ -81,6 +92,9 @@ writeFileSync(
       archived('s_unselected', unselected, now - 40 * DAY),
       archived('s_stale', stale, now - 40 * DAY),
       archived('s_cached_stale', cachedStale, now - 40 * DAY),
+      archived('s_shared', shared, now - 40 * DAY),
+      archived('s_peer', { ...shared, path: realpathSync(shared.path) }, now - DAY),
+      archived('s_shortcut', { ...linked, path: shortcut }, now - 40 * DAY),
       archived('s_changed', changed, now - 40 * DAY),
       archived('s_tracked', tracked, now - 40 * DAY),
       archived('s_ignored', ignored, now - 40 * DAY),
@@ -105,6 +119,9 @@ const app = await electron.launch({ executablePath: electronPath, args: [appDir]
 const page = await app.firstWindow()
 try {
   await page.waitForSelector('.pane .xterm')
+  const listed = await page.evaluate((folder) => window.oyakata.listWorktrees(folder), repo)
+  check('the repository alias lists its linked worktrees and excludes the main checkout',
+    listed?.worktrees.some((entry) => entry.branch === done.branch) && !listed.worktrees.some((entry) => entry.branch === 'main'))
   // Answer the prompt in the test window without opening an operating-system dialog.
   await page.evaluate(() => {
     window.confirm = (message) => {
@@ -118,6 +135,8 @@ try {
   const cleanup = page.getByRole('dialog', { name: 'Clean up archived worktrees' })
   const choose = (id) => cleanup.getByRole('checkbox', { name: new RegExp(`^${id} `) })
   await choose('s_done').waitFor()
+  check('a checkout shared through another spelling and a substituted checkout link are kept',
+    await choose('s_shared').count() === 0 && await choose('s_shortcut').count() === 0)
   check('only older, clean worktrees with no local-only commits are candidates', await cleanup.getByRole('checkbox').count() === 4 &&
     await choose('s_unselected').isVisible() && await choose('s_stale').isVisible() && await choose('s_cached_stale').isVisible())
   check('worktrees whose Git index can hide changes are left out of the preview',

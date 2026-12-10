@@ -10,7 +10,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -262,6 +262,14 @@ try {
   const here = checkout.ok ? JSON.parse(checkout.message) : null
   const checkoutPath = normalize(execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: repo, encoding: 'utf8' }).trimEnd())
   const shownByPath = await inspect(['show', '--worktree', `path:${checkoutPath}`, '--json'])
+  const checkoutAlias = join(userData, 'checkout-alias')
+  symlinkSync(checkoutPath, checkoutAlias, 'junction')
+  try {
+    const shownByAlias = await inspect(['show', '--worktree', `path:${checkoutAlias}`, '--json'])
+    check('worktree show resolves an alias to the registered checkout', shownByAlias.ok && shownByAlias.message === checkout.message)
+  } finally {
+    unlinkSync(checkoutAlias)
+  }
   const elsewhere = await inspect(['current', '--json'], userData)
   const unknownBranch = await inspect(['show', '--worktree', 'branch:no-such-branch---', '--json'])
   check('worktree list includes the calling checkout', checkoutList.ok && JSON.parse(checkoutList.message).worktrees.some((entry) => normalize(entry.path) === checkoutPath))
