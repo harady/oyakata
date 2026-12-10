@@ -195,6 +195,8 @@ export const SESSION_NEW_MESSAGE_MAX = 20000
 
 /** What the command prints, and whether it succeeded. */
 export interface CliReply {
+  /** A command-specific failure code; other failures exit with 1. */
+  exitCode?: 2
   ok: boolean
   message: string
   /** The session `oyakata session new` started (from the window to the main process; not printed). */
@@ -751,11 +753,13 @@ const fs = require('node:fs')
 const url = process.env.${CLI_URL_VAR}
 const session = process.env.${CLI_SESSION_VAR}
 const portFile = process.env.${CLI_PORT_FILE_VAR}
-const fail = (message) => {
+const fail = (message, code = 1) => {
   process.stderr.write(message + '\\n')
-  process.exit(1)
+  process.exit(code)
 }
 if (!url || !session) fail('oyakata: run this inside a session started by Oyakata')
+const args = process.argv.slice(2)
+const waitSend = args[0] === 'session' && args[1] === 'send' && args.includes('--wait')
 // The same address at the port the app is on now, when it moved (see ${CLI_PORT_FILE_VAR}); still on this computer.
 const movedUrl = (tried) => {
   if (!portFile) return null
@@ -771,9 +775,9 @@ const movedUrl = (tried) => {
   return next.port === port ? next.href : null
 }
 // Tried again only when the request surely did not reach the app: nothing listens at the old port.
-// done(ok, message) is told once, as the app answered or as it could not be reached.
+// done(ok, message, exitCode) is told once, as the app answered or as it could not be reached.
 const post = (body, to, again, done) => {
-  const req = http.request(to, { method: 'POST', headers: { 'content-type': 'application/json' }, timeout: 1900000 }, (res) => {
+  const req = http.request(to, { method: 'POST', headers: { 'content-type': 'application/json' }, timeout: waitSend ? 2147483647 : 1900000 }, (res) => {
     let text = ''
     res.setEncoding('utf8')
     res.on('data', (chunk) => (text += chunk))
@@ -784,7 +788,7 @@ const post = (body, to, again, done) => {
       } catch {
         return done(false, 'oyakata: unexpected reply from the app (HTTP ' + res.statusCode + ')')
       }
-      done(Boolean(reply.ok), String(reply.message))
+      done(Boolean(reply.ok), String(reply.message), reply.exitCode === 2 ? 2 : 1)
     })
   })
   req.on('timeout', () => req.destroy(new Error('timed out')))
@@ -796,9 +800,9 @@ const post = (body, to, again, done) => {
   req.end(body)
 }
 const call = (args, done) => post(JSON.stringify({ session, args, cwd: process.cwd() }), url, true, done)
-if (process.argv[2] !== 'mcp') {
-  call(process.argv.slice(2), (ok, message) => {
-    if (!ok) fail(message)
+if (args[0] !== 'mcp') {
+  call(args, (ok, message, exitCode) => {
+    if (!ok) fail(message, exitCode)
     process.stdout.write(message + '\\n')
   })
 } else {

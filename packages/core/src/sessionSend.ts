@@ -19,8 +19,14 @@ export interface SessionListRequest {
   json?: true
 }
 
+export const DEFAULT_SEND_WAIT_SECONDS = 30 * 60
+// Leave room for the host to answer before the CLI socket or a Node timer reaches its limit.
+export const MAX_SEND_WAIT_SECONDS = Math.floor((2 ** 31 - 1 - 60_000) / 1000)
+
 export interface SessionSendRequest {
   kind: 'session-send'
+  /** When set, wait this long for the turn that takes the message. */
+  waitSeconds?: number
   /** The session it goes to: its name, or its ID. */
   to: string
   /** The message, as given; unset while it is still to be read from `file`. */
@@ -97,6 +103,8 @@ export const SESSION_SEND_HELP = [
   '                            they are working on; others once their turn is over',
   '      --message <text>      The message (or give it as the last words)',
   '      --file <path>         Read the message from a file (UTF-8)',
+  '      --wait                Print the final answer when the receiving turn ends',
+  '      --timeout <seconds>   With --wait: default 1800. Exit 0 on completion, 1 on failure, 2 on timeout',
   '      --compact             For work unlike what it did: if its conversation is large,',
   '                            compact it first, and type the message in once that is over',
   '  session read <name> [--last <n>]',
@@ -208,6 +216,7 @@ export function parseSessionSend(rest: readonly string[]): SessionSendRequest | 
   const given: Record<string, string> = {}
   const words: string[] = []
   let compact = false
+  let wait = false
   for (let i = 0; i < rest.length; i++) {
     const word = rest[i]!
     // After --, everything is the message (one that starts with -- itself).
@@ -219,6 +228,11 @@ export function parseSessionSend(rest: readonly string[]): SessionSendRequest | 
       words.push(word)
       continue
     }
+    if (word === '--wait') {
+      if (wait) return { ok: false, message: 'oyakata: give --wait once' }
+      wait = true
+      continue
+    }
     if (word === '--compact') {
       if (compact) return { ok: false, message: 'oyakata: give --compact once' }
       compact = true
@@ -226,12 +240,18 @@ export function parseSessionSend(rest: readonly string[]): SessionSendRequest | 
     }
     const eq = word.indexOf('=')
     const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2)
-    if (!['to', 'message', 'file'].includes(flag)) return { ok: false, message: `oyakata: unknown option "--${flag}" for session send; ${usage}` }
+    if (!['to', 'message', 'file', 'timeout'].includes(flag)) return { ok: false, message: `oyakata: unknown option "--${flag}" for session send; ${usage}` }
     const value = eq >= 0 ? word.slice(eq + 1) : rest[++i]
     if (value === undefined) return { ok: false, message: `oyakata: --${flag} needs a value, ${usage}` }
     if (given[flag] !== undefined) return { ok: false, message: `oyakata: give --${flag} once` }
     given[flag] = value
   }
+  if (!wait && given.timeout !== undefined) return { ok: false, message: 'oyakata: --timeout requires --wait' }
+  const seconds = given.timeout === undefined ? DEFAULT_SEND_WAIT_SECONDS : Number(given.timeout)
+  if (given.timeout !== undefined && (!/^\d+$/.test(given.timeout) || seconds < 1 || seconds > MAX_SEND_WAIT_SECONDS)) {
+    return { ok: false, message: `oyakata: --timeout must be a whole number of seconds from 1 to ${MAX_SEND_WAIT_SECONDS}` }
+  }
+  const options = { ...(wait ? { waitSeconds: seconds } : {}), ...(compact ? { compact: true as const } : {}) }
   const to = given.to?.trim()
   if (!to) return { ok: false, message: `oyakata: give the session to send to with --to (its name; see oyakata session list), ${usage}` }
   if ([given.message !== undefined, given.file !== undefined, words.length > 0].filter(Boolean).length > 1) {
@@ -239,10 +259,10 @@ export function parseSessionSend(rest: readonly string[]): SessionSendRequest | 
   }
   if (given.file !== undefined) {
     if (!given.file.trim() || /[\0\r\n]/.test(given.file)) return { ok: false, message: 'oyakata: --file needs a file' }
-    return { kind: 'session-send', to, file: given.file, ...(compact ? { compact: true as const } : {}) }
+    return { kind: 'session-send', to, file: given.file, ...options }
   }
   const message = checkedMessage(given.message ?? words.join(' '))
-  return typeof message === 'string' ? { kind: 'session-send', to, message, ...(compact ? { compact: true as const } : {}) } : message
+  return typeof message === 'string' ? { kind: 'session-send', to, message, ...options } : message
 }
 
 /** A message as it will be sent, or why it cannot be. */
