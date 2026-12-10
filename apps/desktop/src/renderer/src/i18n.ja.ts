@@ -105,6 +105,8 @@ export const ja: Readonly<Record<string, string>> = {
   'The pull request changed. Open its menu again.': 'プルリクエストの状態が変わりました。メニューを開き直してください。',
   'Merge pull request…': 'プルリクエストをマージ…',
   'Request review…': 'レビューを頼む…',
+  'Auto-fix': '自動で直す',
+  'Its agent answers failing checks and new review comments by itself, when it is waiting': '失敗したチェックと新しいレビューコメントに、待っているエージェントが自分で答える',
   'Merge pull request #{number}': 'プルリクエスト #{number} をマージ',
   Merge: 'マージ',
   'Squash and merge': 'スカッシュしてマージ',
