@@ -4,11 +4,11 @@
 export const REPOSITORY_URL = 'https://github.com/harady/oyakata'
 
 /**
- * Where problems are reported: a new issue of the repository. Null while the repository is not
- * open to everyone (a report there could not be read or written by most people); Help › Report
- * a problem shows once it is set.
+ * Where problems are reported: a new issue of the repository, in the form for bug reports. It can
+ * be set to null while the repository is not open to everyone (a report there could not be read or
+ * written by most people); Help › Report a problem shows only when it is set.
  */
-export const PROBLEM_REPORTS_URL: string | null = null
+export const PROBLEM_REPORTS_URL: string | null = `${REPOSITORY_URL}/issues/new?template=bug_report.yml`
 
 /**
  * A local draft with build facts that can also be shared by hand. `agents` are the coding agents
@@ -28,11 +28,15 @@ export function problemReportDraft(facts: AboutFacts, agents: readonly string[] 
 
 /**
  * The page to report a problem on, with the facts of this build filled in (the person adds what
- * happened); null while reports are not taken (see PROBLEM_REPORTS_URL).
+ * happened). The bug report form takes the facts in its "environment" field; nothing else is
+ * filled in and no diagnostic bundle is attached. Null while reports are not taken (see
+ * PROBLEM_REPORTS_URL).
  */
 export function problemReportUrl(facts: AboutFacts, reportsUrl: string | null = PROBLEM_REPORTS_URL, agents: readonly string[] = []): string | null {
   if (!reportsUrl) return null
-  return `${reportsUrl}?${new URLSearchParams({ body: problemReportDraft(facts, agents) }).toString()}`
+  const environment = ['```', ...aboutLines(facts), ...(agents.length ? ['', 'Agents:', ...agents] : []), '```'].join('\n')
+  const joiner = reportsUrl.includes('?') ? '&' : '?'
+  return `${reportsUrl}${joiner}${new URLSearchParams({ environment }).toString()}`
 }
 
 export interface AboutFacts {

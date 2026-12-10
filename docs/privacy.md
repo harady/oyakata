@@ -26,4 +26,4 @@ Your sessions, workbenches, settings and logs stay in Oyakata's data folder (`%A
 
 The browser pane's cookies (your sign-ins to sites) are kept there too, encrypted with a key your system keeps for you: Windows's data protection for your account, the keychain on macOS, and the desktop's store of secrets on Linux when it has one. Versions from before this encryption cannot read them, so going back to one signs you out of those sites.
 
-A problem report (**Help → Copy problem report template**) is only copied to your clipboard. You choose what to share, and where.
+A problem report (**Help → Copy problem report template**) is only copied to your clipboard. **Help → Report a problem…** opens a new issue of the public repository in your browser with the version, build and agent versions filled into its form; nothing is posted until you submit it. You choose what to share, and where.
