@@ -903,11 +903,12 @@ try {
   // Esc in the chat stops the agent while it works (its turn goes on until stopped).
   await box.fill('busy')
   await box.press('Enter')
-  const busyShown = () => page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].filter((el) => el.textContent === 'busy').length)
-  if (!(await soon(async () => (await busyShown()) === 3, 30_000))) {
+  // Seen as the latest message: the chat leaves the first ones off the page by now, so they are not counted.
+  const lastShown = () => page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].at(-1)?.textContent)
+  if (!(await soon(async () => (await lastShown()) === 'busy', 30_000))) {
     await shot('chat-27-busy-missing.png')
     const status = await page.locator('.pane .tab.on .tab-status').first().getAttribute('title').catch(() => '')
-    throw new Error(`The third busy turn did not show: ${await busyShown()} shown; messages ${JSON.stringify(await chat.locator('.chat-user-text').allInnerTexts())}; waiting ${JSON.stringify(await chat.locator('.chat-sent-card').allInnerTexts())}; box ${JSON.stringify(await box.inputValue())}; ${status}`)
+    throw new Error(`The busy turn did not show: messages ${JSON.stringify(await chat.locator('.chat-user-text').allInnerTexts())}; waiting ${JSON.stringify(await chat.locator('.chat-sent-card').allInnerTexts())}; box ${JSON.stringify(await box.inputValue())}; ${status}`)
   }
   await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   await box.press('Escape')
@@ -995,8 +996,8 @@ try {
       document.dispatchEvent(new MouseEvent('mouseup'))
       return el.textContent
     }, selector)
-  // The conversation is read again after the view changed back.
-  await chat.getByText('Took in mid-turn: Change of plan').waitFor({ timeout: 15_000 })
+  // The conversation is read again after the view changed back: its latest message shows.
+  if (!(await soon(async () => (await lastShown()) === 'busy', 15_000))) throw new Error('The conversation did not show again after the view changed back')
   const ownText = await selectLast('.chat-list .chat-user-text')
   await page.waitForTimeout(300)
   check('selecting the user’s own message offers no quote', ownText !== null && (await addToChat.count()) === 0)
