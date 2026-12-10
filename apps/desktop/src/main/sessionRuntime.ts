@@ -7,6 +7,7 @@ import { acpAgentArgs, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { pendingApprovals, releaseSession } from './approvals'
+import { releaseSecrets } from './secrets'
 import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, sessionById } from './appState'
 import { delegated, noteStatus } from './attention'
 import { refreshChatFolders } from './chatWatch'
@@ -403,6 +404,7 @@ export function createSessionRuntime() {
           console.warn(`${req.sessionId} (${req.vendor}${req.stream ? ', chat' : ''}) ended after ${Math.round((Date.now() - startedAt) / 1000)} s, code ${exitCode}${error ? `: ${error}` : ''}`)
         }
         ptys.delete(req.sessionId)
+        releaseSecrets(req.sessionId)
         forgetSession(req.sessionId)
         exitedSessions.add(req.sessionId)
         for (const { win, pageId } of openWindows()) {
@@ -486,6 +488,7 @@ export function killSession(sessionId: string): void {
   ptys.get(sessionId)?.kill()
   // Its exit, once ptys no longer holds it, cleans up nothing (see runTerminal): forgotten here.
   ptys.delete(sessionId)
+  releaseSecrets(sessionId)
   // One a host left running runs, that no window took up: ended there.
   endFound(sessionId)
   forgetSession(sessionId)
