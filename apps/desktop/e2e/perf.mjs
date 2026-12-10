@@ -267,8 +267,9 @@ async function measureOnce({ work, claudeConfig, codexHome }) {
     const page = await app.firstWindow()
     await page.waitForFunction((n) => document.querySelectorAll('.sidebar .session').length >= n && document.querySelector('.pane .xterm'), SESSIONS, { timeout: 60_000 })
     const startMs = Date.now() - started
-    // Every agent started, and things settled.
-    await page.waitForTimeout(8000)
+    // Every agent started, and things settled. Agents not shown start one at a time, about 2 s apart
+    // (see START_GAP_MS), so the wait grows with them: otherwise the idle measure catches them starting.
+    await page.waitForTimeout(8000 + 2000 * SESSIONS)
     // Each process's memory, and the CPU time it has used so far (seconds; by process ID, as
     // processes come and go).
     const metrics = async () => [
