@@ -11,6 +11,7 @@ import { setWorkingForKeepAwake } from './keepAwake'
 import { noteAgentsWorking } from './telemetry'
 import { send, statuses } from './mainContext'
 import { mobileChanged } from './mobile'
+import { noteCpuShare } from './sessionCpu'
 
 // The app's state as the main process keeps it, read from its file and written back.
 
@@ -59,6 +60,7 @@ export function appState(): unknown {
     noteState(read)
     noteWorkingState(read)
     noteCustomAgents(read)
+    noteCpuShare(read)
     stateNow = withAttention(read)
   }
   return stateNow
@@ -81,6 +83,7 @@ export function keepState(state: unknown): void {
   noteState(state)
   noteWorkingState(state)
   noteCustomAgents(state)
+  noteCpuShare(state)
   stateNow = withAttention(state)
   writeStateSoon()
   mobileChanged()

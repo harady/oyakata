@@ -41,7 +41,7 @@ import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerp
 import { StatusTracker } from '../shared/statusTracker'
 import { killTreesSync } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
-import { coresForSessions, keepToCores, startBelowNormal } from '../shared/sessionPriority'
+import { changeTrees, coresForSessions, everyCore, keepToCores, setSessionsBelowNormal, startAsSession } from '../shared/sessionPriority'
 import {
   CURSOR_ANSWER,
   CURSOR_ANSWER_MS,
@@ -129,25 +129,62 @@ let keepTimer: ReturnType<typeof setTimeout> | null = null
 // --- The processors the sessions run on (Windows) ------------------------------------------------
 
 /**
- * The host keeps to the processors sessions may use, and every program it starts copies them (see
- * sessionPriority.ts). They are set once, as the host starts; a program started before that (the
- * sessions an app asks for as it comes back) is set the same way just after. The host's own work is
- * light: three quarters of the processors are plenty for it.
+ * Where the setting is on, the host keeps to the processors sessions may use, and every program it
+ * starts copies them (see sessionPriority.ts). They are set once the app has said whether to (its
+ * first `cpu`, sent as it connects, before it asks for any session), not as the host starts: the
+ * PowerShell that sets them would hold up the host's start on a busy computer, and would be wasted
+ * where the setting is off. A program started before they are set is set the same way just after.
+ * The host's own work is light: three quarters of the processors are plenty for it.
  */
-const sessionCores = process.platform === 'win32' ? coresForSessions(availableParallelism()) : null
-let coresSet: 'waiting' | 'done' | 'not' = sessionCores === null ? 'not' : 'waiting'
+const processors = availableParallelism()
+const sessionCores = process.platform === 'win32' ? coresForSessions(processors) : null
+const allCores = process.platform === 'win32' ? everyCore(processors) : null
+/** 'untold' until the app's first `cpu`; 'waiting' while PowerShell sets them. */
+let coresSet: 'untold' | 'waiting' | 'done' | 'not' = sessionCores === null ? 'not' : 'untold'
 const startedEarly: number[] = []
-if (sessionCores !== null) {
-  void keepToCores([process.pid], sessionCores).then((ok) => {
-    coresSet = ok ? 'done' : 'not'
-    const early = startedEarly.splice(0)
-    if (ok) void keepToCores(early, sessionCores)
-  })
-}
+/** Changes to the processors and priority, one after another (each its own PowerShell). */
+let cpuChanges: Promise<unknown> = Promise.resolve()
 
 /** A session's program, just started: kept to the sessions' processors, if the host is not yet. */
 function keptToCores(pid: number | undefined): void {
-  if (coresSet === 'waiting' && pid) startedEarly.push(pid)
+  if ((coresSet === 'untold' || coresSet === 'waiting') && pid) startedEarly.push(pid)
+}
+
+/** How sessions share the computer, as the app last told it (null: not yet; see `cpu`). */
+let cpu: { belowNormal: boolean; keepProcessorsFree: boolean } | null = null
+
+/**
+ * The app's choice, for the programs started from now on and, changed, at once for the host and all
+ * under it (changeTrees): the sessions running, and what they have started. Its first sets the
+ * processors, if they are to be kept to (programs started below normal until then, as by default).
+ */
+function shareCpu(next: { belowNormal: boolean; keepProcessorsFree: boolean }): void {
+  const was = cpu
+  cpu = next
+  setSessionsBelowNormal(next.belowNormal)
+  if (was === null) {
+    if (sessionCores === null) return
+    if (!next.keepProcessorsFree) {
+      coresSet = 'not'
+      startedEarly.length = 0
+      return
+    }
+    coresSet = 'waiting'
+    cpuChanges = keepToCores([process.pid, ...startedEarly.splice(0)], sessionCores).then((ok) => {
+      coresSet = ok ? 'done' : 'not'
+      const early = startedEarly.splice(0)
+      if (ok) return keepToCores(early, sessionCores)
+    })
+    return
+  }
+  const mask = next.keepProcessorsFree !== was.keepProcessorsFree ? (next.keepProcessorsFree ? sessionCores : allCores) : null
+  const change = {
+    ...(mask !== null ? { mask } : {}),
+    ...(next.belowNormal !== was.belowNormal ? { belowNormal: next.belowNormal } : {}),
+  }
+  if (!('mask' in change) && !('belowNormal' in change)) return
+  // After the processors first set, and after any change before this one.
+  cpuChanges = cpuChanges.then(() => changeTrees(process.pid, change))
 }
 
 // --- The agents' status hooks -----------------------------------------------------------------
@@ -262,7 +299,7 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
   const cols = Math.max(spawn.cols, 2)
   const rows = Math.max(spawn.rows, 2)
   try {
-    p = startBelowNormal(() => pty.spawn(spawn.file, spawn.args, { name: 'xterm-256color', cols, rows, cwd: spawn.cwd, env: spawn.env }))
+    p = startAsSession(() => pty.spawn(spawn.file, spawn.args, { name: 'xterm-256color', cols, rows, cwd: spawn.cwd, env: spawn.env }))
     keptToCores(p.pid)
   } catch (err) {
     send({ t: 'spawned', rid, ok: false, error: err instanceof Error ? err.message : String(err) })
@@ -303,7 +340,7 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
           // and waits for the answer. The window's terminal answers; one nobody draws gets the
           // top left from here.
           const then = spawn.then
-          const shell = startBelowNormal(() => pty.spawn(then.file, then.args, { name: 'xterm-256color', cols: r.cols, rows: r.rows, cwd: spawn.cwd, env: spawn.env, conptyInheritCursor: true } as IWindowsPtyForkOptions))
+          const shell = startAsSession(() => pty.spawn(then.file, then.args, { name: 'xterm-256color', cols: r.cols, rows: r.rows, cwd: spawn.cwd, env: spawn.env, conptyInheritCursor: true } as IWindowsPtyForkOptions))
           keptToCores(shell.pid)
           r.p = proc(shell)
           r.cursorAsked = true
@@ -345,7 +382,7 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
 function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
   let child: ReturnType<typeof spawnHidden>
   try {
-    child = startBelowNormal(() =>
+    child = startAsSession(() =>
       spawnHidden(spawn.file, spawn.args, {
         cwd: spawn.cwd,
         env: spawn.env,
@@ -527,6 +564,9 @@ function handle(socket: Socket, raw: unknown): void {
       return
     case 'keep':
       keep = { forMs: typeof m.forMs === 'number' && m.forMs > 0 ? m.forMs : null }
+      return
+    case 'cpu':
+      shareCpu({ belowNormal: m.belowNormal !== false, keepProcessorsFree: m.keepProcessorsFree !== false })
       return
     case 'keep-only': {
       if (!Array.isArray(m.ids)) return

@@ -1416,6 +1416,15 @@ export const ja: Readonly<Record<string, string>> = {
   'When you quit': '終了するとき',
   'Install a downloaded update': 'ダウンロード済みの更新を入れる',
   'Keep computer awake': 'PC をスリープさせない',
+  'Run agents at low priority': 'エージェントを低い優先度で動かす',
+  'Priority': '優先度',
+  'Agents, and the builds and tests they start, give way to what you are doing, and still use the time you leave unused. Applies at once to agents running and what they have started.':
+    'エージェントと、エージェントが起こすビルドや試験は、PC の操作に先を譲ります。PC が空いている時間は、これまでどおり使います。動いているエージェントとその子にも、すぐ効きます。',
+  'Agents, and the builds and tests they start, give way to what you are doing, and still use the time you leave unused. Turned on, it applies at once to agents running; turned off, to agents started next.':
+    'エージェントと、エージェントが起こすビルドや試験は、PC の操作に先を譲ります。PC が空いている時間は、これまでどおり使います。オンにすると、動いているエージェントにもすぐ効きます。オフにすると、次に起こすエージェントから効きます。',
+  'Keep processors free for using the computer': 'PC の操作のぶんの CPU を残す',
+  'Agents, and what they start, use three quarters of the processors, leaving the rest for you. Low priority already lets what you do go first; this keeps processors free as well, and agents get less done meanwhile. Applies at once.':
+    'エージェントと、エージェントが起こすものは、CPU の 4 分の 3 だけを使い、残りを PC の操作のために空けておきます。低い優先度だけでも、PC の操作が先になります。これは CPU も空けておくもので、そのぶんエージェントの仕事は遅くなります。切り替えはすぐ効きます。',
   On: 'オン',
   Off: 'オフ',
   'Always, while Oyakata is open': '親方を開いている間ずっと',
