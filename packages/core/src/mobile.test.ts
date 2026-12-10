@@ -8,6 +8,8 @@ import {
   parseMobileAct,
   parseMobileAnswer,
   mobileSnapshot,
+  mobileStartFolder,
+  parseMobileStart,
   parseSettings,
   setSessionUnread,
   tailscaleCallerAllowed,
@@ -33,6 +35,19 @@ test('the phone lists the sessions not put away, last active first, with what it
       ['Docs', 'Claude', 'app', 'needs-approval', true, true],
     ],
   )
+})
+
+test('a phone starts a session only in a recent folder, with an agent the app lists', () => {
+  let state: AppState = createInitialState()
+  state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'Docs' }).state
+  const snap = mobileSnapshot(state, () => 'running', 'en')
+  assert.deepEqual(snap.start.folders, [{ path: '/work/app', name: 'app' }])
+  assert.ok(snap.start.agents.some((a) => a.id === 'claude') && !snap.start.agents.some((a) => a.id === 'shell'))
+  assert.equal(mobileStartFolder(state, { vendor: 'codex', folder: '/work/app', prompt: 'go' }), '/work/app')
+  assert.equal(mobileStartFolder(state, { vendor: 'codex', folder: '/etc', prompt: 'go' }), null)
+  assert.equal(mobileStartFolder(state, { vendor: 'shell', folder: '/work/app', prompt: 'go' }), null)
+  assert.equal(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: '  ' }), null)
+  assert.deepEqual(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi' }), { vendor: 'claude', folder: '/work/app', prompt: 'hi' })
 })
 
 test('the phone is opened only when asked, and so kept', () => {
