@@ -17,7 +17,7 @@
 import { execFileHidden } from '../shared/hiddenChild'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { access, copyFile, mkdir, readFile, realpath } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isNetworkPath, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { CodexWorktreeLocation, CodexWorktreePlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 import { renameSyncInTime } from './fileInPlace'
@@ -113,6 +113,14 @@ export function sameFolder(a: string, b: string): boolean {
   return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y
 }
 
+/** Accept an alias above the repository, but never a link substituted in the checkout's own path. */
+export function matchesCheckoutLocation(root: string, path: string, realRoot: string, realPath: string): boolean {
+  if (sameFolder(realPath, path)) return true
+  const inside = relative(root, path)
+  return !!inside && inside !== '..' && !inside.startsWith('..' + sep) && !isAbsolute(inside) &&
+    sameFolder(realPath, resolve(realRoot, inside))
+}
+
 /**
  * The main folder of the repository a folder is in, or null when it is in none. From inside
  * another worktree it is still the main one, so worktrees are never made inside worktrees.
@@ -158,8 +166,9 @@ async function registeredWorktrees(folder: string): Promise<RegisteredWorktree[]
 export async function listWorktrees(folder: string): Promise<WorktreeList | null> {
   const root = await repositoryRoot(folder)
   if (!root) return null
-  const worktrees = (await registeredWorktrees(root))
-    .filter((entry) => !entry.bare && !entry.prunable && !sameFolder(entry.path, root) && existsSync(entry.path))
+  // Git lists the main checkout first, even when the caller reached it through an alias.
+  const worktrees = (await registeredWorktrees(root)).slice(1)
+    .filter((entry) => !entry.bare && !entry.prunable && existsSync(entry.path))
     .map(({ path, branch }) => ({ path, branch }))
   return { root, worktrees }
 }
@@ -293,7 +302,12 @@ function folderThere(folder: string): Promise<boolean> {
 async function registered(root: string, path: string): Promise<boolean | null> {
   const listed = await git(root, ['worktree', 'list', '--porcelain'], 15_000)
   if (!listed.ok) return null
-  return listed.out.split(/\r?\n/).some((l) => l.startsWith('worktree ') && sameFolder(l.slice('worktree '.length), path))
+  const paths = listed.out.split(/\r?\n/).filter((line) => line.startsWith('worktree ')).map((line) => line.slice('worktree '.length))
+  if (paths.some((entry) => sameFolder(entry, path))) return true
+  if (isNetworkPath(root) || isNetworkPath(path)) return false
+  const [realRoot, realPath] = await Promise.all([realpath(root).catch(() => null), realpath(path).catch(() => null)])
+  if (!realRoot || !realPath || !paths.some((entry) => sameFolder(entry, realPath))) return false
+  return matchesCheckoutLocation(root, path, realRoot, realPath)
 }
 
 /**
@@ -798,16 +812,16 @@ export async function cleanArchivedWorktreeHead(tree: Pick<SessionWorktree, 'roo
 
 /** A new change after listing keeps the checkout. The branch stays available to recreate it. */
 export async function cleanArchivedWorktree(
-  tree: Pick<SessionWorktree, 'root' | 'path' | 'branch'>, expectedHead: string, stillEligible: () => boolean,
+  tree: Pick<SessionWorktree, 'root' | 'path' | 'branch'> & { savedPath: string }, expectedHead: string, stillEligible: () => Promise<boolean>,
 ): Promise<boolean> {
   const key = folderKey(tree.path)
   if (closing.has(key)) return false
   closing.add(key)
   try {
     await gitIdle(tree.path)
-    if (await cleanArchivedWorktreeHead(tree) !== expectedHead || !stillEligible()) return false
+    if (await cleanArchivedWorktreeHead(tree) !== expectedHead || !(await stillEligible())) return false
     const removed = await git(tree.root, ['worktree', 'remove', '--', tree.path], 60_000)
-    if (removed.ok) forgetMade(tree.path)
+    if (removed.ok) forgetMade(tree.savedPath)
     return removed.ok
   } finally {
     closing.delete(key)
