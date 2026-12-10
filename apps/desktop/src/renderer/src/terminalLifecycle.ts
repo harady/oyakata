@@ -155,12 +155,24 @@ function forgetResumeAgain(id: string): void {
   resumedAgain.delete(id)
 }
 
+/**
+ * Chats that give up together, as when the app opens on a busy computer, are not started again
+ * together: each is started at least this long after the one before, so they do not meet the
+ * same load again and give up in step.
+ */
+const RESUME_AGAIN_GAP_MS = 20_000
+let nextResumeAgainAt = 0
+
 /** A chat whose resume ended asking to be run again (see claudeResumeAgainMs) is started after a while. */
 function resumeAgainLater(id: string, e: Entry, error: string | undefined): void {
   const tries = resumedAgain.get(id)?.tries ?? 0
-  const wait = claudeResumeAgainMs(error, tries)
+  const asked = claudeResumeAgainMs(error, tries)
   forgetResumeAgain(id)
-  if (wait === null) return
+  if (asked === null) return
+  const now = Date.now()
+  const at = Math.max(now + asked, nextResumeAgainAt)
+  nextResumeAgainAt = at + RESUME_AGAIN_GAP_MS
+  const wait = at - now
   const goingOn = e.goingOn
   const timer = setTimeout(() => {
     const session = sessionsSource().find((s) => s.id === id)
@@ -519,6 +531,25 @@ export function openHiddenDrawing(session: Session, e: Entry): Drawing {
 /** The pause between two sessions started in turn, so a window opened on many is not slowed. */
 const IN_TURN_GAP_MS = 300
 
+/** How often an agent waiting to start in turn asks whether its turn has come. */
+const START_TURN_LOOK_MS = 250
+
+/**
+ * Waits for the agent's turn to start, decided for every window together (one at a time, a while
+ * apart, with room on the computer): agents loading all together, as when every session started
+ * again on a replaced session host, held the computer up. False when the session went or was
+ * started (shown, say) meanwhile.
+ */
+async function startTurnFor(id: string, e: Entry): Promise<boolean> {
+  const since = Date.now()
+  for (;;) {
+    if (!sessionsSource().some((s) => s.id === id) || e.status !== 'not-started' || e.starting) return false
+    // With no answer (the main process going away), it starts as before.
+    if (await window.oyakata.startTurn(id, since).catch(() => true)) return true
+    await new Promise((r) => setTimeout(r, START_TURN_LOOK_MS))
+  }
+}
+
 /** Sessions waiting to be started in turn, and whether the turn is going. */
 const inTurn: Session[] = []
 let inTurnRunning = false
@@ -528,16 +559,22 @@ let inTurnRunning = false
  * started, their conversations continued: the tabs of the panes when the app opens, so a tab behind
  * another runs as the one in front does. One the session host runs still is left running there:
  * its status comes from the main process, and its terminal is made when it is shown (taken up
- * then). One started meanwhile (shown, say) is passed over.
+ * then). One started meanwhile (shown, say) is passed over. The agents wait for their turns
+ * (see startTurnFor); the shells, which start quickly, go ahead of them.
  */
 export function startInTurn(sessions: readonly Session[]): void {
   void (async () => {
     const runs = await Promise.all(sessions.map((s) => window.oyakata.adoptable(s.id).catch(() => false)))
-    inTurn.push(...sessions.filter((_, i) => !runs[i]))
+    const next = sessions.filter((_, i) => !runs[i])
+    inTurn.unshift(...next.filter((s) => s.vendor === 'shell'))
+    inTurn.push(...next.filter((s) => s.vendor !== 'shell'))
     if (inTurnRunning) return
     inTurnRunning = true
     for (let s = inTurn.shift(); s; s = inTurn.shift()) {
       const e = ensure(s)
+      if (e.status !== 'not-started' || e.starting || held.has(s.id)) continue
+      // An agent waits for its turn (see startTurn in the main process); a shell starts quickly.
+      if (s.vendor !== 'shell' && !(await startTurnFor(s.id, e))) continue
       if (e.status !== 'not-started' || e.starting || held.has(s.id)) continue
       await start(s, e, openHiddenDrawing(s, e))
       await new Promise((r) => setTimeout(r, IN_TURN_GAP_MS))

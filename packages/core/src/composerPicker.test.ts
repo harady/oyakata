@@ -69,6 +69,76 @@ test('commands rank by how the name matches; files by the file name, then the pa
   assert.deepEqual(rankFiles(files, 'src\\app'), ['src/app/main.tsx'])
 })
 
+// The order the picker always had: every path scored, then fully sorted.
+function rankFilesBySortingAll(paths: readonly string[], query: string, limit = 50): string[] {
+  const q = query.toLowerCase().replace(/\\/g, '/')
+  const score = (path: string) => {
+    if (!q) return 0
+    const p = path.toLowerCase()
+    const name = p.endsWith('/') ? p.slice(0, -1) : p
+    const base = name.slice(name.lastIndexOf('/') + 1)
+    if (base.startsWith(q)) return 0
+    if (base.includes(q)) return 1
+    return p.includes(q) ? 2 : -1
+  }
+  return paths
+    .map((path) => ({ path, s: score(path) }))
+    .filter((x) => x.s >= 0)
+    .sort((a, b) => a.s - b.s || a.path.length - b.path.length || a.path.localeCompare(b.path))
+    .slice(0, limit)
+    .map((x) => x.path)
+}
+
+function makePaths(count: number): string[] {
+  let seed = 12345
+  const next = (n: number) => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff
+    return seed % n
+  }
+  const parts = ['src', 'App', 'lib', 'docs', 'Main', 'a', 'ab', 'util', 'test', 'x.y']
+  const out: string[] = []
+  for (let i = 0; i < count; i++) {
+    const depth = 1 + next(4)
+    const segs: string[] = []
+    for (let d = 0; d < depth; d++) segs.push(parts[next(parts.length)] + (next(3) === 0 ? String(next(50)) : ''))
+    out.push(segs.join('/') + (next(5) === 0 ? '/' : next(2) === 0 ? '.ts' : '.md'))
+  }
+  return out
+}
+
+test('keeping only the best few gives the same files in the same order as sorting them all', () => {
+  const paths = makePaths(3000)
+  for (const query of ['', 'a', 'app', 'MAIN', 'src/', 'src\\a', 'x.y', 'ts', 'lib/ab', '/', 'zzz', 'a/', '.md']) {
+    for (const limit of [1, 3, 50, 5000]) {
+      assert.deepEqual(rankFiles(paths, query, limit), rankFilesBySortingAll(paths, query, limit), `${query} / ${limit}`)
+    }
+  }
+  assert.deepEqual(rankFiles(paths, 'a', 0), [])
+})
+
+test('ranking 100,000 files for one typed character is much quicker than sorting them all', () => {
+  // Measured against the full sort on the same machine, so a slow or busy computer does not fail it.
+  const paths = makePaths(100_000)
+  const fastest = (rank: () => unknown) => {
+    let best = Infinity
+    for (let run = 0; run < 7; run++) {
+      const start = performance.now()
+      rank()
+      best = Math.min(best, performance.now() - start)
+    }
+    return best
+  }
+  for (const query of ['', 'a', 'f', 'app']) {
+    const kept = fastest(() => rankFiles(paths, query))
+    const sortedAll = fastest(() => rankFilesBySortingAll(paths, query))
+    console.log(`rankFiles "${query}": ${kept.toFixed(1)} ms, sorting all: ${sortedAll.toFixed(1)} ms`)
+    assert.ok(kept <= 100, `"${query}" took ${kept.toFixed(1)} ms, which a typed character would feel`)
+    // Many matches are where sorting them all hurts; with few matches the two are close.
+    const share = query.length <= 1 && query !== 'f' ? 2 : 1
+    assert.ok(kept <= sortedAll / share, `"${query}" took ${kept.toFixed(1)} ms; sorting all took ${sortedAll.toFixed(1)} ms`)
+  }
+})
+
 test('folder mentions include each ancestor once and match by its own name', () => {
   const paths = withFolderMentions(['README.md', 'src/app/main.ts', 'src/app/env.ts', 'docs/app-api.md'])
   assert.deepEqual(paths, ['README.md', 'src/app/main.ts', 'src/app/env.ts', 'docs/app-api.md', 'src/app/', 'src/', 'docs/'])

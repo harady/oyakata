@@ -122,6 +122,68 @@ try {
   await page.keyboard.press('Escape')
   check('Esc closes the settings', await until(async () => (await settings.count()) === 0))
   check('and the keyboard goes back to the message box', await until(inBox), await focused())
+
+  // The New session page: where the keyboard is seen, Ctrl+N when it is open, and Ctrl+W to leave it.
+  await page.keyboard.press(command('Control+n'))
+  const newPage = page.locator('.new-page')
+  await newPage.waitFor()
+  await page.keyboard.press('Shift+Tab')
+  const ring = await page.evaluate(() => {
+    const el = document.activeElement
+    if (!el?.classList.contains('pick-item')) return `not a list item: ${el?.className}`
+    const s = getComputedStyle(el)
+    return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0 ? 'ring' : 'no ring'
+  })
+  check('a folder or agent of the New session page shows where the keyboard is', ring === 'ring', ring)
+  await page.keyboard.press(command('Control+n'))
+  check('Ctrl+N with the page open takes the keyboard back to its message box', await until(() => page.evaluate(() => document.activeElement?.matches('.new-page textarea') ?? false)), await focused())
+  await page.keyboard.press(command('Control+w'))
+  check('Ctrl+W closes the page without starting a session', await until(async () => (await newPage.count()) === 0))
+  check('and the keyboard goes to the message box of the chat shown then', await until(inBox), await focused())
+
+  // The jump palette: Tab does not leave it.
+  await page.keyboard.press(command('Control+j'))
+  const palette = page.locator('.palette')
+  await palette.waitFor()
+  let outsidePalette = 0
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press('Tab')
+    if (!(await palette.evaluate((el) => el.contains(document.activeElement)))) outsidePalette++
+  }
+  check('Tab goes round inside the jump palette and never reaches the app behind', outsidePalette === 0, `${outsidePalette} stops outside`)
+  await page.keyboard.press('Escape')
+  check('Esc closes the jump palette', await until(async () => (await palette.count()) === 0))
+
+  // A session tab's menu (and from it the quick commands) opens from the keyboard.
+  const tab = page.locator('.tab.on').first()
+  await tab.focus()
+  await page.keyboard.press('Shift+F10')
+  const tabMenu = page.locator('.tab-menu:not(.quick-commands-menu)')
+  await tabMenu.waitFor()
+  check('Shift+F10 on a tab opens its menu with the keyboard inside it', await until(() => tabMenu.evaluate((el) => el.contains(document.activeElement))), await focused())
+  await page.keyboard.press('Escape')
+  check('Esc closes the tab menu', await until(async () => (await tabMenu.count()) === 0))
+  check('and the keyboard goes back to the tab', await until(() => tab.evaluate((el) => el === document.activeElement)), await focused())
+  await page.keyboard.press('Shift+F10')
+  await tabMenu.waitFor()
+  // The Terminal group holds it; Enter opens that group, as a click does.
+  const terminalGroup = tabMenu.locator('.menu-item', { hasText: /^Terminal/ }).first()
+  if ((await terminalGroup.count()) > 0) {
+    await terminalGroup.focus()
+    await page.keyboard.press('Enter')
+  }
+  const quick = tabMenu.locator('.menu-item', { hasText: /quick commands/i })
+  const hasQuick = (await quick.count()) > 0
+  check('the tab menu lists the quick commands', hasQuick)
+  if (hasQuick) {
+    await quick.focus()
+    await page.keyboard.press('Enter')
+    const qc = page.locator('.quick-commands-menu')
+    await qc.waitFor()
+    check('the quick commands window takes the keyboard', await until(() => qc.evaluate((el) => el.contains(document.activeElement))), await focused())
+    await page.keyboard.press('Escape')
+    check('Esc closes the quick commands window', await until(async () => (await qc.count()) === 0))
+  }
 } finally {
   await closeApp(app)
 }

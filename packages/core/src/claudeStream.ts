@@ -619,7 +619,7 @@ export function claudeStreamPlan(session: Session, newId: string): { start: Clau
 // Claude Code gives up a resume into a worktree it could not check just then (on a busy computer,
 // say), keeps the conversation as it was, and says to run it again.
 const RESUME_NOT_CHECKED = /could not verify worktree .+ for this resume, so the resume was aborted/
-const RESUME_AGAIN_MS = [5_000, 15_000, 45_000]
+const RESUME_AGAIN_MS = [5_000, 15_000, 45_000, 120_000, 300_000]
 
 /**
  * How long to wait before starting a chat again after its process ended saying `error`, having

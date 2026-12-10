@@ -8,7 +8,7 @@ import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal
 import { ChatLocation } from './chatContexts'
 import { clipboardCode, SAFE_IMAGE } from './chatFormat'
 import { Diagram } from './diagram'
-import { fileExists, openFile } from './files'
+import { fileExists, openFile, showChatImage } from './files'
 import { t } from './i18n'
 import { useForAWhile } from './forAWhile'
 
@@ -108,26 +108,39 @@ function remarkFilePaths() {
   return (tree: MdNode) => visit(tree)
 }
 
+/** The name of an image a Grok Build reply gives as `images/<name>` (it saves what it makes there, under its conversation), else null. */
+const grokImageName = (path: string): string | null => /^(?:\.\/)?images\/([\w.-]+\.(?:png|jpe?g|gif|webp))$/i.exec(path)?.[1] ?? null
+
 /**
  * A file path in a reply. Once it is found on disk (from the session's folder when it is
  * relative), a click opens it the way the app opens files; until then, or when it is not
  * there, it stays plain text.
  */
 function FilePath(props: { path: string; children: ReactNode; code?: boolean; position?: FileLinkPosition }) {
-  const { folder, origin } = useContext(ChatLocation)
+  const { folder, origin, grokConversation } = useContext(ChatLocation)
   const [there, setThere] = useState(false)
+  // An image a Grok Build reply names, which that conversation holds (see grokImageName).
+  const [grokImage, setGrokImage] = useState<string | null>(null)
   const [problem, setProblem] = useState('')
   useEffect(() => {
     // Another computer's files are never looked at (the main process refuses them too).
     if (isNetworkPath(props.path)) return
     let live = true
-    void fileExists(props.path, folder).then((found) => live && setThere(found))
+    void fileExists(props.path, folder).then(async (found) => {
+      if (!live) return
+      setThere(found)
+      const name = found ? null : grokImageName(props.path)
+      if (name && grokConversation) {
+        const url = await window.oyakata.grokImageNamed(grokConversation, name).catch(() => null)
+        if (live) setGrokImage(url)
+      }
+    })
     return () => {
       live = false
     }
-  }, [props.path, folder])
+  }, [props.path, folder, grokConversation])
   const content = props.code ? <code>{props.children}</code> : props.children
-  if (!there) return <>{content}</>
+  if (!there && !grokImage) return <>{content}</>
   return (
     <>
       <button
@@ -139,6 +152,7 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean; po
         onClick={(e) => {
           // A double click selects a word (to quote it); it opens nothing, and never twice.
           if (e.detail > 1) return
+          if (grokImage) return showChatImage(grokImage, props.path, e.currentTarget)
           void openFile(props.path, folder, origin, props.position).then((why) => setProblem(why ? t(why) : ''))
         }}
         onContextMenu={(e) => showPathMenu(e, props.path, folder)}
@@ -240,15 +254,48 @@ function MessageTable({ children }: { children: ReactNode }) {
 const REMARK_PLUGINS = [remarkGfm, remarkFilePaths]
 
 /**
+ * How many messages are kept read (see readMarkdown): those in view in about ten chats, with the
+ * rows drawn above and below them.
+ */
+export const MARKDOWN_KEPT = 200
+const readMessages = new Map<string, ReactNode>()
+
+/**
+ * A message's Markdown, read into what is drawn. What is read depends on the text alone (the
+ * options above never change), so a message read once is kept by its text: a chat drawn again,
+ * when its workbench or tab is shown again, then draws its messages without reading them again,
+ * which was much of what a switch took. A reply still coming in is not kept at each step (`keep`
+ * false), and the oldest read go once MARKDOWN_KEPT are kept.
+ */
+export function readMarkdown(text: string, keep: boolean): ReactNode {
+  const kept = readMessages.get(text)
+  if (kept !== undefined) {
+    readMessages.delete(text)
+    readMessages.set(text, kept)
+    return kept
+  }
+  const read = Markdown({ remarkPlugins: REMARK_PLUGINS, components: MARKDOWN, urlTransform: chatUrl, children: text })
+  if (keep) {
+    readMessages.set(text, read)
+    if (readMessages.size > MARKDOWN_KEPT) readMessages.delete(readMessages.keys().next().value!)
+  }
+  return read
+}
+
+/**
  * Markdown with tables and openable file paths. Raw HTML in a message is shown as text, never run. An agent's reply
  * in the conversation is quotable: text selected in it can be added to the message box.
  */
 export const MessageText = memo(function MessageText(props: { text: string; quotable?: boolean; findCurrent?: boolean; copy?: boolean }) {
+  // Kept when it is first drawn: a reply coming in is drawn again at each step, and only kept once
+  // a chat is drawn anew with it.
+  const drawn = useRef(false)
+  useEffect(() => {
+    drawn.current = true
+  }, [])
   return (
     <div className="md" data-quotable={props.quotable ? '' : undefined} data-chat-find-current={props.findCurrent ? '' : undefined}>
-      <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN} urlTransform={chatUrl}>
-        {props.text}
-      </Markdown>
+      {readMarkdown(props.text, !drawn.current)}
       {props.copy && <div className="chat-reply-actions">
         <CopyTextButton label="Copy message" read={() => props.text} />
       </div>}

@@ -394,8 +394,14 @@ try {
   check('automatic refresh waits fifteen minutes', callCount() === 2)
   await refreshAgy(true)
   await live.getByText('88%').first().waitFor()
-  for (let i = 0; i < 50 && callCount() < 3; i++) await live.waitForTimeout(100)
-  check('a manual refresh after five minutes reuses the checked CLI version', callCount() === 3)
+  // The bar does not wait for this reading, and starting the CLI is slow on a busy machine: wait for
+  // the invocation itself, then for a moment to see that no second one (a version check) follows.
+  for (let i = 0; i < 300 && callCount() < 3; i++) await live.waitForTimeout(100)
+  await live.waitForTimeout(400)
+  const afterRefresh = readFileSync(agyRan, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+  check('a manual refresh after five minutes reuses the checked CLI version',
+    afterRefresh.length === 3 && afterRefresh[2]?.args.join(' ') === '-p /usage --output-format json --print-timeout 20s',
+    JSON.stringify(afterRefresh.map((call) => call.args)))
   // The clock is ten minutes on by now, so whatever Codex said before is old.
   const codexBefore = codexRuns()
   await live.evaluate((command) => Promise.all([1, 2].map(() => window.oyakata.readUsage({ codex: command }))), `node "${fakeCodex}"`)

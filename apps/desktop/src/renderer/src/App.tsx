@@ -632,6 +632,19 @@ export function App() {
       if (box && !box.disabled) box.focus()
       else terminals.focusSession(id)
     }, 0)
+  /**
+   * Closing the tab the keyboard was on takes the keyboard with it. It goes to the message box of
+   * the chat the pane shows then, unless it was put somewhere else meanwhile.
+   */
+  const keyboardToFocusedPane = () =>
+    setTimeout(() => {
+      const now = document.activeElement
+      if (now && now !== document.body) return
+      const boxes = document.querySelectorAll<HTMLTextAreaElement>('.pane.focused .chat .composer-box textarea')
+      for (const box of boxes) {
+        if (!box.disabled && box.getClientRects().length > 0) return box.focus()
+      }
+    }, 50)
   const tabKind = (id: string) => {
     if (isFileTab(id)) return 'file'
     if (isHtmlPreviewTab(id)) return 'preview'
@@ -877,6 +890,10 @@ export function App() {
     })
     const holder = paneHolding(activeWorkbench(opened.state).layout, opened.session.id)
     if (holder) setFocusedPaneId(holder.id)
+    // The page of a draft already open is shown again, not made again, so it does not take the
+    // keyboard by itself: it goes to its message box, as it does when the page is new.
+    const draftId = opened.session.id
+    setTimeout(() => document.querySelector<HTMLTextAreaElement>(`.new-page[data-session-id="${CSS.escape(draftId)}"] textarea`)?.focus(), 0)
   }
   openNewRef.current = openNew
   const folders = recentFolders(state.sessions)
@@ -1379,6 +1396,7 @@ export function App() {
       if (!shownSession) return
       if (shownSession.draft) update((s) => removeSession(s, shownSession.id))
       else changeLayout((l) => closeTab(l, focusedId, shownSession.id))
+      keyboardToFocusedPane()
     },
     closeEditorTabs: () => {
       if (panesOf(wb.layout).some((p) => tabsOf(p).some(isFileTab))) return closeFromLayout(closeEditorTabs)

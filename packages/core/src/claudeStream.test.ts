@@ -618,7 +618,7 @@ test('a compaction says what is left of the context, until a reply counts it all
 
 test('a resume Claude Code could not check is run again, a few times, and nothing else is', () => {
   const error = 'Error: could not verify worktree C:\work\.claude\worktrees\api for this resume, so the resume was aborted rather than continuing without isolation. This is usually transient — the worktree binding is kept; re-run the command to retry.'
-  assert.deepEqual([0, 1, 2, 3].map((tries) => claudeResumeAgainMs(error, tries)), [5_000, 15_000, 45_000, null])
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((tries) => claudeResumeAgainMs(error, tries)), [5_000, 15_000, 45_000, 120_000, 300_000, null])
   assert.equal(claudeResumeAgainMs('Error: No conversation found with session ID: 0', 0), null)
   assert.equal(claudeResumeAgainMs(undefined, 0), null)
 })

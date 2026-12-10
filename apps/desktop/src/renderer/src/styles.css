@@ -1115,6 +1115,8 @@ button.p-branch:hover { text-decoration: underline; }
 .pick-filter { width: 100%; padding: 6px 8px; margin-bottom: 5px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; }
 .pick-item { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; border-radius: 6px; padding: 6px 8px; text-align: left; min-width: 0; }
 .pick-item:hover, .pick-item:focus-visible { background: var(--off-soft); outline: none; }
+/* Only for the keyboard (never for the pointer): where it is has to be seen, as on the other buttons. */
+.pick-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .pick-item[aria-checked='true'] { background: var(--accent-soft); }
 .pick-item.more { color: var(--muted); border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; margin-top: 2px; }
 .pick-item.agent.missing .pi-label { color: var(--muted); }
@@ -1548,3 +1550,13 @@ button.check-name:hover { text-decoration: underline; }
 .change-image-tools input { min-width: 0; flex: 1; }
 .change-image-layers { display: grid; margin: 8px; height: 240px; }
 .change-image-layers img { grid-area: 1 / 1; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+
+/* High contrast: the system removes box-shadow, so the marks that carry a state are drawn with outlines and
+   background images (which it keeps). Normal colors are untouched. */
+@media (forced-colors: active) {
+  .session[aria-pressed="true"],
+  .file-row.drop-into, .file-tree.drop-into, .file-row:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+  .question-option.on { outline: 2px solid Highlight; outline-offset: -2px; }
+  .wb-swatch[aria-checked='true'] { outline: 2px solid ButtonText; outline-offset: 2px; }
+  .pane.focused, .tab.on, .project-head.project-drop-before, .project-head.project-drop-after, .diff-line.current { outline: 2px solid Highlight; outline-offset: -2px; }
+}

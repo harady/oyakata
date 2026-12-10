@@ -12,7 +12,7 @@ import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
 import { appState, keepState, savedSettings, statePath } from '../appState'
 import { saveAttachment } from '../attachments'
 import { clearUnread, setUnread } from '../attention'
-import { chatImageFile } from '../chatImages'
+import { chatImageFile, grokImageNamed } from '../chatImages'
 import { readCodexInfo } from '../chatWatch'
 import { currentClaudeNames } from '../claudeNames'
 import { cliAnswered } from '../cli'
@@ -25,7 +25,7 @@ import { editorById, editorUrl, installedEditors } from '../editors'
 import { copyFileToClipboard } from '../fileClipboard'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from '../files'
 import { firstRunSeen, isFirstRun } from '../firstRun'
-import { goOnTurn, readSystemRoom } from '../goOnTurns'
+import { goOnTurn, readSystemRoom, startTurn } from '../goOnTurns'
 import { watchGrokConversation } from '../grokWatch'
 import { registerHtmlPreview } from '../htmlPreview'
 import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
@@ -242,6 +242,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // Whose turn it is to be asked to go on, for every window together (see goOnTurns.ts).
   ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown): boolean =>
     typeof sessionId === 'string' && goOnTurn(sessionId, shown === true, Date.now(), typeof since === 'number' ? since : undefined))
+  // Whose turn it is to start, among the agents started in turn, for every window together (see goOnTurns.ts).
+  ipcMain.handle('start:turn', (_e, sessionId: unknown, since: unknown): boolean =>
+    typeof sessionId === 'string' && startTurn(sessionId, Date.now(), typeof since === 'number' ? since : undefined))
   // What the page shows (the sessions in its panes): those the person can see are read.
   ipcMain.on('attention:shown', (e, ids: unknown) => {
     const w = windowOf(e.sender)
@@ -347,6 +350,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // only shown in its folder: a link in a program's output must never start a program.
   // Returns why it could not, or '' when it did.
   // An image a tool gave, in the program the system picks (to save it, edit it, zoom in).
+  // An image a Grok Build reply names (`images/<name>`), as its address; null when its conversation holds none of that name.
+  ipcMain.handle('chat-image:grok-named', (_e, conversation: unknown, name: unknown) =>
+    typeof conversation === 'string' && typeof name === 'string' ? grokImageNamed(conversation, name) : null,
+  )
   ipcMain.handle('chat-image:open', async (_e, address: unknown) => {
     const file = chatImageFile(address)
     return file ? openLocalPath(file, { path: file, how: 'opened' }) : 'Not an image of the chat'

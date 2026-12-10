@@ -216,19 +216,34 @@ export function withFolderMentions(files: readonly string[]): string[] {
  */
 export function rankFiles(paths: readonly string[], query: string, limit = 50): string[] {
   const q = query.toLowerCase().replace(/\\/g, '/')
+  if (limit <= 0) return []
   const score = (path: string) => {
     if (!q) return 0
     const p = path.toLowerCase()
-    const name = p.endsWith('/') ? p.slice(0, -1) : p
-    const base = name.slice(name.lastIndexOf('/') + 1)
-    if (base.startsWith(q)) return 0
-    if (base.includes(q)) return 1
-    return p.includes(q) ? 2 : -1
+    if (!p.includes(q)) return -1
+    const end = p.endsWith('/') ? p.length - 1 : p.length
+    const from = p.lastIndexOf('/', end - 1) + 1
+    if (p.startsWith(q, from) && from + q.length <= end) return 0
+    const at = p.indexOf(q, from)
+    return at >= 0 && at + q.length <= end ? 1 : 2
   }
-  return paths
-    .map((path) => ({ path, s: score(path) }))
-    .filter((x) => x.s >= 0)
-    .sort((a, b) => a.s - b.s || a.path.length - b.path.length || a.path.localeCompare(b.path))
-    .slice(0, limit)
-    .map((x) => x.path)
+  // Keep only the best `limit` so far (sorted), instead of sorting every path.
+  const keptPaths: string[] = []
+  const keptScores: number[] = []
+  const before = (s: number, path: string, i: number) =>
+    s - keptScores[i]! || path.length - keptPaths[i]!.length || path.localeCompare(keptPaths[i]!)
+  for (const path of paths) {
+    const s = score(path)
+    if (s < 0) continue
+    if (keptPaths.length >= limit && before(s, path, keptPaths.length - 1) >= 0) continue
+    let at = keptPaths.length
+    while (at > 0 && before(s, path, at - 1) < 0) at--
+    keptPaths.splice(at, 0, path)
+    keptScores.splice(at, 0, s)
+    if (keptPaths.length > limit) {
+      keptPaths.pop()
+      keptScores.pop()
+    }
+  }
+  return keptPaths
 }

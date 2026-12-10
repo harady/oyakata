@@ -107,7 +107,7 @@ export function startTelemetry(state: () => unknown): void {
     try {
       counts = new DailyCounts(folder, app.getVersion(), process.platform, async (batch, signal) => {
         // net.fetch, not fetch: it goes by the proxy the computer names, as the rest of the app does.
-        const response = await net.fetch('https://eu.i.posthog.com/batch/', {
+        const response = await net.fetch('https://us.i.posthog.com/batch/', {
           method: 'POST', redirect: 'error', credentials: 'omit', signal,
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: token, batch }),
         })
