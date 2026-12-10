@@ -225,8 +225,9 @@ function VisualRow(props: { tool: ChatTool; html: string }) {
   const ink = useRef(typeof document === 'undefined' ? '' : getComputedStyle(document.body).color)
   const doc = `<!doctype html><meta charset="utf-8"><style>:root{color-scheme:light dark}body{margin:8px;font:13px/1.5 system-ui,sans-serif;color:${ink.current}}img,svg{max-width:100%}table{border-collapse:collapse}th,td{border:1px solid rgba(128,128,128,.4);padding:3px 8px}</style>${html}`
   const fit = () => {
-    const root = frame.current?.contentDocument?.documentElement
-    if (root) setHeight(Math.min(VISUAL_MAX_HEIGHT, Math.max(40, root.scrollHeight)))
+    const body = frame.current?.contentDocument?.body
+    // The page's own height: the root element is never shorter than the frame, so it cannot say when the frame is too tall.
+    if (body) setHeight(Math.min(VISUAL_MAX_HEIGHT, Math.max(40, Math.ceil(body.getBoundingClientRect().height + 16))))
   }
   useLayoutEffect(() => {
     const el = frame.current

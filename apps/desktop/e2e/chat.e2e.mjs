@@ -638,7 +638,7 @@ try {
   check('showing its table', await soon(async () => (await visualFrame.evaluate((f) => f.contentDocument?.body.innerText ?? '')).includes('roadmap.md')))
   check('with its script not run', (await visualFrame.evaluate((f) => f.contentDocument?.title ?? '')) !== 'ran')
   const visualHeight = (await visualFrame.boundingBox())?.height ?? 0
-  check('and the frame as tall as the table, not the default', visualHeight >= 40 && visualHeight < 200, String(visualHeight))
+  check('and the frame as tall as the table, not the default', visualHeight >= 40 && visualHeight < 110, String(visualHeight))
   // The agent's task list sits above the message box while some of it is left.
   const tasks = chat.locator('.task-panel')
   const taskHead = (await tasks.locator('summary').innerText()).replace(/\s+/g, ' ').trim()
