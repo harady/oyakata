@@ -57,12 +57,17 @@ try {
   assert.ok((await last.getAttribute('title')).includes(sessions.at(-1).title))
   // Even with the shared "Client · " clipped, the start of each distinguishing word is visible.
   for (const name of ['Accessibility', 'Translations']) {
-    const readable = await row.getByText(name, { exact: true }).evaluate(el => {
+    const title = row.getByRole('tab').filter({ hasText: `Client · ${name}` }).locator('.tab-title')
+    assert.equal(await title.innerText(), `Client · ${name}`)
+    const readable = await title.evaluate((el, word) => {
+      const text = el.querySelector('.tab-name-full').firstChild
       const range = document.createRange()
-      range.setStart(el.firstChild, 0)
-      range.setEnd(el.firstChild, 3)
-      return range.getBoundingClientRect().right <= el.getBoundingClientRect().right
-    })
+      const offset = text.textContent.indexOf(word)
+      range.setStart(text, offset)
+      range.setEnd(text, offset + 3)
+      const rest = el.querySelector('.tab-name-rest')
+      return rest.dataset.text === word && range.getBoundingClientRect().width <= rest.clientWidth
+    }, name)
     assert.ok(readable, name)
   }
   assert.ok(await left.isEnabled() && await right.isDisabled())

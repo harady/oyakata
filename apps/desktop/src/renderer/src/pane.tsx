@@ -686,8 +686,10 @@ export function Pane(props: {
     const prefix = !tab.draft && titlePrefixes.get(tab.title)
     const label = prefix ? (
       <span className="tab-name">
-        <span className="tab-name-prefix">{tab.title.slice(0, prefix)}</span>
-        <span className="tab-name-rest">{tab.title.slice(prefix)}</span>
+        <span className="tab-name-full">{tab.title}</span>
+        <span className="tab-name-parts" aria-hidden="true" data-prefix={tab.title.slice(0, prefix)}>
+          <span className="tab-name-rest" data-text={tab.title.slice(prefix)} />
+        </span>
       </span>
     ) : tab.draft ? t('New session') : tab.title
     return (
