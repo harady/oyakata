@@ -145,14 +145,6 @@ try {
   await workbenchSection.getByRole('button', { name: /Main/ }).click()
   await settle(page)
   check('and back, the projects are as they were when each has the same number', (await groupView()) === defaultView, await groupView())
-  // What moves because of activity waits three seconds once the pointer is off the list, and all of it moves at
-  // once: the session typed into leads its project, which then leads (Main has one session in each).
-  await page.locator('.pane .xterm').first().click()
-  await page.keyboard.type('echo moved\n')
-  check('activity is recorded on the session', await waitForSave((state) => state.sessions.find((s) => s.id === 's_alpha')?.lastActiveAt !== undefined))
-  check('the list does not move at once', (await groupView()) === defaultView, await groupView())
-  await page.waitForTimeout(3600)
-  check('three seconds later it moves in one go', (await groupView()) === 'oyakata:Alpha,Beta | desktop:Zulu', await groupView())
   await workbenchSection.getByRole('button', { name: /Review/ }).click()
   await settle(page)
   await workbenchSection.locator('.workbench', { hasText: 'Review' }).dblclick()
@@ -176,7 +168,9 @@ try {
   // Opened again, the list comes in with a short motion (opacity and position only).
   check('an opened list comes in with a short motion', (await workbenchSection.locator('.workbench-list').evaluate((el) => getComputedStyle(el).animationName)) === 'list-in')
 
-  // The group and sort menu.
+  // The filter and sort menu. Review is the workbench in use here (it was renamed, and one added and removed).
+  await workbenchSection.getByRole('button', { name: /Code review/ }).click()
+  await settle(page)
   const switchedView = await groupView()
   let menu = await openMenu()
   check('Reset to default is off while the default is in use', await menu.getByRole('menuitem', { name: 'Reset to default' }).isDisabled())

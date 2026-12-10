@@ -327,7 +327,7 @@ export function Sidebar(props: {
   // What the user chose (the view, a pin, a move under another, a session added or removed) shows at once;
   // only the movement that comes of activity (what was last active) waits: while the pointer is on the list,
   // and then three seconds more, all of what changed meanwhile shown at once.
-  const orderBasis = JSON.stringify([listView, hideDetached, [...inWorkbench], listed.map((s) => [s.id, s.pinned, s.archived, s.nestedUnder, s.foldedAt])])
+  const orderBasis = JSON.stringify([listView, hideDetached, projectOrder, [...inWorkbench], listed.map((s) => [s.id, s.pinned, s.archived, s.nestedUnder, s.foldedAt])])
   const holding = sessionsPointerOver || sessionsPressed || !!rowMenu
   const orderOf = (keys: string[], rows: Map<string, string[]>) => JSON.stringify(keys.map((key) => [key, rows.get(key)]))
   const kept = shownOrder.current
