@@ -59,6 +59,9 @@ const FORK = '0a0b0c0d-1111-7222-8333-944455566678'
 const REWOUND = '0a0b0c0d-1111-7222-8333-944455566679'
 const SIDE = '0a0b0c0d-1111-7222-8333-944455566680'
 const rejectEphemeral = join(userData, 'reject-ephemeral')
+// While this is there, the conversation reads back as Codex leaves one whose turn failed (a usage
+// limit): systemError, until a turn starts again.
+const errorOnRead = join(userData, 'thread-system-error')
 const permissionMethod = 'item/permissions/requestApproval'
 const requestedAccess = {
   network: { enabled: true },
@@ -73,7 +76,7 @@ const fake = join(userData, 'fake-codex.mjs')
 const codexCommand = process.platform === 'win32' ? `node "${fake}"` : `node '${fake}'`
 writeFileSync(
   fake,
-  `import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+  `import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
@@ -147,7 +150,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       }
     } else if (m.method === 'thread/read') {
       const active = turn || existsSync(${JSON.stringify(activeOnRead)})
-      const status = m.params.threadId !== threadId ? 'notLoaded' : active ? 'active' : 'idle'
+      const status = m.params.threadId !== threadId ? 'notLoaded' : active ? 'active' : existsSync(${JSON.stringify(errorOnRead)}) ? 'systemError' : 'idle'
       out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), modelProvider: 'stand-in', status: { type: status } } } })
     } else if (m.method === 'config/read') {
       out({ id: m.id, result: { config: { mcp_servers: { sample: { enabled: true } } } } })
@@ -219,6 +222,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
     } else if (m.method === 'turn/start') {
       turn = randomUUID()
       n++
+      rmSync(${JSON.stringify(errorOnRead)}, { force: true })
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
       const lateStart = text === 'late start answer'
       const started = { id: m.id, result: { turn: { id: turn, status: 'inProgress' } } }
@@ -456,11 +460,23 @@ async function checkAdoptedHandoff() {
     // The process has exited. Do not wait for the remote debugger's close handshake.
     void browser.close().catch(() => {})
     browser = null
+    // Its last turn failed before the restart (a usage limit): Codex reads it back as systemError,
+    // and a message from another session was held for it across the restart.
+    const heldMail = '[Oyakata: a message held while its turn had failed]'
+    writeFileSync(errorOnRead, '')
+    writeFileSync(join(data, 'held-messages.json'), JSON.stringify({
+      savedAt: Date.now(),
+      messages: [{ to: caller.id, text: heldMail, id: 'held-after-error', at: Date.now() }],
+    }))
     reopened = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_KEEP_SESSIONS: '0' } })
     const page = await reopened.firstWindow()
     const dialog = page.getByRole('dialog', { name: 'Change working location' })
     const move = dialog.getByRole('button', { name: 'Move conversation' })
     await page.waitForSelector('.chat')
+    check('a message held for a conversation whose turn failed goes in once the app takes it up',
+      await until(() => sent().some((m) => m.method === 'turn/start' && m.params.threadId === THREAD &&
+        m.params.input.some((item) => item.text?.includes(heldMail))), 30000) && host() === hostPid && appServers() === starts)
+    await settled(page)
     await page.locator('.chat-list').getByText('first follow-up', { exact: true }).waitFor()
     const composer = page.locator('.composer textarea')
     await composer.press('ArrowUp')

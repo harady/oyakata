@@ -202,7 +202,12 @@ export function parseCodexRolloutLine(line: string, fallbackId = 'line'): ChatEn
     if (type === 'task_started' || type === 'turn_started') {
       return [{ kind: 'codex-turn', id: isValidVendorSessionId(payload.turn_id) ? payload.turn_id : null }]
     }
-    if (type === 'task_complete' || type === 'turn_complete') return [{ kind: 'codex-turn', id: null }]
+    if (type === 'task_complete' || type === 'turn_complete') {
+      // A turn that failed (a usage limit, say) says why in Codex's own words, with when to try again.
+      const error = str(obj(payload.error).message).trim()
+      const failed: ChatEntry[] = error ? [{ kind: 'command-output', id: `${str(payload.turn_id) || id}:error`, text: error, isError: true }] : []
+      return [{ kind: 'codex-turn', id: null }, ...failed]
+    }
     if (type === 'turn_aborted') return [{ kind: 'codex-turn', id: null }, { kind: 'notice', id: str(payload.turn_id) || id, text: 'Interrupted' }]
     return []
   }

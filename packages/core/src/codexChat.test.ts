@@ -121,6 +121,16 @@ test('web searches and interruptions', () => {
   ])
 })
 
+test('a failed turn says why in Codex\'s words; a finished one adds nothing', () => {
+  const limit = 'You have hit your usage limit. Try again at 4:38 PM.'
+  const items = read(
+    JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', turn_id: 't1', last_agent_message: null, error: { message: limit, codex_error_info: 'usage_limit_exceeded' } } }),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', turn_id: 't2', last_agent_message: 'done', error: null } }),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', turn_id: 't3', error: { message: '  ' } } }),
+  )
+  assert.deepEqual(items, [{ kind: 'command-output', id: 't1:error', text: limit, isError: true }])
+})
+
 test('a line read twice is shown once, and broken lines are skipped', () => {
   const line = item({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'hi' }] })
   const once = parseCodexRolloutLine(line, '@10')
