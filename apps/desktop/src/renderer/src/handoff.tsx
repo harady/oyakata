@@ -15,3 +15,13 @@ export async function buildHandoff(session: Session): Promise<string> {
 export function handOffTargets(vendor: VendorId) {
   return VENDORS.filter((v) => v.id !== 'shell' && !v.extra && v.id !== vendor)
 }
+
+/**
+ * Waits for the source's turn to end, so the brief has its whole last reply: a hand-off asked for
+ * while it is answering or waiting for approval goes through once it is done (at most `limitMs`;
+ * after that the conversation so far is handed over).
+ */
+export async function waitForTurnEnd(statusOf: (id: string) => string, id: string, limitMs = 10 * 60_000): Promise<void> {
+  const until = Date.now() + limitMs
+  while (['working', 'needs-approval'].includes(statusOf(id)) && Date.now() < until) await new Promise((r) => setTimeout(r, 1000))
+}

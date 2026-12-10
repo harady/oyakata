@@ -164,7 +164,7 @@ import { cycleTranscriptView, keptChatViews } from './chatViewState'
 import { addToChatDraft, insertChatReference } from './chatDraft'
 import { attachDroppedFiles } from './draftAttachments'
 import { UsageBar } from './usage'
-import { buildHandoff } from './handoff'
+import { buildHandoff, waitForTurnEnd } from './handoff'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
@@ -1077,7 +1077,9 @@ export function App() {
     },
     onResize: (splitId: string, index: number, delta: number) => changeLayout((l) => resizeSplit(l, splitId, index, delta)),
     onHandOff: async (session: Session, vendor: VendorId) => {
-      // The brief is read first, so the new session is opened with everything it needs.
+      // Asked for while it is answering, it goes through once the turn ends. The brief is read
+      // first, so the new session is opened with everything it needs.
+      await waitForTurnEnd(terminals.statusOf, session.id)
       const text = await buildHandoff(session)
       const id = newId('s')
       update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
