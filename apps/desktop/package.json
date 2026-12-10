@@ -1,15 +1,15 @@
 {
   "name": "@oyakata/desktop",
-  "version": "0.0.85",
+  "version": "0.0.86",
   "private": true,
   "description": "Oyakata desktop app",
   "license": "MIT",
   "author": "Oyakata contributors",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "node -e \"require('electron')\" && electron-vite dev",
     "build": "node ../../scripts/in-turn.mjs build electron-vite build",
-    "start": "electron-vite preview",
+    "start": "node -e \"require('electron')\" && electron-vite preview",
     "typecheck": "node ../../scripts/in-turn.mjs typecheck tsc -p tsconfig.json",
     "test": "node ../../scripts/in-turn.mjs test node --experimental-strip-types --no-warnings --test src/*.test.ts",
     "dist": "electron-vite build && electron-builder --win --publish never",

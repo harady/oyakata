@@ -70,7 +70,9 @@ export function ChatView(props: {
   const location = useMemo(() => ({
     folder: session.cwd,
     origin: workbenchId && paneId ? { workbenchId, paneId, sessionId: session.id } : undefined,
-  }), [session.cwd, session.id, workbenchId, paneId])
+    // The images a Grok Build reply names are in the conversation's own folder, not the project's.
+    grokConversation: session.vendor === 'grok' ? session.vendorSessionId : undefined,
+  }), [session.cwd, session.id, workbenchId, paneId, session.vendor, session.vendorSessionId])
   const { items, loaded, before, after, reading: readingFile, outline, landed } = useConversation(session)
   const compacting = useCompacting(session.id)
   const codexRewind = usesCodexAppServer(session) && !chatTerminal().remote

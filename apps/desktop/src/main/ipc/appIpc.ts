@@ -12,7 +12,7 @@ import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
 import { appState, keepState, savedSettings, statePath } from '../appState'
 import { saveAttachment } from '../attachments'
 import { clearUnread, setUnread } from '../attention'
-import { chatImageFile } from '../chatImages'
+import { chatImageFile, grokImageNamed } from '../chatImages'
 import { readCodexInfo } from '../chatWatch'
 import { currentClaudeNames } from '../claudeNames'
 import { cliAnswered } from '../cli'
@@ -350,6 +350,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // only shown in its folder: a link in a program's output must never start a program.
   // Returns why it could not, or '' when it did.
   // An image a tool gave, in the program the system picks (to save it, edit it, zoom in).
+  // An image a Grok Build reply names (`images/<name>`), as its address; null when its conversation holds none of that name.
+  ipcMain.handle('chat-image:grok-named', (_e, conversation: unknown, name: unknown) =>
+    typeof conversation === 'string' && typeof name === 'string' ? grokImageNamed(conversation, name) : null,
+  )
   ipcMain.handle('chat-image:open', async (_e, address: unknown) => {
     const file = chatImageFile(address)
     return file ? openLocalPath(file, { path: file, how: 'opened' }) : 'Not an image of the chat'

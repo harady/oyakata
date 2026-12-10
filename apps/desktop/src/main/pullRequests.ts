@@ -128,12 +128,12 @@ const checksRead = new Map<string, { at: number; checks: PullRequestCheck[] }>()
 const checksReading = new Map<string, Promise<PullRequestCheck[] | null>>()
 
 const GITHUB_READ_MESSAGES: Record<GitHubReadError, string> = {
-  'missing-cli': 'The GitHub CLI (gh) is needed, signed in to GitHub.',
+  'missing-cli': 'The GitHub CLI (gh) is needed, signed in to GitHub. Install it from cli.github.com, then run gh auth login.',
   authentication: 'Sign in to GitHub with the GitHub CLI first (gh auth login).',
-  forbidden: 'GitHub did not allow access.',
-  'not-found': 'GitHub could not find this resource.',
+  forbidden: 'GitHub did not allow access. Check with gh auth status that the signed-in account can reach this repository.',
+  'not-found': 'GitHub could not find this resource. It may be gone, or the signed-in account cannot see it.',
   'rate-limited': 'GitHub is limiting requests. Try again later.',
-  unreachable: 'GitHub could not be reached.',
+  unreachable: 'GitHub could not be reached. Check your internet connection, then try again.',
   failed: 'The GitHub request failed.',
 }
 

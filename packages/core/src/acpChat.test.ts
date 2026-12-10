@@ -91,3 +91,18 @@ test('the plan is one task list, kept up to date', () => {
     { text: 'Check it', status: 'pending' },
   ])
 })
+
+test('the images a tool gave are kept on its call, once it has ended', () => {
+  const call = (line: string) => {
+    const event = parseAcpLine(line)[0]!
+    assert.ok(event.kind === 'update')
+    return event.update
+  }
+  let chat: AcpChat = NEW_ACP_CHAT
+  chat = reduceAcpChat(chat, { type: 'tool-call', toolCallId: 'c1', started: true, title: 'read_file', kind: 'read', status: 'in_progress' })
+  chat = reduceAcpChat(chat, { ...call('{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed","content":[{"type":"content","content":{"type":"text","text":"a picture"}}]}}}'), images: ['oyakata-image://chat/x.jpeg'] } as never)
+  const tool = chat.items.find((i) => i.kind === 'tool')
+  assert.ok(tool && tool.kind === 'tool')
+  assert.deepEqual(tool.images, ['oyakata-image://chat/x.jpeg'])
+  assert.equal(tool.result, 'a picture')
+})

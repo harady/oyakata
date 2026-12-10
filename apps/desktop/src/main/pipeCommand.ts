@@ -61,7 +61,7 @@ export function wordsCommand(words: readonly string[], env: NodeJS.ProcessEnv, p
   const folder = dirname(program)
   if ('program' in target) return { file: join(folder, target.program), args }
   const node = isFile(join(folder, 'node.exe')) ? join(folder, 'node.exe') : findProgram('node', env, platform)
-  if (!node) throw new Error('Node.js was not found, which runs ' + program)
+  if (!node) throw new Error(`Node.js was not found, which runs ${program}. Install Node.js, then quit Oyakata completely and open it again.`)
   if (!startsItself(node, platform)) throw new Error(`${node} cannot be started without a shell, which runs ${program}`)
   return { file: node, args: [join(folder, target.script), ...args] }
 }

@@ -47,4 +47,4 @@ export function runSentence(kinds: readonly { kind: ToolKind; count: number }[])
 export const SAFE_IMAGE = /^(https?:|data:image\/(png|jpeg|gif|webp);base64,)/
 
 /** An image of the chat: a pasted one as its data, or one a tool gave as the app's address for it. */
-export const SAFE_CHAT_IMAGE = /^(data:image\/(png|jpeg|gif|webp);base64,|oyakata-image:\/\/(chat|codex)\/)/
+export const SAFE_CHAT_IMAGE = /^(data:image\/(png|jpeg|gif|webp);base64,|oyakata-image:\/\/(chat|codex|grok)\/)/

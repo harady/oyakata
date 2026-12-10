@@ -178,6 +178,7 @@ const api: OyakataApi = {
   openFile: (path, cwd, how) => ipcRenderer.invoke('file:open', path, cwd, how),
   sessionPdfUrl: (path, cwd) => ipcRenderer.invoke('file:pdf', path, cwd),
   openChatImage: (address) => ipcRenderer.invoke('chat-image:open', address),
+  grokImageNamed: (conversation, name) => ipcRenderer.invoke('chat-image:grok-named', conversation, name),
   editors: () => ipcRenderer.invoke('editors:list'),
   imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),
   chatEditorPath: (path, cwd) => ipcRenderer.invoke('file:chat-editor-path', path, cwd),
