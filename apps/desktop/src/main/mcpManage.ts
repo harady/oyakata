@@ -31,7 +31,7 @@ async function runClaude(agent: Agent, folder: string, args: string[], timeoutMs
   })
 }
 
-function failure(output: string): McpResult {
+function failure(output: string): { ok: false; error: string } {
   const text = output.replace(/\u001b\[[0-9;]*m/g, '').trim().split(/\r?\n/).filter(Boolean).slice(-3).join(' ').slice(0, 400)
   return { ok: false, error: text }
 }
