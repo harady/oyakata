@@ -40,6 +40,8 @@ export interface AgentInfo {
   context?: ContextUsage
   /** What the agent calls its conversation (an ACP agent names it as it goes). */
   title?: string
+  /** Whether the agent takes images in a prompt, when it says so (an ACP agent does in its hello). */
+  images?: boolean
 }
 
 const obj = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === 'object' ? (v as Record<string, unknown>) : undefined)

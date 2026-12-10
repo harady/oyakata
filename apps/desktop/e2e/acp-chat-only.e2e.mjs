@@ -86,7 +86,8 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
         held = null
       }
     } else if (m.method === 'session/prompt') {
-      const text = m.params.prompt.filter((p) => p.type === 'text').map((p) => p.text).join('')
+      // A file the agent can not take as a picture is named on a line above the words: only the last line is the message.
+      const text = m.params.prompt.filter((p) => p.type === 'text').map((p) => p.text).join('').split('\\n').pop()
       remember('user', text)
       update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Thinking' } })
       if (text === 'run') {
@@ -248,6 +249,22 @@ try {
   check('and its status is done again', await idle(page))
   await page.screenshot({ path: join(shotsDir, 'acp-chat-only.png') })
 
+  // The agent said in its hello that it takes no images: pasting one says so before it is sent, and
+  // the message carries the picture's path in place of a picture.
+  await box.focus()
+  await page.evaluate(() => {
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0))
+    const data = new DataTransfer()
+    data.items.add(new File([png], 'shot.png', { type: 'image/png' }))
+    document.querySelector('.composer-box textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  check('pasting an image for an agent that takes none says so', await until(async () => (await page.locator('.composer-note', { hasText: 'does not take images' }).count()) === 1))
+  await box.fill('see this')
+  await box.press('Enter')
+  const withPicture = () => sent().find((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text?.includes('see this')))
+  check('the message goes with no picture block', (await until(() => !!withPicture())) && !withPicture().params.prompt.some((p) => p.type === 'image'), JSON.stringify(withPicture()?.params.prompt.map((p) => p.type)))
+  check('and names the file instead', (withPicture()?.params.prompt ?? []).some((p) => /\.png/i.test(p.text ?? '')))
+  await idle(page)
   // A message typed while a turn runs is kept by the app: it can be cancelled, and goes when the turn ends.
   await startLongTurn('edit')
   const queuedCards = page.locator('.chat-sent-card')
@@ -319,11 +336,12 @@ try {
   check('a mid-turn message with an attachment shows as queued and does not send yet',
     !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'attached mid-turn')) &&
     (await list.locator('.chat-user', { hasText: 'attached mid-turn' }).count()) === 0)
+  const interruptedBefore = await list.locator('.chat-notice', { hasText: 'Interrupted' }).count()
   await queuedCards.filter({ hasText: 'attached mid-turn' }).locator('.chat-sent-now').click()
   check('Send now on a queued attachment message runs it next and gets its reply',
     await until(async () => (await list.innerText()).includes('Got it: attached mid-turn.')))
   check('the attachment message sent now is marked Sent now without showing Interrupted',
-    (await list.locator('.chat-notice', { hasText: 'Interrupted' }).count()) === 2 &&
+    (await list.locator('.chat-notice', { hasText: 'Interrupted' }).count()) <= interruptedBefore &&
     (await list.locator('.chat-user.sent-now', { hasText: 'attached mid-turn' }).count()) === 1)
   await idle(page)
 

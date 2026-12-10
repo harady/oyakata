@@ -1240,6 +1240,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Mention a file or folder': 'ファイルやフォルダーを指定',
   'Files and folders': 'ファイルとフォルダー',
   'Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)': '今の作業の区切りを待たずに止めて、順番待ちの文をすぐ読んでもらいます（Ctrl+Shift+Enter）',
+  '{agent} does not take images. It gets their file paths instead.': '{agent} は画像を受け取れません。代わりに画像のファイルの場所を送ります。',
   '{agent} is not running': '{agent} は動いていません',
   'Message {agent}': '{agent} へのメッセージ',
   Send: '送信',

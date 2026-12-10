@@ -28,6 +28,7 @@ import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { t } from './i18n'
 import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
+import { useAgentInfo } from './agents'
 import { changeHeld, heldOf, type HeldMessage } from './heldMessages'
 import { QueuedMessageRows } from './queuedMessageRows'
 import { recordSteer } from './steers'
@@ -101,6 +102,8 @@ export function Composer(props: {
   const keepPasteInline = useRef(false)
   const running = RUNNING.includes(status)
   const label = vendorById(session.vendor).label
+  // An agent that said in its hello that it takes no images (see acpPromptImages).
+  const noImages = useAgentInfo(session.id)?.images === false
   // Why it ended comes after the status saying that it did: drawn again when it comes.
   const [, setEndings] = useState(0)
   useEffect(() => {
@@ -703,6 +706,9 @@ export function Composer(props: {
       <div className="composer-box">
         <PickerList picker={picker} />
         <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
+        {noImages && attachments.some((a) => a.image) && (
+          <div className="composer-note ask" role="status">{t('{agent} does not take images. It gets their file paths instead.', { agent: label })}</div>
+        )}
         {!chatTerminal().remote && (
         <PlusMenu
           includeFolders={picker.includeFolders}

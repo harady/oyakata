@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { ChatEntry } from '@oyakata/core'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { ChatAttachment, ChatEntry } from '@oyakata/core'
 import { acpCancel, acpEnded, acpSend, acpStarted, acpWatch } from './main/acpSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
@@ -153,3 +156,30 @@ test('pre-open queued messages run one turn at a time, and cancelling a turn dra
   acpEnded('s_pre', terminal)
   assert.deepEqual(queuedEvents, [true, false, true, false])
 })
+
+for (const takes of [false, true]) {
+  test(`an image sent before the hello is answered is built once the agent says whether it takes images (${takes})`, () => {
+    const png = join(mkdtempSync(join(tmpdir(), 'acp-img-')), 'shot.png')
+    writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'))
+    const id = `s_img_${takes}`
+    const { terminal, sent } = fakeTerminal()
+    const feed = acpStarted(id, terminal, { cwd: '/repo', version: '0.1.0' }, {
+      onSession: () => {},
+      onStatus: () => {},
+      onInfo: () => {},
+      onCommands: () => {},
+      onQueued: () => {},
+      onFailed: (m) => assert.fail(`unexpected failure: ${m}`),
+    })
+    assert.equal(acpSend(id, 'look', [{ path: png, image: true } as ChatAttachment]), true)
+    assert.equal(sent().filter((m) => m.method === 'session/prompt').length, 0)
+    const initId = sent().find((m) => m.method === 'initialize')!.id as number
+    feed(rpc({ id: initId, result: { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: takes } } } }))
+    const newId = sent().find((m) => m.method === 'session/new')!.id as number
+    feed(rpc({ id: newId, result: { sessionId: 'acp-img' } }))
+    const prompt = (sent().find((m) => m.method === 'session/prompt')!.params as { prompt: { type: string; text?: string }[] }).prompt
+    assert.equal(prompt.some((p) => p.type === 'image'), takes)
+    assert.equal(prompt.some((p) => p.type === 'text' && p.text?.includes('shot.png')), !takes)
+    acpEnded(id, terminal)
+  })
+}
