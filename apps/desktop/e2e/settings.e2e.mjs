@@ -234,7 +234,7 @@ try {
   const added = JSON.parse(readFileSync(fakeServers, 'utf8')).find((s) => s.name === 'added-one')
   check('adding a server runs the CLI with the command kept apart from the options', added?.args.join('|') === '--scope|local|--transport|stdio|added-one|--|node|server.js|two words')
   await row('added-one').getByRole('button', { name: 'Remove' }).click()
-  await row('notes-tool').waitFor()
+  await row('added-one').waitFor({ state: 'detached' })
   check('removing one goes through the CLI too', !JSON.parse(readFileSync(fakeServers, 'utf8')).some((s) => s.name === 'added-one') && !await row('added-one').isVisible())
   await search.fill('memory usage')
   await modal.getByRole('button', { name: 'Memory usage General', exact: true }).click()
