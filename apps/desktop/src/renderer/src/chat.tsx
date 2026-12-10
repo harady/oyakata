@@ -35,6 +35,7 @@ import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
 import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, Rewind, SentNow, type RewindRequest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
+import { askAside, hasSideQuestion } from './sideQuestion'
 import { WorkingRow } from './chatWorking'
 import { Composer, RUNNING } from './chatComposer'
 import { dropHeld, holdMessage, releaseHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
@@ -333,7 +334,7 @@ export function ChatView(props: {
           </button>
         </div>
       )}
-      <QuoteOffer listRef={listRef} chatRef={chatRef} enabled={RUNNING.includes(status)} onQuote={quote} />
+      <QuoteOffer listRef={listRef} chatRef={chatRef} enabled={RUNNING.includes(status)} onQuote={quote} onAside={hasSideQuestion(session, !!chatTerminal().askCodexSideQuestion) ? (text) => { window.getSelection()?.removeAllRanges(); askAside(session.id, text) } : undefined} />
       {dropping && (
         <div className="chat-drop" aria-hidden="true">
           {t('Drop to attach')}
