@@ -903,7 +903,12 @@ try {
   // Esc in the chat stops the agent while it works (its turn goes on until stopped).
   await box.fill('busy')
   await box.press('Enter')
-  await page.waitForFunction(() => [...document.querySelectorAll('.chat-user-text')].filter((el) => el.textContent === 'busy').length === 3)
+  const busyShown = () => page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].filter((el) => el.textContent === 'busy').length)
+  if (!(await soon(async () => (await busyShown()) === 3, 30_000))) {
+    await shot('chat-27-busy-missing.png')
+    const status = await page.locator('.pane .tab.on .tab-status').first().getAttribute('title').catch(() => '')
+    throw new Error(`The third busy turn did not show: ${await busyShown()} shown; messages ${JSON.stringify(await chat.locator('.chat-user-text').allInnerTexts())}; waiting ${JSON.stringify(await chat.locator('.chat-sent-card').allInnerTexts())}; box ${JSON.stringify(await box.inputValue())}; ${status}`)
+  }
   await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   await box.press('Escape')
   const stopped = await page
