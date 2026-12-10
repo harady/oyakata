@@ -50,6 +50,8 @@ export type ClaudeStreamEvent =
   | { kind: 'compaction'; startedAt: number }
   | { kind: 'compaction-failed'; message: string }
   | { kind: 'codex-plan-mode'; enabled: boolean; error?: string }
+  /** The app allowed what Codex asked in the turn under way, as full access was chosen in it; off as the next turn starts. */
+  | { kind: 'codex-allowed'; on: boolean }
   /** The next message Claude Code predicts the person will send, offered after a turn. */
   | { kind: 'prompt-suggestion'; text: string }
   /** A new reply message started: drop the text shown while the previous one was written. */
@@ -530,9 +532,14 @@ export interface StreamingReply {
   blocks: { index: number; text: string }[]
   compactingSince?: number
   compactionError?: string
+  /** Requests were allowed for full access chosen during the turn (see codex-allowed): kept past its end. */
+  allowed?: true
 }
 
 export const NO_STREAMING_REPLY: StreamingReply = { blocks: [] }
+
+/** What of the turn's state outlives a new reply and the turn's end. */
+const lasting = (prev: StreamingReply): Pick<StreamingReply, 'allowed'> => (prev.allowed ? { allowed: true } : {})
 
 /** A reply's text is long, but never without bound: past this, the rest waits for the file. */
 export const STREAMING_REPLY_LIMIT = 200_000
@@ -541,13 +548,20 @@ export const STREAMING_REPLY_LIMIT = 200_000
 export function reduceStreamingReply(prev: StreamingReply, event: ClaudeStreamEvent): StreamingReply {
   switch (event.kind) {
     case 'compaction':
-      return { blocks: [], compactingSince: event.startedAt }
+      return { blocks: [], compactingSince: event.startedAt, ...lasting(prev) }
     case 'compaction-failed':
-      return { blocks: prev.blocks, messageId: prev.messageId, compactionError: event.message }
+      return { blocks: prev.blocks, messageId: prev.messageId, compactionError: event.message, ...lasting(prev) }
     case 'message-start':
-      return event.messageId ? { messageId: event.messageId, blocks: [] } : { blocks: [] }
+      return event.messageId ? { messageId: event.messageId, blocks: [], ...lasting(prev) } : { blocks: [], ...lasting(prev) }
     case 'turn-end':
-      return NO_STREAMING_REPLY
+      return prev.allowed ? { blocks: [], allowed: true } : NO_STREAMING_REPLY
+    case 'codex-allowed': {
+      if (event.on) return prev.allowed ? prev : { ...prev, allowed: true }
+      if (!prev.allowed) return prev
+      const next: StreamingReply = { ...prev }
+      delete next.allowed
+      return !next.blocks.length && Object.keys(next).length === 1 ? NO_STREAMING_REPLY : next
+    }
     case 'text-delta': {
       const at = prev.blocks.findIndex((b) => b.index === event.index)
       const was = at >= 0 ? prev.blocks[at]!.text : ''
