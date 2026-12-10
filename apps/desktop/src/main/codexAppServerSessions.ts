@@ -26,6 +26,7 @@ import {
   codexServerAnswerLine,
   codexServerApproval,
   codexServerDeclineLine,
+  codexThreadAtRest,
   codexThreadOptions,
   codexUserInput,
   isCodexCompactCommand,
@@ -429,7 +430,11 @@ export async function codexServerIdle(sessionId: string, threadId: string, cwd: 
   return (await readIdleThread(sessionId, s, threadId, cwd)) && idle()
 }
 
-/** Checks the live server without loading or reopening any other conversation. */
+/**
+ * Checks the live server without loading or reopening any other conversation. A conversation
+ * whose last turn failed (a usage limit, say) counts as at rest: otherwise one taken up after a
+ * restart would never be opened, and messages held for it would wait for good.
+ */
 function readIdleThread(sessionId: string, s: CodexSession, threadId: string, cwd: string): Promise<boolean> {
   return new Promise<boolean>((done) => {
     const id = s.nextId++
@@ -439,9 +444,9 @@ function readIdleThread(sessionId: string, s: CodexSession, threadId: string, cw
     }, 3000)
     s.answers.set(id, (result) => {
       clearTimeout(timer)
-      const thread = (result as { thread?: { id?: unknown; cwd?: unknown; status?: { type?: unknown } } } | undefined)?.thread
+      const thread = (result as { thread?: { id?: unknown; cwd?: unknown; status?: unknown } } | undefined)?.thread
       done(sessions.get(sessionId) === s && thread?.id === threadId &&
-        typeof thread.cwd === 'string' && sameFolder(thread.cwd, cwd) && thread.status?.type === 'idle')
+        typeof thread.cwd === 'string' && sameFolder(thread.cwd, cwd) && codexThreadAtRest(thread.status))
     })
     try {
       s.p.write(codexRequestLine(id, 'thread/read', { threadId, includeTurns: false }) + '\n')

@@ -399,6 +399,16 @@ export function codexServerDeclineLine(id: RpcId, method: string): string {
   return JSON.stringify({ id, error: { code: -32601, message: `Oyakata does not answer ${method}` } })
 }
 
+/**
+ * Whether a conversation, as the app-server reads it back (`thread/read`), is at rest: idle, or
+ * stopped by an error such as a usage limit. Codex keeps `systemError` until a turn starts again
+ * and takes a new turn in it, so a conversation left there takes messages as an idle one does.
+ */
+export function codexThreadAtRest(status: unknown): boolean {
+  const type = status && typeof status === 'object' ? (status as { type?: unknown }).type : undefined
+  return type === 'idle' || type === 'systemError'
+}
+
 /** Whether a session runs Codex through its app-server: a Codex session started as a chat with no terminal. */
 export function usesCodexAppServer(session: { vendor: string; chatOnly?: true }): boolean {
   return session.vendor === 'codex' && session.chatOnly === true
