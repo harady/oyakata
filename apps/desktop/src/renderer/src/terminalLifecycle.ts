@@ -41,7 +41,7 @@ import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted } from './terminalState'
 import type { Drawing, Entry } from './terminalTypes'
 import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
-import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill } from './terminalGoOn'
+import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { sendWhenReady } from './terminalFirstMessage'
 import { sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo } from './terminalStores'
@@ -587,6 +587,40 @@ export function startInTurn(sessions: readonly Session[]): void {
     }
     inTurnRunning = false
   })()
+}
+
+/**
+ * Starts again the sessions whose terminals ended with the session host as it was restarted (see
+ * onHostRestarted), those this window looked after, their conversations continued: one shown at
+ * once, as when the app opens, the others in turn (see startInTurn). `working`: those cut off in the
+ * middle of a turn, asked to go on. One started again meanwhile (its Restart pressed) is left as it is.
+ */
+export function startAgainAfterHostRestart(ids: readonly string[], working: readonly string[]): void {
+  noteInterrupted(working)
+  const later: Session[] = []
+  for (const id of ids) {
+    const session = sessionsSource().find((s) => s.id === id)
+    if (!session || session.archived || session.draft) continue
+    forgetResumeAgain(id)
+    restartsAfterTurn.delete(id)
+    const e = entries.get(id)
+    if (e) {
+      if (e.starting || (e.status !== 'exited' && e.status !== 'not-started')) continue
+      e.exit = undefined
+      const d = e.drawing
+      if (d) {
+        d.term.reset()
+        screenChanged(id)
+      }
+      setStatus(id, 'not-started')
+      if (d && !held.has(id) && (d.detached || (d.host.parentElement && d.host.parentElement !== currentPool()))) {
+        void start(session, e, d)
+        continue
+      }
+    }
+    later.push(session)
+  }
+  startInTurn(later)
 }
 
 /** The shells that run a setup command in place of a shell. */

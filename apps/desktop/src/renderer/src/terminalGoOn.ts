@@ -66,6 +66,18 @@ export function interruptedStill(id: string): void {
   void interruptedAtStart?.then((ids) => ids.add(id))
 }
 
+/**
+ * Sessions cut off in the middle of a turn as the session host was restarted: each is asked once to
+ * go on when it is resumed, as one cut off by the app going away is.
+ */
+export function noteInterrupted(ids: readonly string[]): void {
+  if (!ids.length) return
+  interruptedAtStart ??= window.oyakata.workingAtStart().then((ids) => new Set(ids), () => new Set<string>())
+  void interruptedAtStart.then((set) => {
+    for (const id of ids) set.add(id)
+  })
+}
+
 /** A session taken away is not continued from the last time the app went away, if it was working then. */
 export function forgetInterrupted(id: string): void {
   // (The main process forgets it from its own list once the state no longer lists it.)

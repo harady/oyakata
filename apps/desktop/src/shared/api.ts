@@ -29,6 +29,9 @@ export interface SessionResourcesSnapshot {
   processes: { id: string; pid: number }[]
 }
 
+/** The session host restarted (how many sessions it ran, each starting again), or why it was not. */
+export type HostRestartReply = { ok: true; sessions: number } | { ok: false; error: string }
+
 export const TERMINAL_WINDOW_PREFIX = 'oyakata-terminal:'
 
 export interface BrowserDownload {
@@ -479,6 +482,16 @@ export interface OyakataApi {
   /** Every running session's status (each told as it changes with onAgentStatus). */
   agentStatuses(): Promise<[string, SessionStatus][]>
   sessionResources(): Promise<SessionResourcesSnapshot>
+  /**
+   * Restarts the session host, for one that has stuck: every session it runs ends, and starts again
+   * on a new one, its conversation continued (see onHostRestarted). Resolves once the new one runs.
+   */
+  restartSessionHost(): Promise<HostRestartReply>
+  /**
+   * The session host was restarted: the sessions this window is to start again (those whose
+   * terminal it looked after), and of them those cut off in the middle of a turn, to ask to go on.
+   */
+  onHostRestarted(listener: (sessionIds: string[], working: string[]) => void): () => void
   /** Opens or closes the phone's page (see MobileStatus). */
   mobileOpen(open: boolean): Promise<MobileStatus>
   /**

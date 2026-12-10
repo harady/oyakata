@@ -69,6 +69,7 @@ test('the words core and the main process hand to a screen have a Japanese trans
     ...STAND_INS,
     ...said('./main/usage.ts', /(?:stale\('\w+', |unavailable\()'([^'\n]+)'/g),
     ...said('./main/agentCheck.ts', /detail: '([^'\n]+)'/g),
+    ...said('./main/hostRestart.ts', /error: '([^'\n]+)'/g),
   ]
   assert.deepEqual([...new Set(texts.filter((text) => !(text in ja)))].sort(), [])
 })

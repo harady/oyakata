@@ -502,6 +502,9 @@ export function App() {
     // Once, when the state is first read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded])
+  // The session host restarted (from the Resource manager): the sessions it ran that this window
+  // looked after start again, their conversations continued.
+  useEffect(() => window.oyakata.onHostRestarted((ids, working) => terminals.startAgainAfterHostRestart(ids, working)), [])
   // Started no looser than chosen: its options say what it started with.
   useEffect(() => terminals.onStartOptions((id, options) => update((s) => setLaunchOptions(s, id, options ?? {}))), [update])
   // A name given in the app also goes to the Claude Code conversation, between turns.

@@ -212,6 +212,11 @@ let changed = false
  * them to start, rather than counting as lost, until it is too old (see expireLater).
  */
 const waitsForStart = new Set<string>()
+/**
+ * Sessions the session host is restarted under (see mailHostRestarting): ending with it, they start
+ * again, so nothing held for them is lost, and their watchers keep watching.
+ */
+const restarting = new Set<string>()
 let expiry: ReturnType<typeof setTimeout> | undefined
 /** Sessions that refused a message in the middle of a turn: what waits for them goes once the turn is over. */
 const noSteer = new Set<string>()
@@ -518,6 +523,8 @@ function waitingFor(status: SessionStatus | undefined, justTyped: boolean, notNo
  * at rest. Looked at again when its status changes, and a moment later when it could not take it yet.
  */
 async function deliver(sessionId: string): Promise<boolean> {
+  // Ending with the session host, to start again: what is held waits for it (see mailHostRestarted).
+  if (restarting.has(sessionId)) return false
   const p = parts
   const queue = held.get(sessionId)
   // Nothing held, or a compaction asked to go first (`session send --compact`): it may go now; what
@@ -844,7 +851,7 @@ function tell(to: string, text: string): void {
   const receiver = parts?.state()?.sessions.find((s) => s.id === to)
   const status = parts?.status(to)
   if (!receiver || receiver.vendor === 'shell' || going) return
-  if (!waitsForStart.has(to) && (status === undefined || status === 'exited' || parts?.agentEnded(to))) return
+  if (!waitsForStart.has(to) && !restarting.has(to) && (status === undefined || status === 'exited' || parts?.agentEnded(to))) return
   held.set(to, [...(held.get(to) ?? []), { id: newMailId(), text, at: Date.now(), order: heldOrder++ }])
   keep()
   void deliver(to)
@@ -861,10 +868,16 @@ export function mailSessionStopped(sessionId: string): void {
   justCompacted.delete(sessionId)
   clearTimeout(resting.get(sessionId)?.timer)
   resting.delete(sessionId)
-  waitsForStart.delete(sessionId)
   noSteer.delete(sessionId)
   steerLater.delete(sessionId)
   letGo(sessionId)
+  // Ended with the session host, to start again: it goes on watched, and what is held waits for it.
+  // A compaction asked of it is not: it would go to a conversation started over.
+  if (restarting.has(sessionId)) {
+    if (!typing.has(sessionId)) compactionLost(sessionId)
+    return
+  }
+  waitsForStart.delete(sessionId)
   // It will not finish a turn now: its watchers are told so and let go, and what it watched is let go.
   const watchers = watches.get(sessionId)
   watches.delete(sessionId)
@@ -873,6 +886,25 @@ export function mailSessionStopped(sessionId: string): void {
   if (stopped) for (const w of watchers ?? []) tell(w, sessionWatchStoppedText(stopped))
   if (held.has(sessionId) && !typing.has(sessionId)) lost(sessionId)
   if (!typing.has(sessionId)) compactionLost(sessionId)
+}
+
+/** The session host is about to be restarted, ending these sessions, which start again (see restarting). */
+export function mailHostRestarting(sessionIds: readonly string[]): void {
+  for (const id of sessionIds) restarting.add(id)
+}
+
+/**
+ * The session host was restarted: what is held for the sessions it ran waits for each to start
+ * again, as after the app restarts (dropped, its senders told, once over an hour old).
+ */
+export function mailHostRestarted(): void {
+  const ran = [...restarting]
+  restarting.clear()
+  if (going) return
+  for (const id of ran) if (held.has(id)) waitsForStart.add(id)
+  expireLater()
+  // One started again already goes on as usual; the others wait to.
+  for (const id of ran) if (held.has(id)) void deliver(id)
 }
 
 /** Drops what was held for a session that stopped, and tells each sender, the same way. */

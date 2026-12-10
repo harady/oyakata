@@ -62,6 +62,12 @@ const api: OyakataApi = {
   workbenchesElsewhere: () => ipcRenderer.invoke('window:elsewhere'),
   agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
   sessionResources: () => ipcRenderer.invoke('session:resources'),
+  restartSessionHost: () => ipcRenderer.invoke('host:restart'),
+  onHostRestarted: (listener) => {
+    const handler = (_e: IpcRendererEvent, sessionIds: string[], working: string[]) => listener(sessionIds, working)
+    ipcRenderer.on('host:restarted', handler)
+    return () => ipcRenderer.removeListener('host:restarted', handler)
+  },
   mobileOpen: (open) => ipcRenderer.invoke('mobile:open', open),
   phoneActs: () => ipcRenderer.invoke('phone:acts'),
   phoneActDone: (n, ok, why) => ipcRenderer.send('phone:act-done', n, ok, why),

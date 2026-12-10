@@ -72,6 +72,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 ## Running in the background
 
 - The sessions' terminals, and the endpoint the agents' hooks and the `oyakata` command report to, run in a separate session host process. On Windows the host runs on a Node runtime of its own, from a copy outside the installation folder, so an update can be installed while it runs on with its sessions.
+- When the session host gets stuck, **Restart session host** in the Resource manager (☰ → View) restarts it while the app keeps running. Every session it ran stops and starts again, continuing its conversation; one cut off mid-turn is asked to carry on, and messages held for it wait for it.
 - What the sessions run, and everything it starts in turn (an agent's builds, tests and installs), runs below normal priority, and on Windows on three quarters of the processors, so that the computer stays responsive while agents work: they still use all the time the rest of the computer leaves, but a quarter of the processors is always free for the person using it. The app's own windows keep the usual priority.
 - Closing the window leaves the app running by its icon in the notification area, with its sessions, notifications and keeping awake; **Quit completely** (from the icon or the ☰ menu) ends it. Quitting while an agent works asks first. On Linux, closing the window quits.
 - Claude Code and Codex sessions resume their conversation after a restart, and one that was cut short mid-turn is asked to carry on.
