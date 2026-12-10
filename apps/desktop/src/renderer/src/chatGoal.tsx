@@ -102,7 +102,7 @@ export function GoalRow({ goal, actions, editing, onEditing, disabled }: {
         {!editing && meta && <span className="chat-goal-meta">{meta}</span>}
         {editing ? (
           <>
-            <button type="button" className="mini primary" disabled={saving || !words.trim()} onClick={() => void save()}>{t('Save')}</button>
+            <button type="button" className="mini" disabled={saving || !words.trim()} onClick={() => void save()}>{t('Save')}</button>
             <button type="button" className="mini" disabled={saving} onClick={() => onEditing(false)}>{t('Cancel')}</button>
           </>
         ) : (

@@ -182,6 +182,9 @@ try {
   check('Esc leaves it as it was', await until(async () => (await editor.count()) === 0 && (await words()) === 'Make the tests pass') && asked('thread/goal/set').length === 2)
   await button('Edit').click()
   await editor.fill('Make every test pass')
+  // Its words in a colour of their own, not that of the button behind them.
+  const readable = (name) => button(name).evaluate((b) => { const s = getComputedStyle(b); return s.color !== s.backgroundColor })
+  check('Save and Cancel can be read while editing', await readable('Save') && await readable('Cancel'))
   await shot('codex-editing')
   await editor.press('Enter')
   check('Enter gives Codex the new words, keeping how it stands', await until(async () => lastSet()?.objective === 'Make every test pass' && lastSet()?.status === undefined && (await words()) === 'Make every test pass'), JSON.stringify(lastSet()))
