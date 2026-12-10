@@ -106,7 +106,7 @@ export function startTelemetry(state: () => unknown): void {
     if (block || unreadable) return
     try {
       counts = new DailyCounts(folder, app.getVersion(), process.platform, async (batch, signal) => {
-        const response = await fetch('https://eu.i.posthog.com/batch/', {
+        const response = await fetch('https://us.i.posthog.com/batch/', {
           method: 'POST', redirect: 'error', credentials: 'omit', signal,
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: token, batch }),
         })

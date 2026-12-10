@@ -546,6 +546,8 @@ export interface OyakataApi {
   editors(): Promise<{ id: string; label: string }[]>
   /** Opens an image a tool gave (its `oyakata-image:` address) in the program the system picks; resolves to why it could not, or ''. */
   openChatImage(address: string): Promise<string>
+  /** The address of an image a Grok Build reply names (`images/<name>`) in its conversation; null when it holds none of that name. */
+  grokImageNamed(conversation: string, name: string): Promise<string | null>
   /** An image the chat names, as a data URL to show in the app; null when it cannot be shown (missing, too large). */
   imageFile(path: string, cwd?: string): Promise<string | null>
   /** The main folder of the git repository a folder is in, or null when it is in none. */

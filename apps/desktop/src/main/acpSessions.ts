@@ -37,6 +37,7 @@ import {
   parseAcpLine,
   reduceAcpChat,
   type AcpChat,
+  type AcpUpdate,
   type AcpConfigChange,
   type AgentInfo,
   type ChatAttachment,
@@ -44,6 +45,7 @@ import {
   type ChatItem,
 } from '@oyakata/core'
 import { holdStreamApproval, releaseSession } from './approvals'
+import { acpImageAddresses } from './chatImages'
 import type { Terminal } from './sessionHost'
 
 interface AcpSession {
@@ -79,6 +81,17 @@ const waitingWatchers = new Map<string, Map<string, ChatSend>>()
 const CHAT_FLUSH_MS = 150
 const IMAGE_LIMIT = 10 * 1024 * 1024
 const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
+
+/**
+ * A tool's images as addresses of the app (see chatImages.ts), so the chat never holds their data:
+ * the files an image-making tool saved them to, or else the data an image file read returned.
+ */
+function withImageAddresses(update: AcpUpdate): AcpUpdate {
+  if (update.type !== 'tool-call' || (!update.images && !update.imageFiles)) return update
+  const { images, imageFiles, ...rest } = update
+  const addresses = acpImageAddresses(imageFiles, images)
+  return addresses.length ? { ...rest, images: addresses } : rest
+}
 
 export function isAcpSession(sessionId: string): boolean {
   return sessions.has(sessionId)
@@ -215,7 +228,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
             } else if (event.update.type === 'title') {
               on.onInfo({ title: event.update.title })
             } else {
-              s.chat = reduceAcpChat(s.chat, event.update)
+              s.chat = reduceAcpChat(s.chat, withImageAddresses(event.update))
               tell(s)
             }
             break

@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, unlinkSync,
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import type { ChatEntry } from '@oyakata/core'
-import { codexHome } from './vendorHome.ts'
+import { codexHome, grokHome } from './vendorHome.ts'
 
 export const CHAT_IMAGE_SCHEME = 'oyakata-image'
 
@@ -25,6 +25,8 @@ const FILE_NAME = /^[0-9a-f]{64}\.(png|jpeg|gif|webp)$/
 /** A file Codex saved an image it made to: `<conversation id>/<name>`. */
 const CODEX_FOLDER = /^[0-9a-f-]{8,64}$/
 const CODEX_FILE = /^[\w.-]{1,128}\.(png|jpe?g|gif|webp)$/i
+/** A file Grok Build saved an image to: `sessions/<folder>/<conversation id>/images/<name>`; the folder is named by the project's path, as it is written (`c%3A%5C…`). */
+const GROK_FOLDER = /^[\w%.-]{1,400}$/
 const TYPES: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
 /** An image larger than this (as base64) is not shown. */
 const MAX_BASE64 = 40 * 1024 * 1024
@@ -103,6 +105,62 @@ export function codexImageAddress(file: string): string | null {
   return `${CHAT_IMAGE_SCHEME}://codex/${folder}/${name}`
 }
 
+/** Where Grok Build keeps its conversations. */
+function grokSessionsFolder(): string {
+  return join(grokHome(), 'sessions')
+}
+
+/**
+ * The address of a file Grok Build saved an image to, when it is one of Grok's own (in its folder
+ * of a conversation's images) and is there; null otherwise.
+ */
+export function grokImageAddress(file: string): string | null {
+  if (!file) return null
+  const [folder, conversation, images, name, ...more] = relative(grokSessionsFolder(), file).split(sep)
+  if (more.length || images !== 'images' || !folder || !conversation || !name) return null
+  if (folder === '.' || folder === '..' || !GROK_FOLDER.test(folder) || !CODEX_FOLDER.test(conversation) || !CODEX_FILE.test(name)) return null
+  if (!existsSync(join(grokSessionsFolder(), folder, conversation, 'images', name))) return null
+  return `${CHAT_IMAGE_SCHEME}://grok/${encodeURIComponent(folder)}/${conversation}/${name}`
+}
+
+/**
+ * The address of an image a Grok Build conversation holds, by the name its reply gives it
+ * (`images/<name>`: the agent names an image it made in its own folder of the conversation's
+ * images, not in the project); null when the conversation has none of that name.
+ */
+export function grokImageNamed(conversation: string, name: string): string | null {
+  if (!CODEX_FOLDER.test(conversation) || !CODEX_FILE.test(name)) return null
+  let folders: string[]
+  try {
+    folders = readdirSync(grokSessionsFolder())
+  } catch {
+    return null
+  }
+  for (const folder of folders) {
+    const address = grokImageAddress(join(grokSessionsFolder(), folder, conversation, 'images', name))
+    if (address) return address
+  }
+  return null
+}
+
+/**
+ * The addresses for the images a tool of an agent run over ACP gave: the files it saved them to
+ * (an image made), and the data it returned (an image file read, which the app keeps a file of
+ * its own for, as for the images of a conversation file).
+ */
+export function acpImageAddresses(files: readonly string[] | undefined, urls: readonly string[] | undefined): string[] {
+  const out: string[] = []
+  for (const file of files ?? []) {
+    const address = grokImageAddress(file)
+    if (address) out.push(address)
+  }
+  for (const url of urls ?? []) {
+    const address = chatImageAddress(url)
+    if (address) out.push(address)
+  }
+  return out
+}
+
 /**
  * The entries with each image a tool gave as an address rather than its data: the file the agent
  * saved it to, or else the app's own copy. One that can be neither is left out.
@@ -116,7 +174,7 @@ export function withImageAddresses(entries: ChatEntry[]): ChatEntry[] {
   })
 }
 
-/** The file behind an address: in the app's folder, or in Codex's folder of generated images. */
+/** The file behind an address: in the app's folder, or in Codex's or Grok's folder of images they made. */
 function fileOf(url: string): string | null {
   let u: URL
   try {
@@ -126,6 +184,7 @@ function fileOf(url: string): string | null {
   }
   const path = decodeURIComponent(u.pathname).replace(/^\//, '')
   if (u.host === 'chat') return folder && FILE_NAME.test(path) ? join(folder, path) : null
+  if (u.host === 'grok') return grokFileOf(u.pathname)
   if (u.host !== 'codex') return null
   const [dir, name, ...more] = path.split('/')
   if (more.length || !dir || !name || !CODEX_FOLDER.test(dir) || !CODEX_FILE.test(name)) return null
@@ -135,6 +194,28 @@ function fileOf(url: string): string | null {
   try {
     const real = realpathSync(file)
     if (dirname(dirname(real)) !== realpathSync(root) || basename(real) !== name) return null
+  } catch {
+    return null
+  }
+  return file
+}
+
+/** The file behind `/<folder>/<conversation id>/<name>` of a Grok address. */
+function grokFileOf(pathname: string): string | null {
+  let parts: string[]
+  try {
+    parts = pathname.split('/').slice(1).map(decodeURIComponent)
+  } catch {
+    return null
+  }
+  const [folder, conversation, name, ...more] = parts
+  if (more.length || !folder || !conversation || !name) return null
+  if (folder === '.' || folder === '..' || !GROK_FOLDER.test(folder) || !CODEX_FOLDER.test(conversation) || !CODEX_FILE.test(name)) return null
+  const file = join(grokSessionsFolder(), folder, conversation, 'images', name)
+  // A link that leads out of that folder is not followed.
+  try {
+    const real = realpathSync(file)
+    if (dirname(real) !== realpathSync(join(grokSessionsFolder(), folder, conversation, 'images')) || basename(real) !== name) return null
   } catch {
     return null
   }
