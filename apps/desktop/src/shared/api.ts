@@ -848,6 +848,8 @@ export interface OyakataApi {
   streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<boolean>
   /** A model, effort or permission for a running Codex chat session's next turn (see codexTurnOverrides), without starting it again. */
   codexSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): Promise<boolean>
+  /** A new model, effort or mode for a running ACP chat (see acpLiveChange), without starting it again. False when it cannot take it so. */
+  acpSetOptions(sessionId: string, change: { config: { configId: string; value: string }[]; mode?: string }): Promise<boolean>
   /** Starts a review in the same Codex chat. Null branch means uncommitted changes. */
   codexReview(sessionId: string, branch: string | null): Promise<CodexReviewResult>
   /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */

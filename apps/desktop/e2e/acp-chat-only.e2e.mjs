@@ -265,6 +265,34 @@ try {
   check('and the agent answers the queued one', await until(async () => (await list.innerText()).includes('Got it: next.')))
   await idle(page)
 
+  // Options changed in a turn: a mode the agent takes as it runs goes at once; never asking, a flag
+  // it starts with, waits for the turn to end. Neither stops the turn.
+  const runsBefore = runs().length
+  const cancels = () => sent().filter((m) => m.method === 'session/cancel').length
+  const cancelsBefore = cancels()
+  const longReplies = async () => (await list.innerText()).split('Thinking for a long while').length
+  const longBefore = await longReplies()
+  await box.fill('slow')
+  await box.press('Enter')
+  check('another long reply shows as it comes', await until(async () => (await longReplies()) > longBefore))
+  const permissionChip = page.locator('.pane .permission-chip')
+  await permissionChip.click()
+  await page.locator('.options-menu').getByRole('menuitemradio', { name: /Accept edits/ }).click()
+  check('a mode chosen in a turn goes to the agent at once', await until(() => sent().some((m) => m.method === 'session/set_mode' && m.params.modeId === 'accept-edits')), JSON.stringify(sent().slice(-3)))
+  await permissionChip.click()
+  await page.locator('.options-menu').getByRole('menuitemradio', { name: /Bypass permissions/ }).click()
+  await page.waitForTimeout(1500)
+  check('never asking, chosen in a turn, starts nothing again yet', runs().length === runsBefore && cancels() === cancelsBefore, JSON.stringify(runs().slice(runsBefore)))
+  // A message kept meanwhile goes as the turn ends, before it is started again.
+  await box.fill('kept')
+  await box.press('Enter')
+  await page.locator('.chat-sent-card', { hasText: 'kept' }).waitFor()
+  await page.locator('.composer .stop').click()
+  check('a message kept in that turn still goes to the agent', await until(async () => (await list.innerText()).includes('Got it: kept.')), JSON.stringify(sent().slice(-4).map((m) => m.method)))
+  check('once the turn has ended, it starts again never asking', await until(() => runs().slice(runsBefore).some((a) => a[0] === 'acp' && a.includes('--dangerously-skip-permissions'))), JSON.stringify(runs().slice(runsBefore)))
+  check('and goes on with its conversation', await until(() => sent().filter((m) => m.method === 'session/load' && m.params.sessionId === SESSION).length >= 1))
+  check('its status is done again', await idle(page))
+
   // From the New session page, Antigravity starts as a chat with no terminal too.
   await page.getByRole('button', { name: '＋ New session', exact: true }).click()
   const draft = page.locator('.new-page')

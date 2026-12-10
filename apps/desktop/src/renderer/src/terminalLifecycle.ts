@@ -26,6 +26,7 @@ import {
   vendorCommand,
   vendorEnv,
   type Session,
+  type SessionStatus,
   type SessionWorktree,
   childrenAfter,
   describeChild,
@@ -39,7 +40,7 @@ import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted } from './terminalState'
 import type { Drawing, Entry } from './terminalTypes'
-import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus } from './terminalStatus'
+import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
 import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill } from './terminalGoOn'
 import { sendWhenReady } from './terminalFirstMessage'
 import { sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
@@ -737,6 +738,7 @@ export function showSession(sessionId: string): void {
 export function restart(session: Session, options: { fresh?: boolean } = {}): void {
   // Started by hand: it waits for nothing.
   held.delete(session.id)
+  restartsAfterTurn.delete(session.id)
   forgetResumeAgain(session.id)
   const e = ensure(session)
   const d = openHiddenDrawing(session, e)
@@ -746,6 +748,48 @@ export function restart(session: Session, options: { fresh?: boolean } = {}): vo
   const { vendorSessionId: _forgotten, forkOf: _source, ...withoutId } = session
   void start(options.fresh ? withoutId : session, e, d)
 }
+
+/** A turn under way, or a question it asked: started again now, it would be cut off. */
+const TURN_UNDER_WAY: readonly SessionStatus[] = ['working', 'needs-approval']
+/** Sessions to start again once their turn ends, each as it was last asked for (a later change wins). */
+const restartsAfterTurn = new Map<string, Session>()
+let stopWatchingTurns: (() => void) | null = null
+
+/**
+ * Starts a session again with new options once the turn under way has ended, or now when none is:
+ * for a chat that takes them only as it starts (Grok Build's flags), so the change comes with the
+ * next turn, as a Codex chat's does, rather than stopping this one.
+ */
+export function restartAfterTurn(session: Session): void {
+  if (!TURN_UNDER_WAY.includes(statusOf(session.id))) {
+    restartsAfterTurn.delete(session.id)
+    restart(session)
+    return
+  }
+  restartsAfterTurn.set(session.id, session)
+  stopWatchingTurns ??= onStatus((id, status) => {
+    if (!restartsAfterTurn.has(id) || TURN_UNDER_WAY.includes(status)) return
+    clearTimeout(turnEndLooks.get(id))
+    // Messages kept while it worked go as the turn ends (useHeldRelease) and start the next turn:
+    // started again now, they would be lost. Looked at again a moment later, it waits for that turn.
+    turnEndLooks.set(id, setTimeout(() => {
+      turnEndLooks.delete(id)
+      const waiting = restartsAfterTurn.get(id)
+      const now = statusOf(id)
+      if (!waiting || TURN_UNDER_WAY.includes(now)) return
+      restartsAfterTurn.delete(id)
+      if (!restartsAfterTurn.size) {
+        stopWatchingTurns?.()
+        stopWatchingTurns = null
+      }
+      // Ended or stopped meanwhile: it takes the options when it is next started.
+      if (now !== 'exited' && now !== 'not-started') restart(waiting)
+    }, TURN_END_LOOK_MS))
+  })
+}
+/** How long after a turn ends the app looks again whether a kept message started the next one. */
+const TURN_END_LOOK_MS = 1500
+const turnEndLooks = new Map<string, ReturnType<typeof setTimeout>>()
 
 /**
  * Continues a terminal session's conversation as a chat with no terminal (Claude Code's stream
@@ -781,6 +825,7 @@ function emitVendorSession(sessionId: string, vendorSessionId: string): void {
 
 /** Stops the process and forgets the terminal. */
 export function dispose(sessionId: string): void {
+  restartsAfterTurn.delete(sessionId)
   window.oyakata.kill(sessionId)
   forgetTerminal(sessionId)
 }

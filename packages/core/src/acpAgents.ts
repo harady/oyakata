@@ -79,6 +79,57 @@ export function acpSessionConfig(vendor: VendorId, options?: LaunchOptions): Acp
   return changes
 }
 
+/** What a running ACP chat is told when its options change, instead of being started again. */
+export interface AcpLiveChange {
+  /** `session/set_config_option` for each, in order: the model, then the effort. */
+  config: AcpConfigChange[]
+  /** `session/set_mode`, when the permission mode changed. */
+  mode?: string
+}
+
+/**
+ * How a running ACP chat takes a change of its options as it runs; null when it can only be started
+ * again with them. Antigravity takes its model and effort as config options and its permission
+ * modes as session modes (both are what it is given as it opens, above), so any change among those
+ * goes at once. Never asking is a flag it starts with, so going to it or from it starts it again,
+ * as does clearing the model or the effort (its own default is not one it names). Grok Build takes
+ * all of them as flags only.
+ */
+export function acpLiveChange(vendor: VendorId, before: LaunchOptions | undefined, after: LaunchOptions | undefined): AcpLiveChange | null {
+  const ids = ACP_CONFIG[vendor]
+  if (!ids) return null
+  const a = before ?? {}
+  const b = after ?? {}
+  const change: AcpLiveChange = { config: [] }
+  if ((a.model ?? '') !== (b.model ?? '')) {
+    if (!b.model) return null
+    change.config.push({ configId: ids.model, value: b.model })
+  }
+  if ((a.effort ?? '') !== (b.effort ?? '')) {
+    if (!b.effort) return null
+    change.config.push({ configId: ids.effort, value: b.effort })
+  }
+  if ((a.permission ?? '') !== (b.permission ?? '')) {
+    if (a.permission === 'bypassPermissions' || b.permission === 'bypassPermissions') return null
+    // No mode chosen is the one it starts in, which asks.
+    const mode = b.permission ? acpSessionMode(vendor, b.permission) : 'default'
+    if (!mode) return null
+    change.mode = mode
+  }
+  return change
+}
+
+/** The config option IDs a running ACP chat may be told (see acpLiveChange), to check what the page asks for. */
+export function acpLiveConfigIds(vendor: VendorId): readonly string[] {
+  const ids = ACP_CONFIG[vendor]
+  return ids ? [ids.model, ids.effort] : []
+}
+
+/** The session modes a running ACP chat may be told (see acpLiveChange). */
+export function acpLiveModes(vendor: VendorId): readonly string[] {
+  return vendor === 'antigravity' ? ['default', 'accept-edits', 'auto', 'plan'] : []
+}
+
 /** The permission modes a chat of an ACP agent can really carry; one not listed here carries any. */
 const ACP_PERMISSIONS: Partial<Record<VendorId, readonly string[]>> = {
   // Never asking is its flag, the others a session mode (acpSessionMode); it also asks by default.

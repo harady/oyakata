@@ -39,6 +39,7 @@ import {
   type AcpChat,
   type AcpUpdate,
   type AcpConfigChange,
+  type AcpLiveChange,
   type AgentInfo,
   type ChatAttachment,
   type ChatEntry,
@@ -299,6 +300,27 @@ export function acpSend(sessionId: string, text: string, attachments: readonly C
   const shown = images.filter((x): x is string => x !== null)
   if (!body && !shown.length) return false
   prompt(sessionId, body, shown)
+  return true
+}
+
+/**
+ * Tells the running chat a new model, effort or permission mode (see acpLiveChange), so it is not
+ * started again: one under way goes on. False when it is not running or its session is not open
+ * yet, for the page to start it again instead.
+ */
+export function acpSetOptions(sessionId: string, change: AcpLiveChange): boolean {
+  const s = sessions.get(sessionId)
+  if (!s || !s.acpSessionId) return false
+  const acpSessionId = s.acpSessionId
+  const ask = (line: (id: number) => string) => {
+    const id = s.nextId++
+    // An answer that refuses one is let be, as when it opens: the session goes on with what it has.
+    s.answers.set(id, () => {})
+    s.p.write(line(id) + '\n')
+  }
+  for (const c of change.config) ask((id) => acpSetConfigLine(id, acpSessionId, c.configId, c.value))
+  const mode = change.mode
+  if (mode) ask((id) => acpSetModeLine(id, acpSessionId, mode))
   return true
 }
 
