@@ -102,8 +102,8 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
         await reply(m.id, 'Drew it.')
       } else if (text === 'refuse') {
         out({ id: m.id, error: { code: -32603, message: 'Internal error', data: 'API error (status 403 Forbidden): permission-denied' } })
-      } else if (text === 'slow') {
-        update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Thinking for a long while' } })
+      } else if (text.startsWith('slow ')) {
+        update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Thinking about ' + text } })
         const promptId = m.id
         const timer = setTimeout(() => {}, 600_000)
         held = { stop: () => (clearTimeout(timer), out({ id: promptId, result: { stopReason: 'cancelled' } })) }
@@ -235,24 +235,21 @@ try {
   await page.waitForTimeout(9000)
   check('and is not marked as not delivered', (await page.getByText('Not delivered?').count()) === 0 && (await page.locator('.chat-user', { hasText: 'after refusal' }).count()) === 1)
 
-  await box.fill('slow')
-  await box.press('Enter')
-  check('a long reply shows as it comes', await until(async () => (await list.innerText()).includes('Thinking for a long while')))
+  const startLongTurn = async (label) => {
+    const prompt = 'slow ' + label
+    await box.fill(prompt)
+    await box.press('Enter')
+    check('the long reply is visible for ' + label, await until(async () => (await list.innerText()).includes('Thinking about ' + prompt)))
+  }
+  await startLongTurn('cancel')
   await page.locator('.composer .stop').click()
   check('Stop cancels the turn', await until(() => sent().some((m) => m.method === 'session/cancel' && m.params.sessionId === SESSION)))
   check('which shows as interrupted', await until(async () => (await list.innerText()).includes('Interrupted')))
   check('and its status is done again', await idle(page))
   await page.screenshot({ path: join(shotsDir, 'acp-chat-only.png') })
 
-  const longReplies = async () => (await list.innerText()).split('Thinking for a long while').length
-  const startLongTurn = async () => {
-    const before = await longReplies()
-    await box.fill('slow')
-    await box.press('Enter')
-    check('a new long turn is active', await until(async () => (await longReplies()) > before))
-  }
   // A message typed while a turn runs is kept by the app: it can be cancelled, and goes when the turn ends.
-  await startLongTurn()
+  await startLongTurn('edit')
   const queuedCards = page.locator('.chat-sent-card')
   await box.fill('dropme')
   await box.press('Enter')
@@ -286,7 +283,7 @@ try {
   await idle(page)
 
   // Two messages queued mid-turn go one turn at a time, and a mid-turn attachment queues without splitting the reply.
-  await startLongTurn()
+  await startLongTurn('sequence')
   await box.fill('queued one')
   await box.press('Enter')
   await box.fill('queued two')
@@ -309,7 +306,7 @@ try {
   await idle(page)
 
   // A message with an image attached mid-turn queues behind the running turn instead of splitting it.
-  await startLongTurn()
+  await startLongTurn('attachment')
   await page.evaluate((b64) => {
     const dt = new DataTransfer()
     dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'mid.png', { type: 'image/png' }))
@@ -335,10 +332,7 @@ try {
   const runsBefore = runs().length
   const cancels = () => sent().filter((m) => m.method === 'session/cancel').length
   const cancelsBefore = cancels()
-  const longBefore = await longReplies()
-  await box.fill('slow')
-  await box.press('Enter')
-  check('another long reply shows as it comes', await until(async () => (await longReplies()) > longBefore))
+  await startLongTurn('options')
   const permissionChip = page.locator('.pane .permission-chip')
   await permissionChip.click()
   await page.locator('.options-menu').getByRole('menuitemradio', { name: /Accept edits/ }).click()

@@ -21,21 +21,25 @@ export function QueuedMessageRows<T extends { id: number; text: string; attachme
     const { id, text } = entry
     const files = entry.attachments?.length ?? 0
     return (
-      <li key={id} className={held ? 'chat-sent-card' : undefined}>
+      <li key={id} className={held ? 'queued-message-row chat-sent-card' : 'queued-message-row'}>
         {held && <span className="chat-sent-state">{t('Queued')}</span>}
         {editing?.id === id ? (
           <>
             <textarea autoFocus aria-label={t('Edit queued message')} value={editing.text} onChange={(e) => setEditing({ id, text: e.target.value })} />
-            <button className="mini" onClick={() => setEditing(null)}>{t('Cancel')}</button>
-            <button className="mini" disabled={!editing.text.trim() && !files} onClick={() => void save(editing)}>{t('Save')}</button>
+            <span className="queued-message-actions">
+              <button className="mini" onClick={() => setEditing(null)}>{t('Cancel')}</button>
+              <button className="mini" disabled={!editing.text.trim() && !files} onClick={() => void save(editing)}>{t('Save')}</button>
+            </span>
           </>
         ) : (
           <>
             <span className={held ? 'chat-sent-text' : 'codex-follow-up-text'} title={text}>{text || t('Attachments')}{files ? ` (${files})` : ''}</span>
-            <button className="mini" onClick={() => setEditing({ id, text })}>{t('Edit')}</button>
-            <button className="mini" aria-label={t('Move queued message up')} title={t('Move queued message up')} disabled={index === 0} onClick={() => void onChange({ kind: 'move', id, by: -1 })}>↑</button>
-            <button className="mini" aria-label={t('Move queued message down')} title={t('Move queued message down')} disabled={index === entries.length - 1} onClick={() => void onChange({ kind: 'move', id, by: 1 })}>↓</button>
-            {actions(entry, index)}
+            <span className="queued-message-actions">
+              <button className="mini" onClick={() => setEditing({ id, text })}>{t('Edit')}</button>
+              <button className="mini" aria-label={t('Move queued message up')} title={t('Move queued message up')} disabled={index === 0} onClick={() => void onChange({ kind: 'move', id, by: -1 })}>↑</button>
+              <button className="mini" aria-label={t('Move queued message down')} title={t('Move queued message down')} disabled={index === entries.length - 1} onClick={() => void onChange({ kind: 'move', id, by: 1 })}>↓</button>
+              {actions(entry, index)}
+            </span>
           </>
         )}
       </li>
