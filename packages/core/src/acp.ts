@@ -34,6 +34,10 @@ export type AcpUpdate =
       /** The files it touches. */
       paths?: string[]
       diffs?: { path: string; oldText?: string; newText: string }[]
+      /** Images its result holds (an image file read), as data URLs. */
+      images?: string[]
+      /** Files it saved images to (an image made), when it says. */
+      imageFiles?: string[]
       rawInput?: unknown
     }
   | { type: 'plan'; entries: { content: string; status: 'pending' | 'in_progress' | 'completed' }[] }
@@ -66,6 +70,18 @@ const rpcIdOf = (v: unknown): RpcId | undefined => (typeof v === 'number' && Num
 const TOOL_STATUSES = new Set(['pending', 'in_progress', 'completed', 'failed'])
 const PLAN_STATUSES = new Set(['pending', 'in_progress', 'completed'])
 
+/**
+ * An agent's error text. A refused turn often comes back as a bare "Internal error" with the real reason in
+ * `data` (a string, or an object with a message), so add that, unless it only repeats the message.
+ */
+export function acpErrorText(error: Record<string, unknown>): string {
+  const message = str(error.message) ?? 'Failed'
+  const data = error.data
+  const detail = (str(data) ?? (isRecord(data) ? (str(data.message) ?? str(data.error) ?? str(data.details)) : undefined))?.trim()
+  if (!detail || message.includes(detail)) return message
+  return `${message}: ${detail.slice(0, 500)}`
+}
+
 /** Reads one line from an ACP agent. Lines the app has no use for give nothing. */
 export function parseAcpLine(line: string): AcpEvent[] {
   if (!line || line.length > MAX_LINE) return []
@@ -80,7 +96,7 @@ export function parseAcpLine(line: string): AcpEvent[] {
   const id = rpcIdOf(o.id)
   if (!method) {
     if (id === undefined) return []
-    const error = isRecord(o.error) ? (str(o.error.message) ?? 'Failed') : undefined
+    const error = isRecord(o.error) ? acpErrorText(o.error) : undefined
     return [error !== undefined ? { kind: 'response', id, error } : { kind: 'response', id, result: o.result }]
   }
   const params = isRecord(o.params) ? o.params : {}
@@ -135,6 +151,13 @@ function blockImage(block: unknown): string | undefined {
   return data && type && /^image\/(png|jpeg|gif|webp)$/.test(type) ? `data:${type};base64,${data}` : undefined
 }
 
+/** The files an image-making tool says it saved (Grok Build's `ImageGen` and `ImageEdit` results give `path`). */
+function madeImageFiles(rawOutput: unknown): string[] {
+  if (!isRecord(rawOutput) || (rawOutput.type !== 'ImageGen' && rawOutput.type !== 'ImageEdit')) return []
+  const path = str(rawOutput.path)
+  return path ? [path] : []
+}
+
 function sessionUpdate(u: Record<string, unknown>): AcpUpdate | null {
   switch (u.sessionUpdate) {
     case 'user_message_chunk':
@@ -158,6 +181,8 @@ function sessionUpdate(u: Record<string, unknown>): AcpUpdate | null {
         const newText = str(c.newText)
         return c.type === 'diff' && path && newText !== undefined ? [{ path, newText, ...(str(c.oldText) !== undefined ? { oldText: str(c.oldText)! } : {}) }] : []
       })
+      const images = content.flatMap((c) => (c.type === 'content' ? [blockImage(c.content)].filter((t): t is string => !!t) : []))
+      const imageFiles = madeImageFiles(u.rawOutput)
       const paths = (Array.isArray(u.locations) ? u.locations : []).filter(isRecord).flatMap((l) => (str(l.path) ? [str(l.path)!] : []))
       const status = str(u.status)
       const title = str(u.title)
@@ -172,6 +197,8 @@ function sessionUpdate(u: Record<string, unknown>): AcpUpdate | null {
         ...(texts.length ? { text: texts.join('\n') } : {}),
         ...(paths.length ? { paths } : {}),
         ...(diffs.length ? { diffs } : {}),
+        ...(images.length ? { images } : {}),
+        ...(imageFiles.length ? { imageFiles } : {}),
         ...(u.rawInput !== undefined ? { rawInput: u.rawInput } : {}),
       }
     }

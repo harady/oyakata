@@ -6,7 +6,7 @@ Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one wind
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> **Status:** early preview (v0.0.83). Windows, with an experimental Linux build; macOS is planned.
+> **Status:** early preview (v0.0.86). Windows, with an experimental Linux build; macOS is planned.
 
 [Download for Windows or Linux](https://github.com/harady/oyakata/releases/latest) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
 
@@ -80,7 +80,7 @@ Oyakata starts each agent's official CLI in the session's folder, unmodified. Yo
 
 To know what an agent is doing, Oyakata gives each Claude Code and Codex session hooks of its own on the command line, so your settings files are not changed. For Grok Build, it reads the record Grok keeps of each conversation, and puts nothing in Grok's settings. [How agents are run](docs/how-agents-run.md) has the details, and how to resume conversations from your shell.
 
-A release built to send usage counts shares a few daily counts by default, such as how many agents of each kind started and how many times something failed. Each record also carries the app's version, the OS family and a random ID made for this installation. They never include your prompts, replies, files, paths or names. Turn them off in **Settings → General → Privacy**; [Usage counts](docs/telemetry.md) lists exactly what is sent.
+A release built to send usage counts shares a few daily counts by default, such as how many agents of each kind started and how many times something failed. Each record also carries the app's version, the OS family and a random ID made for this installation. A new installation also says once, at its first start, that it was installed, and an app in use says so at most once an hour. What the first start sends leaves before you can reach the switch in Settings; to send nothing at all, set `DO_NOT_TRACK=1` before the first start. When it sends, PostHog receives the connection's IP address and works out an approximate location from it (country, region, city and the like). They never include your prompts, replies, files, paths or names. Turn them off in **Settings → General → Privacy**; [Usage counts](docs/telemetry.md) lists exactly what is sent.
 
 ## Documentation
 
@@ -98,7 +98,7 @@ A release built to send usage counts shares a few daily counts by default, such 
 
 ## Development
 
-Requirements: Node.js 22 or later and pnpm 10.
+Requirements: Git, Node.js 22.15 or later and pnpm 10.
 
 ```bash
 pnpm install

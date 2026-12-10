@@ -431,6 +431,8 @@ export interface OyakataApi {
   languageOverride: string
   appInfo(): Promise<AppInfo>
   telemetryBlock(): Promise<'environment' | 'build' | null>
+  /** Counts a use of a feature that only the window knows about (docs/telemetry.md). */
+  countFeature(feature: 'handoff' | 'changes' | 'jump' | 'search'): void
   updateStatus(): Promise<UpdateStatus>
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
   /** Whether the window is maximized, and when that changes (for the maximize button Linux's top bar draws). */
@@ -544,6 +546,8 @@ export interface OyakataApi {
   editors(): Promise<{ id: string; label: string }[]>
   /** Opens an image a tool gave (its `oyakata-image:` address) in the program the system picks; resolves to why it could not, or ''. */
   openChatImage(address: string): Promise<string>
+  /** The address of an image a Grok Build reply names (`images/<name>`) in its conversation; null when it holds none of that name. */
+  grokImageNamed(conversation: string, name: string): Promise<string | null>
   /** An image the chat names, as a data URL to show in the app; null when it cannot be shown (missing, too large). */
   imageFile(path: string, cwd?: string): Promise<string | null>
   /** The main folder of the git repository a folder is in, or null when it is in none. */
@@ -726,6 +730,12 @@ export interface OyakataApi {
    * while apart, with room on the computer, one a window shows first).
    */
   goOnTurn(sessionId: string, shown: boolean, since?: number): Promise<boolean>
+  /**
+   * Asked again and again before the next agent of those started in turn starts (`since`: when
+   * the window began to wait): true lets it start, decided for every window together (one at a
+   * time, a while apart, with room on the computer).
+   */
+  startTurn(sessionId: string, since: number): Promise<boolean>
   /** The sessions the window shows in its panes: those the person can see are read (see main/attention.ts). */
   setShownSessions(sessionIds: string[]): void
   /** Unsaved file edits and writes still in progress in this window. */

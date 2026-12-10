@@ -28,6 +28,7 @@ import { isValidVendorSessionId } from './resume.ts'
 import { vendorSupports } from './vendorAbilities.ts'
 import { claudeTaskAgentText, claudeTaskShellFile, claudeTaskSystemEvents, type ClaudeTaskEvent } from './claudeTasks.ts'
 import { commandWords } from './pipeCommand.ts'
+import { claudePermissionFromHook } from './agentInfo.ts'
 import { opensOwnScreen, type CommandItem } from './composerPicker.ts'
 
 /** What one line of Claude Code's stream-json output says, as far as the app needs. */
@@ -618,7 +619,7 @@ export function claudeStreamPlan(session: Session, newId: string): { start: Clau
 // Claude Code gives up a resume into a worktree it could not check just then (on a busy computer,
 // say), keeps the conversation as it was, and says to run it again.
 const RESUME_NOT_CHECKED = /could not verify worktree .+ for this resume, so the resume was aborted/
-const RESUME_AGAIN_MS = [5_000, 15_000, 45_000]
+const RESUME_AGAIN_MS = [5_000, 15_000, 45_000, 120_000, 300_000]
 
 /**
  * How long to wait before starting a chat again after its process ended saying `error`, having
@@ -654,6 +655,22 @@ export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRe
   if (answer.behavior !== 'allow') return claudeDenyLine(ask.requestId, 'The user declined this in Oyakata.')
   const picked = answer.suggestion === undefined ? undefined : request.suggestions[answer.suggestion]
   return controlAnswer(ask.requestId, { behavior: 'allow', updatedInput: ask.input, ...(picked ? { updatedPermissions: [picked.update] } : {}) })
+}
+
+/**
+ * The permission mode an answer puts the session in, as one of its permission choices: a plan
+ * approved in a mode, or one of the agent's suggestions that sets the mode ("Yes, and auto-accept
+ * edits"). Undefined when the answer leaves the mode as it is.
+ */
+export function claudeStreamAnswerMode(ask: ClaudeStreamAsk, request: ApprovalRequest, answer: ApprovalAnswer | null): string | undefined {
+  let mode: unknown
+  if (ask.kind === 'plan' && answer?.behavior === 'plan' && answer.approve) mode = answer.mode
+  else if (ask.kind === 'permission' && answer?.behavior === 'allow' && answer.suggestion !== undefined) {
+    const update = request.suggestions[answer.suggestion]?.update
+    if (update?.type === 'setMode') mode = update.mode
+  }
+  // As the answer line takes it (see claudePlanAnswerLine).
+  return typeof mode === 'string' && /^[A-Za-z]{1,40}$/.test(mode) ? claudePermissionFromHook(mode) : undefined
 }
 
 // --- What a terminal's status line would say ---

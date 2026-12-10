@@ -4,6 +4,7 @@ import { cleanCommand, hasLaunchOptions, type VendorId } from '@oyakata/core'
 import { checkAgent, defaultPermission, findCommands } from '../agentCheck'
 import { isTestRun } from '../hiddenRun'
 import { isFullPath } from '../pathChecks'
+import { noteUsage } from '../telemetry'
 import { refreshWindowsPath } from '../windowsPath'
 
 export function registerAgentCheckIpc(ipcMain: IpcMain): void {
@@ -14,7 +15,9 @@ export function registerAgentCheckIpc(ipcMain: IpcMain): void {
     if (force === true && process.platform === 'win32' && !isTestRun()) await refreshWindowsPath()
     if (!hasLaunchOptions(vendor)) return { vendor, command: '', installed: null, signIn: 'unknown', models: [], defaults: {} }
     const folder = isFullPath(cwd) ? cwd : undefined
-    return checkAgent(vendor, cleanCommand(command) ?? '', force, folder, light === true)
+    const checked = await checkAgent(vendor, cleanCommand(command) ?? '', force, folder, light === true)
+    if (checked.installed) noteUsage('setup_step', 'agent_found')
+    return checked
   })
   // Where a terminal for setting an agent up starts when no folder is chosen yet.
   ipcMain.handle('agent:home-folder', () => homedir())

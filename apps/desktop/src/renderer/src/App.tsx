@@ -85,6 +85,7 @@ import {
   unreadCount,
   withAttentionMarks,
   followAgentChange,
+  VENDOR_DEFAULT_PERMISSION,
   cycleTab,
   moveTab,
   paneHolding,
@@ -224,6 +225,13 @@ export function App() {
   }, [drag])
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
   const side = useSide()
+  // Counted when the changes are brought up, not when the app opens with them already shown.
+  const changesShown = side.open && side.tab === 'changes'
+  const changesWereShown = useRef(changesShown)
+  useEffect(() => {
+    if (changesShown && !changesWereShown.current) window.oyakata.countFeature('changes')
+    changesWereShown.current = changesShown
+  }, [changesShown])
   // Files opened by a single press in the list, only looked at: the next one opens in their place.
   const [previewFiles, setPreviewFiles] = useState<ReadonlySet<string>>(new Set())
   const [editorJump, setEditorJump] = useState<EditorJump | null>(null)
@@ -243,6 +251,10 @@ export function App() {
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | 'contents' | 'activity' | 'resources' | null>(null)
   const [paletteQuery, setPaletteQuery] = useState('')
   const closePalette = () => { setPaletteQuery(''); setOverlay(null) }
+  useEffect(() => {
+    if (overlay === 'jump') window.oyakata.countFeature('jump')
+    else if (overlay === 'files' || overlay === 'contents') window.oyakata.countFeature('search')
+  }, [overlay])
   // A notification was clicked: show its session (set below, once the state is loaded).
   const showSessionRef = useRef<(id: string, highlight?: boolean) => void>(() => {})
   // A session to show (a notification clicked, a conversation opened from the command line), until
@@ -500,7 +512,8 @@ export function App() {
       terminals.onInfo((id, info, before) => {
         if (!info) return
         const session = stateRef.current?.sessions.find((s) => s.id === id)
-        const next = session ? followAgentChange(session.launch, before, info) : null
+        // With Default chosen, the agent saying its own default mode leaves it Default.
+        const next = session ? followAgentChange(session.launch, before, info, VENDOR_DEFAULT_PERMISSION[session.vendor]) : null
         if (next) update((s) => setLaunchOptions(s, id, next))
       }),
     [update],
@@ -619,6 +632,19 @@ export function App() {
       if (box && !box.disabled) box.focus()
       else terminals.focusSession(id)
     }, 0)
+  /**
+   * Closing the tab the keyboard was on takes the keyboard with it. It goes to the message box of
+   * the chat the pane shows then, unless it was put somewhere else meanwhile.
+   */
+  const keyboardToFocusedPane = () =>
+    setTimeout(() => {
+      const now = document.activeElement
+      if (now && now !== document.body) return
+      const boxes = document.querySelectorAll<HTMLTextAreaElement>('.pane.focused .chat .composer-box textarea')
+      for (const box of boxes) {
+        if (!box.disabled && box.getClientRects().length > 0) return box.focus()
+      }
+    }, 50)
   const tabKind = (id: string) => {
     if (isFileTab(id)) return 'file'
     if (isHtmlPreviewTab(id)) return 'preview'
@@ -864,6 +890,10 @@ export function App() {
     })
     const holder = paneHolding(activeWorkbench(opened.state).layout, opened.session.id)
     if (holder) setFocusedPaneId(holder.id)
+    // The page of a draft already open is shown again, not made again, so it does not take the
+    // keyboard by itself: it goes to its message box, as it does when the page is new.
+    const draftId = opened.session.id
+    setTimeout(() => document.querySelector<HTMLTextAreaElement>(`.new-page[data-session-id="${CSS.escape(draftId)}"] textarea`)?.focus(), 0)
   }
   openNewRef.current = openNew
   const folders = recentFolders(state.sessions)
@@ -1025,6 +1055,7 @@ export function App() {
       const id = newId('s')
       update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
       terminals.sendWhenReady(id, text)
+      window.oyakata.countFeature('handoff')
     },
     // In its own terminal where it has one; else in a shell beside its chat.
     onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),
@@ -1365,6 +1396,7 @@ export function App() {
       if (!shownSession) return
       if (shownSession.draft) update((s) => removeSession(s, shownSession.id))
       else changeLayout((l) => closeTab(l, focusedId, shownSession.id))
+      keyboardToFocusedPane()
     },
     closeEditorTabs: () => {
       if (panesOf(wb.layout).some((p) => tabsOf(p).some(isFileTab))) return closeFromLayout(closeEditorTabs)

@@ -13,6 +13,7 @@
 
 import { nextStatusState, readAgentEndedMark, type SessionStatus, type StatusEvent } from '@oyakata/core'
 import type { AgentEvent, StatusSource } from './api'
+import { awakeTimeout } from './awakeTimer'
 import { TranscriptWork, type BackgroundWork } from './backgroundWork'
 
 /** A session's status, and what it is read from. */
@@ -21,7 +22,10 @@ export interface TrackedStatus {
   source: StatusSource
 }
 
-/** Estimated from activity: how long the output stays still after a prompt before the agent counts as done. */
+/**
+ * Estimated from activity: how long the output stays still after a prompt before the agent counts as
+ * done. Awake time (see awakeTimer.ts): an agent the computer slept with is not done for that.
+ */
 export const QUIET_AFTER_MS = 4000
 /** Working in the background: how often it is looked at again whether that work goes on. */
 export const BACKGROUND_LOOK_MS = 3000
@@ -31,7 +35,7 @@ type State = { status: SessionStatus; beforeSubagentAsked?: SessionStatus }
 export class StatusTracker {
   private state: State = { status: 'not-started' }
   private source: StatusSource
-  private quietTimer: ReturnType<typeof setTimeout> | null = null
+  private stopQuiet: (() => void) | null = null
   private backgroundTimer: ReturnType<typeof setInterval> | null = null
   /** The end of the last output, where the mark that the agent ended may have been cut in two. */
   private markTail = ''
@@ -145,14 +149,14 @@ export class StatusTracker {
 
   private armQuiet(): void {
     this.clearQuiet()
-    this.quietTimer = setTimeout(() => {
-      this.quietTimer = null
+    this.stopQuiet = awakeTimeout(() => {
+      this.stopQuiet = null
       this.apply({ kind: 'activity', activity: 'quiet' })
     }, QUIET_AFTER_MS)
   }
 
   private clearQuiet(): void {
-    if (this.quietTimer) clearTimeout(this.quietTimer)
-    this.quietTimer = null
+    this.stopQuiet?.()
+    this.stopQuiet = null
   }
 }

@@ -15,8 +15,9 @@ import {
   type SessionStatus,
 } from './index.ts'
 
-const NOW = Date.UTC(2026, 10, 28, 12)
-const TODAY = Date.UTC(2026, 10, 28)
+// Local times: the date groups follow the computer's calendar.
+const NOW = new Date(2026, 10, 28, 12).getTime()
+const TODAY = new Date(2026, 10, 28).getTime()
 const HOUR = 3600_000
 
 function s(id: string, cwd: string, createdAt: number, extra: Partial<Session> = {}): Session {

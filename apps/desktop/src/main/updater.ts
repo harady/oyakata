@@ -24,6 +24,9 @@
 //   copy that quit with an update downloaded would replace the installed app.
 // - OYAKATA_UPDATE_URL points the check at another server that serves
 //   electron-builder's `latest.yml` and installer (for testing or self-hosting).
+// - OYAKATA_UPDATE_GITHUB_URL points the GitHub Releases check at a server on this computer that
+//   answers as GitHub does (its releases feed, its latest release, its downloads), to try the
+//   whole way an update comes from GitHub Releases without publishing one. Loopback only.
 
 import { app } from 'electron'
 import type { AppUpdater } from 'electron-updater'
@@ -34,6 +37,8 @@ import { join } from 'node:path'
 import { isLocalHost } from '@oyakata/core'
 import type { UpdateStatus } from '../shared/api'
 import { updateFileAsked } from './updateFolderFiles'
+import { githubStandIn } from './updateSource'
+import { endWhenSilent } from './updateTimeout'
 import { mayCheck, onAvailable, onDownloaded, onFailed, onNothingNewer, onProgress, whileChecking } from './updateState'
 
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000
@@ -127,7 +132,7 @@ function shortReason(err: unknown): string {
   if (/ENOENT|404|Cannot find/i.test(text)) {
     return sourceFolder() ? 'No update files in the update folder yet.' : 'No release found.'
   }
-  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|net::/i.test(text)) return 'Could not reach the update server. Check your internet connection, then check for updates again.'
+  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|timed out|net::/i.test(text)) return 'Could not reach the update server. Check your internet connection, then check for updates again.'
   return (text.split('\n')[0] ?? '').slice(0, 200)
 }
 
@@ -178,6 +183,9 @@ async function loadUpdater(): Promise<AppUpdater> {
   const imported = await import('electron-updater')
   const { autoUpdater } = imported.default ?? imported
   autoUpdater.autoDownload = true
+  // Its own limit on a silent server never starts under Electron (see updateTimeout.ts).
+  const { httpExecutor } = autoUpdater as unknown as { httpExecutor?: object }
+  if (httpExecutor) Object.assign(httpExecutor, { addTimeOutHandler: endWhenSilent })
   // Only the full installer is built. Left unsaid, every download is warned about.
   autoUpdater.disableWebInstaller = true
   autoUpdater.autoInstallOnAppQuit = installOnQuit && !isTestRun
@@ -206,7 +214,7 @@ async function useSource(autoUpdater: AppUpdater): Promise<void> {
   else {
     closeFolderServer()
     // The same place as `publish` in electron-builder.yml.
-    autoUpdater.setFeedURL({ provider: 'github', owner: 'harady', repo: 'oyakata', releaseType: 'release' })
+    autoUpdater.setFeedURL({ provider: 'github', owner: 'harady', repo: 'oyakata', releaseType: 'release', ...githubStandIn(process.env.OYAKATA_UPDATE_GITHUB_URL) })
   }
 }
 

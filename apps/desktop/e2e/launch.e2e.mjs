@@ -8,7 +8,7 @@
 // read-only sign-in checks (`codex login status` and so on) for the vendors
 // that are installed.
 
-import { userInfo } from 'node:os'
+import { homedir, userInfo } from 'node:os'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -473,6 +473,11 @@ try {
     tail.includes('Failed: env') && !/k3y-in-the-env|f{64}|a1b2c3d4e5f6a7b8c9d0|hunter2/.test(tail) && tail.includes('http://127.0.0.1:5000/hook/'),
     tail,
   )
+  // The home folder's path holds the user's name: written as ~.
+  await app.evaluate((_electron, path) => console.error('Cannot open %s', path), join(homedir(), 'private-folder'))
+  await page.waitForTimeout(500)
+  const homed = readFileSync(join(userData, 'logs', 'main.log'), 'utf8').split('\n').filter((l) => l.includes('Cannot open')).pop() ?? ''
+  check('the home folder is written as ~ there', homed.includes('Cannot open ~') && !homed.includes(homedir()), homed)
   // Bounded while the app runs: past 1 MB it is put aside and a new one begun.
   await app.evaluate(() => {
     for (let i = 0; i < 700; i++) console.warn(`filler ${i} `.padEnd(1800, '.'))

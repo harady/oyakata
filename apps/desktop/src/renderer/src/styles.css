@@ -582,6 +582,7 @@ button.p-branch:hover { text-decoration: underline; }
 .launch-options .wide { grid-column: 1 / -1; }
 
 /* Settings: groups on the left, one group's settings on the right. */
+.modal.settings:focus { outline: none; }
 .modal.settings { width: min(760px, calc(100vw - 32px)); height: min(560px, 80vh); display: flex; flex-direction: column; overflow: hidden; }
 .settings-body { display: grid; grid-template-columns: 150px 1fr; gap: 16px; flex: 1; min-height: 0; margin-top: 10px; }
 .settings-search { width: min(340px, 100%); margin-top: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; font: inherit; }
@@ -845,8 +846,17 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-plan .tool-result { margin-left: 0; }
 .chat-plan-feedback { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-result { margin: 4px 0 4px 18px; max-height: 260px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); white-space: pre-wrap; overflow-wrap: anywhere; }
-.composer { padding: 0 12px 2px; display: flex; flex-direction: column; gap: 4px; }
+.composer { min-height: 0; padding: 0 12px 2px; display: flex; flex-direction: column; gap: 4px; }
 .composer > * { max-width: 760px; width: 100%; margin: 0 auto; }
+/* In a short pane the cards above the box give way and scroll, so the box and what is under it stay
+   inside the pane. Waiting messages and the task list give way before what is asking for an answer.
+   Not the composer itself: the lists that open above the box must not be clipped. */
+.composer > .composer-box { flex-shrink: 0; }
+.composer > :is(.approval, .question-card, .side-question) { min-height: 0; overflow: auto; }
+.composer > :is(.chat-sent, .task-panel, .codex-follow-ups) { flex-shrink: 4; min-height: 30px; overflow: auto; }
+.composer > .chat-sent { min-height: 36px; }
+.composer > .approval > * { flex-shrink: 0; }
+.composer > .approval > :is(.approval-detail, .plan-text) { flex-shrink: 1; min-height: 3em; }
 .composer-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); padding: 3px 8px; border-radius: 6px; background: var(--off-soft); }
 .composer-note.ask { background: var(--ask-soft); color: var(--ask); font-weight: 700; }
 .composer-note.work { background: var(--work-soft); color: var(--work); }
@@ -863,6 +873,8 @@ button.p-branch:hover { text-decoration: underline; }
 .approval-detail { margin: 0; max-height: 160px; overflow: auto; font-family: Consolas, 'Cascadia Mono', monospace; font-size: var(--chat-code, 12px); background: var(--off-soft); border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; word-break: break-word; }
 .approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .approval-actions .primary { padding: 4px 16px; }
+/* A rule to remember can be long: its button wraps inside a narrow card. */
+.approval-actions > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .approval-terminal { margin-left: auto; font-size: 12px; }
 /* Messages sent while the agent works, held above the box until it takes them in. */
 .chat-sent { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -1103,6 +1115,8 @@ button.p-branch:hover { text-decoration: underline; }
 .pick-filter { width: 100%; padding: 6px 8px; margin-bottom: 5px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; }
 .pick-item { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; border-radius: 6px; padding: 6px 8px; text-align: left; min-width: 0; }
 .pick-item:hover, .pick-item:focus-visible { background: var(--off-soft); outline: none; }
+/* Only for the keyboard (never for the pointer): where it is has to be seen, as on the other buttons. */
+.pick-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .pick-item[aria-checked='true'] { background: var(--accent-soft); }
 .pick-item.more { color: var(--muted); border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; margin-top: 2px; }
 .pick-item.agent.missing .pi-label { color: var(--muted); }
@@ -1451,6 +1465,9 @@ button.p-branch:hover { text-decoration: underline; }
 .web-frame { position: fixed; display: flex; pointer-events: auto; background: #fff; }
 .web-frame.hidden { left: -10000px; top: 0; width: 1024px; height: 768px; visibility: hidden; pointer-events: none; }
 .web-view { flex: 1; width: 100%; height: 100%; border: 0; }
+.web-failed { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; text-align: center; overflow-wrap: anywhere; background: var(--bg); color: var(--ink); }
+.web-failed p { margin: 0; }
+.web-failed-reason { font-size: 11px; opacity: 0.7; }
 .web-frame.sized { overflow: auto; background: var(--bg); }
 .web-frame.sized .web-view { flex: none; width: var(--web-viewport-width); height: var(--web-viewport-height, 100%); margin-inline: auto; }
 .web-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -1533,3 +1550,13 @@ button.check-name:hover { text-decoration: underline; }
 .change-image-tools input { min-width: 0; flex: 1; }
 .change-image-layers { display: grid; margin: 8px; height: 240px; }
 .change-image-layers img { grid-area: 1 / 1; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+
+/* High contrast: the system removes box-shadow, so the marks that carry a state are drawn with outlines and
+   background images (which it keeps). Normal colors are untouched. */
+@media (forced-colors: active) {
+  .session[aria-pressed="true"],
+  .file-row.drop-into, .file-tree.drop-into, .file-row:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+  .question-option.on { outline: 2px solid Highlight; outline-offset: -2px; }
+  .wb-swatch[aria-checked='true'] { outline: 2px solid ButtonText; outline-offset: 2px; }
+  .pane.focused, .tab.on, .project-head.project-drop-before, .project-head.project-drop-after, .diff-line.current { outline: 2px solid Highlight; outline-offset: -2px; }
+}

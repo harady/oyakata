@@ -31,7 +31,8 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 
 - Claude Code and Codex sessions run as a chat or in a terminal (a terminal one can also be shown as a chat, and either can continue in the other). The chat has Markdown tables and images (an image Codex made is shown above the answer, and a screenshot or image file a tool read as a thumbnail under its call), and Claude Code's permission prompts, questions and plan approvals, and Codex's permission prompts, can be answered there.
 - Grok Build and Antigravity sessions can be started as a chat too, one with no terminal.
-- In the chat you can attach images and files, pick commands (Claude Code's everyday ones included), skills and files with `/` and `@`, send a queued message right away, quote part of a reply by selecting it, and click a file path in a reply to open it, an image in a viewer inside the app (while the agent waits for a choice in its own menu, the chat says so instead of sending into it).
+- In a Grok Build or Antigravity chat, an image a tool made or read is shown as a thumbnail under its call, as in a Claude Code or Codex chat. A path such as `images/portrait.jpg` in a Grok Build reply opens the image it made.
+- In the chat you can attach images and files, pick commands (Claude Code's everyday ones included), skills and files with `/` and `@`, send a queued message right away (a message typed while Claude Code, Grok or Antigravity works is kept by the app, so the × cancels it until the turn ends), quote part of a reply by selecting it, and click a file path in a reply to open it, an image in a viewer inside the app (while the agent waits for a choice in its own menu, the chat says so instead of sending into it).
 - A run of tool calls folds into one row, a finished turn keeps just its answer, the agent's to-do list sits above the message box, and the files a turn changed are listed with their line counts and diffs, which show line numbers and step from change to change (F7, Shift+F7); Mermaid code blocks in a reply are drawn as diagrams.
 - **Hand off** continues a Claude Code or Codex conversation with another vendor's agent, in the same folder. The new session opens in an empty pane, or in a new tab next to the first one, and is titled `<title> → <agent>`. Its first message is the conversation so far with a short note on how to carry on, in English, and shows in its conversation as a message sent to it.
 
@@ -54,11 +55,11 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 
 - The right sidebar (Ctrl+Shift+L) has the files of the pane's folder, its changes, and the past conversations of Claude Code and Codex, to search and resume.
 - Files open as tabs in an editor, with a preview for Markdown, HTML, tables and notebooks, and PDFs open in the app. Ctrl+P finds a file and Ctrl+Shift+F finds text in the project's files.
-- A web page can be a tab beside your sessions (**View → New browser tab**, or **Open in Oyakata** on a link). Parts of a page can be picked, noted and sent to an agent.
+- A web page can be a tab beside your sessions (**View → New browser tab**, or **Open in Oyakata** on a link). Parts of a page can be picked, noted and sent to an agent. A page that cannot be loaded says why, with a button to try again.
 
 ## Scheduled tasks and the phone
 
-- **Scheduled** starts an agent at set times, with a prompt, in a folder, while the app runs. A short check command can skip a run when there is nothing to do.
+- **Scheduled** starts an agent at set times, with a prompt, in a folder, while the app runs. A short check command can skip a run when there is nothing to do. Times are those of the computer's clock: when it is set forward, a daily or weekly time it skips runs that much later; when it is set back, a daily or weekly time shown twice runs once.
 - With **Settings → Phone** turned on, a paired phone shows your sessions in its browser, to read a chat, send a message and answer prompts. It is reached through Tailscale, in your own tailnet only.
 
 ## Names and the `oyakata` command
@@ -71,6 +72,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 ## Running in the background
 
 - The sessions' terminals, and the endpoint the agents' hooks and the `oyakata` command report to, run in a separate session host process. On Windows the host runs on a Node runtime of its own, from a copy outside the installation folder, so an update can be installed while it runs on with its sessions.
+- What the sessions run, and everything it starts in turn (an agent's builds, tests and installs), runs below normal priority, and on Windows on three quarters of the processors, so that the computer stays responsive while agents work: they still use all the time the rest of the computer leaves, but a quarter of the processors is always free for the person using it. The app's own windows keep the usual priority.
 - Closing the window leaves the app running by its icon in the notification area, with its sessions, notifications and keeping awake; **Quit completely** (from the icon or the ☰ menu) ends it. Quitting while an agent works asks first. On Linux, closing the window quits.
 - Claude Code and Codex sessions resume their conversation after a restart, and one that was cut short mid-turn is asked to carry on.
 - Installs on Windows, or runs as an AppImage on Linux (experimental), and updates itself (see [Install and update](install-and-update.md)).
@@ -80,4 +82,4 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 - A bar along the bottom shows how much of the Claude Code, Codex, Grok Build and Antigravity subscription limits has been used, and the day and time each resets, and can keep the computer from sleeping while agents work (off by default).
 - A grouped, searchable settings screen covers the light or dark theme and accent color, fonts and terminal colors (themes can be imported), notifications and defaults for new sessions.
 - **Help → Save diagnostic bundle…** collects what is useful for a problem report.
-- Usage counts, a few documented daily totals, can be turned off in Settings (see [Usage counts](telemetry.md)).
+- Usage counts, a few documented daily totals and an hourly sign of use, can be turned off in Settings (see [Usage counts](telemetry.md)).

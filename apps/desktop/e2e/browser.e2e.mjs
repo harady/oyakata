@@ -740,6 +740,23 @@ try {
     (await restored.locator('.pane .tab.web-tab').count()) === countBeforeShortcut + 2 &&
     (await emptyTab.count()) === 1 &&
     (await restored.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Address'))
+  // A server that is not there: a port taken and let go again.
+  const late = createServer((req, res) => res.end(page('Late page', '')))
+  await new Promise((r) => late.listen(0, '127.0.0.1', r))
+  const lateAddress = `http://127.0.0.1:${late.address().port}/`
+  await new Promise((r) => late.close(r))
+  const field = restored.locator('.pane.focused').getByRole('combobox', { name: 'Address' })
+  await field.fill(lateAddress)
+  await submitAddress(field)
+  const message = restored.locator('.web-frame:not(.hidden) .web-failed')
+  check('a page that cannot be loaded says so', await until(restored, async () =>
+    (await message.count()) === 1 && (await message.textContent()).includes('ERR_CONNECTION_REFUSED')))
+  await new Promise((r) => late.listen(Number(new URL(lateAddress).port), '127.0.0.1', r))
+  await message.getByRole('button', { name: 'Try again' }).click()
+  check('trying again loads it once it is there', await until(restored, async () =>
+    (await message.count()) === 0 && (await inPage(lateAddress, 'document.title')) === 'Late page'))
+  late.close()
+  late.closeAllConnections()
 } finally {
   await app.close().catch(() => {})
   server.close()

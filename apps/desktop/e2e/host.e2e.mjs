@@ -18,6 +18,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { constants, getPriority } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { tempFolder, rootArgs } from './testData.mjs'
 
@@ -122,6 +123,21 @@ try {
   await run(parent)
   check('a session’s shell runs in the host', await waitForText(new RegExp(`PARENT=${firstHost}=END`)), (await terminalText()).slice(-200))
   const shell = Number(/SELF=(\d+)=END/.exec(await terminalText())?.[1] ?? 0)
+
+  // A session's program runs below normal priority, and on Windows on three quarters of the
+  // processors the app may use, as the host does; the host keeps the app's priority. (A test runs
+  // the app below normal itself: the priority is told apart in src/sessionPriority.test.ts.)
+  const appPid = app.process().pid
+  check('a session’s program runs below normal priority', shell > 0 && getPriority(shell) >= constants.priority.PRIORITY_BELOW_NORMAL, String(shell > 0 && getPriority(shell)))
+  check('and the host keeps the app’s', getPriority(firstHost) === getPriority(appPid), `${getPriority(firstHost)} ${getPriority(appPid)}`)
+  if (process.platform === 'win32') {
+    const cores = (pid) => [...BigInt(ps(`[long](Get-Process -Id ${pid}).ProcessorAffinity`) || '0').toString(2)].filter((b) => b === '1').length
+    const appCores = cores(appPid)
+    const want = Math.max(1, Math.floor((appCores * 3) / 4))
+    // Set as the host starts, by a PowerShell of its own: a moment after.
+    const kept = appCores < 2 || (await until(() => cores(firstHost) === want && cores(shell) === want, 30_000))
+    check('the host, and a session’s program, keep to three quarters of the app’s processors', kept, `app ${appCores} host ${cores(firstHost)} session ${cores(shell)}`)
+  }
 
   // It runs on the app's own Electron as Node, from its copy (the installed app's is outside its
   // installation folder), renamed and unchanged, with its licences beside it, and

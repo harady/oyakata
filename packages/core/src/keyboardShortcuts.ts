@@ -131,6 +131,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Shift+Enter', label: 'New line', group: 'Chat' },
   { keys: 'Ctrl+Enter', label: 'Send, and have the agent read it now', group: 'Chat' },
   { keys: 'Ctrl+Shift+Enter', label: 'Have the agent read the queued messages now', group: 'Chat' },
+  { keys: 'Up', label: 'Take back a queued message, or bring back the previous prompt', group: 'Chat' },
   { keys: 'Esc', label: 'Stop the agent', group: 'Chat' },
   { keys: '/', label: 'Open the list of commands and skills', group: 'Chat' },
   { keys: '@', label: 'Mention a file in the folder', group: 'Chat' },

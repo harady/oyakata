@@ -66,8 +66,10 @@ export function discoveredCommands(vendor: string, cwd: string): CommandItem[] {
   return []
 }
 
-/** At most this many files are listed; a bigger folder is searched by its first ones. */
+/** A walk of a folder without git (done in the main process) lists at most this many files. */
 const FILE_LIMIT = 20000
+/** What git lists is cut at this many, far above a very large repository (100,000 files); matching them takes about 60 ms. */
+const GIT_FILE_LIMIT = 200_000
 const SKIP = new Set(['.git', 'node_modules', 'dist', 'out', 'build', '.next', '.cache', '__pycache__', '.venv'])
 
 /** Files under a folder without git: a walk that leaves out build output and dependencies. */
@@ -103,7 +105,7 @@ export async function folderFiles(cwd: string): Promise<string[]> {
   // Through the app's one way of running git (see worktrees.ts): no command the repository's
   // configuration names runs, and nothing is read while the folder is being taken away.
   const listed = await git(cwd, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], 15_000, undefined, { optional: true })
-  if (listed.ok) return listed.out.split('\0').filter(Boolean).slice(0, FILE_LIMIT)
+  if (listed.ok) return listed.out.split('\0').filter(Boolean).slice(0, GIT_FILE_LIMIT)
   return listed.err === GIT_LEFT_OUT ? [] : walk(cwd)
 }
 

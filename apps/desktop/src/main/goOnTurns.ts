@@ -1,10 +1,11 @@
 // Whose turn it is to be asked to go on, among the sessions cut off mid-turn when the app last went
 // away (see mayGoOn in packages/core/src/goOn.ts): decided here, for every window together, so that
-// windows restored together still ask one session at a time.
+// windows restored together still ask one session at a time. Likewise whose turn it is to start,
+// among the agents started in turn (see startTurn).
 
 import { appendFileSync, readFileSync } from 'node:fs'
 import { cpus, freemem, totalmem } from 'node:os'
-import { cpuBusy, GO_ON_GAP_MS, mayGoOn, type SystemRoom } from '@oyakata/core'
+import { cpuBusy, GO_ON_GAP_MS, mayGoOn, mayStart, type SystemRoom } from '@oyakata/core'
 
 /** The sessions ready and waiting for their turn, in every window: whether a window shows it, when last asked about. */
 const waiting = new Map<string, { shown: boolean; askedAt: number; since: number; toldAt: number }>()
@@ -41,6 +42,48 @@ export async function readSystemRoom(): Promise<SystemRoom | null> {
 }
 
 /**
+ * Reads the room afresh while sessions wait; one read long ago (none waiting since) counts for
+ * nothing till this one comes (see mayGoOn and mayStart).
+ */
+function readRoomSoon(now: number): void {
+  if (now - roomAskedAt < ROOM_READ_MS) return
+  roomAskedAt = now
+  const from = now
+  void readSystemRoom().then(
+    (r) => {
+      if (from < roomAt) return
+      room = r
+      roomAt = from
+    },
+    () => {},
+  )
+}
+
+/** When an agent last started in turn. */
+let lastStartAt = 0
+/** An agent that waited at least this long for room says so in the log when it starts. */
+const START_WAIT_TOLD_MS = 5000
+
+/**
+ * Asked by a window, again and again, before it starts the next agent of those it starts in turn
+ * (see startInTurn in the page): true lets it start now. Decided for every window together, so
+ * that windows opened together, or all their sessions started again on a replaced session host,
+ * still start one agent at a time, a while apart, with room on the computer (see mayStart).
+ * `since`: when the window began to wait.
+ */
+export function startTurn(sessionId: string, now = Date.now(), since = now): boolean {
+  readRoomSoon(now)
+  const waitedMs = now - since
+  if (!mayStart({ now, lastAt: lastStartAt, room, roomAt, waitedMs })) return false
+  lastStartAt = now
+  if (waitedMs >= START_WAIT_TOLD_MS) {
+    console.warn(`[start] ${sessionId} starts after waiting ${Math.round(waitedMs / 1000)} s for room (busy ${room ? Math.round(room.busy * 100) : '?'}%, free ${room?.freeMB ?? '?'} MB)`)
+  }
+  if (testRoomFile) appendFileSync(`${testRoomFile}.starts`, `${JSON.stringify({ sessionId, at: now })}\n`)
+  return true
+}
+
+/**
  * Asked by a window, again and again, for a session of its ready to be asked to go on (`shown`: the
  * window shows it): true gives it its turn, and it is asked at once. `since`: when the window began
  * to wait for it (it is not asked while it is not ready: this side keeps the time, for the longest
@@ -51,20 +94,7 @@ export function goOnTurn(sessionId: string, shown: boolean, now = Date.now(), si
   const before = waiting.get(sessionId)
   const w = { shown, askedAt: now, since: Math.min(since ?? Infinity, before?.since ?? now), toldAt: before?.toldAt ?? 0 }
   waiting.set(sessionId, w)
-  // Read afresh while sessions wait; one read long ago (none waiting since) counts for nothing till
-  // this one comes (see mayGoOn).
-  if (now - roomAskedAt >= ROOM_READ_MS) {
-    roomAskedAt = now
-    const from = now
-    void readSystemRoom().then(
-      (r) => {
-        if (from < roomAt) return
-        room = r
-        roomAt = from
-      },
-      () => {},
-    )
-  }
+  readRoomSoon(now)
   const shownWaiting = [...waiting].some(([id, w]) => id !== sessionId && w.shown)
   const waitedMs = now - w.since
   if (!mayGoOn({ now, lastAt, room, roomAt, shown, shownWaiting, waitedMs })) {

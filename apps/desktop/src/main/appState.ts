@@ -1,13 +1,14 @@
 import { app } from 'electron'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { parseSettings, parseState, setCustomAgents, validCustomAgents, withoutDrafts, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
 import { attentionMarks, noteState, withAttention } from './attention'
 import { setSessionFolders } from './changes'
-import { renameInTime, renameSyncInTime } from './fileInPlace'
+import { readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeFileInPlaceSync } from './fileInPlace'
 import { noteFirstRun } from './firstRun'
 import { setWorkingForKeepAwake } from './keepAwake'
+import { noteAgentsWorking } from './telemetry'
 import { send, statuses } from './mainContext'
 import { mobileChanged } from './mobile'
 
@@ -49,7 +50,8 @@ export function appState(): unknown {
     let read: unknown = null
     try {
       // New session pages written before are not opened again: nothing was started on them.
-      read = withoutDrafts(existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null)
+      // A file that is not JSON is put aside (not written over by the next save).
+      read = withoutDrafts(readJsonKeepingUnreadable(statePath()))
     } catch {
       // Not readable: none (the page starts afresh, and does not end the host's sessions).
     }
@@ -175,14 +177,16 @@ export function noteWorkingState(state: unknown): void {
 }
 export function saveWorking(): void {
   try {
-    writeFileSync(join(app.getPath('userData'), 'working-sessions.json'), JSON.stringify([...workingNow]))
+    writeFileInPlaceSync(join(app.getPath('userData'), 'working-sessions.json'), JSON.stringify([...workingNow]))
   } catch {
     // Without the file, a turn cut off by a restart is simply not continued.
   }
 }
 /** Sessions whose agent is working now, in the background too, keep the computer awake (one waiting for an answer does not). */
 export function agentsWorkingChanged(): void {
-  setWorkingForKeepAwake([...statuses].flatMap(([id, s]) => (s.status === 'working' || s.status === 'background' ? [id] : [])))
+  const working = [...statuses].flatMap(([id, s]) => (s.status === 'working' || s.status === 'background' ? [id] : []))
+  setWorkingForKeepAwake(working)
+  noteAgentsWorking(working.length > 0)
 }
 
 /**
