@@ -1083,6 +1083,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Available when the chat is idle': '答え終わってから使えます',
   'Go on from before this message, which is put back in the box. The conversation as it is now stays in the history.': 'このメッセージの手前からやり直します。メッセージは入力欄に戻ります。いまの会話は履歴に残ります。',
   'Restore conversation': '会話だけ戻す',
+  'Continue in a new chat': '新しいチャットで続ける',
+  'Or continue in a new chat from before this message. Its text goes into the new chat\'s box, this chat is kept, and both use the same files.': 'または、このメッセージの前から新しいチャットで続けます。メッセージの文は新しいチャットの入力欄に入り、このチャットはそのまま残ります。ファイルは両方で同じものを使います。',
   'Never mind': 'やめる',
   'Putting the code back changes these files:': 'コードを戻すと、次のファイルが変わります：',
   'What a command (Bash) or a subagent changed, and folders made, removed or moved, are not put back.': 'コマンド（Bash）やサブエージェントが変えたもの、フォルダを作る・消す・動かす変更は戻りません。',
