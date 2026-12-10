@@ -73,23 +73,32 @@ const app = await electron.launch({ executablePath: electronPath, args: [appDir]
 
 /** Watches the main thread from now on: its own CPU time between two looks 10 ms apart. */
 const watch = () => app.evaluate(() => {
-  clearTimeout(globalThis.heldTimer)
-  const held = (globalThis.held = [])
+  let peak = 0
   let last = process.threadCpuUsage()
-  const look = () => {
+  const sample = () => {
     const now = process.threadCpuUsage()
-    held.push((now.user - last.user + now.system - last.system) / 1000)
+    peak = Math.max(peak, (now.user - last.user + now.system - last.system) / 1000)
     last = now
-    globalThis.heldTimer = setTimeout(look, 10)
   }
-  globalThis.heldTimer = setTimeout(look, 10)
+  const timer = setInterval(sample, 10)
+  globalThis.finishHeldSample = () => {
+    clearInterval(timer)
+    sample()
+    return Math.round(peak)
+  }
 })
-const mostHeld = () => app.evaluate(() => Math.round(Math.max(0, ...globalThis.held)))
+const mostHeld = () => app.evaluate(() => globalThis.finishHeldSample())
 
 try {
   const page = await app.firstWindow()
   const chat = page.locator('.pane .chat')
   await chat.getByText('The short one').waitFor({ timeout: 30_000 })
+  // The first tab can show its text while the app is still starting the two agents.
+  // Let both stand-ins start before the first read of the long tab.
+  await page.waitForFunction(async () => {
+    const { processes } = await window.oyakata.sessionResources()
+    return ['s-small', 's-big'].every(id => processes.some(row => row.id === id))
+  }, null, { polling: 250, timeout: 60_000 })
 
   // Opened: read to its end, past the long line and the line still being written.
   await watch()
