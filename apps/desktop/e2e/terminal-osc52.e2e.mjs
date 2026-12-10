@@ -78,6 +78,7 @@ try {
 
   // Turned off in the settings: nothing is copied.
   await page.getByRole('button', { name: 'Settings' }).first().click()
+  await page.locator('.settings').getByRole('button', { name: 'Terminal', exact: true }).click()
   const box = page.getByRole('checkbox', { name: /Let programs in a terminal copy to the clipboard/ })
   check('the setting is on at first', await box.isChecked())
   await box.uncheck()
