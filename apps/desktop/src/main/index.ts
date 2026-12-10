@@ -464,8 +464,21 @@ app.whenReady().then(async () => {
     console.error('Could not install the oyakata command:', err)
   }
   setupSecrets(() => join(app.getPath('userData'), 'secrets'), {
-    request: (request) => send('secret:request', request),
-    cleared: (id, sessionId) => send('secret:cleared', id, sessionId),
+    // The session is the person's turn while the card is open, as with a question: marked in the
+    // sidebar and tabs, and given back the status it had when the card goes.
+    request: (request) => {
+      send('secret:request', request)
+      const before = statuses.get(request.sessionId)?.status ?? 'working'
+      send('agent:status', request.sessionId, 'needs-approval', 'hooks')
+      noteStatus(request.sessionId, before, 'needs-approval')
+    },
+    cleared: (id, sessionId) => {
+      send('secret:cleared', id, sessionId)
+      const now = statuses.get(sessionId)
+      if (!now) return
+      send('agent:status', sessionId, now.status, now.source)
+      noteStatus(sessionId, 'needs-approval', now.status)
+    },
   })
   onApprovals({
     request: (request) => {

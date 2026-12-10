@@ -238,7 +238,8 @@ export function withStatusHooks(req: SpawnRequest): { command: string; statusSou
     // Settings passed with --settings hold for this session only; the user's own file is not touched.
     if (req.fastMode !== undefined) settings.fastMode = req.fastMode
     // The tool that asks the person for a secret: allowed, as all it does is show a card.
-    const secretServer = hookSetup.cliBinDir ? claudeSecretServer(process.execPath, join(hookSetup.cliBinDir, CLI_SCRIPT_NAME)) : null
+    // Only for a session shown as a chat: the card is drawn in the chat's input area, so one in a terminal would wait for nothing.
+    const secretServer = hookSetup.cliBinDir && req.stream ? claudeSecretServer(process.execPath, join(hookSetup.cliBinDir, CLI_SCRIPT_NAME)) : null
     if (secretServer) settings.permissions = { allow: [CLAUDE_SECRET_TOOL] }
     writeFileSync(file, JSON.stringify(settings, null, 2), 'utf8')
     claudeSessions.add(req.sessionId)
