@@ -28,7 +28,8 @@ import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { t } from './i18n'
 import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
-import { heldOf, type HeldMessage } from './heldMessages'
+import { changeHeld, heldOf, type HeldMessage } from './heldMessages'
+import { QueuedMessageRows } from './queuedMessageRows'
 import { recordSteer } from './steers'
 
 export const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
@@ -616,10 +617,8 @@ export function Composer(props: {
       {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}
       {(props.sent.length > 0 || props.held.length > 0) && (
         <ul className="chat-sent" aria-label={t('Sent messages')}>
-          {props.held.map((m, index) => (
-            <li key={`held-${m.id}`} className="chat-sent-card">
-              <span className="chat-sent-state">{t('Queued')}</span>
-              <span className="chat-sent-text">{m.text}</span>
+          <QueuedMessageRows entries={props.held} held onChange={(change) => changeHeld(session.id, change)} actions={(m, index) => (
+            <>
               <CopyTextButton label="Copy message" read={() => m.text} />
               <button type="button" className="mini" aria-label={t('Cancel queued message')} title={t('Cancel queued message')} onClick={() => takeBackHeld(m)}>
                 ×
@@ -629,8 +628,8 @@ export function Composer(props: {
                   {t('Send now')}
                 </button>
               )}
-            </li>
-          ))}
+            </>
+          )} />
           {props.sent.map((m) => (
             <li key={m.id} className={`chat-sent-card${m.lost ? ' lost' : ''}`}>
               <span className="chat-sent-state">{m.lost ? t('Not delivered?') : status === 'working' || status === 'needs-approval' ? t('Queued') : t('Sending…')}</span>

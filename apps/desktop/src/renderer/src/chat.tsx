@@ -222,7 +222,7 @@ export function ChatView(props: {
     const order = nextNoted()
     setSent((list) => [...list, { id: nextSent.current++, text, files, before, order }])
   }
-  /** Shows each kept message as sent, in the order typed, once it is handed to the agent; one that does not go shows as not delivered. */
+  /** Shows each kept message as sent in queue order; one that does not go shows as not delivered. */
   const showReleased = async (batch: readonly HeldMessage[]) => {
     for (const m of batch) {
       let accepted = false
