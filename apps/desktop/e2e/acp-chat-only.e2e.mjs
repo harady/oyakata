@@ -336,11 +336,12 @@ try {
   check('a mid-turn message with an attachment shows as queued and does not send yet',
     !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'attached mid-turn')) &&
     (await list.locator('.chat-user', { hasText: 'attached mid-turn' }).count()) === 0)
+  const interruptedBefore = await list.locator('.chat-notice', { hasText: 'Interrupted' }).count()
   await queuedCards.filter({ hasText: 'attached mid-turn' }).locator('.chat-sent-now').click()
   check('Send now on a queued attachment message runs it next and gets its reply',
     await until(async () => (await list.innerText()).includes('Got it: attached mid-turn.')))
   check('the attachment message sent now is marked Sent now without showing Interrupted',
-    (await list.locator('.chat-notice', { hasText: 'Interrupted' }).count()) === 2 &&
+    (await list.locator('.chat-notice', { hasText: 'Interrupted' }).count()) <= interruptedBefore &&
     (await list.locator('.chat-user.sent-now', { hasText: 'attached mid-turn' }).count()) === 1)
   await idle(page)
 
