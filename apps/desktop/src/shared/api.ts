@@ -2,7 +2,7 @@
 // exposes an object of this shape as `window.oyakata`.
 
 import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PullRequestCheck } from '@oyakata/core'
-import type { GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ShortcutKeyChoices, SystemRoom } from '@oyakata/core'
+import type { AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ShortcutKeyChoices, SystemRoom } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 import type { ChatOutline } from './chatOutline'
 
@@ -903,6 +903,11 @@ export interface OyakataApi {
   codexFollowUps(sessionId: string): Promise<CodexFollowUp[]>
   editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): Promise<boolean>
   onCodexFollowUps(listener: (sessionId: string, entries: CodexFollowUp[]) => void): () => void
+  /** A chat-only Codex session's goal (/goal); null with none, or while it does not run. */
+  codexGoal(sessionId: string): Promise<AgentGoal | null>
+  /** Changes it: resolves to why it could not, or undefined once Codex took it. */
+  changeCodexGoal(sessionId: string, change: CodexGoalChange): Promise<string | undefined>
+  onCodexGoal(listener: (sessionId: string, goal: AgentGoal | null) => void): () => void
   codexTurnDiff(sessionId: string): Promise<CodexTurnDiff | null>
   onCodexTurnDiff(listener: (sessionId: string) => void): () => void
   /** Stops a stream-mode session's turn. */

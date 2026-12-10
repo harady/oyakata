@@ -29,10 +29,13 @@ import {
   codexThreadAtRest,
   codexThreadOptions,
   codexUserInput,
+  codexGoal,
   isCodexCompactCommand,
   parseCodexServerLine,
+  type AgentGoal,
   type ChatAttachment,
   type ClaudeStreamEvent,
+  type CodexGoalChange,
   type LaunchOptions,
   type AgentInfo,
 } from '@oyakata/core'
@@ -105,6 +108,9 @@ interface CodexSession {
   tasks: CodexTasks
   /** Requests about its tasks waiting for their answers: they never keep it busy. */
   taskAsks: Set<number>
+  /** The conversation's goal (/goal), as Codex last told it; null with none. */
+  goal: AgentGoal | null
+  setGoal: (goal: AgentGoal | null) => void
 }
 
 const sessions = new Map<string, CodexSession>()
@@ -194,6 +200,12 @@ export function codexServerStarted(
       })
     }, (list) => page('stream:tasks', sessionId, list)),
     taskAsks: new Set(),
+    goal: null,
+    setGoal: (goal) => {
+      if (JSON.stringify(goal) === JSON.stringify(s.goal)) return
+      s.goal = goal
+      page('codex:goal-changed', sessionId, goal)
+    },
   }
   sessions.get(sessionId)?.tasks.end()
   sessions.set(sessionId, s)
@@ -237,9 +249,14 @@ export function codexServerStarted(
       delete s.turnDiff
       s.reportTurnDiff()
     }
+    if (s.threadId !== threadId) s.setGoal(null)
     s.threadId = threadId
     s.threadOpened = true
     s.tasks.setThread(threadId)
+    // Its goal, kept beside the conversation: Codex tells of it as it changes, not of one set before.
+    request('thread/goal/get', { threadId }, (result) => {
+      if (s.threadId === threadId && sessions.get(sessionId) === s) s.setGoal(codexGoal((result as { goal?: unknown } | undefined)?.goal))
+    })
     // Taken up: the commands it left running started before this app was attached.
     if (s.adopted) s.tasks.recover()
     onThread(threadId)
@@ -418,6 +435,9 @@ export function codexServerStarted(
           case 'rate-limits':
             onRateLimits(event.rateLimits)
             break
+          case 'goal':
+            if (event.threadId === s.threadId) s.setGoal(codexGoal(event.goal))
+            break
           default:
         }
       }
@@ -432,6 +452,8 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
   if (s?.p !== p) return
   sessions.delete(sessionId)
   s.tasks.end()
+  // Kept by Codex, and told again once it is started again: nothing can change it meanwhile.
+  s.setGoal(null)
   if (s.turnDiff) s.reportTurnDiff()
   if (s.followUps.length) {
     s.followUps = []
@@ -501,6 +523,49 @@ export function codexStopTask(sessionId: string, id: string) {
 export function codexFollowUps(sessionId: string): CodexFollowUp[] {
   return sessions.get(sessionId)?.followUps ?? []
 }
+
+export function codexGoalOf(sessionId: string): AgentGoal | null {
+  return sessions.get(sessionId)?.goal ?? null
+}
+
+/**
+ * Changes the conversation's goal as the person asked (from its row, or /goal typed): resolves to
+ * why it could not, or undefined once Codex took it. Codex starts working toward an active goal
+ * by itself, in a turn of its own or the one under way.
+ */
+export function changeCodexGoal(sessionId: string, change: CodexGoalChange): Promise<string | undefined> {
+  const s = sessions.get(sessionId)
+  if (!s?.threadId || stillOpening(s)) return Promise.resolve('Wait for Codex to open the conversation, then try again.')
+  const threadId = s.threadId
+  const [method, params]: [string, Record<string, unknown>] =
+    change.kind === 'clear' ? ['thread/goal/clear', {}]
+    : change.kind === 'set' ? ['thread/goal/set', { objective: change.objective, status: 'active' }]
+    // New words for a goal met set it going again; any other keeps how it stands.
+    : change.kind === 'edit' ? ['thread/goal/set', { objective: change.objective, ...(s.goal?.status === 'complete' ? { status: 'active' } : {}) }]
+    : ['thread/goal/set', { status: change.kind === 'pause' ? 'paused' : 'active' }]
+  return new Promise((done) => {
+    const id = s.nextId++
+    // Not answered when the server ends first.
+    const timer = setTimeout(() => {
+      s.answers.delete(id)
+      done(GOAL_NOT_CHANGED)
+    }, 15_000)
+    s.answers.set(id, (result, error) => {
+      clearTimeout(timer)
+      if (error) return done(error)
+      if (s.threadId === threadId) s.setGoal(change.kind === 'clear' ? null : codexGoal((result as { goal?: unknown } | undefined)?.goal) ?? s.goal)
+      done(undefined)
+    })
+    try {
+      s.p.write(codexRequestLine(id, method, { threadId, origin: 'user', ...params }) + '\n')
+    } catch {
+      clearTimeout(timer)
+      s.answers.delete(id)
+      done(GOAL_NOT_CHANGED)
+    }
+  })
+}
+const GOAL_NOT_CHANGED = 'Could not change the goal.'
 
 /** The recorded changes are held only for this app-server session, one turn at a time. */
 export function codexTurnDiff(sessionId: string): CodexTurnDiff | null {

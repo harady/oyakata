@@ -888,7 +888,7 @@ button.p-branch:hover { text-decoration: underline; }
    Not the composer itself: the lists that open above the box must not be clipped. */
 .composer > .composer-box { flex-shrink: 0; }
 .composer > :is(.approval, .question-card, .side-question) { min-height: 0; overflow: auto; }
-.composer > :is(.chat-sent, .task-panel, .codex-follow-ups) { flex-shrink: 4; min-height: 30px; overflow: auto; }
+.composer > :is(.chat-sent, .task-panel, .codex-follow-ups, .chat-goal) { flex-shrink: 4; min-height: 30px; overflow: auto; }
 .composer > .chat-sent { min-height: 36px; }
 .composer > .approval > * { flex-shrink: 0; }
 .composer > .approval > :is(.approval-detail, .plan-text) { flex-shrink: 1; min-height: 3em; }
@@ -1323,6 +1323,20 @@ button.p-branch:hover { text-decoration: underline; }
 .task.completed .task-text { color: var(--muted); text-decoration: line-through; }
 .task.completed .task-mark { color: var(--done); }
 .task.in_progress .task-mark, .task.in_progress .task-text { color: var(--work); font-weight: 600; }
+
+/* The goal the agent works toward (/goal): one row above the message box while there is one. */
+.chat-goal { border: 1px solid var(--line); border-radius: 8px; background: var(--side); padding: 4px 10px; font-size: 13px; }
+.chat-goal-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.chat-goal-state { flex-shrink: 0; font-weight: 700; color: var(--work); }
+.chat-goal:is(.paused, .blocked, .limited) .chat-goal-state { color: var(--warn); }
+.chat-goal.complete .chat-goal-state { color: var(--done); }
+.chat-goal-objective { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.chat-goal.open .chat-goal-objective { white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(200px, 30vh); overflow-y: auto; }
+.chat-goal-words { flex: 1; min-width: 0; font: inherit; resize: vertical; }
+.chat-goal-meta { flex-shrink: 0; color: var(--muted); font-size: 12px; }
+.chat-goal .mini { flex-shrink: 0; }
+.chat-goal-check { margin: 4px 0 2px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(160px, 25vh); overflow-y: auto; }
+.chat-goal-check-label { font-weight: 700; }
 
 /* A finished turn's work before its answer, folded to one row. */
 .turn-steps { font-size: var(--chat-text, 13px); }
