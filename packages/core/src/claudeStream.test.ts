@@ -16,6 +16,7 @@ import {
   claudeStreamApproval,
   continueInChat,
   continueInTerminal,
+  forkClaudeChat,
   forkCodexChat,
   setVendorSessionId,
   pane,
@@ -587,6 +588,26 @@ test('a Codex chat forks into a named chat in the same folder and resumes by its
   assert.equal(setVendorSessionId(awaitingStart, 's_rewind', own).sessions[1]?.forkAt, undefined)
   assert.equal(forkCodexChat(state, chat.id, 'Work (fork)', 's_rewind', 'invalid'), null)
   assert.equal(forkCodexChat({ ...state, sessions: [{ ...chat, vendorSessionId: undefined }] }, chat.id, 'Work (fork)'), null)
+})
+
+test('a Claude chat forks up to before a message into a new chat, the original kept', () => {
+  const source = '0140f63e-375c-4363-ab0a-9f192e0a26f5'
+  const after = 'bbbbbbbb-375c-4363-ab0a-9f192e0a26f5'
+  const chat: Session = { id: 's_chat', vendor: 'claude', cwd: '/work', title: 'Work', createdAt: 0, chatOnly: true, view: 'chat', vendorSessionId: source }
+  const state: AppState = { version: 2, sessions: [chat], workbenches: [{ id: 'w', name: 'W', layout: pane(chat.id) }], activeWorkbenchId: 'w' }
+  const fork = forkClaudeChat(state, chat.id, 'Work (fork)', 's_fork', after)!
+  assert.equal(fork.state.sessions[0], chat)
+  assert.equal(fork.session.forkOf, source)
+  assert.equal(fork.session.forkAt, after)
+  assert.equal(fork.session.chatOnly, true)
+  // It starts as a copy of the conversation up to there (see claudeStreamPlan).
+  const plan = claudeStreamPlan(fork.session, 'cccccccc-375c-4363-ab0a-9f192e0a26f5')
+  assert.deepEqual(plan.start.forkSession, { at: after })
+  assert.equal(plan.start.resume, source)
+  // Not from another vendor's chat, an invalid point, or a chat with no conversation yet.
+  assert.equal(forkClaudeChat(state, chat.id, 'x', 's_x', 'invalid'), null)
+  assert.equal(forkClaudeChat({ ...state, sessions: [{ ...chat, vendorSessionId: undefined }] }, chat.id, 'x'), null)
+  assert.equal(forkClaudeChat({ ...state, sessions: [{ ...chat, vendor: 'codex' }] }, chat.id, 'x'), null)
 })
 
 test('a Claude session started as a chat with no terminal runs in the stream mode, and starts with its conversation', () => {

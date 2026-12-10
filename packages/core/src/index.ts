@@ -438,6 +438,17 @@ export function forkCodexChat(state: AppState, fromSessionId: string, title: str
   return copyConversationToTab(state, from, id, title, beforeTurn)
 }
 
+/**
+ * Copies a Claude chat into a new chat tab, up to the point after which a message was sent: the
+ * original is kept as it is. Null when it is not a chat with a conversation, or there is no point.
+ */
+export function forkClaudeChat(state: AppState, fromSessionId: string, title: string, id: string = newId('s'), after?: string): { state: AppState; session: Session } | null {
+  const from = state.sessions.find((s) => s.id === fromSessionId)
+  if (!from || from.vendor !== 'claude' || !from.chatOnly || from.draft || from.archived) return null
+  if (after !== undefined && !isValidVendorSessionId(after)) return null
+  return copyConversationToTab(state, from, id, title, after)
+}
+
 function copyConversationToTab(state: AppState, from: Session, id: string, chatTitle?: string, forkAt?: string): { state: AppState; session: Session } | null {
   if (!isValidVendorSessionId(from.vendorSessionId)) return null
   const session: Session = {
