@@ -95,7 +95,9 @@ export function NewSessionPage(props: {
   const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
   const viewLabel = (view: SessionView) => view === 'chat' ? t('Start chat') : t('Start in the terminal')
   const shell = session.vendor === 'shell'
-  const ready = Boolean(session.cwd)
+  const [madeScratch, setMadeScratch] = useState<string>()
+  // A folder carried over from a project-less session is not startable (no second session in it).
+  const ready = Boolean(session.cwd) && !(session.cwd && isScratchFolder(session.cwd) && session.cwd !== madeScratch)
   const [folderQuery, setFolderQuery] = useState('')
   const asSearchText = (path: string) => path.replace(/\\/g, '/').toLowerCase()
   const folderNeedle = asSearchText(folderQuery.trim())
@@ -173,7 +175,6 @@ export function NewSessionPage(props: {
   const ownFolders = (haveFew ? withAgentFolders(props.folders, agentFolders, RECENT_FOLDERS) : props.folders).filter((f) => !isScratchFolder(f))
   // Only the folder made by "No project" on this page is shown; one carried over from the session
   // that was open is swapped for the latest real folder, so two sessions do not share one.
-  const [madeScratch, setMadeScratch] = useState<string>()
   const carriedScratch = Boolean(shownFolder && isScratchFolder(shownFolder) && shownFolder !== madeScratch)
   const folders = shownFolder && !carriedScratch && !ownFolders.includes(shownFolder) ? [shownFolder, ...ownFolders] : ownFolders
   const { onPickFolder: pickFolderProp } = props
