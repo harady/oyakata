@@ -33,6 +33,8 @@ export interface ShownImage {
   url: string
   /** An image in the chat (pasted, or a tool gave it) rather than a file the chat names. */
   inChat?: true
+  /** The chat it was opened from, which marks on it can be sent to. */
+  sessionId?: string
   /** The chat's images in the order shown, when there are several: the viewer steps through them. */
   group?: { images: ShownImage[]; at: number }
 }
@@ -59,6 +61,8 @@ const VIEWABLE_IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
 /** Shows an image of the chat itself over the app, as a file the chat names is shown. */
 export function showChatImage(url: string, name: string, from?: Element | null): void {
   const detail: ShownImage = { path: name, url, inChat: true }
+  const sessionId = from?.closest<HTMLElement>('.chat')?.dataset.sessionId
+  if (sessionId) detail.sessionId = sessionId
   // The other images of the same conversation (marked data-viewer-image), to step to with the arrow keys.
   const marked = [...(from?.closest('.chat')?.querySelectorAll<HTMLElement>('[data-viewer-url]') ?? [])]
   const images: ShownImage[] = []
@@ -89,7 +93,7 @@ export async function openFile(path: string, cwd?: string, origin?: ChatFileOrig
   if (VIEWABLE_IMAGE.test(path)) {
     const url = await window.oyakata.imageFile(path, cwd).catch(() => null)
     if (url) {
-      window.dispatchEvent(new CustomEvent<ShownImage>(SHOW_IMAGE_EVENT, { detail: { path, cwd, url } }))
+      window.dispatchEvent(new CustomEvent<ShownImage>(SHOW_IMAGE_EVENT, { detail: { path, cwd, url, ...(origin ? { sessionId: origin.sessionId } : {}) } }))
       return ''
     }
   }

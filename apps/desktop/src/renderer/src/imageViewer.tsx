@@ -7,8 +7,11 @@
 // to what opened it when it closes.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ATTACH_EVENT, chatTakesFiles } from './attachments'
+import { addToChatDraft } from './chatDraft'
 import { SHOW_IMAGE_EVENT, type ShownImage } from './files'
 import { t } from './i18n'
+import { marksMessage, renderMarked, type ImageMark } from './imageMarks'
 
 interface View {
   s: number
@@ -28,6 +31,14 @@ export function ImageViewer() {
   /** The image just left, kept while it slides out: its address and which way. */
   const [leaving, setLeaving] = useState<{ url: string; dir: 1 | -1 } | null>(null)
   const [slide, setSlide] = useState<1 | -1 | 0>(0)
+  /** The chat that had the image opened from it, which marks can be sent to (none: no marking). */
+  const [chatId, setChatId] = useState<string | null>(null)
+  const [marking, setMarking] = useState(false)
+  const [marks, setMarks] = useState<ImageMark[]>([])
+  /** A mark being drawn by a drag, in the image's pixels. */
+  const [drawing, setDrawing] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
+  const [sendFailed, setSendFailed] = useState(false)
+  const canvas = useRef<HTMLDivElement>(null)
   const dialog = useRef<HTMLElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
@@ -90,6 +101,7 @@ export function ImageViewer() {
       setLeaving(reduce ? null : { url: image.url, dir: delta })
       setSlide(reduce ? 0 : delta)
       setNatural(null)
+      setMarks([])
       setAt(to)
     },
     [at, image, images.length]
@@ -104,6 +116,11 @@ export function ImageViewer() {
     const onShow = (e: Event) => {
       if (document.activeElement instanceof HTMLElement && !dialog.current?.contains(document.activeElement)) opener.current = document.activeElement
       const shown = (e as CustomEvent<ShownImage>).detail
+      const chat = shown.sessionId ?? opener.current?.closest<HTMLElement>('.chat')?.dataset.sessionId
+      setChatId(chat && chatTakesFiles(chat) ? chat : null)
+      setMarking(false)
+      setMarks([])
+      setSendFailed(false)
       setImages(shown.group ? shown.group.images : [shown])
       setAt(shown.group ? shown.group.at : 0)
       setNatural(null)
@@ -120,6 +137,15 @@ export function ImageViewer() {
     // Taken first: Esc closes the image and must not reach a terminal, where it would stop the agent.
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return
+      // Typing a note: its keys are its own; Esc leaves the box.
+      if (e.target instanceof HTMLInputElement) {
+        if (e.key === 'Escape') {
+          e.target.blur()
+          e.preventDefault()
+          e.stopPropagation()
+        }
+        return
+      }
       if (e.key === 'Escape') close()
       else if (e.key === 'ArrowLeft') go(-1)
       else if (e.key === 'ArrowRight') go(1)
@@ -170,14 +196,37 @@ export function ImageViewer() {
     if (natural) setView({ s: fitScale(), x: 0, y: 0 })
   }, [natural, fitScale, setView])
 
-  const drag = useRef<{ id: number; x: number; y: number; startX: number; startY: number; moved: boolean } | null>(null)
+  const drag = useRef<{ id: number; x: number; y: number; startX: number; startY: number; moved: boolean; mark?: { x: number; y: number } } | null>(null)
+  /** The number of the mark just made, whose note box takes the keyboard when it shows. */
+  const freshMark = useRef<number | null>(null)
+  /** A point of the screen as a point of the image, in the image's own pixels. */
+  const toImage = (cx: number, cy: number): { x: number; y: number } | null => {
+    const r = canvas.current?.getBoundingClientRect()
+    const n = naturalRef.current
+    if (!r || !n || !r.width || !r.height) return null
+    const clamp = (v: number, max: number) => Math.min(max, Math.max(0, v))
+    return { x: clamp(((cx - r.left) / r.width) * n.w, n.w), y: clamp(((cy - r.top) / r.height) * n.h, n.h) }
+  }
+  const boxOf = (a: { x: number; y: number }, b: { x: number; y: number }) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) })
+  const sendMarks = async () => {
+    if (!chatId || !image) return
+    setSendFailed(false)
+    try {
+      const file = await renderMarked(image.url, image.path.split(/[\\/]/).pop() || 'image', marks)
+      window.dispatchEvent(new CustomEvent(ATTACH_EVENT, { detail: { sessionId: chatId, files: [file] } }))
+      addToChatDraft(chatId, marksMessage(marks))
+      close()
+    } catch {
+      setSendFailed(true)
+    }
+  }
 
   if (!image) return null
   const name = image.path.split(/[\\/]/).pop() || image.path
   // Tab and Shift+Tab go round the viewer's own buttons.
   const keepTabInside = (e: React.KeyboardEvent) => {
     if (e.key !== 'Tab') return
-    const stops = [...(dialog.current?.querySelectorAll<HTMLElement>('button:not([disabled])') ?? [])]
+    const stops = [...(dialog.current?.querySelectorAll<HTMLElement>('button:not([disabled]), input') ?? [])]
     if (!stops.length) return
     const at = stops.indexOf(document.activeElement as HTMLElement)
     const next = e.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : at === stops.length - 1 ? 0 : at + 1
@@ -194,17 +243,25 @@ export function ImageViewer() {
         </button>
         <div
           ref={body}
-          className={`image-viewer-body ${dragging ? 'dragging' : ''}`}
+          className={`image-viewer-body ${dragging ? 'dragging' : ''} ${marking ? 'marking' : ''}`}
           title={t('Scroll to zoom, drag to move, double-click to fit or zoom')}
           onPointerDown={(e) => {
             if (e.button !== 0) return
             e.currentTarget.setPointerCapture(e.pointerId)
-            drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, moved: false }
-            setDragging(true)
+            // While marking, a press on the image makes a mark; elsewhere (and without marking) it moves the image.
+            const start = marking && e.target instanceof HTMLImageElement && !e.target.classList.contains('image-viewer-leaving') ? toImage(e.clientX, e.clientY) : null
+            drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, moved: false, ...(start ? { mark: start } : {}) }
+            setDragging(!start)
           }}
           onPointerMove={(e) => {
             const d = drag.current
             if (!d || d.id !== e.pointerId) return
+            if (d.mark) {
+              if (Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) > 4) d.moved = true
+              const to = toImage(e.clientX, e.clientY)
+              if (d.moved && to) setDrawing(boxOf(d.mark, to))
+              return
+            }
             const v = viewRef.current
             if (Math.abs(e.clientX - d.startX) + Math.abs(e.clientY - d.startY) > 4) d.moved = true
             setView({ s: v.s, x: v.x + e.clientX - d.x, y: v.y + e.clientY - d.y })
@@ -215,15 +272,25 @@ export function ImageViewer() {
             const d = drag.current
             if (d?.id === e.pointerId) drag.current = null
             setDragging(false)
+            setDrawing(null)
+            if (d?.id === e.pointerId && d.mark) {
+              const to = toImage(e.clientX, e.clientY)
+              const box = d.moved && to ? boxOf(d.mark, to) : { ...d.mark, w: 0, h: 0 }
+              const n = marks.reduce((top, m) => Math.max(top, m.n), 0) + 1
+              freshMark.current = n
+              setMarks([...marks, { n, ...box, body: '' }])
+              return
+            }
             // A click on the dark around the image (not a drag) closes it, as the backdrop did. The
             // pointer is captured, so what is under it is looked up rather than taken from the event.
-            if (d?.id === e.pointerId && !d.moved && document.elementFromPoint(e.clientX, e.clientY)?.tagName !== 'IMG') close()
+            if (d?.id === e.pointerId && !d.moved && !marking && document.elementFromPoint(e.clientX, e.clientY)?.tagName !== 'IMG') close()
           }}
           onPointerCancel={() => {
             drag.current = null
             setDragging(false)
           }}
           onDoubleClick={(e) => {
+            if (marking) return
             const rect = e.currentTarget.getBoundingClientRect()
             if (atFit) zoomAt(Math.max(1, fitScale() * 2.5), e.clientX - rect.left, e.clientY - rect.top)
             else fit()
@@ -240,15 +307,59 @@ export function ImageViewer() {
             />
           )}
           <div key={image.url} className={`image-viewer-stage ${slide > 0 ? 'from-right' : slide < 0 ? 'from-left' : ''}`}>
-            <img
-              src={image.url}
-              alt={name}
-              draggable={false}
-              style={{ width: natural?.w, height: natural?.h, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})`, opacity: natural ? 1 : 0 }}
-              onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth || 300, h: e.currentTarget.naturalHeight || 300 })}
-            />
+            <div
+              ref={canvas}
+              className="image-viewer-canvas"
+              style={{ width: natural?.w, height: natural?.h, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})`, opacity: natural ? 1 : 0, ['--mark-unit' as string]: 1 / view.s }}
+            >
+              <img
+                src={image.url}
+                alt={name}
+                draggable={false}
+                style={natural ? { width: '100%', height: '100%' } : undefined}
+                onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth || 300, h: e.currentTarget.naturalHeight || 300 })}
+              />
+              {[...marks, ...(drawing ? [{ n: 0, ...drawing, body: '' }] : [])].map((m) => (
+                <span key={m.n} className={`image-mark${m.w || m.h ? ' box' : ''}${m.n === 0 ? ' drawing' : ''}`} style={{ left: m.x, top: m.y, width: m.w, height: m.h }}>
+                  {m.n > 0 && <span className="image-mark-n">{m.n}</span>}
+                </span>
+              ))}
+            </div>
           </div>
         </div>
+        {marking && (
+          <div className="image-viewer-marks" role="group" aria-label={t('Marks')}>
+            {marks.length === 0 && <p className="image-viewer-marks-hint">{t('Click the image to put a pin, or drag to draw a box.')}</p>}
+            {marks.map((m) => (
+              <div key={m.n} className="image-viewer-mark-row">
+                <span className="image-mark-n">{m.n}</span>
+                <input
+                  ref={(el) => {
+                    if (el && freshMark.current === m.n) {
+                      freshMark.current = null
+                      el.focus()
+                    }
+                  }}
+                  value={m.body}
+                  placeholder={t('What to change here')}
+                  aria-label={t('Note {n}', { n: m.n })}
+                  onChange={(e) => setMarks((now) => now.map((x) => (x.n === m.n ? { ...x, body: e.target.value } : x)))}
+                />
+                <button type="button" aria-label={t('Delete mark {n}', { n: m.n })} title={t('Delete mark')} onClick={() => setMarks((now) => now.filter((x) => x.n !== m.n))}>
+                  ×
+                </button>
+              </div>
+            ))}
+            {marks.length > 0 && (
+              <div className="image-viewer-marks-send">
+                {sendFailed && <span role="alert">{t('Could not send the marks.')}</span>}
+                <button type="button" className="send" onClick={() => void sendMarks()}>
+                  {t('Add to message')}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         <footer className="image-viewer-foot">
           <span className="image-viewer-name" title={image.path}>
             {name}
@@ -273,6 +384,11 @@ export function ImageViewer() {
               <span className="image-viewer-size">
                 {natural.w} × {natural.h}
               </span>
+            )}
+            {chatId && natural && (
+              <button className={marking ? 'on' : ''} aria-pressed={marking} title={t('Mark the image and send it to the chat')} onClick={() => setMarking(!marking)}>
+                {t('Mark')}
+              </button>
             )}
             {/* The zoom, and a click on it goes between the fitted and the actual size (the wheel and + − keys zoom). */}
             <button

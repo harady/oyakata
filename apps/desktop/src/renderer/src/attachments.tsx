@@ -80,7 +80,8 @@ export function useAttachments(initial: readonly PendingAttachment[] = []) {
 
 /**
  * Told (on the window) to put files in a chat's message box, as if dropped on it: detail
- * `{ sessionId, paths }`. Only a chat shown takes them (see chatTakesFiles).
+ * `{ sessionId, paths }` or `{ sessionId, files }` (files made in the app, such as an image with
+ * marks on it). Only a chat shown takes them (see chatTakesFiles).
  */
 export const ATTACH_EVENT = 'oyakata:attach-to-chat'
 
