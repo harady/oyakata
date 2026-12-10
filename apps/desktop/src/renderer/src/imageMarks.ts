@@ -25,16 +25,19 @@ export function marksMessage(marks: readonly ImageMark[]): string {
 
 /** A copy of the image with its marks drawn on it, as a PNG file. */
 export async function renderMarked(url: string, name: string, marks: readonly ImageMark[]): Promise<File> {
-  const blob = await (await fetch(url)).blob()
-  const bitmap = await createImageBitmap(blob)
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
+  // Loaded as the page loads an image (the page's rules do not let it fetch one); one from the app's own
+  // address allows its pixels to be read.
+  const bitmap = new Image()
+  bitmap.crossOrigin = 'anonymous'
+  bitmap.src = url
+  await bitmap.decode()
+  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.naturalWidth, bitmap.naturalHeight))
   const canvas = document.createElement('canvas')
-  canvas.width = Math.round(bitmap.width * scale)
-  canvas.height = Math.round(bitmap.height * scale)
+  canvas.width = Math.round(bitmap.naturalWidth * scale)
+  canvas.height = Math.round(bitmap.naturalHeight * scale)
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('no canvas')
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-  bitmap.close()
   // Strokes and numbers scale with the picture so that they read on a large one too.
   const unit = Math.max(1, Math.max(canvas.width, canvas.height) / 900)
   ctx.lineWidth = 2.5 * unit
