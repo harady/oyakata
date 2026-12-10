@@ -25,6 +25,7 @@ import type { IPty, IWindowsPtyForkOptions } from 'node-pty'
 import * as pty from 'node-pty'
 import {
   JsonLineSplitter,
+  parseCliArgs,
   claudeStreamStatusEvent,
   codexServerStatusEvent,
   parseClaudeStreamLine,
@@ -249,11 +250,14 @@ async function startHooks(): Promise<void> {
             answer({ ok: false, message: 'oyakata: Oyakata is not open' })
             return
           }
+          const args = (payload as { args?: unknown } | null)?.args
+          const request = Array.isArray(args) && args[0] === 'session' && args[1] === 'send' ? parseCliArgs(args) : null
+          const wait = request && 'kind' in request && request.kind === 'session-send' ? request.waitSeconds : undefined
           const rid = nextRid++
           const timer = setTimeout(() => {
             askedCommands.delete(rid)
             answer({ ok: false, message: 'oyakata: the app did not answer' })
-          }, CLI_ANSWER_MS)
+          }, wait ? Math.max(CLI_ANSWER_MS, wait * 1000 + 30_000) : CLI_ANSWER_MS)
           askedCommands.set(rid, { answer, timer })
           send({ t: 'cli', rid, sessionId, payload })
         }),

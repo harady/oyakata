@@ -12,6 +12,7 @@ import {
   formatChatQuote,
   filesChangedSince,
   latestTodos,
+  claudeGoal,
   steeredIn,
   undelivered,
   unshownMessages,
@@ -196,6 +197,7 @@ export function ChatView(props: {
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
   const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current, sawWorking, view), [shownItems, busy, sawWorking, view])
   const todos = useMemo(() => latestTodos(items), [items])
+  const goal = useMemo(() => (session.vendor === 'claude' ? claudeGoal(items) : null), [items, session.vendor])
   const plan = useMemo(() => {
     if (session.vendor !== 'claude') return
     for (let i = items.length - 1; i >= 0; i--) {
@@ -358,6 +360,7 @@ export function ChatView(props: {
         onAddPaths={addPaths}
         todos={todos}
         plan={plan}
+        goal={goal}
         onRemoveAttachment={remove}
         onDiscardAttachments={discard}
         attachmentsLoading={attachmentsLoading}

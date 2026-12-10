@@ -220,12 +220,14 @@ process.stdin.on('data', (d) => {
     // Started to report (by the Codex stand-in, with --report): its conversation is written where
     // Claude Code keeps them, with its answer, under an ID its hooks give.
     let ends = 300
-    if (last.includes('report test')) {
-      conversation = randomUUID()
+    if (last.includes('report test') || last.includes('my own question')) {
+      const followUp = last.includes('my own question')
+      if (!followUp) conversation = randomUUID()
       const folder = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'worker')
       mkdirSync(folder, { recursive: true })
       const line = (role, text) => JSON.stringify({ type: role, uuid: role + '-' + conversation, message: { role, content: [{ type: 'text', text }] } })
-      writeFileSync(join(folder, conversation + '.jsonl'), line('user', last) + '\\n' + line('assistant', 'Worker answer: all done.') + '\\n')
+      const answer = followUp ? 'Answer to the follow-up.' : 'Worker answer: all done.'
+      appendFileSync(join(folder, conversation + '.jsonl'), line('user', last) + '\\n' + line('assistant', answer) + '\\n')
       // Time for the app to learn the conversation's ID before the turn ends.
       ends = 2000
     }
@@ -786,8 +788,8 @@ try {
   // From the shell, a person's own: let the first turn age past the input and notification gaps.
   await advancePageTime(page, 6000)
   await advanceMainTime(app, 6000)
-  const mine = await send('--to', 'Worker', 'my own question')
-  check('a shell sends to the started session', mine.ok, JSON.stringify(mine))
+  const mine = await send('--to', 'Worker', '--wait', '--timeout', '60', 'my own question')
+  check('a shell waits for the answer to its own message', mine.ok && mine.message === 'Answer to the follow-up.', JSON.stringify(mine))
   check('the end of a turn a person asked for notifies', await until(async () => (await finishedNotes('Worker')) === 1, 30_000), String(await finishedNotes('Worker')))
   const fromShell = await command('session', 'new', '--agent', 'claude', '--report')
   check('a shell cannot ask for reports (they would run as commands)', !fromShell.ok && /--report tells an agent; this session is a shell/.test(fromShell.message), JSON.stringify(fromShell))

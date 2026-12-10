@@ -66,6 +66,8 @@ export type CodexServerEvent =
   | { kind: 'context'; usedTokens: number; contextWindow?: number }
   | { kind: 'rate-limits'; rateLimits: unknown }
   | { kind: 'error'; message: string }
+  /** The conversation's goal changed (`goal`, a ThreadGoal as Codex gives it) or was cleared (null). */
+  | { kind: 'goal'; threadId: string; goal: unknown }
 
 export interface CodexQuestion {
   id: string
@@ -187,6 +189,12 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
     }
     case 'account/rateLimits/updated':
       return isRecord(p.rateLimits) ? [{ kind: 'rate-limits', rateLimits: p.rateLimits }] : []
+    case 'thread/goal/updated':
+    case 'thread/goal/cleared': {
+      const threadId = str(p.threadId)
+      const goal = method === 'thread/goal/updated' ? (isRecord(p.goal) ? p.goal : undefined) : null
+      return threadId && goal !== undefined ? [{ kind: 'goal', threadId, goal }] : []
+    }
     case 'error': {
       const message = isRecord(p.error) ? str(p.error.message) : undefined
       return message ? [{ kind: 'error', message }] : []

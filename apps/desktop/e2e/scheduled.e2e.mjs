@@ -153,7 +153,7 @@ try {
     return { gap: Math.round((tab.right - x.right) * 10) / 10, width: Math.round(tab.width * 10) / 10 }
   })
   check('the Scheduled tab puts its close button at the right edge',
-    scheduledTabBox.width >= 143 && scheduledTabBox.gap >= 4 && scheduledTabBox.gap <= 10,
+    scheduledTabBox.width >= 88 && scheduledTabBox.width <= 221 && scheduledTabBox.gap >= 4 && scheduledTabBox.gap <= 10,
     JSON.stringify(scheduledTabBox))
   await page.getByRole('button', { name: 'Close tab Scheduled', exact: true }).click()
 

@@ -11,6 +11,12 @@ const api: OyakataApi = {
   telemetryBlock: () => ipcRenderer.invoke('telemetry:block'),
   countFeature: (feature) => ipcRenderer.send('telemetry:feature', feature),
   projectTools: (folder) => ipcRenderer.invoke('project:tools', folder),
+  mcpList: (folder) => ipcRenderer.invoke('mcp:list', folder),
+  mcpAdd: (folder, request) => ipcRenderer.invoke('mcp:add', folder, request),
+  mcpRemove: (folder, name, scope) => ipcRenderer.invoke('mcp:remove', folder, name, scope),
+  mcpLogin: (folder, name) => ipcRenderer.invoke('mcp:login', folder, name),
+  mcpLogout: (folder, name) => ipcRenderer.invoke('mcp:logout', folder, name),
+  mcpSwitch: (folder, name, enabled) => ipcRenderer.invoke('mcp:switch', folder, name, enabled),
   memorySnapshot: () => ipcRenderer.invoke('app:memory'),
   updateStatus: () => ipcRenderer.invoke('update:status'),
   onUpdateStatus: (listener) => {
@@ -379,6 +385,13 @@ const api: OyakataApi = {
     const receive = (_event: Electron.IpcRendererEvent, id: string, entries: Parameters<typeof listener>[1]) => listener(id, entries)
     ipcRenderer.on('codex:follow-ups-changed', receive)
     return () => ipcRenderer.removeListener('codex:follow-ups-changed', receive)
+  },
+  codexGoal: (sessionId) => ipcRenderer.invoke('codex:goal', sessionId),
+  changeCodexGoal: (sessionId, change) => ipcRenderer.invoke('codex:goal-change', sessionId, change),
+  onCodexGoal: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, id: string, goal: Parameters<typeof listener>[1]) => listener(id, goal)
+    ipcRenderer.on('codex:goal-changed', receive)
+    return () => ipcRenderer.removeListener('codex:goal-changed', receive)
   },
   codexReview: (sessionId, branch) => ipcRenderer.invoke('codex:review', sessionId, branch),
   streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),
