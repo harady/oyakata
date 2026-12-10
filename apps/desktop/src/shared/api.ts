@@ -426,6 +426,9 @@ export interface PullRequestReviewComment {
   body: string
   author: string
   reactions: number
+  /** GitHub's author_association of the author, and whether the author is a bot (a GitHub App). */
+  association?: string
+  bot?: boolean
 }
 export type ReviewCommentWrite = { id: number; login: string; url: string } & (
   { kind: 'reply'; body: string } | { kind: 'reaction'; reaction: typeof GITHUB_REACTIONS[number] }

@@ -221,14 +221,15 @@ function reviewResource(root: unknown, number: unknown) {
 function reviewRow(raw: unknown, pull: string): PullRequestReviewComment | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as { id?: number; in_reply_to_id?: number; path?: string; line?: number; original_line?: number;
-    body?: string; user?: { login?: string }; reactions?: { total_count?: number }; pull_request_url?: string }
+    body?: string; user?: { login?: string; type?: string }; author_association?: string; reactions?: { total_count?: number }; pull_request_url?: string }
   if (typeof r.pull_request_url !== 'string' || r.pull_request_url.toLowerCase() !== `https://api.github.com/${pull}` ||
       !Number.isSafeInteger(r.id) || r.id! <= 0 || typeof r.path !== 'string' || typeof r.body !== 'string') return null
   const line = r.line ?? r.original_line
   return { id: r.id!, replyTo: Number.isSafeInteger(r.in_reply_to_id) ? r.in_reply_to_id : undefined,
     path: r.path.slice(0, 1000), line: Number.isSafeInteger(line) ? line : undefined,
     body: r.body.slice(0, 8000), author: typeof r.user?.login === 'string' ? r.user.login.slice(0, 100) : '',
-    reactions: Number.isSafeInteger(r.reactions?.total_count) ? r.reactions!.total_count! : 0 }
+    reactions: Number.isSafeInteger(r.reactions?.total_count) ? r.reactions!.total_count! : 0,
+    association: typeof r.author_association === 'string' ? r.author_association.slice(0, 40) : undefined, bot: r.user?.type === 'Bot' || undefined }
 }
 
 /** Fixtures serve the same REST records as gh. Never send a request while the review fixture is active. */
