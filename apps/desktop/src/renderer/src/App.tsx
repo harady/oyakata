@@ -128,6 +128,7 @@ import {
   pruneDrafts,
   recentFolders,
   updateDraft,
+  followUpsOf,
   vendorById,
   sessionsInLayout,
   focusedPaneOf,
@@ -172,6 +173,7 @@ import { hasFileEdits, setEditorFinalNewline } from './editorDocument'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { useAppearance } from './appearance'
+import { setFollowUps } from './followUpsChoice'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
 import { canStopCommandPreview, closeFileTabs, countBadge, removeQuestion, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
@@ -387,6 +389,9 @@ export function App() {
   // The unread marks and each session's last activity, as the main process keeps them.
   useEffect(() => window.oyakata.onAttention((marks) => update((s) => withAttentionMarks(s, marks))), [update])
   useAppearance(state?.settings, state !== null)
+  // Every chat's message box reads it there.
+  const followUps = followUpsOf(state?.settings)
+  useEffect(() => setFollowUps(followUps), [followUps])
   const editorFont = cleanFontFamily(state?.settings?.editorFontFamily) ?? terminalLook(state?.settings).fontFamily
   const editorWrap = editorWordWrap(state?.settings)
   const editorMinimap = state?.settings?.editorMinimap === true

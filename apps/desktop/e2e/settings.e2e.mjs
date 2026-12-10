@@ -229,6 +229,13 @@ try {
   check('turning it off is kept, as false', await waitUntil(() => saved().settings?.allowSkippingPermissions === false))
   await allowSkipping.check()
   check('and on again keeps nothing', await waitUntil(() => saved().settings?.allowSkippingPermissions === undefined))
+  // A message sent while an agent works goes as each agent's did until another way is chosen.
+  const followUps = modal.getByRole('radiogroup', { name: 'Messages sent while an agent works' })
+  check('messages sent while an agent works go per agent by default', (await followUps.getByRole('radio', { checked: true }).innerText()) === 'Per agent' && saved().settings?.followUps === undefined)
+  await followUps.getByRole('radio', { name: 'Into the turn' }).click()
+  check('going into the turn is kept', await waitUntil(() => saved().settings?.followUps === 'steer'))
+  await followUps.getByRole('radio', { name: 'Per agent' }).click()
+  check('and per agent again keeps nothing', await waitUntil(() => saved().settings?.followUps === undefined))
   // Putting a session away when its pull request ends is off until turned on, and then kept as true.
   await modal.getByRole('button', { name: 'New sessions', exact: true }).click()
   const archiveFinished = modal.getByRole('checkbox', { name: 'Archive when the pull request is finished' })
