@@ -2,7 +2,7 @@
 // exposes an object of this shape as `window.oyakata`.
 
 import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PullRequestCheck } from '@oyakata/core'
-import type { GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestToMerge, ShortcutKeyChoices, SystemRoom } from '@oyakata/core'
+import type { GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ShortcutKeyChoices, SystemRoom } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 import type { ChatOutline } from './chatOutline'
 
@@ -362,6 +362,11 @@ export interface FolderTextSearch {
 
 export type PullRequestStateReply = { ok: true; pullRequest: PullRequest } | { ok: false; error: string }
 /** A pull request as it stands for merging, and the account the merge would be made as. */
+/** A pull request's commits or files, as read for its view; `more` when there are more than were read. */
+export type PullRequestPartsReply =
+  | { ok: true; part: 'commits'; commits: PullRequestCommit[]; more: boolean }
+  | { ok: true; part: 'files'; files: PullRequestFile[]; more: boolean }
+  | { ok: false; error: string }
 export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login: string } | { ok: false; error: string }
 /** Who has been asked to review a pull request, and who else could be. */
 export type PullRequestReviewers = { ok: true; requested: string[]; candidates: string[]; login: string } | { ok: false; error: string }
@@ -671,6 +676,8 @@ export interface OyakataApi {
   pullRequestReviewActor(root: string, number: number): Promise<{ ok: true; login: string } | { ok: false; error: string }>
   writePullRequestReviewComment(root: string, number: number, request: ReviewCommentWrite): Promise<{ ok: true } | { ok: false; error: string }>
   pullRequestActivity(root: string, number: number): Promise<{ ok: true; activity: PullRequestActivity } | { ok: false; error: string }>
+  /** A pull request's commits or the files it changes (with their diffs), read when its view shows them. */
+  pullRequestParts(root: string, number: number, part: 'commits' | 'files'): Promise<PullRequestPartsReply>
   changePullRequestState(root: string, branch: string, confirmedUrl: string, state: 'open' | 'closed'): Promise<PullRequestStateReply>
   /** The branch's pull request as it stands for merging (read when the person opens the merge). */
   pullRequestMergeView(root: string, branch: string, confirmedUrl: string): Promise<PullRequestMergeView>

@@ -278,6 +278,7 @@ const api: OyakataApi = {
   pullRequestReviewActor: (root, number) => ipcRenderer.invoke('pr:review-actor', root, number),
   writePullRequestReviewComment: (root, number, request) => ipcRenderer.invoke('pr:review-write', root, number, request),
   pullRequestActivity: (root, number) => ipcRenderer.invoke('pr:activity', root, number),
+  pullRequestParts: (root, number, part) => ipcRenderer.invoke('pr:parts', root, number, part),
   changePullRequestState: (root, branch, confirmedUrl, state) => ipcRenderer.invoke('pr:state', root, branch, confirmedUrl, state),
   pullRequestMergeView: (root, branch, confirmedUrl) => ipcRenderer.invoke('pr:merge-view', root, branch, confirmedUrl),
   mergePullRequest: (root, branch, confirmedUrl, method, head) => ipcRenderer.invoke('pr:merge', root, branch, confirmedUrl, method, head),

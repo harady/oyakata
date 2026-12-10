@@ -20,6 +20,8 @@ import {
   parseGitHubBudget,
   parsePullRequestActivity,
   parsePullRequestChecks,
+  parsePullRequestCommits,
+  parsePullRequestFiles,
   parsePullRequests,
   parsePullRequestView,
   pullRequestActivityArgs,
@@ -38,7 +40,7 @@ import {
 } from '@oyakata/core'
 import { isFullPath, isLocalPath } from './pathChecks'
 import { repositoryRoot, SAFE_GIT_ENV } from './worktrees'
-import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestReviewers, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type ReviewCommentWrite } from '../shared/api'
+import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -315,6 +317,37 @@ export async function writePullRequestReviewComment(root: unknown, number: unkno
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   } finally {
     writingReviewComments.delete(key)
+  }
+}
+
+/** At most this many commits or files are read (GitHub's largest page): the pull request's page has the rest. */
+const PARTS_LIMIT = 100
+
+/**
+ * A pull request's commits or the files it changes, read only when its view asks, for a pull
+ * request already found for the repository. The isolated test serves them from a file (only in
+ * a hidden run).
+ */
+export async function pullRequestParts(root: unknown, number: unknown, part: unknown): Promise<PullRequestPartsReply> {
+  const target = reviewResource(root, number)
+  if (!target || (part !== 'commits' && part !== 'files')) return { ok: false, error: 'There is no such pull request.' }
+  try {
+    const stand = process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_PULL_REQUEST_PARTS : undefined
+    let list: unknown
+    if (stand) {
+      list = (JSON.parse(readFileSync(stand, 'utf8')) as Record<string, unknown>)[part]
+    } else {
+      const result = await gh(target.root, ['api', '--hostname', 'github.com', `${target.pull}/${part}?per_page=${PARTS_LIMIT}`], 16 * 1024 * 1024)
+      if (result.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
+      list = JSON.parse(result.out)
+    }
+    if (!Array.isArray(list)) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    const more = list.length >= PARTS_LIMIT
+    return part === 'commits'
+      ? { ok: true, part, commits: parsePullRequestCommits(list.slice(0, PARTS_LIMIT)), more }
+      : { ok: true, part, files: parsePullRequestFiles(list.slice(0, PARTS_LIMIT)), more }
+  } catch {
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   }
 }
 

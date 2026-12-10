@@ -1,6 +1,6 @@
 import type { IpcMain } from 'electron'
 import { openUrl } from '../outsideApp'
-import { autoMergePullRequest, changePullRequestState, fixChecksText, githubBudget, githubIssues, listPullRequestReviewComments, mergePullRequest, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestMergeView, pullRequestPage, pullRequestReviewActor, pullRequestReviewers, pullRequestsOf, requestPullRequestReviewers, writePullRequestReviewComment } from '../pullRequests'
+import { autoMergePullRequest, changePullRequestState, fixChecksText, githubBudget, githubIssues, listPullRequestReviewComments, mergePullRequest, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestMergeView, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestReviewers, pullRequestsOf, requestPullRequestReviewers, writePullRequestReviewComment } from '../pullRequests'
 
 export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
@@ -12,6 +12,7 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('pr:review-actor', (_e, root, number) => pullRequestReviewActor(root, number))
   ipcMain.handle('pr:review-write', (_e, root, number, request) => writePullRequestReviewComment(root, number, request))
   ipcMain.handle('pr:activity', (_e, root: unknown, number: unknown) => pullRequestActivity(root, number))
+  ipcMain.handle('pr:parts', (_e, root: unknown, number: unknown, part: unknown) => pullRequestParts(root, number, part))
   ipcMain.handle('pr:state', (_e, root, branch, confirmedUrl, state) => changePullRequestState(root, branch, confirmedUrl, state))
   ipcMain.handle('pr:merge-view', (_e, root, branch, confirmedUrl) => pullRequestMergeView(root, branch, confirmedUrl))
   ipcMain.handle('pr:merge', (_e, root, branch, confirmedUrl, method, head) => mergePullRequest(root, branch, confirmedUrl, method, head))
