@@ -2,7 +2,7 @@
 
 Open the settings with **⚙ Settings** in the top bar, **Ctrl+,** (Cmd+, on macOS) or **☰ → File → Settings…**. Every change is saved the moment you make it: there is no Save button, and nothing to edit by hand. The search box at the top finds a setting by its name, its group, or a word that belongs with it, and takes you to it.
 
-The settings have four groups. Names are as the screen shows them in English; with Japanese chosen, the screen shows the Japanese names. "Default" is the value you get until you change it.
+Names are as the screen shows them in English; with Japanese chosen, the screen shows the Japanese names. "Default" is the value you get until you change it.
 
 ## General
 
@@ -17,15 +17,6 @@ The settings have four groups. Names are as the screen shows them in English; wi
 | **Editor minimap** | Shows the small overview along the side of the editor. | Off |
 | **Insert final newline on save** | Adds a line end at the end of a file when saving, if it has none. | Off |
 | **Subscription usage** | Which agents' subscription limits the bar along the bottom shows: Claude, Codex, Grok Build and Antigravity. | All shown |
-| **Terminal text size** | The size of the text in terminals, from 10 to 22 px. | 13 px |
-| **Terminal color theme** | The colors of terminals: Match the app theme, Light, Dark, Midnight blue, or a theme you import (**Import theme…** takes a Ghostty theme file or a Warp YAML theme; **Remove theme** deletes an imported one). | Match the app theme |
-| **Terminal font** | The font of terminals, a list of fonts of which the first one found is used. | Cascadia Mono, Consolas, Menlo, monospace |
-| **Terminal line spacing** | The height of a terminal line as a multiple of its text, from 1.0 to 2.0 in steps of 0.1. | 1.0 |
-| **Terminal padding** | The space around a terminal's text, from 0 to 24 px in steps of 4. | 0 px |
-| **Terminal cursor** | The shape of the terminal cursor (Block, Bar or Underline), and whether it blinks (**Blink**). | Block, blinking |
-| **Terminal scrollback** | How many lines each terminal keeps to scroll back to: 5,000, 10,000, 25,000 or 50,000. More lines use more memory. | 5,000 lines |
-| **Terminal clipboard** | Lets programs in a terminal copy to the clipboard (OSC 52). Editors, tmux and agents copy this way. They can never read the clipboard. | On |
-| **Japanese yen key** | macOS only. Sends a backslash when the yen key is pressed in a terminal. | Off |
 | **Chat text size** | The size of the text in the chat view: Standard or Large. | Standard |
 | **Notifications** | What happens **when an agent finishes** and **when an agent needs you**, each one: System notification, Sound only, or Unread mark only. Nothing is sent for the session you are viewing while Oyakata is in front. | System notification, for both |
 | **Keep computer awake** | Whether Oyakata keeps the computer from sleeping: On (while Oyakata is open), Agent (while an agent is working, not while it waits for your answer) or Off. On Windows the display stays on as well. | Off |
@@ -120,3 +111,17 @@ For each agent (Claude Code, Codex, Grok Build, Antigravity) there is a row with
 ## Phone
 
 **Open Oyakata on the phone** serves your sessions to the phone's browser, which can keep it on its home screen. It is served on this computer only, and the phone reaches it through Tailscale in your own tailnet; nothing is served while it is off (default: off). The page shows whether Tailscale is installed and running, and **Serve over Tailscale** / **Stop serving**; it needs HTTPS certificates turned on in Tailscale's admin console. **Show a pairing code** gives a QR code, valid once for 10 minutes, to scan with the phone's camera; **Paired phones** lists the phones paired and lets you remove one.
+
+## Terminal
+
+| Setting | What it changes | Default |
+| --- | --- | --- |
+| **Terminal text size** | The size of the text in terminals, from 10 to 22 px. | 13 px |
+| **Terminal color theme** | The colors of terminals: Match the app theme, Light, Dark, Midnight blue, or a theme you import (**Import theme…** takes a Ghostty theme file or a Warp YAML theme; **Remove theme** deletes an imported one). | Match the app theme |
+| **Terminal font** | The font of terminals, a list of fonts of which the first one found is used. | Cascadia Mono, Consolas, Menlo, monospace |
+| **Terminal line spacing** | The height of a terminal line as a multiple of its text, from 1.0 to 2.0 in steps of 0.1. | 1.0 |
+| **Terminal padding** | The space around a terminal's text, from 0 to 24 px in steps of 4. | 0 px |
+| **Terminal cursor** | The shape of the terminal cursor (Block, Bar or Underline), and whether it blinks (**Blink**). | Block, blinking |
+| **Terminal scrollback** | How many lines each terminal keeps to scroll back to: 5,000, 10,000, 25,000 or 50,000. More lines use more memory. | 5,000 lines |
+| **Terminal clipboard** | Lets programs in a terminal copy to the clipboard (OSC 52). Editors, tmux and agents copy this way. They can never read the clipboard. | On |
+| **Japanese yen key** | macOS only. Sends a backslash when the yen key is pressed in a terminal. | Off |

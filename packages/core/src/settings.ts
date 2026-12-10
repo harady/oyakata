@@ -1,7 +1,8 @@
 // App-wide settings. They are few and grouped, and only Oyakata's own: a
 // vendor's own settings are never read or written here (requirement 12).
 //
-//   General       theme, terminal text size, where updates come from
+//   General       theme, where updates come from
+//   Terminal      terminal appearance, scrollback and clipboard
 //   New sessions  which agent the form starts with, and each agent's default
 //                 model, effort and permission mode
 //   Agents        the command each agent starts with
