@@ -605,9 +605,10 @@ try {
       .evaluate(() => {
         process.getBuiltinModule('node:v8').setFlagsFromString('--expose-gc')
         process.getBuiltinModule('node:vm').runInNewContext('gc')()
-        return process.memoryUsage().heapUsed / 1048576
+        return { heapMb: process.memoryUsage().heapUsed / 1048576, pid: process.pid }
       })
-      .then((heapMb) => ({ heapMb, privateMb: privateOf(appPid) / 1048576 }))
+      // Its own process: the one started may be another that starts it (a shell, in one run).
+      .then(({ heapMb, pid }) => ({ heapMb, privateMb: privateOf(pid) / 1048576 }))
       .catch(() => undefined)
     const conversations = join(claudeConfig, 'projects', 'soak-project')
     const line = {
