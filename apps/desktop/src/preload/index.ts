@@ -145,6 +145,7 @@ const api: OyakataApi = {
   copyFile: (path) => ipcRenderer.invoke('clipboard:file', path),
   workingAtStart: () => ipcRenderer.invoke('working:atStart'),
   goOnTurn: (sessionId: string, shown: boolean, since?: number) => ipcRenderer.invoke('go-on:turn', sessionId, shown, since),
+  startTurn: (sessionId: string, since: number) => ipcRenderer.invoke('start:turn', sessionId, since),
   setFileEdits: (dirty, saving) => ipcRenderer.send('editor:dirty', dirty, saving),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
   setUnread: (sessionId, on) => ipcRenderer.send('attention:set-unread', sessionId, on),

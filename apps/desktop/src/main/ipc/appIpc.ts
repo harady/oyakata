@@ -25,7 +25,7 @@ import { editorById, editorUrl, installedEditors } from '../editors'
 import { copyFileToClipboard } from '../fileClipboard'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from '../files'
 import { firstRunSeen, isFirstRun } from '../firstRun'
-import { goOnTurn, readSystemRoom } from '../goOnTurns'
+import { goOnTurn, readSystemRoom, startTurn } from '../goOnTurns'
 import { watchGrokConversation } from '../grokWatch'
 import { registerHtmlPreview } from '../htmlPreview'
 import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
@@ -242,6 +242,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // Whose turn it is to be asked to go on, for every window together (see goOnTurns.ts).
   ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown): boolean =>
     typeof sessionId === 'string' && goOnTurn(sessionId, shown === true, Date.now(), typeof since === 'number' ? since : undefined))
+  // Whose turn it is to start, among the agents started in turn, for every window together (see goOnTurns.ts).
+  ipcMain.handle('start:turn', (_e, sessionId: unknown, since: unknown): boolean =>
+    typeof sessionId === 'string' && startTurn(sessionId, Date.now(), typeof since === 'number' ? since : undefined))
   // What the page shows (the sessions in its panes): those the person can see are read.
   ipcMain.on('attention:shown', (e, ids: unknown) => {
     const w = windowOf(e.sender)

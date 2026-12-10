@@ -67,3 +67,25 @@ export function mayGoOn(p: { now: number; lastAt: number; room: SystemRoom | nul
   if ((p.waitedMs ?? 0) >= GO_ON_ROOM_WAIT_MAX_MS) return true
   return p.room !== null && p.now - p.roomAt <= GO_ON_ROOM_FRESH_MS && hasRoom(p.room)
 }
+
+/**
+ * The least time between two agents started in turn (the tabs of every workbench when the app
+ * opens, or when the session host was replaced by an update's): each spends its first seconds
+ * loading, and dozens loading together held the computer up.
+ */
+export const START_GAP_MS = 2000
+/**
+ * An agent that has waited this long for room starts without it (still START_GAP_MS apart): the
+ * agents already running keep the processors busy, at a lower priority than the person's own work.
+ */
+export const START_ROOM_WAIT_MAX_MS = 20_000
+
+/**
+ * Whether the next agent to start in turn may start now: START_GAP_MS after the one before, and
+ * only with room on the computer, read lately, or once it has waited START_ROOM_WAIT_MAX_MS.
+ */
+export function mayStart(p: { now: number; lastAt: number; room: SystemRoom | null; roomAt: number; waitedMs: number }): boolean {
+  if (p.now - p.lastAt < START_GAP_MS) return false
+  if (p.waitedMs >= START_ROOM_WAIT_MAX_MS) return true
+  return p.room !== null && p.now - p.roomAt <= GO_ON_ROOM_FRESH_MS && hasRoom(p.room)
+}
