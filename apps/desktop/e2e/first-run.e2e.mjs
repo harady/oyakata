@@ -13,7 +13,6 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { captureWindow } from './captureWindow.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -38,22 +37,32 @@ const launch = (userData, language = 'en') =>
 const shots = join(resolve(appDir, '../..'), '.scratch', 'e2e')
 mkdirSync(shots, { recursive: true })
 
-async function checkGuidance(app, page, language) {
+async function checkGuidance(page, language) {
   const heading = page.locator('.new-page').getByRole('heading', { level: 2, name: language === 'ja'
     ? 'エージェントと作業フォルダを選んで始めましょう。' : 'Pick an agent and a folder to start.' })
   await heading.waitFor()
-  for (const width of [1600, 800]) {
-    await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setContentSize(width, 800), width)
-    await page.waitForFunction((width) => Math.abs(window.innerWidth - width) <= 2, width)
-    const fits = await heading.evaluate((h) => {
-      const scroll = h.closest('.new-scroll')
-      const title = h.getBoundingClientRect()
-      const firstCard = scroll.querySelector('.new-card').getBoundingClientRect()
-      return title.top - scroll.getBoundingClientRect().top <= 32 && title.bottom <= firstCard.top
-        && scroll.scrollWidth <= scroll.clientWidth
-    })
-    check(`guidance precedes the choices near the top without horizontal scrolling (${language}, ${width})`, fits)
-    await captureWindow(app, join(shots, `new-session-${language}-${width}.png`))
+  // Set the renderer viewport directly: a hidden runner's desktop may clamp native window sizes.
+  const client = await page.context().newCDPSession(page)
+  try {
+    for (const width of [1600, 800]) {
+      const height = 800
+      await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+      await page.waitForFunction((width) => window.innerWidth === width, width)
+      const fits = await heading.evaluate((h) => {
+        const scroll = h.closest('.new-scroll')
+        const title = h.getBoundingClientRect()
+        const cards = [...scroll.querySelectorAll('.new-card')]
+        return title.top - scroll.getBoundingClientRect().top <= 32 && cards.length >= 2
+          && cards.every((card) => title.bottom <= card.getBoundingClientRect().top)
+          && scroll.scrollWidth <= scroll.clientWidth
+      })
+      check(`guidance precedes the choices near the top without horizontal scrolling (${language}, ${width})`, fits)
+      const { data } = await client.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } })
+      writeFileSync(join(shots, `new-session-${language}-${width}.png`), Buffer.from(data, 'base64'))
+    }
+  } finally {
+    await client.send('Emulation.clearDeviceMetricsOverride')
+    await client.detach()
   }
 }
 
@@ -88,7 +97,7 @@ try {
   const marked = await page.waitForFunction(() => window.oyakata.firstRun().then((first) => !first), null, { timeout: 5000 }).then(() => true, () => false)
   check('opened, it is not the first run any more', marked)
   check('which is kept apart from the state', existsSync(join(fresh, 'first-run.json')))
-  await checkGuidance(app, page, 'en')
+  await checkGuidance(page, 'en')
 
   // Each agent as its own CLI says.
   const readiness = (vendor, command) => page.evaluate(([v, c]) => window.oyakata.checkAgent(v, c, true).then((r) => r.readiness), [vendor, command])
@@ -110,7 +119,7 @@ try {
   await app.close()
 
   app = await launch(join(root, 'fresh-ja'), 'ja')
-  await checkGuidance(app, await app.firstWindow(), 'ja')
+  await checkGuidance(await app.firstWindow(), 'ja')
   await app.close()
 
   // Someone who has used the app (a state is there, written before the mark existed): never the first run.
