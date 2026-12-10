@@ -858,6 +858,9 @@ try {
   await moveButton.click()
   check('the same session and thread move into the corresponding subfolder', await until(() => currentChat()?.cwd === destination && currentChat()?.vendorSessionId === THREAD && currentChat()?.existingWorktree?.path === worktree))
   check('Codex starts in that folder and resumes the same thread there', resumes().at(-1)?.processCwd === destination && resumes().at(-1)?.params.cwd === destination)
+  // Asked for its goal each time it opened, which this stand-in never answers: a read left waiting
+  // does not keep the conversation from moving.
+  check('a goal read left unanswered does not hold the move up', sent().filter((m) => m.method === 'thread/goal/get').length >= 2)
   await worktreeDialog.waitFor({ state: 'hidden' })
   const queuedMove = await page.evaluate(async (path) => {
     const id = 's_codex'

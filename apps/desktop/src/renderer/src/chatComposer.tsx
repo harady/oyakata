@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import {
   keysForPlatform,
   appendChatQuote,
+  codexGoalCommand,
   isCodexCompactCommand,
   isCodexPlanCommand,
   isNetworkPath,
@@ -11,7 +12,9 @@ import {
   sendWhileWorking,
   usesCodexAppServer,
   vendorById,
+  type AgentGoal,
   type ChatTodo,
+  type CodexGoalChange,
   type SentMessage,
   type Session,
   type SessionStatus,
@@ -26,6 +29,7 @@ import { CHAT_DRAFT_EVENT, draftCaret, draftText, isDraftQueueing, saveDraftText
 import { CopyTextButton, MessageText } from './chatMarkdown'
 import { chatTerminal, OPEN_CHIP_EVENT } from './chatTerminal'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
+import { GoalRow, useCodexGoal, type GoalActions } from './chatGoal'
 import { isCompacting, useCompacting } from './compacting'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
@@ -85,6 +89,8 @@ export function Composer(props: {
   /** The agent's latest checklist and written plan. */
   todos: readonly ChatTodo[] | null
   plan?: string
+  /** The goal Claude Code's conversation records (/goal); Codex's comes from its app-server. */
+  goal: AgentGoal | null
   onRemoveAttachment: (id: number) => void
   onDiscardAttachments: (files: readonly PendingAttachment[]) => void
   attachmentsError: boolean
@@ -193,6 +199,35 @@ export function Composer(props: {
   }
   const followUps = useCodexFollowUps(session.id, codex)
   const [followUpError, setFollowUpError] = useState(false)
+  const codexGoal = useCodexGoal(session.id, codex)
+  const goal = codex ? codexGoal : session.vendor === 'claude' ? props.goal : null
+  const [editingGoal, setEditingGoal] = useState(false)
+  const [goalError, setGoalError] = useState<string>()
+  const hasGoal = !!goal
+  useEffect(() => {
+    if (!hasGoal) setEditingGoal(false)
+  }, [hasGoal])
+  const changeGoal = async (change: CodexGoalChange): Promise<boolean> => {
+    const error = await window.oyakata.changeCodexGoal(session.id, change).catch(() => 'Could not change the goal.')
+    setGoalError(error)
+    return !error
+  }
+  // Claude Code takes its /goal as it takes a message, while it works too: it reads it once the turn
+  // under way ends, before its goal would have it go on. Not kept back by the app, then.
+  const sendGoalCommand = async (command: string): Promise<boolean> => {
+    const ok = await Promise.resolve(chatTerminal().sendMessage(session.id, command, session.vendor, [])).catch(() => false)
+    setGoalError(ok ? undefined : 'Could not change the goal.')
+    if (ok) props.onSent(command, 0)
+    return ok
+  }
+  const goalActions: GoalActions = codex
+    ? {
+        pause: () => void changeGoal({ kind: 'pause' }),
+        resume: () => void changeGoal({ kind: 'resume' }),
+        save: (objective) => changeGoal({ kind: 'edit', objective }),
+        clear: () => void changeGoal({ kind: 'clear' }),
+      }
+    : { save: (objective) => sendGoalCommand(`/goal ${objective}`), clear: () => void sendGoalCommand('/goal clear') }
   const queueing = useSyncExternalStore(subscribeQueueing, () => isDraftQueueing(session.id))
   const [planMode, setPlanMode] = useState(false)
   const [planError, setPlanError] = useState<string>()
@@ -304,7 +339,7 @@ export function Composer(props: {
   const canSend = hasMessage && (!choosing || !!codexSideDraft)
   const showStatus = codex && attachments.length === 0 && text.trim() === '/status'
   const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
-    !showStatus && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length)
+    !showStatus && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length) && !codexGoalCommand(text, attachments.length)
   const editFollowUp = async (edit: CodexFollowUpEdit) => {
     const ok = await window.oyakata.editCodexFollowUp(session.id, edit).catch(() => false)
     setFollowUpError(!ok)
@@ -405,6 +440,23 @@ export function Composer(props: {
         setPlanError(error)
         if (!error && draftText(session.id) === text) setText('')
       }, () => setPlanError('Could not change plan mode.')).finally(() => { changingMode.current = false })
+      return false
+    }
+    // Codex's /goal changes the goal beside the conversation, as its own command does.
+    const goalCommand = codex ? codexGoalCommand(text, attachments.length) : null
+    if (goalCommand) {
+      const typed = text
+      if (goalCommand.kind === 'open') {
+        setGoalError(goal ? undefined : 'Write the goal after /goal.')
+        if (goal) {
+          setEditingGoal(true)
+          setText('')
+        }
+        return false
+      }
+      void changeGoal(goalCommand).then((ok) => {
+        if (ok && draftText(session.id) === typed) setText('')
+      })
       return false
     }
     // The agent takes a message into its own queue and cannot give one back, so while it works the
@@ -644,6 +696,8 @@ export function Composer(props: {
         </div>
       )}
       {failed && running && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
+      {goal && <GoalRow goal={goal} actions={goalActions} editing={editingGoal} onEditing={setEditingGoal} disabled={!running} />}
+      {goalError && <div className="composer-note ask" role="alert">{t(goalError)}</div>}
       {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}
       {(props.sent.length > 0 || props.held.length > 0) && (
         <ul className="chat-sent" aria-label={t('Sent messages')}>
