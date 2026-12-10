@@ -1909,4 +1909,11 @@ export const ja: Readonly<Record<string, string>> = {
   'Dev': '開発版',
   'Local': 'ローカル',
   'Unread': '未読',
+  '{agent} asks for a secret': '{agent} が秘密を求めています',
+  '{agent} asks for': '{agent} が求めているもの：',
+  'Type it here; it is not sent into the chat': 'ここに入力します（チャットには送られません）',
+  'Hide': '隠す',
+  'Save securely': '安全に保存',
+  'Decline': '断る',
+  'It goes to a file only you can read, and the agent is told only where it is. It is removed when the session ends, or after a day.': 'あなただけが読めるファイルに入り、エージェントには置き場所だけが伝わります。セッションが終わるか、1 日たつと消えます。',
 }
