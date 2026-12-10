@@ -55,7 +55,7 @@ interface AcpSession {
   /** The agent's session, once opened. */
   acpSessionId: string | null
   /** Prompts waiting for the session to open. */
-  queued: { text: string; images: string[] }[]
+  queued: ({ text: string; images: string[] } | { run: () => void })[]
   /** A prompt is being answered (a turn is under way). */
   turn: boolean
   chat: AcpChat
@@ -143,7 +143,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
       // The model and effort, told before any prompt (the agent reads its lines in order). An
       // answer that refuses one is let be: the session goes on with what the agent has.
       for (const c of start.config ?? []) request((id) => acpSetConfigLine(id, acpSessionId, c.configId, c.value), () => {})
-      for (const m of s.queued.splice(0)) prompt(sessionId, m.text, m.images)
+      for (const m of s.queued.splice(0)) ('run' in m ? m.run() : prompt(sessionId, m.text, m.images))
     }
     // Until the mode is set, prompts stay queued: the first message must not run in the
     // agent's own default (Antigravity's chat starts by asking).
@@ -274,6 +274,12 @@ function imageData(path: string): string | null {
 export function acpSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): boolean {
   const s = sessions.get(sessionId)
   if (!s) return false
+  // Before the session opens the agent has not said whether it takes images: the message waits, and is built then.
+  if (!s.acpSessionId && attachments.some((a) => a.image)) {
+    if (!text.trim() && !attachments.length) return false
+    s.queued.push({ run: () => void acpSend(sessionId, text, attachments) })
+    return true
+  }
   // An agent that said it takes no images is sent their paths, as for any other file, not picture blocks it would refuse.
   const pictures = attachments.map((a) => (a.image && s.images !== false ? imageData(a.path) : null))
   const named = attachments.filter((_, i) => pictures[i] === null).map((a) => a.path)
