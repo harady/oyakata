@@ -76,15 +76,16 @@ export function mcpAddArgs(req: McpAddRequest): string[] | null {
   const target = cleanText(req.target, 2000)
   if (!target) return null
   if (req.transport !== 'stdio' && !/^https?:\/\/[^\s]+$/i.test(target)) return null
-  const args = ['mcp', 'add', '--scope', req.scope, '--transport', req.transport]
+  const args = ['mcp', 'add', '--scope', req.scope, '--transport', req.transport, req.name]
   const env = Object.entries(req.env ?? {})
-  if (env.length > 16) return null
+  if (env.length > 16 || (env.length && req.transport !== 'stdio')) return null
+  // `--env` takes every word that follows it, so it comes after the name and just before `--`.
   for (const [key, value] of env) {
     if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(key) || typeof value !== 'string' || value.length > 2000 || /[\0\r\n]/.test(value)) return null
     args.push('--env', `${key}=${value}`)
   }
   // Everything after `--` is the server's own command line, never read as an option of `claude mcp add`.
-  args.push(req.name, ...(req.transport === 'stdio' ? ['--', target] : [target]))
+  args.push(...(req.transport === 'stdio' ? ['--', target] : [target]))
   const more = (req.transport === 'stdio' ? req.args ?? [] : [])
   if (more.length > 64) return null
   for (const arg of more) {

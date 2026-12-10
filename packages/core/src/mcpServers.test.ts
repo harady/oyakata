@@ -34,10 +34,11 @@ test('names are checked before they reach the CLI', () => {
 
 test('add arguments keep the server command out of the options', () => {
   assert.deepEqual(mcpAddArgs({ name: 's', scope: 'project', transport: 'stdio', target: 'node', args: ['a.js', '--x'], env: { K: 'v' } }),
-    ['mcp', 'add', '--scope', 'project', '--transport', 'stdio', '--env', 'K=v', 's', '--', 'node', 'a.js', '--x'])
+    ['mcp', 'add', '--scope', 'project', '--transport', 'stdio', 's', '--env', 'K=v', '--', 'node', 'a.js', '--x'])
   assert.deepEqual(mcpAddArgs({ name: 's', scope: 'user', transport: 'http', target: 'https://x.test/mcp' }),
     ['mcp', 'add', '--scope', 'user', '--transport', 'http', 's', 'https://x.test/mcp'])
   assert.equal(mcpAddArgs({ name: 's', scope: 'user', transport: 'http', target: 'ftp://x' }), null)
+  assert.equal(mcpAddArgs({ name: 's', scope: 'user', transport: 'http', target: 'https://x.test/mcp', env: { K: 'v' } }), null)
   assert.equal(mcpAddArgs({ name: '-x', scope: 'user', transport: 'stdio', target: 'node' }), null)
   assert.equal(mcpAddArgs({ name: 's', scope: 'user', transport: 'stdio', target: 'node', env: { 'a b': '1' } }), null)
 })
