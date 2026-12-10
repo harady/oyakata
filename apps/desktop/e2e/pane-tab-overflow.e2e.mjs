@@ -100,7 +100,7 @@ try {
   await api.click({ button: 'right' })
   await page.getByRole('menuitemcheckbox', { name: 'Pin tab', exact: true }).click()
   assert.equal(await row.getByRole('tab').first().locator('.tab-title').innerText(), 'API')
-  assert.equal(await api.getByRole('button', { name: 'Close tab API' }).count(), 0)
+  assert.equal(await api.locator('.tab-x').count(), 0)
   await api.getByRole('img', { name: 'Pinned' }).waitFor()
   await captureHeader('pane-tab-pinned.png')
   await ui.click({ button: 'right' })
@@ -108,7 +108,9 @@ try {
   assert.deepEqual(await row.locator('.tab-title').allInnerTexts(), ['API', 'UI'])
   await api.click({ button: 'right' })
   await page.getByRole('menuitemcheckbox', { name: 'Unpin tab', exact: true }).click()
-  assert.equal(await api.getByRole('button', { name: 'Close tab API' }).count(), 1)
+  await api.click()
+  await api.getByRole('button', { name: 'Close tab API' }).waitFor()
+  assert.equal(await api.getByRole('img', { name: 'Pinned' }).count(), 0)
 
 } finally {
   await app.close()
