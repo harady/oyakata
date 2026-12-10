@@ -29,15 +29,15 @@ test('a session idle since a reset repeats old numbers, which are not news', () 
   const week = (usedPercent: number) => [{ label: 'Week', usedPercent, resetsAt: NOW + 1000 }]
   const reading = (usedPercent: number, readAt: number) => ({ vendor: 'claude' as const, state: 'ok' as const, windows: week(usedPercent), readAt })
   // The week was reset to 4%; a session that has not replied since says 95% again: the same as it said before.
-  assert.equal(claudeReadingIsNew(reading(4, NOW), week(95), week(95), NOW), false)
+  assert.equal(claudeReadingIsNew(reading(4, NOW), week(95), week(95), NOW, NOW), false)
   // A session whose numbers changed (it replied) is news, also when lower.
-  assert.equal(claudeReadingIsNew(reading(95, NOW), week(95), week(4), NOW), true)
+  assert.equal(claudeReadingIsNew(reading(95, NOW), week(95), week(4), NOW, NOW), true)
   // The first a session says since the app started: a recent reading from another session stays...
-  assert.equal(claudeReadingIsNew(reading(4, NOW), undefined, week(95), NOW + 60_000), false)
+  assert.equal(claudeReadingIsNew(reading(4, NOW), undefined, week(95), NOW + 60_000, NOW), false)
   // ...a stale one, or none, does not.
-  assert.equal(claudeReadingIsNew(reading(4, NOW), undefined, week(95), NOW + CLAUDE_READING_FRESH_MS + 1), true)
-  assert.equal(claudeReadingIsNew(undefined, undefined, week(95), NOW), true)
-  assert.equal(claudeReadingIsNew({ vendor: 'claude', state: 'waiting', windows: [], readAt: NOW }, undefined, week(95), NOW), true)
+  assert.equal(claudeReadingIsNew(reading(4, NOW), undefined, week(95), NOW + CLAUDE_READING_FRESH_MS + 1, NOW), true)
+  assert.equal(claudeReadingIsNew(undefined, undefined, week(95), NOW, 0), true)
+  assert.equal(claudeReadingIsNew({ vendor: 'claude', state: 'waiting', windows: [], readAt: NOW }, undefined, week(95), NOW, NOW), true)
 })
 
 test('a Claude status line payload gives its windows; without rate_limits it gives nothing', () => {

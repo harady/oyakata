@@ -70,6 +70,8 @@ function store(u: VendorUsage): void {
 
 /** The usage each session's status line said last (see claudeReadingIsNew). */
 const lastClaudeWindows = new Map<string, UsageWindow[]>()
+/** When a session's status line last said any usage: the reading is current while sessions keep saying it. */
+let claudeSpokeAt = 0
 
 /** A Claude Code status line payload arrived. Payloads without usage are ignored. */
 export function recordClaudeStatusLine(payload: unknown, sessionId = ''): void {
@@ -78,15 +80,14 @@ export function recordClaudeStatusLine(payload: unknown, sessionId = ''): void {
   const old = readings.get('claude')
   // A session idle since before a reset repeats its old numbers: only what a session changes is news.
   if (sessionId) {
-    const news = claudeReadingIsNew(old, lastClaudeWindows.get(sessionId), u.windows, u.readAt)
+    const news = claudeReadingIsNew(old, lastClaudeWindows.get(sessionId), u.windows, u.readAt, claudeSpokeAt)
     lastClaudeWindows.set(sessionId, u.windows)
+    claudeSpokeAt = u.readAt
     if (!news) return
   }
-  // The status line runs often; only a change is saved and sent.
-  if (old && old.state === 'ok' && JSON.stringify(old.windows) === JSON.stringify(u.windows)) {
-    old.readAt = u.readAt
-    return
-  }
+  // The status line runs often; only a change is saved and sent. The time of the reading stays: a
+  // number repeated is not read again (the bar says how long ago it was read).
+  if (old && old.state === 'ok' && JSON.stringify(old.windows) === JSON.stringify(u.windows)) return
   // The plan comes from the sign-in record, not the status line.
   store(old?.plan ? { ...u, plan: old.plan } : u)
 }
