@@ -896,7 +896,10 @@ try {
   await box.press('Enter')
   // The last message shown is the one just sent (older ones may be out of the drawn window, as the chat draws only the rows near its end).
   const lastUserTexts = () => page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].slice(-4).map((el) => el.textContent))
-  check('the message just sent is shown last', await soon(async () => (await lastUserTexts()).at(-1) === 'busy', 30_000), JSON.stringify(await lastUserTexts()) + ' ' + (await page.evaluate(() => document.querySelector('.chat-scroll, .chat-list, .chat')?.className ?? '')))
+  const sentOk = await soon(async () => (await lastUserTexts()).at(-1) === 'busy', 30_000)
+  const sentState = await page.evaluate(() => JSON.stringify({ users: [...document.querySelectorAll('.chat-user-text')].map((el) => el.textContent), latest: !!document.querySelector('.chat-latest'), composer: (document.querySelector('.composer')?.textContent ?? '').slice(0, 160), list: (() => { const l = document.querySelector('.chat-list'); return l ? [l.scrollTop, l.clientHeight, l.scrollHeight] : null })() }))
+  if (!sentOk) await shot('chat-busy-missing.png')
+  check('the message just sent is shown last', sentOk, sentState + ' ' + JSON.stringify(await lastUserTexts()))
   await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   await box.press('Escape')
   const stopped = await page
