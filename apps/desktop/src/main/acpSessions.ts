@@ -43,6 +43,7 @@ import {
   type ChatAttachment,
   type ChatEntry,
   type ChatItem,
+  type CommandItem,
 } from '@oyakata/core'
 import { holdStreamApproval, releaseSession } from './approvals'
 import { acpImageAddresses } from './chatImages'
@@ -63,6 +64,8 @@ interface AcpSession {
   /** The page's chat, following this session's (see acpWatch). */
   /** The pages following its chat (one per window showing it), each with what it was last sent. */
   watchers: Map<string, Watcher>
+  /** The slash commands the agent said it takes (see acpCommands); until it says, none. */
+  commands: CommandItem[]
   flush: ReturnType<typeof setTimeout> | null
 }
 
@@ -97,6 +100,11 @@ export function isAcpSession(sessionId: string): boolean {
   return sessions.has(sessionId)
 }
 
+/** The slash commands a running ACP session said it takes, for the chat box's list. */
+export function acpCommands(sessionId: string): CommandItem[] {
+  return sessions.get(sessionId)?.commands ?? []
+}
+
 export interface AcpStart {
   cwd: string
   /** The session's own, to load; unset opens a new one. */
@@ -114,6 +122,8 @@ export interface AcpCallbacks {
   /** A status event, as a hook's (see acpTurnEndStatus). */
   onStatus: (event: { name: string; notificationType?: string }) => void
   onInfo: (info: AgentInfo) => void
+  /** The agent said which slash commands it takes (the whole list). */
+  onCommands: (commands: CommandItem[]) => void
   onFailed: (message: string) => void
 }
 
@@ -136,7 +146,7 @@ function tell(s: AcpSession): void {
 
 /** A session's ACP agent started: returns what to do with what it prints. */
 export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: AcpCallbacks): (data: string) => void {
-  const s: AcpSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, watchers: new Map(), flush: null }
+  const s: AcpSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, watchers: new Map(), commands: [], flush: null }
   for (const [key, send] of waitingWatchers.get(sessionId) ?? []) s.watchers.set(key, { send, sent: [] })
   waitingWatchers.delete(sessionId)
   sessions.set(sessionId, s)
@@ -227,6 +237,9 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
               on.onInfo({ context: { used, size, percent: Math.max(0, Math.min(100, Math.round((used / size) * 100))) } })
             } else if (event.update.type === 'title') {
               on.onInfo({ title: event.update.title })
+            } else if (event.update.type === 'commands') {
+              s.commands = event.update.commands.map((c) => ({ name: c.name, description: c.description, kind: 'command' as const }))
+              on.onCommands(s.commands)
             } else {
               s.chat = reduceAcpChat(s.chat, withImageAddresses(event.update))
               tell(s)

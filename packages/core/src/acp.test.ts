@@ -36,7 +36,7 @@ const PERMISSION =
 const REPLY = '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"done"}}}}'
 const TURN_DONE = '{"jsonrpc":"2.0","result":{"stopReason":"end_turn","usage":{"inputTokens":13441,"outputTokens":757}},"id":2}'
 const OTHER_REQUEST = '{"jsonrpc":"2.0","method":"fs/read_text_file","params":{"sessionId":"s-1","path":"/w/a.txt"},"id":8}'
-const NOISE = '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"available_commands_update","availableCommands":[]}}}'
+const NOISE = '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"available_modes_update","availableModes":[]}}}'
 
 const one = (line: string): AcpEvent => {
   const events = parseAcpLine(line)
@@ -68,6 +68,17 @@ test('reads the title the agent gives its conversation', () => {
   const line = (update: object) => JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's-1', update } })
   assert.deepEqual(one(line({ sessionUpdate: 'session_info_update', title: 'Login form tests' })), { kind: 'update', sessionId: 's-1', update: { type: 'title', title: 'Login form tests' } })
   assert.deepEqual(parseAcpLine(line({ sessionUpdate: 'session_info_update', title: null })), [])
+})
+
+test('reads the slash commands the agent takes, with or without a slash, once each', () => {
+  const line = (availableCommands: unknown) => JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's-1', update: { sessionUpdate: 'available_commands_update', availableCommands } } })
+  assert.deepEqual(
+    one(line([{ name: '/compact', description: 'Summarize the conversation', input: { hint: 'focus' } }, { name: 'review' }, { name: 'review', description: 'again' }, { name: 'two words' }, { name: '' }, 'x', { description: 'no name' }])),
+    { kind: 'update', sessionId: 's-1', update: { type: 'commands', commands: [{ name: 'compact', description: 'Summarize the conversation' }, { name: 'review' }] } },
+  )
+  // An empty list is the agent taking them all back.
+  assert.deepEqual(one(line([])), { kind: 'update', sessionId: 's-1', update: { type: 'commands', commands: [] } })
+  assert.deepEqual(one(line('nope')), { kind: 'update', sessionId: 's-1', update: { type: 'commands', commands: [] } })
 })
 
 test('skips what it cannot read, and what the app has no use for', () => {
