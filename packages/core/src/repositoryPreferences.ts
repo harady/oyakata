@@ -1,4 +1,5 @@
 import type { AppState } from './index.ts'
+import { mergeMethodOf, type MergeMethod } from './pullRequests.ts'
 import { projectKey } from './projects.ts'
 import type { AppSettings } from './settings.ts'
 import { cleanStartingPoint } from './worktrees.ts'
@@ -12,6 +13,7 @@ export const PROJECT_BADGES = [
 export interface RepositoryPreference {
   folder: string
   base?: string
+  mergeMethod?: MergeMethod
   badge?: { shape: (typeof PROJECT_BADGES)[number]['id']; color: string }
 }
 
@@ -24,8 +26,9 @@ function cleanPreference(raw: unknown): RepositoryPreference | undefined {
   const shape = PROJECT_BADGES.find(({ id }) => id === appearance?.shape)?.id
   const color = typeof appearance?.color === 'string' && /^#[0-9a-f]{6}$/i.test(appearance.color) ? appearance.color : undefined
   const badge = shape && color ? { shape, color } : undefined
-  if (!base && !badge) return undefined
-  return { folder: r.folder, ...(base ? { base } : {}), ...(badge ? { badge } : {}) }
+  const mergeMethod = mergeMethodOf(r.mergeMethod)
+  if (!base && !badge && !mergeMethod) return undefined
+  return { folder: r.folder, ...(base ? { base } : {}), ...(badge ? { badge } : {}), ...(mergeMethod ? { mergeMethod } : {}) }
 }
 
 export function parseRepositoryPreferences(raw: unknown): RepositoryPreference[] | undefined {
