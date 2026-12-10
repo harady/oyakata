@@ -26,6 +26,8 @@ import {
   updateSettings,
   languageSetting,
   parseSettings,
+  repositoryPreference,
+  setRepositoryPreference,
   resolvedLanguage,
   keepAwakeMode,
   shouldKeepAwake,
@@ -34,6 +36,18 @@ import {
   setVendorEnv,
   vendorEnv,
 } from './index.ts'
+
+test('merge choices survive reload per repository alongside existing preferences', () => {
+  const old = setRepositoryPreference(createInitialState(), '/app', { base: 'main' }, 'linux')
+  const selected = setRepositoryPreference(old, '/app', { mergeMethod: 'rebase' }, 'linux')
+  const both = setRepositoryPreference(selected, '/docs', { mergeMethod: 'squash' }, 'linux')
+  const restored = parseSettings(JSON.parse(JSON.stringify(both.settings)))
+  assert.deepEqual(repositoryPreference(restored, '/app', 'linux'), { folder: '/app', base: 'main', mergeMethod: 'rebase' })
+  assert.equal(repositoryPreference(restored, '/docs', 'linux')?.mergeMethod, 'squash')
+  assert.equal(repositoryPreference(restored, '/other', 'linux'), undefined)
+  assert.deepEqual(parseSettings({ repositoryPreferences: [{ folder: '/app', base: 'main', mergeMethod: 'invalid' }] }).repositoryPreferences,
+    [{ folder: '/app', base: 'main' }])
+})
 
 test('the session format defaults to chat where available and accepts explicit choices', () => {
   const terminal = updateSettings(createInitialState(), { defaultSessionView: 'terminal' })

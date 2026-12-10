@@ -6,6 +6,7 @@ import {
   githubWorkItem,
   projectFolder,
   repositoryPreference,
+  setRepositoryPreference,
   nestStartedSessions,
   folderName,
   listedSessions,
@@ -999,6 +1000,8 @@ export function Sidebar(props: {
       )}
       {prActivity && <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />}
       {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand}
+        method={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.mergeMethod}
+        onMethodChange={(mergeMethod) => props.update((s) => setRepositoryPreference(s, prLand.root, { mergeMethod }, window.oyakata.platform))}
         onChanged={(now) => props.onPullRequestChanged(prLand.root, prLand.branch, prLand.pr, now)} />}
       {prLand?.kind === 'reviewers' && <PullRequestReviewersDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand} />}
       {issues && <GitHubIssuesDialog folder={issues.folder} onClose={() => {
