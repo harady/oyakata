@@ -191,6 +191,7 @@ import { usePhoneActs } from './appHooks/usePhoneActs'
 import { useCliRequests } from './appHooks/useCliRequests'
 import { useAgentNames } from './appHooks/useAgentNames'
 import { useStateSync } from './appHooks/useStateSync'
+import { useAutoFix } from './autoFix'
 import { createSessionRemoval } from './appHooks/sessionRemoval'
 import { createDraftStart } from './appHooks/draftStart'
 import { createRewind } from './appHooks/rewind'
@@ -621,6 +622,15 @@ export function App() {
 
   const archiveFinishedRef = useRef<(sessions: Session[]) => void>(() => {})
   useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
+  // Auto-fix: the sessions it is on for (kept until the app closes, not saved: a person turns it on again).
+  const [autoFixIds, setAutoFixIds] = useState<ReadonlySet<string>>(new Set())
+  useAutoFix({
+    on: autoFixIds, sessions: state?.sessions, pullRequestOf, checksOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking,
+    send: async (s, text) => {
+      const status = terminals.statusOf(s.id)
+      return terminals.drawsHere(s.id) && status !== 'not-started' && status !== 'exited' && !!(await terminals.sendMessage(s.id, text, s.vendor))
+    },
+  })
   if (!state || !active || !activePane) return <div className="loading">{t('Loading…')}</div>
   // Every text below is drawn in this language (see i18n.ts).
   setLanguage(resolvedLanguage(state.settings, systemLanguage()))
@@ -1557,6 +1567,8 @@ export function App() {
           pullRequestOf={pullRequestOf}
           checksOf={checksOf}
           onFixChecks={fixChecks}
+          autoFixOn={(s) => autoFixIds.has(s.id)}
+          onToggleAutoFix={(s) => setAutoFixIds((was) => { const next = new Set(was); if (!next.delete(s.id)) next.add(s.id); return next })}
           onPullRequestState={updatePullRequestState}
           onPullRequestChanged={changePullRequest}
           onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
