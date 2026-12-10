@@ -13,6 +13,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { captureWindow } from './captureWindow.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -28,8 +29,33 @@ const check = (name, ok, detail = '') => {
   if (!ok) failed++
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
-const launch = (userData) =>
-  electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+const launch = (userData, language = 'en') =>
+  electron.launch({ executablePath: electronPath, args: [appDir], env: {
+    ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: language,
+    CLAUDE_CONFIG_DIR: join(root, 'claude'), CODEX_HOME: join(root, 'codex'), GROK_HOME: join(root, 'grok'),
+  } })
+
+const shots = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+mkdirSync(shots, { recursive: true })
+
+async function checkGuidance(app, page, language) {
+  const heading = page.locator('.new-page').getByRole('heading', { level: 2, name: language === 'ja'
+    ? 'エージェントと作業フォルダを選んで始めましょう。' : 'Pick an agent and a folder to start.' })
+  await heading.waitFor()
+  for (const width of [1600, 800]) {
+    await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setContentSize(width, 800), width)
+    await page.waitForFunction((width) => Math.abs(window.innerWidth - width) <= 2, width)
+    const fits = await heading.evaluate((h) => {
+      const scroll = h.closest('.new-scroll')
+      const title = h.getBoundingClientRect()
+      const firstCard = scroll.querySelector('.new-card').getBoundingClientRect()
+      return title.top - scroll.getBoundingClientRect().top <= 32 && title.bottom <= firstCard.top
+        && scroll.scrollWidth <= scroll.clientWidth
+    })
+    check(`guidance precedes the choices near the top without horizontal scrolling (${language}, ${width})`, fits)
+    await captureWindow(app, join(shots, `new-session-${language}-${width}.png`))
+  }
+}
 
 // Stand-ins for agents' CLIs, answering their sign-in checks as the real ones do.
 const standIn = (name, body) => {
@@ -62,6 +88,7 @@ try {
   const marked = await page.waitForFunction(() => window.oyakata.firstRun().then((first) => !first), null, { timeout: 5000 }).then(() => true, () => false)
   check('opened, it is not the first run any more', marked)
   check('which is kept apart from the state', existsSync(join(fresh, 'first-run.json')))
+  await checkGuidance(app, page, 'en')
 
   // Each agent as its own CLI says.
   const readiness = (vendor, command) => page.evaluate(([v, c]) => window.oyakata.checkAgent(v, c, true).then((r) => r.readiness), [vendor, command])
@@ -80,6 +107,10 @@ try {
   check('started again, it is not the first run', (await page.evaluate(() => window.oyakata.firstRun())) === false)
   await page.waitForTimeout(1500)
   check('and the New session page is not opened by itself', (await page.locator('.new-page').count()) === 0)
+  await app.close()
+
+  app = await launch(join(root, 'fresh-ja'), 'ja')
+  await checkGuidance(app, await app.firstWindow(), 'ja')
   await app.close()
 
   // Someone who has used the app (a state is there, written before the mark existed): never the first run.
@@ -134,6 +165,7 @@ try {
   const next = page.locator('.new-page .agent-next')
   check('one ready needs no next step', (await next.count()) === 0)
   await agents.getByRole('radio', { name: /Codex/ }).click()
+  check('a signed-out agent offers a sign-in action', await next.getByRole('button', { name: 'Sign in', exact: true }).isVisible())
   check('one signed out says how to sign in, in a terminal', (await next.innerText()).includes('Run codex login in a terminal to sign in.'), await next.innerText())
   check('with the vendor\'s own page', (await next.getByRole('link', { name: 'Setup guide' }).getAttribute('href')) === 'https://learn.chatgpt.com/docs/codex/cli')
   await agents.getByRole('radio', { name: /Antigravity/ }).click()
@@ -149,8 +181,6 @@ try {
     await new Promise((r) => setTimeout(r, 400))
     return (await wc.capturePage()).toPNG().toString('base64')
   })
-  const shots = join(resolve(appDir, '../..'), '.scratch', 'e2e')
-  mkdirSync(shots, { recursive: true })
   writeFileSync(join(shots, 'first-run-agents.png'), Buffer.from(png, 'base64'))
 
   // Checked again, with another agent chosen before the answer comes: the answer still reaches its

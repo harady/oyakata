@@ -238,6 +238,7 @@ export function NewSessionPage(props: {
     <div className={`new-page${dropping ? ' dropping' : ''}`} data-session-id={session.id} {...dropHandlers}>
       <div className="new-scroll">
         <div className="new-picks">
+          <h2 className="new-guidance">{t('Pick an agent and a folder to start.')}</h2>
           <section className="new-card" aria-label={t('Agent')}>
             <h3>{t('Agent')}</h3>
             <div className="pick-list" role="radiogroup" aria-label={t('Agent')}>
