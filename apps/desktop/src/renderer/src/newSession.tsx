@@ -171,7 +171,16 @@ export function NewSessionPage(props: {
   }, [haveFew])
   // A project-less session's own folder is not a place to pick again.
   const ownFolders = (haveFew ? withAgentFolders(props.folders, agentFolders, RECENT_FOLDERS) : props.folders).filter((f) => !isScratchFolder(f))
-  const folders = shownFolder && !ownFolders.includes(shownFolder) ? [shownFolder, ...ownFolders] : ownFolders
+  // Only the folder made by "No project" on this page is shown; one carried over from the session
+  // that was open is swapped for the latest real folder, so two sessions do not share one.
+  const [madeScratch, setMadeScratch] = useState<string>()
+  const carriedScratch = Boolean(shownFolder && isScratchFolder(shownFolder) && shownFolder !== madeScratch)
+  const folders = shownFolder && !carriedScratch && !ownFolders.includes(shownFolder) ? [shownFolder, ...ownFolders] : ownFolders
+  const { onPickFolder: pickFolderProp } = props
+  const swapFolder = ownFolders[0]
+  useEffect(() => {
+    if (carriedScratch && swapFolder) pickFolderProp(swapFolder)
+  }, [carriedScratch, swapFolder, pickFolderProp])
   // Chosen from the list, by click or by Enter in the search: the folder already chosen through
   // its worktree stays on that worktree.
   const pickListedFolder = (f: string | undefined) => {
@@ -225,6 +234,7 @@ export function NewSessionPage(props: {
     takeFiles(pasted)
   }
   const startWithoutProject = () => void window.oyakata.createScratchFolder().then((p) => {
+    setMadeScratch(p)
     props.onPickFolder(p)
     setFolderQuery('')
   }).catch(() => undefined)
