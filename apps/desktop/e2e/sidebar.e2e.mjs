@@ -137,6 +137,16 @@ try {
   await settle(page)
   check('clicking a workbench switches to it', saved().activeWorkbenchId === 'wb_review')
   check('the pane shows its session', (await page.locator('.pane .tab.on .tab-title').innerText()) === 'Beta')
+  // The project this workbench works in comes first (it has one session here, as the other has none);
+  // in Main, one session each, the order stayed as it was.
+  const reviewView = 'oyakata:Beta,Alpha | desktop:Zulu'
+  check('switching to a workbench puts the project it works in first', (await groupView()) === reviewView, await groupView())
+  await shot('sidebar-1b-project-first.png')
+  await workbenchSection.getByRole('button', { name: /Main/ }).click()
+  await settle(page)
+  check('and back, the projects are as they were when each has the same number', (await groupView()) === defaultView, await groupView())
+  await workbenchSection.getByRole('button', { name: /Review/ }).click()
+  await settle(page)
   await workbenchSection.locator('.workbench', { hasText: 'Review' }).dblclick()
   await workbenchSection.locator('.wb-edit').fill('Code review')
   await workbenchSection.locator('.wb-edit').press('Enter')
@@ -159,6 +169,7 @@ try {
   check('an opened list comes in with a short motion', (await workbenchSection.locator('.workbench-list').evaluate((el) => getComputedStyle(el).animationName)) === 'list-in')
 
   // The group and sort menu.
+  const switchedView = await groupView()
   let menu = await openMenu()
   check('Reset to default is off while the default is in use', await menu.getByRole('menuitem', { name: 'Reset to default' }).isDisabled())
   await shot('sidebar-3-menu.png')
@@ -172,7 +183,7 @@ try {
   check('by status, each status is a heading', /^Idle:/.test(byStatus), byStatus)
   check('the heading says Sessions when not grouped by folder', (await sessionsSection.locator('.section-name').textContent()) === 'Sessions')
   await menu.getByRole('menuitem', { name: 'Reset to default' }).click()
-  check('Reset to default goes back to folders, last updated first', (await groupView()) === defaultView, await groupView())
+  check('Reset to default goes back to folders, last updated first', (await groupView()) === switchedView, await groupView())
 
   // The choice is remembered after a restart.
   menu = await openMenu()

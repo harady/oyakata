@@ -152,6 +152,25 @@ export function Sidebar(props: {
   const worktreeSelectionAnchor = useRef<string | null>(null)
   const [projectOrder, setProjectOrder] = useState(() => loadSidebarKeys(PROJECT_ORDER_KEY))
   const draggedProject = useRef<string | null>(null)
+  // How many sessions each project has in this window's workbench, taken only when the window opens and when
+  // another workbench is switched to: the projects it works in come first, and adding a tab later moves nothing.
+  const [inWorkbench, setInWorkbench] = useState<ReadonlyMap<string, number>>(() => new Map())
+  const loaded = props.state.workbenches.length > 0 && props.state.sessions.length > 0
+  const stateNow = useRef(props.state)
+  stateNow.current = props.state
+  useEffect(() => {
+    if (!loaded) return
+    const { workbenches, activeWorkbenchId, sessions } = stateNow.current
+    const current = workbenches.find((w) => w.id === activeWorkbenchId)
+    const shown = new Set(current ? sessionsInLayout(current.layout) : [])
+    const counts = new Map<string, number>()
+    for (const s of sessions) {
+      if (!shown.has(s.id)) continue
+      const key = projectKey(projectFolder(s), window.oyakata.platform)
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    setInWorkbench(counts)
+  }, [props.state.activeWorkbenchId, loaded])
   // While the pointer is over the list or pressed on it, the order stays as it was shown (a row
   // does not move away as it is about to be pressed); it follows the new order once the pointer leaves.
   const [sessionsPointerOver, setSessionsPointerOver] = useState(false)
@@ -282,9 +301,11 @@ export function Sidebar(props: {
     const rank = (key: string) => ranks.get(key) ?? ranks.size
     groups.sort((a, b) => rank(a.key) - rank(b.key))
   }
+  // The projects with the most sessions in this workbench come first; the same count keeps the order above.
+  if (listView.groupBy === 'folder' && inWorkbench.size) groups.sort((a, b) => (inWorkbench.get(b.key) ?? 0) - (inWorkbench.get(a.key) ?? 0))
   // What the user chose (the view, a pin, a move under another, a session added or removed) shows at once;
   // only the movement that comes of activity (what was last active) waits for the pointer to leave.
-  const orderBasis = JSON.stringify([listView, pullFilter, listed.map((s) => [s.id, s.pinned, s.archived, s.nestedUnder, s.foldedAt])])
+  const orderBasis = JSON.stringify([listView, pullFilter, [...inWorkbench], listed.map((s) => [s.id, s.pinned, s.archived, s.nestedUnder, s.foldedAt])])
   if (sessionsPointerOver || sessionsPressed || rowMenu) {
     // Keep the order last shown; what is new goes to the end of its group until the pointer leaves.
     const kept = shownOrder.current
