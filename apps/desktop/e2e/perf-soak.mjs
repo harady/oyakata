@@ -598,6 +598,18 @@ try {
     before = { at, processes: new Map(processes.map((p) => [`${p.pid}:${p.started}`, p.cpuSeconds])) }
     // After the numbers above, so that they stay as they were measured before this was added.
     const felt = await feel((at - started) / 60_000).catch((error) => ({ error: String(error?.message ?? error).slice(0, 300) }))
+    // The main process once its garbage is collected, as the page's is before it is measured. Both
+    // are kept: before, garbage waiting for a collection shows as a jump (one long run had every
+    // other sample 50 MB up, and back); after, only what it holds, so that a slow pile-up shows.
+    const collected = await app
+      .evaluate(() => {
+        process.getBuiltinModule('node:v8').setFlagsFromString('--expose-gc')
+        process.getBuiltinModule('node:vm').runInNewContext('gc')()
+        return { heapMb: process.memoryUsage().heapUsed / 1048576, pid: process.pid }
+      })
+      // Its own process: the one started may be another that starts it (a shell, in one run).
+      .then(({ heapMb, pid }) => ({ heapMb, privateMb: privateOf(pid) / 1048576 }))
+      .catch(() => undefined)
     const conversations = join(claudeConfig, 'projects', 'soak-project')
     const line = {
       minutes: (at - started) / 60_000,
@@ -608,7 +620,7 @@ try {
       turns: turns(),
       conversationMb: existsSync(conversations) ? readdirSync(conversations).reduce((n, f) => n + statSync(join(conversations, f)).size, 0) / 1048576 : 0,
       pageErrors,
-      main: { heapMb: main.heapMb, waiting: main.waiting, delayP99Ms: main.delayP99Ms, delayMaxMs: main.delayMaxMs },
+      main: { heapMb: main.heapMb, waiting: main.waiting, delayP99Ms: main.delayP99Ms, delayMaxMs: main.delayMaxMs, collected },
       page: { heapMb: page_.JSHeapUsedSize / 1048576, elements: page_.Nodes, listeners: page_.JSEventListeners, documents: page_.Documents },
       groups,
       feel: felt,
@@ -724,6 +736,12 @@ function processesOf(root, folder) {
     .map((p) => ({ pid: p.ProcessId, name: p.Name, command: p.CommandLine ?? '', path: p.ExecutablePath ?? '', workingSet: p.WorkingSetSize, private: p.PrivatePageCount, handles: p.HandleCount, threads: p.ThreadCount, cpuSeconds: (p.KernelModeTime + p.UserModeTime) / 1e7, started: p.Started }))
 }
 
+/** A process's private memory (bytes), counted as processesOf counts it. */
+function privateOf(pid) {
+  const query = `(Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}').PrivatePageCount`
+  return Number(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', query], { windowsHide: true }).toString('utf8').trim())
+}
+
 /** What a process that is not one of the app's own is. */
 function kindOf(p, folder) {
   const name = p.name.toLowerCase()
@@ -751,6 +769,9 @@ function report(folder) {
     }
   }
   add('main: JS heap MB', (s) => s.main.heapMb)
+  // Once its garbage is collected (runs from before it was measured have none).
+  add('main: JS heap, collected MB', (s) => s.main.collected?.heapMb)
+  add('main: private, collected MB', (s) => s.main.collected?.privateMb)
   for (const kind of [...new Set(all.flatMap((s) => Object.keys(s.main.waiting)))]) add(`main: waiting ${kind}`, (s) => s.main.waiting[kind] ?? 0)
   add('main: held up, 99th percentile ms', (s) => s.main.delayP99Ms)
   add('main: held up, longest ms', (s) => s.main.delayMaxMs)
