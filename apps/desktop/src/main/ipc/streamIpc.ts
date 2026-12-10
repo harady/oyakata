@@ -1,11 +1,12 @@
 import { app, type IpcMain } from 'electron'
 import { acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexTurnOverrides, cleanStartingPoint, isPersonsPrompt, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
-import type { CodexSideQuestion } from '../../shared/api'
+import type { ClaudeSideQuestion, CodexSideQuestion } from '../../shared/api'
 import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
 import { appState } from '../appState'
 import { delegated } from '../attention'
 import { streamInterrupt, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
 import { codexFollowUps, codexPlanMode, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
+import { askClaudeSideQuestion, cancelClaudeSideQuestion } from '../claudeSideQuestion'
 import { askCodexSideQuestion, cancelCodexSideQuestion } from '../codexSideQuestion'
 import { movingCodex, unconfirmedCodex } from '../mainContext'
 import { isFullPath } from '../pathChecks'
@@ -86,8 +87,27 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
       event.sender.removeListener('destroyed', cancel)
     }
   })
+  ipcMain.handle('claude:side-question', async (event, req: ClaudeSideQuestion) => {
+    if (!req || [req.id, req.sessionId, req.conversationId, req.question].some(value => typeof value !== 'string') ||
+        !req.id || !req.sessionId || (req.model !== undefined && (typeof req.model !== 'string' || req.model.length > 200))) return { ok: false, error: 'not-ready' }
+    const state = parseState(appState())
+    const session = state?.sessions.find(s => s.id === req.sessionId)
+    if (!session || session.vendor !== 'claude' || session.draft || session.archived || !session.cwd ||
+        session.vendorSessionId !== req.conversationId || chatKind(session.id) !== 'stream') return { ok: false, error: 'not-ready' }
+    const command = vendorCommand(state?.settings, 'claude')
+    const env = { ...process.env, ...vendorEnv(state?.settings, 'claude') }
+    const cancel = () => cancelClaudeSideQuestion(req.sessionId, req.id)
+    event.sender.once('destroyed', cancel)
+    try {
+      return await askClaudeSideQuestion(req, { cwd: session.cwd, command, env })
+    } finally {
+      event.sender.removeListener('destroyed', cancel)
+    }
+  })
   ipcMain.on('codex:side-question:cancel', (_event, sessionId: unknown, id: unknown) => {
-    if (typeof sessionId === 'string' && typeof id === 'string') cancelCodexSideQuestion(sessionId, id)
+    if (typeof sessionId !== 'string' || typeof id !== 'string') return
+    cancelCodexSideQuestion(sessionId, id)
+    cancelClaudeSideQuestion(sessionId, id)
   })
   ipcMain.handle('codex:plan-mode', (_e, sessionId: unknown, toggle: unknown) => typeof sessionId === 'string' ? codexPlanMode(sessionId, toggle === true) : { enabled: false })
   ipcMain.handle('codex:follow-ups', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexFollowUps(sessionId) : [])

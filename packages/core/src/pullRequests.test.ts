@@ -1,6 +1,88 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { gitHubReadError, parseGitHubBudget, parsePullRequestActivity, parsePullRequests, parsePullRequestView, pullRequestActivityArgs, pullRequestAsked } from './index.ts'
+import { allowedMergeMethods, canAutoMerge, gitHubReadError, mergeMethodOf, isGitHubLogin, parseGitHubBudget, parsePullRequestActivity, parsePullRequestCommits, parsePullRequestFiles, parsePullRequests, parsePullRequestView, PULL_REQUEST_PATCH_LIMIT, pullRequestActivityArgs, pullRequestAsked, pullRequestToMerge, reviewerChoices } from './index.ts'
+
+const SHA = 'a'.repeat(40)
+const pull = (o: Record<string, unknown> = {}) => ({ number: 7, state: 'open', merged: false, draft: false, title: 'Fix it', mergeable_state: 'clean', head: { sha: SHA }, ...o })
+
+test('merge methods are the ones the repository allows, all when GitHub does not say', () => {
+  assert.deepEqual(allowedMergeMethods({ allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: true }), ['squash', 'merge', 'rebase'])
+  assert.deepEqual(allowedMergeMethods({ allow_squash_merge: false, allow_merge_commit: true, allow_rebase_merge: false }), ['merge'])
+  assert.deepEqual(allowedMergeMethods({ name: 'app' }), ['squash', 'merge', 'rebase'])
+  assert.deepEqual(allowedMergeMethods(null), ['squash', 'merge', 'rebase'])
+})
+
+test('a pull request to merge says what is in the way', () => {
+  assert.deepEqual(pullRequestToMerge(pull(), {}, 7), { title: 'Fix it', head: SHA, methods: ['squash', 'merge', 'rebase'], failing: false, behind: false })
+  assert.equal(pullRequestToMerge(pull({ draft: true }), {}, 7)?.blocker, 'draft')
+  assert.equal(pullRequestToMerge(pull({ mergeable_state: 'dirty' }), {}, 7)?.blocker, 'conflicts')
+  assert.equal(pullRequestToMerge(pull({ mergeable_state: 'blocked' }), {}, 7)?.blocker, 'blocked')
+  assert.equal(pullRequestToMerge(pull({ mergeable_state: undefined }), {}, 7)?.blocker, 'checking')
+  assert.equal(pullRequestToMerge(pull({ state: 'closed' }), {}, 7)?.blocker, 'closed')
+  assert.equal(pullRequestToMerge(pull({ merged: true }), {}, 7)?.blocker, 'closed')
+  assert.equal(pullRequestToMerge(pull({ mergeable_state: 'unstable' }), {}, 7)?.failing, true)
+  assert.equal(pullRequestToMerge(pull({ mergeable_state: 'behind' }), {}, 7)?.behind, true)
+  assert.equal(pullRequestToMerge(pull(), {}, 8), null, 'another number')
+  assert.equal(pullRequestToMerge(pull({ head: { sha: 'main' } }), {}, 7), null, 'no commit to pin')
+})
+
+test("a pull request's commits: the first line of each message, its author and time", () => {
+  const commits = parsePullRequestCommits([
+    { sha: SHA, author: { login: 'bea' }, commit: { message: 'Fix the loader\n\nLonger words', author: { name: 'Bea B', date: '2026-12-10T01:02:03Z' } } },
+    { sha: 'b'.repeat(40), author: null, commit: { message: 'No account', author: { name: 'Someone', date: 'not a date' } } },
+    { sha: 'main', commit: { message: 'not a commit' } },
+    null,
+  ])
+  assert.deepEqual(commits, [
+    { sha: SHA, headline: 'Fix the loader', author: 'bea', at: '2026-12-10T01:02:03Z' },
+    { sha: 'b'.repeat(40), headline: 'No account', author: 'Someone', at: '' },
+  ])
+  assert.deepEqual(parsePullRequestCommits({}), [])
+})
+
+test("a pull request's files: their status, counts and diff, without one too large", () => {
+  const files = parsePullRequestFiles([
+    { filename: 'src/a.ts', status: 'modified', additions: 2, deletions: 1, patch: '@@ -1,2 +1,3 @@\n a\n-b\n+c\n+d' },
+    { filename: 'src/new.ts', previous_filename: 'src/old.ts', status: 'renamed', additions: 0, deletions: 0 },
+    { filename: 'big.json', status: 'added', additions: 9, deletions: 0, patch: 'x'.repeat(PULL_REQUEST_PATCH_LIMIT + 1) },
+    { filename: 'odd', status: 'strange', additions: -1 },
+    { status: 'added' },
+  ])
+  assert.deepEqual(files, [
+    { path: 'src/a.ts', status: 'modified', added: 2, removed: 1, patch: '@@ -1,2 +1,3 @@\n a\n-b\n+c\n+d' },
+    { path: 'src/new.ts', oldPath: 'src/old.ts', status: 'renamed', added: 0, removed: 0 },
+    { path: 'big.json', status: 'added', added: 9, removed: 0 },
+    { path: 'odd', status: 'modified', added: 0, removed: 0 },
+  ])
+})
+
+test('auto-merge can be turned on only while GitHub holds a pull request back, and the repository allows it', () => {
+  const blocked = (o: Record<string, unknown> = {}, repo: unknown = { allow_auto_merge: true }) =>
+    pullRequestToMerge(pull({ mergeable_state: 'blocked', node_id: 'PR_kw1', ...o }), repo, 7)!
+  assert.equal(canAutoMerge(blocked()), true)
+  assert.equal(canAutoMerge(blocked({}, {})), true, 'GitHub did not say: offered, and GitHub refuses it if not allowed')
+  assert.equal(blocked({}, {}).autoMergeAllowed, undefined)
+  assert.equal(canAutoMerge(blocked({}, { allow_auto_merge: false })), false)
+  assert.equal(blocked({}, { allow_auto_merge: false }).autoMergeAllowed, false)
+  assert.equal(canAutoMerge(pullRequestToMerge(pull({ node_id: 'PR_kw1' }), { allow_auto_merge: true }, 7)!), false, 'it can be merged now')
+  assert.equal(canAutoMerge(blocked({ draft: true })), false)
+  assert.equal(canAutoMerge(blocked({ node_id: undefined })), false, 'nothing to name it by')
+  assert.equal(canAutoMerge(blocked({ node_id: 'a b' })), false)
+  const on = blocked({ auto_merge: { merge_method: 'squash', enabled_by: { login: 'bea' } } })
+  assert.deepEqual(on.autoMerge, { method: 'squash', by: 'bea' })
+  assert.equal(canAutoMerge(on), false, 'already on')
+  assert.equal(blocked({ auto_merge: { merge_method: 'octopus' } }).autoMerge, undefined)
+  assert.equal(mergeMethodOf('REBASE'), 'rebase')
+  assert.equal(mergeMethodOf(null), undefined)
+})
+
+test('reviewer choices leave out the author and those already asked', () => {
+  const choices = reviewerChoices({ users: [{ login: 'bea' }, { login: 'Author' }] },
+    [{ login: 'zed' }, { login: 'author' }, { login: 'Bea' }, { login: 'amy' }, { login: 'bad name' }, { login: 'amy' }], 'author')
+  assert.deepEqual(choices, { requested: ['bea'], candidates: ['amy', 'zed'] })
+  assert.deepEqual(reviewerChoices(null, null, 'x'), { requested: [], candidates: [] })
+  assert.ok(isGitHubLogin('first-user') && !isGitHubLogin('-x') && !isGitHubLogin('a b') && !isGitHubLogin('x'.repeat(40)))
+})
 
 const pr = (o: Record<string, unknown>) => ({ headRefName: 'feature/a', number: 1, state: 'OPEN', isDraft: false, url: 'https://github.com/o/r/pull/1', updatedAt: '2026-01-01T00:00:00Z', ...o })
 
@@ -75,6 +157,20 @@ test("what the reviewers decided shows on an open pull request only, and 'review
   assert.ok(!('review' in got['feature/c']!))
   assert.ok(!('review' in got['feature/d']!))
   assert.ok(!('review' in got['feature/e']!))
+})
+
+test('auto-merge shows on an open pull request that is waiting to be merged by GitHub', () => {
+  const list = [
+    pr({ autoMergeRequest: { mergeMethod: 'SQUASH', enabledBy: { login: 'bea' } } }),
+    pr({ headRefName: 'feature/b', number: 2, url: 'https://github.com/o/r/pull/2', autoMergeRequest: null }),
+    pr({ headRefName: 'feature/c', number: 3, state: 'MERGED', url: 'https://github.com/o/r/pull/3', autoMergeRequest: { mergeMethod: 'MERGE' } }),
+    pr({ headRefName: 'feature/d', number: 4, url: 'https://github.com/o/r/pull/4', autoMergeRequest: { mergeMethod: 'OCTOPUS' } }),
+  ]
+  const got = parsePullRequests(JSON.stringify(list))
+  assert.equal(got['feature/a']?.autoMerge, 'squash')
+  assert.ok(!('autoMerge' in got['feature/b']!))
+  assert.ok(!('autoMerge' in got['feature/c']!))
+  assert.ok(!('autoMerge' in got['feature/d']!))
 })
 
 test('a branch with several pull requests shows the open one, else the latest', () => {

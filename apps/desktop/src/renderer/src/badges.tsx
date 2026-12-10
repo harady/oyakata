@@ -54,8 +54,10 @@ export function PullRequestBadge(props: { pr: PullRequest | undefined }) {
   const { pr } = props
   if (!pr) return null
   const review = pr.review ? PULL_REQUEST_REVIEW_LABEL[pr.review] : undefined
-  const state = t(PULL_REQUEST_STATE_LABEL[pr.state])
-  const label = t('Pull request #{number}: {state}', { number: String(pr.number), state: review ? `${state}, ${t(review)}` : state })
+  // Auto-merge counts only while it can still happen.
+  const auto = pr.autoMerge && (pr.state === 'open' || pr.state === 'draft')
+  const state = [t(PULL_REQUEST_STATE_LABEL[pr.state]), ...(review ? [t(review)] : []), ...(auto ? [t('Auto-merge on')] : [])].join(', ')
+  const label = t('Pull request #{number}: {state}', { number: String(pr.number), state })
   return (
     <span className={`s-pr pr-${pr.state}`} title={label} aria-label={label}>
       {/* Two branches: one coming back to the other (a pull request), or joined into it (merged). */}
@@ -80,6 +82,8 @@ export function PullRequestBadge(props: { pr: PullRequest | undefined }) {
           {pr.review === 'approved' ? '✓' : '±'}
         </span>
       )}
+      {/* Waiting to be merged by GitHub: a clock, as for anything that happens later by itself. */}
+      {auto && <ClockIcon className="pr-auto-merge" />}
     </span>
   )
 }

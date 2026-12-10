@@ -3,13 +3,22 @@ import { streamingReplyOf } from './streamingReplies'
 import { t } from './i18n'
 import { firstMessageDone } from './firstMessages'
 import { inputFreeAt, entered, lastInputAt, composing, typedAfterMail, mailHolds, mailNotTyped, firstMessages, startedShellOf, entries } from './terminalState'
-import type { Drawing, MailHold } from './terminalTypes'
+import type { Drawing, GoOnCause, MailHold } from './terminalTypes'
 import { replaying, screenLines } from './terminalScreen'
 
 export const BACKSPACE_KEY = String.fromCharCode(127)
 
-/** What a session cut off mid-turn is asked as it resumes. */
-export const goOnWords = () => t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.')
+/**
+ * What a session cut off mid-turn is asked as it resumes. It says what was restarted, so an agent
+ * whose session host alone was restarted does not take it for the app gone down.
+ */
+export const goOnWords = (cause: GoOnCause = 'app') =>
+  cause === 'host'
+    ? t("Oyakata's session host was restarted while you were working, so your work stopped partway. Please continue from where you left off.")
+    : t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.')
+/** Whether words are one of the requests to go on, whatever cut the session off. */
+export const isGoOnWords = (text: string, same: (a: string, b: string) => boolean = (a, b) => a === b) =>
+  same(text, goOnWords('app')) || same(text, goOnWords('host'))
 /** Delay between the pasted message and Enter, so the agent has taken in the paste first. */
 export const SUBMIT_AFTER_MS = 120
 /** More time before Enter after a paste of several lines. */
@@ -100,11 +109,11 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
     if (hold) hold.entered = true
     d.term.input('\r', true)
     after?.('sent')
-    entered.set(sessionId, { text: last, since: Date.now(), at: Date.now(), own: text === goOnWords() })
+    entered.set(sessionId, { text: last, since: Date.now(), at: Date.now(), own: isGoOnWords(text) })
     // A command is never entered again: it may start no turn, and Enter would then answer the
     // screen it opened (as the choice of how to sign in).
     if (!COMMAND.test(text.trimStart())) confirmSubmitted(sessionId, 2, freeAt)
-    if (text === goOnWords()) watchOwnWords(sessionId, entered.get(sessionId))
+    if (isGoOnWords(text)) watchOwnWords(sessionId, entered.get(sessionId))
   }, wait)
   return true
 }
@@ -158,7 +167,7 @@ export function watchOwnWords(sessionId: string, sent: { since: number; at: numb
  */
 export function dropGoOnWaiting(sessionId: string): void {
   const m = firstMessages.get(sessionId)
-  if (!m || m.text !== goOnWords()) return
+  if (!m || !isGoOnWords(m.text)) return
   clearInterval(m.timer)
   firstMessages.delete(sessionId)
   firstMessageDone(sessionId)

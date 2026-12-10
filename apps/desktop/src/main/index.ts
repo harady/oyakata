@@ -6,6 +6,7 @@ import { startProfile } from './debugProfile'
 import { registerIpc } from './ipc/appIpc'
 import { mobilePort } from './mainContext'
 import { CHAT_IMAGE_SCHEME, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
+import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync, statSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
@@ -243,7 +244,11 @@ function ptyFolder(): string {
 }
 
 // The chat's images are served by the app (see chatImages.ts); a scheme of its own must be named before the app is ready.
-protocol.registerSchemesAsPrivileged([{ scheme: HTML_SCHEME, privileges: { standard: true, secure: true } }, { scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } }])
+protocol.registerSchemesAsPrivileged([
+  { scheme: HTML_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } },
+  { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
+])
 
 
 const resumeRequests: (string | null)[] = launchResume ? [launchResume.id] : []

@@ -129,8 +129,11 @@ import {
   pruneDrafts,
   recentFolders,
   updateDraft,
+  followUpsOf,
   vendorById,
   sessionsInLayout,
+  focusedPaneOf,
+  noteFocusedPane,
   type AppState,
   type DropSide,
   type LayoutNode,
@@ -156,7 +159,7 @@ import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
 import { togglePagePick, type PageNotesActions } from './pageNotes'
 import { pathsOf, TerminalLinkMenu } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
-import { openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
+import { openPdf, showMedia, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { cycleTranscriptView, keptChatViews } from './chatViewState'
 import { addToChatDraft, insertChatReference } from './chatDraft'
@@ -165,12 +168,14 @@ import { UsageBar } from './usage'
 import { buildHandoff } from './handoff'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
+import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
 import { RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { hasFileEdits, setEditorFinalNewline } from './editorDocument'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { useAppearance } from './appearance'
+import { setFollowUps } from './followUpsChoice'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
 import { canStopCommandPreview, closeFileTabs, countBadge, removeQuestion, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
@@ -386,6 +391,9 @@ export function App() {
   // The unread marks and each session's last activity, as the main process keeps them.
   useEffect(() => window.oyakata.onAttention((marks) => update((s) => withAttentionMarks(s, marks))), [update])
   useAppearance(state?.settings, state !== null)
+  // Every chat's message box reads it there.
+  const followUps = followUpsOf(state?.settings)
+  useEffect(() => setFollowUps(followUps), [followUps])
   const editorFont = cleanFontFamily(state?.settings?.editorFontFamily) ?? terminalLook(state?.settings).fontFamily
   const editorWrap = editorWordWrap(state?.settings)
   const editorMinimap = state?.settings?.editorMinimap === true
@@ -503,6 +511,9 @@ export function App() {
     // Once, when the state is first read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded])
+  // The session host restarted (from the Resource manager): the sessions it ran that this window
+  // looked after start again, their conversations continued.
+  useEffect(() => window.oyakata.onHostRestarted((ids, working) => terminals.startAgainAfterHostRestart(ids, working)), [])
   // Started no looser than chosen: its options say what it started with.
   useEffect(() => terminals.onStartOptions((id, options) => update((s) => setLaunchOptions(s, id, options ?? {}))), [update])
   // A name given in the app also goes to the Claude Code conversation, between turns.
@@ -575,8 +586,18 @@ export function App() {
   // Each pane's tabs in the order they were last shown, for Ctrl+Tab.
   const recentTabs = useRef(new Map<string, string[]>()).current
   const active = state ? activeWorkbench(state) : null
-  const activePane = active ? (focusedPaneId && findPane(active.layout, focusedPaneId)) || panesOf(active.layout)[0]! : null
+  // The pane chosen in this window; else the one in use when the workbench was last shown (after a
+  // restart too, or as another workbench is chosen); else the first.
+  const savedPaneId = active ? focusedPaneOf(active) : null
+  const activePane = active
+    ? (focusedPaneId && findPane(active.layout, focusedPaneId)) || (savedPaneId && findPane(active.layout, savedPaneId)) || panesOf(active.layout)[0]!
+    : null
   const activeId = active?.id
+  const activePaneId = activePane?.id
+  // Noted on the workbench, to be given the focus again when it is shown again.
+  useEffect(() => {
+    if (activeId && activePaneId) update((s) => noteFocusedPane(s, activeId, activePaneId))
+  }, [activeId, activePaneId, update])
   const conversationId = state?.sessions.find((s) => s.id === activePane?.sessionId &&
     s.vendor !== 'shell' && !s.draft && !s.archived)?.id
   useLayoutEffect(() => {
@@ -831,6 +852,7 @@ export function App() {
     return target.id
   }
   const openFileTab = (path: string, keep: boolean, position?: FileLinkPosition) => {
+    if (showMedia(path)) return
     if (isPdfFile(path)) {
       void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
     } else {
@@ -1222,11 +1244,13 @@ export function App() {
     if (!confirm(`${t(question, { number: pr.number })}\n${pr.url}`)) return
     const reply = await window.oyakata.changePullRequestState(root, branch, pr.url, state).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
     if (!reply.ok) return alert(t(reply.error))
-    setPulls((current) => current[root]?.[branch]?.url === pr.url
-      ? { ...current, [root]: { ...current[root], [branch]: reply.pullRequest } }
-      : current)
+    changePullRequest(root, branch, pr, reply.pullRequest)
     if (state === 'open') readChecks([{ root, number: pr.number }])
   }
+  const changePullRequest = (root: string, branch: string, was: PullRequest, now: PullRequest) =>
+    setPulls((current) => current[root]?.[branch]?.url === was.url
+      ? { ...current, [root]: { ...current[root], [branch]: now } }
+      : current)
   /**
    * A past conversation (from the History tab or the jump palette): shown where a session holds
    * it already (brought back when archived), else resumed in a new session, as a tab of the pane
@@ -1544,6 +1568,7 @@ export function App() {
           checksOf={checksOf}
           onFixChecks={fixChecks}
           onPullRequestState={updatePullRequestState}
+          onPullRequestChanged={changePullRequest}
           onDragStart={(id) => startTabDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
           update={update}
@@ -1591,11 +1616,13 @@ export function App() {
               'Preserve unrelated changes. Leave the merge or rebase in progress and explain the proposed resolutions.',
               'Conflicting files:', ...paths.map((path) => JSON.stringify(path))].join('\n')) : undefined}
           reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
+          draftSessionId={sideFolder && shownSession?.vendor === 'claude' ? shownSession.id : undefined}
         />}
         <BrowserLayer pages={shownPages} openPages={state.browserPages} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
       <UsageBar state={state} update={update} />
       <ImageViewer />
+      <MediaViewer />
       {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
       {overlay === 'shortcuts' && <ShortcutSheet choices={state.settings?.shortcutKeys} onChoose={(shortcutKeys) => update((s) => updateSettings(s, { shortcutKeys }))} onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}
       {overlay === 'resources' && (

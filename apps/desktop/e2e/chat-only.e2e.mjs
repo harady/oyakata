@@ -69,7 +69,16 @@ if (args.includes('--rewind-files')) {
   console.log('Files rewound to state at message ' + value('--rewind-files'))
   process.exit(0)
 }
-if (!args.includes('-p')) {
+if (args.includes('--no-session-persistence')) {
+  // A side question: it answers once, in the copy it was given, and leaves no record.
+  let question = ''
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data', (d) => { question += d })
+  process.stdin.on('end', () => {
+    console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Side answer: ' + question.trim().split('\\n').pop() }))
+    process.exit(0)
+  })
+} else if (!args.includes('-p')) {
   // Started in a terminal (Continue in terminal): it only says how it was started.
   console.log('terminal claude ' + args.join(' '))
   setInterval(() => {}, 1000)
@@ -772,6 +781,23 @@ try {
   await page.locator('.pane:not(:has(.chat)) .tab.on .tab-x').click()
   await until(async () => (await page.locator('.pane').count()) === 1)
 
+  // A side question: answered in a panel from a copy that has no tools and is saved nowhere. The
+  // conversation itself and its messages stay as they were.
+  const sideConversation = first[first.indexOf('--session-id') + 1]
+  const sideFile = join(claudeConfig, 'projects', 'e2e-project', sideConversation + '.jsonl')
+  const recordsBeforeSide = readFileSync(sideFile, 'utf8')
+  const userMessagesBeforeSide = await page.locator('.chat-user').count()
+  await box.fill('/btw which file was it?')
+  await box.press('Enter')
+  const sidePanel = page.locator('section.side-question')
+  check('a side question is answered in a panel above the box', await until(async () => (await sidePanel.innerText().catch(() => '')).includes('Side answer: which file was it?')), await sidePanel.innerText().catch(() => 'no panel'))
+  const sideLaunch = launches().find((a) => a.includes('--no-session-persistence'))
+  check('from a copy of the conversation with no tools, saved nowhere', !!sideLaunch && sideLaunch[sideLaunch.indexOf('--resume') + 1] === sideConversation && sideLaunch.includes('--fork-session') && sideLaunch[sideLaunch.indexOf('--tools') + 1] === '', JSON.stringify(sideLaunch))
+  check('and the conversation is not changed', readFileSync(sideFile, 'utf8') === recordsBeforeSide && (await page.locator('.chat-user').count()) === userMessagesBeforeSide)
+  await page.screenshot({ path: join(shotsDir, 'chat-only-side-question.png') })
+  await sidePanel.getByRole('button', { name: 'Close side question' }).click()
+  check('closing it takes the panel away', await until(async () => (await sidePanel.count()) === 0))
+
   // Continue in terminal: a copy of the conversation, in a new tab; the chat stays.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })
   await menu.waitFor({ timeout: 5000 })
@@ -799,7 +825,7 @@ try {
   const typed = recordsBefore.trim().split('\n').map((l) => JSON.parse(l)).filter((r) => r.type === 'user' && JSON.stringify(r.message?.content ?? '').includes('Please continue from where you left off.'))
   const before = typed[typed.length - 1]?.parentUuid
   await rewindMenu.getByRole('menuitem', { name: 'Restore conversation' }).click()
-  const forked = () => launches().find((a) => a.includes('-p') && a.includes('--fork-session'))
+  const forked = () => launches().find((a) => a.includes('-p') && a.includes('--fork-session') && !a.includes('--no-session-persistence'))
   check('it goes on in a copy of the conversation, up to before that message', await until(() => !!forked()), JSON.stringify(launches().slice(-2)))
   const f = forked() ?? []
   const copyId = f[f.indexOf('--session-id') + 1]
@@ -816,7 +842,7 @@ try {
   const writeMessage = page.locator('.chat-user').filter({ has: page.locator('.chat-user-text', { hasText: /^write$/ }) })
   await writeMessage.hover()
   await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
-  check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
+  check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Continue in a new chat|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
   check('and says which files change, and what is not put back', (await rewindMenu.innerText()).includes('note.txt') && (await rewindMenu.innerText()).includes('not put back'), await rewindMenu.innerText())
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-rewind-code.png') })
   const copyFile = join(claudeConfig, 'projects', 'e2e-project', copyId + '.jsonl')
@@ -830,6 +856,29 @@ try {
   const refork = () => launches().slice(launchesBefore).find((a) => a.includes('--fork-session'))
   check('then the conversation goes on from before it', await until(() => !!refork()) && refork()[refork().indexOf('--resume-session-at') + 1] === writeRecord?.parentUuid, JSON.stringify(refork()))
   check('the menu closes once done', await until(async () => (await rewindMenu.count()) === 0))
+
+  // Continue in a new chat: a copy of the conversation up to before the message in a new tab, the
+  // message in its box, and the chat as it was left alone.
+  await until(async () => (await page.locator(".composer .stop").count()) === 0)
+  // The conversation the chat holds now: where the last rewind above went on from.
+  const forkSource = refork()?.[refork().indexOf('--session-id') + 1]
+  const savedSource = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')?.vendorSessionId
+  check('the chat holds the conversation the last rewind made', await until(() => savedSource() === forkSource), JSON.stringify([savedSource(), forkSource]))
+  const forkRecords = readFileSync(join(claudeConfig, 'projects', 'e2e-project', forkSource + '.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  const oldTyped = page.locator('.chat-user').last()
+  const oldText = (await oldTyped.locator('.chat-user-text').first().innerText()).trim()
+  const oldMessage = forkRecords.find((r) => r.type === 'user' && JSON.stringify(r.message?.content ?? '').includes(oldText))
+  await oldTyped.hover()
+  await oldTyped.getByRole('button', { name: 'Rewind to here' }).click()
+  const forkTabs = await page.locator('.pane .tab').count()
+  const launchesAtFork = launches().length
+  await rewindMenu.getByRole('menuitem', { name: 'Continue in a new chat' }).click()
+  check('Continue in a new chat opens a new tab', await until(async () => (await page.locator('.pane .tab').count()) === forkTabs + 1), String(forkTabs))
+  const forkLaunch = () => launches().slice(launchesAtFork).find((a) => a.includes('--fork-session') && a.includes('--resume-session-at'))
+  check('it starts from this conversation, at the record before the message', await until(() => !!oldMessage && !!forkLaunch()) && forkLaunch()[forkLaunch().indexOf('--resume') + 1] === forkSource && forkLaunch()[forkLaunch().indexOf('--resume-session-at') + 1] === oldMessage.parentUuid, JSON.stringify([forkSource, oldText, oldMessage?.parentUuid, launches().slice(launchesAtFork)]))
+  check('the chat it was made from is left as it was', JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')?.vendorSessionId === forkSource, savedSource())
+  check('the new chat has the message in its box', await until(async () => (await box.inputValue()).includes(oldText)), await box.inputValue())
+  await page.locator('.pane .tab').first().click()
 
   // A turn begun with the menu open closes it: what it offers is never done to a working chat.
   await until(async () => (await page.locator('.composer .stop').count()) === 0)

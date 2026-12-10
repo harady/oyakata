@@ -54,7 +54,7 @@ import {
   MAX_LINE,
   OutputTail,
   messageLine,
-  readMessages,
+  MessageReader,
   type FromHost,
   type HostInfo,
   type HostSpawn,
@@ -606,18 +606,17 @@ function handle(socket: Socket, raw: unknown): void {
 
 const server = createServer((socket) => {
   socket.setEncoding('utf8')
-  let rest = ''
+  const reader = new MessageReader()
   const hello = setTimeout(() => {
     if (socket !== client) socket.destroy()
   }, HELLO_MS)
   socket.on('data', (piece: string) => {
-    const read = readMessages(rest, piece)
-    rest = read.rest
-    if (rest.length > MAX_LINE) {
+    const messages = reader.read(piece)
+    if (reader.pending > MAX_LINE) {
       socket.destroy()
       return
     }
-    for (const m of read.messages) handle(socket, m)
+    for (const m of messages) handle(socket, m)
   })
   socket.on('error', () => socket.destroy())
   socket.on('close', () => {

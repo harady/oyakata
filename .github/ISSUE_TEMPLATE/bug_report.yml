@@ -34,7 +34,7 @@ body:
     id: environment
     attributes:
       label: Oyakata, system and agents
-      description: In Oyakata, open the ☰ menu at the left of the top bar and choose Help → Copy problem report template, then paste the block under **Oyakata** here. If the app does not open, write the Oyakata version you installed, your operating system and the agents you use with their versions.
+      description: If you came from Help → Report a problem…, this is already filled in. Otherwise, in Oyakata open the ☰ menu at the left of the top bar and choose Help → Copy problem report template, then paste the block under **Oyakata** here. If the app does not open, write the Oyakata version you installed, your operating system and the agents you use with their versions.
     validations:
       required: true
   - type: textarea

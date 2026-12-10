@@ -47,7 +47,7 @@ import {
   HOST_TOKEN_VAR,
   MAX_LINE,
   messageLine,
-  readMessages,
+  MessageReader,
   type FromHost,
   type HostHooks,
   type HostInfo,
@@ -272,7 +272,7 @@ function foundProcess(pid: number): HostProcess {
 }
 
 class HostConnection {
-  private rest = ''
+  private readonly reader = new MessageReader()
   private nextRid = 1
   private readonly asked = new Map<number, { id: string; source: StatusSource; done: (t: HostedTerminal | Error) => void; stopWaiting: () => void }>()
   /** Starts given up on (see SPAWN_MS): which session each was for, and when, for the log if the host answers after all. */
@@ -284,6 +284,11 @@ class HostConnection {
   /** Permission prompts the host holds for the app, and what to do if the agent hangs up. */
   private readonly prompts = new Map<number, () => void>()
   closed = false
+  private closedDone: () => void = () => {}
+  /** Resolves once it has closed, and every terminal it ran has been reported ended. */
+  readonly whenClosed = new Promise<void>((done) => {
+    this.closedDone = done
+  })
 
   constructor(
     private readonly socket: Socket,
@@ -303,10 +308,9 @@ class HostConnection {
     })
     socket.setEncoding('utf8')
     socket.on('data', (piece: string) => {
-      const read = readMessages(this.rest, piece)
-      this.rest = read.rest
-      if (this.rest.length > MAX_LINE) socket.destroy()
-      for (const m of read.messages) this.handle(m as FromHost)
+      const messages = this.reader.read(piece)
+      if (this.reader.pending > MAX_LINE) socket.destroy()
+      for (const m of messages) this.handle(m as FromHost)
     })
     socket.on('error', () => socket.destroy())
     socket.on('close', () => this.close())
@@ -314,6 +318,11 @@ class HostConnection {
 
   send(message: ToHost): void {
     if (!this.closed) this.socket.write(messageLine(message))
+  }
+
+  /** The sessions whose terminals it runs, taken up or not. */
+  sessions(): string[] {
+    return [...new Set([...[...this.running.values()].filter((t) => !t.ended).map((t) => t.id), ...this.found.keys()])]
   }
 
   spawn(id: string, spawn: HostSpawn, kind: HostProcessKind = 'terminal'): Promise<HostedTerminal> {
@@ -451,6 +460,7 @@ class HostConnection {
     for (const gone of this.prompts.values()) gone()
     this.prompts.clear()
     this.onClose()
+    this.closedDone()
   }
 
   stop(): void {
@@ -650,7 +660,7 @@ function removeNote(pid: number): void {
 /** Says hello on a socket to the host and resolves with its answer, or null. */
 function greet(socket: Socket, token: string, ms: number): Promise<Extract<FromHost, { t: 'hello' }> | null> {
   return new Promise((resolve) => {
-    let rest = ''
+    const reader = new MessageReader()
     const timer = setTimeout(() => finish(null), ms)
     const finish = (answer: Extract<FromHost, { t: 'hello' }> | null) => {
       clearTimeout(timer)
@@ -659,9 +669,7 @@ function greet(socket: Socket, token: string, ms: number): Promise<Extract<FromH
     }
     // The host says nothing more until it is asked, so nothing comes after its answer.
     const onData = (piece: string) => {
-      const read = readMessages(rest, piece)
-      rest = read.rest
-      const answer = read.messages[0] as FromHost | undefined
+      const answer = reader.read(piece)[0] as FromHost | undefined
       if (!answer) return
       finish(answer.t === 'hello' ? answer : null)
     }
@@ -1016,6 +1024,42 @@ export function stopSessionHostAndWait(ms: number): Promise<void> {
   // Whatever was still starting is not used after this.
   hostUnavailable = true
   return endHost(ms)
+}
+
+/**
+ * Ends the host, and with it every terminal it runs, and starts a new one, the app going on: for a
+ * host that has stuck. `beforeEnd` is told the sessions it runs (taken up or not) just before they
+ * end. Resolves with them, to be started again, their conversations continued; null when the
+ * terminals run in this process, with no host to restart. Not to be asked again while it goes.
+ */
+export async function restartSessionHost(ms: number, beforeEnd: (ids: string[]) => void): Promise<string[] | null> {
+  // One starting is let finish first: it is the one ended.
+  await connecting?.catch(() => null)
+  if (hostUnavailable) return null
+  const c = connection && !connection.closed ? connection : null
+  const ids = c ? c.sessions() : []
+  const untaken = c ? [...c.found.keys()] : []
+  beforeEnd(ids)
+  // Whatever asks for the host meanwhile (a session started) waits for the new one, rather than
+  // finding the one ending by its note and taking it for running.
+  let handOver: (next: HostConnection | null) => void = () => {}
+  connecting = new Promise<HostConnection | null>((done) => {
+    handOver = done
+  })
+  try {
+    await endHost(ms)
+    // Its terminals are reported ended once its pipe has closed, which can come a moment after its
+    // process has: ended outright, it closes at once.
+    if (c) await Promise.race([c.whenClosed, new Promise((done) => setTimeout(done, 2000))])
+    // Those no window took up end with it too, said here: closing forgets them unsaid.
+    for (const id of untaken) foundStatusListener?.(id, { status: 'exited', source: 'none' })
+    console.warn(`The session host was restarted from the app: it ran ${ids.length} sessions`)
+  } finally {
+    // The next one now, so the sessions starting again need not wait for it.
+    connecting = null
+    handOver(await host())
+  }
+  return ids
 }
 
 /** Stops the host and waits for it to end (see stopSessionHostAndWait), leaving the app free to start another. */

@@ -29,7 +29,9 @@ import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl
 import { firstRunSeen, isFirstRun } from '../firstRun'
 import { goOnTurn, readSystemRoom, startTurn } from '../goOnTurns'
 import { watchGrokConversation } from '../grokWatch'
+import { restartHostFromApp } from '../hostRestart'
 import { registerHtmlPreview } from '../htmlPreview'
+import { registerMediaPreview } from '../mediaPreview'
 import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
 import { type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingCodex, openWindows, phoneActs, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf } from '../mainContext'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
@@ -108,6 +110,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
 
   registerFileIpc(ipcMain)
   registerHtmlPreview(ipcMain)
+  registerMediaPreview(ipcMain)
   ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), isDevBuild, defaultUpdateFolder: builtInUpdateFolder() }))
   ipcMain.handle('project:tools', (_e, folder: unknown) => projectTools(folder))
   ipcMain.handle('app:memory', () => {
@@ -222,6 +225,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     const room = await readSystemRoom()
     return { room, processes: [...foundTerminalPids(), ...[...ptys].map(([id, terminal]) => ({ id, pid: terminal.pid }))] }
   })
+  ipcMain.handle('host:restart', () => restartHostFromApp())
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
   ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown) => {
     const w = openWindows().find((o) => o.workbenchId === workbenchId)

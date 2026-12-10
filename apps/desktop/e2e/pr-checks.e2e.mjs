@@ -62,6 +62,18 @@ writeFileSync(
 )
 const reviewView = join(userData, 'pr-view.json')
 writeFileSync(reviewView, JSON.stringify({ 7: { comments: [], reviews: [] } }))
+// The commits and files of pull request #7, as GitHub lists them.
+const parts = join(userData, 'pr-parts.json')
+writeFileSync(parts, JSON.stringify({
+  commits: [
+    { sha: 'a'.repeat(40), author: { login: 'first-user' }, commit: { message: 'Read the loader config\n\nMore words', author: { name: 'First', date: '2026-12-01T00:00:00Z' } } },
+    { sha: 'b'.repeat(40), author: null, commit: { message: 'Keep the fallback', author: { name: 'Second Person', date: '2026-12-02T00:00:00Z' } } },
+  ],
+  files: [
+    { filename: 'src/loader.ts', status: 'modified', additions: 2, deletions: 1, patch: '@@ -1,3 +1,4 @@\n const a = 1\n-const b = 2\n+const b = 3\n+const c = 4\n export { a }' },
+    { filename: 'assets/logo.png', status: 'added', additions: 0, deletions: 0 },
+  ],
+}))
 const reviewComments = join(userData, 'review-comments.json')
 const comment = { id: 81, path: 'src/loader.ts', line: 3, body: 'Keep the fallback.',
   user: { login: 'reviewer' }, reactions: { total_count: 1 }, pull_request_url: 'https://api.github.com/repos/example/app/pulls/7' }
@@ -72,6 +84,20 @@ const reviewFixture = (login, fail = false) => writeFileSync(reviewComments, JSO
 reviewFixture('first-user')
 const reviewWrites = reviewComments + '.writes'
 const writes = () => existsSync(reviewWrites) ? readFileSync(reviewWrites, 'utf8').trim().split('\n').map(JSON.parse) : []
+// What GitHub says of pull request #7 for merging and reviews, and the writes asked of it.
+const land = join(userData, 'land.json')
+const HEAD = 'c'.repeat(40)
+const landPull = (o = {}) => ({ number: 7, state: 'open', merged: false, draft: false, title: 'Fix the loader', mergeable_state: 'clean', head: { sha: HEAD }, user: { login: 'first-user' }, ...o })
+const landFixture = (o = {}) => writeFileSync(land, JSON.stringify({
+  login: 'first-user',
+  repo: { allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false },
+  pull: landPull(),
+  requested: { users: [{ login: 'bea' }] },
+  assignees: [{ login: 'first-user' }, { login: 'zed' }, { login: 'bea' }, { login: 'amy' }],
+  ...o,
+}))
+landFixture()
+const landWrites = () => existsSync(land + '.writes') ? readFileSync(land + '.writes', 'utf8').trim().split('\n').map(JSON.parse) : []
 const logsFile = join(userData, 'logs.json')
 writeFileSync(logsFile, JSON.stringify({
   [JSON.stringify(['run', 'view', '11', '--repo', 'github.com/other-org/build-checks', '--job', '2', '--log-failed'])]:
@@ -145,6 +171,8 @@ const app = await electron.launch({
     OYAKATA_E2E_CHECK_LOGS: logsFile,
     OYAKATA_E2E_PULL_REQUEST_VIEW: reviewView,
     OYAKATA_E2E_REVIEW_COMMENTS: reviewComments,
+    OYAKATA_E2E_PULL_REQUEST_LAND: land,
+    OYAKATA_E2E_PULL_REQUEST_PARTS: parts,
   },
 })
 const page = await app.firstWindow()
@@ -258,8 +286,8 @@ try {
   await refresh()
 
   await openRowMenu()
-  await sessionMenu.getByText('Show pull request activity', { exact: true }).click()
-  const activity = page.getByRole('dialog', { name: 'Activity for pull request #7' })
+  await sessionMenu.getByText('Show pull request', { exact: true }).click()
+  const activity = page.getByRole('dialog', { name: 'Pull request #7' })
   await activity.getByRole('button', { name: 'Load inline review comments' }).click()
   const thread = activity.locator('li').filter({ hasText: 'Keep the fallback.' })
   await thread.getByRole('button', { name: 'Reply…' }).click()
@@ -292,6 +320,37 @@ try {
   await child.getByRole('button', { name: 'Add reaction', exact: true }).click()
   await activity.getByText('Reaction added.').waitFor()
   check('a reaction is sent to the selected comment', writes().length === 2 && writes()[1].id === 82 && writes()[1].reaction === 'heart')
+
+  // The pull request's other tabs: commits, checks and the files it changes, each read when first shown.
+  const tab = (name) => activity.getByRole('tab', { name, exact: true })
+  check('the view opens on its conversation, with four tabs',
+    await activity.getByRole('tab').count() === 4 && await tab('Conversation').getAttribute('aria-selected') === 'true' &&
+    await activity.getByText('Fix the loader', { exact: true }).isVisible())
+  await tab('Commits').click()
+  await activity.getByText('Read the loader config', { exact: true }).waitFor()
+  check('commits show their first line, short commit and author',
+    await activity.getByRole('button', { name: 'aaaaaaa' }).isVisible() && await activity.getByText('Keep the fallback', { exact: true }).isVisible() &&
+    await activity.getByText(/Second Person/).isVisible() && await activity.getByText('More words').count() === 0)
+  await page.keyboard.press('ArrowRight')
+  check('the arrow keys move between the tabs', await tab('Checks').getAttribute('aria-selected') === 'true' &&
+    await tab('Checks').evaluate((el) => el === document.activeElement))
+  await activity.getByRole('tabpanel').getByText('build', { exact: true }).waitFor()
+  // By now its one check (build) has passed: see "once they pass" above.
+  check('checks list each one with its state', await activity.getByRole('tabpanel').getByText('1 passed', { exact: true }).isVisible() &&
+    await activity.getByRole('tabpanel').getByText('Passed', { exact: true }).isVisible())
+  await tab('Files changed').click()
+  const loader = activity.getByRole('button', { name: /src\/loader\.ts/ })
+  await loader.waitFor()
+  check('files show their status and counts, diffs folded', await activity.getByText('2 files').isVisible() &&
+    await loader.getAttribute('aria-expanded') === 'false' && await activity.locator('.diff-box').count() === 0)
+  await loader.click()
+  await activity.locator('.diff-box').getByText('const c = 4').waitFor()
+  check('a file opens its diff in place', await activity.locator('.diff-box').count() === 1)
+  await activity.getByRole('button', { name: /assets\/logo\.png/ }).click()
+  check('a file with no diff says where to see it', await activity.getByText(/No diff to show here/).isVisible())
+  await shot('pr-view-files.png')
+  await tab('Conversation').click()
+  check('going back keeps what was read', await activity.getByText('Keep the fallback.').first().isVisible())
   await activity.getByRole('button', { name: 'Close' }).click()
   await openRowMenu()
   await sessionMenu.getByText('GitHub issues…', { exact: true }).click()
@@ -310,6 +369,108 @@ try {
   await shot('github-issues.png')
   await page.keyboard.press('Escape')
   check('Escape closes the issue dialog', !await issueList.isVisible())
+
+  // Asking for a review, from the session's menu.
+  await openRowMenu()
+  await sessionMenu.getByText('Request review…', { exact: true }).click()
+  const reviewers = page.getByRole('dialog', { name: 'Request review for pull request #7' })
+  await reviewers.getByText('Asked: @bea', { exact: true }).waitFor()
+  check('the people offered leave out the author and those already asked',
+    await reviewers.getByRole('checkbox').count() === 2 && await reviewers.getByRole('checkbox', { name: '@amy' }).isVisible() &&
+    await reviewers.getByRole('checkbox', { name: '@zed' }).isVisible())
+  check('the account is named and nothing is written before the button',
+    await reviewers.getByText('This will ask on GitHub as @first-user using gh.').isVisible() && landWrites().length === 0)
+  await reviewers.getByRole('checkbox', { name: '@amy' }).check()
+  await reviewers.getByRole('textbox', { name: 'Someone else' }).fill('@carl')
+  await reviewers.getByRole('button', { name: 'Request review' }).click()
+  await reviewers.getByText('Asked: @bea, @amy, @carl', { exact: true }).waitFor()
+  check('asking sends the chosen and the typed names, for that pull request',
+    JSON.stringify(landWrites().at(-1)) === JSON.stringify({ reviewers: 'repos/example/app/pulls/7', logins: ['amy', 'carl'] }))
+  await shot('pr-reviewers.png')
+  await page.keyboard.press('Escape')
+  check('Escape closes the review dialog', !await reviewers.isVisible())
+
+  // Merging: not while it has conflicts.
+  const openMerge = async () => {
+    await openRowMenu()
+    await sessionMenu.getByText('Merge pull request…', { exact: true }).click()
+  }
+  const merge = page.getByRole('dialog', { name: 'Merge pull request #7' })
+  landFixture({ pull: landPull({ mergeable_state: 'dirty' }) })
+  await openMerge()
+  await merge.getByText('It has conflicts with its base branch. Resolve them first.').waitFor()
+  check('a pull request with conflicts cannot be merged from here', await merge.getByRole('button', { name: 'Create a merge commit' }).isDisabled())
+  await page.keyboard.press('Escape')
+
+  // Held back for checks or reviews: auto-merge instead, only where the repository allows it.
+  const heldBack = (o = {}) => landPull({ mergeable_state: 'blocked', node_id: 'PR_seven', ...o })
+  landFixture({ pull: heldBack(), repo: { allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false, allow_auto_merge: false } })
+  await openMerge()
+  await merge.getByText('This repository does not allow auto-merge. It can be allowed in its settings on GitHub.').waitFor()
+  check('a repository without auto-merge says so, and nothing can be pressed',
+    await merge.getByRole('button', { name: 'Enable auto-merge' }).count() === 0 && await merge.getByRole('button', { name: 'Create a merge commit' }).isDisabled())
+  await page.keyboard.press('Escape')
+  const before = landWrites().length
+  landFixture({ pull: heldBack(), repo: { allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false, allow_auto_merge: true }, refuseAuto: 'not-ready' })
+  await openMerge()
+  await merge.getByRole('button', { name: 'Enable auto-merge' }).waitFor()
+  check('held back, it offers auto-merge in the ways the repository allows, and writes nothing yet',
+    await merge.getByText('GitHub is not letting it merge yet: required reviews or checks are missing.').isVisible() &&
+    await merge.getByRole('radio').count() === 2 && await merge.getByRole('radio', { name: 'Create a merge commit' }).isChecked() &&
+    await merge.getByText('This will turn on auto-merge on GitHub as @first-user using gh. The branch is kept.').isVisible() &&
+    landWrites().length === before)
+  await shot('pr-auto-merge.png')
+  await merge.getByRole('radio', { name: 'Squash and merge' }).check()
+  await merge.getByRole('button', { name: 'Enable auto-merge' }).click()
+  await merge.getByRole('alert').getByText(/did not turn on auto-merge/).waitFor()
+  check('auto-merge asks for the shown commit and the chosen way; a refusal keeps the dialog',
+    JSON.stringify(landWrites().at(-1)) === JSON.stringify({ autoMerge: 'repos/example/app/pulls/7', method: 'squash', head: HEAD }) && await merge.isVisible())
+  landFixture({ pull: heldBack(), repo: { allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false, allow_auto_merge: true } })
+  await merge.getByRole('button', { name: 'Enable auto-merge' }).click()
+  check('turning auto-merge on closes the dialog', await until(page, async () => !await merge.isVisible()))
+  const badge = page.locator('.s-pr', { hasText: '#7' }).first()
+  check('the pull request shows it is waiting to be merged by GitHub',
+    await until(page, async () => (await badge.getAttribute('aria-label'))?.includes('Auto-merge on') === true) && await badge.locator('.pr-auto-merge').count() === 1)
+  landFixture({ pull: heldBack({ auto_merge: { merge_method: 'squash', enabled_by: { login: 'first-user' } } }) })
+  await openMerge()
+  await merge.getByRole('button', { name: 'Turn off auto-merge' }).waitFor()
+  check('with auto-merge on, the dialog says how and by whom, and offers to turn it off',
+    await merge.getByText('Auto-merge is on: GitHub will merge it (Squash and merge) once its checks and reviews allow.').isVisible() &&
+    await merge.getByText('Turned on by @first-user.').isVisible() && await merge.getByRole('radio').count() === 0)
+  await merge.getByRole('button', { name: 'Turn off auto-merge' }).click()
+  check('turning it off sends no way to merge, and the mark goes',
+    await until(page, async () => !await merge.isVisible()) &&
+    JSON.stringify(landWrites().at(-1)) === JSON.stringify({ autoMerge: 'repos/example/app/pulls/7', method: null, head: HEAD }) &&
+    await until(page, async () => await badge.locator('.pr-auto-merge').count() === 0))
+
+  landFixture({ repo: { allow_squash_merge: false, allow_merge_commit: false, allow_rebase_merge: true } })
+  await openMerge()
+  await merge.getByRole('button', { name: 'Rebase and merge' }).waitFor()
+  check('when the remembered method is disallowed the only allowed method is offered',
+    await merge.getByRole('button', { name: 'Rebase and merge' }).isEnabled())
+  await page.keyboard.press('Escape')
+
+  // Only the ways the repository allows, and only the commit that was shown.
+  landFixture({ refuse: 'moved' })
+  await openMerge()
+  await merge.getByText('This will merge it on GitHub as @first-user using gh. The branch is kept.').waitFor()
+  check('the merge dialog remembers the method selected for auto-merge in this repository',
+    await merge.getByRole('radio').count() === 2 && await merge.getByRole('radio', { name: 'Squash and merge' }).isChecked() &&
+    await merge.getByRole('radio', { name: 'Rebase and merge' }).count() === 0)
+  await shot('pr-merge.png')
+  await merge.getByRole('radio', { name: 'Create a merge commit' }).check()
+  await merge.getByRole('button', { name: 'Create a merge commit' }).click()
+  await merge.getByRole('alert').getByText(/new commits/).waitFor()
+  check('the merge asks for the shown commit and the chosen way, and a branch that moved is not merged',
+    JSON.stringify(landWrites().at(-1)) === JSON.stringify({ merge: 'repos/example/app/pulls/7', method: 'merge', head: HEAD }) && await merge.isVisible())
+  landFixture()
+  await merge.getByRole('button', { name: 'Create a merge commit' }).click()
+  check('merging closes the dialog', await until(page, async () => !await merge.isVisible()))
+  await openRowMenu()
+  check('then the pull request shows as merged, with nothing left to merge or close',
+    await sessionMenu.getByText('Merged', { exact: true }).isVisible() &&
+    await sessionMenu.getByText('Merge pull request…', { exact: true }).count() === 0 && await closePr.count() === 0)
+  await page.keyboard.press('Escape')
 
   writeFileSync(join(docs, 'README.md'), 'Docs version\n')
   git(docs, 'commit', '-qam', 'Edit docs')

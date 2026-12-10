@@ -10,7 +10,7 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 - When the box suggests a next prompt (shown in grey), **Tab** or the **Right arrow** accepts it.
 - Type `/` to list the agent's commands and skills, and `@` to mention a file in the session's folder (in Claude Code, a folder too). Arrows move, **Enter** or **Tab** picks, **Esc** closes the list. In a Claude chat with no terminal, the list also has the skills Claude Code says it takes when it starts: its bundled ones, and those of its plugins and MCP servers.
 - The **＋** menu in the box attaches files or photos and opens either list. In a running Claude Code session that has a terminal, while the box is empty, it also adds a working folder.
-- To ask a side question that does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). Claude Code answers it in its terminal.
+- To ask a side question that does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). In a chat with no terminal, the answer appears in a side panel above the box, from a copy of the conversation that has no tools and is not saved; it can be closed without a trace. Where Claude Code runs in a terminal, it answers on its own screen.
 - Hover over a message you sent to see how long ago it was; point at that for the exact date and time.
 
 ## Send while the agent is working

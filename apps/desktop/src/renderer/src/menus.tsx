@@ -207,6 +207,8 @@ export function SessionRowMenu(props: {
   pullRequest?: PullRequest
   onPullRequestActivity: (root: string, pr: PullRequest) => void
   onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
+  /** Opens the dialog to merge the pull request, or to ask people to review it. */
+  onPullRequestLand: (kind: 'merge' | 'reviewers', root: string, branch: string, pr: PullRequest) => void
   onGitHubIssues: () => void
   onSplit: () => void
   onRename: () => void
@@ -261,7 +263,11 @@ export function SessionRowMenu(props: {
             />
             <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
             <MenuItem label={t('Copy pull request number')} onPick={pick(() => window.oyakata.copyText('#' + pullRequest.number))} />
-            <MenuItem label={t('Show pull request activity')} onPick={pick(() => props.onPullRequestActivity(worktree.root, pullRequest))} />
+            <MenuItem label={t('Show pull request')} onPick={pick(() => props.onPullRequestActivity(worktree.root, pullRequest))} />
+            {(pullRequest.state === 'open' || pullRequest.state === 'draft') && <>
+              <MenuItem label={t('Request review…')} onPick={pick(() => props.onPullRequestLand('reviewers', worktree.root, worktree.branch, pullRequest))} />
+              <MenuItem label={t('Merge pull request…')} onPick={pick(() => props.onPullRequestLand('merge', worktree.root, worktree.branch, pullRequest))} />
+            </>}
             {pullRequest.state !== 'merged' && <MenuItem
               label={t(pullRequest.state === 'closed' ? 'Reopen pull request…' : 'Close pull request…')}
               onPick={pick(() => void props.onPullRequestState(worktree.root, worktree.branch, pullRequest))}
@@ -522,6 +528,8 @@ export function TabMenu(props: {
   handOffTargets?: readonly { id: VendorId; label: string }[]
   onHandOff?: (vendor: VendorId) => void
   onQuickCommands?: () => void
+  /** Clears the input modes a program left on in this terminal and has it draw again; unset when it shows no terminal. */
+  onResetTerminal?: () => void
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -631,7 +639,7 @@ export function TabMenu(props: {
           </MenuSub>
         )}
         {!props.session.draft && <OpenInItems folder={props.session.cwd} pick={pick} />}
-        {(props.onOpenTerminalWindow || props.onOpenShell || props.onQuickCommands) && (
+        {(props.onOpenTerminalWindow || props.onOpenShell || props.onQuickCommands || props.onResetTerminal) && (
           <MenuSub label={t('Terminal')}>
             {props.onOpenTerminalWindow && <MenuItem label={t('Open terminal in new window')} onPick={pick(props.onOpenTerminalWindow)} />}
             {props.onOpenShell && <MenuItem label={t('Open terminal here')} onPick={pick(() => props.onOpenShell?.())} />}
@@ -642,6 +650,13 @@ export function TabMenu(props: {
               </>
             )}
             {props.onQuickCommands && <MenuItem label={t('Quick commands…')} onPick={pick(props.onQuickCommands)} />}
+            {props.onResetTerminal && (
+              <MenuItem
+                label={t('Reset terminal')}
+                detail={t('Use it when the mouse or keys act oddly. The agent keeps running.')}
+                onPick={pick(props.onResetTerminal)}
+              />
+            )}
           </MenuSub>
         )}
         <hr />

@@ -2,17 +2,26 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { aboutLines, PROBLEM_REPORTS_URL, problemReportDraft, problemReportUrl } from './index.ts'
 
-test('a problem report opens with the facts of the build filled in, once reports are taken', () => {
+test('a problem report opens the bug report form with the facts of the build filled in', () => {
   const facts = { version: '0.1.0', commit: '', built: '', electron: '45.2.3', chromium: '', node: '', v8: '', os: 'Windows_NT x64 10.0.26200' }
-  // Not while the repository is not open to everyone.
-  assert.equal(PROBLEM_REPORTS_URL, null)
-  assert.equal(problemReportUrl(facts), null)
-  const url = new URL(problemReportUrl(facts, 'https://example.com/issues/new', ['Claude Code: 2.1.0'])!)
-  assert.equal(url.origin + url.pathname, 'https://example.com/issues/new')
-  const body = url.searchParams.get('body')!
+  assert.equal(PROBLEM_REPORTS_URL, 'https://github.com/harady/oyakata/issues/new?template=bug_report.yml')
+  assert.equal(problemReportUrl(facts, null), null)
+  const url = new URL(problemReportUrl(facts, PROBLEM_REPORTS_URL, ['Claude Code: 2.1.0'])!)
+  assert.equal(url.origin + url.pathname, 'https://github.com/harady/oyakata/issues/new')
+  assert.equal(url.searchParams.get('template'), 'bug_report.yml')
+  const environment = url.searchParams.get('environment')!
+  assert.match(environment, /Version: 0\.1\.0\nElectron: 45\.2\.3\nOS: Windows_NT x64 10\.0\.26200/)
+  assert.match(environment, /Agents:\nClaude Code: 2\.1\.0\n```/)
+  // Only the facts of the build go in; nothing from the person's work.
+  assert.equal(url.searchParams.get('body'), null)
+  // A page without a query gets the facts added to it.
+  assert.equal(new URL(problemReportUrl(facts, 'https://example.com/issues/new')!).searchParams.has('environment'), true)
+})
+
+test('the copied problem report template has the sections and how to attach the bundle', () => {
+  const facts = { version: '0.1.0', commit: '', built: '', electron: '45.2.3', chromium: '', node: '', v8: '', os: 'x' }
+  const body = problemReportDraft(facts, ['Claude Code: 2.1.0'])
   assert.match(body, /\*\*What happened\*\*/)
-  assert.match(body, /Version: 0\.1\.0\nElectron: 45\.2\.3\nOS: Windows_NT x64 10\.0\.26200/)
-  // The agents in use, and how to attach the diagnostic bundle (by the person, not sent).
   assert.match(body, /Agents:\nClaude Code: 2\.1\.0\n```/)
   assert.match(body, /Save diagnostic bundle…/)
   assert.doesNotMatch(problemReportDraft(facts), /Agents:/)

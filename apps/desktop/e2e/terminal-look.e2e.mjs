@@ -79,8 +79,12 @@ try {
   const before = await drawn()
   check('by default: the usual font, a block cursor', /Cascadia Mono/.test(before.font) && before.cursor === 'xterm-cursor-block', JSON.stringify(before))
 
-  await page.getByRole('button', { name: 'Settings' }).first().click()
   const dialog = page.locator('.settings')
+  const openTerminalSettings = async () => {
+    await page.getByRole('button', { name: 'Settings' }).first().click()
+    await dialog.getByRole('button', { name: 'Terminal', exact: true }).click()
+  }
+  await openTerminalSettings()
   const colorTheme = dialog.getByRole('combobox', { name: 'Terminal color theme' })
   const background = () => page.locator('.term-host').first().evaluate((node) => getComputedStyle(node).backgroundColor)
   await colorTheme.selectOption('midnight')
@@ -96,7 +100,7 @@ try {
   await page.keyboard.press('Escape')
   const yamlCursor = await drawn()
   check('a cursor color set in the file is used', yamlCursor.cursor === 'xterm-cursor-underline' && yamlCursor.cursorBorder === 'rgb(255, 170, 119)', JSON.stringify(yamlCursor))
-  await page.getByRole('button', { name: 'Settings' }).first().click()
+  await openTerminalSettings()
   await dialog.getByRole('button', { name: 'Remove theme' }).click()
   await colorTheme.selectOption('import:Key palette')
   await dialog.getByRole('radio', { name: 'Bar' }).click()
@@ -119,7 +123,7 @@ try {
   check('padding moves the terminal grid and is saved', before.padding === '0px' && after.padding === '4px' && after.inset > before.inset && saved().terminalPadding === 4, JSON.stringify(after))
 
   // Back to the defaults: nothing is kept of them.
-  await page.getByRole('button', { name: 'Settings' }).first().click()
+  await openTerminalSettings()
   await dialog.getByRole('button', { name: 'Remove theme' }).click()
   check('removing the active imported theme follows the app again', await until(() => !saved().terminalColorTheme && !saved().terminalPalettes))
   await dialog.getByRole('checkbox', { name: 'Blink' }).check()

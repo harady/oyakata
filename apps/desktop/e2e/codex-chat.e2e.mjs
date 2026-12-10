@@ -277,7 +277,7 @@ try {
   const declinedFirst = await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('approval: declined'), null, { timeout: 5_000 }).then(() => true, () => false)
   check('Esc in the terminal answers it there', declinedFirst, await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.slice(-300)))
   const menuItems = (await tabMenuItems()).join(',')
-  check('a Codex tab offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy\[Copy session ID(\|Copy branch name)?\],(File Explorer|Finder|File manager),Open in\[VS Code[^\]]*\],Terminal\[Open terminal in new window\|Open terminal here\|Split terminal right\|Split terminal down\|Quick commands…\],New conversation in this session,Hand off to\[[^\]]+\],Close tab$/.test(menuItems), menuItems)
+  check('a Codex tab offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy\[Copy session ID(\|Copy branch name)?\],(File Explorer|Finder|File manager),Open in\[VS Code[^\]]*\],Terminal\[Open terminal in new window\|Open terminal here\|Split terminal right\|Split terminal down\|Quick commands…(\|Reset terminal)?\],New conversation in this session,Hand off to\[[^\]]+\],Close tab$/.test(menuItems), menuItems)
   check('the pane header has no Terminal | Chat switch', (await page.locator('.view-switch').count()) === 0)
 
   await showAs('Chat')
@@ -326,13 +326,13 @@ try {
   check('read from the app’s copy, not passed as its data', /^oyakata-image:\/\/chat\/[0-9a-f]{64}\.png$/.test(await full.getAttribute('src')), await full.getAttribute('src'))
   check('and can be opened in another app', (await viewer.getByRole('button', { name: 'Open in another app' }).count()) === 1)
   // The chat has more than one image: the arrow keys step through them, one at a time.
-  const counter = viewer.locator('.image-viewer-head .image-viewer-size').first()
+  const counter = viewer.locator('.image-viewer-count')
   const before = await counter.innerText().catch(() => '')
   check('with several images it says which one this is', /^\d+ \/ \d+$/.test(before), before)
   const [here, total] = before.split(' / ').map(Number)
   await page.keyboard.press(here < total ? 'ArrowRight' : 'ArrowLeft')
   const stepped = await page
-    .waitForFunction((was) => document.querySelector('.image-viewer-head .image-viewer-size')?.textContent !== was, before, { timeout: 3_000 })
+    .waitForFunction((was) => document.querySelector('.image-viewer-count')?.textContent !== was, before, { timeout: 3_000 })
     .then(() => true, () => false)
   check('an arrow key steps to the other image', stepped, `${before} -> ${await counter.innerText()}`)
   await page.keyboard.press('Escape')
