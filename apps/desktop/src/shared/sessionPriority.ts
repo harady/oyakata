@@ -13,7 +13,8 @@
 //   terminal's console made with it is below normal too. Elsewhere the program's own is lowered as
 //   soon as it is made, and what it starts copies it.
 // - Processors (Windows). The session host keeps to them itself (see coresForSessions), so what it
-//   starts copies them. Node has no way to set them: PowerShell sets them, once, as the host starts.
+//   starts copies them. Node has no way to set them: PowerShell sets them, once, as the app first
+//   tells the host how sessions share the computer (as it connects, not as the host starts).
 //   Programs started before that are set the same way just after.
 //
 // Each is a setting, on unless turned off (lowersAgentPriority, keepsProcessorsFree). Changed while
@@ -209,9 +210,15 @@ function validPids(pids: number[]): number[] {
 
 function runPowerShell(script: string): Promise<boolean> {
   return new Promise((resolve) => {
-    // Itself below normal: on a busy computer it waits its turn rather than adding to it.
-    startBelowNormal(() =>
-      execFileHidden('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], { timeout: 120_000 }, (error) => resolve(!error)),
-    )
+    try {
+      // Itself below normal: on a busy computer it waits its turn rather than adding to it.
+      startBelowNormal(() =>
+        execFileHidden('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], { timeout: 120_000 }, (error) => resolve(!error)),
+      )
+    } catch {
+      // Not started (the system refused a new process, short of memory, say): a rejection here
+      // would end the session host, which ends itself on anything left uncaught.
+      resolve(false)
+    }
   })
 }

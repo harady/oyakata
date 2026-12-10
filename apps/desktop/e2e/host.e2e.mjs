@@ -109,7 +109,9 @@ try {
     await page.keyboard.press('Enter')
   }
 
-  check('the host says where it is, in the data folder', await until(() => hostInfo()?.pid > 0), String(hostInfo()?.pid))
+  // As long as the app waits for it to start (HOST_START_MS in sessionHost.ts): a copy just made
+  // starts slowly on a busy computer, a full run of these checks, say.
+  check('the host says where it is, in the data folder', await until(() => hostInfo()?.pid > 0, 30_000), String(hostInfo()?.pid))
   firstHost = hostInfo()?.pid
   check('and runs', !!firstHost && alive(firstHost))
 
@@ -134,7 +136,7 @@ try {
     const cores = (pid) => [...BigInt(ps(`[long](Get-Process -Id ${pid}).ProcessorAffinity`) || '0').toString(2)].filter((b) => b === '1').length
     const appCores = cores(appPid)
     const want = Math.max(1, Math.floor((appCores * 3) / 4))
-    // Set as the host starts, by a PowerShell of its own: a moment after.
+    // Set by a PowerShell of the host's own once the app has told it to, as it connects: a moment after.
     const kept = appCores < 2 || (await until(() => cores(firstHost) === want && cores(shell) === want, 30_000))
     check('the host, and a session’s program, keep to three quarters of the app’s processors', kept, `app ${appCores} host ${cores(firstHost)} session ${cores(shell)}`)
 

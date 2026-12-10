@@ -102,7 +102,8 @@ export type ToHost =
   /**
    * How sessions share the computer (see sessionPriority.ts): below normal priority, and keeping
    * to three quarters of the processors (Windows). Told as the client comes and when changed; the
-   * host changes the sessions running at once. Until told, both are on.
+   * host changes the sessions running at once. Until told, its programs start below normal and the
+   * processors are left as they are: they are set once told (the app tells first, before any session).
    */
   | { t: 'cpu'; belowNormal: boolean; keepProcessorsFree: boolean }
   /** The app's answer to a permission prompt held for it (see `hook-permission`); null: none. */
