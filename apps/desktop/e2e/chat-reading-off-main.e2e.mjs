@@ -39,13 +39,15 @@ const lines = []
 const line = (o) => lines.push(JSON.stringify(o))
 const output = 'output line of the command, long enough to make the conversation long\n'.repeat(220)
 const TURNS = 2400
+// Keep the image outside the initially shown tail. Opening the text then measures the
+// conversation reader; looking up the older call below has to recover its image from disk.
+line({ type: 'assistant', uuid: 'shot', message: { content: [{ type: 'tool_use', id: 'toolu_shot', name: 'Read', input: { file_path: 'shot.png' } }] } })
+line({ type: 'user', uuid: 'shot-r', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_shot', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }] }] } })
 for (let i = 0; i < TURNS; i++) {
   line({ type: 'user', uuid: `u${i}`, message: { role: 'user', content: `Question ${i}` } })
   line({ type: 'assistant', uuid: `a${i}`, message: { content: [{ type: 'tool_use', id: `toolu_run${i}`, name: 'Bash', input: { command: `echo ${i}`, description: `Run step ${i}` } }] } })
   line({ type: 'user', uuid: `r${i}`, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_run${i}`, content: i === TURNS / 2 ? 'x'.repeat(5 * 1024 * 1024) : output } ] } })
 }
-line({ type: 'assistant', uuid: 'shot', message: { content: [{ type: 'tool_use', id: 'toolu_shot', name: 'Read', input: { file_path: 'shot.png' } }] } })
-line({ type: 'user', uuid: 'shot-r', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_shot', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }] }] } })
 line({ type: 'assistant', uuid: 'last', message: { content: [{ type: 'text', text: 'The last answer of the long one' }] } })
 const big = randomUUID()
 const small = randomUUID()
