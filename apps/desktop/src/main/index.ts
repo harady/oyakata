@@ -456,7 +456,7 @@ app.whenReady().then(async () => {
     send('agent:status', id, status.status, status.source)
     noteWorking(id, status.status)
     noteStatus(id, before, status.status)
-    mailStatusChanged(id, status.status)
+    mailStatusChanged(id, status.status, status.turnFailed)
   })
   hookSetup.grokHook = hookHandlers.event
   removeOldGrokHooks()

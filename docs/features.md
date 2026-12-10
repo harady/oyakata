@@ -69,6 +69,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 
 ## Names and the `oyakata` command
 
+- Scripts can use `oyakata session send --wait` to print the receiving turn's answer and distinguish success, failure and timeout by exit code.
 - A session can be renamed from its tab (double-click, or Rename… on right-click), its tab shows the name given with Claude Code's `/rename` (and a name given in the app is passed on to Claude Code with `/rename` once it waits for input).
 - A Grok Build or Antigravity chat's tab takes the title the agent gives the conversation, until you name the tab.
 - An agent can rename its own session or workbench with the `oyakata` command available in every session's terminal; with it an agent can also start a new session beside its own (`oyakata session new`, never with a looser permission mode than its own, and none looser than asking from a plain shell) or ask another vendor's agent a question and read its answer (`oyakata ask`, which only reads, in the session's folder).

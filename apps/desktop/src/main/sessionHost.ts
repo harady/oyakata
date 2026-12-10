@@ -394,7 +394,7 @@ class HostConnection {
       }
       case 'status': {
         if (typeof m.status !== 'string' || typeof m.source !== 'string') return
-        const status: TrackedStatus = { status: m.status, source: m.source }
+        const status: TrackedStatus = { status: m.status, source: m.source, ...(m.turnFailed ? { turnFailed: true } : {}) }
         const terminal = this.running.get(`${m.id}\n${m.pid}`)
         if (terminal) return terminal.setStatus(status)
         // Not taken up yet: kept with it, for when it is, and told on.
