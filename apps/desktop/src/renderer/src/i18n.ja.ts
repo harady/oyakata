@@ -1861,9 +1861,7 @@ export const ja: Readonly<Record<string, string>> = {
   '{agent} asks for': '{agent} が求めているもの：',
   'Type it here; it is not sent into the chat': 'ここに入力します（チャットには送られません）',
   'Hide': '隠す',
-  'Show': '表示',
   'Save securely': '安全に保存',
   'Decline': '断る',
   'It goes to a file only you can read, and the agent is told only where it is. It is removed when the session ends, or after a day.': 'あなただけが読めるファイルに入り、エージェントには置き場所だけが伝わります。セッションが終わるか、1 日たつと消えます。',
-  'It could not be saved.': '保存できませんでした。',
 }
