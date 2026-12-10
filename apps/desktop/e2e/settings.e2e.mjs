@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -62,10 +62,10 @@ writeFileSync(fakeServers, JSON.stringify([
   { name: 'bibliography', target: 'https://example.invalid/mcp (HTTP)', state: 'auth' },
   { name: 'notes-tool', target: 'node notes.js', state: 'ok' },
 ]))
-const fakeScript = join(appDir, 'e2e', 'fakeClaudeMcp.mjs')
+copyFileSync(join(appDir, 'e2e', 'fakeClaudeMcp.mjs'), join(userData, 'fake-claude.mjs'))
 const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
 writeFileSync(join(userData, process.platform === 'win32' ? 'claude.cmd' : 'claude'),
-  process.platform === 'win32' ? '@ECHO off\r\nnode "' + fakeScript + '" %*\r\n' : '#!/bin/sh\nexec node \'' + fakeScript + '\' "$@"\n',
+  process.platform === 'win32' ? '@ECHO off\r\nSET dp0=%~dp0\r\nnode "%dp0%\\fake-claude.mjs" %*\r\n' : `#!/bin/sh\nexec node '${join(userData, 'fake-claude.mjs')}' "$@"\n`,
   { mode: 0o755 })
 
 const launchOptions = {
