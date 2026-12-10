@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import {
   activeWorkbench,
+  type AgentChild,
   githubWorkItem,
   hidesDetachedWorktrees,
   projectFolder,
@@ -47,6 +48,7 @@ import { PullRequestMergeDialog, PullRequestReviewersDialog } from './pullReques
 import { GitHubIssuesDialog } from './githubIssues'
 import { useDetachedWorktreePaths } from './gitHead'
 import { ScheduledTaskLinks } from './scheduled'
+import { SubagentDialog } from './subagentDialog'
 import { AttentionBadge, AttentionDot, ClockIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { removeQuestion, showsChat } from './appHelpers'
@@ -147,6 +149,8 @@ export function Sidebar(props: {
   const closeWbMenu = useCallback(() => setWbMenu(null), [])
   const menuWorkbench = wbMenu ? props.state.workbenches.find((w) => w.id === wbMenu.workbenchId) : undefined
   const [showScheduledTasks, setShowScheduledTasks] = useState(false)
+  // The subagent whose conversation is open to read.
+  const [readingChild, setReadingChild] = useState<{ sessionId: string; child: AgentChild } | null>(null)
   const [listView, setListView] = useState<ListView>(loadListView)
   const [foldedChildren, setFoldedChildren] = useState<ReadonlySet<string>>(() => new Set())
   const [sleepingSessions, setSleepingSessions] = useState<ReadonlySet<string>>(() => new Set())
@@ -499,6 +503,11 @@ export function Sidebar(props: {
         </button>
       </div>
       {showScheduledTasks && <ScheduledTaskLinks chosen={props.selectedScheduledTask} onChoose={props.onScheduled} />}
+      {readingChild && (
+        <SubagentDialog sessionId={readingChild.sessionId} agentId={readingChild.child.id}
+          title={readingChild.child.description || readingChild.child.type || t('Subagent')} done={!!readingChild.child.done}
+          onClose={() => setReadingChild(null)} />
+      )}
 
       {/* Workbenches: saved views of the sessions. Oyakata's own; neither reference app has them. */}
       <section className="side-section" aria-label={t('Workbenches')}>
@@ -919,10 +928,13 @@ export function Sidebar(props: {
                             </button>
                           </li>
                           {childrenOpen && children.map((c) => (
-                            <li key={c.id} className="subagent" title={c.type ? t('A subagent ({type}) is working', { type: c.type }) : t('A subagent is working')}>
+                            <li key={c.id} className="subagent" title={c.type ? t(c.done ? 'A subagent ({type}) has finished' : 'A subagent ({type}) is working', { type: c.type }) : t(c.done ? 'A subagent has finished' : 'A subagent is working')}>
                               <span className="subagent-mark" aria-hidden="true">↳</span>
-                              <span className="subagent-title">{c.description || c.type || t('Subagent')}</span>
-                              <StatusBadge status="working" short />
+                              <button type="button" className="subagent-open" aria-label={t('Read what {name} did', { name: c.description || c.type || t('Subagent') })}
+                                onClick={() => setReadingChild({ sessionId: s.id, child: c })}>
+                                <span className="subagent-title">{c.description || c.type || t('Subagent')}</span>
+                              </button>
+                              <StatusBadge status={c.done ? 'quiet' : 'working'} short />
                             </li>
                           ))}
                           </Fragment>

@@ -234,6 +234,12 @@ button { cursor: pointer; }
 .sessions li.subagent:hover { background: transparent; }
 .sessions .subagent-toggle { visibility: visible; flex: none; }
 .subagent-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The subagent's row is pressed to read its conversation. */
+.subagent-open { flex: 1; min-width: 0; display: flex; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; padding: 0; cursor: pointer; border-radius: 6px; }
+.subagent-open:hover .subagent-title { text-decoration: underline; }
+.subagent-turns { overflow: auto; max-height: 60vh; display: flex; flex-direction: column; gap: 10px; padding: 4px 2px; }
+.subagent-turn h2 { margin: 0 0 2px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.subagent-turn p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.45; }
 .session .agent-icon { flex: none; }
 .session.open { background: var(--off-soft); }
 .session.open.focused { background: var(--line); }

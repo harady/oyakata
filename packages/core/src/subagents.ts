@@ -12,16 +12,27 @@ export interface AgentChild {
   type: string
   /** What it was asked to do, in a few words; empty until read from its record. */
   description: string
+  /** It has stopped: listed still, so what it did can be read. */
+  done?: true
 }
 
-/** The subagents still running after a hook event. */
+/** How many stopped subagents a session lists: the latest. */
+export const FINISHED_LISTED = 20
+
+/** The subagents of a session after a hook event: those running, and the latest that stopped. */
 export function childrenAfter(list: readonly AgentChild[], event: AgentHookEvent): readonly AgentChild[] {
   if (event.name === 'SubagentStart' && event.agentId) {
     if (list.some((c) => c.id === event.agentId)) return list
     return [...list, { id: event.agentId, type: event.agentType ?? '', description: '' }]
   }
   if (event.name === 'SubagentStop' && event.agentId) {
-    return list.some((c) => c.id === event.agentId) ? list.filter((c) => c.id !== event.agentId) : list
+    if (!list.some((c) => c.id === event.agentId && !c.done)) return list
+    const next = list.map((c) => (c.id === event.agentId ? { ...c, done: true as const } : c))
+    // Only the latest that stopped are kept (the oldest first in the list).
+    const surplus = next.filter((c) => c.done).length - FINISHED_LISTED
+    if (surplus <= 0) return next
+    let drop = surplus
+    return next.filter((c) => !(c.done && drop-- > 0))
   }
   // The conversation ended (or was cleared): nothing of it runs on.
   if (event.name === 'SessionEnd') return list.length ? [] : list
@@ -40,6 +51,12 @@ export function describeChild(list: readonly AgentChild[], id: string, descripti
 export function subagentMetaPath(transcriptPath: string, agentId: string): string | null {
   if (!transcriptPath.endsWith('.jsonl') || !/^[A-Za-z0-9_-]{1,80}$/.test(agentId)) return null
   return `${transcriptPath.slice(0, -'.jsonl'.length)}/subagents/agent-${agentId}.meta.json`
+}
+
+/** Where a subagent's own conversation is, beside its record. Null for anything else. */
+export function subagentRecordPath(transcriptPath: string, agentId: string): string | null {
+  const meta = subagentMetaPath(transcriptPath, agentId)
+  return meta && `${meta.slice(0, -'.meta.json'.length)}.jsonl`
 }
 
 /** What a subagent was asked to do, from its record; empty when it says nothing usable. */
