@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { acpAgentArgs, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById } from '@oyakata/core'
+import { acpAgentArgs, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { pendingApprovals, releaseSession } from './approvals'
@@ -315,6 +315,8 @@ export function createSessionRuntime() {
               onSession: (id) => send('agent:vendor-session', req.sessionId, id),
               onStatus: (event) => p.statusHook({ ...event, sessionId: '' }),
               onInfo: (info) => send('agent:info', req.sessionId, info),
+              onCommands: (commands) => send('stream:event', req.sessionId, { kind: 'commands', commands } satisfies ClaudeStreamEvent),
+              onQueued: (pending) => send('stream:event', req.sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent),
               onFailed: (message) => {
                 codexFailures.set(req.sessionId, message)
                 p.kill()

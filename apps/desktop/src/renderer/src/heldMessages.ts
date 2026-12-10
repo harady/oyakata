@@ -1,11 +1,12 @@
-// Messages typed while Claude Code works. It takes a message into its own queue and gives none back,
-// so the app keeps the text itself: it can be cancelled until the turn ends, when it is handed over
+// Messages kept by the app while an agent works. They can be edited, moved or cancelled
+// until the turn ends, when they are handed over
 // (or at once, on Send now). Kept outside the chat view, which is not on the page while another tab
 // of the pane or the terminal is shown.
 
 import { useSyncExternalStore } from 'react'
 import { chatTerminal } from './chatTerminal'
 import { createListeners } from './listeners'
+import type { QueuedMessageChange } from './queuedMessageRows'
 
 export interface HeldMessage {
   id: number
@@ -38,6 +39,24 @@ export function dropHeld(sessionId: string, id: number): void {
   setHeld(sessionId, heldOf(sessionId).filter((m) => m.id !== id))
 }
 
+export function changeHeld(sessionId: string, change: QueuedMessageChange): boolean {
+  const list = [...heldOf(sessionId)]
+  const at = list.findIndex((m) => m.id === change.id)
+  const message = list[at]
+  if (!message) return false
+  if (change.kind === 'edit') {
+    if (!change.text.trim()) return false
+    list[at] = { ...message, text: change.text }
+  } else {
+    const to = at + change.by
+    if (to < 0 || to >= list.length) return false
+    list[at] = list[to]!
+    list[to] = message
+  }
+  setHeld(sessionId, list)
+  return true
+}
+
 /** The messages kept back for a session, kept up to date. */
 export function useHeld(sessionId: string): readonly HeldMessage[] {
   return useSyncExternalStore(listeners.subscribe, () => heldOf(sessionId))
@@ -55,7 +74,7 @@ export function setReleaser(sessionId: string, releaser: Releaser): () => void {
   }
 }
 
-/** Hands every kept message to the agent, in the order typed. Each goes once: they are taken first. */
+/** Hands every kept message to the agent in queue order. Each goes once: they are taken first. */
 export async function releaseHeld(sessionId: string): Promise<void> {
   const batch = heldOf(sessionId)
   if (!batch.length) return

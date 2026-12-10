@@ -38,14 +38,18 @@ import {
   parseAcpLine,
   reduceAcpChat,
   type AcpChat,
+  type AcpUpdate,
   type AcpConfigChange,
+  type AcpLiveChange,
   type AgentInfo,
   type ChatAttachment,
   type ChatEntry,
   type ChatItem,
+  type CommandItem,
 } from '@oyakata/core'
-import { holdStreamApproval, releaseSession } from './approvals'
-import type { Terminal } from './sessionHost'
+import { holdStreamApproval, releaseSession } from './approvals.ts'
+import { acpImageAddresses } from './chatImages.ts'
+import type { Terminal } from './sessionHost.ts'
 
 interface AcpSession {
   p: Terminal
@@ -55,7 +59,7 @@ interface AcpSession {
   /** The agent's session, once opened. */
   acpSessionId: string | null
   /** Prompts waiting for the session to open. */
-  queued: ({ text: string; images: string[] } | { run: () => void })[]
+  queued: { text: string; images: string[]; again?: () => { text: string; images: string[] } }[]
   /** A prompt is being answered (a turn is under way). */
   turn: boolean
   chat: AcpChat
@@ -64,6 +68,9 @@ interface AcpSession {
   /** Whether the agent said it takes images in a prompt; unset when it said nothing of the kind. */
   images?: boolean
   watchers: Map<string, Watcher>
+  /** The slash commands the agent said it takes (see acpCommands); until it says, none. */
+  commands: CommandItem[]
+  onQueued?: (pending: boolean) => void
   flush: ReturnType<typeof setTimeout> | null
 }
 
@@ -83,8 +90,24 @@ const CHAT_FLUSH_MS = 150
 const IMAGE_LIMIT = 10 * 1024 * 1024
 const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
 
+/**
+ * A tool's images as addresses of the app (see chatImages.ts), so the chat never holds their data:
+ * the files an image-making tool saved them to, or else the data an image file read returned.
+ */
+function withImageAddresses(update: AcpUpdate): AcpUpdate {
+  if (update.type !== 'tool-call' || (!update.images && !update.imageFiles)) return update
+  const { images, imageFiles, ...rest } = update
+  const addresses = acpImageAddresses(imageFiles, images)
+  return addresses.length ? { ...rest, images: addresses } : rest
+}
+
 export function isAcpSession(sessionId: string): boolean {
   return sessions.has(sessionId)
+}
+
+/** The slash commands a running ACP session said it takes, for the chat box's list. */
+export function acpCommands(sessionId: string): CommandItem[] {
+  return sessions.get(sessionId)?.commands ?? []
 }
 
 export interface AcpStart {
@@ -104,6 +127,10 @@ export interface AcpCallbacks {
   /** A status event, as a hook's (see acpTurnEndStatus). */
   onStatus: (event: { name: string; notificationType?: string }) => void
   onInfo: (info: AgentInfo) => void
+  /** The agent said which slash commands it takes (the whole list). */
+  onCommands: (commands: CommandItem[]) => void
+  /** Whether any messages wait in the main-process queue (keeps the composer card from timing out). */
+  onQueued?: (pending: boolean) => void
   onFailed: (message: string) => void
 }
 
@@ -126,7 +153,7 @@ function tell(s: AcpSession): void {
 
 /** A session's ACP agent started: returns what to do with what it prints. */
 export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: AcpCallbacks): (data: string) => void {
-  const s: AcpSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, watchers: new Map(), flush: null }
+  const s: AcpSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, watchers: new Map(), commands: [], onQueued: on.onQueued, flush: null }
   for (const [key, send] of waitingWatchers.get(sessionId) ?? []) s.watchers.set(key, { send, sent: [] })
   waitingWatchers.delete(sessionId)
   sessions.set(sessionId, s)
@@ -136,6 +163,14 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     s.answers.set(id, then)
     write(line(id))
   }
+  const drainQueue = (): boolean => {
+    if (!s.acpSessionId || s.turn) return false
+    const next = s.queued.shift()
+    if (!next) return false
+    if (!s.queued.length) s.onQueued?.(false)
+    prompt(sessionId, next.text, next.images)
+    return true
+  }
   const opened = (acpSessionId: string) => {
     const go = () => {
       s.acpSessionId = acpSessionId
@@ -143,7 +178,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
       // The model and effort, told before any prompt (the agent reads its lines in order). An
       // answer that refuses one is let be: the session goes on with what the agent has.
       for (const c of start.config ?? []) request((id) => acpSetConfigLine(id, acpSessionId, c.configId, c.value), () => {})
-      for (const m of s.queued.splice(0)) ('run' in m ? m.run() : prompt(sessionId, m.text, m.images))
+      drainQueue()
     }
     // Until the mode is set, prompts stay queued: the first message must not run in the
     // agent's own default (Antigravity's chat starts by asking).
@@ -181,8 +216,11 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     },
   )
   promptOf.set(sessionId, (text, images) => {
-    if (!s.acpSessionId) {
+    // ACP runs one session/prompt turn at a time: queue mid-turn or pre-open sends so the live chat
+    // and the agent's own history keep the same turn order.
+    if (!s.acpSessionId || s.turn) {
       s.queued.push({ text, images })
+      if (s.queued.length === 1) s.onQueued?.(true)
       return
     }
     s.chat = acpChatUserMessage(s.chat, text, images, Date.now())
@@ -199,7 +237,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
         tell(s)
         // What the turn asked and was not answered goes with it.
         releaseSession(sessionId)
-        on.onStatus(end)
+        if (!drainQueue()) on.onStatus(end)
       },
     )
   })
@@ -220,8 +258,11 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
               on.onInfo({ context: { used, size, percent: Math.max(0, Math.min(100, Math.round((used / size) * 100))) } })
             } else if (event.update.type === 'title') {
               on.onInfo({ title: event.update.title })
+            } else if (event.update.type === 'commands') {
+              s.commands = event.update.commands.map((c) => ({ name: c.name, description: c.description, kind: 'command' as const }))
+              on.onCommands(s.commands)
             } else {
-              s.chat = reduceAcpChat(s.chat, event.update)
+              s.chat = reduceAcpChat(s.chat, withImageAddresses(event.update))
               tell(s)
             }
             break
@@ -254,9 +295,12 @@ export function acpEnded(sessionId: string, p: Terminal): void {
   const s = sessions.get(sessionId)
   if (s?.p !== p) return
   if (s.flush) clearTimeout(s.flush)
+  const hadQueued = s.queued.length > 0
+  s.queued.length = 0
   sessions.delete(sessionId)
   promptOf.delete(sessionId)
   releaseSession(sessionId)
+  if (hadQueued) s.onQueued?.(false)
 }
 
 function imageData(path: string): string | null {
@@ -270,23 +314,47 @@ function imageData(path: string): string | null {
   }
 }
 
+/** What a message from the chat is sent as: other files, and images an agent will not take, are named at its top. */
+function promptFrom(s: AcpSession, text: string, attachments: readonly ChatAttachment[]): { text: string; images: string[] } {
+  const pictures = attachments.map((a) => (a.image && s.images !== false ? imageData(a.path) : null))
+  const named = attachments.filter((_, i) => pictures[i] === null).map((a) => a.path)
+  return { text: chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? '', images: pictures.filter((x): x is string => x !== null) }
+}
+
 /** Sends a message from the chat, with its images; other files are named at its top. False when it does not run. */
 export function acpSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): boolean {
   const s = sessions.get(sessionId)
   if (!s) return false
-  // Before the session opens the agent has not said whether it takes images: the message waits, and is built then.
+  // Before the session opens the agent has not yet said whether it takes images: the message waits, and is built when it is sent.
   if (!s.acpSessionId && attachments.some((a) => a.image)) {
-    if (!text.trim() && !attachments.length) return false
-    s.queued.push({ run: () => void acpSend(sessionId, text, attachments) })
+    s.queued.push({ text, images: [], again: () => promptFrom(s, text, attachments) })
+    if (s.queued.length === 1) s.onQueued?.(true)
     return true
   }
-  // An agent that said it takes no images is sent their paths, as for any other file, not picture blocks it would refuse.
-  const pictures = attachments.map((a) => (a.image && s.images !== false ? imageData(a.path) : null))
-  const named = attachments.filter((_, i) => pictures[i] === null).map((a) => a.path)
-  const body = chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? ''
-  const shown = pictures.filter((x): x is string => x !== null)
-  if (!body && !shown.length) return false
-  prompt(sessionId, body, shown)
+  const m = promptFrom(s, text, attachments)
+  if (!m.text && !m.images.length) return false
+  prompt(sessionId, m.text, m.images)
+  return true
+}
+
+/**
+ * Tells the running chat a new model, effort or permission mode (see acpLiveChange), so it is not
+ * started again: one under way goes on. False when it is not running or its session is not open
+ * yet, for the page to start it again instead.
+ */
+export function acpSetOptions(sessionId: string, change: AcpLiveChange): boolean {
+  const s = sessions.get(sessionId)
+  if (!s || !s.acpSessionId) return false
+  const acpSessionId = s.acpSessionId
+  const ask = (line: (id: number) => string) => {
+    const id = s.nextId++
+    // An answer that refuses one is let be, as when it opens: the session goes on with what it has.
+    s.answers.set(id, () => {})
+    s.p.write(line(id) + '\n')
+  }
+  for (const c of change.config) ask((id) => acpSetConfigLine(id, acpSessionId, c.configId, c.value))
+  const mode = change.mode
+  if (mode) ask((id) => acpSetModeLine(id, acpSessionId, mode))
   return true
 }
 

@@ -70,7 +70,9 @@ export function ChatView(props: {
   const location = useMemo(() => ({
     folder: session.cwd,
     origin: workbenchId && paneId ? { workbenchId, paneId, sessionId: session.id } : undefined,
-  }), [session.cwd, session.id, workbenchId, paneId])
+    // The images a Grok Build reply names are in the conversation's own folder, not the project's.
+    grokConversation: session.vendor === 'grok' ? session.vendorSessionId : undefined,
+  }), [session.cwd, session.id, workbenchId, paneId, session.vendor, session.vendorSessionId])
   const { items, loaded, before, after, reading: readingFile, outline, landed } = useConversation(session)
   const compacting = useCompacting(session.id)
   const codexRewind = usesCodexAppServer(session) && !chatTerminal().remote
@@ -203,12 +205,13 @@ export function ChatView(props: {
   const showEmpty = (items.length === 0 || !loaded) && !streamingText.length && !begun.length
   const showWorking = busy || compacting || streaming.compactingSince !== undefined
   const compactionError = streaming.compactionError
+  const allowed = !!streaming.allowed
   const { listRef, beforeRef, afterRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow } = useChatWindow({
     session,
     blocks,
     conversation: { loaded, before, after, reading: readingFile, outline, landed },
     showEmpty,
-    below: [streamingText, begun, showWorking, compactionError],
+    below: [streamingText, begun, showWorking, compactionError, allowed],
     searchMatch,
     matchShown,
   })
@@ -220,7 +223,7 @@ export function ChatView(props: {
     const order = nextNoted()
     setSent((list) => [...list, { id: nextSent.current++, text, files, before, order }])
   }
-  /** Shows each kept message as sent, in the order typed, once it is handed to the agent; one that does not go shows as not delivered. */
+  /** Shows each kept message as sent in queue order; one that does not go shows as not delivered. */
   const showReleased = async (batch: readonly HeldMessage[]) => {
     for (const m of batch) {
       let accepted = false
@@ -302,6 +305,8 @@ export function ChatView(props: {
             <MessageText text={text} />
           </div>
         ))}
+        {/* Full access chosen as the turn ran: the app allowed what it asked from then on. */}
+        {allowed && <p className="chat-notice">— {t('Allowed, as full access was turned on')} —</p>}
         {compactionError && (
           <p className="chat-empty" role="alert">{t('Could not compact the conversation: {error}', { error: t(compactionError) })}</p>
         )}

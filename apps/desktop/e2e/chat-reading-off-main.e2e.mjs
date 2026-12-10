@@ -39,13 +39,15 @@ const lines = []
 const line = (o) => lines.push(JSON.stringify(o))
 const output = 'output line of the command, long enough to make the conversation long\n'.repeat(220)
 const TURNS = 2400
+// Keep the image outside the initially shown tail. Opening the text then measures the
+// conversation reader; looking up the older call below has to recover its image from disk.
+line({ type: 'assistant', uuid: 'shot', message: { content: [{ type: 'tool_use', id: 'toolu_shot', name: 'Read', input: { file_path: 'shot.png' } }] } })
+line({ type: 'user', uuid: 'shot-r', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_shot', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }] }] } })
 for (let i = 0; i < TURNS; i++) {
   line({ type: 'user', uuid: `u${i}`, message: { role: 'user', content: `Question ${i}` } })
   line({ type: 'assistant', uuid: `a${i}`, message: { content: [{ type: 'tool_use', id: `toolu_run${i}`, name: 'Bash', input: { command: `echo ${i}`, description: `Run step ${i}` } }] } })
   line({ type: 'user', uuid: `r${i}`, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_run${i}`, content: i === TURNS / 2 ? 'x'.repeat(5 * 1024 * 1024) : output } ] } })
 }
-line({ type: 'assistant', uuid: 'shot', message: { content: [{ type: 'tool_use', id: 'toolu_shot', name: 'Read', input: { file_path: 'shot.png' } }] } })
-line({ type: 'user', uuid: 'shot-r', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_shot', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }] }] } })
 line({ type: 'assistant', uuid: 'last', message: { content: [{ type: 'text', text: 'The last answer of the long one' }] } })
 const big = randomUUID()
 const small = randomUUID()
@@ -73,23 +75,32 @@ const app = await electron.launch({ executablePath: electronPath, args: [appDir]
 
 /** Watches the main thread from now on: its own CPU time between two looks 10 ms apart. */
 const watch = () => app.evaluate(() => {
-  clearTimeout(globalThis.heldTimer)
-  const held = (globalThis.held = [])
+  let peak = 0
   let last = process.threadCpuUsage()
-  const look = () => {
+  const sample = () => {
     const now = process.threadCpuUsage()
-    held.push((now.user - last.user + now.system - last.system) / 1000)
+    peak = Math.max(peak, (now.user - last.user + now.system - last.system) / 1000)
     last = now
-    globalThis.heldTimer = setTimeout(look, 10)
   }
-  globalThis.heldTimer = setTimeout(look, 10)
+  const timer = setInterval(sample, 10)
+  globalThis.finishHeldSample = () => {
+    clearInterval(timer)
+    sample()
+    return Math.round(peak)
+  }
 })
-const mostHeld = () => app.evaluate(() => Math.round(Math.max(0, ...globalThis.held)))
+const mostHeld = () => app.evaluate(() => globalThis.finishHeldSample())
 
 try {
   const page = await app.firstWindow()
   const chat = page.locator('.pane .chat')
   await chat.getByText('The short one').waitFor({ timeout: 30_000 })
+  // The first tab can show its text while the app is still starting the two agents.
+  // Let both stand-ins start before the first read of the long tab.
+  await page.waitForFunction(async () => {
+    const { processes } = await window.oyakata.sessionResources()
+    return ['s-small', 's-big'].every(id => processes.some(row => row.id === id))
+  }, null, { polling: 250, timeout: 60_000 })
 
   // Opened: read to its end, past the long line and the line still being written.
   await watch()
@@ -123,6 +134,19 @@ try {
   console.log(`read it for a handoff: ${read.n} entries; the main thread's own work took at most ${readHeld} ms at a time`)
   assert.ok(read.n > 100 && read.path?.endsWith(`${big}.jsonl`))
   assert.ok(readHeld < HELD_MAX_MS, `reading it for a handoff held the main thread for ${readHeld} ms`)
+
+  // The first image request also initializes Electron's protocol handler. Measure it on its
+  // own so its cost is visible separately from reading the conversation or its older calls.
+  await watch()
+  const width = await page.evaluate(async (src) => {
+    const thumbnail = new Image()
+    thumbnail.src = src
+    await thumbnail.decode()
+    return thumbnail.naturalWidth
+  }, image)
+  const imageHeld = await mostHeld()
+  assert.equal(width, 10)
+  console.log(`loaded the first chat image; the main thread's own work took at most ${imageHeld} ms at a time`)
 
   const log = join(userData, 'logs', 'main.log')
   assert.doesNotMatch(existsSync(log) ? readFileSync(log, 'utf8') : '', /chat worker stopped/)

@@ -34,12 +34,18 @@ export type AcpUpdate =
       /** The files it touches. */
       paths?: string[]
       diffs?: { path: string; oldText?: string; newText: string }[]
+      /** Images its result holds (an image file read), as data URLs. */
+      images?: string[]
+      /** Files it saved images to (an image made), when it says. */
+      imageFiles?: string[]
       rawInput?: unknown
     }
   | { type: 'plan'; entries: { content: string; status: 'pending' | 'in_progress' | 'completed' }[] }
   | { type: 'usage'; used: number; size: number }
   | { type: 'mode'; modeId: string }
   | { type: 'title'; title: string }
+  /** The slash commands the agent takes, whole each time it says (an empty list clears them). */
+  | { type: 'commands'; commands: { name: string; description?: string }[] }
 
 export type AcpEvent =
   | { kind: 'response'; id: RpcId; result?: unknown; error?: string }
@@ -147,6 +153,13 @@ function blockImage(block: unknown): string | undefined {
   return data && type && /^image\/(png|jpeg|gif|webp)$/.test(type) ? `data:${type};base64,${data}` : undefined
 }
 
+/** The files an image-making tool says it saved (Grok Build's `ImageGen` and `ImageEdit` results give `path`). */
+function madeImageFiles(rawOutput: unknown): string[] {
+  if (!isRecord(rawOutput) || (rawOutput.type !== 'ImageGen' && rawOutput.type !== 'ImageEdit')) return []
+  const path = str(rawOutput.path)
+  return path ? [path] : []
+}
+
 function sessionUpdate(u: Record<string, unknown>): AcpUpdate | null {
   switch (u.sessionUpdate) {
     case 'user_message_chunk':
@@ -170,6 +183,8 @@ function sessionUpdate(u: Record<string, unknown>): AcpUpdate | null {
         const newText = str(c.newText)
         return c.type === 'diff' && path && newText !== undefined ? [{ path, newText, ...(str(c.oldText) !== undefined ? { oldText: str(c.oldText)! } : {}) }] : []
       })
+      const images = content.flatMap((c) => (c.type === 'content' ? [blockImage(c.content)].filter((t): t is string => !!t) : []))
+      const imageFiles = madeImageFiles(u.rawOutput)
       const paths = (Array.isArray(u.locations) ? u.locations : []).filter(isRecord).flatMap((l) => (str(l.path) ? [str(l.path)!] : []))
       const status = str(u.status)
       const title = str(u.title)
@@ -184,6 +199,8 @@ function sessionUpdate(u: Record<string, unknown>): AcpUpdate | null {
         ...(texts.length ? { text: texts.join('\n') } : {}),
         ...(paths.length ? { paths } : {}),
         ...(diffs.length ? { diffs } : {}),
+        ...(images.length ? { images } : {}),
+        ...(imageFiles.length ? { imageFiles } : {}),
         ...(u.rawInput !== undefined ? { rawInput: u.rawInput } : {}),
       }
     }
@@ -207,6 +224,18 @@ function sessionUpdate(u: Record<string, unknown>): AcpUpdate | null {
     case 'current_mode_update': {
       const modeId = str(u.currentModeId) ?? str(u.modeId)
       return modeId ? { type: 'mode', modeId } : null
+    }
+    case 'available_commands_update': {
+      const seen = new Set<string>()
+      const commands = (Array.isArray(u.availableCommands) ? u.availableCommands : []).filter(isRecord).flatMap((c) => {
+        // Written with or without the slash; the app's own names have none.
+        const name = str(c.name)?.trim().replace(/^\/+/, '')
+        if (!name || /\s/.test(name) || name.length > 100 || seen.has(name)) return []
+        seen.add(name)
+        const description = str(c.description)?.trim()
+        return [{ name, ...(description ? { description: description.slice(0, 300) } : {}) }]
+      })
+      return { type: 'commands', commands: commands.slice(0, 200) }
     }
     default:
       return null

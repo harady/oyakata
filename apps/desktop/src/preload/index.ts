@@ -145,6 +145,7 @@ const api: OyakataApi = {
   copyFile: (path) => ipcRenderer.invoke('clipboard:file', path),
   workingAtStart: () => ipcRenderer.invoke('working:atStart'),
   goOnTurn: (sessionId: string, shown: boolean, since?: number) => ipcRenderer.invoke('go-on:turn', sessionId, shown, since),
+  startTurn: (sessionId: string, since: number) => ipcRenderer.invoke('start:turn', sessionId, since),
   setFileEdits: (dirty, saving) => ipcRenderer.send('editor:dirty', dirty, saving),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
   setUnread: (sessionId, on) => ipcRenderer.send('attention:set-unread', sessionId, on),
@@ -177,6 +178,7 @@ const api: OyakataApi = {
   openFile: (path, cwd, how) => ipcRenderer.invoke('file:open', path, cwd, how),
   sessionPdfUrl: (path, cwd) => ipcRenderer.invoke('file:pdf', path, cwd),
   openChatImage: (address) => ipcRenderer.invoke('chat-image:open', address),
+  grokImageNamed: (conversation, name) => ipcRenderer.invoke('chat-image:grok-named', conversation, name),
   editors: () => ipcRenderer.invoke('editors:list'),
   imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),
   chatEditorPath: (path, cwd) => ipcRenderer.invoke('file:chat-editor-path', path, cwd),
@@ -361,6 +363,7 @@ const api: OyakataApi = {
   },
   streamSetOptions: (sessionId, change) => ipcRenderer.invoke('stream:set-options', sessionId, change),
   codexSetTurnOptions: (sessionId, overrides) => ipcRenderer.invoke('codex:set-turn-options', sessionId, overrides),
+  acpSetOptions: (sessionId, change) => ipcRenderer.invoke('acp:set-options', sessionId, change),
   onStreamEvent: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, event: ClaudeStreamEvent) => listener(id, event)
     ipcRenderer.on('stream:event', handler)
@@ -406,7 +409,7 @@ const api: OyakataApi = {
     ipcRenderer.on('agent:info', handler)
     return () => ipcRenderer.removeListener('agent:info', handler)
   },
-  readCodexInfo: (vendorSessionId) => ipcRenderer.invoke('agent:codex-info', vendorSessionId),
+  readCodexInfo: (vendorSessionId, sessionId) => ipcRenderer.invoke('agent:codex-info', vendorSessionId, sessionId),
   onCliRequest: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, sessionId: string, request: WindowCliRequest) => listener(id, sessionId, request)
     ipcRenderer.on('cli:request', handler)

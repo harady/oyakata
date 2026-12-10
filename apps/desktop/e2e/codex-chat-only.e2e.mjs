@@ -17,6 +17,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rootArgs, tempFolder } from './testData.mjs'
 import { command, mac } from './commandKey.mjs'
+import { captureWindow } from './captureWindow.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -28,6 +29,9 @@ const local = join(userData, 'local')
 const worktree = join(userData, 'worktree')
 const work = join(local, 'project')
 const destination = join(worktree, 'project')
+const helperFolder = join(userData, 'helper')
+const callerUrl = join(userData, 'caller-url')
+mkdirSync(helperFolder)
 mkdirSync(work, { recursive: true })
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgSign=false', ...args], { cwd, windowsHide: true, encoding: 'utf8' }).trim()
 writeFileSync(join(work, 'tracked.txt'), 'example\n')
@@ -47,6 +51,8 @@ const finishHello = join(userData, 'finish-hello')
 const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prompt')
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
 const finishHelper = join(userData, 'finish-helper')
+const sendThirdApproval = join(userData, 'send-third-approval')
+const sendFourthApproval = join(userData, 'send-fourth-approval')
 const ordinaryCompactPrompt = '/compact is a command I want to learn about'
 const usageReset = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
@@ -54,6 +60,9 @@ const FORK = '0a0b0c0d-1111-7222-8333-944455566678'
 const REWOUND = '0a0b0c0d-1111-7222-8333-944455566679'
 const SIDE = '0a0b0c0d-1111-7222-8333-944455566680'
 const rejectEphemeral = join(userData, 'reject-ephemeral')
+// While this is there, the conversation reads back as Codex leaves one whose turn failed (a usage
+// limit): systemError, until a turn starts again.
+const errorOnRead = join(userData, 'thread-system-error')
 const permissionMethod = 'item/permissions/requestApproval'
 const requestedAccess = {
   network: { enabled: true },
@@ -68,7 +77,7 @@ const fake = join(userData, 'fake-codex.mjs')
 const codexCommand = process.platform === 'win32' ? `node "${fake}"` : `node '${fake}'`
 writeFileSync(
   fake,
-  `import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+  `import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
@@ -85,7 +94,7 @@ if (!args.includes('app-server')) {
 const dir = join(process.env.CODEX_HOME, 'sessions', '2026', '11', '30')
 mkdirSync(dir, { recursive: true })
 const rollout = (id) => join(dir, 'rollout-2026-11-30T09-00-00-' + id + '.jsonl')
-let threadId = '${THREAD}'
+let threadId = process.cwd() === ${JSON.stringify(helperFolder)} ? randomUUID() : '${THREAD}'
 let file = rollout(threadId)
 const record = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload }) + '\\n')
 const recordEvent = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload }) + '\\n')
@@ -128,6 +137,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
     else if (m.method === 'account/read') out({ id: m.id, result: { account: { type: 'chatgpt' } } })
     else if (m.method === 'account/rateLimits/read') out({ id: m.id, result: { rateLimits: rateLimits(10) } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') {
+      if (process.env.OYAKATA_SESSION_ID === 's_codex') writeFileSync(${JSON.stringify(callerUrl)}, process.env.OYAKATA_CLI_URL)
       if (m.method === 'thread/resume') {
         threadId = m.params.threadId
         file = rollout(threadId)
@@ -136,11 +146,12 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         await new Promise((r) => setTimeout(r, 350))
         out({ id: m.id, result: { thread: { id: threadId, cwd: ${JSON.stringify(work)} } } })
       } else {
-        out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'stand-in' } })
+        const sandbox = { 'workspace-write': 'workspaceWrite', 'read-only': 'readOnly', 'danger-full-access': 'dangerFullAccess' }
+        out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'stand-in', sandbox: { type: sandbox[m.params.sandbox] ?? 'workspaceWrite' }, approvalPolicy: m.params.approvalPolicy ?? 'on-request' } })
       }
     } else if (m.method === 'thread/read') {
       const active = turn || existsSync(${JSON.stringify(activeOnRead)})
-      const status = m.params.threadId !== threadId ? 'notLoaded' : active ? 'active' : 'idle'
+      const status = m.params.threadId !== threadId ? 'notLoaded' : active ? 'active' : existsSync(${JSON.stringify(errorOnRead)}) ? 'systemError' : 'idle'
       out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), modelProvider: 'stand-in', status: { type: status } } } })
     } else if (m.method === 'config/read') {
       out({ id: m.id, result: { config: { mcp_servers: { sample: { enabled: true } } } } })
@@ -212,6 +223,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
     } else if (m.method === 'turn/start') {
       turn = randomUUID()
       n++
+      rmSync(${JSON.stringify(errorOnRead)}, { force: true })
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
       const lateStart = text === 'late start answer'
       const started = { id: m.id, result: { turn: { id: turn, status: 'inProgress' } } }
@@ -271,6 +283,17 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         out({ method: 'turn/completed', params: { threadId: 'agent-thread-1', turn: { id: 'agent-turn-1', rootTurnId: turn, status: 'completed', error: null } } })
         item('started', { ...agent, id: 'done-1', kind: 'completed' })
         await reply('Started them.')
+      } else if (text === 'review two changes') {
+        asked.set('first-command', 'first')
+        asked.set('second-change', 'second')
+        out({ method: 'item/commandExecution/requestApproval', id: 'first-command', params: { threadId, turnId: turn, itemId: 'cmd', command: 'echo first', reason: 'Check the first command' } })
+        out({ method: 'item/fileChange/requestApproval', id: 'second-change', params: { threadId, turnId: turn, itemId: 'patch', reason: 'Check the second change' } })
+        await waitForSignal(${JSON.stringify(sendThirdApproval)})
+        asked.set('later-command', 'last')
+        out({ method: 'item/commandExecution/requestApproval', id: 'later-command', params: { threadId, turnId: turn, itemId: 'later', command: 'echo later', reason: 'Check the later command' } })
+        await waitForSignal(${JSON.stringify(sendFourthApproval)})
+        asked.set('fourth-change', 'fourth')
+        out({ method: 'item/fileChange/requestApproval', id: 'fourth-change', params: { threadId, turnId: turn, itemId: 'patch-2', reason: 'Check the fourth change' } })
       } else if (text === 'run') {
         asked.set(100 + n, 'run')
         out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })
@@ -302,6 +325,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       const was = asked.get(m.id)
       asked.delete(m.id)
       if (was === 'run') await reply('Ran it: ' + m.result?.decision + '.')
+      if (was === 'last') await reply('Reviewed the requests.')
       if (was === 'ask') await reply('You chose ' + (m.result?.answers?.color?.answers ?? []).join(', ') + '.')
       if (was.endsWith(' access')) await reply('Received the decision.')
     }
@@ -362,11 +386,64 @@ const sent = () => (existsSync(sentLog) ? readFileSync(sentLog, 'utf8').trim().s
 const appServers = () => sent().filter((m) => m.method === 'initialize' && m.params.clientInfo.version !== '0').length
 const settled = (page) => until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
+async function checkBackgroundApprovals(app, page) {
+  // Start a background chat as the CLI does, with no explicit permission mode. Its two pending
+  // requests should still be there when the person switches to its tab.
+  const chip = page.locator('.pane .permission-chip')
+  const started = await fetch(readFileSync(callerUrl, 'utf8'), {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ args: ['session', 'new', '--agent', 'codex', '--view', 'chat', '--cwd', helperFolder, '--name', 'Review helper', '--message', 'review two changes'] }),
+  }).then((r) => r.json())
+  check('the CLI says which mode the new chat was given', started.ok && started.message.includes('(Codex, Workspace)'), started.message)
+  check('the helper starts in that workspace mode', await until(() => sent().some((m) => m.method === 'thread/start' && m.params.cwd === helperFolder && m.params.sandbox === 'workspace-write' && m.params.approvalPolicy === 'on-request')))
+  const hasDecision = (id) => sent().find((m) => m.id === id && m.result?.decision)
+  const helperTab = page.locator('.pane .tab', { hasText: 'Review helper' })
+  check('its approval is pending while the caller stays visible', await until(async () =>
+    (await page.evaluate(() => window.oyakata.pendingApprovals())).some((r) => r.detail.includes('Check the first command'))) && !await helperTab.evaluate((el) => el.classList.contains('on')))
+  await helperTab.click()
+  const approvalCard = page.locator('.composer .approval')
+  await approvalCard.filter({ hasText: 'Check the first command' }).waitFor()
+  check('both decisions wait for a person in the background chat', !hasDecision('first-command') && !hasDecision('second-change') && await chip.innerText() === 'Workspace')
+  await approvalCard.getByRole('button', { name: 'Review pending requests' }).click()
+  const reviewed = approvalCard.getByRole('listitem')
+  check('the batch shows each command or change before asking for consent', await reviewed.count() === 2 &&
+    (await reviewed.first().innerText()).includes('echo first') && (await reviewed.last().innerText()).includes('Check the second change'))
+  await captureWindow(app, join(shotsDir, 'codex-pending-approval.png'))
+  writeFileSync(sendThirdApproval, '')
+  check('a request arriving during review is held separately', await until(() => page.evaluate(() =>
+    window.oyakata.pendingApprovals().then((open) => open.some((r) => r.followingApprovals?.some((item) => item.detail.includes('echo later')))))) &&
+    await reviewed.count() === 2)
+  await approvalCard.getByRole('button', { name: 'Allow listed requests (2)', exact: true }).click()
+  await approvalCard.filter({ hasText: 'Check the later command' }).waitFor()
+  check('the batch only approves the two listed requests', await until(() => hasDecision('first-command')?.result.decision === 'accept' &&
+    hasDecision('second-change')?.result.decision === 'accept') && !hasDecision('later-command'))
+  // Full access chosen as the turn runs: the request shown still waits for the person, who saw it
+  // under Workspace; what the turn asks after that is allowed as it comes.
+  const serverCount = appServers()
+  await chip.click()
+  await page.locator('.options-menu').getByRole('menuitemradio', { name: /Full access/ }).click()
+  await page.getByText('Next turn: Full access', { exact: true }).waitFor()
+  check('changing permissions keeps the shown request for review in the same chat',
+    appServers() === serverCount && !hasDecision('later-command') &&
+    await approvalCard.filter({ hasText: 'Check the later command' }).isVisible() &&
+    !await page.locator('.composer').getByText(/answer it in the terminal/i).count())
+  writeFileSync(sendFourthApproval, '')
+  check('a request that comes after full access was chosen is allowed for the rest of the turn',
+    await until(() => hasDecision('fourth-change')?.result.decision === 'accept') && !hasDecision('later-command') &&
+    !await approvalCard.filter({ hasText: 'Check the fourth change' }).count())
+  check('the chat says why it was allowed', await until(() =>
+    page.locator('.chat-notice', { hasText: 'Allowed, as full access was turned on' }).isVisible()))
+  await approvalCard.getByRole('button', { name: 'No', exact: true }).click()
+  check('the remaining request receives its own decision', await until(() => hasDecision('later-command')?.result.decision === 'decline'))
+}
+
 async function checkAdoptedHandoff() {
   const data = join(userData, 'adopted')
   mkdirSync(data)
   const stateFile = join(data, 'state.json')
-  writeFileSync(stateFile, JSON.stringify(initialState))
+  // The caller may delegate workspace access. The child is still created without --permission.
+  const caller = { ...initialState.sessions[0], chosenPermission: 'workspace-write', launch: { permission: 'workspace-write' } }
+  writeFileSync(stateFile, JSON.stringify({ ...initialState, sessions: [caller] }))
   const session = () => JSON.parse(readFileSync(stateFile, 'utf8')).sessions[0]
   const host = () => JSON.parse(readFileSync(join(data, 'session-host.json'), 'utf8')).pid
   const env = { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome }
@@ -395,11 +472,23 @@ async function checkAdoptedHandoff() {
     // The process has exited. Do not wait for the remote debugger's close handshake.
     void browser.close().catch(() => {})
     browser = null
+    // Its last turn failed before the restart (a usage limit): Codex reads it back as systemError,
+    // and a message from another session was held for it across the restart.
+    const heldMail = '[Oyakata: a message held while its turn had failed]'
+    writeFileSync(errorOnRead, '')
+    writeFileSync(join(data, 'held-messages.json'), JSON.stringify({
+      savedAt: Date.now(),
+      messages: [{ to: caller.id, text: heldMail, id: 'held-after-error', at: Date.now() }],
+    }))
     reopened = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_KEEP_SESSIONS: '0' } })
     const page = await reopened.firstWindow()
     const dialog = page.getByRole('dialog', { name: 'Change working location' })
     const move = dialog.getByRole('button', { name: 'Move conversation' })
     await page.waitForSelector('.chat')
+    check('a message held for a conversation whose turn failed goes in once the app takes it up',
+      await until(() => sent().some((m) => m.method === 'turn/start' && m.params.threadId === THREAD &&
+        m.params.input.some((item) => item.text?.includes(heldMail))), 30000) && host() === hostPid && appServers() === starts)
+    await settled(page)
     await page.locator('.chat-list').getByText('first follow-up', { exact: true }).waitFor()
     const composer = page.locator('.composer textarea')
     await composer.press('ArrowUp')
@@ -425,6 +514,8 @@ async function checkAdoptedHandoff() {
     check('an idle adopted conversation can move to its worktree', await until(() => session()?.cwd === destination && session()?.vendorSessionId === THREAD))
     check('the adopted thread was checked without loading turns', sent().some((m) =>
       m.method === 'thread/read' && m.params.threadId === THREAD && m.params.includeTurns === false))
+    await dialog.waitFor({ state: 'hidden' })
+    await checkBackgroundApprovals(reopened, page)
   } finally {
     if (browser) await browser.close().catch(() => {})
     if (retained.exitCode === null && retained.signalCode === null) retained.kill()
@@ -452,6 +543,8 @@ try {
   await page.waitForSelector('.chat', { timeout: 40000 })
   check('it starts codex app-server, with no shell', await until(() => appServers() === 1))
   check('and opens a conversation in the session’s folder', await until(() => sent().some((m) => m.method === 'thread/start' && m.params.cwd === work)), JSON.stringify(sent()).slice(0, 300))
+  const chip = page.locator('.pane .permission-chip')
+  check('the chat shows the permissions its server reported on open', await until(async () => await chip.innerText() === 'Workspace'))
   check('it shows as a chat, with no terminal', (await page.locator('.pane .xterm:visible').count()) === 0)
   check('the conversation’s ID is kept', await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].vendorSessionId === THREAD))
 
@@ -692,7 +785,7 @@ try {
   await page.waitForTimeout(1500)
   check('a permission chosen mid-turn does not start it again', appServers() === serversBefore, String(appServers()))
   check('nor stop the turn', !sent().some((m) => m.method === 'turn/interrupt') && (await page.locator('.composer .stop').count()) === 1)
-  check('the chip shows it', (await page.locator('.pane .permission-chip').innerText()) === 'Full access', await page.locator('.pane .permission-chip').innerText())
+  check('the chip still shows the active mode and labels the selection for the next turn', await chip.innerText() === 'Workspace' && await page.getByText('Next turn: Full access', { exact: true }).isVisible())
   await page.locator('.composer .stop').click()
   check('Stop interrupts the turn', await until(() => sent().some((m) => m.method === 'turn/interrupt' && m.params.threadId === THREAD)))
   check('and what it had written goes', await until(async () => (await page.locator('.chat-streaming').count()) === 0))
@@ -706,6 +799,7 @@ try {
     JSON.stringify(afterTurn()?.params),
   )
   await settled(page)
+  check('the new mode becomes current once the server accepts the turn', await until(async () => await chip.innerText() === 'Full access' && !await page.getByText('Next turn: Full access', { exact: true }).count()))
   await box.fill('later')
   await box.press('Enter')
   const laterTurn = () => sent().find((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'later'))

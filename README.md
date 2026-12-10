@@ -6,7 +6,7 @@ Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one wind
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> **Status:** early preview (v0.0.85). Windows, with an experimental Linux build; macOS is planned.
+> **Status:** early preview (v0.0.88). Windows, with an experimental Linux build; macOS is planned.
 
 [Download for Windows or Linux](https://github.com/harady/oyakata/releases/latest) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
 
@@ -98,7 +98,7 @@ A release built to send usage counts shares a few daily counts by default, such 
 
 ## Development
 
-Requirements: Node.js 22 or later and pnpm 10.
+Requirements: Git, Node.js 22.15 or later and pnpm 10.
 
 ```bash
 pnpm install

@@ -9,6 +9,8 @@ import { createListeners } from './listeners'
 const bySession = new Map<string, ApprovalRequest>()
 const listeners = createListeners()
 let started = false
+/** A newer event for the chat takes precedence over an in-flight list from the main process. */
+const reading = new Map<string, symbol>()
 
 function changed(): void {
   listeners.tell()
@@ -18,17 +20,15 @@ function start(): void {
   if (started) return
   started = true
   window.oyakata.onApprovalRequest((request) => {
+    reading.delete(request.sessionId)
     bySession.set(request.sessionId, request)
     changed()
   })
   window.oyakata.onApprovalCleared((id, sessionId) => {
+    reading.delete(sessionId)
     if (bySession.get(sessionId)?.id !== id) return
     bySession.delete(sessionId)
     changed()
-  })
-  void window.oyakata.pendingApprovals().then((open) => {
-    for (const r of open) if (!bySession.has(r.sessionId)) bySession.set(r.sessionId, r)
-    if (open.length) changed()
   })
 }
 
@@ -72,7 +72,26 @@ export function useChatShown(sessionId: string): void {
 }
 
 /** The prompt open in a session right now, if any. */
-export function useApproval(sessionId: string): ApprovalRequest | undefined {
+export function useApproval(sessionId: string, waiting: boolean): ApprovalRequest | undefined {
+  // Recover the actual question when opening a background chat or receiving its waiting status.
+  // The status and the question are delivered independently.
+  useEffect(() => {
+    start()
+    if (reading.has(sessionId)) return
+    const token = Symbol()
+    reading.set(sessionId, token)
+    void window.oyakata.pendingApprovals().then((open) => {
+      if (reading.get(sessionId) !== token) return
+      reading.delete(sessionId)
+      const request = open.find((r) => r.sessionId === sessionId)
+      if (!request && !bySession.has(sessionId)) return
+      if (request) bySession.set(sessionId, request)
+      else bySession.delete(sessionId)
+      changed()
+    }, () => {
+      if (reading.get(sessionId) === token) reading.delete(sessionId)
+    })
+  }, [sessionId, waiting])
   return useSyncExternalStore(subscribe, () => bySession.get(sessionId))
 }
 

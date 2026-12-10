@@ -1,6 +1,6 @@
 # Third-party notices
 
-These notes cover what a tool cannot gather: the agents' icons, code taken from other projects, and what is left out and why. When the app is built, the license and notices of every package bundled into it or loaded by it are added after them, and the whole file goes beside the installed app as `THIRD-PARTY-NOTICES.txt` (see `apps/desktop/scripts/thirdPartyNotices.ts`).
+These notes cover what a tool cannot gather: the agents' icons, code taken from other projects, and what is left out and why. When the app is built, the license and notices of every package bundled into it or loaded by it are added after them, and the whole file goes beside the installed app as `THIRD-PARTY-NOTICES.txt`, or into its `Contents/Resources` folder on macOS (see `apps/desktop/scripts/thirdPartyNotices.ts`).
 
 ## Agent icons
 

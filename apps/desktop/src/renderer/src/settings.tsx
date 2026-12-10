@@ -10,6 +10,8 @@ import {
   allowsSkippingPermissions,
   compactsIdleClaude,
   suggestsPrompts,
+  lowersAgentPriority,
+  keepsProcessorsFree,
   installsUpdatesOnQuit,
   archivesFinishedPullRequests,
   notificationDelivery,
@@ -129,6 +131,8 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
     notifications: 'Notifications',
     'keep-awake': 'Keep computer awake',
+    'agent-priority': ['Run agents at low priority', 'Priority'],
+    ...(window.oyakata.platform === 'win32' ? { 'keep-processors-free': ['Keep processors free for using the computer', 'CPU'] } : {}),
     resources: ['Memory usage', 'Resources'],
     updates: 'Updates',
     'usage-data': ['Share usage counts', 'Privacy'],
@@ -537,6 +541,28 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
           : t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.')}
       </p>
       <KeepAwakeSetting settings={props.settings} update={props.update} />
+      <label className="setting" {...settingTarget('agent-priority')}>
+        <span className="setting-name">{t('Run agents at low priority')}</span>
+        <input type="checkbox" checked={lowersAgentPriority(props.settings)}
+          onChange={(e) => props.update((s) => updateSettings(s, { lowerAgentPriority: e.target.checked }))} />
+      </label>
+      <p className="hint setting-note">
+        {window.oyakata.platform === 'win32'
+          ? t('Agents, and the builds and tests they start, give way to what you are doing, and still use the time you leave unused. Applies at once to agents running and what they have started.')
+          : t('Agents, and the builds and tests they start, give way to what you are doing, and still use the time you leave unused. Turned on, it applies at once to agents running; turned off, to agents started next.')}
+      </p>
+      {window.oyakata.platform === 'win32' && (
+        <>
+          <label className="setting" {...settingTarget('keep-processors-free')}>
+            <span className="setting-name">{t('Keep processors free for using the computer')}</span>
+            <input type="checkbox" checked={keepsProcessorsFree(props.settings)}
+              onChange={(e) => props.update((s) => updateSettings(s, { keepProcessorsFree: e.target.checked }))} />
+          </label>
+          <p className="hint setting-note">
+            {t('Agents, and what they start, use three quarters of the processors, leaving the rest for you. Low priority already lets what you do go first; this keeps processors free as well, and agents get less done meanwhile. Applies at once.')}
+          </p>
+        </>
+      )}
       <MemorySettings />
       <BrowserSettings settings={props.settings} update={props.update} />
       <UpdateSettings settings={props.settings} update={props.update} />
@@ -561,7 +587,7 @@ function UsageDataSetting({ enabled, update }: { enabled: boolean; update: Updat
       </label>
       <p className="hint setting-note">{block === 'environment' ? t('An environment variable has turned off collection.')
         : block === 'build' ? t('This build or test run does not send usage counts.')
-        : t('Sends daily feature and failure counts and, in hours with activity, a sign that the app is in use, with a random installation ID, to PostHog in the EU, which works out your approximate location from the connection. No conversation content is included.')}</p>
+        : t('Sends daily feature and failure counts and, in hours with activity, a sign that the app is in use, with a random installation ID, to PostHog in the US, which works out your approximate location from the connection. No conversation content is included.')}</p>
     </section>
   )
 }

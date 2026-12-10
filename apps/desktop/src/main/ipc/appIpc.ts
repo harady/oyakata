@@ -12,20 +12,22 @@ import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
 import { appState, keepState, savedSettings, statePath } from '../appState'
 import { saveAttachment } from '../attachments'
 import { clearUnread, setUnread } from '../attention'
-import { chatImageFile } from '../chatImages'
+import { chatImageFile, grokImageNamed } from '../chatImages'
 import { readCodexInfo } from '../chatWatch'
+import { codexServerPermissions } from '../codexAppServerSessions'
 import { currentClaudeNames } from '../claudeNames'
 import { cliAnswered } from '../cli'
 import { registerCodexHandoffIpc } from '../codexHandoff'
 import { currentCodexNames } from '../codexNames'
 import { discoveredCommands, findFileContents, folderFiles, imagePreview } from '../composerSources'
+import { acpCommands } from '../acpSessions'
 import { streamCommands } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
 import { editorById, editorUrl, installedEditors } from '../editors'
 import { copyFileToClipboard } from '../fileClipboard'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from '../files'
 import { firstRunSeen, isFirstRun } from '../firstRun'
-import { goOnTurn, readSystemRoom } from '../goOnTurns'
+import { goOnTurn, readSystemRoom, startTurn } from '../goOnTurns'
 import { watchGrokConversation } from '../grokWatch'
 import { registerHtmlPreview } from '../htmlPreview'
 import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
@@ -174,7 +176,12 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
 
   registerChatIpc(ipcMain)
   // A whole conversation, once, for handing it to another vendor.
-  ipcMain.handle('agent:codex-info', (_e, vendorSessionId: unknown) => (typeof vendorSessionId === 'string' ? readCodexInfo(vendorSessionId) : null))
+  ipcMain.handle('agent:codex-info', (_e, threadId: unknown, sessionId: unknown) => {
+    if (typeof threadId !== 'string') return null
+    const live = typeof sessionId === 'string' ? codexServerPermissions(sessionId, threadId) : undefined
+    if (live?.codexActivePermission) return live
+    return readCodexInfo(threadId)
+  })
 
   // The window frame, scroll bars and native menus follow the Theme setting.
   ipcMain.on('theme:set', (_e, theme: unknown) => {
@@ -242,6 +249,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // Whose turn it is to be asked to go on, for every window together (see goOnTurns.ts).
   ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown): boolean =>
     typeof sessionId === 'string' && goOnTurn(sessionId, shown === true, Date.now(), typeof since === 'number' ? since : undefined))
+  // Whose turn it is to start, among the agents started in turn, for every window together (see goOnTurns.ts).
+  ipcMain.handle('start:turn', (_e, sessionId: unknown, since: unknown): boolean =>
+    typeof sessionId === 'string' && startTurn(sessionId, Date.now(), typeof since === 'number' ? since : undefined))
   // What the page shows (the sessions in its panes): those the person can see are read.
   ipcMain.on('attention:shown', (e, ids: unknown) => {
     const w = windowOf(e.sender)
@@ -347,6 +357,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // only shown in its folder: a link in a program's output must never start a program.
   // Returns why it could not, or '' when it did.
   // An image a tool gave, in the program the system picks (to save it, edit it, zoom in).
+  // An image a Grok Build reply names (`images/<name>`), as its address; null when its conversation holds none of that name.
+  ipcMain.handle('chat-image:grok-named', (_e, conversation: unknown, name: unknown) =>
+    typeof conversation === 'string' && typeof name === 'string' ? grokImageNamed(conversation, name) : null,
+  )
   ipcMain.handle('chat-image:open', async (_e, address: unknown) => {
     const file = chatImageFile(address)
     return file ? openLocalPath(file, { path: file, how: 'opened' }) : 'Not an image of the chat'
@@ -393,7 +407,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // takes, then those on disk), and a folder's files.
   ipcMain.handle('composer:commands', (_e, vendor: unknown, cwd: unknown, sessionId: unknown) =>
     typeof vendor === 'string' && typeof cwd === 'string'
-      ? [...(typeof sessionId === 'string' ? streamCommands(sessionId) : []), ...discoveredCommands(vendor, cwd)]
+      ? [...(typeof sessionId === 'string' ? [...streamCommands(sessionId), ...acpCommands(sessionId)] : []), ...discoveredCommands(vendor, cwd)]
       : [],
   )
   ipcMain.handle('composer:files', (_e, cwd: unknown) => (typeof cwd === 'string' ? folderFiles(cwd) : []))
@@ -490,7 +504,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     ptys.get(sessionId)?.statusHook({ ...(e as AgentEvent), sessionId: '' })
   })
   ipcMain.on('agent:approval-answered', (_e, sessionId: unknown) => {
-    if (typeof sessionId === 'string') ptys.get(sessionId)?.approvalAnswered()
+    if (typeof sessionId === 'string' && !pendingApprovals().some((r) => r.sessionId === sessionId)) ptys.get(sessionId)?.approvalAnswered()
   })
   ipcMain.on('host:keep-only', (_e, ids: unknown) => {
     if (Array.isArray(ids) && ids.every((id) => typeof id === 'string')) void keepOnlySessions(ids)
@@ -502,7 +516,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('approval:pending', () => pendingApprovals())
   ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
   // Escape or Ctrl+C in the terminal declined the prompt there.
-  ipcMain.on('approval:release', (_e, sessionId: string) => releaseSession(sessionId))
+  ipcMain.on('approval:release', (_e, sessionId: string) => releaseSession(sessionId, { hooksOnly: true }))
   ipcMain.on('approval:chats', (e, ids: unknown) => {
     const w = windowOf(e.sender)
     if (!w || !Array.isArray(ids) || !ids.every((s) => typeof s === 'string')) return

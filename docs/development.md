@@ -1,8 +1,10 @@
 # Development
 
-Requirements: Node.js 22 or later and pnpm 10.
+Requirements: Git, Node.js 22.15 or later and pnpm 10 (`npm install -g pnpm@10`). On Windows nothing else is needed: the terminal library comes built. On Linux it is built during `pnpm install`, which needs `make`, `g++` and `python3`.
 
 ```bash
+git clone https://github.com/harady/oyakata.git
+cd oyakata
 pnpm install
 pnpm dev          # run the app with hot reload
 pnpm test         # unit tests
@@ -21,7 +23,7 @@ pnpm e2e chat     # only some checks, by name
 
 Releases: set `version` in `apps/desktop/package.json`, then push a matching tag (`v0.0.3`). The release workflow builds the Windows and Linux installers and adds them to a draft GitHub Release; the Mac that signs the macOS app adds its files with `pnpm --filter @oyakata/desktop release:mac:signed` (run from the repository root) (see the top of `.github/workflows/release.yml`). Once all are in, publish the draft, and installed copies find it. Run by hand, it only builds, for the systems chosen, and keeps the files with the run.
 
-If the app fails to start because the Electron binary is missing, run `node apps/desktop/node_modules/electron/install.js` once.
+`pnpm install` does not download Electron itself; the first `pnpm dev` does (a download of more than 100 MB). If that fails, run `node apps/desktop/node_modules/electron/install.js` to try again.
 
 The agent CLIs are not bundled. Install and sign in to the ones you want (`claude`, `codex`, `grok`, ...) so that they run from a normal terminal first.
 

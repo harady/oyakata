@@ -398,6 +398,19 @@ test('a new reply starts afresh, and the end of the turn clears what was streame
   assert.deepEqual(reduceStreamingReply(reply, one(RESULT_INTERRUPTED)), NO_STREAMING_REPLY)
 })
 
+test('that requests were allowed for full access stays past the turn, till the next turn starts', () => {
+  let reply = reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'message-start', messageId: 'm' })
+  reply = reduceStreamingReply(reply, { kind: 'codex-allowed', on: true })
+  reply = reduceStreamingReply(reply, { kind: 'message-start', messageId: 'n' })
+  reply = reduceStreamingReply(reply, { kind: 'text-delta', index: 0, text: 'done' })
+  assert.deepEqual(reply, { messageId: 'n', blocks: [{ index: 0, text: 'done' }], allowed: true })
+  reply = reduceStreamingReply(reply, { kind: 'turn-end', isError: false, interrupted: false, subtype: 'completed' })
+  assert.deepEqual(reply, { blocks: [], allowed: true })
+  assert.equal(reduceStreamingReply(reply, { kind: 'codex-allowed', on: true }), reply)
+  assert.deepEqual(reduceStreamingReply(reply, { kind: 'codex-allowed', on: false }), { blocks: [] })
+  assert.equal(reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'codex-allowed', on: false }), NO_STREAMING_REPLY)
+})
+
 test('a streamed reply does not grow without bound', () => {
   let reply = reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'message-start', messageId: 'm' })
   const chunk = 'x'.repeat(STREAMING_REPLY_LIMIT / 2 + 1)

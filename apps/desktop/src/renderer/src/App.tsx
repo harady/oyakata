@@ -19,6 +19,8 @@ import {
   forkCodexChat,
   claudeStreamLiveChange,
   codexTurnOverrides,
+  acpLiveChange,
+  usesAcp,
   usesCodexAppServer,
   runsChatOnly,
   usesClaudeStream,
@@ -513,7 +515,10 @@ export function App() {
         if (!info) return
         const session = stateRef.current?.sessions.find((s) => s.id === id)
         // With Default chosen, the agent saying its own default mode leaves it Default.
-        const next = session ? followAgentChange(session.launch, before, info, VENDOR_DEFAULT_PERMISSION[session.vendor]) : null
+        // A Codex chat can already have a permission selected for its next turn. Its rollout
+        // describes the earlier turn and must not overwrite that choice.
+        const reading = session && usesCodexAppServer(session) ? { ...info, permission: before?.permission } : info
+        const next = session ? followAgentChange(session.launch, before, reading, VENDOR_DEFAULT_PERMISSION[session.vendor]) : null
         if (next) update((s) => setLaunchOptions(s, id, next))
       }),
     [update],
@@ -1131,6 +1136,14 @@ export function App() {
       const nextTurn = restart && usesCodexAppServer(session) ? codexTurnOverrides(session.launch, launch) : null
       if (nextTurn) {
         void window.oyakata.codexSetTurnOptions(session.id, nextTurn).then((ok) => !ok && terminals.restart(next))
+        return
+      }
+      // A chat over ACP takes what its agent can as it runs (Antigravity's model, effort and modes);
+      // anything else waits for the turn under way to end, rather than stopping it.
+      if (restart && usesAcp(session)) {
+        const change = acpLiveChange(session.vendor, session.launch, launch)
+        if (change) void window.oyakata.acpSetOptions(session.id, change).then((ok) => !ok && terminals.restartAfterTurn(next))
+        else terminals.restartAfterTurn(next)
         return
       }
       // The stored conversation is kept, so the restart resumes it with the new options.

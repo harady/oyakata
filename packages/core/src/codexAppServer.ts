@@ -35,6 +35,7 @@ export function isCodexPlanCommand(text: string, attachmentCount: number): boole
 /** What one line from `codex app-server` says, as far as the app needs. */
 export type CodexServerEvent =
   | { kind: 'response'; id: RpcId; result?: unknown; error?: string }
+  | { kind: 'request-resolved'; rpcId: RpcId }
   /** `subagent`: the turn of an agent this conversation started, not of the conversation itself. */
   | { kind: 'turn-start'; threadId: string; turnId: string; subagent?: true }
   | { kind: 'line-too-large' }
@@ -129,6 +130,10 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
     return threadId && turnId ? [{ kind: 'turn-start', threadId, turnId }] : []
   }
   switch (method) {
+    case 'serverRequest/resolved': {
+      const resolved = rpcId(p.requestId)
+      return resolved === undefined ? [] : [{ kind: 'request-resolved', rpcId: resolved }]
+    }
     case 'turn/started': {
       const turnId = isRecord(p.turn) ? str(p.turn.id) : undefined
       const threadId = str(p.threadId)
@@ -392,6 +397,16 @@ export function codexServerAnswerLine(ask: CodexServerAsk, answer: ApprovalAnswe
 export function codexServerDeclineLine(id: RpcId, method: string): string {
   if (method === PERMISSIONS_APPROVAL) return JSON.stringify({ id, result: { permissions: {}, scope: 'turn' } })
   return JSON.stringify({ id, error: { code: -32601, message: `Oyakata does not answer ${method}` } })
+}
+
+/**
+ * Whether a conversation, as the app-server reads it back (`thread/read`), is at rest: idle, or
+ * stopped by an error such as a usage limit. Codex keeps `systemError` until a turn starts again
+ * and takes a new turn in it, so a conversation left there takes messages as an idle one does.
+ */
+export function codexThreadAtRest(status: unknown): boolean {
+  const type = status && typeof status === 'object' ? (status as { type?: unknown }).type : undefined
+  return type === 'idle' || type === 'systemError'
 }
 
 /** Whether a session runs Codex through its app-server: a Codex session started as a chat with no terminal. */

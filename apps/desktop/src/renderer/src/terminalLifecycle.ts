@@ -26,6 +26,7 @@ import {
   vendorCommand,
   vendorEnv,
   type Session,
+  type SessionStatus,
   type SessionWorktree,
   childrenAfter,
   describeChild,
@@ -39,7 +40,7 @@ import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted } from './terminalState'
 import type { Drawing, Entry } from './terminalTypes'
-import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus } from './terminalStatus'
+import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
 import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill } from './terminalGoOn'
 import { sendWhenReady } from './terminalFirstMessage'
 import { sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
@@ -306,6 +307,11 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   } else {
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
     d.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error })}\x1b[0m\r\n`)
+    // What to do next. A folder that is not there has its own page, without Restart; a start that
+    // was stopped or replaced needs nothing.
+    if (!refusedForFolder.has(session.id) && !/^(Stopped before it started|Started again)/.test(res.error ?? '')) {
+      d.term.write(`${t('To try again, press Restart above. If it still does not start, check the command in Settings → Agents.')}\r\n`)
+    }
     notStarted(session.id)
     setupEnded(session.id, 1)
   }
@@ -531,6 +537,25 @@ export function openHiddenDrawing(session: Session, e: Entry): Drawing {
 /** The pause between two sessions started in turn, so a window opened on many is not slowed. */
 const IN_TURN_GAP_MS = 300
 
+/** How often an agent waiting to start in turn asks whether its turn has come. */
+const START_TURN_LOOK_MS = 250
+
+/**
+ * Waits for the agent's turn to start, decided for every window together (one at a time, a while
+ * apart, with room on the computer): agents loading all together, as when every session started
+ * again on a replaced session host, held the computer up. False when the session went or was
+ * started (shown, say) meanwhile.
+ */
+async function startTurnFor(id: string, e: Entry): Promise<boolean> {
+  const since = Date.now()
+  for (;;) {
+    if (!sessionsSource().some((s) => s.id === id) || e.status !== 'not-started' || e.starting) return false
+    // With no answer (the main process going away), it starts as before.
+    if (await window.oyakata.startTurn(id, since).catch(() => true)) return true
+    await new Promise((r) => setTimeout(r, START_TURN_LOOK_MS))
+  }
+}
+
 /** Sessions waiting to be started in turn, and whether the turn is going. */
 const inTurn: Session[] = []
 let inTurnRunning = false
@@ -540,16 +565,22 @@ let inTurnRunning = false
  * started, their conversations continued: the tabs of the panes when the app opens, so a tab behind
  * another runs as the one in front does. One the session host runs still is left running there:
  * its status comes from the main process, and its terminal is made when it is shown (taken up
- * then). One started meanwhile (shown, say) is passed over.
+ * then). One started meanwhile (shown, say) is passed over. The agents wait for their turns
+ * (see startTurnFor); the shells, which start quickly, go ahead of them.
  */
 export function startInTurn(sessions: readonly Session[]): void {
   void (async () => {
     const runs = await Promise.all(sessions.map((s) => window.oyakata.adoptable(s.id).catch(() => false)))
-    inTurn.push(...sessions.filter((_, i) => !runs[i]))
+    const next = sessions.filter((_, i) => !runs[i])
+    inTurn.unshift(...next.filter((s) => s.vendor === 'shell'))
+    inTurn.push(...next.filter((s) => s.vendor !== 'shell'))
     if (inTurnRunning) return
     inTurnRunning = true
     for (let s = inTurn.shift(); s; s = inTurn.shift()) {
       const e = ensure(s)
+      if (e.status !== 'not-started' || e.starting || held.has(s.id)) continue
+      // An agent waits for its turn (see startTurn in the main process); a shell starts quickly.
+      if (s.vendor !== 'shell' && !(await startTurnFor(s.id, e))) continue
       if (e.status !== 'not-started' || e.starting || held.has(s.id)) continue
       await start(s, e, openHiddenDrawing(s, e))
       await new Promise((r) => setTimeout(r, IN_TURN_GAP_MS))
@@ -707,6 +738,7 @@ export function showSession(sessionId: string): void {
 export function restart(session: Session, options: { fresh?: boolean } = {}): void {
   // Started by hand: it waits for nothing.
   held.delete(session.id)
+  restartsAfterTurn.delete(session.id)
   forgetResumeAgain(session.id)
   const e = ensure(session)
   const d = openHiddenDrawing(session, e)
@@ -716,6 +748,48 @@ export function restart(session: Session, options: { fresh?: boolean } = {}): vo
   const { vendorSessionId: _forgotten, forkOf: _source, ...withoutId } = session
   void start(options.fresh ? withoutId : session, e, d)
 }
+
+/** A turn under way, or a question it asked: started again now, it would be cut off. */
+const TURN_UNDER_WAY: readonly SessionStatus[] = ['working', 'needs-approval']
+/** Sessions to start again once their turn ends, each as it was last asked for (a later change wins). */
+const restartsAfterTurn = new Map<string, Session>()
+let stopWatchingTurns: (() => void) | null = null
+
+/**
+ * Starts a session again with new options once the turn under way has ended, or now when none is:
+ * for a chat that takes them only as it starts (Grok Build's flags), so the change comes with the
+ * next turn, as a Codex chat's does, rather than stopping this one.
+ */
+export function restartAfterTurn(session: Session): void {
+  if (!TURN_UNDER_WAY.includes(statusOf(session.id))) {
+    restartsAfterTurn.delete(session.id)
+    restart(session)
+    return
+  }
+  restartsAfterTurn.set(session.id, session)
+  stopWatchingTurns ??= onStatus((id, status) => {
+    if (!restartsAfterTurn.has(id) || TURN_UNDER_WAY.includes(status)) return
+    clearTimeout(turnEndLooks.get(id))
+    // Messages kept while it worked go as the turn ends (useHeldRelease) and start the next turn:
+    // started again now, they would be lost. Looked at again a moment later, it waits for that turn.
+    turnEndLooks.set(id, setTimeout(() => {
+      turnEndLooks.delete(id)
+      const waiting = restartsAfterTurn.get(id)
+      const now = statusOf(id)
+      if (!waiting || TURN_UNDER_WAY.includes(now)) return
+      restartsAfterTurn.delete(id)
+      if (!restartsAfterTurn.size) {
+        stopWatchingTurns?.()
+        stopWatchingTurns = null
+      }
+      // Ended or stopped meanwhile: it takes the options when it is next started.
+      if (now !== 'exited' && now !== 'not-started') restart(waiting)
+    }, TURN_END_LOOK_MS))
+  })
+}
+/** How long after a turn ends the app looks again whether a kept message started the next one. */
+const TURN_END_LOOK_MS = 1500
+const turnEndLooks = new Map<string, ReturnType<typeof setTimeout>>()
 
 /**
  * Continues a terminal session's conversation as a chat with no terminal (Claude Code's stream
@@ -751,6 +825,7 @@ function emitVendorSession(sessionId: string, vendorSessionId: string): void {
 
 /** Stops the process and forgets the terminal. */
 export function dispose(sessionId: string): void {
+  restartsAfterTurn.delete(sessionId)
   window.oyakata.kill(sessionId)
   forgetTerminal(sessionId)
 }

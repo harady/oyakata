@@ -872,6 +872,8 @@ button.p-branch:hover { text-decoration: underline; }
 .approval-summary { color: var(--muted); }
 .approval-detail { margin: 0; max-height: 160px; overflow: auto; font-family: Consolas, 'Cascadia Mono', monospace; font-size: var(--chat-code, 12px); background: var(--off-soft); border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; word-break: break-word; }
 .approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.composer > .approval > .approval-review { flex-shrink: 1; min-height: 3em; max-height: 30vh; overflow: auto; margin: 0; padding-inline-start: 2em; }
+.approval-review li + li { margin-top: 6px; }
 .approval-actions .primary { padding: 4px 16px; }
 /* A rule to remember can be long: its button wraps inside a narrow card. */
 .approval-actions > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
@@ -900,7 +902,10 @@ button.p-branch:hover { text-decoration: underline; }
 .codex-follow-ups { list-style: none; padding: 0; margin: 0 0 4px; }
 .codex-follow-ups li { display: flex; gap: 4px; align-items: center; padding: 3px 0; }
 .codex-follow-up-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.codex-follow-ups textarea { flex: 1; min-width: 0; }
+/* Keep room for the message. At split-pane widths the actions move below it and can wrap too. */
+.queued-message-row { flex-wrap: wrap; }
+.queued-message-row :is(.chat-sent-text, .codex-follow-up-text, textarea) { flex: 1 1 16ch; min-width: 0; }
+.queued-message-actions { display: flex; flex-wrap: wrap; align-items: center; gap: inherit; max-width: 100%; }
 /* The turn going on, at the end of the conversation: how long, and what the agent is doing now. */
 /* Of a set height: the mark's shapes come from whichever font has each, of different heights, and
    a row that grew and shrank with them moved the whole conversation by a pixel back and forth. */
@@ -1108,8 +1113,9 @@ button.p-branch:hover { text-decoration: underline; }
 .worktree-cleanup-list span { min-width: 0; }
 .worktree-cleanup-list small { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .worktree-cleanup-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
-.new-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 16px 12px 8px; }
-.new-picks { margin: auto; width: 100%; max-width: 640px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: start; }
+.new-scroll { flex: 1; min-height: 0; overflow: auto; padding: 16px 12px 8px; }
+.new-picks { margin-inline: auto; max-width: 640px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; align-items: start; }
+.new-guidance { grid-column: 1 / -1; margin: 0 4px; font-size: 16px; font-weight: 600; line-height: 1.4; }
 .new-card h3 { margin: 0 0 6px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .pick-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 4px; }
 .pick-filter { width: 100%; padding: 6px 8px; margin-bottom: 5px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; }

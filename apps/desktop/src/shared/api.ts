@@ -546,6 +546,8 @@ export interface OyakataApi {
   editors(): Promise<{ id: string; label: string }[]>
   /** Opens an image a tool gave (its `oyakata-image:` address) in the program the system picks; resolves to why it could not, or ''. */
   openChatImage(address: string): Promise<string>
+  /** The address of an image a Grok Build reply names (`images/<name>`) in its conversation; null when it holds none of that name. */
+  grokImageNamed(conversation: string, name: string): Promise<string | null>
   /** An image the chat names, as a data URL to show in the app; null when it cannot be shown (missing, too large). */
   imageFile(path: string, cwd?: string): Promise<string | null>
   /** The main folder of the git repository a folder is in, or null when it is in none. */
@@ -728,6 +730,12 @@ export interface OyakataApi {
    * while apart, with room on the computer, one a window shows first).
    */
   goOnTurn(sessionId: string, shown: boolean, since?: number): Promise<boolean>
+  /**
+   * Asked again and again before the next agent of those started in turn starts (`since`: when
+   * the window began to wait): true lets it start, decided for every window together (one at a
+   * time, a while apart, with room on the computer).
+   */
+  startTurn(sessionId: string, since: number): Promise<boolean>
   /** The sessions the window shows in its panes: those the person can see are read (see main/attention.ts). */
   setShownSessions(sessionIds: string[]): void
   /** Unsaved file edits and writes still in progress in this window. */
@@ -840,6 +848,8 @@ export interface OyakataApi {
   streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<boolean>
   /** A model, effort or permission for a running Codex chat session's next turn (see codexTurnOverrides), without starting it again. */
   codexSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): Promise<boolean>
+  /** A new model, effort or mode for a running ACP chat (see acpLiveChange), without starting it again. False when it cannot take it so. */
+  acpSetOptions(sessionId: string, change: { config: { configId: string; value: string }[]; mode?: string }): Promise<boolean>
   /** Starts a review in the same Codex chat. Null branch means uncommitted changes. */
   codexReview(sessionId: string, branch: string | null): Promise<CodexReviewResult>
   /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */
@@ -867,7 +877,7 @@ export interface OyakataApi {
   /** What a Claude Code session says about itself (its status line): model, effort, fast mode, context. */
   onAgentInfo(listener: (sessionId: string, info: AgentInfo) => void): () => void
   /** The same, read from the end of a Codex conversation file. */
-  readCodexInfo(vendorSessionId: string): Promise<AgentInfo | null>
+  readCodexInfo(vendorSessionId: string, sessionId?: string): Promise<AgentInfo | null>
   /** The `oyakata` command in a session asks for a change; answer each with `answerCli`. */
   onCliRequest(listener: (id: string, sessionId: string, request: WindowCliRequest) => void): () => void
   answerCli(id: string, reply: CliReply): void

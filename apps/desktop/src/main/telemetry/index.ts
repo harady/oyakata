@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, ipcMain } from 'electron'
+import { app, ipcMain, net } from 'electron'
 import type { AppState } from '@oyakata/core'
 import { stateWasThere } from '../firstRun'
 import { DailyCounts, discardCounts, type Fact, type Metric } from './counts'
@@ -106,7 +106,8 @@ export function startTelemetry(state: () => unknown): void {
     if (block || unreadable) return
     try {
       counts = new DailyCounts(folder, app.getVersion(), process.platform, async (batch, signal) => {
-        const response = await fetch('https://eu.i.posthog.com/batch/', {
+        // net.fetch, not fetch: it goes by the proxy the computer names, as the rest of the app does.
+        const response = await net.fetch('https://us.i.posthog.com/batch/', {
           method: 'POST', redirect: 'error', credentials: 'omit', signal,
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: token, batch }),
         })

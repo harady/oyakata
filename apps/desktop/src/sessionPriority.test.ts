@@ -2,10 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { constants, getPriority, tmpdir } from 'node:os'
+import { availableParallelism, constants, getPriority, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { coresForSessions, keepToCores, startBelowNormal } from './shared/sessionPriority.ts'
+import { changeTrees, coresForSessions, everyCore, keepToCores, startBelowNormal, under } from './shared/sessionPriority.ts'
 
 const BELOW_NORMAL = constants.priority.PRIORITY_BELOW_NORMAL
 const NORMAL = constants.priority.PRIORITY_NORMAL
@@ -99,4 +99,47 @@ test('a process is kept to the processors named (Windows)', { skip: process.plat
 test('with no processes to keep, nothing is started', async () => {
   assert.equal(await keepToCores([], 0b1), true)
   assert.equal(await keepToCores([0, -3, 1.5], 0b1), true)
+  assert.equal(await changeTrees(0, { mask: 0b1, belowNormal: true }), true)
 })
+
+test('every processor, as the signed mask PowerShell takes', () => {
+  assert.equal(everyCore(1), null)
+  assert.equal(everyCore(2), 0b11n)
+  assert.equal(everyCore(16), 0xffffn)
+  assert.equal(everyCore(63), 2n ** 63n - 1n)
+  assert.equal(everyCore(64), -1n)
+  assert.equal(everyCore(65), null)
+})
+
+test('the processes under one are found from what ps lists, each once', () => {
+  const listing = ['  1     0', ' 10     1', ' 11    10', ' 12    10', ' 13    11', ' 20     1', ' 30    13', ''].join('\n')
+  assert.deepEqual(under(10, listing), [11, 12, 13, 30])
+  assert.deepEqual(under(20, listing), [])
+  assert.deepEqual(under(99, listing), [])
+})
+
+test('the session host and all under it change at once: processors for all, priority below it (Windows)', { skip: process.platform !== 'win32' }, async () => {
+  // A parent that starts a child, and says its ID.
+  const parent = spawn(process.execPath, ['-e', `const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { stdio: 'ignore', windowsHide: true }); console.log(c.pid); setTimeout(() => {}, 60_000)`], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+  const read = (pid: number, what: string) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid}).${what}`], { encoding: 'utf8', windowsHide: true }).trim()
+  let childPid = 0
+  try {
+    childPid = Number(await new Promise<string>((done) => parent.stdout!.once('data', (d) => done(String(d)))))
+    assert.ok(childPid > 0)
+    // As the test runs (below normal itself, when run in turn with the others).
+    const parentPriority = read(parent.pid!, 'PriorityClass')
+    assert.equal(await changeTrees(parent.pid!, { mask: 0b1, belowNormal: true }), true)
+    assert.equal(Number(read(parent.pid!, 'ProcessorAffinity.ToInt64()')), 1)
+    assert.equal(Number(read(childPid, 'ProcessorAffinity.ToInt64()')), 1, 'what it started keeps to them too')
+    assert.equal(read(childPid, 'PriorityClass'), 'BelowNormal')
+    assert.equal(read(parent.pid!, 'PriorityClass'), parentPriority, 'the host itself keeps its priority')
+    const every = everyCore(availableParallelism())
+    assert.equal(await changeTrees(parent.pid!, { mask: every ?? undefined, belowNormal: false }), true)
+    if (every !== null) assert.equal(BigInt(read(childPid, 'ProcessorAffinity.ToInt64()')), every, 'and is put back on every processor')
+    assert.equal(read(childPid, 'PriorityClass'), 'Normal')
+  } finally {
+    parent.kill()
+    if (childPid) process.kill(childPid)
+  }
+})
+

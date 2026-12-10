@@ -1,11 +1,12 @@
 import type { IpcMain } from 'electron'
+import { realpath } from 'node:fs/promises'
 import { archivedWorktreesToRemove, parseState, repositoryPreference, worktreeToDelete } from '@oyakata/core'
 import { appState } from '../appState'
 import { ending, ptys, starting } from '../mainContext'
 import { viewPullRequest } from '../pullRequests'
 import { isFullPath, isLocalPath } from '../pathChecks'
 import { foundTerminal } from '../sessionHost'
-import { cleanArchivedWorktree, cleanArchivedWorktreeHead, createWorktree, createWorktreeForPullRequest, listWorktrees, madeWorktree, makeWorktreeAgain, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
+import { cleanArchivedWorktree, cleanArchivedWorktreeHead, createWorktree, createWorktreeForPullRequest, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
 
 export function registerWorktreeIpc(ipcMain: IpcMain): void {
   // Worktrees for sessions (see worktrees.ts).
@@ -28,20 +29,41 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   ipcMain.handle('worktree:of', (_e, folder: unknown) => (isFullPath(folder) ? worktreeOf(folder) : null))
   // Only a worktree of the app's own, in the repository's worktree folder, on a branch of the app's own.
   const sessionWorktree = madeWorktree
-  const cleanupCandidates = () => {
-    const state = parseState(appState(), { drafts: true })
+  const cleanupCandidates = async (requireCurrent = false) => {
+    const snapshot = appState()
+    const state = parseState(snapshot, { drafts: true })
     if (!state) return []
-    const byId = new Map(state.sessions.map((s) => [s.id, s]))
-    return archivedWorktreesToRemove(state, Date.now()).flatMap(({ sessionId, root, path, branch }) => {
+    const now = Date.now()
+    const saved = new Map(state.sessions.map((s) => [s.id, s]))
+    const due = archivedWorktreesToRemove(state, now).filter(({ sessionId, root, path, branch }) =>
+      worktreeToDelete(state.sessions, saved.get(sessionId)!) && sessionWorktree(root, path, branch))
+    if (!due.length) return []
+    // Compare shared checkouts by their real locations too. A second session may have saved
+    // the same folder under a different name (for instance the system temporary folder).
+    const folders = new Set(state.sessions.flatMap((s) => s.worktree ? [s.cwd, s.worktree.path] : [s.cwd]))
+    for (const tree of due) folders.add(tree.root)
+    const physical = new Map(await Promise.all([...folders].filter(isLocalPath).map(async (path) =>
+      [path, await realpath(path).catch(() => null)] as const)))
+    const sessions = state.sessions.map((s) => ({
+      ...s, cwd: physical.get(s.cwd) ?? s.cwd,
+      worktree: s.worktree && { ...s.worktree, path: physical.get(s.worktree.path) ?? s.worktree.path },
+    }))
+    const eligible = new Set(archivedWorktreesToRemove({ ...state, sessions }, now).map((s) => s.sessionId))
+    const byId = new Map(sessions.map((s) => [s.id, s]))
+    if (requireCurrent && appState() !== snapshot) return []
+    return due.flatMap(({ sessionId, root, path, branch }) => {
       const session = byId.get(sessionId)
-      if (!session || ptys.has(sessionId) || starting.has(sessionId) || ending.has(sessionId) || foundTerminal(sessionId) ||
-          !worktreeToDelete(state.sessions, session) || !sessionWorktree(root, path, branch)) return []
-      return [{ id: sessionId, title: session.title, root, path, branch }]
+      const realRoot = physical.get(root)
+      const realPath = physical.get(path)
+      if (!realRoot || !realPath || !isLocalPath(realRoot) || !isLocalPath(realPath) || !session || !eligible.has(sessionId) ||
+          ptys.has(sessionId) || starting.has(sessionId) || ending.has(sessionId) || foundTerminal(sessionId) || !worktreeToDelete(sessions, session)) return []
+      if (!matchesCheckoutLocation(root, path, realRoot, realPath)) return []
+      return [{ id: sessionId, title: session.title, root: realRoot, path: realPath, savedPath: path, branch }]
     })
   }
   ipcMain.handle('worktree:cleanup-preview', async () => {
     const found = []
-    for (const tree of cleanupCandidates()) {
+    for (const tree of await cleanupCandidates()) {
       const head = await cleanArchivedWorktreeHead(tree)
       if (head) found.push({ id: tree.id, title: tree.title, branch: tree.branch, path: tree.path, head })
     }
@@ -49,9 +71,9 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   })
   ipcMain.handle('worktree:cleanup', async (_e, id: unknown, head: unknown) => {
     if (typeof id !== 'string' || typeof head !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) return false
-    const tree = cleanupCandidates().find((candidate) => candidate.id === id)
-    return tree ? cleanArchivedWorktree(tree, head, () => cleanupCandidates().some((candidate) =>
-      candidate.id === id && candidate.root === tree.root && candidate.path === tree.path && candidate.branch === tree.branch,
+    const tree = (await cleanupCandidates()).find((candidate) => candidate.id === id)
+    return tree ? cleanArchivedWorktree(tree, head, async () => (await cleanupCandidates(true)).some((candidate) =>
+      candidate.id === id && candidate.root === tree.root && candidate.path === tree.path && candidate.savedPath === tree.savedPath && candidate.branch === tree.branch,
     )) : false
   })
   ipcMain.handle('worktree:has-changes', (_e, root: unknown, path: unknown) => {

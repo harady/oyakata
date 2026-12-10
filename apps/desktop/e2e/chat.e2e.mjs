@@ -718,13 +718,38 @@ try {
   await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   await chat.locator('.chat-user-text', { hasText: /^busy$/ }).waitFor({ timeout: 10_000 })
   await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 })
-  await box.fill('Also check the tests')
+  await box.fill('Check the tests')
   await box.press('Enter')
   const sentCard = chat.locator('.chat-sent-card')
   await sentCard.waitFor({ timeout: 5_000 })
+  await sentCard.getByRole('button', { name: 'Edit', exact: true }).click()
+  const queuedEditor = sentCard.getByRole('textbox', { name: 'Edit queued message' })
+  await queuedEditor.fill(' ')
+  check('an empty edit cannot be saved', await sentCard.getByRole('button', { name: 'Save' }).isDisabled())
+  await sentCard.getByRole('button', { name: 'Cancel', exact: true }).click()
+  check('cancelling an edit keeps the queued text', (await sentCard.locator('.chat-sent-text').innerText()) === 'Check the tests')
+  await sentCard.getByRole('button', { name: 'Edit', exact: true }).click()
+  await queuedEditor.fill('Also check the tests')
+  await sentCard.getByRole('button', { name: 'Save' }).click()
   const cardText = [await sentCard.locator('.chat-sent-state').innerText(), await sentCard.locator('.chat-sent-text').innerText()].join(' ')
   check('a message sent while working shows as queued above the box', cardText === 'Queued Also check the tests', cardText)
   await shot('chat-5-queued.png')
+  const compact = await page.addStyleTag({ content: '.chat { width: 280px !important; max-width: 280px !important; }' })
+  try {
+    const fits = () => sentCard.evaluate((row) => {
+      const list = row.closest('.chat-sent')
+      const field = row.querySelector('.chat-sent-text, textarea')
+      return field.clientWidth >= 100 && list.scrollWidth <= list.clientWidth
+    })
+    check('the queued text and all actions fit in a 280px pane', await fits())
+    await shot('queue-compact.png')
+    await sentCard.getByRole('button', { name: 'Edit', exact: true }).click()
+    check('the editor and its actions fit in a 280px pane', await fits())
+    await shot('queue-edit-compact.png')
+    await sentCard.getByRole('button', { name: 'Cancel', exact: true }).click()
+  } finally {
+    await compact.evaluate((style) => style.remove())
+  }
   // The chat leaves the page (the terminal is shown) and comes back: the message is still kept,
   // with its cancel button, and has not been handed to the agent meanwhile.
   await showAs('Terminal')

@@ -252,6 +252,13 @@ export interface AppSettings {
   claudePromptSuggestions?: false
   /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
   keepAwake?: KeepAwakeMode
+  /** Sessions run below normal priority (see lowersAgentPriority). Missing means yes; only `false` is stored. */
+  lowerAgentPriority?: false
+  /**
+   * Sessions keep to three quarters of the processors, leaving the rest for using the computer
+   * (Windows; see keepsProcessorsFree). Missing means no; only `true` is stored.
+   */
+  keepProcessorsFree?: true
   /** When an agent finishes: absent means the OS notification, false means the unread mark only. */
   notifyFinished?: false | 'sound'
   /** When an agent needs the user: absent means the OS notification, false means the unread mark only. */
@@ -281,6 +288,25 @@ export function compactsIdleClaude(settings: AppSettings | undefined): boolean {
 /** Whether a Claude Code chat offers the next message it predicts (on unless turned off). */
 export function suggestsPrompts(settings: AppSettings | undefined): boolean {
   return settings?.claudePromptSuggestions !== false
+}
+
+/**
+ * Whether the sessions' programs, and all they start (an agent's builds and tests), run below
+ * normal priority (on unless turned off): they still use all the time the person leaves unused,
+ * and give way while the person uses the computer.
+ */
+export function lowersAgentPriority(settings: AppSettings | undefined): boolean {
+  return settings?.lowerAgentPriority !== false
+}
+
+/**
+ * Whether the sessions' programs, and all they start, keep to three quarters of the processors,
+ * leaving the rest for the person using the computer (off unless turned on). Below normal priority
+ * alone already lets the person's work go first, with agents getting much more done than on fewer
+ * processors: this is for keeping processors free beyond that. Only Windows keeps them to fewer.
+ */
+export function keepsProcessorsFree(settings: AppSettings | undefined): boolean {
+  return settings?.keepProcessorsFree === true
 }
 
 /** A usable folder path, or undefined. */
@@ -504,6 +530,8 @@ export function updateSettings(
     installUpdatesOnQuit?: boolean
     compactIdleClaude?: boolean
     claudePromptSuggestions?: boolean
+    lowerAgentPriority?: boolean
+    keepProcessorsFree?: boolean
     notifyFinished?: boolean | 'sound'
     terminalClipboardWrites?: boolean
     terminalYenBackslash?: boolean
@@ -628,6 +656,14 @@ export function updateSettings(
   if ('claudePromptSuggestions' in patch) {
     if (patch.claudePromptSuggestions === false) next.claudePromptSuggestions = false
     else delete next.claudePromptSuggestions
+  }
+  if ('lowerAgentPriority' in patch) {
+    if (patch.lowerAgentPriority === false) next.lowerAgentPriority = false
+    else delete next.lowerAgentPriority
+  }
+  if ('keepProcessorsFree' in patch) {
+    if (patch.keepProcessorsFree === true) next.keepProcessorsFree = true
+    else delete next.keepProcessorsFree
   }
   if ('keepAwake' in patch) {
     if (isKeepAwakeMode(patch.keepAwake) && patch.keepAwake !== DEFAULT_KEEP_AWAKE) next.keepAwake = patch.keepAwake
@@ -912,6 +948,8 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
   if (r.compactIdleClaude === false) settings.compactIdleClaude = false
   if (r.claudePromptSuggestions === false) settings.claudePromptSuggestions = false
+  if (r.lowerAgentPriority === false) settings.lowerAgentPriority = false
+  if (r.keepProcessorsFree === true) settings.keepProcessorsFree = true
   const shell = cleanCommand(r.shell)
   if (shell) settings.shell = shell
   const worktreeFolder = cleanFolder(r.worktreeFolder)

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {
   acpAgentArgs,
   acpCarriesPermission,
+  acpLiveChange,
   acpSessionConfig,
   acpSetConfigLine,
   acpApproval,
@@ -37,7 +38,7 @@ const PERMISSION =
 const REPLY = '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"done"}}}}'
 const TURN_DONE = '{"jsonrpc":"2.0","result":{"stopReason":"end_turn","usage":{"inputTokens":13441,"outputTokens":757}},"id":2}'
 const OTHER_REQUEST = '{"jsonrpc":"2.0","method":"fs/read_text_file","params":{"sessionId":"s-1","path":"/w/a.txt"},"id":8}'
-const NOISE = '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"available_commands_update","availableCommands":[]}}}'
+const NOISE = '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"available_modes_update","availableModes":[]}}}'
 
 const one = (line: string): AcpEvent => {
   const events = parseAcpLine(line)
@@ -69,6 +70,17 @@ test('reads the title the agent gives its conversation', () => {
   const line = (update: object) => JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's-1', update } })
   assert.deepEqual(one(line({ sessionUpdate: 'session_info_update', title: 'Login form tests' })), { kind: 'update', sessionId: 's-1', update: { type: 'title', title: 'Login form tests' } })
   assert.deepEqual(parseAcpLine(line({ sessionUpdate: 'session_info_update', title: null })), [])
+})
+
+test('reads the slash commands the agent takes, with or without a slash, once each', () => {
+  const line = (availableCommands: unknown) => JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's-1', update: { sessionUpdate: 'available_commands_update', availableCommands } } })
+  assert.deepEqual(
+    one(line([{ name: '/compact', description: 'Summarize the conversation', input: { hint: 'focus' } }, { name: 'review' }, { name: 'review', description: 'again' }, { name: 'two words' }, { name: '' }, 'x', { description: 'no name' }])),
+    { kind: 'update', sessionId: 's-1', update: { type: 'commands', commands: [{ name: 'compact', description: 'Summarize the conversation' }, { name: 'review' }] } },
+  )
+  // An empty list is the agent taking them all back.
+  assert.deepEqual(one(line([])), { kind: 'update', sessionId: 's-1', update: { type: 'commands', commands: [] } })
+  assert.deepEqual(one(line('nope')), { kind: 'update', sessionId: 's-1', update: { type: 'commands', commands: [] } })
 })
 
 test('skips what it cannot read, and what the app has no use for', () => {
@@ -155,6 +167,24 @@ test('which permission modes a chat run over ACP can carry', () => {
   assert.equal(acpCarriesPermission('claude', 'plan'), true)
 })
 
+test('a running ACP chat takes a new model, effort or mode at once where it can, and is started again where not', () => {
+  // Antigravity: config options and session modes, as it is given them as it opens.
+  assert.deepEqual(acpLiveChange('antigravity', { model: 'a' }, { model: 'b', effort: 'low' }), {
+    config: [{ configId: 'model', value: 'b' }, { configId: 'thought_level', value: 'low' }],
+  })
+  assert.deepEqual(acpLiveChange('antigravity', { permission: 'plan' }, { permission: 'acceptEdits' }), { config: [], mode: 'accept-edits' })
+  assert.deepEqual(acpLiveChange('antigravity', { permission: 'auto' }, {}), { config: [], mode: 'default' })
+  assert.deepEqual(acpLiveChange('antigravity', undefined, { permission: 'plan', model: 'm' }), { config: [{ configId: 'model', value: 'm' }], mode: 'plan' })
+  // Never asking is a start flag; a cleared model or effort has no name to set.
+  assert.equal(acpLiveChange('antigravity', {}, { permission: 'bypassPermissions' }), null)
+  assert.equal(acpLiveChange('antigravity', { permission: 'bypassPermissions' }, { permission: 'plan' }), null)
+  assert.equal(acpLiveChange('antigravity', { model: 'a' }, {}), null)
+  assert.equal(acpLiveChange('antigravity', { effort: 'low' }, {}), null)
+  // Grok Build takes them as flags only.
+  assert.equal(acpLiveChange('grok', { model: 'a' }, { model: 'b' }), null)
+  assert.equal(acpLiveChange('claude', { model: 'a' }, { model: 'b' }), null)
+})
+
 test('the model and effort an ACP chat sets once its session is open', () => {
   // Antigravity CLI 1.5.20: the config options model and thought_level, set by session/set_config_option.
   assert.deepEqual(acpSessionConfig('antigravity'), [])
@@ -182,6 +212,27 @@ test('a chat that cannot carry a permission mode starts without it; a terminal k
   assert.deepEqual(started({ model: 'grok-4.7', permission: 'acceptEdits' }, 'chat'), [{ model: 'grok-4.7' }, undefined])
   assert.deepEqual(started({ permission: 'bypassPermissions' }, 'chat'), [{ permission: 'bypassPermissions' }, 'bypassPermissions'])
   assert.deepEqual(started({ permission: 'plan' }, 'terminal'), [{ permission: 'plan' }, 'plan'])
+})
+
+// Lines as Grok Build 1.0.98's `grok agent stdio` wrote them (an image file read; an image made), cut down.
+const IMAGE_READ =
+  '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_r","status":"completed","content":[{"type":"content","content":{"type":"image","data":"AAAA","mimeType":"image/jpeg"}}],"rawOutput":{"type":"ReadFile"}}}}'
+const IMAGE_MADE =
+  '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_g","status":"completed","content":[{"type":"content","content":{"type":"text","text":"{\\"path\\":\\"C:\\\\\\\\grok\\\\\\\\sessions\\\\\\\\p\\\\\\\\01a0-0001\\\\\\\\images\\\\\\\\1.jpg\\"}"}}],"rawOutput":{"type":"ImageGen","path":"C:\\\\grok\\\\sessions\\\\p\\\\01a0-0001\\\\images\\\\1.jpg","filename":"1.jpg"}}}}'
+
+test('a tool’s images are read: the data of an image file read, and the file an image made was saved to', () => {
+  const read = one(IMAGE_READ)
+  assert.ok(read.kind === 'update' && read.update.type === 'tool-call')
+  assert.deepEqual(read.update.images, ['data:image/jpeg;base64,AAAA'])
+  assert.equal(read.update.imageFiles, undefined)
+  const made = one(IMAGE_MADE)
+  assert.ok(made.kind === 'update' && made.update.type === 'tool-call')
+  assert.deepEqual(made.update.imageFiles, ['C:\\grok\\sessions\\p\\01a0-0001\\images\\1.jpg'])
+  assert.equal(made.update.images, undefined)
+  // Another tool's output that merely has a path is not an image made.
+  const other = one(IMAGE_MADE.replace('"type":"ImageGen"', '"type":"WriteFile"'))
+  assert.ok(other.kind === 'update' && other.update.type === 'tool-call')
+  assert.equal(other.update.imageFiles, undefined)
 })
 
 test('an error’s detail is added to its message, once', () => {

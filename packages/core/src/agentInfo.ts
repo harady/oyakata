@@ -33,6 +33,9 @@ export interface AgentInfo {
   effort?: string
   /** One of the vendor's permission choices (`permissionChoices`). */
   permission?: string
+  /** What the running Codex server accepted, apart from the selection for a future turn. */
+  codexActivePermission?: string
+  codexNextPermission?: string | null
   fast?: boolean
   context?: ContextUsage
   /** What the agent calls its conversation (an ACP agent names it as it goes). */
@@ -162,10 +165,10 @@ export function claudePermissionFromHook(mode: string | undefined): string | und
 }
 
 /** Codex's approval and sandbox policies, as one of its presets (`permissionChoices`). */
-function codexPreset(approval: string | undefined, sandbox: string | undefined): string | undefined {
-  if (sandbox === 'read-only' && approval === 'on-request') return 'read-only'
-  if (sandbox === 'workspace-write' && approval === 'on-request') return 'workspace-write'
-  if (sandbox === 'danger-full-access' && approval === 'never') return 'full-access'
+export function codexPreset(approval: unknown, sandbox: unknown): string | undefined {
+  if ((sandbox === 'read-only' || sandbox === 'readOnly') && approval === 'on-request') return 'read-only'
+  if ((sandbox === 'workspace-write' || sandbox === 'workspaceWrite') && approval === 'on-request') return 'workspace-write'
+  if ((sandbox === 'danger-full-access' || sandbox === 'dangerFullAccess') && approval === 'never') return 'full-access'
   return undefined
 }
 

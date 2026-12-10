@@ -9,6 +9,7 @@ import {
   codexServerDeclineLine,
   codexServerStatusEvent,
   codexThreadOptions,
+  codexThreadAtRest,
   codexUserInput,
   nextStatus,
   parseCodexServerLine,
@@ -252,4 +253,14 @@ test('only what a turn takes is passed on', () => {
   })
   assert.deepEqual(cleanCodexTurnOverrides({ approvalPolicy: 'whatever', sandboxPolicy: { type: 'externalSandbox' }, effort: 'Hi there' }), {})
   assert.deepEqual(cleanCodexTurnOverrides(null), {})
+})
+
+test('a conversation stopped by an error is at rest, as an idle one is', () => {
+  // Codex keeps systemError after a turn fails (a usage limit) until the next turn starts.
+  assert.equal(codexThreadAtRest({ type: 'idle' }), true)
+  assert.equal(codexThreadAtRest({ type: 'systemError' }), true)
+  assert.equal(codexThreadAtRest({ type: 'active', activeFlags: [] }), false)
+  assert.equal(codexThreadAtRest({ type: 'notLoaded' }), false)
+  assert.equal(codexThreadAtRest(undefined), false)
+  assert.equal(codexThreadAtRest('idle'), false)
 })

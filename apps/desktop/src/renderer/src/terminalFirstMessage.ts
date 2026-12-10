@@ -94,7 +94,7 @@ export function sendWhenReady(
       // given up, and counts from when the tab is shown.
       if (isHeld(sessionId) || (e && untrusted.has(sessionId)) || (turnCome && !d?.opened)) m.since = now
       if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || endedForGood(sessionId, e)) {
-        d?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the first message: the agent did not get ready')}]\x1b[0m\r\n`)
+        d?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the first message: the agent did not get ready. Once it is ready, type the message here')}]\x1b[0m\r\n`)
         finish(false)
         return
       }

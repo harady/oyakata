@@ -30,6 +30,13 @@ const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
 const historyFile = join(userData, 'history.json')
 const SESSION = '0a0b0c0d-2222-7222-8333-944455566677'
+// Grok Build keeps the images it makes in its own folder; this one stands in for it.
+const grokHome = join(userData, 'grok-home')
+const madeFolder = join(grokHome, 'sessions', 'C%3A%5Cwork', '0a0b0c0d-3333-7333-8444-055566677788', 'images')
+mkdirSync(madeFolder, { recursive: true })
+const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+const madeImage = join(madeFolder, '1.jpg')
+writeFileSync(madeImage, Buffer.from(PIXEL, 'base64'))
 
 const fake = join(userData, 'fake-agy.mjs')
 writeFileSync(
@@ -65,7 +72,10 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
     rest = rest.slice(i + 1)
     appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
     if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
-    else if (m.method === 'session/new') out({ id: m.id, result: { sessionId: '${SESSION}' } })
+    else if (m.method === 'session/new') {
+      out({ id: m.id, result: { sessionId: '${SESSION}' } })
+      update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: '/review', description: 'Review the changes' }] })
+    }
     else if (m.method === 'session/set_mode' || m.method === 'session/set_config_option') out({ id: m.id, result: {} })
     else if (m.method === 'session/load') {
       for (const h of history) update({ sessionUpdate: h.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk', content: { type: 'text', text: h.text } })
@@ -76,17 +86,25 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
         held = null
       }
     } else if (m.method === 'session/prompt') {
-      const text = m.params.prompt.filter((p) => p.type === 'text').map((p) => p.text).join('')
+      // A file the agent can not take as a picture is named on a line above the words: only the last line is the message.
+      const text = m.params.prompt.filter((p) => p.type === 'text').map((p) => p.text).join('').split('\\n').pop()
       remember('user', text)
       update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Thinking' } })
       if (text === 'run') {
         update({ sessionUpdate: 'tool_call', toolCallId: 'call_1', status: 'pending', kind: 'execute', title: 'echo hi > c.txt' })
         asked.set(50, m.id)
         out({ id: 50, method: 'session/request_permission', params: { sessionId: '${SESSION}', toolCall: { toolCallId: 'call_1', kind: 'execute', title: 'echo hi > c.txt', rawInput: { CommandLine: 'echo hi > c.txt' } }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } })
+      } else if (text === 'draw') {
+        // An image file read (its data comes back), and an image made (the file it was saved to).
+        update({ sessionUpdate: 'tool_call', toolCallId: 'call_read', status: 'pending', kind: 'read', title: 'read_file' })
+        update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_read', status: 'completed', content: [{ type: 'content', content: { type: 'image', data: ${JSON.stringify(PIXEL)}, mimeType: 'image/png' } }] })
+        update({ sessionUpdate: 'tool_call', toolCallId: 'call_made', status: 'pending', kind: 'other', title: 'image_gen' })
+        update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_made', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: '{"path":"made"}' } }], rawOutput: { type: 'ImageGen', path: ${JSON.stringify(madeImage)}, filename: '1.jpg' } })
+        await reply(m.id, 'Drew it.')
       } else if (text === 'refuse') {
         out({ id: m.id, error: { code: -32603, message: 'Internal error', data: 'API error (status 403 Forbidden): permission-denied' } })
-      } else if (text === 'slow') {
-        update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Thinking for a long while' } })
+      } else if (text.startsWith('slow ')) {
+        update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Thinking about ' + text } })
         const promptId = m.id
         const timer = setTimeout(() => {}, 600_000)
         held = { stop: () => (clearTimeout(timer), out({ id: promptId, result: { stopReason: 'cancelled' } })) }
@@ -136,7 +154,7 @@ const until = async (fn, ms = 15000) => {
 }
 const sent = () => (existsSync(sentLog) ? readFileSync(sentLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
 const launch = () =>
-  electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+  electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, GROK_HOME: grokHome, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
 const idle = (page) => until(async () => (await page.locator('.composer .stop').count()) === 0)
 
 let app = await launch()
@@ -162,6 +180,14 @@ try {
 
   const box = page.locator('.composer textarea')
   const list = page.locator('.chat-list')
+  // The slash commands the agent says it takes are in the list, with the app's own.
+  await box.fill('/')
+  const commandList = page.getByRole('listbox', { name: 'Commands and skills' })
+  check('the commands the agent takes are listed when typing a slash', await until(async () => {
+    const shown = await commandList.innerText().catch(() => '')
+    return shown.includes('/compact') && shown.includes('Summarize the conversation so far') && shown.includes('/review')
+  }), await commandList.innerText().catch(() => 'no list'))
+  await box.fill('')
   await box.fill('hello')
   await box.press('Enter')
   check('a message goes as a prompt', await until(() => sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'hello'))))
@@ -182,6 +208,23 @@ try {
   check('the tool call shows, and the reply', await until(async () => (await list.innerText()).includes('Ran it: allow.')))
   await idle(page)
 
+  // The images a tool gave show in the chat: the one it read from the app's own copy, the one it made from the file it was saved to.
+  await box.fill('draw')
+  await box.press('Enter')
+  const thumbs = list.locator('.row-images .row-image')
+  check('the images a tool gave show in the chat', await until(async () => (await thumbs.count()) >= 2), String(await thumbs.count()))
+  const sources = []
+  for (let i = 0; i < 2; i++) {
+    await thumbs.nth(i).click()
+    const big = page.locator('.image-viewer img').first()
+    await big.waitFor()
+    sources.push(await big.getAttribute('src'))
+    check(`image ${i + 1} loads when opened`, await until(async () => big.evaluate((el) => el.complete && el.naturalWidth > 0)))
+    await page.keyboard.press('Escape')
+    await page.locator('.image-viewer').waitFor({ state: 'detached' })
+  }
+  check('one from the app’s own copy, one from the file the agent saved', sources.some((s) => s?.startsWith('oyakata-image://chat/')) && sources.some((s) => s?.startsWith('oyakata-image://grok/')), JSON.stringify(sources))
+  await idle(page)
   await box.fill('refuse')
   await box.press('Enter')
   check('a refused turn shows the reason, not only "Internal error"', await until(async () => (await list.innerText()).includes('permission-denied')), await list.innerText())
@@ -193,9 +236,13 @@ try {
   await page.waitForTimeout(9000)
   check('and is not marked as not delivered', (await page.getByText('Not delivered?').count()) === 0 && (await page.locator('.chat-user', { hasText: 'after refusal' }).count()) === 1)
 
-  await box.fill('slow')
-  await box.press('Enter')
-  check('a long reply shows as it comes', await until(async () => (await list.innerText()).includes('Thinking for a long while')))
+  const startLongTurn = async (label) => {
+    const prompt = 'slow ' + label
+    await box.fill(prompt)
+    await box.press('Enter')
+    check('the long reply is visible for ' + label, await until(async () => (await list.innerText()).includes('Thinking about ' + prompt)))
+  }
+  await startLongTurn('cancel')
   await page.locator('.composer .stop').click()
   check('Stop cancels the turn', await until(() => sent().some((m) => m.method === 'session/cancel' && m.params.sessionId === SESSION)))
   check('which shows as interrupted', await until(async () => (await list.innerText()).includes('Interrupted')))
@@ -219,9 +266,7 @@ try {
   check('and names the file instead', (withPicture()?.params.prompt ?? []).some((p) => /\.png/i.test(p.text ?? '')))
   await idle(page)
   // A message typed while a turn runs is kept by the app: it can be cancelled, and goes when the turn ends.
-  await box.fill('slow')
-  await box.press('Enter')
-  await until(async () => (await list.innerText()).includes('Thinking for a long while'))
+  await startLongTurn('edit')
   const queuedCards = page.locator('.chat-sent-card')
   await box.fill('dropme')
   await box.press('Enter')
@@ -229,15 +274,99 @@ try {
   check('and is not sent to the agent yet', !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'dropme')))
   await queuedCards.filter({ hasText: 'dropme' }).locator('button[aria-label="Cancel queued message"]').click()
   check('cancelling it takes it away', await until(async () => (await queuedCards.filter({ hasText: 'dropme' }).count()) === 0))
-  await box.fill('next')
+  await box.fill('later')
   await box.press('Enter')
-  await queuedCards.filter({ hasText: 'next' }).waitFor()
-  await queuedCards.filter({ hasText: 'next' }).locator('.chat-sent-now').click()
+  await box.fill('next draft')
+  await box.press('Enter')
+  const secondCard = queuedCards.filter({ hasText: 'next draft' })
+  await secondCard.getByRole('button', { name: 'Move queued message up' }).click()
+  check('the moved message is now first', (await queuedCards.first().locator('.chat-sent-text').innerText()) === 'next draft')
+  await secondCard.getByRole('button', { name: 'Edit', exact: true }).click()
+  await queuedCards.first().getByRole('textbox').fill('next')
+  await queuedCards.first().getByRole('button', { name: 'Save' }).click()
+  await queuedCards.first().locator('.chat-sent-now').click()
   check('Send now stops the turn', await until(() => sent().filter((m) => m.method === 'session/cancel').length >= 2))
-  check('and the queued message goes once the turn has ended', await until(() => sent().filter((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'next')).length === 1))
-  check('a cancelled message never goes', !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'dropme')))
-  check('and the agent answers the queued one', await until(async () => (await list.innerText()).includes('Got it: next.')))
+  check('the agent answers the edited messages in display order', await until(async () => {
+    const transcript = await list.innerText()
+    const first = transcript.indexOf('Got it: next.')
+    return first >= 0 && transcript.indexOf('Got it: later.') > first
+  }))
+  const queuedPrompts = sent().filter((m) => m.method === 'session/prompt').flatMap((m) => m.params.prompt.map((p) => p.text))
+    .filter((text) => ['dropme', 'next draft', 'next', 'later'].includes(text))
+  check('only the saved texts go, once each in the chosen order', JSON.stringify(queuedPrompts) === JSON.stringify(['next', 'later']), JSON.stringify(queuedPrompts))
+  check('Send now hides the interruption and marks the message as sent now',
+    (await list.locator('.chat-notice', { hasText: 'Interrupted' }).count()) === 1 &&
+    (await list.locator('.chat-user.sent-now', { hasText: 'next' }).count()) === 1)
   await idle(page)
+
+  // Two messages queued mid-turn go one turn at a time, and a mid-turn attachment queues without splitting the reply.
+  await startLongTurn('sequence')
+  await box.fill('queued one')
+  await box.press('Enter')
+  await box.fill('queued two')
+  await box.press('Enter')
+  await queuedCards.filter({ hasText: 'queued two' }).waitFor()
+  check('multiple mid-turn text messages stay queued until the turn ends',
+    !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'queued one' || p.text === 'queued two')))
+  await page.locator('.composer .stop').click()
+  await until(() => sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'queued one')))
+  await until(async () => (await list.innerText()).includes('Got it: queued one.'))
+  // Second queued message must not start before the first finishes.
+  await until(async () => (await list.innerText()).includes('Got it: queued two.'))
+  const orderText = await list.innerText()
+  const q1At = orderText.indexOf('queued one')
+  const r1At = orderText.indexOf('Got it: queued one.')
+  const q2At = orderText.indexOf('queued two')
+  const r2At = orderText.indexOf('Got it: queued two.')
+  check('multiple queued messages run in turn order without overlapping',
+    q1At >= 0 && q1At < r1At && r1At < q2At && q2At < r2At, orderText.slice(-300))
+  await idle(page)
+
+  // A message with an image attached mid-turn queues behind the running turn instead of splitting it.
+  await startLongTurn('attachment')
+  await page.evaluate((b64) => {
+    const dt = new DataTransfer()
+    dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'mid.png', { type: 'image/png' }))
+    document.querySelector('.composer textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+  }, PIXEL)
+  await page.locator('.composer-attachments .attachment img').waitFor({ timeout: 5000 })
+  await box.fill('attached mid-turn')
+  await box.press('Enter')
+  await queuedCards.filter({ hasText: 'attached mid-turn' }).waitFor()
+  check('a mid-turn message with an attachment shows as queued and does not send yet',
+    !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'attached mid-turn')) &&
+    (await list.locator('.chat-user', { hasText: 'attached mid-turn' }).count()) === 0)
+  await queuedCards.filter({ hasText: 'attached mid-turn' }).locator('.chat-sent-now').click()
+  check('Send now on a queued attachment message runs it next and gets its reply',
+    await until(async () => (await list.innerText()).includes('Got it: attached mid-turn.')))
+  check('the attachment message sent now is marked Sent now without showing Interrupted',
+    (await list.locator('.chat-notice', { hasText: 'Interrupted' }).count()) === 2 &&
+    (await list.locator('.chat-user.sent-now', { hasText: 'attached mid-turn' }).count()) === 1)
+  await idle(page)
+
+  // Options changed in a turn: a mode the agent takes as it runs goes at once; never asking, a flag
+  // it starts with, waits for the turn to end. Neither stops the turn.
+  const runsBefore = runs().length
+  const cancels = () => sent().filter((m) => m.method === 'session/cancel').length
+  const cancelsBefore = cancels()
+  await startLongTurn('options')
+  const permissionChip = page.locator('.pane .permission-chip')
+  await permissionChip.click()
+  await page.locator('.options-menu').getByRole('menuitemradio', { name: /Accept edits/ }).click()
+  check('a mode chosen in a turn goes to the agent at once', await until(() => sent().some((m) => m.method === 'session/set_mode' && m.params.modeId === 'accept-edits')), JSON.stringify(sent().slice(-3)))
+  await permissionChip.click()
+  await page.locator('.options-menu').getByRole('menuitemradio', { name: /Bypass permissions/ }).click()
+  await page.waitForTimeout(1500)
+  check('never asking, chosen in a turn, starts nothing again yet', runs().length === runsBefore && cancels() === cancelsBefore, JSON.stringify(runs().slice(runsBefore)))
+  // A message kept meanwhile goes as the turn ends, before it is started again.
+  await box.fill('kept')
+  await box.press('Enter')
+  await page.locator('.chat-sent-card', { hasText: 'kept' }).waitFor()
+  await page.locator('.composer .stop').click()
+  check('a message kept in that turn still goes to the agent', await until(async () => (await list.innerText()).includes('Got it: kept.')), JSON.stringify(sent().slice(-4).map((m) => m.method)))
+  check('once the turn has ended, it starts again never asking', await until(() => runs().slice(runsBefore).some((a) => a[0] === 'acp' && a.includes('--dangerously-skip-permissions'))), JSON.stringify(runs().slice(runsBefore)))
+  check('and goes on with its conversation', await until(() => sent().filter((m) => m.method === 'session/load' && m.params.sessionId === SESSION).length >= 1))
+  check('its status is done again', await idle(page))
 
   // From the New session page, Antigravity starts as a chat with no terminal too.
   await page.getByRole('button', { name: '＋ New session', exact: true }).click()
@@ -272,6 +401,15 @@ try {
   await page.waitForSelector('.chat', { timeout: 40000 })
   check('started again, it loads its session', await until(() => sent().some((m) => m.method === 'session/load' && m.params.sessionId === SESSION)))
   check('and the chat shows what came before', await until(async () => (await page.locator('.chat-list').innerText()).includes('This reply came in chunks.')), await page.locator('.chat-list').innerText().catch(() => ''))
+  const reloadedText = await page.locator('.chat-list').innerText()
+  const rq1 = reloadedText.indexOf('queued one')
+  const rr1 = reloadedText.indexOf('Got it: queued one.')
+  const rq2 = reloadedText.indexOf('queued two')
+  const rr2 = reloadedText.indexOf('Got it: queued two.')
+  const ra = reloadedText.indexOf('attached mid-turn')
+  const rra = reloadedText.indexOf('Got it: attached mid-turn.')
+  check('reopening preserves the exact order of mid-turn queued and attached messages',
+    rq1 >= 0 && rq1 < rr1 && rr1 < rq2 && rq2 < rr2 && rr2 < ra && ra < rra)
 } finally {
   await app.close().catch(() => {})
 }

@@ -49,6 +49,7 @@ import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from 
 import { stopWatchingCodexSession } from './codexSessions'
 import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
+import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
 import { delegated, noteStatus, startAttention } from './attention'
 import { handleCli, installCli, installGuidePlugin } from './cli'
@@ -138,6 +139,19 @@ import {
 app.setName(productName)
 if (process.env.OYAKATA_USER_DATA) app.setPath('userData', process.env.OYAKATA_USER_DATA)
 else if (isDevBuild) app.setPath('userData', join(app.getPath('appData'), devDataFolderName(app.getAppPath())))
+// A proxy named in the environment (as a company's often is on Windows, where Electron reads only the
+// system's settings): the app's own network use goes by it too. A switch given on the command line wins.
+const envProxy = app.commandLine.hasSwitch('proxy-server') ? null : proxyFromEnv(process.env)
+if (envProxy) {
+  app.commandLine.appendSwitch('proxy-server', envProxy.server)
+  if (envProxy.bypass) app.commandLine.appendSwitch('proxy-bypass-list', envProxy.bypass)
+  const { login } = envProxy
+  if (login) app.on('login', (event, _contents, _details, auth, callback) => {
+    if (!auth.isProxy) return
+    event.preventDefault()
+    callback(login.username, login.password)
+  })
+}
 const draftAttachments = new DraftAttachments(app.getPath('userData'))
 const launchResume = claudeResumeArg(process.argv.slice(process.defaultApp ? 2 : 1))
 const isFirstInstance = app.requestSingleInstanceLock(launchResume ? { claudeResume: launchResume.id ?? '' } : {})
@@ -351,6 +365,8 @@ app.whenReady().then(async () => {
       }
     },
     permission: (sessionId, body, reply, gone) => {
+      // A chat-only Codex gets its decision through JSON-RPC. Let its hook return immediately.
+      if (isCodexServerSession(sessionId)) return false
       // Codex shows its own prompt only once the hook has answered, so it is held only while
       // a chat shows the session (see setChatsShown); otherwise it is answered at once with no decision.
       if (codexSessions.has(sessionId)) return holdApproval(sessionId, body, reply, gone, { waitsForChat: true })
@@ -524,7 +540,7 @@ app.whenReady().then(async () => {
         const asked = pendingApprovals().find((r) => r.id === id)
         const ok = answerApproval(id, answer)
         // Answered from the phone: the session's status takes it, as from the app's chat.
-        if (ok && asked) ptys.get(asked.sessionId)?.approvalAnswered()
+        if (ok && asked && !pendingApprovals().some((r) => r.sessionId === asked.sessionId)) ptys.get(asked.sessionId)?.approvalAnswered()
         return ok
       },
       chatsShown: (deviceId, ids) => {
