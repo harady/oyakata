@@ -148,6 +148,7 @@ import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
+import { askAside } from './sideQuestion'
 import { useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
@@ -1412,6 +1413,7 @@ export function App() {
       if (url) openPage(url)
     },
     jump: () => setOverlay('jump'),
+    sideQuestion: shownSession && !shownSession.draft ? () => askAside(shownSession.id) : undefined,
     annotateBrowser: shownHere && isWebTab(shownHere)
       ? () => void togglePagePick(webTabPage(shownHere), pageNotesSending.add)
       : undefined,

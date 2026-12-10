@@ -5,6 +5,7 @@ import {
   keysForPlatform,
   appendChatQuote,
   codexGoalCommand,
+  formatChatQuote,
   isCodexCompactCommand,
   isCodexPlanCommand,
   isNetworkPath,
@@ -36,6 +37,7 @@ import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { t } from './i18n'
 import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
 import { useAgentInfo } from './agents'
+import { SIDE_HISTORY_MAX, SIDE_QUESTION_EVENT, type SideQuestionRequest } from './sideQuestion'
 import { changeHeld, heldOf, type HeldMessage } from './heldMessages'
 import { QueuedMessageRows } from './queuedMessageRows'
 import { recordSteer } from './steers'
@@ -164,19 +166,48 @@ export function Composer(props: {
     if (sideRequest.current) chatTerminal().cancelCodexSideQuestion?.(session.id, sideRequest.current)
     sideRequest.current = null
   }, [session.id])
+  // The answers given so far, to step back through (kept while the chat is shown, and when the frame
+  // is closed and opened again), and which of them is shown (none: the latest).
+  const [sideHistory, setSideHistory] = useState<{ question: string; answer: string }[]>([])
+  const [sideBack, setSideBack] = useState<number | null>(null)
   useEffect(() => {
     setSideOpen(false)
     setSideText('')
     setSideReply(undefined)
     setSidePending(false)
+    setSideHistory([])
+    setSideBack(null)
     return cancelSide
   }, [session.vendorSessionId, cancelSide])
+  // The shortcut and the offer beside a selected reply open the frame (see sideQuestion.ts), or say there is none.
+  const sideAvailable = useRef(false)
+  sideAvailable.current = localSide
+  useEffect(() => {
+    const open = (e: Event) => {
+      const { sessionId, quote } = (e as CustomEvent<SideQuestionRequest>).detail
+      if (sessionId !== session.id) return
+      if (!sideAvailable.current) {
+        setSideError('A side question is not available with this agent.')
+        setTimeout(() => setSideError((now) => (now === 'A side question is not available with this agent.' ? undefined : now)), 5000)
+        return
+      }
+      setSideError(undefined)
+      setSideOpen(true)
+      if (quote) setSideText(formatChatQuote(quote))
+      setSideBack(null)
+      requestAnimationFrame(() => sideBox.current?.focus())
+    }
+    window.addEventListener(SIDE_QUESTION_EVENT, open)
+    return () => window.removeEventListener(SIDE_QUESTION_EVENT, open)
+  }, [session.id])
+  const sideBox = useRef<HTMLTextAreaElement>(null)
 
   const askSide = async (question: string) => {
     if (!askCodexSideQuestion || !question.trim() || sideRequest.current) return
     const id = crypto.randomUUID()
     sideRequest.current = id
     setSideReply(undefined)
+    setSideBack(null)
     setSidePending(true)
     let reply: CodexSideReply
     try {
@@ -188,6 +219,7 @@ export function Composer(props: {
     sideRequest.current = null
     setSidePending(false)
     setSideReply(reply)
+    if (reply.ok) setSideHistory((now) => [...now, { question, answer: reply.answer }].slice(-SIDE_HISTORY_MAX))
   }
   const closeSide = () => {
     cancelSide()
@@ -195,7 +227,16 @@ export function Composer(props: {
     setSideText('')
     setSideReply(undefined)
     setSidePending(false)
+    setSideBack(null)
     ref.current?.focus()
+  }
+  // The answer shown: one stepped back to, or the one just given.
+  const sidePast = sideBack !== null ? sideHistory[sideBack] : undefined
+  const sideShownAt = sideBack ?? (sideReply?.ok ? sideHistory.length - 1 : sideHistory.length)
+  const stepSide = (delta: -1 | 1) => {
+    const to = sideShownAt + delta
+    if (to < 0 || to >= sideHistory.length) return
+    setSideBack(to === sideHistory.length - 1 && sideReply?.ok ? null : to)
   }
   const followUps = useCodexFollowUps(session.id, codex)
   const [followUpError, setFollowUpError] = useState(false)
@@ -756,9 +797,20 @@ export function Composer(props: {
           event.stopPropagation()
           closeSide()
         }}>
-          <header><strong>{t('Side question')}</strong><button type="button" className="mini" aria-label={t('Close side question')} title={t('Close side question')} onClick={closeSide}>×</button></header>
+          <header>
+            <strong>{t('Side question')}</strong>
+            {sideHistory.length > 1 && (
+              <span className="side-pager">
+                <button type="button" className="mini" aria-label={t('Previous answer')} title={t('Previous answer')} disabled={sideShownAt <= 0} onClick={() => stepSide(-1)}>‹</button>
+                <span aria-live="polite">{Math.min(sideShownAt + 1, sideHistory.length)} / {sideHistory.length}</span>
+                <button type="button" className="mini" aria-label={t('Next answer')} title={t('Next answer')} disabled={sideShownAt >= sideHistory.length - 1} onClick={() => stepSide(1)}>›</button>
+              </span>
+            )}
+            <button type="button" className="mini" aria-label={t('Close side question')} title={t('Close side question')} onClick={closeSide}>×</button>
+          </header>
           <form onSubmit={(event) => { event.preventDefault(); void askSide(sideText) }}>
             <textarea
+              ref={sideBox}
               aria-label={t('Ask a side question')}
               autoFocus
               rows={2}
@@ -775,7 +827,30 @@ export function Composer(props: {
             <button type="submit" className="primary" disabled={sidePending || !sideText.trim()}>{t('Ask')}</button>
           </form>
           {sidePending && <p role="status">{t('Answering the side question…')}</p>}
-          {sideReply?.ok && <MessageText text={sideReply.answer} />}
+          {sidePast && <p className="side-asked">{sidePast.question}</p>}
+          {(sidePast || sideReply?.ok) && (() => {
+            const shown = sidePast ?? sideHistory[sideHistory.length - 1]
+            if (!shown) return null
+            return (
+              <>
+                <MessageText text={shown.answer} />
+                <div className="side-actions">
+                  <CopyTextButton label="Copy answer" read={() => shown.answer} />
+                  <button
+                    type="button"
+                    className="mini"
+                    title={t('Put the question and its answer in the message box, to read over and send')}
+                    onClick={() => {
+                      props.addQuote.current?.(formatChatQuote(`${shown.question}\n\n${shown.answer}`))
+                      closeSide()
+                    }}
+                  >
+                    {t('Put in the message box')}
+                  </button>
+                </div>
+              </>
+            )
+          })()}
           {sideReply && !sideReply.ok && (
             <p role="alert">{t(sideReply.error === 'not-ready'
               ? (session.vendor === 'claude' ? 'Wait for Claude Code to save the conversation, then ask again.' : 'Wait for Codex to save the conversation, then ask again.')

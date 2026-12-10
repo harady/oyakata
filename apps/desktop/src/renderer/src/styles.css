@@ -1274,9 +1274,13 @@ button.p-branch:hover { text-decoration: underline; }
 .side-question header { justify-content: space-between; margin-bottom: 6px; }
 .side-question form textarea { flex: 1; min-width: 0; padding: 6px; resize: vertical; }
 .side-question p { margin: 6px 0; }
+.side-question .side-pager { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; margin-right: 6px; color: var(--muted); }
+.side-question .side-asked { color: var(--muted); white-space: pre-wrap; }
+.side-question .side-actions { display: flex; align-items: center; gap: 6px; }
 .chat-drop { position: absolute; inset: 6px; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--focus); border-radius: 12px; background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--ink); font-weight: 700; pointer-events: none; }
 /* Selected text in a reply offers itself to the message box as a quote. */
-.quote-selection { position: absolute; z-index: 20; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); font-size: 12px; white-space: nowrap; cursor: pointer; box-shadow: 0 4px 14px var(--shadow); }
+.quote-offer { position: absolute; z-index: 20; display: inline-flex; gap: 4px; }
+.quote-selection { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); font-size: 12px; white-space: nowrap; cursor: pointer; box-shadow: 0 4px 14px var(--shadow); }
 .quote-selection:hover { background: var(--field); }
 /* A code block's language and copy button are not part of a quoted reply. */
 .code-head, .code-float { user-select: none; }
