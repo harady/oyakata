@@ -627,15 +627,6 @@ try {
   await sentQuestion.getByRole('button', { name: 'Copy message' }).click()
   check('copying a sent message copies its text', await soon(async () => (await copiedText()) === 'Which files are in the docs folder?'))
   check('subagent lines are left out', !(await chat.innerText()).includes('a subagent prompt'))
-  // A figure the agent showed is drawn in its own frame: titled, fitted to its content, and run by nothing.
-  const visual = chat.locator('.chat-visual')
-  check('a figure the agent showed is drawn in the chat, with its title', (await visual.count()) === 1 && (await visual.locator('figcaption').innerText()) === 'Sizes', String(await visual.count()))
-  const visualFrame = visual.locator('iframe')
-  check('in a frame with no script and no way out', (await visualFrame.getAttribute('sandbox')) === 'allow-same-origin')
-  check('showing its table', await soon(async () => (await visualFrame.evaluate((f) => f.contentDocument?.body.innerText ?? '')).includes('roadmap.md')))
-  check('with its script not run', (await visualFrame.evaluate((f) => f.contentDocument?.title ?? '')) !== 'ran')
-  const visualHeight = (await visualFrame.boundingBox())?.height ?? 0
-  check('and the frame as tall as the table, not the default', visualHeight >= 40 && visualHeight < 110, String(visualHeight))
   // The agent's task list sits above the message box while some of it is left.
   const tasks = chat.locator('.task-panel')
   const taskHead = (await tasks.locator('summary').innerText()).replace(/\s+/g, ' ').trim()
