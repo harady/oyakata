@@ -2,7 +2,7 @@
 // exposes an object of this shape as `window.oyakata`.
 
 import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PullRequestCheck } from '@oyakata/core'
-import type { GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ShortcutKeyChoices, SystemRoom } from '@oyakata/core'
+import type { GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ShortcutKeyChoices, SystemRoom, UpdateChannel } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 import type { ChatOutline } from './chatOutline'
 
@@ -493,6 +493,8 @@ export interface OyakataApi {
   setUpdateFolder(folder: string | null): void
   /** Whether a downloaded update is installed when Oyakata quits. */
   setInstallUpdatesOnQuit(on: boolean): void
+  /** Which releases on GitHub to update to (the Update channel setting). */
+  setUpdateChannel(channel: UpdateChannel): void
   /** Keep the computer awake: always, while agents work, or never. */
   setKeepAwake(mode: KeepAwakeMode): void
   keepAwakeStatus(): Promise<KeepAwakeStatus>

@@ -245,6 +245,12 @@ export interface AppSettings {
    * this computer, before they are released.
    */
   updateFolder?: string
+  /**
+   * Which releases on GitHub to update to: `latest` takes each new version as soon as it is out (a
+   * pre-release there), the default takes only those marked stable after a day's use. Missing means
+   * stable; only `latest` is stored.
+   */
+  updateChannel?: 'latest'
   /** Install a downloaded update when Oyakata quits. Missing means yes; only `false` is stored. */
   installUpdatesOnQuit?: false
   /** Compact a large Claude Code conversation resting near an hour (see compactsAtRest). Missing means yes; only `false` is stored. */
@@ -274,6 +280,13 @@ export interface AppSettings {
 export function notificationDelivery(settings: AppSettings | undefined, reason: 'finished' | 'needs-you'): 'system' | 'sound' | 'unread' {
   const choice = reason === 'finished' ? settings?.notifyFinished : settings?.notifyNeedsYou
   return choice === false ? 'unread' : choice === 'sound' ? 'sound' : 'system'
+}
+
+export type UpdateChannel = 'stable' | 'latest'
+
+/** Which releases the app updates to (stable unless latest is chosen). */
+export function updateChannelOf(settings: AppSettings | undefined): UpdateChannel {
+  return settings?.updateChannel === 'latest' ? 'latest' : 'stable'
 }
 
 /** Whether a downloaded update is installed when Oyakata quits (on unless turned off). */
@@ -529,6 +542,7 @@ export function updateSettings(
     allowSkippingPermissions?: boolean
     agentStatusHooks?: boolean
     installUpdatesOnQuit?: boolean
+    updateChannel?: UpdateChannel
     compactIdleClaude?: boolean
     claudePromptSuggestions?: boolean
     lowerAgentPriority?: boolean
@@ -649,6 +663,10 @@ export function updateSettings(
   if ('installUpdatesOnQuit' in patch) {
     if (patch.installUpdatesOnQuit === false) next.installUpdatesOnQuit = false
     else delete next.installUpdatesOnQuit
+  }
+  if ('updateChannel' in patch) {
+    if (patch.updateChannel === 'latest') next.updateChannel = 'latest'
+    else delete next.updateChannel
   }
   if ('compactIdleClaude' in patch) {
     if (patch.compactIdleClaude === false) next.compactIdleClaude = false
@@ -947,6 +965,7 @@ export function parseSettings(raw: unknown): AppSettings {
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
+  if (r.updateChannel === 'latest') settings.updateChannel = 'latest'
   if (r.compactIdleClaude === false) settings.compactIdleClaude = false
   if (r.claudePromptSuggestions === false) settings.claudePromptSuggestions = false
   if (r.lowerAgentPriority === false) settings.lowerAgentPriority = false

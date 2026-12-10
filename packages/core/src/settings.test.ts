@@ -18,6 +18,7 @@ import {
   editorWordWrap,
   TERMINAL_FONT_FAMILY_DEFAULT,
   installsUpdatesOnQuit,
+  updateChannelOf,
   compactsIdleClaude,
   suggestsPrompts,
   keepsProcessorsFree,
@@ -208,6 +209,17 @@ test('a downloaded update is installed on quit unless turned off', () => {
   assert.equal(installsUpdatesOnQuit(parseState(JSON.parse(JSON.stringify(off)))!.settings), false)
   const on = updateSettings(off, { installUpdatesOnQuit: true })
   assert.equal('installUpdatesOnQuit' in on.settings!, false, 'the default is not stored')
+})
+
+test('updates come from stable releases unless latest is chosen', () => {
+  const fresh = createInitialState()
+  assert.equal(updateChannelOf(fresh.settings), 'stable', 'settings saved before it was added read as stable')
+  const latest = updateSettings(fresh, { updateChannel: 'latest' })
+  assert.equal(updateChannelOf(parseState(JSON.parse(JSON.stringify(latest)))!.settings), 'latest')
+  const stable = updateSettings(latest, { updateChannel: 'stable' })
+  assert.equal(updateChannelOf(stable.settings), 'stable')
+  assert.equal('updateChannel' in stable.settings!, false, 'the default is not stored')
+  assert.equal(updateChannelOf(parseState(JSON.parse(JSON.stringify({ ...fresh, settings: { updateChannel: 'beta' } })))!.settings), 'stable')
 })
 
 test('Claude Code chats offer the next message it predicts unless turned off', () => {

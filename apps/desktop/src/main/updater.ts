@@ -27,6 +27,9 @@
 // - OYAKATA_UPDATE_GITHUB_URL points the GitHub Releases check at a server on this computer that
 //   answers as GitHub does (its releases feed, its latest release, its downloads), to try the
 //   whole way an update comes from GitHub Releases without publishing one. Loopback only.
+// - From GitHub Releases, the Update channel setting chooses which: Stable (the default) takes
+//   GitHub's latest release, Latest also takes one still marked pre-release (each version is first
+//   published as a pre-release, and the mark is taken off after a day's use, the files unchanged).
 
 import { app } from 'electron'
 import type { AppUpdater } from 'electron-updater'
@@ -34,7 +37,7 @@ import { createReadStream, readFileSync, statSync, watch, type FSWatcher } from 
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { isLocalHost } from '@oyakata/core'
+import { isLocalHost, type UpdateChannel } from '@oyakata/core'
 import type { UpdateStatus } from '../shared/api'
 import { updateFileAsked } from './updateFolderFiles'
 import { githubStandIn } from './updateSource'
@@ -50,6 +53,7 @@ let status: UpdateStatus = { kind: 'none' }
 let notify: (status: UpdateStatus) => void = () => {}
 let started = false
 let installOnQuit = true
+let channel: UpdateChannel = 'stable'
 let folder: string | undefined
 let folderServer: { server: Server; folder: string; url: string } | null = null
 /** The source changed while a check was running: check again when it ends. */
@@ -209,6 +213,12 @@ async function useSource(autoUpdater: AppUpdater): Promise<void> {
   // The folder's server sends whole files only: asked for the changed parts, it fails, the failure
   // goes to the log, and the whole file is fetched after all.
   autoUpdater.disableDifferentialDownload = !url && !!dir
+  // Versions carry no pre-release part (0.1.0): a release is told apart only by GitHub's pre-release
+  // mark. Allowed, the newest release in the feed is taken, marked or not; else GitHub's latest
+  // release, which is never a pre-release (see updateChannel.test.ts). Never set in a way that allows
+  // going back down: switching to stable keeps a newer pre-release until a stable one passes it.
+  autoUpdater.allowPrerelease = !url && !dir && channel === 'latest'
+  autoUpdater.allowDowngrade = false
   if (url) autoUpdater.setFeedURL({ provider: 'generic', url })
   else if (dir) autoUpdater.setFeedURL({ provider: 'generic', url: await serveFolder(dir) })
   else {
@@ -254,6 +264,15 @@ export function setUpdateFolder(next: string | undefined): void {
   else void checkForUpdates()
 }
 
+/** The Update channel setting changed. Checks again, for what the other channel offers. */
+export function setUpdateChannel(next: UpdateChannel): void {
+  if (next === channel) return
+  channel = next
+  if (!started || status.kind === 'downloading') return
+  if (checking) recheck = true
+  else void checkForUpdates()
+}
+
 /** The "Install updates when quitting" setting. The Restart button works either way. */
 export function setInstallOnQuit(on: boolean): void {
   installOnQuit = on
@@ -264,9 +283,11 @@ export function startUpdater(
   onStatus: (status: UpdateStatus) => void,
   initialFolder: string | undefined,
   initialInstallOnQuit: boolean,
+  initialChannel: UpdateChannel = 'stable',
 ): void {
   if (!app.isPackaged) return
   installOnQuit = initialInstallOnQuit
+  channel = initialChannel
   notify = onStatus
   folder = initialFolder
   started = true

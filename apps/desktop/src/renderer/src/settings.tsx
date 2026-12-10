@@ -13,6 +13,8 @@ import {
   lowersAgentPriority,
   keepsProcessorsFree,
   installsUpdatesOnQuit,
+  updateChannelOf,
+  type UpdateChannel,
   archivesFinishedPullRequests,
   notificationDelivery,
   newSessionDefaults,
@@ -130,6 +132,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'usage-data': ['Share usage counts', 'Privacy'],
     version: 'Version',
     'update-source': 'Update from',
+    'update-channel': 'Update channel',
     'install-update': [INSTALL_ON_QUIT.name, INSTALL_ON_QUIT.option],
   },
   'new-sessions': {
@@ -608,6 +611,11 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
     props.update((s) => updateSettings(s, { installUpdatesOnQuit: on }))
     window.oyakata.setInstallUpdatesOnQuit(on)
   }
+  const channel = updateChannelOf(props.settings)
+  const setChannel = (next: UpdateChannel) => {
+    props.update((s) => updateSettings(s, { updateChannel: next }))
+    window.oyakata.setUpdateChannel(next)
+  }
   const setFolder = (updateFolder: string | null) => {
     props.update((s) => updateSettings(s, { updateFolder: updateFolder ?? undefined }))
     window.oyakata.setUpdateFolder(updateFolder)
@@ -655,6 +663,20 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
           )}
         </div>
       </div>
+      {/* Only for GitHub Releases: a folder holds one build, with no channels. */}
+      {!(folder ?? info?.defaultUpdateFolder) && <div className="setting" {...settingTarget('update-channel')}>
+        <label className="setting-name" htmlFor="update-channel">{t('Update channel')}</label>
+        <div className="update-row">
+          <select id="update-channel" value={channel} onChange={(e) => setChannel(e.target.value === 'latest' ? 'latest' : 'stable')}>
+            {/* The channels' names, the same in every language (as agents' CLIs name theirs). */}
+            <option value="stable">Stable</option>
+            <option value="latest">Latest</option>
+          </select>
+          <span className="hint">{t(channel === 'latest'
+            ? 'Each new version as soon as it is out.'
+            : 'A new version once it has been used for a day without problems.')}</span>
+        </div>
+      </div>}
       <div className="setting" {...settingTarget('install-update')}>
         <span className="setting-name">{t(INSTALL_ON_QUIT.name)}</span>
         <label className="check">
