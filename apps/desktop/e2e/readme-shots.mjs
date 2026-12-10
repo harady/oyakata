@@ -6,7 +6,9 @@
 // that speak their protocols and keep their records in temporary folders. The app runs hidden, in
 // a temporary data folder, like the screen tests.
 //
-//   pnpm build && node e2e/readme-shots.mjs [folder for the pictures] [en|ja] [file name]
+//   pnpm build && node e2e/readme-shots.mjs [folder for the pictures] [en|ja] [file name] [light|dark]
+//
+// The theme is light unless the fourth argument says dark (the home page shows the app in the dark theme).
 //
 // `pnpm shots` takes this one and the guides' pictures (doc-shots.mjs).
 
@@ -25,6 +27,7 @@ const out = resolve(process.argv[2] ?? join(repo, 'docs', 'images'))
 mkdirSync(out, { recursive: true })
 const lang = process.argv[3] ?? 'en'
 const fileName = process.argv[4] ?? 'workbench.png'
+const theme = process.argv[5] === 'dark' ? 'dark' : 'light'
 // What is typed, answered and named in the picture, in its language.
 const words = {
   en: {
@@ -342,7 +345,7 @@ const state = {
     workbench('wb_login', words.workbenches[3], pane('p_l1', 's_login')),
   ],
   activeWorkbenchId: 'wb_paging',
-  settings: { commands: { claude: command(fakeClaude), codex: command(fakeCodex), grok: command(fakeGrok) } },
+  settings: { ...(theme === 'dark' ? { theme: 'dark' } : {}), commands: { claude: command(fakeClaude), codex: command(fakeCodex), grok: command(fakeGrok) } },
 }
 writeFileSync(join(userData, 'state.json'), JSON.stringify(state))
 
@@ -371,6 +374,7 @@ try {
   // A sidebar wide enough for the names, and no mark of a build from source (the installed app has none).
   await page.evaluate(() => localStorage.setItem('oyakata.sidebarWidth', '290'))
   await page.reload()
+  if (theme === 'dark' && !(await until(async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark'))) throw new Error('The app did not paint in the dark theme')
   await page.addStyleTag({ content: '.dev-mark { display: none !important; }' })
   const box = (n) => page.locator('.composer textarea').nth(n)
   if (!(await until(async () => (await page.locator('.composer textarea').count()) === 3))) throw new Error('The three chats did not open')
