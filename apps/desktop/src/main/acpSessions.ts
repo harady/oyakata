@@ -17,6 +17,7 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { extname } from 'node:path'
 import {
+  CHAT_IMAGE_MAX_BYTES,
   JsonLineSplitter,
   NEW_ACP_CHAT,
   acpApproval,
@@ -87,7 +88,6 @@ const waitingWatchers = new Map<string, Map<string, ChatSend>>()
 
 /** Chunks come many a second; the page's chat is told at most this often. */
 const CHAT_FLUSH_MS = 150
-const IMAGE_LIMIT = 10 * 1024 * 1024
 const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
 
 /**
@@ -308,7 +308,7 @@ function imageData(path: string): string | null {
   const type = IMAGE_TYPES[extname(path).toLowerCase()]
   if (!type) return null
   try {
-    if (statSync(path).size > IMAGE_LIMIT) return null
+    if (statSync(path).size > CHAT_IMAGE_MAX_BYTES) return null
     return `data:${type};base64,${readFileSync(path).toString('base64')}`
   } catch {
     return null

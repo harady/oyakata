@@ -172,7 +172,7 @@ export function ChatView(props: {
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
-  const { attachments, loading: attachmentsLoading, error: attachmentsError, addFiles, addPaths, remove, discard } = useSessionAttachments(session.id, !chatTerminal().remote)
+  const { attachments, loading: attachmentsLoading, error: attachmentsError, tooLarge: attachmentsTooLarge, addFiles, addPaths, remove, discard } = useSessionAttachments(session.id, !chatTerminal().remote)
   const { dropping, handlers: dropHandlers } = useFileDrop(addFiles)
   // A file attached from a file's menu (the file tree, a path a terminal printed).
   useEffect(() => {
@@ -365,6 +365,7 @@ export function ChatView(props: {
         onDiscardAttachments={discard}
         attachmentsLoading={attachmentsLoading}
         attachmentsError={attachmentsError}
+        attachmentsTooLarge={attachmentsTooLarge}
         onShowTerminal={showTerminal}
         addQuote={addQuote}
       />

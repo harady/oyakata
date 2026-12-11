@@ -1313,6 +1313,34 @@ try {
     arrived().join() === pastedPictures.join(), JSON.stringify({ pasted: pastedPictures, arrived: arrived() }))
   await until(async () => (await savedAttachments(again)).length === 0)
 
+  // A picture over the size the chat puts in a message is said as it is attached, on its chip and
+  // under the box: it reaches the agent by its path, for the agent to open, not as the picture.
+  const bigPicture = join(work, 'big-picture.png')
+  writeFileSync(bigPicture, Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(10 * 1024 * 1024)]))
+  await attach(again, bigPicture)
+  check('a picture over 10 MB says, before it is sent, that it goes by its path', await until(async () =>
+    (await restored.locator('.composer-note', { hasText: 'big-picture.png is over 10 MB, so Claude gets its file path, not the picture.' }).count()) === 1))
+  check('and its chip is marked with the reason', await until(async () =>
+    /^Over 10 MB: Claude gets its file path, not the picture\n/.test(await restored.locator('.composer-attachments .attachment.warn').getAttribute('title').catch(() => '') ?? '')))
+  const picturesBeforeBig = received().length
+  await restoredBox.fill('Open the big picture')
+  await restored.getByRole('button', { name: 'Send', exact: true }).click()
+  check('the agent gets the big picture by its path, not as a picture', await until(async () =>
+    /Got it: [^\n]*big-picture\.png\s*Open the big picture\. This reply came in pieces/.test(await restored.locator('.chat-list').innerText()), 30_000) &&
+    received().length === picturesBeforeBig)
+  check('the note goes with the picture', await until(async () => (await restored.locator('.composer-note', { hasText: 'over 10 MB' }).count()) === 0))
+  await until(async () => (await savedAttachments(again)).length === 0)
+
+  // A pasted file too large to keep says why it was not attached.
+  await restoredBox.evaluate((el) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.items.add(new File([new Uint8Array(20 * 1024 * 1024 + 1)], 'clipboard', { type: 'image/png' }))
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  })
+  check('a pasted file over 20 MB says why it is not attached', await until(async () =>
+    (await restored.locator('.composer-note', { hasText: 'A pasted file over 20 MB cannot be attached' }).count()) === 1))
+  check('and nothing is attached for it', (await restored.locator('.composer-attachments li').count()) === 0)
+
   await attach(again, agedSource)
   const remove = restored.getByRole('button', { name: 'Remove expired.txt' })
   await remove.waitFor()
