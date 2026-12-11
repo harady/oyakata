@@ -223,6 +223,8 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: strin
       // The bracket chords are control input in a terminal (Escape and Group Separator).
       if ((id === 'conversationBack' || id === 'conversationForward') &&
           e.target instanceof Element && e.target.closest('.xterm')) return
+      // An image shown large takes the close key itself (it closes the image, not the tab behind).
+      if (id === 'closeTab' && document.querySelector('.image-viewer')) return
       const windowAction = WINDOW_ACTIONS[id]
       // While a dialog or palette is open, keys act on it, not on the sessions behind it.
       if (!windowAction && hasOverlay()) return
