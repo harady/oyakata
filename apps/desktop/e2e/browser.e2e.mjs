@@ -375,6 +375,7 @@ try {
   await shrinkItem().click()
   check('a wide page is shrunk so that all of it shows in the pane', await until(win, async () =>
     (await inPage(cached, 'window.innerWidth')) >= 1900), String(await inPage(cached, 'window.innerWidth')) + ' ' + await win.evaluate(() => document.querySelector('.web-frame:not(.hidden) webview')?.dataset.shrink))
+  check('another tab of the same site keeps its own size', (await inPage(home, 'window.innerWidth')) === otherWidth, String(await inPage(home, 'window.innerWidth')) + ' ' + otherWidth)
   await widthButton.click()
   check('the menu shows it on', (await shrinkItem().getAttribute('aria-checked')) === 'true')
   await shrinkItem().click()

@@ -138,10 +138,13 @@ async function fitPageWidth(view: WebviewElement, on: boolean): Promise<void> {
   fitRuns.set(view, run)
   const stale = () => fitRuns.get(view) !== run
   try {
+    // A page that is not shown has no width to fit to, and its zoom may be shared with another page of the
+    // same site that is shown: it is fitted again when it is shown.
+    const pane = view.clientWidth
+    if (on && !(pane > 0)) return
     view.setZoomFactor(1)
     if (!on) return
     // Measured once the page is at its own size again, so that it lays itself out as it does unshrunk.
-    const pane = view.clientWidth
     let width = 0
     for (let tries = 0; tries < 20; tries++) {
       const [inner, scroll] = (await view.executeJavaScript('[window.innerWidth, Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0)]')) as [number, number]
