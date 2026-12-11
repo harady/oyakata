@@ -75,6 +75,16 @@ For each project that has a session, a command that runs in a terminal in each n
 | **The command** | The command to run. | Empty (no command) |
 | **Start the agent after setup** | Waits for the command to finish before the agent starts. Off, the agent starts right away and may run tests before the setup has finished. Needs a command. | Off |
 
+A repository can carry the command itself, so everyone who works in it shares it. Put an `oyakata.yaml` at the top of the repository:
+
+```yaml
+scripts:
+  setup: |
+    pnpm install
+```
+
+The command is used only when no command is set here for the project. Because it comes from the repository, not from you, the first time it would run, and whenever its text changes, the session shows the command and waits: **Run it** allows exactly that text (kept in the app's data folder), **Don't run it** starts the agent without it. The agent waits for an allowed command to finish. It receives the same variables as above.
+
 ### Repository preferences
 
 Shown for the projects that have a session. Pick the **Project**, then:
