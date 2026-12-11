@@ -129,7 +129,7 @@ import {
 //   OYAKATA_SCREENSHOT_CLICK  before the screenshot, click the button with this exact label
 //   OYAKATA_STATUS_SOURCE=activity  skip status hooks and estimate status from terminal activity
 //   OYAKATA_KEEP_SESSIONS=1  quitting leaves the session host and its terminals running, to be found again
-//   OYAKATA_HOST_RUNTIME=0   the session host runs on the app's own runtime, from its files (as where the app ships no runtime for it)
+//   OYAKATA_HOST_RUNTIME=0   the session host runs on the app's own runtime, from its files (as on a system it makes no copy for)
 //   OYAKATA_HIDDEN=1     automated tests: the window stays off screen, out of the taskbar, and never takes focus;
 //                        copying keeps the text in the app (globalThis.oyakataTestClipboard), never on the computer's clipboard;
 //                        no icon is put in the notification area (globalThis.oyakataTestTray stands in for it)
@@ -229,9 +229,9 @@ async function describeSubagent(sessionId: string, agentId: string, transcriptPa
 }
 
 /**
- * Where the session host's copies go (see hostFiles.ts): for the installed app, beside its other
- * folders in the user's local app data, outside the installation folder; else (a development
- * build, a test run) in the app's data folder.
+ * Where the session host's copies go (see hostFiles.ts): for the app installed on Windows, beside
+ * its other folders in the user's local app data, outside the installation folder; else (on macOS
+ * and Linux, a development build, a test run) in the app's data folder.
  */
 function hostHome(): string {
   const local = process.env.LOCALAPPDATA

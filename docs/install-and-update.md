@@ -23,5 +23,5 @@ Then neither is sandboxed. If that matters to you, open only pages you trust in 
 ### What differs from Windows
 
 - Closing the window quits Oyakata; there is no icon that keeps it running.
-- Agents stop when Oyakata quits, to update included. Their conversations resume when it starts again.
+- Agents stop when Oyakata quits, and their conversations resume when it starts again. Restarting to update leaves them running, as on Windows.
 - **Update from** a folder of your own builds works on Windows only.

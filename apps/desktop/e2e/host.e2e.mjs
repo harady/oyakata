@@ -16,8 +16,8 @@
 import { _electron as electron, chromium } from 'playwright-core'
 import { spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync, readdirSync, statSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
 import { constants, getPriority } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { tempFolder, rootArgs } from './testData.mjs'
@@ -87,9 +87,29 @@ const until = async (test, ms = 15_000) => {
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_')))
 const ps = (command) => spawnSync('powershell.exe', ['-NoProfile', '-Command', command], { encoding: 'utf8' }).stdout.trim()
 const lower = (s) => s.toLowerCase()
-/** The program a process runs, and the files of the parts it loaded (Windows). */
-const programOf = (pid) => ps(`(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").ExecutablePath`)
-const loadedBy = (pid) => ps(`(Get-Process -Id ${pid}).Modules | ForEach-Object { $_.FileName }`).split(/\r?\n/).filter(Boolean)
+/** A path as the system has it (on macOS, the temporary folder is reached through a link). */
+const real = (path) => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
+  }
+}
+/** What macOS says of the files a process has mapped: its program first. */
+const mappedOnMac = (pid) => spawnSync('lsof', ['-a', '-p', String(pid), '-d', 'txt', '-Fn'], { encoding: 'utf8' }).stdout.split('\n').filter((line) => line.startsWith('n/')).map((line) => line.slice(1))
+/** The program a process runs, and the files of the parts it loaded. */
+const programOf = (pid) => {
+  if (process.platform === 'win32') return ps(`(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").ExecutablePath`)
+  if (process.platform === 'linux') return readlinkSync(`/proc/${pid}/exe`)
+  return mappedOnMac(pid)[0] ?? ''
+}
+const loadedBy = (pid) => {
+  if (process.platform === 'win32') return ps(`(Get-Process -Id ${pid}).Modules | ForEach-Object { $_.FileName }`).split(/\r?\n/).filter(Boolean)
+  if (process.platform === 'linux') return [...new Set(readFileSync(`/proc/${pid}/maps`, 'utf8').split('\n').map((line) => line.slice(line.indexOf('/'))).filter((path) => path.startsWith('/')))]
+  return mappedOnMac(pid)
+}
+/** Whether a path is in a folder, as the system has both. */
+const isIn = (path, folder) => lower(real(path)).startsWith(lower(real(folder)) + (process.platform === 'win32' ? '\\' : '/'))
 const hostHome = join(userData, 'host')
 // Copies of the host no host uses: an old runtime, an old host's code, one left half made.
 const stale = ['runtime-0.0.1-000000000000', '0123456789abcdef', '0123456789abcdef.part-1234abcd'].map((name) => join(hostHome, name))
@@ -100,6 +120,7 @@ for (const dir of stale) {
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
 let firstHost = null
 let secondHost = null
+let secondPipe = ''
 try {
   const page = await app.firstWindow({ timeout: 20_000 })
   await page.locator('.sidebar').waitFor({ timeout: 20_000 })
@@ -159,20 +180,45 @@ try {
   }
 
   // It runs on the app's own Electron as Node, from its copy (the installed app's is outside its
-  // installation folder), renamed and unchanged, with its licences beside it, and
-  // holds none of the app's files: an update can replace them.
-  if (process.platform === 'win32') {
+  // installation folder), unchanged: on Windows and Linux the program renamed, with its licences
+  // beside it; on macOS the whole app bundle, its signature as good as the app's. It holds none of
+  // the app's files: an update can replace them.
+  {
     const exe = programOf(firstHost)
-    check('the host runs on Electron, from its copy', lower(exe).startsWith(lower(hostHome)) && /[\\/]runtime-electron-[^\\/]+[\\/]oyakata-host\.exe$/i.test(exe), exe)
+    const copyOfRuntime = {
+      win32: /[\\/]runtime-electron-[^\\/]+[\\/]oyakata-host\.exe$/i,
+      linux: /\/runtime-electron-[^/]+\/oyakata-host$/,
+      darwin: /\/runtime-electron-[^/]+\/app\.noindex\/[^/]+\.app\/Contents\/MacOS\/[^/]+$/,
+    }[process.platform]
+    check('the host runs on Electron, from its copy', isIn(exe, hostHome) && copyOfRuntime.test(exe), exe)
     check('the app’s program as it is', statSync(exe).size === statSync(electronPath).size, `${statSync(exe).size} ${statSync(electronPath).size}`)
-    check('with Electron’s licences beside it, and only what it needs to run as Node', existsSync(join(dirname(exe), 'LICENSE')) && !existsSync(join(dirname(exe), 'resources')) && !existsSync(join(dirname(exe), 'locales')), readdirSync(dirname(exe)).join(', '))
+    // The folder the app's own Electron is in: on macOS its app bundle.
+    const appRuntime = process.platform === 'darwin' ? resolve(electronPath, '../../..') : dirname(electronPath)
+    if (process.platform === 'darwin') {
+      const bundle = resolve(exe, '../../..')
+      const verify = (path) => spawnSync('codesign', ['--verify', '--strict', path], { encoding: 'utf8' })
+      const [app, copy] = [verify(appRuntime), verify(bundle)]
+      check('a whole copy of the app bundle, signed as it is', existsSync(join(bundle, 'Contents', 'Info.plist')) && app.status === copy.status, `app ${app.status} ${app.stderr.trim()} copy ${copy.status} ${copy.stderr.trim()}`)
+    } else {
+      const beside = readdirSync(dirname(exe))
+      const needs = process.platform === 'linux' ? ['LICENSE', 'libffmpeg.so', 'icudtl.dat'] : ['LICENSE', 'icudtl.dat']
+      check('with what it needs to run as Node beside it, and only that', needs.every((name) => beside.includes(name)) && !beside.includes('resources') && !beside.includes('locales'), beside.join(', '))
+    }
     const loaded = loadedBy(firstHost)
     const parts = loaded.filter((m) => /\.node$/i.test(m))
-    check('its terminal library is its copy’s', parts.length > 0 && parts.every((m) => lower(m).startsWith(lower(hostHome))), parts.join(' | '))
-    check('and nothing it loaded is the app’s', !loaded.some((m) => lower(m).startsWith(lower(appDir))), loaded.filter((m) => lower(m).startsWith(lower(appDir))).join(' | '))
+    check('its terminal library is its copy’s', parts.length > 0 && parts.every((m) => isIn(m, hostHome)), parts.join(' | '))
+    const theApps = loaded.filter((m) => isIn(m, appDir) || isIn(m, appRuntime))
+    check('and nothing it loaded is the app’s', theApps.length === 0, theApps.join(' | '))
     check('restarting to update would leave the sessions running', (await page.evaluate(() => window.oyakata.updateKeepsSessions())) === true)
   }
-  if (process.platform === 'win32') check('copies of the host no host uses are removed', await until(() => stale.every((dir) => !existsSync(dir))), stale.filter((dir) => existsSync(dir)).join(' | '))
+  if (process.platform !== 'win32') {
+    // A socket in the app's data folder, where the system does not clear old files away; in the
+    // temporary folder only when that path would be too long for a socket.
+    const pipe = hostInfo()?.pipe ?? ''
+    const fits = Buffer.byteLength(join(userData, 'oyakata-host-0123456789abcdef.sock')) < (process.platform === 'darwin' ? 104 : 108)
+    check('the host listens in the app’s data folder', !fits || dirname(pipe) === userData, `${pipe} fits ${fits}`)
+  }
+  check('copies of the host no host uses are removed', await until(() => stale.every((dir) => !existsSync(dir))), stale.filter((dir) => existsSync(dir)).join(' | '))
 
   // The host stops: its terminals end, and say so.
   if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(firstHost), '/F'], { stdio: 'ignore' })
@@ -188,6 +234,7 @@ try {
   await page.getByRole('button', { name: 'Restart', exact: true }).click()
   check('the next session starts a new host', await until(() => hostInfo()?.pid > 0 && hostInfo().pid !== firstHost), String(hostInfo()?.pid))
   secondHost = hostInfo()?.pid
+  secondPipe = hostInfo()?.pipe ?? ''
   await waitForText(/\S/)
   await page.waitForTimeout(1500)
   await run(parent)
@@ -197,6 +244,8 @@ try {
   // The host goes with the app, and takes its note of where it was with it.
   check('the host goes when the app does', await until(() => !secondHost || !alive(secondHost), 10_000), String(secondHost))
   check('and its note goes too', await until(() => !existsSync(infoFile), 5_000))
+  // On Windows a pipe, which goes with the host by itself.
+  if (process.platform !== 'win32') check('and the socket it listened on', !secondPipe || (await until(() => !existsSync(secondPipe), 5_000)), secondPipe)
   check('a host the app ends is not logged as stopping on its own', hostLost() === 1, String(hostLost()))
   for (const pid of [firstHost, secondHost]) {
     if (pid && alive(pid)) {
@@ -773,11 +822,21 @@ process.stdin.resume()
   }
 }
 
-// Without the app's own runtime for the host (a system it has none for): the host runs on the
-// app's runtime, from the app's files, and restarting to update ends the sessions, asking first.
-{
+// The host runs on the app's runtime, from the app's files, without a copy of the runtime for it (a
+// system it makes none for), and when its copy does not start (the system lacks something it
+// needs, say) rather than the terminals running in the app. Restarting to update then ends the
+// sessions, asking first.
+for (const kind of ['no copy', 'a copy that does not start']) {
   const plainData = tempFolder()
   mkdirSync(join(plainData, 'work'))
+  if (kind === 'a copy that does not start') {
+    const version = createRequire(join(appDir, 'package.json'))('electron/package.json').version
+    const runtime = join(plainData, 'host', `runtime-electron-${version}-${statSync(electronPath).size}`)
+    const bundle = resolve(electronPath, '../../..')
+    const program = { win32: 'oyakata-host.exe', linux: 'oyakata-host', darwin: join('app.noindex', basename(bundle), 'Contents', 'MacOS', basename(electronPath)) }[process.platform]
+    mkdirSync(dirname(join(runtime, program)), { recursive: true })
+    writeFileSync(join(runtime, program), '')
+  }
   writeFileSync(
     join(plainData, 'state.json'),
     JSON.stringify({
@@ -788,22 +847,26 @@ process.stdin.resume()
       activeWorkbenchId: 'wb_main',
     }),
   )
-  const plain = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: plainData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_HOST_RUNTIME: '0' } })
+  const noCopy = kind === 'no copy' ? { OYAKATA_HOST_RUNTIME: '0' } : {}
+  const plain = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: plainData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', ...noCopy } })
   let plainHost = 0
   try {
     const page = await plain.firstWindow({ timeout: 20_000 })
     const shell = inPane(page, 0)
     await until(async () => /\S/.test(await shell.text()), 20_000)
     plainHost = JSON.parse(readFileSync(join(plainData, 'session-host.json'), 'utf8')).pid
-    if (process.platform === 'win32') check('without its own runtime, the host runs on the app’s', lower(programOf(plainHost)) === lower(electronPath), programOf(plainHost))
+    check(`${kind}: the host runs on the app’s runtime`, lower(real(programOf(plainHost))) === lower(real(electronPath)), programOf(plainHost))
     await page.waitForTimeout(1500)
     await shell.run(selfLine('PLAIN'))
-    check('and runs its sessions', await until(async () => /PLAIN=\d+=END/.test(await shell.text())), (await shell.text()).slice(-150))
-    check('restarting to update would end them', (await page.evaluate(() => window.oyakata.updateKeepsSessions())) === false)
-    check('and no copy of the host is made', !existsSync(join(plainData, 'host')))
+    check(`${kind}: and runs its sessions`, await until(async () => /PLAIN=\d+=END/.test(await shell.text())), (await shell.text()).slice(-150))
+    check(`${kind}: restarting to update would end them`, (await page.evaluate(() => window.oyakata.updateKeepsSessions())) === false)
+    if (kind === 'no copy') check('and no copy of the host is made', !existsSync(join(plainData, 'host')))
   } finally {
     await plain.close()
-    if (plainHost && alive(plainHost)) spawnSync('taskkill', ['/PID', String(plainHost), '/T', '/F'], { stdio: 'ignore' })
+    if (plainHost && alive(plainHost)) {
+      if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(plainHost), '/T', '/F'], { stdio: 'ignore' })
+      else process.kill(plainHost, 'SIGKILL')
+    }
     await sleep(800)
   }
 }
