@@ -87,7 +87,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Per agent': 'エージェントごと',
   'After the turn': 'ターンが終わってから送信',
   'Into the turn': '今すぐ送信',
-  "By default, messages join the running turn in Claude Code and Codex. With Per agent, Claude Code's messages wait. One that waits can be edited or cancelled until the turn ends; Claude Code reads one sent into its turn after its current step. Ctrl+Enter does the other for that message. Other agents take one turn at a time, so theirs always wait, and Ctrl+Enter stops the turn to send.":
+  "By default, messages join the running turn in Claude Code and Codex. With Per agent, Claude Code’s messages wait. One that waits can be edited or cancelled until the turn ends; Claude Code reads one sent into its turn after its current step. Ctrl+Enter does the other for that message. Other agents take one turn at a time, so theirs always wait, and Ctrl+Enter stops the turn to send.":
     'デフォルトでは、Claude Code と Codex は今すぐ送信します。「エージェントごと」を選ぶと、Claude Code はキューに入れます。キューに入れたメッセージは、ターンが終わるまで直したり取り消したりできます。今すぐ送信したメッセージは、作業を止めずに、今の作業の区切りで読んでもらいます。Ctrl+Enter を押すと、そのメッセージだけ逆の動きになります。ほかのエージェントは 1 ターンずつしか受け取らないので、いつもキューに入れます。Ctrl+Enter を押すと、中断して送信します。',
   Queue: 'キューに入れる',
   Steer: '今すぐ送信',
@@ -936,7 +936,7 @@ export const ja: Readonly<Record<string, string>> = {
   '{path} is not there: it was moved or renamed, or it is on a drive that is not connected. The session does not start, as in another folder it would work on other files.':
     '{path} がありません。動かしたか名前を変えたか、つながっていないドライブにあるのかもしれません。ほかのフォルダで始めると別のファイルを触ってしまうので、このセッションは始めません。',
   'It starts by itself when the folder is back. If it moved, choose where it is now.': 'フォルダが戻れば、ひとりでに始まります。動かした場合は、いまの場所を選んでください。',
-  "Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in this session, in the tab's right-click menu, starts a new one.":
+  "Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in this session, in the tab’s right-click menu, starts a new one.":
     'そのとき会話は続きから再開します。エージェントが会話を見つけられないときは止まるので、タブを右クリックして［このセッションで新しい会話］から始めてください。',
   'Choose the folder…': 'フォルダーを選択…',
   'A worktree needs a folder in a git repository': 'ワークツリーは、git のリポジトリのフォルダでだけ使えます',
@@ -1200,7 +1200,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Setup command from the repository': 'リポジトリの準備コマンド',
   'This repository asks to run a setup command in each new worktree:': 'このリポジトリは、新しいワークツリーごとに次の準備コマンドを走らせるよう求めています：',
   'Run it': '走らせる',
-  "Don't run it": '走らせない',
+  "Don’t run it": '走らせない',
   'Start the agent anyway': 'このまま起こす',
   'Setup: {branch}': '準備：{branch}',
   'Setup command for new worktrees': '新規ワークツリーのセットアップコマンド',
