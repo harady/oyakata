@@ -163,6 +163,8 @@ export function Sidebar(props: {
   // another workbench is switched to: the projects it works in come first, and adding a tab later moves nothing.
   const [inWorkbench, setInWorkbench] = useState<ReadonlyMap<string, number>>(() => new Map())
   const loaded = props.state.workbenches.length > 0 && props.state.sessions.length > 0
+  // The workbench the counts were last taken for; null until the first time, so opening the window is not a switch.
+  const countedFor = useRef<string | null>(null)
   const stateNow = useRef(props.state)
   stateNow.current = props.state
   useEffect(() => {
@@ -177,6 +179,18 @@ export function Sidebar(props: {
       counts.set(key, (counts.get(key) ?? 0) + 1)
     }
     setInWorkbench(counts)
+    // Switching to a workbench opens the projects it works in (a fold left from before would hide them).
+    // Opening the window keeps the folds as they were saved, and nothing else is folded.
+    const switchedFrom = countedFor.current
+    countedFor.current = activeWorkbenchId
+    if (switchedFrom !== null && switchedFrom !== activeWorkbenchId && counts.size) {
+      setFolded((prev) => {
+        if (!prev.some((k) => counts.has(k))) return prev
+        const next = prev.filter((k) => !counts.has(k))
+        saveSidebarKeys(COLLAPSED_KEY, next)
+        return next
+      })
+    }
   }, [props.state.activeWorkbenchId, loaded])
   // While the pointer is over the list or pressed on it, the order stays as it was shown (a row
   // does not move away as it is about to be pressed); it follows the new order once the pointer leaves.

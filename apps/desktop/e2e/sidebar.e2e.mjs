@@ -133,7 +133,17 @@ try {
   await shot('sidebar-1-default.png')
 
   // Switch, rename, add and remove workbenches.
+  // Switching to a workbench opens the projects it works in, and folds nothing; both are folded first here.
+  const projectToggle = (name) => sessionsSection.locator('section.project', { has: page.locator('.project-name', { hasText: name }) }).locator('.project-toggle')
+  await projectToggle('oyakata').click()
+  await projectToggle('desktop').click()
+  check('both projects are folded to start with', (await projectToggle('oyakata').getAttribute('aria-expanded')) === 'false' && (await projectToggle('desktop').getAttribute('aria-expanded')) === 'false')
   await workbenchSection.getByRole('button', { name: /Review/ }).click()
+  await settle(page)
+  check('switching to a workbench opens the folded project it works in', (await projectToggle('oyakata').getAttribute('aria-expanded')) === 'true')
+  check('and leaves a folded project it has no session in', (await projectToggle('desktop').getAttribute('aria-expanded')) === 'false')
+  await projectToggle('desktop').click()
+  check('clicking a folded project opens it', (await projectToggle('desktop').getAttribute('aria-expanded')) === 'true')
   await settle(page)
   check('clicking a workbench switches to it', saved().activeWorkbenchId === 'wb_review')
   check('the pane shows its session', (await page.locator('.pane .tab.on .tab-title').innerText()) === 'Beta')
