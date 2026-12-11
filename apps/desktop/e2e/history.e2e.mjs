@@ -271,6 +271,7 @@ try {
   }
   await page.keyboard.press('Escape')
   check('restoring all agents also restores pagination', await until(page, async () => (await rows.count()) === 30))
+  const ungroupedRows = await rows.count()
   // Grouped by folder: a heading for each folder, its conversations under it, shown or folded.
   await options.click()
   await historyOptions.getByRole('menuitemradio', { name: 'Folder' }).click()
@@ -284,7 +285,7 @@ try {
   check('and shows them again', await until(page, async () => (await rows.count()) === before))
   await options.click()
   await historyOptions.getByRole('menuitemradio', { name: 'None' }).click()
-  check('ungrouped, the headings are gone', await until(page, async () => (await folderHeads.count()) === 0 && (await rows.count()) === before))
+  check('ungrouped, the headings are gone', await until(page, async () => (await folderHeads.count()) === 0 && (await rows.count()) === ungroupedRows))
   await search.fill('Archived example 35')
   check('search reads further than the first page', await until(page, async () => (await titles()).join('|') === 'Archived example 35'))
   await search.fill('slow query')
