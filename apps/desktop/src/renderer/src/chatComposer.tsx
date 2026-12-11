@@ -38,6 +38,7 @@ import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { t } from './i18n'
 import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
 import { useAgentInfo } from './agents'
+import { McpPanel } from './mcpPanel'
 import { SIDE_HISTORY_MAX, SIDE_QUESTION_EVENT, type SideQuestionRequest } from './sideQuestion'
 import { changeHeld, heldOf, type HeldMessage } from './heldMessages'
 import { QueuedMessageRows } from './queuedMessageRows'
@@ -160,6 +161,10 @@ export function Composer(props: {
   const localSide = (session.vendor === 'codex' && !!askCodexSideQuestion) || claudeChatSide
   const codexSideDraft = localSide && (claudeChatSide ? /^\/btw(?:\s+([\s\S]*))?$/ : /^\/(?:side|btw)(?:\s+([\s\S]*))?$/).exec(text.trim())
   const claudeSideDraft = session.vendor === 'claude' && !claudeChatSide && /^\/btw(?:\s|$)/.test(text.trim())
+  // /mcp in a Claude chat with no terminal shows how its MCP servers stand, over the box; with a terminal
+  // the agent opens its own screen.
+  const mcpDraft = session.vendor === 'claude' && runsChatOnly(session) && typeof window.oyakata?.streamMcp === 'function' && /^\/mcp\s*$/.test(text.trim())
+  const [mcpOpen, setMcpOpen] = useState(false)
   const [sideOpen, setSideOpen] = useState(false)
   const [sideText, setSideText] = useState('')
   const [sideReply, setSideReply] = useState<CodexSideReply>()
@@ -381,7 +386,7 @@ export function Composer(props: {
   // one that waits until the turn ends (Codex's app server keeps its own follow-ups, edited below).
   const hold = (into: boolean) => !codex && !into && (status === 'working' || status === 'needs-approval') &&
     !chatTerminal().remote && !props.attachmentsLoading
-  const canSend = hasMessage && (!choosing || !!codexSideDraft)
+  const canSend = hasMessage && (!choosing || !!codexSideDraft || mcpDraft)
   const showStatus = codex && attachments.length === 0 && text.trim() === '/status'
   const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
     !showStatus && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length) && !codexGoalCommand(text, attachments.length)
@@ -448,6 +453,11 @@ export function Composer(props: {
     // Looked at again now: a screen may have opened since the last look.
     if (sending.current || isDraftQueueing(session.id) || !hasMessage) return false
     setSideError(undefined)
+    if (mcpDraft) {
+      setMcpOpen(true)
+      setText('')
+      return false
+    }
     if ((codexSideDraft || claudeSideDraft) && (attachments.length || props.attachmentsLoading)) {
       setSideError('Send a side question without attachments.')
       return false
@@ -812,6 +822,7 @@ export function Composer(props: {
       {codex && followUpError && <div className="composer-note ask" role="alert">{t('Could not update the queued follow-up.')}</div>}
       {props.attachmentsError && <div className="composer-note ask" role="status">{t('Some draft attachments could not be saved or removed.')}</div>}
       {sideError && <div className="composer-note ask" role="alert">{t(sideError)}</div>}
+      {mcpOpen && <McpPanel sessionId={session.id} folder={session.cwd} onClose={() => setMcpOpen(false)} />}
       {sideOpen && (
         <section className="side-question" aria-label={t('Side question')} onKeyDown={(event) => {
           if (event.key !== 'Escape' || event.nativeEvent.isComposing) return

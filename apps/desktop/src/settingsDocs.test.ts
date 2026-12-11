@@ -116,6 +116,7 @@ test('each saved setting is in the document, or listed here as not on the settin
   /** Saved, but not chosen on the settings page. */
   const elsewhere = [
     'recentModels', // remembered from the model menu
+    'rememberedPermissions', // remembered from the permission chip, per folder
     'trustedFolders', // answered when a chat asks to trust a folder
     'quickCommands', // saved from the Quick commands menu
     'editorWordWrap', // Alt+Z in the editor
