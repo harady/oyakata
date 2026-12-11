@@ -16,7 +16,7 @@ export interface AutoFixLook {
   /** The agent waits (not working, not asking something). */
   idle: () => boolean
   fixChecksText: () => Promise<{ ok: boolean; text?: string } | null>
-  reviewComments: () => Promise<{ ok: boolean; comments: AutoFixComment[] } | null>
+  reviewComments: () => Promise<{ ok: true; comments: AutoFixComment[] } | { ok: false } | null>
   reviewActor: () => Promise<{ ok: boolean; login?: string } | null>
   send: (text: string) => Promise<boolean>
 }
