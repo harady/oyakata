@@ -13,6 +13,8 @@ import {
   windowLengthMs,
   fullestWindow,
   parseAgyUsage,
+  parseClaudeResetTime,
+  parseClaudeUsageText,
   parseClaudeStatusLineUsage,
   parseCodexRateLimits,
   parseGrokBilling,
@@ -243,4 +245,43 @@ test('a window with a known length says how much of it has passed', () => {
   assert.equal(agy.state, 'ok')
   assert.equal(agy.windows[0]?.label, 'Gemini · Week')
   assert.equal(Math.round(windowElapsedPercent(agy.windows[0]!, now)!), 29)
+})
+
+test('claude -p /usage: the usage lines become windows, and nothing else is read', () => {
+  const now = Date.UTC(2026, 11, 11, 3, 0)
+  const output = [
+    'You are currently using your subscription to power your Claude Code usage',
+    '',
+    'Current week (all models): 16% used · day 7 of 7 · resets Dec 12, 11am (Asia/Tokyo)',
+    'Current week (Fable): 0% used · resets Dec 12, 11am (Asia/Tokyo)',
+    '',
+    "What's contributing to your usage?",
+    'Approximate · sessions on this machine only · shares overlap',
+    'Current week (all models) is a made up line with no figure',
+  ].join('\r\n')
+  const u = parseClaudeUsageText(output, now)!
+  assert.equal(u.state, 'ok')
+  assert.deepEqual(u.windows, [
+    { label: 'Week', usedPercent: 16, resetsAt: Date.UTC(2026, 11, 12, 2, 0) },
+    { label: 'Fable · Week', usedPercent: 0, resetsAt: Date.UTC(2026, 11, 12, 2, 0) },
+  ])
+  // A session window gets the status line's name; a line with no reset time keeps none.
+  const session = parseClaudeUsageText('Current session: 40% used', now)!
+  assert.deepEqual(session.windows, [{ label: '5h', usedPercent: 40, resetsAt: null }])
+  // Not on a subscription, or a changed wording: nothing to keep.
+  assert.equal(parseClaudeUsageText('You are using an API key', now), null)
+  assert.equal(parseClaudeUsageText('', now), null)
+})
+
+test('claude reset times: no year means the next one that comes, in the zone named', () => {
+  const now = Date.UTC(2026, 11, 11, 3, 0)
+  assert.equal(parseClaudeResetTime('Dec 12, 11am (Asia/Tokyo)', now), Date.UTC(2026, 11, 12, 2, 0))
+  assert.equal(parseClaudeResetTime('Dec 12, 11:30pm (UTC)', now), Date.UTC(2026, 11, 12, 23, 30))
+  // Past this year: next year's.
+  assert.equal(parseClaudeResetTime('Dec 10, 12am (UTC)', now), Date.UTC(2027, 11, 10, 0, 0))
+  // No date: today, or tomorrow when it has passed (3 UTC now, 12:00 in Tokyo).
+  assert.equal(parseClaudeResetTime('3pm (Asia/Tokyo)', now), Date.UTC(2026, 11, 11, 6, 0))
+  assert.equal(parseClaudeResetTime('9am (Asia/Tokyo)', now), Date.UTC(2026, 11, 12, 0, 0))
+  assert.equal(parseClaudeResetTime('soon', now), null)
+  assert.equal(parseClaudeResetTime('Dec 12, 11am (Nowhere/Land)', now), null)
 })

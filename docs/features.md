@@ -89,7 +89,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 
 ## Usage and settings
 
-- A bar along the bottom shows how much of the Claude Code, Codex, Grok Build and Antigravity subscription limits has been used, and the day and time each resets, and can keep the computer from sleeping while agents work (off by default).
+- A bar along the bottom shows how much of the Claude Code, Codex, Grok Build and Antigravity subscription limits has been used, and the day and time each resets (Claude Code's own `/usage` is asked now and then, while a window is in front, and when you press refresh; it adds a model's weekly limit and works before any session has replied), and can keep the computer from sleeping while agents work (off by default).
 - A grouped, searchable settings screen covers the light or dark theme and accent color, fonts, notifications and defaults for new sessions. Its Terminal group includes text and cursor appearance, color themes (including imported themes), scrollback and clipboard access.
 - **Help → Save diagnostic bundle…** collects what is useful for a problem report.
 - **Settings → Agents → Project tools** shows how each of Claude Code's MCP servers stands in a folder (connected, sign-in needed, failed), and adds, removes and signs in to servers through the CLI's own `claude mcp` commands; one declared in the folder's `.mcp.json` can be turned off for you only. Checking starts each server, so it runs when you press the button.
