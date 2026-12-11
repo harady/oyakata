@@ -1008,12 +1008,17 @@ export function App() {
     onDraftVendor: (session: Session, vendor: VendorId) =>
       update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor, session.cwd) })),
     onSetDefaultAgent: (vendor: VendorId) => update((s) => updateSettings(s, { defaultVendor: vendor })),
-    // The folder's remembered permission mode replaces the page's, the model and effort stay.
+    // A folder with a remembered permission mode replaces the page's; with none, a mode already
+    // picked on the page stays. The model and effort stay either way.
     onDraftFolder: (session: Session, cwd: string) =>
       update((s) => {
-        const mode = newSessionDefaults(s.settings, session.vendor, cwd).permission
+        const remembered = newSessionDefaults(s.settings, session.vendor, cwd).permission
+        const standard = newSessionDefaults(s.settings, session.vendor).permission
         const draft = s.sessions.find((x) => x.id === session.id)
-        return updateDraft(s, session.id, { cwd, launch: { ...draft?.launch, permission: mode } })
+        // The mode the page holds only because the folder left had it remembered does not follow to a folder with none.
+        const fromFolderLeft = draft?.launch?.permission === newSessionDefaults(s.settings, session.vendor, session.cwd).permission && session.cwd !== cwd
+        if (remembered === standard && !(fromFolderLeft && draft?.launch?.permission !== standard)) return updateDraft(s, session.id, { cwd })
+        return updateDraft(s, session.id, { cwd, launch: { ...draft?.launch, permission: remembered } })
       }),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
