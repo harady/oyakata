@@ -20,7 +20,7 @@ The app's shortcuts, as the app lists them. The same list drives the key handlin
 | --- | --- |
 | Ctrl+N | New session |
 | Ctrl+T | Open a terminal in the session's folder. In the browser: new browser tab |
-| Ctrl+Shift+T | Reopen the last closed browser page |
+| Ctrl+Shift+T | Reopen the last closed tab |
 | Ctrl+J | Jump to a session |
 | Ctrl+P | Find a file of the session and open it |
 | Ctrl+W | Close the tab (the session keeps running). On a New session page: close the page without starting it |

@@ -1,0 +1,45 @@
+import type { BrowserPage } from './browserPages.ts'
+import { isWebTab, webTabPage } from './browserPages.ts'
+
+/** A tab that was closed, to open again: its ID, and for a page the address it had. */
+export interface ClosedTab {
+  id: string
+  url?: string
+}
+
+/** The most closed tabs kept. */
+export const CLOSED_TABS_MAX = 20
+
+const keyOf = (tab: ClosedTab): string => tab.url ?? tab.id
+
+/**
+ * The tabs that were in `before` and are in none of `after`, in the order they were shown, to open
+ * again. A page keeps its address (from `pages`, as they were before); one with nothing loaded is not
+ * worth opening again. `before` is undefined the first time: nothing was closed yet.
+ */
+export function closedTabs(
+  before: readonly string[] | undefined,
+  after: readonly string[],
+  pages: readonly BrowserPage[] | undefined,
+): ClosedTab[] {
+  if (!before) return []
+  const kept = new Set(after)
+  const out: ClosedTab[] = []
+  for (const id of before) {
+    if (kept.has(id)) continue
+    if (!isWebTab(id)) {
+      out.push({ id })
+      continue
+    }
+    const url = pages?.find((p) => p.id === webTabPage(id))?.url
+    if (url && url !== 'about:blank') out.push({ id, url })
+  }
+  return out
+}
+
+/** The closed tabs with `closed` added at the end: none twice (the newest stays), at most CLOSED_TABS_MAX. */
+export function rememberClosedTabs(list: readonly ClosedTab[], closed: readonly ClosedTab[]): ClosedTab[] {
+  const added = closed.filter((tab, i) => closed.findLastIndex((other) => keyOf(other) === keyOf(tab)) === i)
+  const keys = new Set(added.map(keyOf))
+  return [...list.filter((tab) => !keys.has(keyOf(tab))), ...added].slice(-CLOSED_TABS_MAX)
+}

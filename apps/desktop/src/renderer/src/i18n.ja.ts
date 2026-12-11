@@ -1450,7 +1450,7 @@ export const ja: Readonly<Record<string, string>> = {
   'New tab options': '新しいタブの選択肢',
   'Tab actions': 'タブの操作',
   'Recent worktrees': '最近のワークツリー',
-  'Reopen the last closed browser page': '閉じたブラウザーのページを開き直す',
+  'Reopen the last closed tab': '閉じたタブを開き直す',
   'Split terminal right': 'ターミナルを右に分割',
   'Split terminal down': 'ターミナルを下に分割',
   'Reset terminal': 'ターミナルをリセット',
