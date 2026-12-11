@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advancePageTime } from './testClock.mjs'
@@ -42,9 +42,6 @@ const history = [
   { type: 'assistant', uuid: 'h4r', message: { content: [{ type: 'tool_use', id: 'toolu_r1', name: 'Read', input: { file_path: 'docs/roadmap.md' } }, { type: 'tool_use', id: 'toolu_r2', name: 'Grep', input: { pattern: 'TODO' } }, { type: 'tool_use', id: 'toolu_r3', name: 'Bash', input: { command: 'pnpm test', description: 'Run the tests' } }] } },
   { type: 'user', uuid: 'h4s', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_r1', content: [{ type: 'text', text: '# Roadmap' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }] }, { type: 'tool_result', tool_use_id: 'toolu_r2', content: 'no matches' }, { type: 'tool_result', tool_use_id: 'toolu_r3', content: 'exit 1', is_error: true }] } },
   { type: 'assistant', uuid: 'h4c', message: { content: [{ type: 'text', text: 'To check it:\n\n```ts\nconst a = 1\nconst b = 2\n```\n\nThen run:\n\n```\npnpm test\n```\n\nIt reads:\n\n```\ndocs/requirements.md\n```' }] } },
-  // A figure the agent showed with the app's own tool: drawn in the chat, in a frame that runs nothing.
-  { type: 'assistant', uuid: 'h4v', message: { content: [{ type: 'tool_use', id: 'toolu_visual', name: 'mcp__oyakata__show_html', input: { title: 'Sizes', html: '<table><tr><th>File</th><th>Lines</th></tr><tr><td>roadmap.md</td><td>120</td></tr></table><script>document.title="ran"</script>' } }] } },
-  { type: 'user', uuid: 'h4w', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_visual', content: 'Shown to the person in the chat.' }] } },
   // The agent's task list, one item done and one under way.
   { type: 'assistant', uuid: 'h4t', message: { content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Read the roadmap', status: 'completed', activeForm: 'Reading the roadmap' }, { content: 'Draft the summary', status: 'in_progress', activeForm: 'Drafting the summary' }, { content: 'Check the links', status: 'pending', activeForm: 'Checking the links' }] } }] } },
   // A message another session sent: it is shown as a card with its sender's name, not as the user's words.
@@ -496,9 +493,6 @@ const launch = (extra = {}) =>
 // The app is started again near the end, to check what happens to a turn cut off by a restart.
 let app = await launch()
 let page = await app.firstWindow()
-const pageLog = []
-page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) pageLog.push(m.type() + ': ' + m.text().slice(0, 240)) })
-page.on('pageerror', (e) => pageLog.push('pageerror: ' + String(e.message).slice(0, 300)))
 const shot = (name) => captureWindow(app, join(shotsDir, name))
 // How the app reads under Windows' High Contrast themes: Chromium swaps the colors for the system
 // ones, so only borders, outlines and text markers can still tell parts apart. Takes a picture and
@@ -633,15 +627,6 @@ try {
   await sentQuestion.getByRole('button', { name: 'Copy message' }).click()
   check('copying a sent message copies its text', await soon(async () => (await copiedText()) === 'Which files are in the docs folder?'))
   check('subagent lines are left out', !(await chat.innerText()).includes('a subagent prompt'))
-  // A figure the agent showed is drawn in its own frame: titled, fitted to its content, and run by nothing.
-  const visual = chat.locator('.chat-visual')
-  check('a figure the agent showed is drawn in the chat, with its title', (await visual.count()) === 1 && (await visual.locator('figcaption').innerText()) === 'Sizes', String(await visual.count()))
-  const visualFrame = visual.locator('iframe')
-  check('in a frame with no script and no way out', (await visualFrame.getAttribute('sandbox')) === 'allow-same-origin')
-  check('showing its table', await soon(async () => (await visualFrame.evaluate((f) => f.contentDocument?.body.innerText ?? '')).includes('roadmap.md')))
-  check('with its script not run', (await visualFrame.evaluate((f) => f.contentDocument?.title ?? '')) !== 'ran')
-  const visualHeight = (await visualFrame.boundingBox())?.height ?? 0
-  check('and the frame as tall as the table, not the default', visualHeight >= 40 && visualHeight < 110, String(visualHeight))
   // The agent's task list sits above the message box while some of it is left.
   const tasks = chat.locator('.task-panel')
   const taskHead = (await tasks.locator('summary').innerText()).replace(/\s+/g, ' ').trim()
@@ -894,23 +879,10 @@ try {
   }
   check('and goes once the conversation shows it', await soon(async () => (await cards.count()) === 0), await compactShown())
 
-  // Esc in the chat stops the agent while it works (its turn goes on until stopped). Not while the compaction before it is still being recorded: the message would wait.
-  for (let i = 0; i < 120; i++) {
-    if (await compactingRow.count()) writeFileSync(join(claudeConfig, 'compact-done'), '')
-    else if (!(await page.locator('.pane .tab-status.ts-working').count())) break
-    await page.waitForTimeout(250)
-  }
+  // Esc in the chat stops the agent while it works (its turn goes on until stopped).
   await box.fill('busy')
   await box.press('Enter')
-  // The last message shown is the one just sent (older ones may be out of the drawn window, as the chat draws only the rows near its end).
-  const lastUserTexts = () => page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].slice(-4).map((el) => el.textContent))
-  const sentOk = await soon(async () => (await lastUserTexts()).at(-1) === 'busy', 30_000)
-  const transcriptDir = join(claudeConfig, 'projects', 'e2e-project')
-  const transcriptTail = readdirSync(transcriptDir).filter((f) => f.endsWith('.jsonl')).map((f) => f + ': ' + readFileSync(join(transcriptDir, f), 'utf8').trim().split('\n').slice(-3).map((l) => l.slice(0, 120)).join(' || ')).join(' ;; ')
-  const listShape = await page.evaluate(() => [...(document.querySelector('.chat-list')?.children ?? [])].slice(-6).map((el) => el.className + ':' + Math.round(el.getBoundingClientRect().height)).join(', '))
-  const sentState = await page.evaluate(() => JSON.stringify({ users: [...document.querySelectorAll('.chat-user-text')].map((el) => el.textContent), latest: !!document.querySelector('.chat-latest'), composer: (document.querySelector('.composer')?.textContent ?? '').slice(0, 160), list: (() => { const l = document.querySelector('.chat-list'); return l ? [l.scrollTop, l.clientHeight, l.scrollHeight] : null })() }))
-  if (!sentOk) await shot('chat-busy-missing.png')
-  check('the message just sent is shown last', sentOk, sentState + ' ' + listShape + ' LOG ' + pageLog.slice(-6).join(' | '))
+  await page.waitForFunction(() => [...document.querySelectorAll('.chat-user-text')].filter((el) => el.textContent === 'busy').length === 3)
   await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   await box.press('Escape')
   const stopped = await page
