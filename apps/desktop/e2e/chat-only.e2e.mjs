@@ -37,6 +37,7 @@ writeFileSync(join(work, '資料', 'intro.md'), '# Introduction\n')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const movedPrompt = join(userData, 'moved-prompt.txt')
+const midTurnPrompt = join(userData, 'mid-turn-prompt.txt')
 const imagesLog = join(userData, 'images.log')
 const finishHello = join(userData, 'finish-hello')
 const finishCompact = join(userData, 'finish-compact')
@@ -241,6 +242,10 @@ if (args.includes('--no-session-persistence')) {
       }
       if (m.type !== 'user') continue
       const text = m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
+      if (held && text === 'update the running reply') {
+        appendFileSync(${JSON.stringify(midTurnPrompt)}, text)
+        continue
+      }
       const images = m.message.content.filter((c) => c.type === 'image').length
       for (const c of m.message.content.filter((c) => c.type === 'image'))
         appendFileSync(${JSON.stringify(imagesLog)}, c.source.media_type + ' ' + createHash('sha256').update(Buffer.from(c.source.data, 'base64')).digest('hex') + '\\n')
@@ -778,6 +783,14 @@ try {
   await box.fill('slow')
   await box.press('Enter')
   check('a long reply shows as it comes', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Thinking for a long while')))
+  await box.fill('update the running reply')
+  await box.press(command('Control+Enter'))
+  const queuedUpdate = page.locator('.chat-sent-card').filter({ hasText: 'update the running reply' })
+  await queuedUpdate.getByRole('button', { name: 'Cancel queued message' }).click()
+  check('the default shortcut queues a follow-up and taking it back restores the draft',
+    await box.inputValue() === 'update the running reply' && !existsSync(midTurnPrompt))
+  await box.press('Enter')
+  check('by default Enter gives the draft to Claude Code during the same reply', await until(() => existsSync(midTurnPrompt)))
   await page.locator('.composer .stop').click()
   check('Stop interrupts it, and what it had written goes', await until(async () => (await page.locator('.chat-streaming').count()) === 0))
   check('the interruption shows', await until(async () => (await page.locator('.chat-list').innerText()).includes('Interrupted')))
