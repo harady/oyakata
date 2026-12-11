@@ -589,7 +589,7 @@ export function rememberPermission(state: AppState, vendor: VendorId, cwd: strin
   // Newest last; the oldest folders go first.
   const next = Object.keys(entry).length ? { ...all, [key]: entry } : all
   const keys = Object.keys(next).slice(-REMEMBERED_FOLDERS_MAX)
-  const trimmed = Object.fromEntries(keys.map((k) => [k, next[k]]))
+  const trimmed: Record<string, Partial<Record<VendorId, string>>> = Object.fromEntries(keys.map((k) => [k, next[k] as Partial<Record<VendorId, string>>]))
   const settings = { ...state.settings } as AppSettings
   if (keys.length) settings.rememberedPermissions = trimmed
   else delete settings.rememberedPermissions
