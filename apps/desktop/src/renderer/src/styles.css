@@ -929,6 +929,9 @@ button.p-branch:hover { text-decoration: underline; }
 .sign-in-bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: var(--ask-soft); color: var(--ask); font-size: 12px; font-weight: 700; }
 .sign-in-bar span { flex: 1; min-width: 0; }
 .sign-in-bar button { flex-shrink: 0; }
+.sign-in-bar.setup-ask { flex-wrap: wrap; }
+.setup-ask-command { flex-basis: 100%; order: 1; margin: 0; max-height: 9em; overflow: auto; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: 12px ui-monospace, Consolas, monospace; font-weight: 400; white-space: pre-wrap; }
+.sign-in-bar.setup-ask button { order: 2; }
 .sign-in-bar.signed-in { background: var(--side); color: var(--ink); }
 .setup-row .setup-command { flex: 1; min-width: 14em; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: var(--panel); color: inherit; }
 .chat-sent-card.lost { border-color: var(--warn); }
@@ -1164,6 +1167,7 @@ button.p-branch:hover { text-decoration: underline; }
 .worktree-creating { justify-content: center; align-items: center; gap: 8px; color: var(--muted); }
 .worktree-draft-status { color: var(--muted); font-size: 11px; }
 .worktree-cleanup { color: var(--ink); }
+.worktree-cleanup-age { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 13px; color: var(--muted); }
 .worktree-cleanup::backdrop { background: var(--backdrop); }
 .worktree-cleanup-list { padding: 0; margin: 0; list-style: none; }
 .worktree-cleanup-list label { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); }

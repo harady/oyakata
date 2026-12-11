@@ -80,6 +80,7 @@ import {
   closeTab,
   archivesFinishedPullRequests,
   closeTabsBeside,
+  setTabPinned,
   setSessionPinned,
   setSessionUnread,
   unarchiveSession,
@@ -98,6 +99,7 @@ import {
   hasChatView,
   hasLaunchOptions,
   newSessionDefaults,
+  permissionAfterFolderPick,
   resolvedLanguage,
   setLaunchOptions,
   setSessionView,
@@ -165,7 +167,7 @@ import { cycleTranscriptView, keptChatViews } from './chatViewState'
 import { addToChatDraft, insertChatReference } from './chatDraft'
 import { attachDroppedFiles } from './draftAttachments'
 import { UsageBar } from './usage'
-import { buildHandoff } from './handoff'
+import { buildHandoff, waitForTurnEnd } from './handoff'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
@@ -656,6 +658,11 @@ export function App() {
     }
     setDrag(null)
   }
+  const mayCloseTab = (paneId: string, id: string) =>
+    !findPane(wb.layout, paneId)?.pinnedTabs?.includes(id) || confirm(t('Close this pinned tab?'))
+  const startTabDrag = (source: DragSource) => setDrag({
+    ...source, pinned: paneHolding(wb.layout, source.sessionId)?.pinnedTabs?.includes(source.sessionId),
+  })
   const closeFromLayout = (fn: (layout: LayoutNode) => LayoutNode) => {
     closeFileTabs(() => stateRef.current, wb.id, () => update((s) => forgetClosedPages(updateLayout(s, wb.id, fn))), fn)
   }
@@ -906,11 +913,12 @@ export function App() {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
     const vendor = opts.vendor ?? defaultVendor(state.settings)
+    const fallbackCwd = recentFolders(state.sessions)[0]
     const input = {
       vendor,
-      launch: newSessionDefaults(state.settings, vendor),
+      launch: newSessionDefaults(state.settings, vendor, opts.cwd ?? (paneCwd || fallbackCwd)),
       cwd: opts.cwd ?? (paneCwd || undefined),
-      fallbackCwd: recentFolders(state.sessions)[0],
+      fallbackCwd,
       preservedDrafts: new Set(worktreeAttempts.keys()),
       paneId: opts.paneId,
       focusedPaneId: focusedId,
@@ -999,9 +1007,18 @@ export function App() {
     worktreeDraft,
     defaultSessionAgent: defaultVendor(state.settings),
     onDraftVendor: (session: Session, vendor: VendorId) =>
-      update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor) })),
+      update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor, session.cwd) })),
     onSetDefaultAgent: (vendor: VendorId) => update((s) => updateSettings(s, { defaultVendor: vendor })),
-    onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
+    // A folder with a remembered permission mode replaces the page's; with none, a mode already
+    // picked on the page stays. The model and effort stay either way.
+    // The folder left is the draft's own current one, not the page's last render: two quick picks compare right.
+    onDraftFolder: (session: Session, cwd: string) =>
+      update((s) => {
+        const draft = s.sessions.find((x) => x.id === session.id)
+        const pick = permissionAfterFolderPick(s.settings, session.vendor, draft?.cwd, cwd, draft?.launch?.permission)
+        if (!pick) return updateDraft(s, session.id, { cwd })
+        return updateDraft(s, session.id, { cwd, launch: { ...draft?.launch, permission: pick.permission } })
+      }),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
     onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
@@ -1049,7 +1066,7 @@ export function App() {
     focusedId,
     drag,
     onFocus: setFocusedPaneId,
-    onDragStart: setDrag,
+    onDragStart: startTabDrag,
     onDragEnd: () => setDrag(null),
     onDrop: (targetPaneId: string, side: DropSide) => {
       if (drag) changeLayout((l) => dropSession(l, drag.sessionId, targetPaneId, side, drag.fromPaneId))
@@ -1070,7 +1087,13 @@ export function App() {
       setFocusedPaneId(paneId)
       setTimeout(() => terminals.focusSession(sessionId), 0)
     },
-    onCloseTab: (paneId: string, sessionId: string) => closeFromLayout((l) => closeTab(l, paneId, sessionId)),
+    onCloseTab: (paneId: string, id: string) => {
+      if (mayCloseTab(paneId, id)) closeFromLayout((l) => closeTab(l, paneId, id))
+    },
+    onPinTab: (paneId: string, id: string, pinned: boolean) => {
+      if (pinned && isFileTab(id)) keepFile(id)
+      changeLayout((layout) => setTabPinned(layout, paneId, id, pinned))
+    },
     onTabDrop: (paneId: string, index: number) => {
       if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
       setFocusedPaneId(paneId)
@@ -1088,7 +1111,9 @@ export function App() {
     },
     onResize: (splitId: string, index: number, delta: number) => changeLayout((l) => resizeSplit(l, splitId, index, delta)),
     onHandOff: async (session: Session, vendor: VendorId) => {
-      // The brief is read first, so the new session is opened with everything it needs.
+      // Asked for while it is answering, it goes through once the turn ends. The brief is read
+      // first, so the new session is opened with everything it needs.
+      await waitForTurnEnd(terminals.statusOf, session.id)
       const text = await buildHandoff(session)
       const id = newId('s')
       update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
@@ -1098,6 +1123,7 @@ export function App() {
     // In its own terminal where it has one; else in a shell beside its chat.
     onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),
     onSetupSkip: (sessionId: string) => terminals.startWithoutSetup(sessionId),
+    onSetupAllow: (sessionId: string) => terminals.allowSetup(sessionId),
     onQuickCommands: (sessionId: string, at: { x: number; y: number }) => setQuickCommandsTarget({ sessionId, ...at, mode: 'run' }),
     onSignIn: (session: Session) => {
       if (!runsChatOnly(session)) {
@@ -1442,7 +1468,7 @@ export function App() {
     clearUnread: window.oyakata.clearUnread,
     closeTab: () => {
       if (shownHere && isFileTab(shownHere)) return paneProps.onCloseTab(focusedId, shownHere)
-      if (!shownSession) return
+      if (!shownSession || !mayCloseTab(focusedId, shownSession.id)) return
       if (shownSession.draft) update((s) => removeSession(s, shownSession.id))
       else changeLayout((l) => closeTab(l, focusedId, shownSession.id))
       keyboardToFocusedPane()
@@ -1571,7 +1597,7 @@ export function App() {
           onToggleAutoFix={(s) => setAutoFixIds((was) => { const next = new Set(was); if (!next.delete(s.id)) next.add(s.id); return next })}
           onPullRequestState={updatePullRequestState}
           onPullRequestChanged={changePullRequest}
-          onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
+          onDragStart={(id) => startTabDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
           update={update}
           onNewWorkbench={newWorkbench}

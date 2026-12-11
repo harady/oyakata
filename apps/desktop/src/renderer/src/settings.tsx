@@ -17,6 +17,7 @@ import {
   keepsProcessorsFree,
   installsUpdatesOnQuit,
   archivesFinishedPullRequests,
+  hidesDetachedWorktrees,
   notificationDelivery,
   newSessionDefaults,
   setNewSessionDefaults,
@@ -144,6 +145,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'worktree-location': 'Location',
     'branch-prefix': 'Branch prefix',
     'archive-finished-pull-requests': 'Archive when the pull request is finished',
+    'hide-detached-worktrees': 'Hide detached worktrees',
     'repository-preferences': ['Repository preferences', 'Create worktrees from', 'Sidebar badge'],
     'worktree-setup': 'Setup command for new worktrees',
     'github-budget': 'GitHub API budget',
@@ -807,6 +809,19 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
       <p className="hint setting-note">
         {t('A session waiting for a prompt is archived once the pull request of its branch is merged or closed. One whose worktree has changes that are not committed stays. The files are kept. A finished pull request left on a branch of the same name counts too.')}
       </p>
+      <div className="setting" {...settingTarget('hide-detached-worktrees')}>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={hidesDetachedWorktrees(props.settings)}
+            onChange={(e) => props.update((s) => updateSettings(s, { hideDetachedWorktrees: e.target.checked }))}
+          />
+          {t('Hide detached worktrees')}
+        </label>
+      </div>
+      <p className="hint setting-note">
+        {t('Sessions in worktrees with no branch checked out are left out of the sidebar list.')}
+      </p>
     </>
   )
 }
@@ -891,6 +906,7 @@ function WorktreeSetupSettings(props: { state: AppState; update: Update }) {
     <>
       <h3 className="setting-group" {...settingTarget('worktree-setup')}>{t('Setup command for new worktrees')}</h3>
       <p className="hint">{t('Runs in a terminal in each new worktree of the project, for example to install dependencies.')}</p>
+      <p className="hint">{t('A repository can also carry one in oyakata.yaml (scripts: setup:). It runs after you have seen and allowed it, and only when no command is set here.')}</p>
       <p className="hint">{t('The command receives OYAKATA_ROOT_PATH (main checkout), OYAKATA_WORKTREE_PATH (new checkout), and OYAKATA_WORKTREE_NAME (folder name).')}</p>
       {sorted.length === 0 && <p className="hint">{t('Projects show here once they have a session, or one being set up on the New session page.')}</p>}
       {sorted.map((folder) => (

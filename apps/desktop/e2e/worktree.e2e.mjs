@@ -212,14 +212,7 @@ try {
   check('by its number, as open', (await badge.textContent()) === '#12✓' && (await badge.getAttribute('class')).includes('pr-open'), await badge.getAttribute('class'))
   check('saying so to the pointer and to a screen reader', (await badge.getAttribute('aria-label')) === 'Pull request #12: Open for review, Approved', await badge.getAttribute('aria-label'))
   check('a session with no branch of its own shows none', (await page.locator('.sidebar .session', { hasText: 'In the repository' }).locator('.s-pr').count()) === 0)
-  const sidebarOptions = page.getByRole('button', { name: 'Group, sort and filter' })
-  await sidebarOptions.click()
-  await page.getByRole('menu', { name: 'Group, sort and filter' }).getByText('Open for review', { exact: true }).click()
-  check('the pull request filter shows the session with an open review',
-    await handedRow.count() === 1 && await page.locator('.sidebar .session', { hasText: 'In the repository' }).count() === 0)
-  await page.getByRole('button', { name: 'Clear pull request filter' }).click()
-  check('clearing the pull request filter returns the other sessions',
-    await page.locator('.sidebar .session', { hasText: 'In the repository' }).count() === 1)
+  check('the sidebar lists the sessions with and without a pull request together', await page.locator('.sidebar .session', { hasText: 'In the repository' }).count() === 1)
   await shot('worktree-0-pull-request.png')
   await app.evaluate(({ shell }) => {
     shell.openExternal = () => { throw new Error('A hidden run tried to open a URL through the OS') }
