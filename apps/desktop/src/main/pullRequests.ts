@@ -124,6 +124,18 @@ export function pullRequestPage(root: unknown, branch: unknown): string | null {
   return found.get(root)?.[branch]?.url ?? null
 }
 
+/**
+ * A pull request the app has found in the repository, by its number: a session's branch's, or one
+ * its project's list read. Only these are read or written by number, never one the page names.
+ */
+function knownPullRequest(root: string, number: number): PullRequest | undefined {
+  const ofBranch = Object.values(found.get(root) ?? {}).find((pr) => pr.number === number)
+  if (ofBranch) return ofBranch
+  const listed = projectPullsRead.get(root)?.reply
+  const pr = listed?.ok ? listed.pulls.find((p) => p.number === number) : undefined
+  return pr && { number: pr.number, state: pr.draft ? 'draft' : 'open', url: pr.url, title: pr.title, ...(pr.review ? { review: pr.review } : {}) }
+}
+
 /** What `gh pr view` says of a pull request, as JSON; or why it said nothing. */
 async function viewOf(root: string, n: number): Promise<{ json: string } | { error: string }> {
   // The checks drive a stand-in for gh: a file of pull requests by number.
@@ -220,7 +232,7 @@ export function githubBudget(): Promise<BudgetResult> {
 export async function pullRequestActivity(root: unknown, number: unknown): Promise<
   { ok: true; activity: PullRequestActivity } | { ok: false; error: string }> {
   const pr = typeof root === 'string' && typeof number === 'number'
-    ? Object.values(found.get(root) ?? {}).find((pr) => pr.number === number) : undefined
+    ? knownPullRequest(root, number) : undefined
   if (typeof root !== 'string' || !pr) return { ok: false, error: 'There is no such pull request.' }
   const args = pullRequestActivityArgs(pr)
   if (!args) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
@@ -242,7 +254,7 @@ const writingReviewComments = new Set<string>()
 
 function reviewResource(root: unknown, number: unknown) {
   if (typeof root !== 'string' || typeof number !== 'number') return null
-  const pr = Object.values(found.get(root) ?? {}).find((pr) => pr.number === number)
+  const pr = knownPullRequest(root, number)
   const asked = pullRequestAsked(pr?.url)
   if (!asked?.repo || asked.number !== number || asked.repo.split('/').some((part) => part === '.' || part === '..')) return null
   return { root, url: pr!.url, repository: `repos/${asked.repo}`, pull: `repos/${asked.repo}/pulls/${number}` }
@@ -870,7 +882,7 @@ async function failedLog(root: string, check: PullRequestCheck): Promise<string>
 export async function pullRequestCheckLog(root: unknown, number: unknown, link: unknown): Promise<
   { ok: true; text: string } | { ok: false; error: string }> {
   if (typeof root !== 'string' || typeof number !== 'number' || typeof link !== 'string' || !actionsJobOf(link) ||
-    !Object.values(found.get(root) ?? {}).some((pr) => pr.number === number)) {
+    !knownPullRequest(root, number)) {
     return { ok: false, error: 'Its checks could not be read.' }
   }
   const checks = (await pullRequestChecks([{ root, number }]))[checksKey(root, number)] ?? []
@@ -887,7 +899,7 @@ export async function pullRequestCheckLog(root: unknown, number: unknown, link: 
  */
 export async function fixChecksText(root: unknown, number: unknown): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   if (typeof root !== 'string' || typeof number !== 'number') return { ok: false, error: 'There is no such pull request.' }
-  const pr = Object.values(found.get(root) ?? {}).find((p) => p.number === number)
+  const pr = knownPullRequest(root, number)
   if (!pr) return { ok: false, error: 'There is no such pull request.' }
   checksRead.delete(checksKey(root, number))
   const checks = (await pullRequestChecks([{ root, number }]))[checksKey(root, number)]
