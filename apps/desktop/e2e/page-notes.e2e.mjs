@@ -11,7 +11,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -96,6 +96,11 @@ const input = (events) =>
     }
   }, events)
 const middleOf = async (selector) => inPage(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } })()`)
+/** Pictures saved in the app's attachments folder. */
+const savedPictures = () => {
+  const dir = join(userData, 'attachments')
+  return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.png')).length : 0
+}
 const annotate = win.locator('.web-bar .annotate')
 const notes = win.locator('.page-notes .page-note')
 
@@ -172,12 +177,14 @@ try {
   check('the page did not get the drawing', (await inPage('window.clicks ?? 0')) === 0)
   await win.keyboard.press('Escape')
   check('Esc puts the drawing away, with nothing noted', await until(async () => (await drawing.count()) === 0) && (await notes.count()) === 1)
+  check('and no picture left behind: only the part’s is saved', savedPictures() === 1, String(savedPictures()))
   await win.getByRole('button', { name: 'Browser options' }).click()
   await win.getByRole('menuitem', { name: 'Draw on the page' }).click()
   await until(async () => (await drawing.count()) === 1)
   await stroke([40, 40], [160, 120])
   await drawing.getByRole('button', { name: 'Add note' }).click()
   check('Add note makes it a note on the page, with its picture', await until(async () => (await drawing.count()) === 0 && (await notes.count()) === 2 && (await notes.nth(1).locator('.page-note-label').innerText()) === 'Drawing on the page' && (await notes.nth(1).locator('img.page-note-picture').count()) === 1))
+  check('one picture saved for it, the one with the drawing', savedPictures() === 2, String(savedPictures()))
   check('the keyboard in its box', await until(async () => (await win.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Note'))
   await win.keyboard.type('Move this up')
 

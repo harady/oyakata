@@ -17,7 +17,7 @@ type Point = { x: number; y: number }
 export type Mark = { kind: 'pen'; points: Point[] } | { kind: 'arrow' | 'rect'; from: Point; to: Point }
 type Tool = Mark['kind']
 
-/** A page being drawn on: its picture (saved, and to show), its address, and where it was shown. */
+/** A page being drawn on: its picture (a data URL, not saved), its address, and where it was shown. */
 interface Drawing {
   /** Told apart from the drawing before it on the same page. */
   id: number
@@ -43,8 +43,7 @@ export async function startPageDrawing(pageId: string): Promise<void> {
   starting.add(pageId)
   try {
     const { left, top, width, height } = view.rect
-    const path = await window.oyakata.picturePagePart(view.webContentsId, { x: 0, y: 0, width, height }).catch(() => null)
-    const picture = path ? await window.oyakata.imagePreview(path).catch(() => null) : null
+    const picture = await window.oyakata.picturePage(view.webContentsId, { width, height }).catch(() => null)
     if (picture) drawings.set(pageId, { id: version, url: view.url, picture, rect: { left, top, width, height } })
   } finally {
     starting.delete(pageId)
