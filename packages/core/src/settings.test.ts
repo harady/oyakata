@@ -225,16 +225,15 @@ test('Claude Code chats offer the next message it predicts unless turned off', (
   assert.equal('claudePromptSuggestions' in on.settings!, false, 'the default is not stored')
 })
 
-test('a message sent while an agent works goes as each agent did unless chosen', () => {
+test('a missing follow-up setting uses the running turn and each explicit choice survives a reload', () => {
   const fresh = createInitialState()
-  assert.equal(followUpsOf(fresh.settings), 'agent', 'settings saved before it was added read as each agent did')
-  for (const choice of ['queue', 'steer'] as const) {
+  assert.equal(followUpsOf(fresh.settings), 'steer')
+  for (const choice of ['agent', 'queue', 'steer'] as const) {
     const chosen = updateSettings(fresh, { followUps: choice })
-    assert.equal(followUpsOf(parseState(JSON.parse(JSON.stringify(chosen)))!.settings), choice)
-    assert.equal('followUps' in updateSettings(chosen, { followUps: 'agent' }).settings!, false, 'the default is not stored')
+    assert.equal(parseState(JSON.parse(JSON.stringify(chosen)))!.settings!.followUps, choice)
   }
   const odd = parseState({ ...JSON.parse(JSON.stringify(fresh)), settings: { followUps: 'interrupt' } })!
-  assert.equal(followUpsOf(odd.settings), 'agent', 'a value it does not know reads as the default')
+  assert.equal(followUpsOf(odd.settings), 'steer', 'a value it does not know reads as the default')
 })
 
 test('Enter sends a message written while an agent works as set, Ctrl+Enter the other way', () => {
@@ -242,7 +241,7 @@ test('Enter sends a message written while an agent works as set, Ctrl+Enter the 
     const { into, now } = sendWhileWorking({ vendor, status, appServer, followUps, chord })
     return now ? 'now' : into ? 'into' : 'wait'
   }
-  // Claude Code: waiting by default, Ctrl+Enter sends it into the turn, never stopping the step; set to go into the turn, the other way.
+  // Claude Code: Enter follows the setting and Ctrl+Enter does the other, without stopping the step.
   assert.equal(as('claude', 'queue', false), 'wait')
   assert.equal(as('claude', 'queue', true), 'into')
   assert.equal(as('claude', 'steer', false), 'into')
@@ -252,7 +251,7 @@ test('Enter sends a message written while an agent works as set, Ctrl+Enter the 
   assert.equal(as('codex', 'queue', true), 'into')
   assert.equal(as('codex', 'steer', false), 'into')
   assert.equal(as('codex', 'steer', true), 'wait')
-  // Not chosen: each as before, Claude Code waiting and Codex going into the turn, Ctrl+Enter the other.
+  // Per agent is still available: Claude Code waits and Codex goes into the turn.
   assert.equal(as('claude', 'agent', false), 'wait')
   assert.equal(as('claude', 'agent', true), 'into')
   // While Claude Code asks in its terminal, Ctrl+Enter keeps the message too: typed there, it would answer.

@@ -95,6 +95,88 @@ export function parseClaudeStatusLineUsage(payload: unknown, readAt: number): Ve
   return { vendor: 'claude', state: 'ok', windows, readAt }
 }
 
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+
+/** How far the wall clock of `zone` is ahead of UTC at `at`, in milliseconds; null for a zone not known. */
+function zoneOffset(zone: string, at: number): number | null {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(new Date(at))
+    const n = (type: string) => Number(parts.find((p) => p.type === type)?.value)
+    return Date.UTC(n('year'), n('month') - 1, n('day'), n('hour'), n('minute'), n('second')) - Math.floor(at / 1000) * 1000
+  } catch {
+    return null
+  }
+}
+
+/** The moment a wall clock time is in `zone` (read as UTC when there is no zone). */
+function zoneTime(zone: string | undefined, year: number, month: number, day: number, hour: number, minute: number): number {
+  const wall = Date.UTC(year, month, day, hour, minute)
+  if (!zone) return wall
+  const first = wall - (zoneOffset(zone, wall) ?? 0)
+  return wall - (zoneOffset(zone, first) ?? 0)
+}
+
+/**
+ * A reset time as Claude Code prints it: "Dec 12, 11am (Asia/Tokyo)", "Dec 12, 11:30pm (UTC)" or
+ * "3pm (Asia/Tokyo)". It has no year, so a time already past is read as the next year; one with no
+ * date is today, or tomorrow when past. Null when it cannot be read.
+ */
+export function parseClaudeResetTime(text: string, now: number): number | null {
+  const m = /^(?:([A-Za-z]{3})[a-z]*\.? (\d{1,2}),? )?(\d{1,2})(?::(\d{2}))?\s*([ap]m)(?:\s*\(([^)]+)\))?$/i.exec(text.trim())
+  if (!m) return null
+  const hour12 = Number(m[3])
+  if (hour12 < 1 || hour12 > 12) return null
+  const hour = (hour12 % 12) + (m[5]!.toLowerCase() === 'pm' ? 12 : 0)
+  const minute = m[4] ? Number(m[4]) : 0
+  const zone = m[6]?.trim()
+  const offset = zone ? zoneOffset(zone, now) : 0
+  if (offset === null) return null
+  // The date it is now where the reset is told.
+  const today = new Date(now + offset)
+  if (m[1]) {
+    const month = MONTHS.indexOf(m[1].toLowerCase())
+    if (month < 0) return null
+    const day = Number(m[2])
+    const at = zoneTime(zone, today.getUTCFullYear(), month, day, hour, minute)
+    return at > now ? at : zoneTime(zone, today.getUTCFullYear() + 1, month, day, hour, minute)
+  }
+  const at = zoneTime(zone, today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate(), hour, minute)
+  return at > now ? at : at + 24 * 3600_000
+}
+
+/**
+ * The usage lines of `claude -p "/usage"`: "Current week (all models): 16% used · day 7 of 7 · resets
+ * Dec 12, 11am (Asia/Tokyo)". Every "Current <what> [(<which>)]: N% used" line becomes a window, named
+ * as the status line names it where it has a name (`5h`, `Week`) and otherwise by the line itself
+ * (`Fable · Week`). What follows (advice on what used it, paths of the user's files) is not read.
+ * Null when no line is found (not on a subscription, signed out, or a changed wording).
+ */
+export function parseClaudeUsageText(output: string, readAt: number): VendorUsage | null {
+  const windows: UsageWindow[] = []
+  for (const line of output.split(/\r?\n/)) {
+    const m = /^Current ([^:(]+?)(?: \(([^)]+)\))?: (\d+(?:\.\d+)?)% used\b(.*)$/.exec(line.trim())
+    if (!m) continue
+    const what = m[1]!.trim()
+    const which = m[2]?.trim()
+    const span = /^week$/i.test(what) ? 'Week' : /^(?:session|5[ -]?hours?)$/i.test(what) ? '5h' : what
+    const group = which && !/^all models?$/i.test(which) ? which.slice(0, 40) : null
+    const label = group ? `${group} · ${span}` : span
+    if (windows.some((w) => w.label === label)) continue
+    const reset = m[4]!.split('·').map((part) => part.trim()).find((part) => part.startsWith('resets '))
+    windows.push({ label, usedPercent: clampPercent(Number(m[3])), resetsAt: reset ? parseClaudeResetTime(reset.slice(7), readAt) : null })
+  }
+  return windows.length ? { vendor: 'claude', state: 'ok', windows, readAt } : null
+}
+
+/**
+ * A new Claude reading with the windows of the last one that it does not name (the status line has no
+ * model's week, `/usage` may leave out the 5 hour window), except those whose reset has passed.
+ */
+export function keepClaudeWindows(fresh: UsageWindow[], old: VendorUsage | undefined, now: number): UsageWindow[] {
+  if (old?.state !== 'ok') return fresh
+  return [...fresh, ...old.windows.filter((w) => !fresh.some((x) => x.label === w.label) && (w.resetsAt === null || w.resetsAt > now))]
+}
+
 /** How long a Claude reading counts as current, when another session's first status line differs from it. */
 export const CLAUDE_READING_FRESH_MS = 10 * 60_000
 

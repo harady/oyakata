@@ -112,6 +112,7 @@ type PaneProps = {
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
   onSetupRetry: (sessionId: string) => void
   onSetupSkip: (sessionId: string) => void
+  onSetupAllow: (sessionId: string) => void
   onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: ContinueIn) => void
   onHandOff: (session: Session, vendor: VendorId) => void
@@ -217,6 +218,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode }) {
         openSessionNamed={props.openSessionNamed}
         onSetupRetry={props.onSetupRetry}
         onSetupSkip={props.onSetupSkip}
+        onSetupAllow={props.onSetupAllow}
         onQuickCommands={props.onQuickCommands}
         onContinueIn={props.onContinueIn}
         onHandOff={props.onHandOff}
@@ -396,6 +398,7 @@ export function Pane(props: {
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
   onSetupRetry: (sessionId: string) => void
   onSetupSkip: (sessionId: string) => void
+  onSetupAllow: (sessionId: string) => void
   onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: ContinueIn) => void
   onHandOff: (session: Session, vendor: VendorId) => void
@@ -936,6 +939,7 @@ export function Pane(props: {
             <WorktreeSetupBar
               key={`setup:${session.id}`}
               sessionId={session.id}
+              onAllow={() => props.onSetupAllow(session.id)}
               onRetry={() => props.onSetupRetry(session.id)}
               onStartAnyway={() => props.onSetupSkip(session.id)}
               onDismiss={() => props.onSetupSkip(session.id)}

@@ -20,7 +20,7 @@ function bench(t: { mock: { method: (object: DateConstructor, name: 'now', value
     },
   })
   const ask = usageAsker(
-    { antigravity: { ...reader('antigravity', false), waitsForPress: () => signedOut }, codex: reader('codex', true), grok: reader('grok', true) },
+    { antigravity: { ...reader('antigravity', false), waitsForPress: () => signedOut }, claude: reader('claude', false), codex: reader('codex', true), grok: reader('grok', true) },
     (vendor) => kept.get(vendor),
     (reading) => kept.set(reading.vendor as AskedVendor, reading.readAt),
   )
@@ -75,4 +75,15 @@ test('Antigravity counts from the last try, only in front, and waits for a press
   assert.equal(b.ask('antigravity', 'other', 'onItsOwn', front), undefined)
   await b.answer(b.ask('antigravity', 'other', 'onPress', front))
   assert.equal(b.asked.length, 3)
+})
+
+test('Claude counts from the last try, only in front, even when a try leaves nothing to keep', async (t) => {
+  const b = bench(t)
+  assert.equal(b.ask('claude', 'claude', 'onItsOwn', () => false), undefined)
+  await b.answer(b.ask('claude', 'claude', 'onItsOwn', front))
+  b.later(14 * MINUTE)
+  assert.equal(b.ask('claude', 'claude', 'onItsOwn', front), undefined)
+  // A press asks again once the last try is five minutes old, a try that kept nothing included.
+  assert.ok(b.ask('claude', 'claude', 'onPress', front))
+  assert.equal(b.asked.length, 2)
 })

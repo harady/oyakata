@@ -18,7 +18,7 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 
 You do not have to wait for a turn to finish. What happens to a message sent in the middle of a turn depends on the agent (see the table below). For Claude Code:
 
-- The message appears in a list above the box as **Queued**, and goes to the agent when the turn ends. A message with attachments waits in the same list, with its files, so the messages reach the agent in the order you sent them.
+- By default, **Enter** sends your message into the running turn. Claude Code reads it after its current step. Press **Ctrl+Enter** to queue a message for the next turn. Queued messages keep their attachments and reach the agent in the order you sent them.
 - Select **×** to cancel a queued message before it is sent. Its text and files go back into the box, in front of anything you have typed, so you can change it and send it again. **Up** on the first line of the box does the same with the last queued message. **Copy** puts a message's text on the clipboard.
 - Select **Steer** (or press **Ctrl+Shift+Enter**) to hand queued messages to Claude Code without stopping it. It reads them after its current step. To stop the step yourself, press **Esc** or select **■**. For an agent that takes one turn at a time, such as Grok Build or Antigravity, the queued action is **Interrupt & send**. It stops the current step and sends the queued messages.
 - Hover over the message box to see what **Enter** and **Ctrl+Enter** do with a draft while the agent works. The shortcuts follow your **Settings → Agents** choice and the agent's capabilities. On Mac, use **Cmd** in place of **Ctrl**.
@@ -56,7 +56,7 @@ A session started as a chat has no terminal of its own. **Continue in terminal**
 | | Claude Code | Codex | Grok Build, Antigravity |
 | --- | --- | --- | --- |
 | Chat and terminal | Starts as either; see above | Starts as either; see above | A session starts as one or the other (see [Supported agents](agents.md)) |
-| A message sent mid-turn (default settings) | Queued in the app, with **×** and **Steer** | Added to the running turn; **Queue** holds it for the next turn | Queued until the turn ends; **Interrupt & send** stops the current step and sends it |
+| A message sent mid-turn (default settings) | Added to the running turn after the current step; **Ctrl+Enter** queues the message with its attachments | Added to the running turn; **Queue** holds it for the next turn | Queued until the turn ends; **Interrupt & send** stops the current step and sends it |
 | Stop | **Esc** | **Esc** | **Esc** |
 
 When something looks different from this page, check the level of the agent in [Supported agents](agents.md). Terminal-only agents have no chat.

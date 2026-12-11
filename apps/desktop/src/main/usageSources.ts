@@ -1,10 +1,11 @@
 // The vendors the usage bar asks for their usage, and when each is asked: one table, and one rule
-// that reads it. How a vendor is asked is its reader's business (usage.ts, agyUsage.ts); the usage
-// of Claude Code is not asked for, as its sessions report it.
+// that reads it. How a vendor is asked is its reader's business (usage.ts, agyUsage.ts,
+// claudeUsage.ts). Claude Code's sessions also report their usage (status line), which is read for
+// free, so asking is for what no session has said lately.
 
 import type { VendorUsage } from '@oyakata/core'
 
-export type AskedVendor = 'antigravity' | 'codex' | 'grok'
+export type AskedVendor = 'antigravity' | 'claude' | 'codex' | 'grok'
 
 /** Why a vendor would be asked now: the bar reading on its own, a press of refresh, a turn just ended. */
 export type AskReason = 'onItsOwn' | 'onPress' | 'afterTurn'
@@ -35,6 +36,8 @@ const MINUTE = 60_000
 export const USAGE_SOURCES: Record<AskedVendor, UsageSource> = {
   // Its CLI is started for each reading, which takes a while.
   antigravity: { vendor: 'antigravity', onItsOwn: 15 * MINUTE, onPress: 5 * MINUTE, since: 'try', inTests: 'stand-in', frontOnly: true, waited: false },
+  // Its CLI is started for each reading (about 15 seconds, below normal priority), so only while a window is in front.
+  claude: { vendor: 'claude', onItsOwn: 15 * MINUTE, onPress: 5 * MINUTE, since: 'try', inTests: 'stand-in', frontOnly: true, waited: false },
   codex: { vendor: 'codex', onItsOwn: 5 * MINUTE, onPress: 10_000, afterTurn: MINUTE, since: 'reading', inTests: 'stand-in', frontOnly: false, waited: true },
   grok: { vendor: 'grok', onItsOwn: 15 * MINUTE, onPress: 10_000, since: 'reading', inTests: 'never', frontOnly: false, waited: true },
 }

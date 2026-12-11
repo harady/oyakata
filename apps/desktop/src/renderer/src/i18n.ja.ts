@@ -87,8 +87,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Per agent': 'エージェントごと',
   'After the turn': 'ターンが終わってから送信',
   'Into the turn': '今すぐ送信',
-  "Per agent, Claude Code's messages wait and Codex's go into its turn. One that waits can be edited or cancelled until the turn ends; Claude Code reads one sent into its turn after its current step. Ctrl+Enter does the other for that message. Other agents take one turn at a time, so theirs always wait, and Ctrl+Enter stops the turn to send.":
-    'エージェントごとでは、Claude Code は待たせ、Codex は今すぐ送信します。待たせた文は、ターンが終わるまで直したり取り消したりできます。今すぐ送信した文は、作業を止めずに、今の作業の区切りで読んでもらいます。Ctrl+Enter を押すと、その文だけ逆の動きになります。ほかのエージェントは 1 ターンずつしか受け取らないので、いつも待たせます。Ctrl+Enter を押すと、中断して送信します。',
+  "By default, messages join the running turn in Claude Code and Codex. With Per agent, Claude Code's messages wait. One that waits can be edited or cancelled until the turn ends; Claude Code reads one sent into its turn after its current step. Ctrl+Enter does the other for that message. Other agents take one turn at a time, so theirs always wait, and Ctrl+Enter stops the turn to send.":
+    '既定では、Claude Code と Codex は今すぐ送信します。「エージェントごと」を選ぶと、Claude Code は待たせます。待たせた文は、ターンが終わるまで直したり取り消したりできます。今すぐ送信した文は、作業を止めずに、今の作業の区切りで読んでもらいます。Ctrl+Enter を押すと、その文だけ逆の動きになります。ほかのエージェントは 1 ターンずつしか受け取らないので、いつも待たせます。Ctrl+Enter を押すと、中断して送信します。',
   Queue: '待たせる',
   Steer: '今すぐ送信',
   'Interrupt & send': '中断して送信',
@@ -1187,7 +1187,12 @@ export const ja: Readonly<Record<string, string>> = {
   'The setup command failed.': '準備のコマンドが失敗しました。',
   'Could not fetch {branch}: the worktree starts from the copy fetched earlier.': '{branch} を取り寄せられませんでした。作業ブランチは、前に取り寄せた写しから始まります。',
   'The agent starts once the setup command has finished.': '準備のコマンドが終わったら、エージェントを起こします。',
+  'A repository can also carry one in oyakata.yaml (scripts: setup:). It runs after you have seen and allowed it, and only when no command is set here.': 'リポジトリの oyakata.yaml（scripts: setup:）にも置けます。ここに設定がないときだけ、中身を見て許可したあとに走ります。',
   'Run it again': 'もう一度',
+  'Setup command from the repository': 'リポジトリの準備コマンド',
+  'This repository asks to run a setup command in each new worktree:': 'このリポジトリは、新しい作業ブランチごとに次の準備コマンドを走らせるよう求めています：',
+  'Run it': '走らせる',
+  "Don't run it": '走らせない',
   'Start the agent anyway': 'このまま起こす',
   'Setup: {branch}': '準備：{branch}',
   'Setup command for new worktrees': '作業ブランチを作ったら走らせるコマンド',

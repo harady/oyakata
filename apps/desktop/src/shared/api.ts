@@ -634,6 +634,9 @@ export interface OyakataApi {
   imageFile(path: string, cwd?: string): Promise<string | null>
   /** The main folder of the git repository a folder is in, or null when it is in none. */
   repositoryRoot(folder: string): Promise<string | null>
+  /** The setup command in the repository's oyakata.yaml, and whether it was allowed as it is; null when none. */
+  repoSetup(root: string): Promise<{ command: string; hash: string; allowed: boolean } | null>
+  allowRepoSetup(root: string, hash: string): Promise<boolean>
   projectPreviews(folder: string): Promise<{ entries: ProjectPreview[]; invalid?: true }>
   /** The worktrees of the repository a folder is in (but its main folder), or null outside git. */
   listWorktrees(folder: string): Promise<WorktreeList | null>
