@@ -24,7 +24,7 @@ import { askClaude } from './claudeUsage'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { isTestRun, runHidden } from './hiddenRun'
 import { USAGE_SOURCES, usageAsker, type AskedVendor } from './usageSources'
-import { claudePlanName, claudeReadingIsNew, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, vendorById, type UsageWindow, type VendorId, type VendorUsage } from '@oyakata/core'
+import { claudePlanName, claudeReadingIsNew, keepClaudeWindows, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, vendorById, type UsageWindow, type VendorId, type VendorUsage } from '@oyakata/core'
 import { grokHome } from './vendorHome.ts'
 
 const CODEX_TIMEOUT_MS = 20_000
@@ -92,7 +92,7 @@ export function recordClaudeStatusLine(payload: unknown, sessionId = ''): void {
     if (!news) return
   }
   // What only `/usage` says (a model's week) stays beside the windows the status line says.
-  const windows = [...u.windows, ...(old?.state === 'ok' ? old.windows.filter((w) => !u.windows.some((x) => x.label === w.label)) : [])]
+  const windows = keepClaudeWindows(u.windows, old, u.readAt)
   // The status line runs often; only a change is saved and sent. The time of the reading stays: a
   // number repeated is not read again (the bar says how long ago it was read).
   if (old && old.state === 'ok' && JSON.stringify(old.windows) === JSON.stringify(windows)) return
@@ -123,7 +123,8 @@ const ask = usageAsker(
       read: async (command, inFront) => {
         const reading = await askClaude(command, dataFolder || process.cwd(), inFront)
         const plan = readings.get('claude')?.plan
-        return reading && plan ? { ...reading, plan } : reading
+        const old = readings.get('claude')
+        return reading ? { ...reading, windows: keepClaudeWindows(reading.windows, old, reading.readAt), ...(plan ? { plan } : {}) } : null
       },
     },
     antigravity: {

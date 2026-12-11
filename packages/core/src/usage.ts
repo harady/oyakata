@@ -168,6 +168,15 @@ export function parseClaudeUsageText(output: string, readAt: number): VendorUsag
   return windows.length ? { vendor: 'claude', state: 'ok', windows, readAt } : null
 }
 
+/**
+ * A new Claude reading with the windows of the last one that it does not name (the status line has no
+ * model's week, `/usage` may leave out the 5 hour window), except those whose reset has passed.
+ */
+export function keepClaudeWindows(fresh: UsageWindow[], old: VendorUsage | undefined, now: number): UsageWindow[] {
+  if (old?.state !== 'ok') return fresh
+  return [...fresh, ...old.windows.filter((w) => !fresh.some((x) => x.label === w.label) && (w.resetsAt === null || w.resetsAt > now))]
+}
+
 /** How long a Claude reading counts as current, when another session's first status line differs from it. */
 export const CLAUDE_READING_FRESH_MS = 10 * 60_000
 

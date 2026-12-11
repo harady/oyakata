@@ -13,6 +13,7 @@ import {
   windowLengthMs,
   fullestWindow,
   parseAgyUsage,
+  keepClaudeWindows,
   parseClaudeResetTime,
   parseClaudeUsageText,
   parseClaudeStatusLineUsage,
@@ -271,6 +272,20 @@ test('claude -p /usage: the usage lines become windows, and nothing else is read
   // Not on a subscription, or a changed wording: nothing to keep.
   assert.equal(parseClaudeUsageText('You are using an API key', now), null)
   assert.equal(parseClaudeUsageText('', now), null)
+})
+
+test('a new Claude reading keeps the windows it does not name, until their reset', () => {
+  const now = Date.UTC(2026, 11, 11, 3, 0)
+  const old = { vendor: 'claude' as const, state: 'ok' as const, readAt: now - 1000, windows: [
+    { label: '5h', usedPercent: 40, resetsAt: now + 3600_000 },
+    { label: 'Fable \u00b7 Week', usedPercent: 7, resetsAt: now + 86_400_000 },
+    { label: 'Old', usedPercent: 9, resetsAt: now - 1 },
+  ] }
+  const fresh = [{ label: 'Week', usedPercent: 16, resetsAt: now + 86_400_000 }]
+  assert.deepEqual(keepClaudeWindows(fresh, old, now).map((w) => w.label), ['Week', '5h', 'Fable \u00b7 Week'])
+  // A window the new reading names is the new one; nothing before it: as it is.
+  assert.deepEqual(keepClaudeWindows([{ label: '5h', usedPercent: 1, resetsAt: null }], old, now).map((w) => w.usedPercent), [1, 7])
+  assert.equal(keepClaudeWindows(fresh, undefined, now), fresh)
 })
 
 test('claude reset times: no year means the next one that comes, in the zone named', () => {
