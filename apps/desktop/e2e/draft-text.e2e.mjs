@@ -85,6 +85,8 @@ try {
       return box && box.value.startsWith('Draft by')
     }, null, { timeout: 30_000 }).catch(() => {})
     const value = await message.inputValue()
+    const alert = dialog.getByRole('alert')
+    if (!value.startsWith('Draft by') && await alert.count()) console.log('the dialog said: ' + await alert.first().innerText())
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     return value
   }
