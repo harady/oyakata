@@ -120,7 +120,8 @@ export function ImageViewer() {
     // Taken first: Esc closes the image and must not reach a terminal, where it would stop the agent.
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return
-      if (e.key === 'Escape') close()
+      // Ctrl/Cmd+W closes the image too, and must not close the tab behind it.
+      if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'w')) close()
       else if (e.key === 'ArrowLeft') go(-1)
       else if (e.key === 'ArrowRight') go(1)
       else if (e.key === '+' || e.key === '=') zoomCentre(1.5)
