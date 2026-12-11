@@ -823,7 +823,7 @@ export async function cleanArchivedWorktreeHead(tree: Pick<SessionWorktree, 'roo
 
 /** Whether the branch's pull request was merged with exactly this commit as its head (nothing newer is lost with the branch). */
 async function branchWentIn(tree: Pick<SessionWorktree, 'root' | 'branch'>, head: string, mergedHeads: (tree: Pick<SessionWorktree, 'root' | 'branch'>) => Promise<string[]>): Promise<boolean> {
-  return (await mergedHeads(tree).catch(() => [])).includes(head)
+  return (await mergedHeads(tree).catch((): string[] => [])).includes(head)
 }
 
 /**

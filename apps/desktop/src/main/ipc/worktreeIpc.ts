@@ -70,7 +70,7 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
       const found = await checkArchivedWorktree(tree)
       const shown = { id: tree.id, title: tree.title, branch: tree.branch, path: tree.path }
       if ('head' in found) {
-        const dropsBranch = (await mergedPullRequestHeads(tree.root, tree.branch).catch(() => [])).includes(found.head)
+        const dropsBranch = (await mergedPullRequestHeads(tree.root, tree.branch).catch((): string[] => [])).includes(found.head)
         ready.push({ ...shown, head: found.head, ...(dropsBranch ? { dropsBranch } : {}) })
       } else kept.push({ ...shown, reason: found.reason })
     }
