@@ -73,3 +73,17 @@ test('a handed-off session keeps saying so when Codex names its conversation', (
   const named = applyCodexThreadNames(started, [['thread-1', 'Dark mode']])
   assert.equal(named.sessions.find((s) => s.id === 's_to')!.title, 'Dark mode → Codex')
 })
+
+test('a hand-off takes over the permission mode, never a looser one than the source had', () => {
+  const start = (permission?: string) => {
+    const { state, session } = addSession(createInitialState(), { vendor: 'claude', cwd: '/work/app', launch: permission ? { permission } : undefined })
+    return handOffSession(state, session.id, 'codex')?.session
+  }
+  assert.equal(start('plan')?.chosenPermission, 'read-only')
+  assert.equal(start('manual')?.chosenPermission, 'read-only')
+  assert.equal(start('acceptEdits')?.chosenPermission, 'read-only')
+  assert.equal(start('bypassPermissions')?.chosenPermission, 'full-access')
+  assert.equal(start('bypassPermissions')?.launch?.permission, 'full-access')
+  // Nothing was chosen for the source: the new agent starts in its own default.
+  assert.equal(start()?.chosenPermission, undefined)
+})

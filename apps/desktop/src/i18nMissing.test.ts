@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { FOLDER_NOT_TRUSTED, FOLLOW_UP_CHOICES, permissionChoices, STATUS_LABEL, STATUS_SHORT_LABEL, VENDORS, windowLabel } from '@oyakata/core'
+import { FOLDER_NOT_TRUSTED, FOLLOW_UP_CHOICES, GOAL_NOTICES, GOAL_STATUS_LABEL, builtInCommands, permissionChoices, STATUS_LABEL, STATUS_SHORT_LABEL, VENDORS, windowLabel } from '@oyakata/core'
 import { ja } from './renderer/src/i18n.ja.ts'
 import { STAND_INS } from './renderer/src/ownWords.ts'
 
@@ -67,6 +67,9 @@ test('the words core and the main process hand to a screen have a Japanese trans
     ...[null, 1440, 10080].map(windowLabel),
     FOLDER_NOT_TRUSTED,
     ...FOLLOW_UP_CHOICES.map((choice) => choice.label),
+    ...Object.values(GOAL_NOTICES),
+    ...Object.values(GOAL_STATUS_LABEL),
+    ...['claude', 'codex'].flatMap((vendor) => builtInCommands(vendor).flatMap((c) => (c.name === 'goal' && c.description ? [c.description] : []))),
     ...STAND_INS,
     ...said('./main/usage.ts', /(?:stale\('\w+', |unavailable\()'([^'\n]+)'/g),
     ...said('./main/agentCheck.ts', /detail: '([^'\n]+)'/g),

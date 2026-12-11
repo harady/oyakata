@@ -24,6 +24,9 @@ export type Schedule =
   /** No time: the task runs only when asked ("Run now"). */
   | { kind: 'manual' }
 
+/** The id of the one-off task a phone's new session is started as (never saved): the start is not announced as a scheduled run. */
+export const PHONE_START_TASK_ID = 'phone-start'
+
 export interface ScheduledTask {
   id: string
   name: string

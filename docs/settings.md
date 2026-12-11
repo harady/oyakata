@@ -39,6 +39,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | --- | --- | --- |
 | **Version** | Shows the version you run, and **Check for updates** (or **Restart to update** once one is downloaded). A development build does not update. | (Shows the version) |
 | **Update from** | Where updates come from: GitHub Releases, or a folder holding an installer you built yourself with its `latest.yml`, so you can try a version before it is released. | GitHub Releases |
+| **Update channel** | Which versions from GitHub Releases to take. **Stable** takes a new version once it has been used for a day without problems; **Latest** takes each one as soon as it is out (published as a pre-release first; the same files become the stable release a day later). Shown only when updates come from GitHub Releases. | Stable |
 | **When you quit** | **Install a downloaded update** when Oyakata quits. Turned off, an update waits until you press **Restart to update**. | On |
 
 ### Privacy
@@ -64,6 +65,7 @@ How new sessions start. Agents that only support a terminal always use it.
 | **Location** | Where the worktrees of new sessions are created: inside the repository (`.claude/worktrees`), or in a folder you choose, with one subfolder for each repository. | Inside the repository |
 | **Branch prefix** | What the branch of a new worktree starts with. A new worktree's branch is the prefix followed by its name. Existing worktrees stay as they are. | `worktree-` |
 | **Archive when the pull request is finished** | Archives a session that waits for a prompt once the pull request of its branch is merged or closed. A session whose worktree has changes not committed stays; the files are kept. | Off |
+| **Hide detached worktrees** | Leaves the sessions in worktrees with no branch checked out out of the sidebar list. | Off |
 | **GitHub API budget** | **Check budget** shows how many GitHub requests (REST, GraphQL, search) remain and when they reset. Needs the GitHub CLI. | (A button; nothing is saved) |
 
 ### Setup command for new worktrees
@@ -74,6 +76,16 @@ For each project that has a session, a command that runs in a terminal in each n
 | --- | --- | --- |
 | **The command** | The command to run. | Empty (no command) |
 | **Start the agent after setup** | Waits for the command to finish before the agent starts. Off, the agent starts right away and may run tests before the setup has finished. Needs a command. | Off |
+
+A repository can carry the command itself, so everyone who works in it shares it. Put an `oyakata.yaml` at the top of the repository:
+
+```yaml
+scripts:
+  setup: |
+    pnpm install
+```
+
+The command is used only when no command is set here for the project. Because it comes from the repository, not from you, the first time it would run, and whenever its text changes, the session shows the command and waits: **Run it** allows exactly that text (kept in the app's data folder), **Don't run it** starts the agent without it. The agent waits for an allowed command to finish. It receives the same variables as above.
 
 ### Repository preferences
 
@@ -92,7 +104,7 @@ The command each agent starts with, as you would type it in a terminal, with any
 | --- | --- | --- |
 | **Allow agents to run without asking** | When off, the modes that never ask (Bypass permissions, Full access) are not offered, and a session started by another session cannot use them. Sessions already running in one keep their mode. | On |
 | **Agent status hooks** | Lets Claude Code and Codex report whether they are working, need approval or are waiting for you. When off, status is estimated from terminal activity. Applies to terminals started after the change. | On |
-| **Messages sent while an agent works** | What Enter does with a message typed while an agent works. **After the turn** keeps it until the turn ends, and you can edit, move or cancel it until then. **Into the turn** hands it to the agent now, to read in the turn under way: Claude Code reads it after its current step, and Codex adds it to the turn. **Per agent** keeps each agent's own way: Claude Code's messages wait, and Codex's go into the turn. Ctrl+Enter does the other for that message. Agents that take one turn at a time (Grok Build, Antigravity and the like) always wait, and Ctrl+Enter stops their turn to send. A message never goes into a terminal asking for your answer. | Per agent |
+| **Messages sent while an agent works** | What Enter does with a message typed while an agent works. **After the turn** keeps it until the turn ends, and you can edit, move or cancel it until then. **Into the turn** hands it to the agent now, to read in the turn under way: Claude Code reads it after its current step, and Codex adds it to the turn. **Per agent** keeps each agent's own way: Claude Code's messages wait, and Codex's go into the turn. Ctrl+Enter does the other for that message. Agents that take one turn at a time (Grok Build, Antigravity and the like) always wait, and Ctrl+Enter stops their turn to send. A message never goes into a terminal asking for your answer. | Into the turn |
 | **Compact idle Claude conversations** | Compacts a Claude Code conversation over 200,000 tokens that has waited nearly an hour, before its cache expires, so the next turn does not read it all again. | On |
 | **Suggest the next message in Claude Code chats** | Shows the message Claude Code predicts you may send next, faintly in the empty message box; Tab or → puts it in the box. It asks for a short extra request after each reply, which counts toward your plan. Applies when a chat starts. | On |
 

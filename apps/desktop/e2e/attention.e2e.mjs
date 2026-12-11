@@ -232,7 +232,7 @@ try {
   await page.keyboard.press('Enter')
   check('Enter jumps to the session waiting for approval', await until(page, async () => saved().workbenches[0].layout.sessionId === 's_other'))
 
-  await page.getByRole('button', { name: 'Group, sort and filter' }).click()
+  await page.getByRole('button', { name: 'Filter and sort' }).click()
   await page.getByRole('menuitemradio', { name: 'Needs attention', exact: true }).click()
   const clear = page.getByRole('button', { name: 'Clear status filter (Needs attention)' })
   await page.keyboard.press('Escape')
@@ -407,6 +407,11 @@ try {
   check('while the session itself reads as done', await until(page, async () => (await row('Other work').innerText()).includes('Done')), await row('Other work').innerText())
   check('the subagent’s row says it is working', (await child.innerText()).includes('Working'), await child.innerText())
   const childToggle = page.getByRole('button', { name: 'Subagents for Other work' })
+  // Its button sits at the row's right: the icon of a session with subagents starts where the others'
+  // do, so it does not read as a child of the row above.
+  const iconOffsets = await page.locator('.sidebar .sessions li:not(.subagent):has(.session .agent-icon)').evaluateAll((rows) =>
+    rows.map((li) => Math.round(li.querySelector('.agent-icon').getBoundingClientRect().left - li.getBoundingClientRect().left)))
+  check('a session with subagents keeps its icon where the other rows have theirs', iconOffsets.length > 1 && new Set(iconOffsets).size === 1, JSON.stringify(iconOffsets))
   await childToggle.click()
   check('collapsing hides the child without stopping it', await child.count() === 0 && await childToggle.getAttribute('aria-expanded') === 'false')
   await childToggle.press('Enter')

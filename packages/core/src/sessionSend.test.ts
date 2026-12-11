@@ -56,6 +56,20 @@ test('session send is read with its message as words, after --message, or from a
   assert.match(CLI_HELP, /session list/)
 })
 
+test('session send can wait for a turn with a bounded timeout, including when sending from a file', () => {
+  const send = (...args: string[]) => parseCliArgs(['session', 'send', '--to', 'Docs', ...args])
+  assert.deepEqual(send('--wait', 'Hi'), { kind: 'session-send', to: 'Docs', message: 'Hi', waitSeconds: 1800 })
+  assert.deepEqual(send('--timeout=7', '--file', 'note.md', '--compact', '--wait'), {
+    kind: 'session-send', to: 'Docs', file: 'note.md', compact: true, waitSeconds: 7,
+  })
+  assert.deepEqual(send('--', '--wait'), { kind: 'session-send', to: 'Docs', message: '--wait' })
+  for (const args of [['--timeout', '3'], ['--wait', '--wait'], ['--wait', '--timeout=1', '--timeout=2'],
+    ...['0', '-1', '1.5', '1e2', '2147483647', ''].map((n) => ['--wait', '--timeout=' + n])]) {
+    const reply = send('Hi', ...args)
+    assert.ok('ok' in reply && !reply.ok, JSON.stringify(args))
+  }
+})
+
 test('the session sent to is found by its name, its ID, or its name in any case; two of a name by ID', () => {
   const s = state([session('s_a', 'Docs'), session('s_b', 'Api'), session('s_c', 'Twin'), session('s_d', 'Twin'), session('s_e', 'Old', { archived: true }), session('s_f', 'Draft', { draft: true })])
   const found = (to: string) => {

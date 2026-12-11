@@ -20,6 +20,8 @@ import { TranscriptWork, type BackgroundWork } from './backgroundWork'
 export interface TrackedStatus {
   status: SessionStatus
   source: StatusSource
+  /** Only on the transition caused by a failed or interrupted turn. */
+  turnFailed?: true
 }
 
 /**
@@ -131,7 +133,11 @@ export class StatusTracker {
     const changed = next.status !== this.state.status
     this.state = next
     this.lookAtBackground(next.status === 'background')
-    if (changed) this.changed(this.current())
+    if (changed) {
+      const failed = events.some((e) => e.kind === 'user-interrupt' || (e.kind === 'hook' && !e.hook.agentId &&
+        ['StopFailure', 'Interrupt', 'StopCancelled'].includes(e.hook.name)))
+      this.changed(failed ? { ...this.current(), turnFailed: true } : this.current())
+    }
     return changed
   }
 

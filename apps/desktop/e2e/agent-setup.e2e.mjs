@@ -8,10 +8,11 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { captureWindow } from './captureWindow.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -43,6 +44,16 @@ const standIn = (name, body) => {
   return file
 }
 const codexSignedOut = `node "${standIn('codex-signed-out', `if (process.argv.slice(2).join(' ') === 'login status') { console.log('Not logged in'); process.exit(1) }\n`)}"`
+const installedVersion = join(root, 'installed-version')
+const ranUpdate = join(root, 'ran-update')
+writeFileSync(installedVersion, '1.2.9')
+const agy = `node "${standIn('agy', `
+import { readFileSync, writeFileSync } from 'node:fs'
+const arg = process.argv[2]
+if (arg === '--version') console.log(readFileSync(${JSON.stringify(installedVersion)}, 'utf8'))
+if (arg === 'models') console.log('gemini-demo-high\\tGemini Demo (High)')
+if (arg === 'update') writeFileSync(${JSON.stringify(ranUpdate)}, 'ran')
+`)}"`
 // A Claude Code that is not there until `install` below writes it.
 const claudeLater = join(root, windows ? 'claude-later.cmd' : 'claude-later')
 const install = () => {
@@ -59,11 +70,11 @@ writeFileSync(
     sessions: [{ id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 }],
     workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_one' } }],
     activeWorkbenchId: 'wb',
-    settings: { commands: { claude: claudeLater, codex: codexSignedOut } },
+    settings: { commands: { claude: claudeLater, codex: codexSignedOut, antigravity: agy } },
   }),
 )
 
-const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TEST_AGY_RELEASE: '1.2.10' } })
 try {
   const page = await app.firstWindow({ timeout: 20_000 })
   await page.waitForSelector('.pane .xterm')
@@ -98,6 +109,25 @@ try {
   check('a terminal tab opens with the sign-in typed', await until(async () => (await screen()).endsWith(signInLine)), (await screen()).slice(-300))
   await sleep(2000)
   check('and it is not run either', (await screen()).endsWith(signInLine), (await screen()).slice(-300))
+
+  await backToPage()
+  await agents.getByRole('radio', { name: /Antigravity/ }).click()
+  const update = next.getByRole('button', { name: 'Update', exact: true })
+  await update.waitFor()
+  const shots = resolve(appDir, '../../.scratch/e2e')
+  mkdirSync(shots, { recursive: true })
+  await captureWindow(app, join(shots, 'antigravity-update.png'))
+  await update.click()
+  check('a newer Antigravity release opens its update command in a terminal',
+    await until(async () => (await screen()).endsWith(agy + ' update')))
+  check('the tab names the update and leaves Enter to the person',
+    (await page.locator('.pane [role="tab"]', { hasText: 'Update Antigravity' }).count()) === 1 && !existsSync(ranUpdate))
+  for (const version of ['1.2.10', '1.3.0', 'unknown']) {
+    writeFileSync(installedVersion, version)
+    check('no update is offered for installed version ' + version, (await page.evaluate(() => window.oyakata.antigravityUpdate())) === null)
+  }
+  await backToPage()
+  check('returning after the version changed leaves no stale Update button', await update.count() === 0)
 } catch (error) {
   failed++
   console.error(error)

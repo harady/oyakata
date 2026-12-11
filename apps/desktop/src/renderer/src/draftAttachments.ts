@@ -8,9 +8,17 @@ interface Snapshot {
   files: PendingAttachment[]
   loading: boolean
   error: boolean
+  /** A pasted file was left out for being over DRAFT_ATTACHMENT_MAX_BYTES. */
+  tooLarge: boolean
 }
 
-const empty: Snapshot = { files: [], loading: false, error: false }
+/** A file to add: how to get what is saved of it (`too-large` for a pasted one over the limit), and its size when known. */
+interface Addition {
+  source: () => Promise<DraftAttachmentSource | 'too-large' | null>
+  size?: number
+}
+
+const empty: Snapshot = { files: [], loading: false, error: false, tooLarge: false }
 
 class AttachmentDraft {
   private state = empty
@@ -68,16 +76,21 @@ class AttachmentDraft {
 
   private async pending(record: DraftAttachment, path = record.path): Promise<PendingAttachment> {
     const file = await pickedAttachment(path)
-    return { ...file, name: record.name, image: record.image, draft: { id: record.id, path: record.path } }
+    return { ...file, name: record.name, image: record.image, draft: { id: record.id, path: record.path }, size: record.size }
   }
 
-  private addSources(sources: readonly (() => Promise<DraftAttachmentSource | null>)[]): void {
+  private addSources(additions: readonly Addition[]): void {
     this.beginReading()
+    this.update({ tooLarge: false })
     this.additions = this.additions.then(async () => {
       await this.start()
-      for (const getSource of sources) {
+      for (const { source: getSource, size } of additions) {
         if (this.closed) break
         const source = await getSource()
+        if (source === 'too-large') {
+          this.update({ tooLarge: true })
+          continue
+        }
         if (!source) {
           this.update({ error: true })
           continue
@@ -85,7 +98,7 @@ class AttachmentDraft {
         const path = 'path' in source ? source.path : undefined
         if (path && this.state.files.some((file) => file.path === path)) continue
         const record = await window.oyakata.addDraftAttachment(this.sessionId, source)
-        const file = record ? await this.pending(record, path) : path ? { ...await pickedAttachment(path), temporary: true } : null
+        const file = record ? await this.pending(record, path) : path ? { ...await pickedAttachment(path), temporary: true, size } : null
         if (file) {
           const files = this.state.files.filter((existing) => !record || existing.draft?.id !== record.id)
           this.update({ files: [...files, file] })
@@ -95,14 +108,18 @@ class AttachmentDraft {
     }).catch(() => this.update({ error: true })).finally(() => this.endReading())
   }
 
-  addFiles = (files: readonly File[]) => this.addSources(files.map((file) => async () => {
-    const path = window.oyakata.pathForFile(file)
-    if (path) return { path }
-    if ((file.type !== 'text/plain' && !PASTED_IMAGE_TYPES.has(file.type)) || file.size > DRAFT_ATTACHMENT_MAX_BYTES) return null
-    return { data: new Uint8Array(await file.arrayBuffer()), mime: file.type }
-  }))
+  addFiles = (files: readonly File[]) => this.addSources(files.map((file) => ({
+    size: file.size,
+    source: async () => {
+      const path = window.oyakata.pathForFile(file)
+      if (path) return { path }
+      if (file.type !== 'text/plain' && !PASTED_IMAGE_TYPES.has(file.type)) return null
+      if (file.size > DRAFT_ATTACHMENT_MAX_BYTES) return 'too-large'
+      return { data: new Uint8Array(await file.arrayBuffer()), mime: file.type }
+    },
+  })))
 
-  addPaths = (paths: readonly string[]) => this.addSources(paths.map((path) => async () => ({ path })))
+  addPaths = (paths: readonly string[]) => this.addSources(paths.map((path) => ({ source: async () => ({ path }) })))
 
   remove = (id: number) => this.discard(this.state.files.filter((file) => file.id === id))
 
@@ -111,7 +128,7 @@ class AttachmentDraft {
     const ids = new Set(files.map((file) => file.id))
     const saved = files.flatMap((file) => file.draft ? [file.draft.id] : [])
     ++this.changes
-    this.update({ files: this.state.files.filter((file) => !ids.has(file.id) && (!file.draft || !saved.includes(file.draft.id))), error: false })
+    this.update({ files: this.state.files.filter((file) => !ids.has(file.id) && (!file.draft || !saved.includes(file.draft.id))), error: false, tooLarge: false })
     if (!saved.length) return
     void window.oyakata.removeDraftAttachments(this.sessionId, saved).catch(() => false).then((removed) => {
       if (this.closed) return
@@ -171,6 +188,7 @@ export function useSessionAttachments(sessionId: string, desktop: boolean) {
     attachments: state.files,
     loading: state.loading,
     error: state.error,
+    tooLarge: state.tooLarge,
     addFiles: draft?.addFiles ?? (() => {}),
     addPaths: draft?.addPaths ?? (() => {}),
     remove: draft?.remove ?? (() => {}),

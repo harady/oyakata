@@ -88,6 +88,33 @@ export async function pullRequestsOf(roots: readonly unknown[]): Promise<Record<
   return Object.fromEntries(wanted.flatMap((r) => (found.has(r) ? [[r, found.get(r)!]] : [])))
 }
 
+/**
+ * The commits a branch's merged pull requests had as their head, newest first; empty when there
+ * is none or GitHub cannot be asked. A squash or rebase merge leaves the branch's own commits in
+ * no other branch, so only this says that what it held went in.
+ */
+export async function mergedPullRequestHeads(root: string, branch: string): Promise<string[]> {
+  if (!branch || branch.startsWith('-')) return []
+  // The checks drive a stand-in file (branch → heads) instead of gh.
+  const stand = process.env.OYAKATA_E2E_MERGED_HEADS
+  if (stand) {
+    try {
+      const heads = (JSON.parse(readFileSync(stand, 'utf8')) as Record<string, unknown>)[branch]
+      return Array.isArray(heads) ? heads.filter((h): h is string => typeof h === 'string') : []
+    } catch {
+      return []
+    }
+  }
+  const result = await gh(root, ['pr', 'list', '--head', branch, '--state', 'merged', '--limit', '10', '--json', 'headRefOid'])
+  if (result.failed) return []
+  try {
+    const list: unknown = JSON.parse(result.out)
+    return Array.isArray(list) ? list.flatMap((item) => (typeof (item as { headRefOid?: unknown })?.headRefOid === 'string' ? [(item as { headRefOid: string }).headRefOid] : [])) : []
+  } catch {
+    return []
+  }
+}
+
 /** The page of a branch's pull request, as last looked up; null when there is none. */
 export function pullRequestPage(root: unknown, branch: unknown): string | null {
   if (typeof root !== 'string' || typeof branch !== 'string') return null
@@ -221,14 +248,15 @@ function reviewResource(root: unknown, number: unknown) {
 function reviewRow(raw: unknown, pull: string): PullRequestReviewComment | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as { id?: number; in_reply_to_id?: number; path?: string; line?: number; original_line?: number;
-    body?: string; user?: { login?: string }; reactions?: { total_count?: number }; pull_request_url?: string }
+    body?: string; user?: { login?: string; type?: string }; author_association?: string; reactions?: { total_count?: number }; pull_request_url?: string }
   if (typeof r.pull_request_url !== 'string' || r.pull_request_url.toLowerCase() !== `https://api.github.com/${pull}` ||
       !Number.isSafeInteger(r.id) || r.id! <= 0 || typeof r.path !== 'string' || typeof r.body !== 'string') return null
   const line = r.line ?? r.original_line
   return { id: r.id!, replyTo: Number.isSafeInteger(r.in_reply_to_id) ? r.in_reply_to_id : undefined,
     path: r.path.slice(0, 1000), line: Number.isSafeInteger(line) ? line : undefined,
     body: r.body.slice(0, 8000), author: typeof r.user?.login === 'string' ? r.user.login.slice(0, 100) : '',
-    reactions: Number.isSafeInteger(r.reactions?.total_count) ? r.reactions!.total_count! : 0 }
+    reactions: Number.isSafeInteger(r.reactions?.total_count) ? r.reactions!.total_count! : 0,
+    association: typeof r.author_association === 'string' ? r.author_association.slice(0, 40) : undefined, bot: r.user?.type === 'Bot' || undefined }
 }
 
 /** Fixtures serve the same REST records as gh. Never send a request while the review fixture is active. */

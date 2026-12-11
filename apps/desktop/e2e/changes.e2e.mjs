@@ -199,8 +199,17 @@ try {
 
   const detachedRow = page.locator('button.session[data-session-id="s_local"]')
   git(localTree, 'switch', '-q', '--detach')
-  await page.getByRole('button', { name: 'Group, sort and filter' }).click()
-  await page.getByRole('menuitemcheckbox', { name: 'Hide detached worktrees' }).click()
+  // The setting (in Settings, under New sessions), no longer a choice in the sidebar's menu.
+  const hideDetached = async (on) => {
+    await page.getByRole('button', { name: 'Settings' }).click()
+    const modal = page.locator('.modal.settings')
+    await modal.waitFor()
+    await modal.getByRole('button', { name: 'New sessions', exact: true }).click()
+    await modal.getByRole('checkbox', { name: 'Hide detached worktrees' }).setChecked(on)
+    await page.keyboard.press('Escape')
+    await modal.waitFor({ state: 'hidden' })
+  }
+  await hideDetached(true)
   check('the sidebar can hide a worktree detached after the session started',
     await until(page, async () => (await detachedRow.count()) === 0))
   await page.keyboard.press(command('Control+j'))
@@ -211,8 +220,7 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   check('on returning to the window, a worktree back on its branch is visible again',
     await until(page, async () => await detachedRow.isVisible()))
-  await page.getByRole('button', { name: 'Group, sort and filter' }).click()
-  await page.getByRole('menuitemcheckbox', { name: 'Hide detached worktrees' }).click()
+  await hideDetached(false)
 
   const projectName = page.locator('.project-name').filter({ hasText: repo.split(/[\\/]/).pop() })
   await page.evaluate(() => window.oyakata.setUnread('s_tree', true))

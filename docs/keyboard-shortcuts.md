@@ -64,6 +64,7 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 | Keys | What happens |
 | --- | --- |
 | Ctrl+Shift+F11 | Show a session started in a terminal as a chat or as its terminal |
+| Ctrl+; | Open side chat (in a Claude or Codex chat) |
 | Ctrl+O | Cycle the conversation view (in a Claude chat) |
 | Ctrl+Shift+C | Copy the working folder (in a Codex chat) |
 | Ctrl+Alt+P | Pin or unpin the focused chat |
@@ -73,8 +74,8 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 | Ctrl+Shift+M | Choose the permission mode (on a Markdown file: toggle its preview) |
 | Enter | Send |
 | Shift+Enter | New line |
-| Ctrl+Enter or Cmd+Enter | Send, and have the agent read it now |
-| Ctrl+Shift+Enter | Have the agent read the queued messages now |
+| Ctrl+Enter or Cmd+Enter | Use the other send action while working (queue, steer, or interrupt and send) |
+| Ctrl+Shift+Enter or Cmd+Shift+Enter | Send the queued messages now while the agent works, or interrupt and send if it takes one turn at a time |
 | Up | On the first line, take the last queued message back; in an empty box with none queued, bring back the previous prompt |
 | Esc | Stop the agent |
 | / | Open the list of commands and skills |

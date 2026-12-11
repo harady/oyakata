@@ -3,6 +3,7 @@
 // Only its end is read. The session need not be running, and reading never starts it. Also the last
 // answer a report carries (`oyakata session new --report`).
 
+import { statSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { lastAnswerOf, latestTurnsOf, SESSION_READ_TURN_CHARS, sessionReadRefusal, sessionReadText, type CliReply, type PastTurn, type Session, type SessionStatus } from '@oyakata/core'
 import { sessionConversationFile } from './sessionConversationFile.ts'
@@ -11,7 +12,7 @@ import { sessionConversationFile } from './sessionConversationFile.ts'
 const READ_BYTES = 1024 * 1024
 
 /** The latest `last` turns of a session's conversation; null when its file is not found or cannot be read. */
-async function readTurns(session: Session, last: number): Promise<PastTurn[] | null> {
+async function readTurns(session: Session, last: number, since?: { file?: string; size: number }): Promise<PastTurn[] | null> {
   const found = sessionConversationFile(session)
   if (!found) return null
   const { vendor, file } = found
@@ -19,10 +20,11 @@ async function readTurns(session: Session, last: number): Promise<PastTurn[] | n
     const handle = await open(file, 'r')
     try {
       const size = (await handle.stat()).size
-      const n = Math.min(READ_BYTES, size)
+      const start = since && since.file === file && since.size <= size ? since.size : 0
+      const n = Math.min(READ_BYTES, size - start)
       const buf = Buffer.alloc(n)
       const { bytesRead } = await handle.read(buf, 0, n, size - n)
-      return latestTurnsOf(vendor, buf.subarray(0, bytesRead).toString('utf8'), n >= size, last, SESSION_READ_TURN_CHARS)
+      return latestTurnsOf(vendor, buf.subarray(0, bytesRead).toString('utf8'), n >= size - start, last, since ? READ_BYTES : SESSION_READ_TURN_CHARS)
     } finally {
       await handle.close()
     }
@@ -43,4 +45,27 @@ export async function lastAnswer(session: Session): Promise<string | undefined> 
   if (sessionReadRefusal(session)) return undefined
   const turns = await readTurns(session, 1)
   return turns ? lastAnswerOf(turns) : undefined
+}
+
+/** Bind a wait to new transcript records, even if the last turn before delivery had an answer. */
+export function newAnswerReader(session: Session, current: () => Session | undefined): () => Promise<CliReply> {
+  let since: { file?: string; size: number }
+  try {
+    const file = sessionConversationFile(session)?.file
+    since = { file, size: file ? (statSync(file, { throwIfNoEntry: false })?.size ?? 0) : 0 }
+  } catch {
+    return async () => ({ ok: false, message: 'oyakata: could not open the receiving conversation' })
+  }
+  let reading: Promise<CliReply> | undefined
+  const read = async (): Promise<CliReply> => {
+    const receiver = current()
+    if (receiver) {
+      const refusal = sessionReadRefusal(receiver)
+      if (refusal) return { ok: false, message: refusal }
+    }
+    const turns = receiver && await readTurns(receiver, 1, since)
+    const answer = turns && lastAnswerOf(turns)
+    return answer ? { ok: true, message: answer } : { ok: false, message: 'oyakata: no readable final answer for the receiving turn' }
+  }
+  return () => reading ??= read()
 }

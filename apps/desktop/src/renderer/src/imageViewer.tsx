@@ -137,6 +137,13 @@ export function ImageViewer() {
     // Taken first: Esc closes the image and must not reach a terminal, where it would stop the agent.
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return
+      // Ctrl/Cmd+W closes the image too (even from a note box), and must not close the tab behind it.
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'w') {
+        close()
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
       // Typing a note: its keys are its own; Esc leaves the box.
       if (e.target instanceof HTMLInputElement) {
         if (e.key === 'Escape') {
@@ -328,8 +335,8 @@ export function ImageViewer() {
           </div>
         </div>
         {marking && (
-          <div className="image-viewer-marks" role="group" aria-label={t('Marks')}>
-            {marks.length === 0 && <p className="image-viewer-marks-hint">{t('Click the image to put a pin, or drag to draw a box.')}</p>}
+          <div className="image-viewer-marks" role="group" aria-label={t('Notes')}>
+            {marks.length === 0 && <p className="image-viewer-marks-hint">{t('Click to pin, drag to box')}</p>}
             {marks.map((m) => (
               <div key={m.n} className="image-viewer-mark-row">
                 <span className="image-mark-n">{m.n}</span>
@@ -386,8 +393,8 @@ export function ImageViewer() {
               </span>
             )}
             {chatId && natural && (
-              <button className={marking ? 'on' : ''} aria-pressed={marking} title={t('Mark the image and send it to the chat')} onClick={() => setMarking(!marking)}>
-                {t('Mark')}
+              <button className={marking ? 'on' : ''} aria-pressed={marking} title={t('Annotate the image and send it to the chat')} onClick={() => setMarking(!marking)}>
+                {t('Annotate')}
               </button>
             )}
             {/* The zoom, and a click on it goes between the fitted and the actual size (the wheel and + − keys zoom). */}

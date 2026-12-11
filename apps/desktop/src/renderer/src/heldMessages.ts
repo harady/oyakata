@@ -4,6 +4,7 @@
 // of the pane or the terminal is shown.
 
 import { useSyncExternalStore } from 'react'
+import type { ChatAttachment } from '@oyakata/core'
 import { chatTerminal } from './chatTerminal'
 import { createListeners } from './listeners'
 import type { QueuedMessageChange } from './queuedMessageRows'
@@ -12,6 +13,11 @@ export interface HeldMessage {
   id: number
   text: string
   vendor: string
+  /**
+   * Files sent with it, as copies the agent can still read when it is handed over. Kept with the
+   * message, so one with files waits its turn too: going at once, it went before those typed first.
+   */
+  attachments?: readonly ChatAttachment[]
 }
 
 const NONE: readonly HeldMessage[] = []
@@ -30,8 +36,8 @@ function setHeld(sessionId: string, list: readonly HeldMessage[]): void {
 }
 
 /** Keeps a message back, after those already kept. */
-export function holdMessage(sessionId: string, text: string, vendor: string): void {
-  setHeld(sessionId, [...heldOf(sessionId), { id: nextId++, text, vendor }])
+export function holdMessage(sessionId: string, text: string, vendor: string, attachments: readonly ChatAttachment[] = []): void {
+  setHeld(sessionId, [...heldOf(sessionId), { id: nextId++, text, vendor, ...(attachments.length ? { attachments } : {}) }])
 }
 
 /** Cancels one: it is never handed to the agent. */
@@ -45,7 +51,8 @@ export function changeHeld(sessionId: string, change: QueuedMessageChange): bool
   const message = list[at]
   if (!message) return false
   if (change.kind === 'edit') {
-    if (!change.text.trim()) return false
+    // Its files are a message too: the words can go.
+    if (!change.text.trim() && !message.attachments?.length) return false
     list[at] = { ...message, text: change.text }
   } else {
     const to = at + change.by
@@ -84,7 +91,7 @@ export async function releaseHeld(sessionId: string): Promise<void> {
   // No chat on the page to show them: the conversation shows them once they are in.
   for (const m of batch) {
     try {
-      await chatTerminal().sendMessage(sessionId, m.text, m.vendor, [])
+      await chatTerminal().sendMessage(sessionId, m.text, m.vendor, m.attachments ?? [])
     } catch {
       // The session ended before the message arrived.
     }

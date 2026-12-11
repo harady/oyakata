@@ -54,7 +54,7 @@ const BUILT_IN: Readonly<Record<string, readonly CommandItem[]>> = {
     { name: 'recap', description: 'Generate a one-line session recap now', kind: 'command' },
     // Its answer is shown over the agent's own screen and kept out of the conversation; Claude
     // Code's stream mode has no such command.
-    { name: 'btw', description: 'Ask a side question without interrupting Claude', kind: 'command', opensInTerminal: true, withWords: true },
+    { name: 'btw', description: 'Ask in side chat without interrupting Claude', kind: 'command', opensInTerminal: true, withWords: true },
     { name: 'plan', description: 'Turn on plan mode or view the plan', kind: 'command' },
     { name: 'goal', description: 'Set a goal Claude checks before stopping', kind: 'command' },
     { name: 'fast', description: 'Toggle fast mode', kind: 'command' },
@@ -89,6 +89,7 @@ const BUILT_IN: Readonly<Record<string, readonly CommandItem[]>> = {
     { name: 'new', description: 'Start a new conversation', kind: 'command' },
     { name: 'compact', description: 'Summarize the conversation to free up context', kind: 'command' },
     { name: 'plan', description: 'Switch between planning and implementation', kind: 'command' },
+    { name: 'goal', description: 'Set a goal Codex keeps working toward', kind: 'command' },
     { name: 'init', description: 'Write an AGENTS.md for this folder', kind: 'command' },
     { name: 'review', description: 'Review the current changes', kind: 'command', opensInTerminal: true },
     { name: 'diff', description: 'Show the changes', kind: 'command', opensInTerminal: true },

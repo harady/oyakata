@@ -899,6 +899,9 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-plan.error .tool-icon { color: var(--ask); }
 .chat-plan.running .tool-icon { color: var(--work); }
 .chat-plan-more { align-self: flex-start; }
+.chat-visual { margin: 4px 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.chat-visual figcaption { padding: 4px 10px 0; color: var(--muted); font-size: var(--chat-text, 13px); }
+.chat-visual iframe { display: block; width: 100%; border: 0; background: transparent; }
 .chat-plan .tool-result { margin-left: 0; }
 .chat-plan-feedback { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-result { margin: 4px 0 4px 18px; max-height: 260px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -909,7 +912,7 @@ button.p-branch:hover { text-decoration: underline; }
    Not the composer itself: the lists that open above the box must not be clipped. */
 .composer > .composer-box { flex-shrink: 0; }
 .composer > :is(.approval, .question-card, .side-question) { min-height: 0; overflow: auto; }
-.composer > :is(.chat-sent, .task-panel, .codex-follow-ups) { flex-shrink: 4; min-height: 30px; overflow: auto; }
+.composer > :is(.chat-sent, .task-panel, .codex-follow-ups, .chat-goal) { flex-shrink: 4; min-height: 30px; overflow: auto; }
 .composer > .chat-sent { min-height: 36px; }
 .composer > .approval > * { flex-shrink: 0; }
 .composer > .approval > :is(.approval-detail, .plan-text) { flex-shrink: 1; min-height: 3em; }
@@ -944,6 +947,9 @@ button.p-branch:hover { text-decoration: underline; }
 .sign-in-bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: var(--ask-soft); color: var(--ask); font-size: 12px; font-weight: 700; }
 .sign-in-bar span { flex: 1; min-width: 0; }
 .sign-in-bar button { flex-shrink: 0; }
+.sign-in-bar.setup-ask { flex-wrap: wrap; }
+.setup-ask-command { flex-basis: 100%; order: 1; margin: 0; max-height: 9em; overflow: auto; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: 12px ui-monospace, Consolas, monospace; font-weight: 400; white-space: pre-wrap; }
+.sign-in-bar.setup-ask button { order: 2; }
 .sign-in-bar.signed-in { background: var(--side); color: var(--ink); }
 .setup-row .setup-command { flex: 1; min-width: 14em; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: var(--panel); color: inherit; }
 .chat-sent-card.lost { border-color: var(--warn); }
@@ -1073,18 +1079,34 @@ button.p-branch:hover { text-decoration: underline; }
 
 /* Tabs in a pane */
 .pane-head.tabbed { padding: 0 8px 0 0; align-items: stretch; }
-.pane-head.tabbed > :not(.tab-row) { align-self: center; }
-.tab-row { flex: 1; min-width: 0; display: flex; align-items: stretch; overflow-x: auto; scrollbar-width: none; margin-right: auto; }
-.tab-row::-webkit-scrollbar { display: none; }
-.tab { position: relative; display: flex; align-items: center; gap: 5px; padding: 4px 6px 4px 9px; border-right: 1px solid var(--line); color: var(--muted); white-space: nowrap; max-width: 300px; min-width: 144px; cursor: pointer; user-select: none; }
+.pane-head.tabbed > :not(.pane-tabs) { align-self: center; }
+.pane-tabs { flex: 1; min-width: 0; display: flex; }
+.tab-row { flex: 0 1 auto; min-width: 0; display: flex; overflow-x: auto; overflow-y: hidden; }
+.tab-row::-webkit-scrollbar { height: 4px; }
+.tab-row::-webkit-scrollbar-track { background: var(--head); }
+.tab-row::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 2px; }
+/* Short names stop growing at their natural width. The selected tab keeps room for its title. */
+.tab-slot { display: flex; flex: 1 1 0; min-width: 88px; max-width: max-content; }
+.tab-slot:has(.tab.on) { flex: 0 0 auto; width: max-content; max-width: min(220px, 100%); }
+.tab-slot:has(.tab-edit) { flex: 0 0 auto; width: 220px; max-width: 100%; }
+.tab { position: relative; display: flex; align-items: center; gap: 5px; padding: 4px 6px 4px 9px; border-right: 1px solid var(--line); color: var(--muted); white-space: nowrap; width: 100%; max-width: 220px; min-width: 0; cursor: pointer; user-select: none; }
 .tab:hover { background: var(--panel); color: var(--ink); }
-/* A session's tab is one width whatever its name (a long name is cut with an ellipsis), and shrinks only when the tabs do not fit; a file or page tab is as wide as its name, up to the same cap (300px, as in the established tab strips). */
-.tab[data-vendor] { flex: 0 1 300px; }
+.tab-scroll { flex: 0 0 20px; padding: 0; border: 0; background: var(--head); color: var(--ink); font-size: 17px; cursor: pointer; }
+.tab-scroll:hover:enabled { background: var(--panel); }
+.tab-scroll:disabled { color: var(--muted); opacity: .4; cursor: default; }
 .tab.on { background: var(--panel); color: var(--ink); font-weight: 600; box-shadow: inset 0 2px 0 var(--agent, var(--accent)); }
 .tab.dragging { opacity: .5; }
 .tab.drop-before::before, .tab-end.drop-before::before { content: ''; position: absolute; left: -1px; top: 3px; bottom: 3px; width: 2px; border-radius: 1px; background: var(--accent); }
-.tab-end { position: sticky; right: 0; flex: 1; min-width: 12px; background: var(--head); }
+.tab-end { position: relative; flex: 1 0 28px; background: var(--head); }
 .tab-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+/* Keep the full name as one readable, measurable label. Only its painted copy truncates in parts. */
+.tab-name { position: relative; display: block; }
+.tab-name-full { display: block; overflow: hidden; opacity: 0; }
+.tab-name-parts { position: absolute; inset: 0; display: flex; pointer-events: none; }
+.tab-name-parts::before, .tab-name-rest { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.tab-name-parts::before { content: attr(data-prefix); }
+.tab-name-rest { flex: none; max-width: 100%; }
+.tab-name-rest::before { content: attr(data-text); }
 .tab-rename { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; white-space: nowrap; cursor: text; }
 .tab-rename:hover { text-decoration: underline; }
 .tab-edit { width: 14em; min-width: 6em; border: 1px solid var(--focus); border-radius: 5px; padding: 1px 5px; background: var(--field); color: var(--ink); font: inherit; }
@@ -1163,6 +1185,7 @@ button.p-branch:hover { text-decoration: underline; }
 .worktree-creating { justify-content: center; align-items: center; gap: 8px; color: var(--muted); }
 .worktree-draft-status { color: var(--muted); font-size: 11px; }
 .worktree-cleanup { color: var(--ink); }
+.worktree-cleanup-age { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 13px; color: var(--muted); }
 .worktree-cleanup::backdrop { background: var(--backdrop); }
 .worktree-cleanup-list { padding: 0; margin: 0; list-style: none; }
 .worktree-cleanup-list label { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
@@ -1263,6 +1286,7 @@ button.p-branch:hover { text-decoration: underline; }
 .attachment.thumb { width: 56px; height: 56px; border-radius: 8px; overflow: hidden; }
 .attachment.thumb img { width: 100%; height: 100%; object-fit: cover; }
 .attachment.pill { max-width: 220px; border-radius: 999px; padding: 2px 24px 2px 10px; font-size: 12px; }
+.attachment.warn { border-color: var(--ask); }
 .attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-remove { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; font-size: 12px; line-height: 18px; cursor: pointer; }
 .attachment.pill .attachment-remove { top: 50%; transform: translateY(-50%); }
@@ -1273,9 +1297,13 @@ button.p-branch:hover { text-decoration: underline; }
 .side-question header { justify-content: space-between; margin-bottom: 6px; }
 .side-question form textarea { flex: 1; min-width: 0; padding: 6px; resize: vertical; }
 .side-question p { margin: 6px 0; }
+.side-question .side-pager { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; margin-right: 6px; color: var(--muted); }
+.side-question .side-asked { color: var(--muted); white-space: pre-wrap; }
+.side-question .side-actions { display: flex; align-items: center; gap: 6px; }
 .chat-drop { position: absolute; inset: 6px; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--focus); border-radius: 12px; background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--ink); font-weight: 700; pointer-events: none; }
 /* Selected text in a reply offers itself to the message box as a quote. */
-.quote-selection { position: absolute; z-index: 20; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); font-size: 12px; white-space: nowrap; cursor: pointer; box-shadow: 0 4px 14px var(--shadow); }
+.quote-offer { position: absolute; z-index: 20; display: inline-flex; gap: 4px; }
+.quote-selection { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); font-size: 12px; white-space: nowrap; cursor: pointer; box-shadow: 0 4px 14px var(--shadow); }
 .quote-selection:hover { background: var(--field); }
 /* A code block's language and copy button are not part of a quoted reply. */
 .code-head, .code-float { user-select: none; }
@@ -1344,6 +1372,20 @@ button.p-branch:hover { text-decoration: underline; }
 .task.completed .task-text { color: var(--muted); text-decoration: line-through; }
 .task.completed .task-mark { color: var(--done); }
 .task.in_progress .task-mark, .task.in_progress .task-text { color: var(--work); font-weight: 600; }
+
+/* The goal the agent works toward (/goal): one row above the message box while there is one. */
+.chat-goal { border: 1px solid var(--line); border-radius: 8px; background: var(--side); padding: 4px 10px; font-size: 13px; }
+.chat-goal-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.chat-goal-state { flex-shrink: 0; font-weight: 700; color: var(--work); }
+.chat-goal:is(.paused, .blocked, .limited) .chat-goal-state { color: var(--warn); }
+.chat-goal.complete .chat-goal-state { color: var(--done); }
+.chat-goal-objective { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.chat-goal.open .chat-goal-objective { white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(200px, 30vh); overflow-y: auto; }
+.chat-goal-words { flex: 1; min-width: 0; font: inherit; resize: vertical; }
+.chat-goal-meta { flex-shrink: 0; color: var(--muted); font-size: 12px; }
+.chat-goal .mini { flex-shrink: 0; }
+.chat-goal-check { margin: 4px 0 2px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(160px, 25vh); overflow-y: auto; }
+.chat-goal-check-label { font-weight: 700; }
 
 /* A finished turn's work before its answer, folded to one row. */
 .turn-steps { font-size: var(--chat-text, 13px); }
@@ -1625,3 +1667,14 @@ button.check-name:hover { text-decoration: underline; }
   .wb-swatch[aria-checked='true'] { outline: 2px solid ButtonText; outline-offset: 2px; }
   .pane.focused, .tab.on, .project-head.project-drop-before, .project-head.project-drop-after, .diff-line.current { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+.mcp-rows { list-style: none; padding: 0; margin: 0 0 8px; }
+.mcp-rows li { display: grid; grid-template-columns: minmax(120px, 1fr) auto; gap: 2px 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.mcp-name { font-weight: 600; }
+.mcp-state { justify-self: end; font-size: 12px; color: var(--muted); }
+.mcp-state.connected { color: var(--ok, #2e7d32); }
+.mcp-state.needs-auth, .mcp-state.pending { color: var(--warn, #b26a00); }
+.mcp-state.failed { color: var(--danger, #c62828); }
+.mcp-target { grid-column: 1; font-size: 12px; }
+.mcp-actions { grid-column: 2; display: flex; gap: 4px; justify-self: end; }
+.mcp-add { margin-top: 8px; }
+.mcp-add input, .mcp-add textarea { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); min-width: 0; }

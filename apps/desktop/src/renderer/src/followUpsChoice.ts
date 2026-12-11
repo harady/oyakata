@@ -2,10 +2,10 @@
 // every chat's message box: the box is drawn far from the settings, in each pane's chat.
 
 import { useSyncExternalStore } from 'react'
-import type { FollowUps } from '@oyakata/core'
+import { followUpsOf, type FollowUps } from '@oyakata/core'
 import { createListeners } from './listeners'
 
-let current: FollowUps = 'queue'
+let current = followUpsOf(undefined)
 const listeners = createListeners()
 
 /** Set by the app as the settings are read and changed. */

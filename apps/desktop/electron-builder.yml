@@ -132,7 +132,8 @@ linux:
   executableArgs: []
 # Each system's files are added to a draft release of the version, and installed copies see it
 # only once the draft is published by hand, after every system's files are in (the macOS ones
-# come from a Mac, signed there: see release.yml).
+# come from a Mac, signed there: see release.yml). It is published as a pre-release, which only
+# the Latest update channel takes, and marked the latest release a day later.
 publish:
   provider: github
   owner: harady

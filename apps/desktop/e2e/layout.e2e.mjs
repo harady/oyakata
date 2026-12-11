@@ -166,18 +166,9 @@ try {
   const savedTabs = () => JSON.stringify(panesOfSaved().find((p) => p.tabs)?.tabs)
   check('the tabs are saved', savedTabs() === '["s_alpha","s_beta"]', savedTabs())
   await shot('4-tabs.png')
-  // A session's tab is one width whatever its name, capped at 300px; it shrinks only when the pane is too narrow for its tabs.
+  // Tabs stay legible in each split and leave spare room after short names.
   const tabWidths = await page.locator('.pane .tab[data-vendor]').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)))
-  check('session tabs are at most 300px, and a pane with room gives short names the full 300px', tabWidths.length > 0 && tabWidths.every((w) => w <= 300) && tabWidths.some((w) => w >= 298), tabWidths.join(','))
-  // Too many tabs for the row: each keeps at least 144px and the row scrolls sideways (names never shrink to nothing).
-  const narrow = await tabbed.locator('.tab-row').evaluate((row) => {
-    row.style.maxWidth = '260px'
-    const widths = [...row.querySelectorAll('.tab')].map((el) => Math.round(el.getBoundingClientRect().width))
-    const result = { widths, scrolls: row.scrollWidth > row.clientWidth }
-    row.style.maxWidth = ''
-    return result
-  })
-  check('tabs keep 144px or more and the row scrolls when they do not fit', narrow.widths.every((w) => w >= 144) && narrow.scrolls, JSON.stringify(narrow))
+  check('short session tabs fit their titles within the tab width limits', tabWidths.length > 0 && tabWidths.every(w => w >= 88 && w < 220), tabWidths.join(','))
   await tabbed.locator('.tab', { hasText: 'Shell alpha' }).click()
   await settle(page)
   check('clicking a tab shows it', (await savedShape('col(alpha _ row(gamma delta _))')) === 'col(alpha _ row(gamma delta _))', shape(saved()))
@@ -411,6 +402,16 @@ try {
   await alpha2.locator('.web-tab').nth(1).waitFor({ state: 'detached' })
   check('closing to the right keeps the selected tab and the tabs to its left', await alpha2.locator('.web-tab').count() === 1 &&
     await alpha2.locator('.tab', { hasText: 'Shell alpha' }).count() === 1)
+  const webTab = alpha2.locator('.web-tab')
+  const shellTab = alpha2.getByRole('tab').filter({ hasText: 'Shell alpha' })
+  await webTab.dragTo(shellTab, { targetPosition: { x: 2, y: 8 } })
+  check('a browser tab can be dragged before a session tab', await alpha2.getByRole('tab').first().evaluate(el => el.classList.contains('web-tab')))
+  await webTab.click({ button: 'right' })
+  await tabActions.getByRole('menuitem', { name: 'Pin tab', exact: true }).click()
+  check('the browser tab has its own pin', await webTab.getByRole('img', { name: 'Pinned' }).isVisible())
+  await webTab.click({ button: 'right' })
+  await tabActions.getByRole('menuitem', { name: 'Unpin tab', exact: true }).click()
+  await shellTab.dragTo(webTab, { targetPosition: { x: 2, y: 8 } })
   await alpha2.locator('.web-tab').click({ button: 'right' })
   await tabActions.getByRole('menuitem', { name: 'Close tabs to the left' }).click()
   await page.locator('.pane .tab', { hasText: 'Shell alpha' }).waitFor({ state: 'detached' })

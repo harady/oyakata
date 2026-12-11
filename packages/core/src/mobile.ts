@@ -7,7 +7,7 @@
 //
 // This is what the page is sent, and the rules the app holds it to.
 
-import { folderName, hasChatView, vendorById, type AppState, type VendorId } from './index.ts'
+import { folderName, hasChatView, recentFolders, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
 import type { KeyStep } from './agentPrompts.ts'
 import type { ApprovalAnswer } from './approval.ts'
@@ -84,9 +84,47 @@ export function parseMobileAct(raw: unknown): MobileAct | null {
 }
 
 /** What the phone is sent: the sessions to list, and the language to speak. */
+/** What a phone may start a session from: the folders last worked in, and the agents to run in one. */
+export interface MobileStartChoices {
+  folders: { path: string; name: string }[]
+  agents: { id: VendorId; label: string }[]
+}
+
 export interface MobileSnapshot {
   sessions: MobileSession[]
   language: 'en' | 'ja'
+  start: MobileStartChoices
+}
+
+/** A new session a phone asks for: an agent, one of the recent folders, and the first message. */
+export interface MobileStart {
+  vendor: VendorId
+  folder: string
+  prompt: string
+}
+
+export function parseMobileStart(raw: unknown): MobileStart | null {
+  const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
+  if (!a || typeof a.vendor !== 'string' || typeof a.folder !== 'string' || typeof a.prompt !== 'string') return null
+  if (!a.vendor || a.folder.length > 1000 || !a.prompt.trim() || a.prompt.length > 100_000) return null
+  return { vendor: a.vendor as VendorId, folder: a.folder, prompt: a.prompt }
+}
+
+function startChoices(state: AppState): MobileStartChoices {
+  return {
+    folders: recentFolders(state.sessions).map((path) => ({ path, name: folderName(path) })),
+    agents: VENDORS.filter((v) => !v.extra && v.id !== 'shell').map((v) => ({ id: v.id, label: v.label })),
+  }
+}
+
+/**
+ * The folder a phone's request starts in, or null when it is not fit: only an agent the app lists and a
+ * folder it lists as recent (the phone never names a place of its own), with a message to start with.
+ */
+export function mobileStartFolder(state: AppState, start: MobileStart): string | null {
+  const choices = startChoices(state)
+  if (!choices.agents.some((a) => a.id === start.vendor)) return null
+  return choices.folders.find((f) => f.path === start.folder)?.path ?? null
 }
 
 /** The sessions a phone lists: those not put away, last active first. */
@@ -107,7 +145,7 @@ export function mobileSnapshot(state: AppState, statusOf: (sessionId: string) =>
         ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}),
       }),
     )
-  return { sessions, language }
+  return { sessions, language, start: startChoices(state) }
 }
 
 /** A paired phone's name, from what it says it is: short, one line. */

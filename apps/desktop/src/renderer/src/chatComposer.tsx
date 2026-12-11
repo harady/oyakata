@@ -4,32 +4,45 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import {
   keysForPlatform,
   appendChatQuote,
+  codexGoalCommand,
+  formatChatQuote,
   isCodexCompactCommand,
   isCodexPlanCommand,
   isNetworkPath,
+  pictureGoesByPath,
   runsChatOnly,
+  CHAT_IMAGE_MAX_BYTES,
   sendWhileWorking,
+  takesMessagesInTurn,
   usesCodexAppServer,
   vendorById,
+  type AgentGoal,
+  type ChatAttachment,
   type ChatTodo,
+  type CodexGoalChange,
   type SentMessage,
   type Session,
   type SessionStatus,
 } from '@oyakata/core'
 import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type CodexSideReply } from '../../shared/api'
 import * as approvals from './approvals'
+import { SecretCard } from './secretCard'
+import { useSecretRequest } from './secrets'
 import { AttachmentList, type PendingAttachment } from './attachments'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { CHAT_DRAFT_EVENT, draftCaret, draftText, isDraftQueueing, saveDraftText, setDraftCaret, setDraftQueueing, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { CopyTextButton, MessageText } from './chatMarkdown'
 import { chatTerminal, OPEN_CHIP_EVENT } from './chatTerminal'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
+import { GoalRow, useCodexGoal, type GoalActions } from './chatGoal'
 import { isCompacting, useCompacting } from './compacting'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { t } from './i18n'
 import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
 import { useAgentInfo } from './agents'
+import { McpPanel } from './mcpPanel'
+import { SIDE_HISTORY_MAX, SIDE_QUESTION_EVENT, type SideQuestionRequest } from './sideQuestion'
 import { changeHeld, heldOf, type HeldMessage } from './heldMessages'
 import { QueuedMessageRows } from './queuedMessageRows'
 import { recordSteer } from './steers'
@@ -40,7 +53,10 @@ export const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-a
 /** Long clipboard text is kept as a file rather than added to the prompt. */
 const LARGE_PASTE_BYTES = 32 * 1024
 
-/** After Ctrl+Enter, time for the message to reach the agent's queue before Esc steers it in. */
+/**
+ * After a message is handed over, time for it to reach the queue of an agent that takes one turn
+ * at a time, before Esc steers it in.
+ */
 const STEER_AFTER_MS = 1500
 
 /**
@@ -73,7 +89,7 @@ export function Composer(props: {
   onDropSent: (id: number) => void
   /** Messages kept back while the agent works (Claude Code cannot take one back once it has it). */
   held: readonly HeldMessage[]
-  onHold: (text: string) => void
+  onHold: (text: string, attachments: readonly ChatAttachment[]) => void
   onDropHeld: (id: number) => void
   /** Hands the held messages to the agent now. */
   onReleaseHeld: () => Promise<void>
@@ -83,9 +99,13 @@ export function Composer(props: {
   /** The agent's latest checklist and written plan. */
   todos: readonly ChatTodo[] | null
   plan?: string
+  /** The goal Claude Code's conversation records (/goal); Codex's comes from its app-server. */
+  goal: AgentGoal | null
   onRemoveAttachment: (id: number) => void
   onDiscardAttachments: (files: readonly PendingAttachment[]) => void
   attachmentsError: boolean
+  /** A pasted file was left out for being too large to attach. */
+  attachmentsTooLarge: boolean
   /** Files dropped or pasted that are still being read; sending waits for them. */
   attachmentsLoading: boolean
   /** Unset for a session with no terminal (Claude Code's stream mode). */
@@ -106,6 +126,10 @@ export function Composer(props: {
   const label = vendorById(session.vendor).label
   // An agent that said in its hello that it takes no images (see acpPromptImages).
   const noImages = useAgentInfo(session.id)?.images === false
+  // A picture over the size the app puts in a message goes by its path: said before it is sent.
+  const pictureMb = CHAT_IMAGE_MAX_BYTES / 1024 / 1024
+  const goesByPath = (a: PendingAttachment) => !noImages && a.image && a.size !== undefined && pictureGoesByPath(session, a.size)
+  const pictureWarning = (a: PendingAttachment) => goesByPath(a) ? t('Over {size} MB: {agent} gets its file path, not the picture', { size: pictureMb, agent: label }) : undefined
   // Why it ended comes after the status saying that it did: drawn again when it comes.
   const [, setEndings] = useState(0)
   useEffect(() => {
@@ -116,6 +140,7 @@ export function Composer(props: {
   }, [session.id])
   const stoppedError = running ? undefined : chatTerminal().exitError(session.id)
   const approval = approvals.useApproval(session.id, status === 'needs-approval')
+  const secretRequest = useSecretRequest(session.id)
   const plan = approval?.plan === undefined ? props.plan : undefined
   const checklist = props.todos ?? []
   const showChecklist = checklist.length > 0 && (session.vendor === 'codex' || checklist.some((todo) => todo.status !== 'completed'))
@@ -137,6 +162,8 @@ export function Composer(props: {
   const takeBackHeld = (m: HeldMessage) => {
     props.onDropHeld(m.id)
     putInComposer(text.trim() ? `${m.text}\n${text}` : m.text, m.text.length)
+    // Its files go back into the box with it, from the copies made as it was kept.
+    if (m.attachments?.length) props.onAddPaths(m.attachments.map((a) => a.path))
   }
   const askCodexSideQuestion = chatTerminal().askCodexSideQuestion
   // Claude Code answers a side question in a copy of the conversation when it runs as a chat; with a
@@ -145,6 +172,10 @@ export function Composer(props: {
   const localSide = (session.vendor === 'codex' && !!askCodexSideQuestion) || claudeChatSide
   const codexSideDraft = localSide && (claudeChatSide ? /^\/btw(?:\s+([\s\S]*))?$/ : /^\/(?:side|btw)(?:\s+([\s\S]*))?$/).exec(text.trim())
   const claudeSideDraft = session.vendor === 'claude' && !claudeChatSide && /^\/btw(?:\s|$)/.test(text.trim())
+  // /mcp in a Claude chat with no terminal shows how its MCP servers stand, over the box; with a terminal
+  // the agent opens its own screen.
+  const mcpDraft = session.vendor === 'claude' && runsChatOnly(session) && typeof window.oyakata?.streamMcp === 'function' && /^\/mcp\s*$/.test(text.trim())
+  const [mcpOpen, setMcpOpen] = useState(false)
   const [sideOpen, setSideOpen] = useState(false)
   const [sideText, setSideText] = useState('')
   const [sideReply, setSideReply] = useState<CodexSideReply>()
@@ -155,19 +186,48 @@ export function Composer(props: {
     if (sideRequest.current) chatTerminal().cancelCodexSideQuestion?.(session.id, sideRequest.current)
     sideRequest.current = null
   }, [session.id])
+  // The answers given so far, to step back through (kept while the chat is shown, and when the frame
+  // is closed and opened again), and which of them is shown (none: the latest).
+  const [sideHistory, setSideHistory] = useState<{ question: string; answer: string }[]>([])
+  const [sideBack, setSideBack] = useState<number | null>(null)
   useEffect(() => {
     setSideOpen(false)
     setSideText('')
     setSideReply(undefined)
     setSidePending(false)
+    setSideHistory([])
+    setSideBack(null)
     return cancelSide
   }, [session.vendorSessionId, cancelSide])
+  // The shortcut and the offer beside a selected reply open the frame (see sideQuestion.ts), or say there is none.
+  const sideAvailable = useRef(false)
+  sideAvailable.current = localSide
+  useEffect(() => {
+    const open = (e: Event) => {
+      const { sessionId, quote } = (e as CustomEvent<SideQuestionRequest>).detail
+      if (sessionId !== session.id) return
+      if (!sideAvailable.current) {
+        setSideError('Side chat is not available with this agent.')
+        setTimeout(() => setSideError((now) => (now === 'Side chat is not available with this agent.' ? undefined : now)), 5000)
+        return
+      }
+      setSideError(undefined)
+      setSideOpen(true)
+      if (quote) setSideText(formatChatQuote(quote))
+      setSideBack(null)
+      requestAnimationFrame(() => sideBox.current?.focus())
+    }
+    window.addEventListener(SIDE_QUESTION_EVENT, open)
+    return () => window.removeEventListener(SIDE_QUESTION_EVENT, open)
+  }, [session.id])
+  const sideBox = useRef<HTMLTextAreaElement>(null)
 
   const askSide = async (question: string) => {
     if (!askCodexSideQuestion || !question.trim() || sideRequest.current) return
     const id = crypto.randomUUID()
     sideRequest.current = id
     setSideReply(undefined)
+    setSideBack(null)
     setSidePending(true)
     let reply: CodexSideReply
     try {
@@ -179,6 +239,7 @@ export function Composer(props: {
     sideRequest.current = null
     setSidePending(false)
     setSideReply(reply)
+    if (reply.ok) setSideHistory((now) => [...now, { question, answer: reply.answer }].slice(-SIDE_HISTORY_MAX))
   }
   const closeSide = () => {
     cancelSide()
@@ -186,10 +247,48 @@ export function Composer(props: {
     setSideText('')
     setSideReply(undefined)
     setSidePending(false)
+    setSideBack(null)
     ref.current?.focus()
+  }
+  // The answer shown: one stepped back to, or the one just given.
+  const sidePast = sideBack !== null ? sideHistory[sideBack] : undefined
+  const sideShownAt = sideBack ?? (sideReply?.ok ? sideHistory.length - 1 : sideHistory.length)
+  const stepSide = (delta: -1 | 1) => {
+    const to = sideShownAt + delta
+    if (to < 0 || to >= sideHistory.length) return
+    setSideBack(to === sideHistory.length - 1 && sideReply?.ok ? null : to)
   }
   const followUps = useCodexFollowUps(session.id, codex)
   const [followUpError, setFollowUpError] = useState(false)
+  const codexGoal = useCodexGoal(session.id, codex)
+  const goal = codex ? codexGoal : session.vendor === 'claude' ? props.goal : null
+  const [editingGoal, setEditingGoal] = useState(false)
+  const [goalError, setGoalError] = useState<string>()
+  const hasGoal = !!goal
+  useEffect(() => {
+    if (!hasGoal) setEditingGoal(false)
+  }, [hasGoal])
+  const changeGoal = async (change: CodexGoalChange): Promise<boolean> => {
+    const error = await window.oyakata.changeCodexGoal(session.id, change).catch(() => 'Could not change the goal.')
+    setGoalError(error)
+    return !error
+  }
+  // Claude Code takes its /goal as it takes a message, while it works too: it reads it once the turn
+  // under way ends, before its goal would have it go on. Not kept back by the app, then.
+  const sendGoalCommand = async (command: string): Promise<boolean> => {
+    const ok = await Promise.resolve(chatTerminal().sendMessage(session.id, command, session.vendor, [])).catch(() => false)
+    setGoalError(ok ? undefined : 'Could not change the goal.')
+    if (ok) props.onSent(command, 0)
+    return ok
+  }
+  const goalActions: GoalActions = codex
+    ? {
+        pause: () => void changeGoal({ kind: 'pause' }),
+        resume: () => void changeGoal({ kind: 'resume' }),
+        save: (objective) => changeGoal({ kind: 'edit', objective }),
+        clear: () => void changeGoal({ kind: 'clear' }),
+      }
+    : { save: (objective) => sendGoalCommand(`/goal ${objective}`), clear: () => void sendGoalCommand('/goal clear') }
   const queueing = useSyncExternalStore(subscribeQueueing, () => isDraftQueueing(session.id))
   const [planMode, setPlanMode] = useState(false)
   const [planError, setPlanError] = useState<string>()
@@ -298,10 +397,10 @@ export function Composer(props: {
   // one that waits until the turn ends (Codex's app server keeps its own follow-ups, edited below).
   const hold = (into: boolean) => !codex && !into && (status === 'working' || status === 'needs-approval') &&
     !chatTerminal().remote && !props.attachmentsLoading
-  const canSend = hasMessage && (!choosing || !!codexSideDraft)
+  const canSend = hasMessage && (!choosing || !!codexSideDraft || mcpDraft)
   const showStatus = codex && attachments.length === 0 && text.trim() === '/status'
   const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
-    !showStatus && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length)
+    !showStatus && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length) && !codexGoalCommand(text, attachments.length)
   const editFollowUp = async (edit: CodexFollowUpEdit) => {
     const ok = await window.oyakata.editCodexFollowUp(session.id, edit).catch(() => false)
     setFollowUpError(!ok)
@@ -351,7 +450,7 @@ export function Composer(props: {
    */
   const submit = async (chord: boolean): Promise<void> => {
     submittedChord.current = chord
-    // `now`: the message waits with the others, and they all go now (Esc in the agent, as on Send now).
+    // `now`: the message waits with the others, and they all go now (Esc in the agent, as on Interrupt & send).
     const { into, now } = whileWorking(chord)
     if (canQueue && !codexSideDraft && !into) return void queueFollowUp()
     if ((await send(false, into)) && now) steerNow()
@@ -365,8 +464,13 @@ export function Composer(props: {
     // Looked at again now: a screen may have opened since the last look.
     if (sending.current || isDraftQueueing(session.id) || !hasMessage) return false
     setSideError(undefined)
+    if (mcpDraft) {
+      setMcpOpen(true)
+      setText('')
+      return false
+    }
     if ((codexSideDraft || claudeSideDraft) && (attachments.length || props.attachmentsLoading)) {
-      setSideError('Send a side question without attachments.')
+      setSideError('Ask in side chat without attachments.')
       return false
     }
     if (codexSideDraft) {
@@ -380,7 +484,7 @@ export function Composer(props: {
       return false
     }
     if (claudeSideDraft && !props.onShowTerminal) {
-      setSideError('Claude Code side questions are available in the terminal.')
+      setSideError('Claude Code side chat is available in the terminal.')
       return false
     }
     if (!anyway && lookForSelector()) return false
@@ -404,12 +508,52 @@ export function Composer(props: {
       }, () => setPlanError('Could not change plan mode.')).finally(() => { changingMode.current = false })
       return false
     }
+    // Codex's /goal changes the goal beside the conversation, as its own command does.
+    const goalCommand = codex ? codexGoalCommand(text, attachments.length) : null
+    if (goalCommand) {
+      const typed = text
+      if (goalCommand.kind === 'open') {
+        setGoalError(goal ? undefined : 'Write the goal after /goal.')
+        if (goal) {
+          setEditingGoal(true)
+          setText('')
+        }
+        return false
+      }
+      void changeGoal(goalCommand).then((ok) => {
+        if (ok && draftText(session.id) === typed) setText('')
+      })
+      return false
+    }
     // The agent takes a message into its own queue and cannot give one back, so while it works the
-    // app keeps the message itself: it can be cancelled, and goes when the turn ends or on Send now.
-    if (hold(into) && !attachments.length && !claudeSideDraft) {
-      props.onHold(text.trim())
+    // app keeps the message itself: it can be cancelled, and goes when the turn ends or on Steer (Interrupt & send for an agent that takes one turn at a time).
+    // One with files waits in the same line: going at once, it went before those typed first.
+    if (hold(into) && !claudeSideDraft) {
+      if (!attachments.length) props.onHold(text.trim(), [])
+      else {
+        // Its files are copied now, as for one sent now, so the box can be cleared and the copies
+        // read when it is handed over.
+        sending.current = true
+        let kept = false
+        try {
+          kept = await sendWithAttachments(session.id, attachments, (prepared) => {
+            props.onHold(text.trim(), prepared)
+            return true
+          })
+        } catch {
+          // A copy could not be made.
+        } finally {
+          sending.current = false
+        }
+        if (!kept) {
+          setFailed(true)
+          return false
+        }
+        props.onDiscardAttachments(attachments)
+      }
       dropPromptSuggestion(session.id)
-      setText('')
+      // Not what was typed while its files were copied.
+      if (!attachments.length || draftText(session.id) === text) setText('')
       setFailed(false)
       return true
     }
@@ -460,8 +604,8 @@ export function Composer(props: {
     e.preventDefault()
     props.onAddFiles(files)
   }
-  // Steering: Esc stops the agent's current step, and Claude Code then takes the queued
-  // messages at once instead of after the step.
+  // Steering, for an agent that takes its prompts one turn at a time: Esc stops its current step,
+  // so the queued messages go at once instead of when the turn ends.
   const working = status === 'working'
   // Not while the conversation is compacted: Esc would stop the compaction.
   const compacting = useCompacting(session.id)
@@ -484,14 +628,29 @@ export function Composer(props: {
     if (wait > 0) setTimeout(press, wait)
     else press()
   }
-  // Held messages go to the agent first, then the step is stopped so it reads them. An agent that
-  // takes its prompts one turn at a time is stopped first: they go when its turn ends.
+  // Held messages go to the agent now. Claude Code and Codex take them into the running turn, after
+  // the step they are on, so nothing is stopped: Esc would stop the turn that is to answer them, the
+  // agent having taken them in meanwhile (Esc or ■ stops it when that is wanted). An agent that takes
+  // its prompts one turn at a time is stopped instead: they go when its turn ends.
+  const intoTurn = takesMessagesInTurn(session.vendor)
+  const immediateLabel = intoTurn ? t('Steer') : t('Interrupt & send')
+  const queuedTitle = keysForPlatform(intoTurn
+    ? t('Sends the queued messages now, while the agent works (Ctrl+Shift+Enter)')
+    : t('Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)'))
+  const actionLabel = (chord: boolean) => {
+    const { into, now } = whileWorking(chord)
+    if (into || (now && !compacting)) return immediateLabel
+    return t('Queue')
+  }
+  const draftHint = (working || canQueue) && !choosing && !chatTerminal().remote && !text.trimStart().startsWith('/')
+    ? keysForPlatform(t('{primary} (Enter) · {alternate} (Ctrl+Enter)', { primary: actionLabel(false), alternate: actionLabel(true) }))
+    : undefined
   const steerNow = () => {
-    if (heldOf(session.id).length && session.vendor === 'claude') {
+    if (heldOf(session.id).length && intoTurn) {
       void props.onReleaseHeld()
       lastSentAt.current = Date.now()
     }
-    steer()
+    if (!intoTurn) steer()
   }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (picker.onKeyDown(e)) return
@@ -557,6 +716,7 @@ export function Composer(props: {
 
   return (
     <div className="composer" onFocusCapture={(e) => { keyboardInCard.current = !!(e.target as HTMLElement).closest('.approval, .question-card') }}>
+      {secretRequest && <SecretCard key={secretRequest.id} request={secretRequest} label={label} />}
       {approval?.questions?.length ? (
         <QuestionCard
           key={approval.id}
@@ -640,18 +800,20 @@ export function Composer(props: {
         </div>
       )}
       {failed && running && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
+      {goal && <GoalRow goal={goal} actions={goalActions} editing={editingGoal} onEditing={setEditingGoal} disabled={!running} />}
+      {goalError && <div className="composer-note ask" role="alert">{t(goalError)}</div>}
       {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}
       {(props.sent.length > 0 || props.held.length > 0) && (
         <ul className="chat-sent" aria-label={t('Sent messages')}>
           <QueuedMessageRows entries={props.held} held onChange={(change) => changeHeld(session.id, change)} actions={(m, index) => (
             <>
-              <CopyTextButton label="Copy message" read={() => m.text} />
+              {m.text && <CopyTextButton label="Copy message" read={() => m.text} />}
               <button type="button" className="mini" aria-label={t('Cancel queued message')} title={t('Cancel queued message')} onClick={() => takeBackHeld(m)}>
                 ×
               </button>
               {index === 0 && working && !compacting && (
-                <button type="button" className="mini chat-sent-now" title={keysForPlatform(t('Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)'))} onClick={steerNow}>
-                  {t('Send now')}
+                <button type="button" className="mini chat-sent-now" title={queuedTitle} onClick={steerNow}>
+                  {immediateLabel}
                 </button>
               )}
             </>
@@ -671,14 +833,15 @@ export function Composer(props: {
                 </>
               )}
               {!m.lost && !chatTerminal().remote && m.text && <CopyTextButton label="Copy message" read={() => m.text} />}
-              {m === firstQueued && !props.held.length && working && !compacting && (
+              {/* An agent that takes it into the running turn already has it: only stopping would be left. */}
+              {m === firstQueued && !props.held.length && working && !compacting && !intoTurn && (
                 <button
                   type="button"
                   className="mini chat-sent-now"
-                  title={keysForPlatform(t('Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)'))}
+                  title={queuedTitle}
                   onClick={steer}
                 >
-                  {t('Send now')}
+                  {immediateLabel}
                 </button>
               )}
             </li>
@@ -687,21 +850,34 @@ export function Composer(props: {
       )}
       {codex && planMode && <div className="composer-note" role="status">{t('Plan mode')}</div>}
       {codex && planError && <div className="composer-note ask" role="alert">{t(planError)}</div>}
-      {codex && <CodexFollowUpList entries={followUps} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
+      {codex && <CodexFollowUpList entries={followUps} working={working} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
       {codex && followUpError && <div className="composer-note ask" role="alert">{t('Could not update the queued follow-up.')}</div>}
+      {props.attachmentsTooLarge && <div className="composer-note ask" role="status">{t('A pasted file over {size} MB cannot be attached. Save it as a file and attach that.', { size: DRAFT_ATTACHMENT_MAX_BYTES / 1024 / 1024 })}</div>}
       {props.attachmentsError && <div className="composer-note ask" role="status">{t('Some draft attachments could not be saved or removed.')}</div>}
       {sideError && <div className="composer-note ask" role="alert">{t(sideError)}</div>}
+      {mcpOpen && <McpPanel sessionId={session.id} folder={session.cwd} onClose={() => setMcpOpen(false)} />}
       {sideOpen && (
-        <section className="side-question" aria-label={t('Side question')} onKeyDown={(event) => {
+        <section className="side-question" aria-label={t('Side chat')} onKeyDown={(event) => {
           if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
           event.preventDefault()
           event.stopPropagation()
           closeSide()
         }}>
-          <header><strong>{t('Side question')}</strong><button type="button" className="mini" aria-label={t('Close side question')} title={t('Close side question')} onClick={closeSide}>×</button></header>
+          <header>
+            <strong>{t('Side chat')}</strong>
+            {sideHistory.length > 1 && (
+              <span className="side-pager">
+                <button type="button" className="mini" aria-label={t('Previous answer')} title={t('Previous answer')} disabled={sideShownAt <= 0} onClick={() => stepSide(-1)}>‹</button>
+                <span aria-live="polite">{Math.min(sideShownAt + 1, sideHistory.length)} / {sideHistory.length}</span>
+                <button type="button" className="mini" aria-label={t('Next answer')} title={t('Next answer')} disabled={sideShownAt >= sideHistory.length - 1} onClick={() => stepSide(1)}>›</button>
+              </span>
+            )}
+            <button type="button" className="mini" aria-label={t('Close side chat')} title={t('Close side chat')} onClick={closeSide}>×</button>
+          </header>
           <form onSubmit={(event) => { event.preventDefault(); void askSide(sideText) }}>
             <textarea
-              aria-label={t('Ask a side question')}
+              ref={sideBox}
+              aria-label={t('Ask in side chat')}
               autoFocus
               rows={2}
               maxLength={8000}
@@ -716,22 +892,55 @@ export function Composer(props: {
             />
             <button type="submit" className="primary" disabled={sidePending || !sideText.trim()}>{t('Ask')}</button>
           </form>
-          {sidePending && <p role="status">{t('Answering the side question…')}</p>}
-          {sideReply?.ok && <MessageText text={sideReply.answer} />}
+          {sidePending && <p role="status">{t('Answering in side chat…')}</p>}
+          {sidePast && <p className="side-asked">{sidePast.question}</p>}
+          {(sidePast || sideReply?.ok) && (() => {
+            const shown = sidePast ?? sideHistory[sideHistory.length - 1]
+            if (!shown) return null
+            return (
+              <>
+                <MessageText text={shown.answer} />
+                <div className="side-actions">
+                  <CopyTextButton label="Copy answer" read={() => shown.answer} />
+                  <button
+                    type="button"
+                    className="mini"
+                    title={t('Put the question and its answer in the message box, to read over and send')}
+                    onClick={() => {
+                      props.addQuote.current?.(formatChatQuote(`${shown.question}\n\n${shown.answer}`))
+                      closeSide()
+                    }}
+                  >
+                    {t('Put in the message box')}
+                  </button>
+                </div>
+              </>
+            )
+          })()}
           {sideReply && !sideReply.ok && (
             <p role="alert">{t(sideReply.error === 'not-ready'
               ? (session.vendor === 'claude' ? 'Wait for Claude Code to save the conversation, then ask again.' : 'Wait for Codex to save the conversation, then ask again.')
-              : sideReply.error === 'stopped' ? 'The side question stopped.'
-                : 'Could not answer the side question.')}</p>
+              : sideReply.error === 'stopped' ? 'The side chat stopped.'
+                : 'Could not answer in side chat.')}</p>
           )}
         </section>
       )}
       <div className="composer-box">
         <PickerList picker={picker} />
-        <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
+        <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} warning={pictureWarning} />
         {noImages && attachments.some((a) => a.image) && (
           <div className="composer-note ask" role="status">{t('{agent} does not take images. It gets their file paths instead.', { agent: label })}</div>
         )}
+        {(() => {
+          const big = attachments.filter(goesByPath)
+          const first = big[0]
+          if (!first) return null
+          return (
+            <div className="composer-note ask" role="status">{big.length === 1
+              ? t('{name} is over {size} MB, so {agent} gets its file path, not the picture.', { name: first.name, size: pictureMb, agent: label })
+              : t('{count} pictures are over {size} MB, so {agent} gets their file paths, not the pictures.', { count: big.length, size: pictureMb, agent: label })}</div>
+          )
+        })()}
         {!chatTerminal().remote && (
         <PlusMenu
           includeFolders={picker.includeFolders}
@@ -749,9 +958,10 @@ export function Composer(props: {
           dir="auto"
           rows={1}
           value={text}
-          placeholder={suggestion || (!running ? t('{agent} is not running', { agent: label }) : working ? (whileWorking(false).into ? t('Message {agent} in its turn…', { agent: label }) : t('Add a message to the queue…')) : t('Message {agent}…', { agent: label }))}
+          placeholder={suggestion || (!running ? t('{agent} is not running', { agent: label }) : working ? (whileWorking(false).into ? t('Message {agent} while it works…', { agent: label }) : t('Add a message to the queue…')) : t('Message {agent}…', { agent: label }))}
           disabled={!running}
           aria-label={t('Message {agent}', { agent: label })}
+          title={draftHint}
           onChange={(e) => {
             rememberCaret(e.currentTarget)
             setText(e.target.value)
@@ -774,7 +984,7 @@ export function Composer(props: {
         {canQueue && !codexSideDraft && !claudeSideDraft && (whileWorking(false).into ? (
           <button className="mini" disabled={queueing} title={keysForPlatform(t('Queue for the next turn (Ctrl+Enter)'))} onClick={() => void queueFollowUp()}>{t('Queue')}</button>
         ) : (
-          <button className="mini" disabled={queueing} title={keysForPlatform(t('Sends it into the running turn (Ctrl+Enter)'))} onClick={() => void submit(true)}>{t('Send now')}</button>
+          <button className="mini" disabled={queueing} title={keysForPlatform(t('Sends it now, while the agent works (Ctrl+Enter)'))} onClick={() => void submit(true)}>{immediateLabel}</button>
         ))}
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
         {working && !hasMessage ? (
@@ -782,7 +992,7 @@ export function Composer(props: {
             ■
           </button>
         ) : (
-          <button className="primary send" disabled={!running || !canSend || queueing} onClick={() => void submit(false)} aria-label={t('Send')} title={t('Send')}>
+          <button className="primary send" disabled={!running || !canSend || queueing} onClick={() => void submit(false)} aria-label={t('Send')} title={draftHint ?? t('Send')}>
             ↑
           </button>
         )}
