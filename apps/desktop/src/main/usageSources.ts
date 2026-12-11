@@ -37,8 +37,7 @@ export const USAGE_SOURCES: Record<AskedVendor, UsageSource> = {
   // Its CLI is started for each reading, which takes a while.
   antigravity: { vendor: 'antigravity', onItsOwn: 15 * MINUTE, onPress: 5 * MINUTE, since: 'try', inTests: 'stand-in', frontOnly: true, waited: false },
   // Its CLI is started for each reading (about 15 seconds, below normal priority), so only while a window is in front.
-  // Never in a test run: a stand-in `claude` made for a session would be started by the reading and answer it as a session.
-  claude: { vendor: 'claude', onItsOwn: 15 * MINUTE, onPress: 5 * MINUTE, since: 'try', inTests: 'never', frontOnly: true, waited: false },
+  claude: { vendor: 'claude', onItsOwn: 15 * MINUTE, onPress: 5 * MINUTE, since: 'try', inTests: 'stand-in', frontOnly: true, waited: false },
   codex: { vendor: 'codex', onItsOwn: 5 * MINUTE, onPress: 10_000, afterTurn: MINUTE, since: 'reading', inTests: 'stand-in', frontOnly: false, waited: true },
   grok: { vendor: 'grok', onItsOwn: 15 * MINUTE, onPress: 10_000, since: 'reading', inTests: 'never', frontOnly: false, waited: true },
 }
