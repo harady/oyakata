@@ -160,7 +160,7 @@ if (args.includes('--no-session-persistence')) {
     const thought = { type: 'thinking', thinking: args.includes('--thinking-display') ? 'Weighing how to answer this.' : '', signature: 'sig' }
     record({ type: 'assistant', uuid: 'a' + n, message: { id: mid, role: 'assistant', content: [thought, { type: 'text', text }] } })
     // What it sent in (as Claude Code says it in each reply), the limits, and the model's window.
-    out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
+    out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: text.includes('switch model please') ? 'claude-fallback-model' : 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
     const now = Math.floor(Date.now() / 1000)
     const weekReset = now + 7 * 24 * 3600
     out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: weekReset, unifiedWindows: { five_hour: { utilization: 0.12, resetsAt: now + 5 * 3600 }, seven_day: { utilization: 0.38, resetsAt: weekReset } } } })
@@ -563,6 +563,15 @@ try {
   check('it is not started again', launches().length === started, JSON.stringify(launches()))
   check('the chips show the new options', (await page.locator('.pane .permission-chip').innerText()) === 'Accept edits' && /Sonnet/.test(await page.locator('.pane .model-chip').innerText()))
 
+  // A reply from another model than the one asked for (Claude Code moves a request its safety checks
+  // hold back): the chip names the model that answered, and the next reply from the first one names it again.
+  await box.fill('switch model please')
+  await box.press('Enter')
+  check('the chip names the model that answered when it was another', await until(async () => /claude-fallback-model/.test(await page.locator('.pane .model-chip').innerText())), await page.locator('.pane .model-chip').innerText())
+  await box.fill('and back')
+  await box.press('Enter')
+  check('and the one that answers next, when it is back to the first', await until(async () => /claude-stand-in/.test(await page.locator('.pane .model-chip').innerText())), await page.locator('.pane .model-chip').innerText())
+
   // Its tab's menu: no terminal view to switch to, a way to continue in one instead.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })
   const menu = page.locator('.tab-menu')
@@ -795,6 +804,22 @@ try {
   check('from a copy of the conversation with no tools, saved nowhere', !!sideLaunch && sideLaunch[sideLaunch.indexOf('--resume') + 1] === sideConversation && sideLaunch.includes('--fork-session') && sideLaunch[sideLaunch.indexOf('--tools') + 1] === '', JSON.stringify(sideLaunch))
   check('and the conversation is not changed', readFileSync(sideFile, 'utf8') === recordsBeforeSide && (await page.locator('.chat-user').count()) === userMessagesBeforeSide)
   await page.screenshot({ path: join(shotsDir, 'chat-only-side-question.png') })
+  // A second question: the panel steps back to the first answer, copies one, and puts one in the message box.
+  const sideBox = sidePanel.getByRole('textbox', { name: 'Ask a side question' })
+  const messageBox = page.getByRole('textbox', { name: 'Message Claude' })
+  await sideBox.fill('and the other one?')
+  await sideBox.press('Enter')
+  check('a second answer is given in the same panel', await until(async () => (await sidePanel.innerText().catch(() => '')).includes('Side answer: and the other one?')), await sidePanel.innerText().catch(() => 'no panel'))
+  check('the panel shows which answer it is', (await sidePanel.locator('.side-pager').innerText()).replace(/[\s‹›]+/g, '') === '2/2', await sidePanel.locator('.side-pager').innerText().catch(() => 'no pager'))
+  await sidePanel.getByRole('button', { name: 'Previous answer' }).click()
+  check('Previous answer shows the first one with its question', (await sidePanel.innerText()).includes('Side answer: which file was it?') && (await sidePanel.innerText()).includes('which file was it?'))
+  check('an answer can be copied', (await sidePanel.getByRole('button', { name: 'Copy answer' }).count()) === 1)
+  await messageBox.fill('')
+  await sidePanel.getByRole('button', { name: 'Put in the message box' }).click()
+  check('Put in the message box closes the panel and quotes the question and answer in the box', (await until(async () => (await sidePanel.count()) === 0)) && (await messageBox.inputValue()).startsWith('> which file was it?') && (await messageBox.inputValue()).includes('Side answer: which file was it?'), await messageBox.inputValue())
+  await messageBox.fill('')
+  await page.keyboard.press('Control+;')
+  check('Ctrl+; opens the panel again, with the earlier answers kept', (await until(async () => (await sidePanel.count()) === 1)) && (await sidePanel.locator('.side-pager').count()) === 1)
   await sidePanel.getByRole('button', { name: 'Close side question' }).click()
   check('closing it takes the panel away', await until(async () => (await sidePanel.count()) === 0))
 

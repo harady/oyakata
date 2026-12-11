@@ -22,6 +22,7 @@ import {
   suggestsPrompts,
   followUpsOf,
   sendWhileWorking,
+  takesMessagesInTurn,
   keepsProcessorsFree,
   lowersAgentPriority,
   themeSetting,
@@ -238,9 +239,9 @@ test('Enter sends a message written while an agent works as set, Ctrl+Enter the 
     const { into, now } = sendWhileWorking({ vendor, status, appServer, followUps, chord })
     return now ? 'now' : into ? 'into' : 'wait'
   }
-  // Claude Code: waiting by default, Ctrl+Enter sends every waiting message now; set to go into the turn, the other way.
+  // Claude Code: waiting by default, Ctrl+Enter sends it into the turn, never stopping the step; set to go into the turn, the other way.
   assert.equal(as('claude', 'queue', false), 'wait')
-  assert.equal(as('claude', 'queue', true), 'now')
+  assert.equal(as('claude', 'queue', true), 'into')
   assert.equal(as('claude', 'steer', false), 'into')
   assert.equal(as('claude', 'steer', true), 'wait')
   // Codex: its turn takes one either way, without being stopped.
@@ -250,7 +251,10 @@ test('Enter sends a message written while an agent works as set, Ctrl+Enter the 
   assert.equal(as('codex', 'steer', true), 'wait')
   // Not chosen: each as before, Claude Code waiting and Codex going into the turn, Ctrl+Enter the other.
   assert.equal(as('claude', 'agent', false), 'wait')
-  assert.equal(as('claude', 'agent', true), 'now')
+  assert.equal(as('claude', 'agent', true), 'into')
+  // While Claude Code asks in its terminal, Ctrl+Enter keeps the message too: typed there, it would answer.
+  assert.equal(as('claude', 'queue', true, 'needs-approval'), 'wait')
+  assert.ok(takesMessagesInTurn('claude') && takesMessagesInTurn('codex') && !takesMessagesInTurn('grok'))
   assert.equal(as('codex', 'agent', false), 'into')
   assert.equal(as('codex', 'agent', true), 'wait')
   // An agent that takes one turn at a time: it always waits, and Ctrl+Enter stops the turn to send it.

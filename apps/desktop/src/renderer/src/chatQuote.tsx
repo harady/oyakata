@@ -133,20 +133,29 @@ function useQuotableSelection(listRef: RefObject<HTMLDivElement | null>, chatRef
  * "Add to chat" beside text selected in a reply. Its own component, so following the
  * selection while the list scrolls redraws only the offer, not the conversation.
  */
-export function QuoteOffer(props: { listRef: RefObject<HTMLDivElement | null>; chatRef: RefObject<HTMLDivElement | null>; enabled: boolean; onQuote: (text: string) => void }) {
+export function QuoteOffer(props: {
+  listRef: RefObject<HTMLDivElement | null>
+  chatRef: RefObject<HTMLDivElement | null>
+  enabled: boolean
+  onQuote: (text: string) => void
+  /** Asks about the selection in a side question; none where the chat has no such frame. */
+  onAside?: (text: string) => void
+}) {
   const selected = useQuotableSelection(props.listRef, props.chatRef, props.enabled)
   if (!selected) return null
+  // Pressing must not clear the selection before the click reads it.
+  const keepSelection = (e: { preventDefault: () => void }) => e.preventDefault()
   return (
-    <button
-      type="button"
-      className="quote-selection"
-      style={{ top: selected.top, left: selected.left }}
-      // Pressing must not clear the selection before the click reads it.
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={() => props.onQuote(selected.text)}
-    >
-      <QuoteIcon />
-      {t('Add to chat')}
-    </button>
+    <span className="quote-offer" style={{ top: selected.top, left: selected.left }}>
+      <button type="button" className="quote-selection" onMouseDown={keepSelection} onClick={() => props.onQuote(selected.text)}>
+        <QuoteIcon />
+        {t('Add to chat')}
+      </button>
+      {props.onAside && (
+        <button type="button" className="quote-selection" onMouseDown={keepSelection} onClick={() => props.onAside?.(selected.text)}>
+          {t('Ask aside')}
+        </button>
+      )}
+    </span>
   )
 }

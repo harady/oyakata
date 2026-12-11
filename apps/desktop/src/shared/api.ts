@@ -1,8 +1,9 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PullRequestCheck } from '@oyakata/core'
-import type { GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ShortcutKeyChoices, SystemRoom } from '@oyakata/core'
+import type { McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
+import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PullRequestCheck } from '@oyakata/core'
+import type { AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ShortcutKeyChoices, SystemRoom } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 import type { ChatOutline } from './chatOutline'
 
@@ -426,6 +427,9 @@ export interface PullRequestReviewComment {
   body: string
   author: string
   reactions: number
+  /** GitHub's author_association of the author, and whether the author is a bot (a GitHub App). */
+  association?: string
+  bot?: boolean
 }
 export type ReviewCommentWrite = { id: number; login: string; url: string } & (
   { kind: 'reply'; body: string } | { kind: 'reaction'; reaction: typeof GITHUB_REACTIONS[number] }
@@ -454,6 +458,12 @@ export interface ProjectTools {
   plugins: { name: string; enabled: boolean }[]
 }
 
+/** A server of `claude mcp list`; `project` is declared in the folder's .mcp.json, and `off` is turned off there for this person. */
+export interface McpServerInfo extends McpServerRow { project: boolean; off: boolean }
+export type McpListResult = { ok: true; servers: McpServerInfo[] } | { ok: false; error: string }
+/** `error` is the CLI's own last words, empty when the request was not fit to run. */
+export type McpResult = { ok: true } | { ok: false; error: string }
+
 export interface MemorySnapshot {
   freeBytes: number
   totalBytes: number
@@ -462,6 +472,14 @@ export interface MemorySnapshot {
 
 export interface OyakataApi {
   projectTools(folder: string): Promise<ProjectTools | null>
+  /** Claude Code's MCP servers in a folder, as its own `claude mcp list` reports them (it checks each one). */
+  mcpList(folder: string): Promise<McpListResult>
+  mcpAdd(folder: string, request: McpAddRequest): Promise<McpResult>
+  mcpRemove(folder: string, name: string, scope?: McpScope): Promise<McpResult>
+  /** Opens the CLI's own sign-in for a server (it may open the browser) and waits for it to end. */
+  mcpLogin(folder: string, name: string): Promise<McpResult>
+  mcpLogout(folder: string, name: string): Promise<McpResult>
+  mcpSwitch(folder: string, name: string, enabled: boolean): Promise<McpResult>
   memorySnapshot(): Promise<MemorySnapshot>
   platform: string
   /** An automated test drives this window (it is hidden, and counts as the one in front). */
@@ -736,9 +754,9 @@ export interface OyakataApi {
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
   archivedWorktreeCandidates(): Promise<ArchivedWorktreeCandidate[]>
-  cleanArchivedWorktree(id: string, head: string): Promise<boolean>
+  cleanArchivedWorktree(id: string, head: string, days?: number): Promise<boolean>
   /** The worktrees ready to clean up, those kept with the reason, and what earlier cleanups did. */
-  archivedWorktreeReport(): Promise<{ ready: ArchivedWorktreeCandidate[]; kept: KeptArchivedWorktree[]; records: WorktreeCleanupRecord[] }>
+  archivedWorktreeReport(days?: number): Promise<{ ready: ArchivedWorktreeCandidate[]; kept: KeptArchivedWorktree[]; records: WorktreeCleanupRecord[] }>
   worktreeHasChanges(root: string, path: string): Promise<boolean>
   /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
   makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }>
@@ -872,6 +890,12 @@ export interface OyakataApi {
   /** The sessions shown as a chat now; Codex's questions are held only for these. */
   setChatsShown(sessionIds: string[]): void
   onApprovalRequest(listener: (request: ApprovalRequest) => void): () => void
+  /** The cards an agent's request for a secret shows (see main/secrets.ts). The value is only ever given to `answerSecret`. */
+  pendingSecrets(): Promise<SecretRequest[]>
+  /** The value the person typed, or null to decline. */
+  answerSecret(id: string, value: string | null): Promise<boolean>
+  onSecretRequest(listener: (request: SecretRequest) => void): () => void
+  onSecretCleared(listener: (id: string, sessionId: string) => void): () => void
   onApprovalCleared(listener: (id: string, sessionId: string) => void): () => void
   spawn(req: SpawnRequest): Promise<SpawnReply>
   /** Whether a session host left running when the app last went runs this session's terminal still. */
@@ -905,6 +929,11 @@ export interface OyakataApi {
   codexFollowUps(sessionId: string): Promise<CodexFollowUp[]>
   editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): Promise<boolean>
   onCodexFollowUps(listener: (sessionId: string, entries: CodexFollowUp[]) => void): () => void
+  /** A chat-only Codex session's goal (/goal); null with none, or while it does not run. */
+  codexGoal(sessionId: string): Promise<AgentGoal | null>
+  /** Changes it: resolves to why it could not, or undefined once Codex took it. */
+  changeCodexGoal(sessionId: string, change: CodexGoalChange): Promise<string | undefined>
+  onCodexGoal(listener: (sessionId: string, goal: AgentGoal | null) => void): () => void
   codexTurnDiff(sessionId: string): Promise<CodexTurnDiff | null>
   onCodexTurnDiff(listener: (sessionId: string) => void): () => void
   /** Stops a stream-mode session's turn. */

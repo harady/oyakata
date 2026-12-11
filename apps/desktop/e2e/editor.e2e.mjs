@@ -343,7 +343,7 @@ try {
     return { gap: Math.round((tab.right - x.right) * 10) / 10, width: Math.round(tab.width * 10) / 10 }
   })
   check('a short-named file tab puts its close button at the right edge',
-    fileTabBox.width >= 143 && fileTabBox.width <= 301 && fileTabBox.gap >= 4 && fileTabBox.gap <= 10,
+    fileTabBox.width >= 88 && fileTabBox.width <= 221 && fileTabBox.gap >= 4 && fileTabBox.gap <= 10,
     JSON.stringify(fileTabBox))
   check('and closes the palette', (await palette.count()) === 0)
   await until(page, async () => (await editorText()).includes('export const a = 1'))

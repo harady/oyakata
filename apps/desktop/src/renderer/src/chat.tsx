@@ -12,6 +12,7 @@ import {
   formatChatQuote,
   filesChangedSince,
   latestTodos,
+  claudeGoal,
   steeredIn,
   undelivered,
   unshownMessages,
@@ -35,6 +36,7 @@ import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
 import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, Rewind, SentNow, type RewindRequest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
+import { askAside, hasSideQuestion } from './sideQuestion'
 import { WorkingRow } from './chatWorking'
 import { Composer, RUNNING } from './chatComposer'
 import { dropHeld, holdMessage, releaseHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
@@ -195,6 +197,7 @@ export function ChatView(props: {
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
   const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current, sawWorking, view), [shownItems, busy, sawWorking, view])
   const todos = useMemo(() => latestTodos(items), [items])
+  const goal = useMemo(() => (session.vendor === 'claude' ? claudeGoal(items) : null), [items, session.vendor])
   const plan = useMemo(() => {
     if (session.vendor !== 'claude') return
     for (let i = items.length - 1; i >= 0; i--) {
@@ -333,7 +336,7 @@ export function ChatView(props: {
           </button>
         </div>
       )}
-      <QuoteOffer listRef={listRef} chatRef={chatRef} enabled={RUNNING.includes(status)} onQuote={quote} />
+      <QuoteOffer listRef={listRef} chatRef={chatRef} enabled={RUNNING.includes(status)} onQuote={quote} onAside={hasSideQuestion(session, !!chatTerminal().askCodexSideQuestion) ? (text) => { window.getSelection()?.removeAllRanges(); askAside(session.id, text) } : undefined} />
       {dropping && (
         <div className="chat-drop" aria-hidden="true">
           {t('Drop to attach')}
@@ -357,6 +360,7 @@ export function ChatView(props: {
         onAddPaths={addPaths}
         todos={todos}
         plan={plan}
+        goal={goal}
         onRemoveAttachment={remove}
         onDiscardAttachments={discard}
         attachmentsLoading={attachmentsLoading}

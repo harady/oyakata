@@ -894,7 +894,7 @@ button.p-branch:hover { text-decoration: underline; }
    Not the composer itself: the lists that open above the box must not be clipped. */
 .composer > .composer-box { flex-shrink: 0; }
 .composer > :is(.approval, .question-card, .side-question) { min-height: 0; overflow: auto; }
-.composer > :is(.chat-sent, .task-panel, .codex-follow-ups) { flex-shrink: 4; min-height: 30px; overflow: auto; }
+.composer > :is(.chat-sent, .task-panel, .codex-follow-ups, .chat-goal) { flex-shrink: 4; min-height: 30px; overflow: auto; }
 .composer > .chat-sent { min-height: 36px; }
 .composer > .approval > * { flex-shrink: 0; }
 .composer > .approval > :is(.approval-detail, .plan-text) { flex-shrink: 1; min-height: 3em; }
@@ -1164,6 +1164,7 @@ button.p-branch:hover { text-decoration: underline; }
 .worktree-creating { justify-content: center; align-items: center; gap: 8px; color: var(--muted); }
 .worktree-draft-status { color: var(--muted); font-size: 11px; }
 .worktree-cleanup { color: var(--ink); }
+.worktree-cleanup-age { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 13px; color: var(--muted); }
 .worktree-cleanup::backdrop { background: var(--backdrop); }
 .worktree-cleanup-list { padding: 0; margin: 0; list-style: none; }
 .worktree-cleanup-list label { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
@@ -1274,9 +1275,13 @@ button.p-branch:hover { text-decoration: underline; }
 .side-question header { justify-content: space-between; margin-bottom: 6px; }
 .side-question form textarea { flex: 1; min-width: 0; padding: 6px; resize: vertical; }
 .side-question p { margin: 6px 0; }
+.side-question .side-pager { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; margin-right: 6px; color: var(--muted); }
+.side-question .side-asked { color: var(--muted); white-space: pre-wrap; }
+.side-question .side-actions { display: flex; align-items: center; gap: 6px; }
 .chat-drop { position: absolute; inset: 6px; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--focus); border-radius: 12px; background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--ink); font-weight: 700; pointer-events: none; }
 /* Selected text in a reply offers itself to the message box as a quote. */
-.quote-selection { position: absolute; z-index: 20; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); font-size: 12px; white-space: nowrap; cursor: pointer; box-shadow: 0 4px 14px var(--shadow); }
+.quote-offer { position: absolute; z-index: 20; display: inline-flex; gap: 4px; }
+.quote-selection { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); font-size: 12px; white-space: nowrap; cursor: pointer; box-shadow: 0 4px 14px var(--shadow); }
 .quote-selection:hover { background: var(--field); }
 /* A code block's language and copy button are not part of a quoted reply. */
 .code-head, .code-float { user-select: none; }
@@ -1345,6 +1350,20 @@ button.p-branch:hover { text-decoration: underline; }
 .task.completed .task-text { color: var(--muted); text-decoration: line-through; }
 .task.completed .task-mark { color: var(--done); }
 .task.in_progress .task-mark, .task.in_progress .task-text { color: var(--work); font-weight: 600; }
+
+/* The goal the agent works toward (/goal): one row above the message box while there is one. */
+.chat-goal { border: 1px solid var(--line); border-radius: 8px; background: var(--side); padding: 4px 10px; font-size: 13px; }
+.chat-goal-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.chat-goal-state { flex-shrink: 0; font-weight: 700; color: var(--work); }
+.chat-goal:is(.paused, .blocked, .limited) .chat-goal-state { color: var(--warn); }
+.chat-goal.complete .chat-goal-state { color: var(--done); }
+.chat-goal-objective { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.chat-goal.open .chat-goal-objective { white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(200px, 30vh); overflow-y: auto; }
+.chat-goal-words { flex: 1; min-width: 0; font: inherit; resize: vertical; }
+.chat-goal-meta { flex-shrink: 0; color: var(--muted); font-size: 12px; }
+.chat-goal .mini { flex-shrink: 0; }
+.chat-goal-check { margin: 4px 0 2px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(160px, 25vh); overflow-y: auto; }
+.chat-goal-check-label { font-weight: 700; }
 
 /* A finished turn's work before its answer, folded to one row. */
 .turn-steps { font-size: var(--chat-text, 13px); }
@@ -1626,3 +1645,14 @@ button.check-name:hover { text-decoration: underline; }
   .wb-swatch[aria-checked='true'] { outline: 2px solid ButtonText; outline-offset: 2px; }
   .pane.focused, .tab.on, .project-head.project-drop-before, .project-head.project-drop-after, .diff-line.current { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+.mcp-rows { list-style: none; padding: 0; margin: 0 0 8px; }
+.mcp-rows li { display: grid; grid-template-columns: minmax(120px, 1fr) auto; gap: 2px 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.mcp-name { font-weight: 600; }
+.mcp-state { justify-self: end; font-size: 12px; color: var(--muted); }
+.mcp-state.connected { color: var(--ok, #2e7d32); }
+.mcp-state.needs-auth, .mcp-state.pending { color: var(--warn, #b26a00); }
+.mcp-state.failed { color: var(--danger, #c62828); }
+.mcp-target { grid-column: 1; font-size: 12px; }
+.mcp-actions { grid-column: 2; display: flex; gap: 4px; justify-self: end; }
+.mcp-add { margin-top: 8px; }
+.mcp-add input, .mcp-add textarea { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); min-width: 0; }

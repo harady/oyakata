@@ -483,3 +483,17 @@ export function parseGrokModelsCache(text: string): ModelChoice[] {
   }
   return out
 }
+
+/**
+ * The permission mode another vendor's agent takes over in, when a conversation is handed to it:
+ * its own mode that lets it do the most without exceeding what the source was set to. When even
+ * its strictest mode exceeds that, the strictest one. Undefined when nothing was chosen for the source.
+ */
+export function handOffPermission(fromVendor: VendorId, chosen: string | undefined, toVendor: VendorId): string | undefined {
+  const level = PERMISSION_LEVELS[chosen ?? VENDOR_DEFAULT_PERMISSION[fromVendor] ?? '']
+  if (level === undefined || chosen === undefined) return undefined
+  const levels = permissionChoices(toVendor).map((p) => ({ id: p.id, level: PERMISSION_LEVELS[p.id] ?? 4 }))
+  if (levels.length === 0) return undefined
+  const within = levels.filter((p) => p.level <= level).sort((a, b) => b.level - a.level)
+  return (within[0] ?? levels.sort((a, b) => a.level - b.level)[0])?.id
+}
