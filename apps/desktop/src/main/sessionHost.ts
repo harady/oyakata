@@ -807,11 +807,46 @@ async function startHost(): Promise<HostConnection | null> {
   return c
 }
 
+/**
+ * Starts a program, or null when the file is not one the system can start at all (a copy left
+ * empty or broken, say): Node throws for that rather than telling of it afterwards.
+ */
+function spawnOrNull(...args: Parameters<typeof spawnHidden>): ChildProcess | null {
+  try {
+    return spawnHidden(...args)
+  } catch {
+    return null
+  }
+}
+
 function startHostOn(how: HostLaunch): Promise<HostConnection | null> {
   const token = randomBytes(32).toString('hex')
   hideInLog(token)
   const pipe = hostPipePath(`oyakata-host-${randomBytes(8).toString('hex')}`, dataDir)
   return new Promise((resolve) => {
+    // Its output is read only until it says it listens; nothing of it is held open after that, so
+    // the app never waits on it. Started detached: on Windows, a child started otherwise is ended
+    // by the system when the app's process ends (Node puts it in a job made to), which would end
+    // a host the app asked to stay. It ends itself when the app goes without asking (see
+    // src/host/index.ts), and the app stops it when it quits.
+    // In its own folder, so it holds none of the app's open (not even as its working folder).
+    const env: NodeJS.ProcessEnv = { ...process.env, [HOST_TOKEN_VAR]: token, [HOST_PIPE_VAR]: pipe }
+    env.ELECTRON_RUN_AS_NODE = '1'
+    const child = spawnOrNull(how.exe, [how.script, dataDir], {
+      env,
+      ...(how.cwd ? { cwd: how.cwd } : {}),
+      stdio: ['ignore', 'pipe', 'ignore'],
+      detached: true,
+    })
+    if (!child) {
+      resolve(null)
+      return
+    }
+    hostExe = how.exe
+    // Held at once, so an app that quits while the host starts stops it too.
+    const started = startedProcess(child)
+    hostProcess = started
+    lastHost = started
     let settled = false
     const done = (c: HostConnection | null) => {
       if (settled) return
@@ -824,25 +859,6 @@ function startHostOn(how: HostLaunch): Promise<HostConnection | null> {
       resolve(c)
     }
     const timer = setTimeout(() => done(null), HOST_START_MS)
-    // Its output is read only until it says it listens; nothing of it is held open after that, so
-    // the app never waits on it. Started detached: on Windows, a child started otherwise is ended
-    // by the system when the app's process ends (Node puts it in a job made to), which would end
-    // a host the app asked to stay. It ends itself when the app goes without asking (see
-    // src/host/index.ts), and the app stops it when it quits.
-    // In its own folder, so it holds none of the app's open (not even as its working folder).
-    const env: NodeJS.ProcessEnv = { ...process.env, [HOST_TOKEN_VAR]: token, [HOST_PIPE_VAR]: pipe }
-    env.ELECTRON_RUN_AS_NODE = '1'
-    const child = spawnHidden(how.exe, [how.script, dataDir], {
-      env,
-      ...(how.cwd ? { cwd: how.cwd } : {}),
-      stdio: ['ignore', 'pipe', 'ignore'],
-      detached: true,
-    })
-    hostExe = how.exe
-    // Held at once, so an app that quits while the host starts stops it too.
-    const started = startedProcess(child)
-    hostProcess = started
-    lastHost = started
     child.on('error', () => done(null))
     child.on('exit', () => done(null))
     child.stdout?.setEncoding('utf8')
