@@ -53,4 +53,4 @@ packages/
 
 - Windows.
 - Linux, experimental: an AppImage for x86_64.
-- macOS is planned.
+- macOS, preview: a dmg for Apple silicon and one for Intel, tested much less than Windows.
