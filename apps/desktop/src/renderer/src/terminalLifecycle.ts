@@ -34,7 +34,7 @@ import {
 import { TERMINAL_WINDOW_PREFIX } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
-import { noteUsageLimit } from './usageLimit'
+import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
 import { clearConversation, restoreConversation } from './chatConversation'
 import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
@@ -942,6 +942,7 @@ function forgetTerminal(sessionId: string): void {
   inputFreeAt.delete(sessionId)
   forgetGoOn(sessionId)
   forgetResumeAgain(sessionId)
+  forgetUsageLimit(sessionId)
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (e) {

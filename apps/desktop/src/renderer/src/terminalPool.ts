@@ -16,6 +16,7 @@ import {
 } from '@oyakata/core'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
+import { forgetUsageLimit } from './usageLimit'
 
 import { entries, inputFreeAt, lastInputAt, composing, firstMessages, held, looksAfter } from './terminalState'
 import { sendWhenReady } from './terminalFirstMessage'
@@ -173,7 +174,11 @@ export function sendCommand(sessionId: string, command: string, stillOk?: () => 
 /** Esc in the agent's terminal: interrupts its turn or declines a prompt. */
 export function sendEscape(sessionId: string): void {
   const e = entries.get(sessionId)
-  if (e?.stream) void window.oyakata.streamInterrupt(sessionId)
+  // Stopped by the person: what was set to go on by itself later is not.
+  if (e?.stream) {
+    forgetUsageLimit(sessionId)
+    void window.oyakata.streamInterrupt(sessionId)
+  }
   else if (e?.drawing && !replaying(e.drawing)) e.drawing.term.input('\x1b', true)
 }
 
