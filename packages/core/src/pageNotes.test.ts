@@ -159,7 +159,7 @@ test('notes saved before words and drawings are read as they were; a part with n
   const raw = (n: Record<string, unknown>) => {
     const base: AppState = { ...createInitialState(), browserPages: [{ id: 'pg1', url: 'x' }] }
     base.workbenches[0]!.layout = { kind: 'pane', id: 'p', sessionId: 'web:pg1' }
-    return { ...savedState(base), pageNotes: [n] }
+    return { ...(savedState(base) as Record<string, unknown>), pageNotes: [n] }
   }
   const { text: _t, drawing: _d, ...old } = note()
   const read = parseState(JSON.parse(JSON.stringify(raw(old))))!.pageNotes!
