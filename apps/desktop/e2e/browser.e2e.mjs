@@ -367,6 +367,20 @@ try {
   await widthMenu.getByRole('menuitemradio', { name: 'Fit to pane' }).click()
   check('the menu also restores the original width', await until(win, async () => (await inPage(cached, 'window.innerWidth')) === paneWidth))
 
+  // A page wider than the pane is shrunk to fit when asked, and the site remembers it.
+  await inPage(cached, "document.body.appendChild(Object.assign(document.createElement('div'), { id: 'wide-probe', style: 'width:3000px;height:1px' })), true")
+  const shrinkItem = () => widthMenu.getByRole('menuitemcheckbox', { name: 'Shrink wide pages to fit' })
+  await widthButton.click()
+  check('shrinking wide pages starts off', (await shrinkItem().getAttribute('aria-checked')) === 'false')
+  await shrinkItem().click()
+  check('a wide page is shrunk so that all of it shows in the pane', await until(win, async () =>
+    (await inPage(cached, 'window.innerWidth')) >= 2900), String(await inPage(cached, 'window.innerWidth')))
+  await widthButton.click()
+  check('the menu shows it on', (await shrinkItem().getAttribute('aria-checked')) === 'true')
+  await shrinkItem().click()
+  check('turning it off shows the page at its own size again', await until(win, async () => (await inPage(cached, 'window.innerWidth')) === paneWidth))
+  await inPage(cached, "document.getElementById('wide-probe')?.remove(), true")
+
   // A custom size changes both live dimensions, without reloading the tab.
   const paneHeight = await inPage(cached, 'window.innerHeight')
   const otherHeight = await inPage(home, 'window.innerHeight')

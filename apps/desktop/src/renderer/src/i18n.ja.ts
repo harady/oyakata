@@ -1035,6 +1035,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Could not finish clearing the selected site data.': '選択したサイトデータをすべて消去できませんでした。',
   'Find in page': 'ページ内を検索',
   'Fit to pane': 'ペインに合わせる',
+  'Shrink wide pages to fit': '幅の広いページを縮めて合わせる',
   'Recent local pages': '最近開いたローカルページ',
   Downloads: 'ダウンロード',
   'Download progress for {file}': '{file} のダウンロードの進み具合',
