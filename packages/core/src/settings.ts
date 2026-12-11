@@ -580,7 +580,7 @@ export function rememberPermission(state: AppState, vendor: VendorId, cwd: strin
   const key = permissionFolderKey(cwd)
   const all = { ...state.settings?.rememberedPermissions }
   const chosen = permission && isValidOptionValue(permission) && permissionChoices(vendor).some((c) => c.id === permission) ? permission : undefined
-  const fallback = state.settings?.newSessionDefaults?.[vendor]?.permission
+  const fallback = state.settings?.newSessionDefaults?.[vendor]?.permission ?? VENDOR_DEFAULT_PERMISSION[vendor]
   const keep = chosen && chosen !== fallback ? chosen : undefined
   const { [vendor]: _old, ...others } = all[key] ?? {}
   if (_old === keep) return state

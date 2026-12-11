@@ -470,3 +470,11 @@ test('a permission mode started with is offered again in that folder only', () =
   const parsed = parseState({ ...once, settings: { rememberedPermissions: { '/x': { codex: 'nonsense', claude: 'plan' } } } })
   assert.equal(newSessionDefaults(parsed?.settings, 'codex', '/x').permission, undefined)
 })
+
+test('starting with the agent\'s own default permission mode is not remembered for the folder', () => {
+  const state = createInitialState()
+  assert.equal(rememberPermission(state, 'codex', '/w/app', 'workspace-write').settings?.rememberedPermissions, undefined)
+  // Once remembered, the agent's default forgets it again.
+  const once = rememberPermission(state, 'codex', '/w/app', 'read-only')
+  assert.equal(rememberPermission(once, 'codex', '/w/app', 'workspace-write').settings?.rememberedPermissions, undefined)
+})
