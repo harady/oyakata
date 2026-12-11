@@ -169,6 +169,7 @@ if (args.includes('--no-session-persistence')) {
     if (args.includes('--prompt-suggestions') && text.startsWith('Got it: hello')) out({ type: 'prompt_suggestion', suggestion: 'Now say it in one line', uuid: 'ps' + n, session_id: id })
     await hook('Stop')
   }
+  const mcpServers = [{ name: 'docs-tool', status: 'connected', scope: 'project' }, { name: 'notes-tool', status: 'needs-auth' }, { name: 'build-tool', status: 'failed', error: 'spawn failed' }]
   let rest = ''
   process.stdin.setEncoding('utf8').on('data', async (d) => {
     rest += d
@@ -189,6 +190,15 @@ if (args.includes('--no-session-persistence')) {
           { name: 'stand-in:helper', description: '(stand-in) Helps with the stand-in work', argumentHint: '<what>' },
         ]
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands, models: [] } } })
+        continue
+      }
+      // Its MCP servers: asked how they stand, connected again, turned on or off.
+      if (m.type === 'control_request' && /^mcp_/.test(m.request.subtype)) {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        const named = mcpServers.find((s) => s.name === m.request.serverName)
+        if (m.request.subtype === 'mcp_toggle' && named) named.status = m.request.enabled ? 'connected' : 'disabled'
+        if (m.request.subtype === 'mcp_reconnect' && named && named.status === 'failed') named.status = 'connected'
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'mcp_status' ? { mcpServers } : {} } })
         continue
       }
       if (m.type === 'control_request' && m.request.subtype === 'stop_task') {
@@ -813,6 +823,25 @@ try {
   check('Ctrl+; opens the panel again, with the earlier answers kept', (await until(async () => (await sidePanel.count()) === 1)) && (await sidePanel.locator('.side-pager').count()) === 1)
   await sidePanel.getByRole('button', { name: 'Close side question' }).click()
   check('closing it takes the panel away', await until(async () => (await sidePanel.count()) === 0))
+
+  // /mcp: how its MCP servers stand in this chat, and turning one off and on, and connecting one again.
+  const controlsLog = () => readFileSync(join(userData, 'controls.log'), 'utf8')
+  await box.fill('/mcp')
+  await box.press('Enter')
+  const mcpPanel = page.locator('section.mcp-panel')
+  const mcpRow = (name) => mcpPanel.locator('.mcp-rows li', { has: page.getByText(name, { exact: true }) })
+  check('/mcp shows how each of its servers stands', await until(async () => (await mcpRow('docs-tool').innerText().catch(() => '')).includes('Connected') && (await mcpRow('notes-tool').innerText().catch(() => '')).includes('Sign-in needed') && (await mcpRow('build-tool').innerText().catch(() => '')).includes('spawn failed')))
+  check('and does not go to the agent as a message', (await page.locator('.chat-user').count()) === userMessagesBeforeSide)
+  check('a server that needs sign-in offers it', (await mcpRow('notes-tool').getByRole('button', { name: 'Sign in' }).count()) === 1)
+  await page.screenshot({ path: join(shotsDir, 'chat-only-mcp.png') })
+  await mcpRow('docs-tool').getByRole('button', { name: 'Turn off' }).click()
+  check('turning a server off is done by the chat, and shows', await until(async () => (await mcpRow('docs-tool').innerText().catch(() => '')).includes('Off')) && controlsLog().includes('"subtype":"mcp_toggle","serverName":"docs-tool","enabled":false'))
+  await mcpRow('docs-tool').getByRole('button', { name: 'Turn on' }).click()
+  check('and on again', await until(async () => (await mcpRow('docs-tool').innerText().catch(() => '')).includes('Connected')))
+  await mcpRow('build-tool').getByRole('button', { name: 'Reconnect' }).click()
+  check('a server that failed is connected again', await until(async () => (await mcpRow('build-tool').innerText().catch(() => '')).includes('Connected')) && controlsLog().includes('"subtype":"mcp_reconnect","serverName":"build-tool"'))
+  await mcpPanel.getByRole('button', { name: 'Close MCP servers' }).click()
+  check('closing it takes the panel away', await until(async () => (await mcpPanel.count()) === 0))
 
   // Continue in terminal: a copy of the conversation, in a new tab; the chat stays.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })

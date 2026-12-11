@@ -17,6 +17,7 @@ const api: OyakataApi = {
   mcpLogin: (folder, name) => ipcRenderer.invoke('mcp:login', folder, name),
   mcpLogout: (folder, name) => ipcRenderer.invoke('mcp:logout', folder, name),
   mcpSwitch: (folder, name, enabled) => ipcRenderer.invoke('mcp:switch', folder, name, enabled),
+  streamMcp: (sessionId, op) => ipcRenderer.invoke('stream:mcp', sessionId, op),
   memorySnapshot: () => ipcRenderer.invoke('app:memory'),
   updateStatus: () => ipcRenderer.invoke('update:status'),
   onUpdateStatus: (listener) => {

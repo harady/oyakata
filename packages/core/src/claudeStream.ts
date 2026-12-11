@@ -101,7 +101,7 @@ export type ClaudeStreamEvent =
   | { kind: 'context'; model?: string; usedTokens: number; compacted?: true }
   /** The answer to a request the app sent. */
   /** `autoCompactWindow` comes with the answer about the context (see claudeContextUsageLine). */
-  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; autoCompactWindow?: number }
+  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; autoCompactWindow?: number; mcpServers?: LiveMcpServer[] }
   /**
    * The skills and commands it takes (its bundled skills, the user's, its plugins', its MCP
    * servers'), from its answer to the hello (see claudeInitializeLine and claudeSessionCommands).
@@ -201,6 +201,29 @@ function controlRequest(o: Record<string, unknown>): ClaudeStreamEvent[] {
   return [{ kind: 'permission', requestId, toolName, ...(toolUseId ? { toolUseId } : {}), input, suggestions }]
 }
 
+export type LiveMcpState = 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled' | 'unknown'
+export interface LiveMcpServer { name: string; state: LiveMcpState; error?: string; scope?: string }
+
+const LIVE_MCP_STATES: readonly string[] = ['connected', 'failed', 'needs-auth', 'pending', 'disabled']
+
+/** A server's name as the CLI gives it, fit to be shown and sent back: one line, not long. */
+export function isLiveMcpName(name: unknown): name is string {
+  return typeof name === 'string' && name.length > 0 && name.length <= 200 && !/[\u0000-\u001f]/.test(name)
+}
+
+/** The servers in its answer to mcp_status; any that do not read are left out. */
+export function claudeMcpServers(list: readonly unknown[]): LiveMcpServer[] {
+  const out: LiveMcpServer[] = []
+  for (const item of list.slice(0, 200)) {
+    if (!isRecord(item) || !isLiveMcpName(item.name)) continue
+    const status = str(item.status)
+    const error = str(item.error)?.replace(/\s+/g, ' ').trim().slice(0, 300)
+    const scope = str(item.scope)
+    out.push({ name: item.name, state: (status && LIVE_MCP_STATES.includes(status) ? status : 'unknown') as LiveMcpState, ...(error ? { error } : {}), ...(scope ? { scope } : {}) })
+  }
+  return out
+}
+
 function controlResponse(r: unknown): ClaudeStreamEvent[] {
   if (!isRecord(r)) return []
   const requestId = str(r.request_id)
@@ -208,7 +231,8 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
   if (r.subtype === 'success') {
     // The answer about the context: the window Claude Code counts "how full" against is its `maxTokens`.
     const window = isRecord(r.response) && num(r.response.rawMaxTokens) ? num(r.response.maxTokens) : undefined
-    const answered: ClaudeStreamEvent[] = [{ kind: 'control-response', requestId, ok: true, ...(window ? { autoCompactWindow: window } : {}) }]
+    const mcpServers = isRecord(r.response) && Array.isArray(r.response.mcpServers) ? claudeMcpServers(r.response.mcpServers) : undefined
+    const answered: ClaudeStreamEvent[] = [{ kind: 'control-response', requestId, ok: true, ...(window ? { autoCompactWindow: window } : {}), ...(mcpServers ? { mcpServers } : {}) }]
     if (isRecord(r.response) && Array.isArray(r.response.commands)) answered.push({ kind: 'commands', commands: claudeSessionCommands(r.response.commands) })
     return answered
   }
@@ -507,6 +531,13 @@ export const claudeInterruptLine = (requestId: string): string => controlLine(re
 export const claudeContextUsageLine = (requestId: string): string => controlLine(requestId, { subtype: 'get_context_usage' })
 export const claudeSetPermissionModeLine = (requestId: string, mode: string): string =>
   controlLine(requestId, { subtype: 'set_permission_mode', mode })
+/**
+ * Its MCP servers as it runs, asked and changed through its stream's own requests (the Agent SDK's
+ * mcpServerStatus, reconnectMcpServer and toggleMcpServer).
+ */
+export const claudeMcpStatusLine = (requestId: string): string => controlLine(requestId, { subtype: 'mcp_status' })
+export const claudeMcpReconnectLine = (requestId: string, serverName: string): string => controlLine(requestId, { subtype: 'mcp_reconnect', serverName })
+export const claudeMcpToggleLine = (requestId: string, serverName: string, enabled: boolean): string => controlLine(requestId, { subtype: 'mcp_toggle', serverName, enabled })
 export const claudeSetModelLine = (requestId: string, model: string): string => controlLine(requestId, { subtype: 'set_model', model })
 
 const controlAnswer = (requestId: string, response: Record<string, unknown>): string =>
