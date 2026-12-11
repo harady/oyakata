@@ -227,7 +227,11 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
   page.on('did-finish-load', clearFileEdits)
   page.on('render-process-gone', clearFileEdits)
   page.on('render-process-gone', pageGone)
-  page.on('did-start-loading', pageGone)
+  // Only the page itself loading again: a frame inside it (a figure the agent showed) loading is not.
+  const pageLoadsAgain = (callback: () => void) => page.on('did-start-navigation', (event) => {
+    if (event.isMainFrame && !event.isSameDocument) callback()
+  })
+  pageLoadsAgain(pageGone)
 
   // A page of the app's browser that opens a window opens a tab of it instead.
   guardWebviews(page, (url) => page.send('browser:open', url), copyToClipboard)
@@ -326,7 +330,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
     quitState.agreed = true
   })
   page.on('render-process-gone', forgetQuitQuestion)
-  page.on('did-start-loading', forgetQuitQuestion)
+  pageLoadsAgain(forgetQuitQuestion)
 
   // In front again, what it shows is read.
   for (const event of ['focus', 'show', 'restore'] as const) w.on(event as 'focus', () => readWorkbench(me))
