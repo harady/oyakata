@@ -3,7 +3,9 @@
 // - Claude Code: the status line relay of Oyakata's sessions posts the status
 //   line payload to the hook server (see `claudeStatusLineRelay` in core).
 //   The last reading is kept on disk, so the bar has something to show after
-//   a restart, before a session replies again.
+//   a restart, before a session replies again. Its own `claude -p "/usage"` is
+//   also asked now and then (claudeUsage.ts), which adds the windows no status
+//   line carries (a model's week) and reads while no session is running.
 // - Codex: `codex app-server` is started for a moment and asked
 //   `account/rateLimits/read`. It only reads.
 // - Antigravity: its CLI reports quota to the foreground workbench.
@@ -18,10 +20,11 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { claudePlanText, signInAnswer } from './agentCheck'
 import { agySaidSignedOut, askAgy } from './agyUsage'
+import { askClaude } from './claudeUsage'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { isTestRun, runHidden } from './hiddenRun'
 import { USAGE_SOURCES, usageAsker, type AskedVendor } from './usageSources'
-import { claudePlanName, claudeReadingIsNew, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, vendorById, type UsageWindow, type VendorId, type VendorUsage } from '@oyakata/core'
+import { claudePlanName, claudeReadingIsNew, keepClaudeWindows, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, vendorById, type UsageWindow, type VendorId, type VendorUsage } from '@oyakata/core'
 import { grokHome } from './vendorHome.ts'
 
 const CODEX_TIMEOUT_MS = 20_000
@@ -29,12 +32,15 @@ const CODEX_TIMEOUT_MS = 20_000
 const CODEX_END_WAIT_MS = 3_000
 
 let file = ''
+/** Where the app keeps its data: the CLI readings run there, in no project. */
+let dataFolder = ''
 const readings = new Map<VendorId, VendorUsage>()
 let onChange: (list: VendorUsage[]) => void = () => {}
 
 /** Loads the last readings from `folder` and says where changes go. */
 export function startUsage(folder: string, changed: (list: VendorUsage[]) => void): void {
   file = join(folder, 'usage.json')
+  dataFolder = folder
   onChange = changed
   try {
     const raw: unknown = readJsonKeepingUnreadable(file)
@@ -85,11 +91,13 @@ export function recordClaudeStatusLine(payload: unknown, sessionId = ''): void {
     claudeSpokeAt = u.readAt
     if (!news) return
   }
+  // What only `/usage` says (a model's week) stays beside the windows the status line says.
+  const windows = keepClaudeWindows(u.windows, old, u.readAt)
   // The status line runs often; only a change is saved and sent. The time of the reading stays: a
   // number repeated is not read again (the bar says how long ago it was read).
-  if (old && old.state === 'ok' && JSON.stringify(old.windows) === JSON.stringify(u.windows)) return
+  if (old && old.state === 'ok' && JSON.stringify(old.windows) === JSON.stringify(windows)) return
   // The plan comes from the sign-in record, not the status line.
-  store(old?.plan ? { ...u, plan: old.plan } : u)
+  store(old?.plan ? { ...u, windows, plan: old.plan } : { ...u, windows })
 }
 
 /**
@@ -110,6 +118,15 @@ export function recordCodexRateLimits(rateLimits: unknown): void {
 
 const ask = usageAsker(
   {
+    // What `/usage` leaves out (a failed reading, a changed wording) keeps the status line's numbers.
+    claude: {
+      read: async (command, inFront) => {
+        const reading = await askClaude(command, dataFolder || process.cwd(), inFront)
+        const plan = readings.get('claude')?.plan
+        const old = readings.get('claude')
+        return reading ? { ...reading, windows: keepClaudeWindows(reading.windows, old, reading.readAt), ...(plan ? { plan } : {}) } : null
+      },
+    },
     antigravity: {
       read: async (command, inFront) => {
         const reading = await askAgy(command, inFront)

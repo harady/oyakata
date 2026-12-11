@@ -25,3 +25,10 @@ test('an agent with no installer or sign-in of its own has nothing to type', () 
   assert.equal(setupLine('opencode', 'install', 'win32', 'opencode'), null)
   assert.equal(setupLine('opencode', 'sign-in', 'win32', 'opencode'), null)
 })
+
+test('only Antigravity offers its update command, on a single unsubmitted line', () => {
+  assert.equal(setupLine('antigravity', 'update', 'linux', 'agy'), 'agy update')
+  assert.equal(setupLine('antigravity', 'update', 'win32', 'my-agy'), 'my-agy update')
+  assert.equal(setupLine('antigravity', 'update', 'linux', 'agy\r'), null)
+  assert.equal(setupLine('codex', 'update', 'linux', 'codex'), null)
+})

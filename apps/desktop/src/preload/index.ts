@@ -43,6 +43,7 @@ const api: OyakataApi = {
   checkForUpdates: () => ipcRenderer.send('update:check'),
   setUpdateFolder: (folder) => ipcRenderer.send('update:folder', folder),
   setInstallUpdatesOnQuit: (on) => ipcRenderer.send('update:installOnQuit', on),
+  setUpdateChannel: (channel) => ipcRenderer.send('update:channel', channel),
   setKeepAwake: (mode) => ipcRenderer.send('awake:mode', mode),
   keepAwakeStatus: () => ipcRenderer.invoke('awake:status'),
   onKeepAwakeStatus: (listener) => {
@@ -139,7 +140,9 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('pty:owns', handler)
   },
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+  createScratchFolder: () => ipcRenderer.invoke('scratch:create'),
   checkAgent: (vendor, command, force, cwd, light) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true),
+  antigravityUpdate: () => ipcRenderer.invoke('agent:antigravity-update'),
   homeFolder: () => ipcRenderer.invoke('agent:home-folder'),
   defaultPermission: (vendor, cwd) => ipcRenderer.invoke('agent:default-permission', vendor, cwd),
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
@@ -198,6 +201,8 @@ const api: OyakataApi = {
   imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),
   chatEditorPath: (path, cwd) => ipcRenderer.invoke('file:chat-editor-path', path, cwd),
   repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
+  repoSetup: (root) => ipcRenderer.invoke('worktree:repo-setup', root),
+  allowRepoSetup: (root, hash) => ipcRenderer.invoke('worktree:allow-repo-setup', root, hash),
   projectPreviews: (folder) => ipcRenderer.invoke('preview:configurations', folder),
   createWorktree: (folder, options) => ipcRenderer.invoke('worktree:create', folder, options),
   worktreeStartingPoints: (folder) => ipcRenderer.invoke('worktree:from', folder),
@@ -264,6 +269,11 @@ const api: OyakataApi = {
   documentImage: (document, ref) => ipcRenderer.invoke('files:document-image', document, ref),
   openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
   closeHtmlPreview: (token) => ipcRenderer.send('html-preview:close', token),
+  onHtmlPreviewChanged: (listener) => {
+    const handler = (_e: IpcRendererEvent, token: string) => listener(token)
+    ipcRenderer.on('html-preview:changed', handler)
+    return () => ipcRenderer.removeListener('html-preview:changed', handler)
+  },
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
   fileEditorDiff: (path) => ipcRenderer.invoke('files:editor-diff', path),
   createFolderEntry: (folder, sub, name, directory) => ipcRenderer.invoke('files:create-entry', folder, sub, name, directory),

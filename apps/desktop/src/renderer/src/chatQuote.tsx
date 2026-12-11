@@ -153,7 +153,7 @@ export function QuoteOffer(props: {
       </button>
       {props.onAside && (
         <button type="button" className="quote-selection" onMouseDown={keepSelection} onClick={() => props.onAside?.(selected.text)}>
-          {t('Ask aside')}
+          {t('Ask in side chat')}
         </button>
       )}
     </span>

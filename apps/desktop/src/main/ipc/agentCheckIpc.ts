@@ -1,6 +1,8 @@
 import type { IpcMain } from 'electron'
 import { homedir } from 'node:os'
-import { cleanCommand, hasLaunchOptions, type VendorId } from '@oyakata/core'
+import { cleanCommand, hasLaunchOptions, vendorCommand, type VendorId } from '@oyakata/core'
+import { antigravityUpdate } from '../agyUpdate'
+import { savedSettings } from '../appState'
 import { checkAgent, defaultPermission, findCommands } from '../agentCheck'
 import { isTestRun } from '../hiddenRun'
 import { isFullPath } from '../pathChecks'
@@ -8,6 +10,7 @@ import { noteUsage } from '../telemetry'
 import { refreshWindowsPath } from '../windowsPath'
 
 export function registerAgentCheckIpc(ipcMain: IpcMain): void {
+  ipcMain.handle('agent:antigravity-update', () => antigravityUpdate(vendorCommand(savedSettings(), 'antigravity')))
   // Which of the other agents' programs are here, all looked for at once.
   ipcMain.handle('agent:find', (_e, commands: unknown, force: unknown) => findCommands(Array.isArray(commands) ? commands.slice(0, 64) : [], force === true))
   ipcMain.handle('agent:check', async (_e, vendor: VendorId, command: unknown, force: boolean, cwd: unknown, light: unknown) => {

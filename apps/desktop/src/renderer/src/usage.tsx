@@ -69,7 +69,7 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
   const ask = (vendor: VendorId, installed: boolean | null | undefined) => (installed === false ? '' : vendorCommand(props.state.settings, vendor))
   const commands: Partial<Record<VendorId, string>> = {
     codex: ask('codex', codex.check?.installed),
-    // Claude Code is asked only for its plan (its sign-in check's answer); its usage comes from its sessions.
+    // Claude Code's plan is its sign-in check's answer; its usage comes from its sessions and from its own /usage.
     claude: ask('claude', claude.check?.installed),
     ...(grok.check?.installed ? { grok: ask('grok', true) } : {}),
     ...(agy.check?.installed && !hidden.includes('antigravity') ? { antigravity: ask('antigravity', true) } : {}),

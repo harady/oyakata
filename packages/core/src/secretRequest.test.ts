@@ -80,12 +80,18 @@ test('the MCP server lists its one tool and passes a call to the app as words', 
   send({ method: 'notifications/initialized' })
   send({ id: 2, method: 'tools/list' })
   send({ id: 3, method: 'tools/call', params: { name: 'request_secret', arguments: { label: 'Token', reason: 'To push' } } })
-  await until(3)
+  send({ id: 4, method: 'tools/call', params: { name: 'show_html', arguments: { html: '<b>x</b>' } } })
+  send({ id: 5, method: 'tools/call', params: { name: 'show_html', arguments: { html: '  ' } } })
+  await until(5)
   child.stdin.end()
   server.close()
-  const [init, list, call] = lines as [any, any, any]
+  const byId = (id: number) => lines.find((l) => l.id === id) as any
+  const [init, list, call] = [byId(1), byId(2), byId(3)]
   assert.equal(init.result.serverInfo.name, 'oyakata')
-  assert.deepEqual(list.result.tools.map((t: { name: string }) => t.name), ['request_secret'])
+  assert.deepEqual(list.result.tools.map((t: { name: string }) => t.name), ['request_secret', 'show_html'])
+  assert.equal(byId(4).result.isError, false, 'a figure is shown')
+  assert.equal(byId(5).result.isError, true, 'an empty one is not')
+  assert.equal(seen.length, 1, 'showing a figure does not reach the app')
   assert.equal(call.result.isError, false)
   assert.match(call.result.content[0].text, /\/tmp\/f/)
   assert.deepEqual((seen[0] as { args: string[] }).args, ['secret', 'request', '--label=Token', '--reason=To push'])

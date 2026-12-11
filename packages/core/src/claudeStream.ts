@@ -819,3 +819,16 @@ export function claudeStreamLiveChangeLines(change: { model?: string | null; per
 export function runsChatOnly(session: Pick<Session, 'vendor' | 'chatOnly'>): boolean {
   return session.chatOnly === true && (vendorSupports(session.vendor, 'chat') || acpAgentArgs(session.vendor) !== null)
 }
+
+/**
+ * The largest picture sent inside a message where the app puts the picture itself in it: Claude
+ * Code in its stream mode and agents over ACP. A larger one is named by its path at the top of the
+ * message for the agent to open, rather than slow the session with it. A terminal and Codex's
+ * app-server are given every picture by its path, and read and resize it themselves.
+ */
+export const CHAT_IMAGE_MAX_BYTES = 10 * 1024 * 1024
+
+/** Whether a picture of this many bytes reaches the session as its path, not as the picture. */
+export function pictureGoesByPath(session: Pick<Session, 'vendor' | 'chatOnly'>, bytes: number): boolean {
+  return bytes > CHAT_IMAGE_MAX_BYTES && runsChatOnly(session) && session.vendor !== 'codex'
+}

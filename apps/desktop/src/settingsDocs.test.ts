@@ -92,6 +92,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     terminalUrlClick: 'Terminal URL clicks',
     cleanBrowserUserAgent: 'Browser user agent',
     updateFolder: 'Update from',
+    updateChannel: 'Update channel',
     installUpdatesOnQuit: 'When you quit',
     defaultVendor: 'Agent',
     defaultSessionView: 'Start sessions in',

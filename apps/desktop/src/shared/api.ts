@@ -3,7 +3,7 @@
 
 import type { LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, PullRequestCheck } from '@oyakata/core'
-import type { AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ShortcutKeyChoices, SystemRoom } from '@oyakata/core'
+import type { AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ShortcutKeyChoices, SystemRoom, UpdateChannel } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 import type { ChatOutline } from './chatOutline'
 
@@ -267,6 +267,8 @@ export const DRAFT_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024
 export interface DraftAttachment extends ChatAttachment {
   id: string
   name: string
+  /** Its size in bytes, so the message box can say what will not go as it is. */
+  size: number
 }
 
 export type DraftAttachmentSource = { path: string } | { data: Uint8Array; mime: string }
@@ -522,6 +524,8 @@ export interface OyakataApi {
   setUpdateFolder(folder: string | null): void
   /** Whether a downloaded update is installed when Oyakata quits. */
   setInstallUpdatesOnQuit(on: boolean): void
+  /** Which releases on GitHub to update to (the Update channel setting). */
+  setUpdateChannel(channel: UpdateChannel): void
   /** Keep the computer awake: always, while agents work, or never. */
   setKeepAwake(mode: KeepAwakeMode): void
   keepAwakeStatus(): Promise<KeepAwakeStatus>
@@ -610,6 +614,8 @@ export interface OyakataApi {
    */
   onOwnedTerminals(listener: (sessionIds: string[]) => void): () => void
   pickFolder(): Promise<string | null>
+  /** Makes a folder of its own for a session started without a project. */
+  createScratchFolder(): Promise<string>
   /** Asks for files to attach; empty when none were chosen. */
   pickFiles(): Promise<string[]>
   /** A small picture of an image file, as a data URL; null when it is not one. */
@@ -632,6 +638,9 @@ export interface OyakataApi {
   imageFile(path: string, cwd?: string): Promise<string | null>
   /** The main folder of the git repository a folder is in, or null when it is in none. */
   repositoryRoot(folder: string): Promise<string | null>
+  /** The setup command in the repository's oyakata.yaml, and whether it was allowed as it is; null when none. */
+  repoSetup(root: string): Promise<{ command: string; hash: string; allowed: boolean } | null>
+  allowRepoSetup(root: string, hash: string): Promise<boolean>
   projectPreviews(folder: string): Promise<{ entries: ProjectPreview[]; invalid?: true }>
   /** The worktrees of the repository a folder is in (but its main folder), or null outside git. */
   listWorktrees(folder: string): Promise<WorktreeList | null>
@@ -681,6 +690,8 @@ export interface OyakataApi {
   documentImage(document: string, ref: string): Promise<string | null>
   openHtmlPreview(path: string): Promise<{ token: string; url: string } | null>
   closeHtmlPreview(token: string): void
+  /** Fires (after writes settle) when the file behind an open preview changed on disk. */
+  onHtmlPreviewChanged(listener: (token: string) => void): () => void
   /** A file of a session's folder as text to edit (see TextFile). */
   readTextFile(path: string): Promise<TextFile>
   /** Resolve a diff path to a file that still exists in this session's working folder. */
@@ -792,6 +803,7 @@ export interface OyakataApi {
    * of the agents, running only the CLIs that may run unasked (see agentCheck.ts).
    */
   checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string, light?: boolean): Promise<AgentCheck>
+  antigravityUpdate(): Promise<string | null>
   /** The person's home folder. */
   homeFolder(): Promise<string>
   /** The permission mode the agent starts in when none is passed to it, in that folder, as its settings set it. */

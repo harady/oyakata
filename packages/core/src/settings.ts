@@ -253,6 +253,12 @@ export interface AppSettings {
    * this computer, before they are released.
    */
   updateFolder?: string
+  /**
+   * Which releases on GitHub to update to: `latest` takes each new version as soon as it is out (a
+   * pre-release there), the default takes only those marked stable after a day's use. Missing means
+   * stable; only `latest` is stored.
+   */
+  updateChannel?: 'latest'
   /** Install a downloaded update when Oyakata quits. Missing means yes; only `false` is stored. */
   installUpdatesOnQuit?: false
   /** Compact a large Claude Code conversation resting near an hour (see compactsAtRest). Missing means yes; only `false` is stored. */
@@ -261,9 +267,9 @@ export interface AppSettings {
   claudePromptSuggestions?: false
   /**
    * What a message sent while an agent works does (see FollowUps): it waits for the turn to end, or
-   * goes into the running turn where the agent can take one. Missing means each agent's own way.
+   * goes into the running turn where the agent can take one. Missing means into the turn.
    */
-  followUps?: 'queue' | 'steer'
+  followUps?: FollowUps
   /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
   keepAwake?: KeepAwakeMode
   /** Sessions run below normal priority (see lowersAgentPriority). Missing means yes; only `false` is stored. */
@@ -287,6 +293,13 @@ export interface AppSettings {
 export function notificationDelivery(settings: AppSettings | undefined, reason: 'finished' | 'needs-you'): 'system' | 'sound' | 'unread' {
   const choice = reason === 'finished' ? settings?.notifyFinished : settings?.notifyNeedsYou
   return choice === false ? 'unread' : choice === 'sound' ? 'sound' : 'system'
+}
+
+export type UpdateChannel = 'stable' | 'latest'
+
+/** Which releases the app updates to (stable unless latest is chosen). */
+export function updateChannelOf(settings: AppSettings | undefined): UpdateChannel {
+  return settings?.updateChannel === 'latest' ? 'latest' : 'stable'
 }
 
 /** Whether a downloaded update is installed when Oyakata quits (on unless turned off). */
@@ -318,7 +331,7 @@ export const FOLLOW_UP_CHOICES: readonly { id: FollowUps; label: string }[] = [
 ]
 
 export function followUpsOf(settings: AppSettings | undefined): FollowUps {
-  return settings?.followUps ?? 'agent'
+  return settings?.followUps ?? 'steer'
 }
 
 /**
@@ -639,6 +652,7 @@ export function updateSettings(
     allowSkippingPermissions?: boolean
     agentStatusHooks?: boolean
     installUpdatesOnQuit?: boolean
+    updateChannel?: UpdateChannel
     compactIdleClaude?: boolean
     claudePromptSuggestions?: boolean
     followUps?: FollowUps
@@ -762,6 +776,10 @@ export function updateSettings(
     if (patch.installUpdatesOnQuit === false) next.installUpdatesOnQuit = false
     else delete next.installUpdatesOnQuit
   }
+  if ('updateChannel' in patch) {
+    if (patch.updateChannel === 'latest') next.updateChannel = 'latest'
+    else delete next.updateChannel
+  }
   if ('compactIdleClaude' in patch) {
     if (patch.compactIdleClaude === false) next.compactIdleClaude = false
     else delete next.compactIdleClaude
@@ -771,7 +789,7 @@ export function updateSettings(
     else delete next.claudePromptSuggestions
   }
   if ('followUps' in patch) {
-    if (patch.followUps === 'queue' || patch.followUps === 'steer') next.followUps = patch.followUps
+    if (patch.followUps === 'agent' || patch.followUps === 'queue' || patch.followUps === 'steer') next.followUps = patch.followUps
     else delete next.followUps
   }
   if ('lowerAgentPriority' in patch) {
@@ -1067,9 +1085,10 @@ export function parseSettings(raw: unknown): AppSettings {
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
+  if (r.updateChannel === 'latest') settings.updateChannel = 'latest'
   if (r.compactIdleClaude === false) settings.compactIdleClaude = false
   if (r.claudePromptSuggestions === false) settings.claudePromptSuggestions = false
-  if (r.followUps === 'queue' || r.followUps === 'steer') settings.followUps = r.followUps
+  if (r.followUps === 'agent' || r.followUps === 'queue' || r.followUps === 'steer') settings.followUps = r.followUps
   if (r.lowerAgentPriority === false) settings.lowerAgentPriority = false
   if (r.keepProcessorsFree === true) settings.keepProcessorsFree = true
   const shell = cleanCommand(r.shell)
