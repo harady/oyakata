@@ -2,6 +2,7 @@ import type { IpcMain } from 'electron'
 import { realpath } from 'node:fs/promises'
 import { archivedWorktreesToRemove, cleanupDays, parseState, repositoryPreference, worktreeToDelete } from '@oyakata/core'
 import { appState } from '../appState'
+import { allowRepoSetup, readRepoSetup } from '../repoSetup'
 import { ending, ptys, starting } from '../mainContext'
 import { mergedPullRequestHeads, viewPullRequest } from '../pullRequests'
 import { isFullPath, isLocalPath } from '../pathChecks'
@@ -22,6 +23,10 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     return found.ok ? createWorktreeForPullRequest(folder, found.pullRequest, chosen) : found
   })
   ipcMain.handle('worktree:list', (_e, folder: unknown) => (isFullPath(folder) ? listWorktrees(folder) : null))
+  // The setup command a repository carries (oyakata.yaml), and allowing the one that was shown.
+  ipcMain.handle('worktree:repo-setup', (_e, root: unknown) => (isFullPath(root) ? readRepoSetup(root) : null))
+  ipcMain.handle('worktree:allow-repo-setup', (_e, root: unknown, hash: unknown) =>
+    isFullPath(root) && typeof hash === 'string' ? allowRepoSetup(root, hash) : false)
   ipcMain.handle('worktree:from', (_e, folder: unknown) =>
     isFullPath(folder) ? startingPoints(folder, preferredWorktreeBase) : null,
   )

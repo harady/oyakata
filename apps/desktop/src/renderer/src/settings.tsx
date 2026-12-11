@@ -906,6 +906,7 @@ function WorktreeSetupSettings(props: { state: AppState; update: Update }) {
     <>
       <h3 className="setting-group" {...settingTarget('worktree-setup')}>{t('Setup command for new worktrees')}</h3>
       <p className="hint">{t('Runs in a terminal in each new worktree of the project, for example to install dependencies.')}</p>
+      <p className="hint">{t('A repository can also carry one in oyakata.yaml (scripts: setup:). It runs after you have seen and allowed it, and only when no command is set here.')}</p>
       <p className="hint">{t('The command receives OYAKATA_ROOT_PATH (main checkout), OYAKATA_WORKTREE_PATH (new checkout), and OYAKATA_WORKTREE_NAME (folder name).')}</p>
       {sorted.length === 0 && <p className="hint">{t('Projects show here once they have a session, or one being set up on the New session page.')}</p>}
       {sorted.map((folder) => (

@@ -1123,6 +1123,7 @@ export function App() {
     // In its own terminal where it has one; else in a shell beside its chat.
     onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),
     onSetupSkip: (sessionId: string) => terminals.startWithoutSetup(sessionId),
+    onSetupAllow: (sessionId: string) => terminals.allowSetup(sessionId),
     onQuickCommands: (sessionId: string, at: { x: number; y: number }) => setQuickCommandsTarget({ sessionId, ...at, mode: 'run' }),
     onSignIn: (session: Session) => {
       if (!runsChatOnly(session)) {
