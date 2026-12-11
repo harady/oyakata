@@ -10,12 +10,16 @@ import {
   allowsSkippingPermissions,
   compactsIdleClaude,
   suggestsPrompts,
+  followUpsOf,
+  FOLLOW_UP_CHOICES,
+  keysForPlatform,
   lowersAgentPriority,
   keepsProcessorsFree,
   installsUpdatesOnQuit,
   updateChannelOf,
   type UpdateChannel,
   archivesFinishedPullRequests,
+  hidesDetachedWorktrees,
   notificationDelivery,
   newSessionDefaults,
   setNewSessionDefaults,
@@ -80,6 +84,7 @@ import {
 import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
 import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
 import { t } from './i18n'
+import { McpServers } from './mcpServers'
 import { KeepAwakeSetting } from './keepAwake'
 import { PhoneGroup } from './mobileSettings'
 import { BrowserSiteDataDialog } from './browserSiteData'
@@ -143,6 +148,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'worktree-location': 'Location',
     'branch-prefix': 'Branch prefix',
     'archive-finished-pull-requests': 'Archive when the pull request is finished',
+    'hide-detached-worktrees': 'Hide detached worktrees',
     'repository-preferences': ['Repository preferences', 'Create worktrees from', 'Sidebar badge'],
     'worktree-setup': 'Setup command for new worktrees',
     'github-budget': 'GitHub API budget',
@@ -151,6 +157,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     ...Object.fromEntries(VENDORS.map((v) => [`agent-${v.id}`, vendorProgram(v.id)])),
     'allow-skipping-permissions': ['Permissions', 'Allow agents to run without asking'],
     'agent-status-hooks': 'Agent status hooks',
+    'follow-ups': ['Messages sent while an agent works', 'Queue', 'Steer', 'After the turn', 'Into the turn', 'Ctrl+Enter'],
     'compact-idle-claude': ['Compact idle Claude conversations', 'Compact'],
     'claude-prompt-suggestions': 'Suggest the next message in Claude Code chats',
     'other-agents': 'Other agents',
@@ -824,6 +831,19 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
       <p className="hint setting-note">
         {t('A session waiting for a prompt is archived once the pull request of its branch is merged or closed. One whose worktree has changes that are not committed stays. The files are kept. A finished pull request left on a branch of the same name counts too.')}
       </p>
+      <div className="setting" {...settingTarget('hide-detached-worktrees')}>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={hidesDetachedWorktrees(props.settings)}
+            onChange={(e) => props.update((s) => updateSettings(s, { hideDetachedWorktrees: e.target.checked }))}
+          />
+          {t('Hide detached worktrees')}
+        </label>
+      </div>
+      <p className="hint setting-note">
+        {t('Sessions in worktrees with no branch checked out are left out of the sidebar list.')}
+      </p>
     </>
   )
 }
@@ -908,6 +928,7 @@ function WorktreeSetupSettings(props: { state: AppState; update: Update }) {
     <>
       <h3 className="setting-group" {...settingTarget('worktree-setup')}>{t('Setup command for new worktrees')}</h3>
       <p className="hint">{t('Runs in a terminal in each new worktree of the project, for example to install dependencies.')}</p>
+      <p className="hint">{t('A repository can also carry one in oyakata.yaml (scripts: setup:). It runs after you have seen and allowed it, and only when no command is set here.')}</p>
       <p className="hint">{t('The command receives OYAKATA_ROOT_PATH (main checkout), OYAKATA_WORKTREE_PATH (new checkout), and OYAKATA_WORKTREE_NAME (folder name).')}</p>
       {sorted.length === 0 && <p className="hint">{t('Projects show here once they have a session, or one being set up on the New session page.')}</p>}
       {sorted.map((folder) => (
@@ -974,6 +995,7 @@ function DefaultsRow(props: { vendor: VendorId; settings: AppSettings | undefine
 }
 
 function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined; update: Update }) {
+  const followUps = followUpsOf(props.settings)
   return (
     <>
       <h2>{t('Agents')}</h2>
@@ -1002,6 +1024,25 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
         </label>
       </div>
       <p className="hint setting-note">{t('When off, status is estimated from terminal activity. Applies to Claude Code and Codex terminals started after the change.')}</p>
+      <div className="setting" {...settingTarget('follow-ups')}>
+        <span className="setting-name" id="follow-ups-label">
+          {t('Messages sent while an agent works')}
+        </span>
+        <div className="segmented" role="radiogroup" aria-labelledby="follow-ups-label">
+          {FOLLOW_UP_CHOICES.map((choice) => (
+            <button
+              key={choice.id}
+              role="radio"
+              aria-checked={choice.id === followUps}
+              className={choice.id === followUps ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { followUps: choice.id }))}
+            >
+              {t(choice.label)}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="hint setting-note">{keysForPlatform(t("By default, messages join the running turn in Claude Code and Codex. With Per agent, Claude Code's messages wait. One that waits can be edited or cancelled until the turn ends; Claude Code reads one sent into its turn after its current step. Ctrl+Enter does the other for that message. Other agents take one turn at a time, so theirs always wait, and Ctrl+Enter stops the turn to send."))}</p>
       <div className="setting" {...settingTarget('compact-idle-claude')}>
         <label className="check">
           <input type="checkbox" checked={compactsIdleClaude(props.settings)}
@@ -1057,8 +1098,7 @@ function ProjectToolsSettings({ state }: { state: AppState }) {
         {tools && <>
           <p className="hint">{t('Read-only project declarations. The agent determines which entries it loads.')}</p>
           <h4>{t('MCP servers')}</h4>
-          {tools.servers.length ? <ul>{tools.servers.map((name) => <li key={name}>{name}</li>)}</ul>
-            : <p className="hint">{t('No servers found in .mcp.json.')}</p>}
+          <McpServers folder={folder} declared={tools.servers} />
           <h4>{t('Skills')}</h4>
           {tools.skills.length ? <ul>{tools.skills.map(({ name, source }) => <li key={`${source}/${name}`}>{name} · <code>{source}</code></li>)}</ul>
             : <p className="hint">{t('No project skills found.')}</p>}

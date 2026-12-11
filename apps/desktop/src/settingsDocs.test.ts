@@ -100,10 +100,12 @@ test('each saved setting is in the document, or listed here as not on the settin
     worktreeFolder: 'Location',
     branchPrefix: 'Branch prefix',
     archiveFinishedPullRequests: 'Archive when the pull request is finished',
+    hideDetachedWorktrees: 'Hide detached worktrees',
     worktreeSetups: 'Setup command for new worktrees',
     repositoryPreferences: 'Repository preferences',
     allowSkippingPermissions: 'Allow agents to run without asking',
     agentStatusHooks: 'Agent status hooks',
+    followUps: 'Messages sent while an agent works',
     compactIdleClaude: 'Compact idle Claude conversations',
     claudePromptSuggestions: 'Suggest the next message in Claude Code chats',
     commands: 'the command it starts with',
@@ -116,6 +118,7 @@ test('each saved setting is in the document, or listed here as not on the settin
   /** Saved, but not chosen on the settings page. */
   const elsewhere = [
     'recentModels', // remembered from the model menu
+    'rememberedPermissions', // remembered from the permission chip, per folder
     'trustedFolders', // answered when a chat asks to trust a folder
     'quickCommands', // saved from the Quick commands menu
     'editorWordWrap', // Alt+Z in the editor

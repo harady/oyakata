@@ -14,7 +14,7 @@ export async function readCleanupRecords(): Promise<WorktreeCleanupRecord[]> {
     return parsed.flatMap((item): WorktreeCleanupRecord[] => {
       const r = item as Partial<WorktreeCleanupRecord> | null
       return r && typeof r.at === 'number' && typeof r.title === 'string' && typeof r.branch === 'string' && typeof r.removed === 'boolean'
-        ? [{ at: r.at, title: r.title, branch: r.branch, removed: r.removed }] : []
+        ? [{ at: r.at, title: r.title, branch: r.branch, removed: r.removed, ...(r.branchDeleted === true ? { branchDeleted: true } : {}) }] : []
     }).slice(0, KEEP)
   } catch {
     return []

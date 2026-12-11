@@ -858,6 +858,9 @@ try {
   await moveButton.click()
   check('the same session and thread move into the corresponding subfolder', await until(() => currentChat()?.cwd === destination && currentChat()?.vendorSessionId === THREAD && currentChat()?.existingWorktree?.path === worktree))
   check('Codex starts in that folder and resumes the same thread there', resumes().at(-1)?.processCwd === destination && resumes().at(-1)?.params.cwd === destination)
+  // Asked for its goal each time it opened, which this stand-in never answers: a read left waiting
+  // does not keep the conversation from moving.
+  check('a goal read left unanswered does not hold the move up', sent().filter((m) => m.method === 'thread/goal/get').length >= 2)
   await worktreeDialog.waitFor({ state: 'hidden' })
   const queuedMove = await page.evaluate(async (path) => {
     const id = 's_codex'
@@ -925,13 +928,16 @@ try {
   const immediate = 'read this in the current turn'
   await box.fill(immediate)
   await page.getByRole('button', { name: 'Queue', exact: true }).waitFor()
-  await box.press(command('Control+Enter'))
-  check('Ctrl+Enter steers the running turn directly', await until(() => sent().some((m) =>
+  check('Queue tells it does what Ctrl+Enter does', (await page.getByRole('button', { name: 'Queue', exact: true }).getAttribute('title'))?.includes(mac ? 'Cmd+Enter' : 'Ctrl+Enter'))
+  check('the composer names the two shortcuts for the running Codex turn',
+    (await box.getAttribute('title')) === `Steer (Enter) · Queue (${mac ? 'Cmd' : 'Ctrl'}+Enter)`)
+  await box.press('Enter')
+  check('Enter steers the running turn directly, as Codex does unless chosen otherwise', await until(() => sent().some((m) =>
     m.method === 'turn/steer' && m.params.threadId === THREAD && m.params.expectedTurnId &&
     m.params.input.some((x) => x.text === immediate))))
   check('the steered message is recorded in the conversation', await until(() =>
     page.locator('.chat-list').getByText(immediate, { exact: true }).isVisible()))
-  check('Ctrl+Enter neither queues a follow-up nor interrupts the turn', (await pending.count()) === 0 && !turnFor(immediate) && interrupts() === beforeShortcut)
+  check('Enter neither queues a follow-up nor interrupts the turn', (await pending.count()) === 0 && !turnFor(immediate) && interrupts() === beforeShortcut)
   const queueButton = page.getByRole('button', { name: 'Queue', exact: true })
   const nextDraft = 'a draft written while queuing'
   await box.fill('first follow-up')
@@ -947,11 +953,13 @@ try {
   await pending.getByText('first follow-up').waitFor()
   await queueButton.click({ trial: true })
   check('a draft edited while the queue reply is pending stays in the box', await box.inputValue() === nextDraft)
-  for (const text of ['second follow-up', 'removed follow-up']) {
-    await box.fill(text)
-    await queueButton.click()
-    await until(async () => (await box.inputValue()) === '')
-  }
+  // Ctrl+Enter does the other of Enter: it queues, as the button does.
+  await box.fill('second follow-up')
+  await box.press(command('Control+Enter'))
+  check('Ctrl+Enter queues a follow-up', await until(async () => (await pending.getByText('second follow-up').count()) === 1 && (await box.inputValue()) === ''))
+  await box.fill('removed follow-up')
+  await queueButton.click()
+  await until(async () => (await box.inputValue()) === '')
   const records = pending.getByRole('listitem')
   check('queued messages stay in the list while the turn runs', (await records.count()) === 3 && !sent().some((m) => m.params?.input?.some((x) => x.text === 'first follow-up')))
   const second = records.filter({ hasText: 'second follow-up' })

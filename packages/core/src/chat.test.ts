@@ -16,6 +16,7 @@ import {
   reduceChat,
   foldFinishedTurns,
   groupToolRuns,
+  HTML_LIMIT,
   steeredIn,
   sessionEnv,
   setSessionView,
@@ -74,6 +75,23 @@ test("an image in a tool's result (a screenshot, an image file read) is kept wit
   assert.deepEqual(tool.images, ['data:image/png;base64,iVBORw0KGgo='])
   // A kind that is not shown still says it was there.
   assert.equal(tool.result, '[image]')
+})
+
+test('a figure the agent shows is kept with its call, as a row of its own, and a too-long or empty one is not', () => {
+  const show = (id: string, input: object) => ({ type: 'assistant', uuid: `a-${id}`, message: { content: [{ type: 'tool_use', id, name: 'mcp__oyakata__show_html', input }] } })
+  const items = read(show('v1', { html: '<b>hi</b>', title: 'Sizes\n' }), show('v2', { html: '   ' }), show('v3', { html: 'x'.repeat(HTML_LIMIT + 1) }))
+  const [one, two, three] = items as ChatTool[]
+  assert.equal(one!.html, '<b>hi</b>')
+  assert.equal(one!.summary, 'Sizes')
+  assert.equal(two!.html, undefined)
+  assert.equal(three!.html, undefined)
+  // Calls around it fold into runs; the figure stays between them, not in either.
+  const read1: ChatItem = { kind: 'tool', id: 'r1', name: 'Read', summary: 'a' }
+  const read2: ChatItem = { kind: 'tool', id: 'r2', name: 'Read', summary: 'b' }
+  const shown = groupToolRuns([read1, read2, one!, read1, read2])
+  assert.deepEqual(shown.map((b) => b.kind), ['tool-run', 'tool', 'tool-run'])
+  const done = reduceChat([], [{ kind: 'text', id: 't1', text: 'Here' }, { kind: 'tool', id: 'v1', name: 'mcp__oyakata__show_html', summary: 'Sizes', html: '<b>hi</b>' }])
+  assert.equal(shedToolDetail({ ...(done[1] as ChatTool), result: 'Shown.'.repeat(50) }).html, '<b>hi</b>', 'old calls keep the figure')
 })
 
 test('a tool call gets its result, matched by ID', () => {

@@ -2,7 +2,7 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import type { ApprovalAnswer, ApprovalRequest, ChatEntry, MobileAct, SessionStatus } from '@oyakata/core'
+import type { ApprovalAnswer, ApprovalRequest, ChatEntry, MobileAct, MobileStart, SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
 
 let token = ''
@@ -20,6 +20,17 @@ async function post(path: string, body: unknown): Promise<{ ok?: boolean } | nul
     return res.ok ? ((await res.json()) as { ok?: boolean }) : null
   } catch {
     return null
+  }
+}
+
+/** Asks the app to start a session (see MobileStart): its id, or why it could not. */
+export async function startPhoneSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }> {
+  try {
+    const res = await fetch('/api/new', { method: 'POST', headers: headers(true), body: JSON.stringify(start) })
+    const body = (await res.json().catch(() => null)) as { ok?: boolean; sessionId?: string; error?: string } | null
+    return res.ok && body?.ok && body.sessionId ? { ok: true, sessionId: body.sessionId } : { ok: false, error: body?.error ?? '' }
+  } catch {
+    return { ok: false, error: '' }
   }
 }
 

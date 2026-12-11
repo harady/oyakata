@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, worktreeOptions, launchToStartAfterReading, addStartedSession, type ScheduledTask, type AppState } from '@oyakata/core'
+import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, worktreeOptions, launchToStartAfterReading, addStartedSession, PHONE_START_TASK_ID, type ScheduledTask, type AppState } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
 import { noteOlderBase } from '../worktreeSetupBar'
@@ -70,7 +70,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     if (task.worktree && worktree) setUpWorktree(stateRef, update, session.id, worktree, task.cwd)
     terminals.startHidden(session)
     terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [] })
-    if (!document.hasFocus()) {
+    if (!document.hasFocus() && task.id !== PHONE_START_TASK_ID) {
       window.oyakata.notify({ sessionId: session.id, title: t('Scheduled: {name}', { name: task.name }), body: t('Started in {folder}', { folder: folderName(cwd) }) })
     }
     return { ok: true, sessionId: session.id }

@@ -10,19 +10,21 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 - When the box suggests a next prompt (shown in grey), **Tab** or the **Right arrow** accepts it.
 - Type `/` to list the agent's commands and skills, and `@` to mention a file in the session's folder (in Claude Code, a folder too). Arrows move, **Enter** or **Tab** picks, **Esc** closes the list. In a Claude chat with no terminal, the list also has the skills Claude Code says it takes when it starts: its bundled ones, and those of its plugins and MCP servers.
 - The **＋** menu in the box attaches files or photos and opens either list. In a running Claude Code session that has a terminal, while the box is empty, it also adds a working folder.
-- To ask a side question that does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). In a chat with no terminal, the answer appears in a side panel above the box, from a copy of the conversation that has no tools and is not saved; it can be closed without a trace. Where Claude Code runs in a terminal, it answers on its own screen.
+- To ask a side question that does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). In a chat with no terminal, the answer appears in a side panel above the box, from a copy of the conversation that has no tools and is not saved; it can be closed without a trace. Where Claude Code runs in a terminal, it answers on its own screen. Ctrl+; (Cmd+; on a Mac) opens the same panel, and **Ask aside** beside text selected in a reply opens it with that text quoted. The panel steps back through the last 20 answers with ‹ ›, copies an answer, and **Put in the message box** adds the question and its answer to the box to read over and send. With an agent that has no side question, the shortcut says so.
+- In a Claude chat with no terminal, `/mcp` opens a panel above the box that shows how each of its MCP servers stands (connected, sign-in needed, failed, off) and turns one off or on, connects it again, or signs in to it (through Claude Code's own `claude mcp login`, after which the chat connects it again). Adding and removing servers is in Settings → Agents → Project tools. Where Claude Code runs in a terminal, `/mcp` opens its own screen.
 - Hover over a message you sent to see how long ago it was; point at that for the exact date and time.
 
 ## Send while the agent is working
 
 You do not have to wait for a turn to finish. What happens to a message sent in the middle of a turn depends on the agent (see the table below). For Claude Code:
 
-- The message appears in a list above the box as **Queued**, and goes to the agent when the turn ends. A message with attachments goes to the agent at once and cannot be cancelled.
-- Select **×** to cancel a queued message before it is sent. Its text goes back into the box, in front of anything you have typed, so you can change it and send it again. **Up** on the first line of the box does the same with the last queued message. **Copy** puts a message's text on the clipboard.
-- Select **Send now** (or press **Ctrl+Shift+Enter**) to stop the current step so the agent reads the queued messages right away. **Ctrl+Enter** sends the message in the box and does the same.
+- By default, **Enter** sends your message into the running turn. Claude Code reads it after its current step. Press **Ctrl+Enter** to queue a message for the next turn. Queued messages keep their attachments and reach the agent in the order you sent them.
+- Select **×** to cancel a queued message before it is sent. Its text and files go back into the box, in front of anything you have typed, so you can change it and send it again. **Up** on the first line of the box does the same with the last queued message. **Copy** puts a message's text on the clipboard.
+- Select **Steer** (or press **Ctrl+Shift+Enter**) to hand queued messages to Claude Code without stopping it. It reads them after its current step. To stop the step yourself, press **Esc** or select **■**. For an agent that takes one turn at a time, such as Grok Build or Antigravity, the queued action is **Interrupt & send**. It stops the current step and sends the queued messages.
+- Hover over the message box to see what **Enter** and **Ctrl+Enter** do with a draft while the agent works. The shortcuts follow your **Settings → Agents** choice and the agent's capabilities. On Mac, use **Cmd** in place of **Ctrl**.
 - A message the conversation never shows is marked **Not delivered?**. Select **Put back in the box** to send it again, or **×** to drop it.
 
-![A queued message above the box, with copy, cancel and Send now buttons](images/chat-queued.png)
+![A queued message above the box, with actions to copy, cancel or send it](images/chat-queued.png)
 
 ## Attach files and images
 
@@ -53,7 +55,7 @@ A session started as a chat has no terminal of its own. **Continue in terminal**
 | | Claude Code | Codex | Grok Build, Antigravity |
 | --- | --- | --- | --- |
 | Chat and terminal | Starts as either; see above | Starts as either; see above | A session starts as one or the other (see [Supported agents](agents.md)) |
-| A message sent mid-turn | Queued in the app, with **×** and **Send now** | Sent to the running turn; **Queue** holds it for the next turn | Follows the agent's own handling |
+| A message sent mid-turn (default settings) | Added to the running turn after the current step; **Ctrl+Enter** queues the message with its attachments | Added to the running turn; **Queue** holds it for the next turn | Queued until the turn ends; **Interrupt & send** stops the current step and sends it |
 | Stop | **Esc** | **Esc** | **Esc** |
 
 When something looks different from this page, check the level of the agent in [Supported agents](agents.md). Terminal-only agents have no chat.

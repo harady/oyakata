@@ -108,6 +108,7 @@ import type { SessionWorktree } from './worktrees.ts'
 import { cleanWorktree } from './worktrees.ts'
 export * from './about.ts'
 export * from './draftText.ts'
+export * from './secretRequest.ts'
 export * from './logLine.ts'
 export * from './diagnostics.ts'
 export * from './gitFailure.ts'
@@ -120,9 +121,11 @@ export * from './codexChat.ts'
 export * from './approval.ts'
 export * from './claudeHooks.ts'
 export * from './claudeStream.ts'
+export * from './mcpServers.ts'
 export * from './claudeTasks.ts'
 export * from './pipeCommand.ts'
 export * from './codexAppServer.ts'
+export * from './goal.ts'
 export * from './acp.ts'
 export * from './acpAgents.ts'
 export * from './acpChat.ts'
@@ -135,6 +138,7 @@ export * from './claudePeers.ts'
 export * from './branchChanges.ts'
 export * from './pullRequests.ts'
 export * from './pullRequestChecks.ts'
+export * from './pullRequestAutoFix.ts'
 export * from './composerPicker.ts'
 export * from './compaction.ts'
 export * from './signIn.ts'
@@ -197,7 +201,7 @@ export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
 import { acpAgentArgs, acpStartLaunch, usesAcp } from './acpAgents.ts'
-import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
+import { cleanLaunchOptions, handOffPermission, type LaunchOptions } from './launch.ts'
 import { newSessionViewFields, parseSettings, windowsShellPreset, withoutForbiddenPermission, type AppSettings, type WindowsShellPreset } from './settings.ts'
 import {
   gridLayout,
@@ -387,6 +391,13 @@ export function handOffSession(
     ...newSessionViewFields(state.settings, toVendor),
     // Taking over the work in its worktree: neither is removed with the worktree while the other is there.
     ...(from.worktree ? { worktree: from.worktree } : {}),
+  }
+  // It takes over asking as much as the source was set to: never less (see handOffPermission).
+  const permission = handOffPermission(from.vendor, from.chosenPermission, toVendor)
+  const launch = permission ? withoutForbiddenPermission(state.settings, cleanLaunchOptions({ permission })) : undefined
+  if (launch?.permission) {
+    session.launch = launch
+    session.chosenPermission = launch.permission
   }
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const place = (layout: LayoutNode) => {

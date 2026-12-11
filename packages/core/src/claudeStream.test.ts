@@ -10,6 +10,10 @@ import {
   claudePlanAnswerLine,
   claudeResumeAgainMs,
   claudeSideAnswer,
+  claudeMcpReconnectLine,
+  claudeMcpServers,
+  claudeMcpStatusLine,
+  claudeMcpToggleLine,
   claudeSideQuestionArgs,
   claudeStreamAnswerLine,
   claudeStreamAnswerMode,
@@ -672,4 +676,30 @@ test('a resume Claude Code could not check is run again, a few times, and nothin
   assert.deepEqual([0, 1, 2, 3, 4, 5].map((tries) => claudeResumeAgainMs(error, tries)), [5_000, 15_000, 45_000, 120_000, 300_000, null])
   assert.equal(claudeResumeAgainMs('Error: No conversation found with session ID: 0', 0), null)
   assert.equal(claudeResumeAgainMs(undefined, 0), null)
+})
+
+test('claudeStreamArgs adds the app\'s MCP servers file beside the user\'s own, never in place of them', () => {
+  const args = claudeStreamArgs({ mcpConfigFile: '/data/mcp.json' })
+  assert.equal(args[args.indexOf('--mcp-config') + 1], '/data/mcp.json')
+  assert.ok(!args.includes('--strict-mcp-config'))
+  assert.ok(!claudeStreamArgs({}).includes('--mcp-config'))
+})
+
+test('MCP servers are asked about and changed through the stream, and its answer is read', () => {
+  assert.deepEqual(JSON.parse(claudeMcpStatusLine('m1')), { type: 'control_request', request_id: 'm1', request: { subtype: 'mcp_status' } })
+  assert.deepEqual(JSON.parse(claudeMcpReconnectLine('m2', 'docs')).request, { subtype: 'mcp_reconnect', serverName: 'docs' })
+  assert.deepEqual(JSON.parse(claudeMcpToggleLine('m3', 'docs', false)).request, { subtype: 'mcp_toggle', serverName: 'docs', enabled: false })
+  const events = parseClaudeStreamLine(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'm1', response: { mcpServers: [
+    { name: 'docs', status: 'connected', scope: 'project' },
+    { name: 'notes', status: 'needs-auth', error: 'sign in\nfirst' },
+    { name: 'odd', status: 'something' },
+    { name: 7 },
+  ] } } }))
+  const answer = events.find((e) => e.kind === 'control-response')
+  assert.deepEqual(answer && answer.kind === 'control-response' ? answer.mcpServers : null, [
+    { name: 'docs', state: 'connected', scope: 'project' },
+    { name: 'notes', state: 'needs-auth', error: 'sign in first' },
+    { name: 'odd', state: 'unknown' },
+  ])
+  assert.deepEqual(claudeMcpServers([{ name: 'a\nb', status: 'connected' }]), [])
 })
