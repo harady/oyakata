@@ -25,6 +25,7 @@ import type { IPty, IWindowsPtyForkOptions } from 'node-pty'
 import * as pty from 'node-pty'
 import {
   JsonLineSplitter,
+  parseCliArgs,
   claudeStreamStatusEvent,
   codexServerStatusEvent,
   parseClaudeStreamLine,
@@ -54,7 +55,7 @@ import {
   MAX_LINE,
   OutputTail,
   messageLine,
-  readMessages,
+  MessageReader,
   type FromHost,
   type HostInfo,
   type HostSpawn,
@@ -249,11 +250,14 @@ async function startHooks(): Promise<void> {
             answer({ ok: false, message: 'oyakata: Oyakata is not open' })
             return
           }
+          const args = (payload as { args?: unknown } | null)?.args
+          const request = Array.isArray(args) && args[0] === 'session' && args[1] === 'send' ? parseCliArgs(args) : null
+          const wait = request && 'kind' in request && request.kind === 'session-send' ? request.waitSeconds : undefined
           const rid = nextRid++
           const timer = setTimeout(() => {
             askedCommands.delete(rid)
             answer({ ok: false, message: 'oyakata: the app did not answer' })
-          }, CLI_ANSWER_MS)
+          }, wait ? Math.max(CLI_ANSWER_MS, wait * 1000 + 30_000) : CLI_ANSWER_MS)
           askedCommands.set(rid, { answer, timer })
           send({ t: 'cli', rid, sessionId, payload })
         }),
@@ -606,18 +610,17 @@ function handle(socket: Socket, raw: unknown): void {
 
 const server = createServer((socket) => {
   socket.setEncoding('utf8')
-  let rest = ''
+  const reader = new MessageReader()
   const hello = setTimeout(() => {
     if (socket !== client) socket.destroy()
   }, HELLO_MS)
   socket.on('data', (piece: string) => {
-    const read = readMessages(rest, piece)
-    rest = read.rest
-    if (rest.length > MAX_LINE) {
+    const messages = reader.read(piece)
+    if (reader.pending > MAX_LINE) {
       socket.destroy()
       return
     }
-    for (const m of read.messages) handle(socket, m)
+    for (const m of messages) handle(socket, m)
   })
   socket.on('error', () => socket.destroy())
   socket.on('close', () => {

@@ -227,8 +227,8 @@ try {
   ))
   check('it closes the menu without opening the browser', (await copyPr.count()) === 0 && !(await app.evaluate(() => globalThis.oyakataTestOpened)))
   await handedRow.click({ button: 'right' })
-  await page.locator('.session-menu .menu-item', { hasText: 'Show pull request activity' }).click()
-  const activity = page.getByRole('dialog', { name: 'Activity for pull request #12' })
+  await page.locator('.session-menu .menu-item', { hasText: 'Show pull request' }).click()
+  const activity = page.getByRole('dialog', { name: 'Pull request #12' })
   await activity.getByText('Approved', { exact: true }).waitFor()
   check('the pull request activity shows reviews and plain-text comments without GitHub checks',
     await activity.getByRole('heading', { name: 'Reviews' }).isVisible() &&

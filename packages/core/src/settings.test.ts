@@ -10,6 +10,8 @@ import {
   defaultVendor,
   newSessionViewFields,
   newSessionDefaults,
+  permissionAfterFolderPick,
+  rememberPermission,
   parseState,
   resolvedTheme,
   setNewSessionDefaults,
@@ -21,12 +23,17 @@ import {
   installsUpdatesOnQuit,
   compactsIdleClaude,
   suggestsPrompts,
+  followUpsOf,
+  sendWhileWorking,
+  takesMessagesInTurn,
   keepsProcessorsFree,
   lowersAgentPriority,
   themeSetting,
   updateSettings,
   languageSetting,
   parseSettings,
+  repositoryPreference,
+  setRepositoryPreference,
   resolvedLanguage,
   keepAwakeMode,
   shouldKeepAwake,
@@ -35,6 +42,18 @@ import {
   setVendorEnv,
   vendorEnv,
 } from './index.ts'
+
+test('merge choices survive reload per repository alongside existing preferences', () => {
+  const old = setRepositoryPreference(createInitialState(), '/app', { base: 'main' }, 'linux')
+  const selected = setRepositoryPreference(old, '/app', { mergeMethod: 'rebase' }, 'linux')
+  const both = setRepositoryPreference(selected, '/docs', { mergeMethod: 'squash' }, 'linux')
+  const restored = parseSettings(JSON.parse(JSON.stringify(both.settings)))
+  assert.deepEqual(repositoryPreference(restored, '/app', 'linux'), { folder: '/app', base: 'main', mergeMethod: 'rebase' })
+  assert.equal(repositoryPreference(restored, '/docs', 'linux')?.mergeMethod, 'squash')
+  assert.equal(repositoryPreference(restored, '/other', 'linux'), undefined)
+  assert.deepEqual(parseSettings({ repositoryPreferences: [{ folder: '/app', base: 'main', mergeMethod: 'invalid' }] }).repositoryPreferences,
+    [{ folder: '/app', base: 'main' }])
+})
 
 test('the session format defaults to chat where available and accepts explicit choices', () => {
   const terminal = updateSettings(createInitialState(), { defaultSessionView: 'terminal' })
@@ -204,6 +223,55 @@ test('Claude Code chats offer the next message it predicts unless turned off', (
   assert.equal(suggestsPrompts(parseState(JSON.parse(JSON.stringify(off)))!.settings), false)
   const on = updateSettings(off, { claudePromptSuggestions: true })
   assert.equal('claudePromptSuggestions' in on.settings!, false, 'the default is not stored')
+})
+
+test('a message sent while an agent works goes as each agent did unless chosen', () => {
+  const fresh = createInitialState()
+  assert.equal(followUpsOf(fresh.settings), 'agent', 'settings saved before it was added read as each agent did')
+  for (const choice of ['queue', 'steer'] as const) {
+    const chosen = updateSettings(fresh, { followUps: choice })
+    assert.equal(followUpsOf(parseState(JSON.parse(JSON.stringify(chosen)))!.settings), choice)
+    assert.equal('followUps' in updateSettings(chosen, { followUps: 'agent' }).settings!, false, 'the default is not stored')
+  }
+  const odd = parseState({ ...JSON.parse(JSON.stringify(fresh)), settings: { followUps: 'interrupt' } })!
+  assert.equal(followUpsOf(odd.settings), 'agent', 'a value it does not know reads as the default')
+})
+
+test('Enter sends a message written while an agent works as set, Ctrl+Enter the other way', () => {
+  const as = (vendor: string, followUps: 'agent' | 'queue' | 'steer', chord: boolean, status: 'working' | 'needs-approval' = 'working', appServer = vendor === 'codex') => {
+    const { into, now } = sendWhileWorking({ vendor, status, appServer, followUps, chord })
+    return now ? 'now' : into ? 'into' : 'wait'
+  }
+  // Claude Code: waiting by default, Ctrl+Enter sends it into the turn, never stopping the step; set to go into the turn, the other way.
+  assert.equal(as('claude', 'queue', false), 'wait')
+  assert.equal(as('claude', 'queue', true), 'into')
+  assert.equal(as('claude', 'steer', false), 'into')
+  assert.equal(as('claude', 'steer', true), 'wait')
+  // Codex: its turn takes one either way, without being stopped.
+  assert.equal(as('codex', 'queue', false), 'wait')
+  assert.equal(as('codex', 'queue', true), 'into')
+  assert.equal(as('codex', 'steer', false), 'into')
+  assert.equal(as('codex', 'steer', true), 'wait')
+  // Not chosen: each as before, Claude Code waiting and Codex going into the turn, Ctrl+Enter the other.
+  assert.equal(as('claude', 'agent', false), 'wait')
+  assert.equal(as('claude', 'agent', true), 'into')
+  // While Claude Code asks in its terminal, Ctrl+Enter keeps the message too: typed there, it would answer.
+  assert.equal(as('claude', 'queue', true, 'needs-approval'), 'wait')
+  assert.ok(takesMessagesInTurn('claude') && takesMessagesInTurn('codex') && !takesMessagesInTurn('grok'))
+  assert.equal(as('codex', 'agent', false), 'into')
+  assert.equal(as('codex', 'agent', true), 'wait')
+  // An agent that takes one turn at a time: it always waits, and Ctrl+Enter stops the turn to send it.
+  for (const followUps of ['agent', 'queue', 'steer'] as const) {
+    assert.equal(as('grok', followUps, false), 'wait')
+    assert.equal(as('grok', followUps, true), 'now')
+  }
+  // Asking for an answer: what is typed into the terminal would answer it, so it waits; Codex's app server takes it.
+  for (const chord of [false, true]) {
+    assert.equal(as('claude', 'steer', chord, 'needs-approval'), 'wait')
+    assert.equal(as('codex', 'steer', chord, 'needs-approval', false), 'wait')
+    assert.equal(as('grok', 'queue', chord, 'needs-approval'), 'wait')
+  }
+  assert.equal(as('codex', 'steer', false, 'needs-approval'), 'into')
 })
 
 test('agents run below normal priority unless turned off, apart from the processors', () => {
@@ -398,4 +466,40 @@ test('hiding detached worktrees in the sidebar: off by default, stored only when
   assert.equal(hidesDetachedWorktrees(parseSettings(JSON.parse(JSON.stringify(on.settings)))), true)
   assert.equal('hideDetachedWorktrees' in updateSettings(on, { hideDetachedWorktrees: false }).settings!, false)
   assert.equal(hidesDetachedWorktrees(parseSettings({ hideDetachedWorktrees: 'yes' })), false)
+})
+
+test('a permission mode started with is offered again in that folder only', () => {
+  const state = createInitialState()
+  const once = rememberPermission(state, 'codex', 'C:\\work\\app', 'read-only')
+  assert.equal(newSessionDefaults(once.settings, 'codex', 'c:/work/app/').permission, 'read-only')
+  assert.equal(newSessionDefaults(once.settings, 'codex', 'C:\\work\\other').permission, undefined)
+  assert.equal(newSessionDefaults(once.settings, 'codex').permission, undefined)
+  assert.equal(newSessionDefaults(once.settings, 'claude', 'C:\\work\\app').permission, undefined)
+  // The same as the default for new sessions forgets it.
+  const reset = rememberPermission(once, 'codex', 'C:\\work\\app', undefined)
+  assert.equal(reset.settings?.rememberedPermissions, undefined)
+  // A stored mode the agent does not know is dropped on reading.
+  const parsed = parseState({ ...once, settings: { rememberedPermissions: { '/x': { codex: 'nonsense', claude: 'plan' } } } })
+  assert.equal(newSessionDefaults(parsed?.settings, 'codex', '/x').permission, undefined)
+})
+
+test('starting with the agent\'s own default permission mode is not remembered for the folder', () => {
+  const state = createInitialState()
+  assert.equal(rememberPermission(state, 'codex', '/w/app', 'workspace-write').settings?.rememberedPermissions, undefined)
+  // Once remembered, the agent's default forgets it again.
+  const once = rememberPermission(state, 'codex', '/w/app', 'read-only')
+  assert.equal(rememberPermission(once, 'codex', '/w/app', 'workspace-write').settings?.rememberedPermissions, undefined)
+})
+
+test('a strong mode remembered for the folder left does not follow to a folder with none', () => {
+  const state = rememberPermission(createInitialState(), 'codex', '/w/a', 'full-access')
+  const settings = state.settings
+  // Moving from the remembered folder to one with none: the page returns to the standard mode.
+  assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/a', '/w/b', 'full-access'), { permission: undefined })
+  // A mode the user picked on the page stays when the folder has none.
+  assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/b', '/w/c', 'read-only'), null)
+  // A folder with a remembered mode replaces the page's.
+  assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/b', '/w/a', 'workspace-write'), { permission: 'full-access' })
+  // The folder left is the draft's own, so a mode not matching that folder is never taken as carried over.
+  assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/b', '/w/c', 'full-access'), null)
 })

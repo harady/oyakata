@@ -2,7 +2,8 @@
 // (`gh`), as signed in on this computer. One `gh pr list` per repository gives every
 // branch's pull request. Without `gh`, signed out, or with a repository not on GitHub, there
 // are none to show; a lookup that fails keeps what was found before and is not tried again
-// for a while. A person can explicitly close, reopen or merge the pull request of a session's branch, and ask people to review it.
+// for a while. A person can explicitly close, reopen or merge the pull request of a session's branch
+// (now, or by GitHub's auto-merge once checks and reviews allow), and ask people to review it.
 
 import { execFileHidden } from '../shared/hiddenChild'
 import { appendFileSync, readFileSync } from 'node:fs'
@@ -15,9 +16,12 @@ import {
   isGitHubLogin,
   logTail,
   MERGE_METHODS,
+  mergeMethodOf,
   parseGitHubBudget,
   parsePullRequestActivity,
   parsePullRequestChecks,
+  parsePullRequestCommits,
+  parsePullRequestFiles,
   parsePullRequests,
   parsePullRequestView,
   pullRequestActivityArgs,
@@ -36,7 +40,7 @@ import {
 } from '@oyakata/core'
 import { isFullPath, isLocalPath } from './pathChecks'
 import { repositoryRoot, SAFE_GIT_ENV } from './worktrees'
-import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestReviewers, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type ReviewCommentWrite } from '../shared/api'
+import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -82,6 +86,33 @@ export async function pullRequestsOf(roots: readonly unknown[]): Promise<Record<
     await Promise.all(wanted.filter((r) => Date.now() - (failedAt.get(r) ?? 0) >= RETRY_AFTER_MS).map(look))
   }
   return Object.fromEntries(wanted.flatMap((r) => (found.has(r) ? [[r, found.get(r)!]] : [])))
+}
+
+/**
+ * The commits a branch's merged pull requests had as their head, newest first; empty when there
+ * is none or GitHub cannot be asked. A squash or rebase merge leaves the branch's own commits in
+ * no other branch, so only this says that what it held went in.
+ */
+export async function mergedPullRequestHeads(root: string, branch: string): Promise<string[]> {
+  if (!branch || branch.startsWith('-')) return []
+  // The checks drive a stand-in file (branch → heads) instead of gh.
+  const stand = process.env.OYAKATA_E2E_MERGED_HEADS
+  if (stand) {
+    try {
+      const heads = (JSON.parse(readFileSync(stand, 'utf8')) as Record<string, unknown>)[branch]
+      return Array.isArray(heads) ? heads.filter((h): h is string => typeof h === 'string') : []
+    } catch {
+      return []
+    }
+  }
+  const result = await gh(root, ['pr', 'list', '--head', branch, '--state', 'merged', '--limit', '10', '--json', 'headRefOid'])
+  if (result.failed) return []
+  try {
+    const list: unknown = JSON.parse(result.out)
+    return Array.isArray(list) ? list.flatMap((item) => (typeof (item as { headRefOid?: unknown })?.headRefOid === 'string' ? [(item as { headRefOid: string }).headRefOid] : [])) : []
+  } catch {
+    return []
+  }
 }
 
 /** The page of a branch's pull request, as last looked up; null when there is none. */
@@ -217,14 +248,15 @@ function reviewResource(root: unknown, number: unknown) {
 function reviewRow(raw: unknown, pull: string): PullRequestReviewComment | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as { id?: number; in_reply_to_id?: number; path?: string; line?: number; original_line?: number;
-    body?: string; user?: { login?: string }; reactions?: { total_count?: number }; pull_request_url?: string }
+    body?: string; user?: { login?: string; type?: string }; author_association?: string; reactions?: { total_count?: number }; pull_request_url?: string }
   if (typeof r.pull_request_url !== 'string' || r.pull_request_url.toLowerCase() !== `https://api.github.com/${pull}` ||
       !Number.isSafeInteger(r.id) || r.id! <= 0 || typeof r.path !== 'string' || typeof r.body !== 'string') return null
   const line = r.line ?? r.original_line
   return { id: r.id!, replyTo: Number.isSafeInteger(r.in_reply_to_id) ? r.in_reply_to_id : undefined,
     path: r.path.slice(0, 1000), line: Number.isSafeInteger(line) ? line : undefined,
     body: r.body.slice(0, 8000), author: typeof r.user?.login === 'string' ? r.user.login.slice(0, 100) : '',
-    reactions: Number.isSafeInteger(r.reactions?.total_count) ? r.reactions!.total_count! : 0 }
+    reactions: Number.isSafeInteger(r.reactions?.total_count) ? r.reactions!.total_count! : 0,
+    association: typeof r.author_association === 'string' ? r.author_association.slice(0, 40) : undefined, bot: r.user?.type === 'Bot' || undefined }
 }
 
 /** Fixtures serve the same REST records as gh. Never send a request while the review fixture is active. */
@@ -313,6 +345,37 @@ export async function writePullRequestReviewComment(root: unknown, number: unkno
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   } finally {
     writingReviewComments.delete(key)
+  }
+}
+
+/** At most this many commits or files are read (GitHub's largest page): the pull request's page has the rest. */
+const PARTS_LIMIT = 100
+
+/**
+ * A pull request's commits or the files it changes, read only when its view asks, for a pull
+ * request already found for the repository. The isolated test serves them from a file (only in
+ * a hidden run).
+ */
+export async function pullRequestParts(root: unknown, number: unknown, part: unknown): Promise<PullRequestPartsReply> {
+  const target = reviewResource(root, number)
+  if (!target || (part !== 'commits' && part !== 'files')) return { ok: false, error: 'There is no such pull request.' }
+  try {
+    const stand = process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_PULL_REQUEST_PARTS : undefined
+    let list: unknown
+    if (stand) {
+      list = (JSON.parse(readFileSync(stand, 'utf8')) as Record<string, unknown>)[part]
+    } else {
+      const result = await gh(target.root, ['api', '--hostname', 'github.com', `${target.pull}/${part}?per_page=${PARTS_LIMIT}`], 16 * 1024 * 1024)
+      if (result.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
+      list = JSON.parse(result.out)
+    }
+    if (!Array.isArray(list)) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    const more = list.length >= PARTS_LIMIT
+    return part === 'commits'
+      ? { ok: true, part, commits: parsePullRequestCommits(list.slice(0, PARTS_LIMIT)), more }
+      : { ok: true, part, files: parsePullRequestFiles(list.slice(0, PARTS_LIMIT)), more }
+  } catch {
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   }
 }
 
@@ -453,7 +516,8 @@ async function shownPullRequest(root: unknown, branch: unknown, confirmedUrl: un
  * repository, who is asked to review and who could be, the account, and a refusal to merge.
  * The writes asked of GitHub are kept beside it.
  */
-interface LandFixture { pull?: unknown; repo?: unknown; requested?: unknown; assignees?: unknown; login?: string; refuse?: 'moved' | 'not-ready' }
+interface LandFixture { pull?: unknown; repo?: unknown; requested?: unknown; assignees?: unknown; login?: string; refuse?: 'moved' | 'not-ready'
+  refuseAuto?: 'not-allowed' | 'clean' | 'moved' | 'not-ready' }
 const landFixturePath = () => process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_PULL_REQUEST_LAND : undefined
 function landFixture(): LandFixture | undefined {
   const path = landFixturePath()
@@ -527,6 +591,81 @@ export async function mergePullRequest(root: unknown, branch: unknown, confirmed
     const pullRequest: PullRequest = { ...target.pr, state: 'merged' }
     found.set(target.root, { ...found.get(target.root), [target.branch]: pullRequest })
     checksRead.delete(checksKey(target.root, target.pr.number))
+    return { ok: true, pullRequest }
+  } catch {
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  } finally {
+    changing.delete(root)
+  }
+}
+
+const AUTO_MERGE_ON = `mutation($id: ID!, $method: PullRequestMergeMethod!, $head: GitObjectID!) {
+  enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $head }) { pullRequest { autoMergeRequest { mergeMethod } } }
+}`
+const AUTO_MERGE_OFF = `mutation($id: ID!) {
+  disablePullRequestAutoMerge(input: { pullRequestId: $id }) { pullRequest { autoMergeRequest { mergeMethod } } }
+}`
+type AutoMergeRefusal = 'not-allowed' | 'clean' | 'moved' | 'not-ready'
+const AUTO_MERGE_REFUSED: Record<AutoMergeRefusal, string> = {
+  'not-allowed': 'This repository does not allow auto-merge. It can be allowed in its settings on GitHub.',
+  clean: 'It can be merged now, so there is nothing to wait for. Merge it instead.',
+  moved: 'The pull request has new commits. Open it again to see them before merging.',
+  'not-ready': 'GitHub did not turn on auto-merge for it now. Its page says why.',
+}
+
+/**
+ * Turns GitHub's auto-merge on for the branch's pull request (it is merged the chosen way once
+ * its checks and reviews allow, and only if its head is still the commit the person saw), or off
+ * when method is null. Only for the pull request that was shown, while it is open.
+ */
+export async function autoMergePullRequest(root: unknown, branch: unknown, confirmedUrl: unknown, method: unknown, head: unknown): Promise<PullRequestStateReply> {
+  const on = method !== null
+  if (typeof root !== 'string' || (on && !MERGE_METHODS.some((m) => m === method)) || typeof head !== 'string' || !COMMIT.test(head)) {
+    return { ok: false, error: 'There is no such pull request.' }
+  }
+  if (changing.has(root)) return { ok: false, error: 'A pull request is already being updated.' }
+  changing.add(root)
+  try {
+    const target = await shownPullRequest(root, branch, confirmedUrl)
+    if (!target || (target.pr.state !== 'open' && target.pr.state !== 'draft')) return { ok: false, error: CHANGED }
+    const stand = landFixture()
+    // Named by GitHub's id for it, read again now: the one in the dialog could be another's.
+    const pull = stand ? { ok: true as const, value: stand.pull } : await ghRead(target.root, target.pull)
+    if (!pull.ok) return pull
+    const now = pullRequestToMerge(pull.value, null, target.pr.number)
+    if (!now?.node) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    if (on && now.head !== head) return { ok: false, error: AUTO_MERGE_REFUSED.moved }
+    let refused: AutoMergeRefusal | undefined
+    let answer: unknown
+    if (stand) {
+      appendFileSync(landFixturePath() + '.writes', JSON.stringify({ autoMerge: target.pull, method, head }) + '\n')
+      refused = on ? stand.refuseAuto : undefined
+      answer = { data: { x: { pullRequest: { autoMergeRequest: on ? { mergeMethod: String(method).toUpperCase() } : null } } } }
+    } else {
+      const variables = on ? { id: now.node, method: String(method).toUpperCase(), head } : { id: now.node }
+      const sent = await gh(target.root, ['api', '--hostname', 'github.com', 'graphql', '--input', '-'],
+        64 * 1024, false, { input: JSON.stringify({ query: on ? AUTO_MERGE_ON : AUTO_MERGE_OFF, variables }) })
+      if (sent.failed) {
+        // GitHub answers in words (gh shows them, and prints the answer's errors): the refusals a person can act on.
+        const said = `${sent.err}\n${sent.out}`
+        refused = /auto[- ]?merge (?:is )?not allowed|auto[- ]?merge is disabled/i.test(said) ? 'not-allowed'
+          : /clean status/i.test(said) ? 'clean'
+          : /head (?:oid|sha|ref)|expected.*head/i.test(said) ? 'moved'
+          : /GraphQL|"errors"/.test(said) ? 'not-ready' : undefined
+        if (!refused) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
+      } else {
+        answer = JSON.parse(sent.out)
+      }
+    }
+    if (refused) return { ok: false, error: AUTO_MERGE_REFUSED[refused] }
+    const data = (answer as { data?: Record<string, { pullRequest?: { autoMergeRequest?: { mergeMethod?: unknown } | null } } | null> } | null)?.data
+    const result = data && Object.values(data)[0]?.pullRequest
+    if (!result) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    const set = mergeMethodOf(result.autoMergeRequest?.mergeMethod)
+    if (on ? set !== method : set !== undefined) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    const { autoMerge: _was, ...rest } = target.pr
+    const pullRequest: PullRequest = set ? { ...rest, autoMerge: set } : rest
+    found.set(target.root, { ...found.get(target.root), [target.branch]: pullRequest })
     return { ok: true, pullRequest }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }

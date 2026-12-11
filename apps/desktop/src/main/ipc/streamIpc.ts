@@ -1,11 +1,12 @@
 import { app, type IpcMain } from 'electron'
-import { acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexTurnOverrides, cleanStartingPoint, isPersonsPrompt, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
-import type { CodexSideQuestion } from '../../shared/api'
+import { acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, cleanStartingPoint, isPersonsPrompt, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
+import type { ClaudeSideQuestion, CodexSideQuestion } from '../../shared/api'
 import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
 import { appState } from '../appState'
 import { delegated } from '../attention'
-import { streamInterrupt, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
-import { codexFollowUps, codexPlanMode, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
+import { streamInterrupt, streamMcp, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
+import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
+import { askClaudeSideQuestion, cancelClaudeSideQuestion } from '../claudeSideQuestion'
 import { askCodexSideQuestion, cancelCodexSideQuestion } from '../codexSideQuestion'
 import { movingCodex, unconfirmedCodex } from '../mainContext'
 import { isFullPath } from '../pathChecks'
@@ -86,12 +87,47 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
       event.sender.removeListener('destroyed', cancel)
     }
   })
+  // A running Claude chat's MCP servers, and reconnecting or turning one on or off (see streamMcp).
+  ipcMain.handle('stream:mcp', (_e, sessionId: unknown, op: unknown) => {
+    const o = op && typeof op === 'object' ? (op as Record<string, unknown>) : null
+    if (typeof sessionId !== 'string' || chatKind(sessionId) !== 'stream' || !o) return { ok: false, error: 'invalid' }
+    if (o.kind === 'status') return streamMcp(sessionId, { kind: 'status' })
+    if (o.kind === 'reconnect' && typeof o.name === 'string') return streamMcp(sessionId, { kind: 'reconnect', name: o.name })
+    if (o.kind === 'toggle' && typeof o.name === 'string' && typeof o.enabled === 'boolean') return streamMcp(sessionId, { kind: 'toggle', name: o.name, enabled: o.enabled })
+    return { ok: false, error: 'invalid' }
+  })
+  ipcMain.handle('claude:side-question', async (event, req: ClaudeSideQuestion) => {
+    if (!req || [req.id, req.sessionId, req.conversationId, req.question].some(value => typeof value !== 'string') ||
+        !req.id || !req.sessionId || (req.model !== undefined && (typeof req.model !== 'string' || req.model.length > 200))) return { ok: false, error: 'not-ready' }
+    const state = parseState(appState())
+    const session = state?.sessions.find(s => s.id === req.sessionId)
+    if (!session || session.vendor !== 'claude' || session.draft || session.archived || !session.cwd ||
+        session.vendorSessionId !== req.conversationId || chatKind(session.id) !== 'stream') return { ok: false, error: 'not-ready' }
+    const command = vendorCommand(state?.settings, 'claude')
+    const env = { ...process.env, ...vendorEnv(state?.settings, 'claude') }
+    const cancel = () => cancelClaudeSideQuestion(req.sessionId, req.id)
+    event.sender.once('destroyed', cancel)
+    try {
+      return await askClaudeSideQuestion(req, { cwd: session.cwd, command, env })
+    } finally {
+      event.sender.removeListener('destroyed', cancel)
+    }
+  })
   ipcMain.on('codex:side-question:cancel', (_event, sessionId: unknown, id: unknown) => {
-    if (typeof sessionId === 'string' && typeof id === 'string') cancelCodexSideQuestion(sessionId, id)
+    if (typeof sessionId !== 'string' || typeof id !== 'string') return
+    cancelCodexSideQuestion(sessionId, id)
+    cancelClaudeSideQuestion(sessionId, id)
   })
   ipcMain.handle('codex:plan-mode', (_e, sessionId: unknown, toggle: unknown) => typeof sessionId === 'string' ? codexPlanMode(sessionId, toggle === true) : { enabled: false })
   ipcMain.handle('codex:follow-ups', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexFollowUps(sessionId) : [])
   ipcMain.handle('codex:turn-diff', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexTurnDiff(sessionId) : null)
+  ipcMain.handle('codex:goal', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexGoalOf(sessionId) : null)
+  ipcMain.handle('codex:goal-change', (_e, sessionId: unknown, change: unknown) => {
+    const clean = cleanCodexGoalChange(change)
+    if (typeof sessionId !== 'string' || !clean) return 'Could not change the goal.'
+    if (movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return 'Wait for Codex to open the conversation, then try again.'
+    return changeCodexGoal(sessionId, clean)
+  })
   ipcMain.handle('codex:follow-up-edit', (_e, sessionId: unknown, edit: unknown) => {
     if (typeof sessionId !== 'string' || !edit || typeof edit !== 'object') return false
     if (movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return false

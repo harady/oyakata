@@ -69,7 +69,16 @@ if (args.includes('--rewind-files')) {
   console.log('Files rewound to state at message ' + value('--rewind-files'))
   process.exit(0)
 }
-if (!args.includes('-p')) {
+if (args.includes('--no-session-persistence')) {
+  // A side question: it answers once, in the copy it was given, and leaves no record.
+  let question = ''
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data', (d) => { question += d })
+  process.stdin.on('end', () => {
+    console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Side answer: ' + question.trim().split('\\n').pop() }))
+    process.exit(0)
+  })
+} else if (!args.includes('-p')) {
   // Started in a terminal (Continue in terminal): it only says how it was started.
   console.log('terminal claude ' + args.join(' '))
   setInterval(() => {}, 1000)
@@ -151,7 +160,7 @@ if (!args.includes('-p')) {
     const thought = { type: 'thinking', thinking: args.includes('--thinking-display') ? 'Weighing how to answer this.' : '', signature: 'sig' }
     record({ type: 'assistant', uuid: 'a' + n, message: { id: mid, role: 'assistant', content: [thought, { type: 'text', text }] } })
     // What it sent in (as Claude Code says it in each reply), the limits, and the model's window.
-    out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
+    out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: text.includes('switch model please') ? 'claude-fallback-model' : 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
     const now = Math.floor(Date.now() / 1000)
     const weekReset = now + 7 * 24 * 3600
     out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: weekReset, unifiedWindows: { five_hour: { utilization: 0.12, resetsAt: now + 5 * 3600 }, seven_day: { utilization: 0.38, resetsAt: weekReset } } } })
@@ -160,6 +169,7 @@ if (!args.includes('-p')) {
     if (args.includes('--prompt-suggestions') && text.startsWith('Got it: hello')) out({ type: 'prompt_suggestion', suggestion: 'Now say it in one line', uuid: 'ps' + n, session_id: id })
     await hook('Stop')
   }
+  const mcpServers = [{ name: 'docs-tool', status: 'connected', scope: 'project' }, { name: 'notes-tool', status: 'needs-auth' }, { name: 'build-tool', status: 'failed', error: 'spawn failed' }]
   let rest = ''
   process.stdin.setEncoding('utf8').on('data', async (d) => {
     rest += d
@@ -180,6 +190,15 @@ if (!args.includes('-p')) {
           { name: 'stand-in:helper', description: '(stand-in) Helps with the stand-in work', argumentHint: '<what>' },
         ]
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands, models: [] } } })
+        continue
+      }
+      // Its MCP servers: asked how they stand, connected again, turned on or off.
+      if (m.type === 'control_request' && /^mcp_/.test(m.request.subtype)) {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        const named = mcpServers.find((s) => s.name === m.request.serverName)
+        if (m.request.subtype === 'mcp_toggle' && named) named.status = m.request.enabled ? 'connected' : 'disabled'
+        if (m.request.subtype === 'mcp_reconnect' && named && named.status === 'failed') named.status = 'connected'
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'mcp_status' ? { mcpServers } : {} } })
         continue
       }
       if (m.type === 'control_request' && m.request.subtype === 'stop_task') {
@@ -554,6 +573,15 @@ try {
   check('it is not started again', launches().length === started, JSON.stringify(launches()))
   check('the chips show the new options', (await page.locator('.pane .permission-chip').innerText()) === 'Accept edits' && /Sonnet/.test(await page.locator('.pane .model-chip').innerText()))
 
+  // A reply from another model than the one asked for (Claude Code moves a request its safety checks
+  // hold back): the chip names the model that answered, and the next reply from the first one names it again.
+  await box.fill('switch model please')
+  await box.press('Enter')
+  check('the chip names the model that answered when it was another', await until(async () => /claude-fallback-model/.test(await page.locator('.pane .model-chip').innerText())), await page.locator('.pane .model-chip').innerText())
+  await box.fill('and back')
+  await box.press('Enter')
+  check('and the one that answers next, when it is back to the first', await until(async () => /claude-stand-in/.test(await page.locator('.pane .model-chip').innerText())), await page.locator('.pane .model-chip').innerText())
+
   // Its tab's menu: no terminal view to switch to, a way to continue in one instead.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })
   const menu = page.locator('.tab-menu')
@@ -772,6 +800,58 @@ try {
   await page.locator('.pane:not(:has(.chat)) .tab.on .tab-x').click()
   await until(async () => (await page.locator('.pane').count()) === 1)
 
+  // A side question: answered in a panel from a copy that has no tools and is saved nowhere. The
+  // conversation itself and its messages stay as they were.
+  const sideConversation = first[first.indexOf('--session-id') + 1]
+  const sideFile = join(claudeConfig, 'projects', 'e2e-project', sideConversation + '.jsonl')
+  const recordsBeforeSide = readFileSync(sideFile, 'utf8')
+  const userMessagesBeforeSide = await page.locator('.chat-user').count()
+  await box.fill('/btw which file was it?')
+  await box.press('Enter')
+  const sidePanel = page.locator('section.side-question')
+  check('a side question is answered in a panel above the box', await until(async () => (await sidePanel.innerText().catch(() => '')).includes('Side answer: which file was it?')), await sidePanel.innerText().catch(() => 'no panel'))
+  const sideLaunch = launches().find((a) => a.includes('--no-session-persistence'))
+  check('from a copy of the conversation with no tools, saved nowhere', !!sideLaunch && sideLaunch[sideLaunch.indexOf('--resume') + 1] === sideConversation && sideLaunch.includes('--fork-session') && sideLaunch[sideLaunch.indexOf('--tools') + 1] === '', JSON.stringify(sideLaunch))
+  check('and the conversation is not changed', readFileSync(sideFile, 'utf8') === recordsBeforeSide && (await page.locator('.chat-user').count()) === userMessagesBeforeSide)
+  await page.screenshot({ path: join(shotsDir, 'chat-only-side-question.png') })
+  // A second question: the panel steps back to the first answer, copies one, and puts one in the message box.
+  const sideBox = sidePanel.getByRole('textbox', { name: 'Ask a side question' })
+  const messageBox = page.getByRole('textbox', { name: 'Message Claude' })
+  await sideBox.fill('and the other one?')
+  await sideBox.press('Enter')
+  check('a second answer is given in the same panel', await until(async () => (await sidePanel.innerText().catch(() => '')).includes('Side answer: and the other one?')), await sidePanel.innerText().catch(() => 'no panel'))
+  check('the panel shows which answer it is', (await sidePanel.locator('.side-pager').innerText()).replace(/[\s‹›]+/g, '') === '2/2', await sidePanel.locator('.side-pager').innerText().catch(() => 'no pager'))
+  await sidePanel.getByRole('button', { name: 'Previous answer' }).click()
+  check('Previous answer shows the first one with its question', (await sidePanel.innerText()).includes('Side answer: which file was it?') && (await sidePanel.innerText()).includes('which file was it?'))
+  check('an answer can be copied', (await sidePanel.getByRole('button', { name: 'Copy answer' }).count()) === 1)
+  await messageBox.fill('')
+  await sidePanel.getByRole('button', { name: 'Put in the message box' }).click()
+  check('Put in the message box closes the panel and quotes the question and answer in the box', (await until(async () => (await sidePanel.count()) === 0)) && (await messageBox.inputValue()).startsWith('> which file was it?') && (await messageBox.inputValue()).includes('Side answer: which file was it?'), await messageBox.inputValue())
+  await messageBox.fill('')
+  await page.keyboard.press('Control+;')
+  check('Ctrl+; opens the panel again, with the earlier answers kept', (await until(async () => (await sidePanel.count()) === 1)) && (await sidePanel.locator('.side-pager').count()) === 1)
+  await sidePanel.getByRole('button', { name: 'Close side question' }).click()
+  check('closing it takes the panel away', await until(async () => (await sidePanel.count()) === 0))
+
+  // /mcp: how its MCP servers stand in this chat, and turning one off and on, and connecting one again.
+  const controlsLog = () => readFileSync(join(userData, 'controls.log'), 'utf8')
+  await box.fill('/mcp')
+  await box.press('Enter')
+  const mcpPanel = page.locator('section.mcp-panel')
+  const mcpRow = (name) => mcpPanel.locator('.mcp-rows li', { has: page.getByText(name, { exact: true }) })
+  check('/mcp shows how each of its servers stands', await until(async () => (await mcpRow('docs-tool').innerText().catch(() => '')).includes('Connected') && (await mcpRow('notes-tool').innerText().catch(() => '')).includes('Sign-in needed') && (await mcpRow('build-tool').innerText().catch(() => '')).includes('spawn failed')))
+  check('and does not go to the agent as a message', (await page.locator('.chat-user').count()) === userMessagesBeforeSide)
+  check('a server that needs sign-in offers it', (await mcpRow('notes-tool').getByRole('button', { name: 'Sign in' }).count()) === 1)
+  await page.screenshot({ path: join(shotsDir, 'chat-only-mcp.png') })
+  await mcpRow('docs-tool').getByRole('button', { name: 'Turn off' }).click()
+  check('turning a server off is done by the chat, and shows', await until(async () => (await mcpRow('docs-tool').innerText().catch(() => '')).includes('Off')) && controlsLog().includes('"subtype":"mcp_toggle","serverName":"docs-tool","enabled":false'))
+  await mcpRow('docs-tool').getByRole('button', { name: 'Turn on' }).click()
+  check('and on again', await until(async () => (await mcpRow('docs-tool').innerText().catch(() => '')).includes('Connected')))
+  await mcpRow('build-tool').getByRole('button', { name: 'Reconnect' }).click()
+  check('a server that failed is connected again', await until(async () => (await mcpRow('build-tool').innerText().catch(() => '')).includes('Connected')) && controlsLog().includes('"subtype":"mcp_reconnect","serverName":"build-tool"'))
+  await mcpPanel.getByRole('button', { name: 'Close MCP servers' }).click()
+  check('closing it takes the panel away', await until(async () => (await mcpPanel.count()) === 0))
+
   // Continue in terminal: a copy of the conversation, in a new tab; the chat stays.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })
   await menu.waitFor({ timeout: 5000 })
@@ -799,7 +879,7 @@ try {
   const typed = recordsBefore.trim().split('\n').map((l) => JSON.parse(l)).filter((r) => r.type === 'user' && JSON.stringify(r.message?.content ?? '').includes('Please continue from where you left off.'))
   const before = typed[typed.length - 1]?.parentUuid
   await rewindMenu.getByRole('menuitem', { name: 'Restore conversation' }).click()
-  const forked = () => launches().find((a) => a.includes('-p') && a.includes('--fork-session'))
+  const forked = () => launches().find((a) => a.includes('-p') && a.includes('--fork-session') && !a.includes('--no-session-persistence'))
   check('it goes on in a copy of the conversation, up to before that message', await until(() => !!forked()), JSON.stringify(launches().slice(-2)))
   const f = forked() ?? []
   const copyId = f[f.indexOf('--session-id') + 1]
@@ -816,7 +896,7 @@ try {
   const writeMessage = page.locator('.chat-user').filter({ has: page.locator('.chat-user-text', { hasText: /^write$/ }) })
   await writeMessage.hover()
   await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
-  check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
+  check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Continue in a new chat|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
   check('and says which files change, and what is not put back', (await rewindMenu.innerText()).includes('note.txt') && (await rewindMenu.innerText()).includes('not put back'), await rewindMenu.innerText())
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-rewind-code.png') })
   const copyFile = join(claudeConfig, 'projects', 'e2e-project', copyId + '.jsonl')
@@ -830,6 +910,29 @@ try {
   const refork = () => launches().slice(launchesBefore).find((a) => a.includes('--fork-session'))
   check('then the conversation goes on from before it', await until(() => !!refork()) && refork()[refork().indexOf('--resume-session-at') + 1] === writeRecord?.parentUuid, JSON.stringify(refork()))
   check('the menu closes once done', await until(async () => (await rewindMenu.count()) === 0))
+
+  // Continue in a new chat: a copy of the conversation up to before the message in a new tab, the
+  // message in its box, and the chat as it was left alone.
+  await until(async () => (await page.locator(".composer .stop").count()) === 0)
+  // The conversation the chat holds now: where the last rewind above went on from.
+  const forkSource = refork()?.[refork().indexOf('--session-id') + 1]
+  const savedSource = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')?.vendorSessionId
+  check('the chat holds the conversation the last rewind made', await until(() => savedSource() === forkSource), JSON.stringify([savedSource(), forkSource]))
+  const forkRecords = readFileSync(join(claudeConfig, 'projects', 'e2e-project', forkSource + '.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  const oldTyped = page.locator('.chat-user').last()
+  const oldText = (await oldTyped.locator('.chat-user-text').first().innerText()).trim()
+  const oldMessage = forkRecords.find((r) => r.type === 'user' && JSON.stringify(r.message?.content ?? '').includes(oldText))
+  await oldTyped.hover()
+  await oldTyped.getByRole('button', { name: 'Rewind to here' }).click()
+  const forkTabs = await page.locator('.pane .tab').count()
+  const launchesAtFork = launches().length
+  await rewindMenu.getByRole('menuitem', { name: 'Continue in a new chat' }).click()
+  check('Continue in a new chat opens a new tab', await until(async () => (await page.locator('.pane .tab').count()) === forkTabs + 1), String(forkTabs))
+  const forkLaunch = () => launches().slice(launchesAtFork).find((a) => a.includes('--fork-session') && a.includes('--resume-session-at'))
+  check('it starts from this conversation, at the record before the message', await until(() => !!oldMessage && !!forkLaunch()) && forkLaunch()[forkLaunch().indexOf('--resume') + 1] === forkSource && forkLaunch()[forkLaunch().indexOf('--resume-session-at') + 1] === oldMessage.parentUuid, JSON.stringify([forkSource, oldText, oldMessage?.parentUuid, launches().slice(launchesAtFork)]))
+  check('the chat it was made from is left as it was', JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')?.vendorSessionId === forkSource, savedSource())
+  check('the new chat has the message in its box', await until(async () => (await box.inputValue()).includes(oldText)), await box.inputValue())
+  await page.locator('.pane .tab').first().click()
 
   // A turn begun with the menu open closes it: what it offers is never done to a working chat.
   await until(async () => (await page.locator('.composer .stop').count()) === 0)

@@ -58,6 +58,7 @@ export type ShortcutId =
   | 'effortMenu'
   | 'permissionMenu'
   | 'jump'
+  | 'sideQuestion'
   | 'quickOpen'
   | 'copyTreeRelativePath'
   | 'copyChatWorkingDirectory'
@@ -120,6 +121,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'C', label: 'Add a note on a diff line', group: 'Panes' },
   { keys: 'Ctrl+Enter', label: 'Send the notes to the agent working in the folder (with the changes in focus)', group: 'Panes' },
   { id: 'toggleView', keys: 'Ctrl+Shift+F11', label: 'Show as chat or terminal', group: 'Chat' },
+  { id: 'sideQuestion', keys: 'Ctrl+;', label: 'Ask a side question', group: 'Chat' },
   { id: 'cycleTranscriptView', keys: 'Ctrl+O', label: 'Cycle the conversation view', group: 'Chat' },
   { id: 'copyChatWorkingDirectory', keys: 'Ctrl+Shift+C', label: 'Copy working folder (Codex chat)', group: 'Chat' },
   { id: 'pinChat', keys: 'Ctrl+Alt+P', label: 'Pin or unpin the focused chat', group: 'Chat' },
@@ -129,8 +131,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'permissionMenu', keys: 'Ctrl+Shift+M', label: 'Choose the permission mode', group: 'Chat' },
   { keys: 'Enter', label: 'Send', group: 'Chat' },
   { keys: 'Shift+Enter', label: 'New line', group: 'Chat' },
-  { keys: 'Ctrl+Enter', label: 'Send, and have the agent read it now', group: 'Chat' },
-  { keys: 'Ctrl+Shift+Enter', label: 'Have the agent read the queued messages now', group: 'Chat' },
+  { keys: 'Ctrl+Enter', label: 'Use the other send action while working (queue, steer, or interrupt and send)', group: 'Chat' },
+  { keys: 'Ctrl+Shift+Enter', label: 'Send the queued messages now while the agent works, or interrupt and send if it takes one turn at a time', group: 'Chat' },
   { keys: 'Up', label: 'Take back a queued message, or bring back the previous prompt', group: 'Chat' },
   { keys: 'Esc', label: 'Stop the agent', group: 'Chat' },
   { keys: '/', label: 'Open the list of commands and skills', group: 'Chat' },
@@ -287,6 +289,7 @@ export function matchShortcut(press: KeyPress, mac: boolean = isMac()): Shortcut
   if (letter(e, 'f') && shift) return 'findFileContents'
   if (letter(e, 'w')) return shift ? 'closePane' : 'closeTab'
   if (letter(e, 'j')) return 'jump'
+  if (!shift && e.key === ';') return 'sideQuestion'
   if (!shift && letter(e, 'p')) return 'quickOpen'
   if (!shift && letter(e, 'o')) return 'cycleTranscriptView'
   if (shift && letter(e, 'i')) return 'modelMenu'

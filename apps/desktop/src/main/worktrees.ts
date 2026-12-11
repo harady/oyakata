@@ -790,39 +790,65 @@ export async function worktreeHasChanges(root: string, path: string): Promise<bo
   return status.ok && status.out.length > 0
 }
 
-/** A clean checkout whose commits are all present in the repository's known remote refs. */
-export async function cleanArchivedWorktreeHead(tree: Pick<SessionWorktree, 'root' | 'path' | 'branch'>): Promise<string | null> {
+/** Why an archived worktree is not offered for cleanup: what keeps it. */
+export type CleanupKeptReason = 'moved' | 'unpushed' | 'changes' | 'other'
+
+/** A clean checkout whose commits are all present in the repository's known remote refs, or what keeps it. */
+export async function checkArchivedWorktree(tree: Pick<SessionWorktree, 'root' | 'path' | 'branch'>): Promise<{ head: string } | { reason: CleanupKeptReason }> {
   const { root, path, branch } = tree
   if (isNetworkPath(root) || isNetworkPath(path) || sameFolder(root, path) ||
-      !sameFolder(await realpath(path).catch(() => ''), path) || !(await registered(root, path))) return null
+      !sameFolder(await realpath(path).catch(() => ''), path) || !(await registered(root, path))) return { reason: 'other' }
   const ref = await git(path, ['symbolic-ref', '-q', 'HEAD'], 5_000)
-  if (!ref.ok || ref.out.trim() !== `refs/heads/${branch}`) return null
+  if (!ref.ok || ref.out.trim() !== `refs/heads/${branch}`) return { reason: 'moved' }
   const head = await git(path, ['rev-parse', '--verify', 'HEAD'], 5_000)
   const commit = head.ok ? cleanCommitId(head.out.trim()) : undefined
-  if (!commit) return null
+  if (!commit) return { reason: 'other' }
   const unique = await git(root, ['rev-list', '-1', commit, '--not', '--remotes'], 10_000, undefined, { localObjectsOnly: true })
-  if (!unique.ok || unique.out.trim()) return null
+  if (!unique.ok) return { reason: 'other' }
+  if (unique.out.trim()) return { reason: 'unpushed' }
   const status = await git(path, ['status', '--porcelain', '--ignored', '--untracked-files=normal', '--ignore-submodules=none'], 15_000)
-  if (!status.ok || status.out) return null
+  if (!status.ok) return { reason: 'other' }
+  if (status.out) return { reason: 'changes' }
   // Status and worktree remove can both skip tracked files marked assume-unchanged or skip-worktree.
   // Only ordinary cached entries (H) let us rely on a clean status.
   const indexed = await git(path, ['ls-files', '-v', '-z'], 15_000)
-  return indexed.ok && indexed.out.split('\0').every((entry) => !entry || entry.startsWith('H ')) ? commit : null
+  if (!indexed.ok) return { reason: 'other' }
+  return indexed.out.split('\0').every((entry) => !entry || entry.startsWith('H ')) ? { head: commit } : { reason: 'changes' }
 }
 
-/** A new change after listing keeps the checkout. The branch stays available to recreate it. */
+export async function cleanArchivedWorktreeHead(tree: Pick<SessionWorktree, 'root' | 'path' | 'branch'>): Promise<string | null> {
+  const found = await checkArchivedWorktree(tree)
+  return 'head' in found ? found.head : null
+}
+
+/** Whether the branch's pull request was merged with exactly this commit as its head (nothing newer is lost with the branch). */
+async function branchWentIn(tree: Pick<SessionWorktree, 'root' | 'branch'>, head: string, mergedHeads: (tree: Pick<SessionWorktree, 'root' | 'branch'>) => Promise<string[]>): Promise<boolean> {
+  return (await mergedHeads(tree).catch((): string[] => [])).includes(head)
+}
+
+/**
+ * A new change after listing keeps the checkout. The branch stays available to recreate it,
+ * unless its pull request was merged with this very commit: then it is deleted with the checkout.
+ */
 export async function cleanArchivedWorktree(
   tree: Pick<SessionWorktree, 'root' | 'path' | 'branch'> & { savedPath: string }, expectedHead: string, stillEligible: () => Promise<boolean>,
-): Promise<boolean> {
+  mergedHeads: (tree: Pick<SessionWorktree, 'root' | 'branch'>) => Promise<string[]> = async () => [],
+): Promise<{ removed: boolean; branchDeleted: boolean }> {
   const key = folderKey(tree.path)
-  if (closing.has(key)) return false
+  if (closing.has(key)) return { removed: false, branchDeleted: false }
   closing.add(key)
   try {
     await gitIdle(tree.path)
-    if (await cleanArchivedWorktreeHead(tree) !== expectedHead || !(await stillEligible())) return false
+    if (await cleanArchivedWorktreeHead(tree) !== expectedHead || !(await stillEligible())) return { removed: false, branchDeleted: false }
+    const dropping = await branchWentIn(tree, expectedHead, mergedHeads)
     const removed = await git(tree.root, ['worktree', 'remove', '--', tree.path], 60_000)
-    if (removed.ok) forgetMade(tree.savedPath)
-    return removed.ok
+    if (!removed.ok) return { removed: false, branchDeleted: false }
+    forgetMade(tree.savedPath)
+    if (!dropping) return { removed: true, branchDeleted: false }
+    // Only while the branch is still at the commit that went in.
+    const at = await git(tree.root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${tree.branch}`], 10_000)
+    const gone = at.ok && at.out.trim() === expectedHead && (await git(tree.root, ['branch', '-D', '--', tree.branch], 30_000)).ok
+    return { removed: true, branchDeleted: gone }
   } finally {
     closing.delete(key)
   }

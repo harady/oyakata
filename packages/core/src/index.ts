@@ -107,6 +107,8 @@ export type SessionView = 'terminal' | 'chat'
 import type { SessionWorktree } from './worktrees.ts'
 import { cleanWorktree } from './worktrees.ts'
 export * from './about.ts'
+export * from './draftText.ts'
+export * from './secretRequest.ts'
 export * from './logLine.ts'
 export * from './diagnostics.ts'
 export * from './gitFailure.ts'
@@ -119,9 +121,11 @@ export * from './codexChat.ts'
 export * from './approval.ts'
 export * from './claudeHooks.ts'
 export * from './claudeStream.ts'
+export * from './mcpServers.ts'
 export * from './claudeTasks.ts'
 export * from './pipeCommand.ts'
 export * from './codexAppServer.ts'
+export * from './goal.ts'
 export * from './acp.ts'
 export * from './acpAgents.ts'
 export * from './acpChat.ts'
@@ -134,6 +138,7 @@ export * from './claudePeers.ts'
 export * from './branchChanges.ts'
 export * from './pullRequests.ts'
 export * from './pullRequestChecks.ts'
+export * from './pullRequestAutoFix.ts'
 export * from './composerPicker.ts'
 export * from './compaction.ts'
 export * from './signIn.ts'
@@ -196,7 +201,7 @@ export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
 import { acpAgentArgs, acpStartLaunch, usesAcp } from './acpAgents.ts'
-import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
+import { cleanLaunchOptions, handOffPermission, type LaunchOptions } from './launch.ts'
 import { newSessionViewFields, parseSettings, windowsShellPreset, withoutForbiddenPermission, type AppSettings, type WindowsShellPreset } from './settings.ts'
 import {
   gridLayout,
@@ -230,6 +235,11 @@ export interface Workbench {
   asleep?: boolean
   /** Its colour, for the dots that say which workbench a session is open in (see workbenchColors.ts). */
   color?: WorkbenchColor
+  /**
+   * The pane in use when it was last shown, given the focus again when it is shown again, after a
+   * restart too. Unset in state saved before: the first pane then, as always.
+   */
+  focusedPaneId?: string
 }
 
 export interface AppState {
@@ -295,6 +305,19 @@ export function removeWorkbench(state: AppState, id: string): AppState {
 export function setActiveWorkbench(state: AppState, id: string): AppState {
   if (!state.workbenches.some((w) => w.id === id)) return state
   return { ...state, activeWorkbenchId: id }
+}
+
+/** Notes the pane in use in a workbench (see Workbench.focusedPaneId); the state as it was when it is noted already, or not one of its panes. */
+export function noteFocusedPane(state: AppState, id: string, paneId: string): AppState {
+  const w = state.workbenches.find((x) => x.id === id)
+  if (!w || w.focusedPaneId === paneId || !findPane(w.layout, paneId)) return state
+  return mapWorkbench(state, id, (x) => ({ ...x, focusedPaneId: paneId }))
+}
+
+/** The pane to give the focus to as a workbench is shown: the one in use when it was last shown, while it is still there. */
+export function focusedPaneOf(workbench: Workbench): string | null {
+  const id = workbench.focusedPaneId
+  return id && findPane(workbench.layout, id) ? id : null
 }
 
 /** Puts a workbench to sleep (see Workbench.asleep). Its sessions are stopped by the app. */
@@ -369,6 +392,13 @@ export function handOffSession(
     // Taking over the work in its worktree: neither is removed with the worktree while the other is there.
     ...(from.worktree ? { worktree: from.worktree } : {}),
   }
+  // It takes over asking as much as the source was set to: never less (see handOffPermission).
+  const permission = handOffPermission(from.vendor, from.chosenPermission, toVendor)
+  const launch = permission ? withoutForbiddenPermission(state.settings, cleanLaunchOptions({ permission })) : undefined
+  if (launch?.permission) {
+    session.launch = launch
+    session.chosenPermission = launch.permission
+  }
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const place = (layout: LayoutNode) => {
     const pane = paneHolding(layout, from.id)
@@ -435,6 +465,17 @@ export function forkCodexChat(state: AppState, fromSessionId: string, title: str
   if (!from || from.vendor !== 'codex' || !from.chatOnly || from.draft || from.archived) return null
   if (beforeTurn !== undefined && !isValidVendorSessionId(beforeTurn)) return null
   return copyConversationToTab(state, from, id, title, beforeTurn)
+}
+
+/**
+ * Copies a Claude chat into a new chat tab, up to the point after which a message was sent: the
+ * original is kept as it is. Null when it is not a chat with a conversation, or there is no point.
+ */
+export function forkClaudeChat(state: AppState, fromSessionId: string, title: string, id: string = newId('s'), after?: string): { state: AppState; session: Session } | null {
+  const from = state.sessions.find((s) => s.id === fromSessionId)
+  if (!from || from.vendor !== 'claude' || !from.chatOnly || from.draft || from.archived) return null
+  if (after !== undefined && !isValidVendorSessionId(after)) return null
+  return copyConversationToTab(state, from, id, title, after)
 }
 
 function copyConversationToTab(state: AppState, from: Session, id: string, chatTitle?: string, forkAt?: string): { state: AppState; session: Session } | null {
@@ -865,16 +906,18 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
   const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
-  const workbenches = withWorkbenchColors((s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; recentLocalPages?: unknown; color?: unknown }[]).map((w): Workbench => {
-    const layout = (s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1)
+  const workbenches = withWorkbenchColors((s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; recentLocalPages?: unknown; color?: unknown; focusedPaneId?: unknown }[]).map((w): Workbench => {
+    const layout = keepKnownSessions((s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1), ids)
     const recentLocalPages = parseRecentLocalPages(w.recentLocalPages)
     return {
       id: w.id,
       name: w.name,
-      layout: keepKnownSessions(layout, ids),
+      layout,
       ...(w.asleep === true ? { asleep: true } : {}),
       ...(isWorkbenchColor(w.color) ? { color: w.color } : {}),
       ...(recentLocalPages.length ? { recentLocalPages } : {}),
+      // Only while that pane is still there.
+      ...(typeof w.focusedPaneId === 'string' && findPane(layout, w.focusedPaneId) ? { focusedPaneId: w.focusedPaneId } : {}),
     }
   }))
   const activeWorkbenchId = workbenches.some((w) => w.id === s.activeWorkbenchId)
