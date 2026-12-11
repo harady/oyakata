@@ -56,7 +56,8 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
     { id: 's_shell', vendor: 'shell', cwd: repo, title: 'Shell work', createdAt: 3 }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_codex', tabs: ['s_codex', 's_claude', 's_shell'] } }],
   activeWorkbenchId: 'wb_main',
-  settings: { commands: { claude: `node '${agent}'`, codex: `node '${agent}'` } },
+  // Double quotes: on Windows a draft's command line goes through cmd.exe.
+  settings: { commands: { claude: `node "${agent}"`, codex: `node "${agent}"` } },
 }))
 
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: {
