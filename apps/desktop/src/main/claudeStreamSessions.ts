@@ -17,6 +17,7 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { extname } from 'node:path'
 import {
+  CHAT_IMAGE_MAX_BYTES,
   JsonLineSplitter,
   chatInput,
   claudeContextUsageLine,
@@ -70,8 +71,6 @@ const sessions = new Map<string, StreamSession>()
 /** Events the page follows: the reply being written, the end of a turn, what the agent runs with, limits. */
 const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'sign-in-failed', 'prompt-suggestion', 'commands'])
 
-/** Largest image sent with a message; a larger one is left out rather than slow the session. */
-const IMAGE_LIMIT = 10 * 1024 * 1024
 const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
 
 export function isStreamSession(sessionId: string): boolean {
@@ -192,7 +191,7 @@ function imageData(path: string): string | null {
   const type = IMAGE_TYPES[extname(path).toLowerCase()]
   if (!type) return null
   try {
-    if (statSync(path).size > IMAGE_LIMIT) return null
+    if (statSync(path).size > CHAT_IMAGE_MAX_BYTES) return null
     return `data:${type};base64,${readFileSync(path).toString('base64')}`
   } catch {
     return null

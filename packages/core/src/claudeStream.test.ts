@@ -51,8 +51,10 @@ import {
   nextStatus,
   parseClaudeStreamLine,
   parseClaudeTranscriptLine,
+  pictureGoesByPath,
   reduceStreamingReply,
   streamingReplyText,
+  CHAT_IMAGE_MAX_BYTES,
   type ChatItem,
   type Session,
   type ClaudeStreamEvent,
@@ -702,4 +704,15 @@ test('MCP servers are asked about and changed through the stream, and its answer
     { name: 'odd', state: 'unknown' },
   ])
   assert.deepEqual(claudeMcpServers([{ name: 'a\nb', status: 'connected' }]), [])
+})
+
+test('a picture over the limit goes by its path only where the chat puts pictures in the message', () => {
+  const big = CHAT_IMAGE_MAX_BYTES + 1
+  assert.equal(pictureGoesByPath({ vendor: 'claude', chatOnly: true }, big), true)
+  assert.equal(pictureGoesByPath({ vendor: 'grok', chatOnly: true }, big), true)
+  assert.equal(pictureGoesByPath({ vendor: 'antigravity', chatOnly: true }, big), true)
+  assert.equal(pictureGoesByPath({ vendor: 'claude', chatOnly: true }, CHAT_IMAGE_MAX_BYTES), false)
+  // A terminal and Codex's app-server take every picture by its path and resize it themselves.
+  assert.equal(pictureGoesByPath({ vendor: 'claude' }, big), false)
+  assert.equal(pictureGoesByPath({ vendor: 'codex', chatOnly: true }, big), false)
 })

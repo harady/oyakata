@@ -267,6 +267,8 @@ export const DRAFT_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024
 export interface DraftAttachment extends ChatAttachment {
   id: string
   name: string
+  /** Its size in bytes, so the message box can say what will not go as it is. */
+  size: number
 }
 
 export type DraftAttachmentSource = { path: string } | { data: Uint8Array; mime: string }

@@ -9,7 +9,9 @@ import {
   isCodexCompactCommand,
   isCodexPlanCommand,
   isNetworkPath,
+  pictureGoesByPath,
   runsChatOnly,
+  CHAT_IMAGE_MAX_BYTES,
   sendWhileWorking,
   takesMessagesInTurn,
   usesCodexAppServer,
@@ -102,6 +104,8 @@ export function Composer(props: {
   onRemoveAttachment: (id: number) => void
   onDiscardAttachments: (files: readonly PendingAttachment[]) => void
   attachmentsError: boolean
+  /** A pasted file was left out for being too large to attach. */
+  attachmentsTooLarge: boolean
   /** Files dropped or pasted that are still being read; sending waits for them. */
   attachmentsLoading: boolean
   /** Unset for a session with no terminal (Claude Code's stream mode). */
@@ -122,6 +126,10 @@ export function Composer(props: {
   const label = vendorById(session.vendor).label
   // An agent that said in its hello that it takes no images (see acpPromptImages).
   const noImages = useAgentInfo(session.id)?.images === false
+  // A picture over the size the app puts in a message goes by its path: said before it is sent.
+  const pictureMb = CHAT_IMAGE_MAX_BYTES / 1024 / 1024
+  const goesByPath = (a: PendingAttachment) => !noImages && a.image && a.size !== undefined && pictureGoesByPath(session, a.size)
+  const pictureWarning = (a: PendingAttachment) => goesByPath(a) ? t('Over {size} MB: {agent} gets its file path, not the picture', { size: pictureMb, agent: label }) : undefined
   // Why it ended comes after the status saying that it did: drawn again when it comes.
   const [, setEndings] = useState(0)
   useEffect(() => {
@@ -442,7 +450,7 @@ export function Composer(props: {
    */
   const submit = async (chord: boolean): Promise<void> => {
     submittedChord.current = chord
-    // `now`: the message waits with the others, and they all go now (Esc in the agent, as on Send now).
+    // `now`: the message waits with the others, and they all go now (Esc in the agent, as on Interrupt & send).
     const { into, now } = whileWorking(chord)
     if (canQueue && !codexSideDraft && !into) return void queueFollowUp()
     if ((await send(false, into)) && now) steerNow()
@@ -518,7 +526,7 @@ export function Composer(props: {
       return false
     }
     // The agent takes a message into its own queue and cannot give one back, so while it works the
-    // app keeps the message itself: it can be cancelled, and goes when the turn ends or on Send now.
+    // app keeps the message itself: it can be cancelled, and goes when the turn ends or on Steer (Interrupt & send for an agent that takes one turn at a time).
     // One with files waits in the same line: going at once, it went before those typed first.
     if (hold(into) && !claudeSideDraft) {
       if (!attachments.length) props.onHold(text.trim(), [])
@@ -844,6 +852,7 @@ export function Composer(props: {
       {codex && planError && <div className="composer-note ask" role="alert">{t(planError)}</div>}
       {codex && <CodexFollowUpList entries={followUps} working={working} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
       {codex && followUpError && <div className="composer-note ask" role="alert">{t('Could not update the queued follow-up.')}</div>}
+      {props.attachmentsTooLarge && <div className="composer-note ask" role="status">{t('A pasted file over {size} MB cannot be attached. Save it as a file and attach that.', { size: DRAFT_ATTACHMENT_MAX_BYTES / 1024 / 1024 })}</div>}
       {props.attachmentsError && <div className="composer-note ask" role="status">{t('Some draft attachments could not be saved or removed.')}</div>}
       {sideError && <div className="composer-note ask" role="alert">{t(sideError)}</div>}
       {mcpOpen && <McpPanel sessionId={session.id} folder={session.cwd} onClose={() => setMcpOpen(false)} />}
@@ -918,10 +927,20 @@ export function Composer(props: {
       )}
       <div className="composer-box">
         <PickerList picker={picker} />
-        <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} />
+        <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} warning={pictureWarning} />
         {noImages && attachments.some((a) => a.image) && (
           <div className="composer-note ask" role="status">{t('{agent} does not take images. It gets their file paths instead.', { agent: label })}</div>
         )}
+        {(() => {
+          const big = attachments.filter(goesByPath)
+          const first = big[0]
+          if (!first) return null
+          return (
+            <div className="composer-note ask" role="status">{big.length === 1
+              ? t('{name} is over {size} MB, so {agent} gets its file path, not the picture.', { name: first.name, size: pictureMb, agent: label })
+              : t('{count} pictures are over {size} MB, so {agent} gets their file paths, not the pictures.', { count: big.length, size: pictureMb, agent: label })}</div>
+          )
+        })()}
         {!chatTerminal().remote && (
         <PlusMenu
           includeFolders={picker.includeFolders}

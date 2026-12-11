@@ -68,7 +68,7 @@ export class DraftAttachments {
 
   list(sessionId: string): Promise<DraftAttachment[]> {
     return this.run(async () => (await this.files(this.folder(sessionId), Date.now()))
-      .map(({ id, path, name, image }) => ({ id, path, name, image })))
+      .map(({ id, path, name, image, size }) => ({ id, path, name, image, size })))
   }
 
   add(sessionId: string, source: unknown): Promise<DraftAttachment | null> {
@@ -104,7 +104,7 @@ export class DraftAttachments {
       } finally {
         await rm(temporary, { recursive: true, force: true }).catch(() => {})
       }
-      return { id, path: join(dir, id, name), name, image: isImageFile(name) }
+      return { id, path: join(dir, id, name), name, image: isImageFile(name), size: content.byteLength }
     }).catch(() => null)
   }
 
