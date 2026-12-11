@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advancePageTime } from './testClock.mjs'
@@ -902,9 +902,12 @@ try {
   // The last message shown is the one just sent (older ones may be out of the drawn window, as the chat draws only the rows near its end).
   const lastUserTexts = () => page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].slice(-4).map((el) => el.textContent))
   const sentOk = await soon(async () => (await lastUserTexts()).at(-1) === 'busy', 30_000)
+  const transcriptDir = join(claudeConfig, 'projects', 'e2e-project')
+  const transcriptTail = readdirSync(transcriptDir).filter((f) => f.endsWith('.jsonl')).map((f) => f + ': ' + readFileSync(join(transcriptDir, f), 'utf8').trim().split('\n').slice(-3).map((l) => l.slice(0, 120)).join(' || ')).join(' ;; ')
+  const listShape = await page.evaluate(() => [...(document.querySelector('.chat-list')?.children ?? [])].slice(-6).map((el) => el.className + ':' + Math.round(el.getBoundingClientRect().height)).join(', '))
   const sentState = await page.evaluate(() => JSON.stringify({ users: [...document.querySelectorAll('.chat-user-text')].map((el) => el.textContent), latest: !!document.querySelector('.chat-latest'), composer: (document.querySelector('.composer')?.textContent ?? '').slice(0, 160), list: (() => { const l = document.querySelector('.chat-list'); return l ? [l.scrollTop, l.clientHeight, l.scrollHeight] : null })() }))
   if (!sentOk) await shot('chat-busy-missing.png')
-  check('the message just sent is shown last', sentOk, sentState + ' ' + JSON.stringify(await lastUserTexts()))
+  check('the message just sent is shown last', sentOk, sentState + ' ' + transcriptTail + ' ' + listShape)
   await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   await box.press('Escape')
   const stopped = await page
