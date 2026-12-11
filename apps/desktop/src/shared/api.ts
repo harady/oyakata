@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
+import type { LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PullRequestCheck } from '@oyakata/core'
 import type { AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ShortcutKeyChoices, SystemRoom } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
@@ -466,6 +466,8 @@ export interface ProjectTools {
 export interface McpServerInfo extends McpServerRow { project: boolean; off: boolean }
 export type McpListResult = { ok: true; servers: McpServerInfo[] } | { ok: false; error: string }
 /** `error` is the CLI's own last words, empty when the request was not fit to run. */
+export type StreamMcpOp = { kind: 'status' } | { kind: 'reconnect'; name: string } | { kind: 'toggle'; name: string; enabled: boolean }
+export type StreamMcpResult = { ok: true; servers: LiveMcpServer[] } | { ok: false; error: string }
 export type McpResult = { ok: true } | { ok: false; error: string }
 
 export interface MemorySnapshot {
@@ -484,6 +486,11 @@ export interface OyakataApi {
   mcpLogin(folder: string, name: string): Promise<McpResult>
   mcpLogout(folder: string, name: string): Promise<McpResult>
   mcpSwitch(folder: string, name: string, enabled: boolean): Promise<McpResult>
+  /**
+   * A running Claude chat's MCP servers as it has them now, after the change if one is asked for:
+   * reconnect one, or turn one on or off. The answer is the chat's own.
+   */
+  streamMcp(sessionId: string, op: StreamMcpOp): Promise<StreamMcpResult>
   memorySnapshot(): Promise<MemorySnapshot>
   platform: string
   /** An automated test drives this window (it is hidden, and counts as the one in front). */
