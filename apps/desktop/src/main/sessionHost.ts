@@ -5,9 +5,9 @@
 // installation folder (see hostFiles.ts), so an update can be installed while it runs on; when
 // the copy cannot be made, or does not start, from the app's own files. It is started on a pipe
 // (a socket outside Windows) of a random name with a token of its own, and connected to once it
-// says it listens. Each terminal is handed out as a `Terminal`, which works the same either way. If the host goes away, every terminal
-// it ran is reported ended (its session shows so, as when its process ends), and the next
-// terminal starts a new host.
+// says it listens. Each terminal is handed out as a `Terminal`, which works the same either way.
+// If the host goes away, every terminal it ran is reported ended (its session shows so, as when
+// its process ends), and the next terminal starts a new host.
 //
 // A host left running when the app went (it was asked to stay: see `leaveSessionHost`) is found
 // again when the app starts, from the note it keeps in the app's data folder, and its terminals
