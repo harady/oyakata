@@ -1472,6 +1472,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Agent options': 'エージェントの操作',
   'Set as default': '既定にする',
   'Choose a folder…': 'フォルダを選ぶ…',
+  'No project': 'プロジェクト無し',
+  'A folder of its own, for a short talk': '短い相談用の、専用のフォルダ',
   'A command to run (optional)': '実行するコマンド（省略可）',
   'Describe a task for {agent} (optional)': '{agent} にタスクを説明するか、質問を入力（省略可）',
   'Command to run': '実行するコマンド',

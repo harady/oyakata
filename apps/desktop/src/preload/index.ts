@@ -139,6 +139,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('pty:owns', handler)
   },
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+  createScratchFolder: () => ipcRenderer.invoke('scratch:create'),
   checkAgent: (vendor, command, force, cwd, light) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true),
   antigravityUpdate: () => ipcRenderer.invoke('agent:antigravity-update'),
   homeFolder: () => ipcRenderer.invoke('agent:home-folder'),
