@@ -865,7 +865,7 @@ try {
   check('and the conversation is not changed', readFileSync(sideFile, 'utf8') === recordsBeforeSide && (await page.locator('.chat-user').count()) === userMessagesBeforeSide)
   await page.screenshot({ path: join(shotsDir, 'chat-only-side-question.png') })
   // A second question: the panel steps back to the first answer, copies one, and puts one in the message box.
-  const sideBox = sidePanel.getByRole('textbox', { name: 'Ask a side question' })
+  const sideBox = sidePanel.getByRole('textbox', { name: 'Ask in side chat' })
   const messageBox = page.getByRole('textbox', { name: 'Message Claude' })
   await sideBox.fill('and the other one?')
   await sideBox.press('Enter')
@@ -880,7 +880,7 @@ try {
   await messageBox.fill('')
   await page.keyboard.press('Control+;')
   check('Ctrl+; opens the panel again, with the earlier answers kept', (await until(async () => (await sidePanel.count()) === 1)) && (await sidePanel.locator('.side-pager').count()) === 1)
-  await sidePanel.getByRole('button', { name: 'Close side question' }).click()
+  await sidePanel.getByRole('button', { name: 'Close side chat' }).click()
   check('closing it takes the panel away', await until(async () => (await sidePanel.count()) === 0))
 
   // /mcp: how its MCP servers stand in this chat, and turning one off and on, and connecting one again.

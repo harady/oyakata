@@ -207,8 +207,8 @@ export function Composer(props: {
       const { sessionId, quote } = (e as CustomEvent<SideQuestionRequest>).detail
       if (sessionId !== session.id) return
       if (!sideAvailable.current) {
-        setSideError('A side question is not available with this agent.')
-        setTimeout(() => setSideError((now) => (now === 'A side question is not available with this agent.' ? undefined : now)), 5000)
+        setSideError('Side chat is not available with this agent.')
+        setTimeout(() => setSideError((now) => (now === 'Side chat is not available with this agent.' ? undefined : now)), 5000)
         return
       }
       setSideError(undefined)
@@ -470,7 +470,7 @@ export function Composer(props: {
       return false
     }
     if ((codexSideDraft || claudeSideDraft) && (attachments.length || props.attachmentsLoading)) {
-      setSideError('Send a side question without attachments.')
+      setSideError('Ask in side chat without attachments.')
       return false
     }
     if (codexSideDraft) {
@@ -484,7 +484,7 @@ export function Composer(props: {
       return false
     }
     if (claudeSideDraft && !props.onShowTerminal) {
-      setSideError('Claude Code side questions are available in the terminal.')
+      setSideError('Claude Code side chat is available in the terminal.')
       return false
     }
     if (!anyway && lookForSelector()) return false
@@ -857,14 +857,14 @@ export function Composer(props: {
       {sideError && <div className="composer-note ask" role="alert">{t(sideError)}</div>}
       {mcpOpen && <McpPanel sessionId={session.id} folder={session.cwd} onClose={() => setMcpOpen(false)} />}
       {sideOpen && (
-        <section className="side-question" aria-label={t('Side question')} onKeyDown={(event) => {
+        <section className="side-question" aria-label={t('Side chat')} onKeyDown={(event) => {
           if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
           event.preventDefault()
           event.stopPropagation()
           closeSide()
         }}>
           <header>
-            <strong>{t('Side question')}</strong>
+            <strong>{t('Side chat')}</strong>
             {sideHistory.length > 1 && (
               <span className="side-pager">
                 <button type="button" className="mini" aria-label={t('Previous answer')} title={t('Previous answer')} disabled={sideShownAt <= 0} onClick={() => stepSide(-1)}>‹</button>
@@ -872,12 +872,12 @@ export function Composer(props: {
                 <button type="button" className="mini" aria-label={t('Next answer')} title={t('Next answer')} disabled={sideShownAt >= sideHistory.length - 1} onClick={() => stepSide(1)}>›</button>
               </span>
             )}
-            <button type="button" className="mini" aria-label={t('Close side question')} title={t('Close side question')} onClick={closeSide}>×</button>
+            <button type="button" className="mini" aria-label={t('Close side chat')} title={t('Close side chat')} onClick={closeSide}>×</button>
           </header>
           <form onSubmit={(event) => { event.preventDefault(); void askSide(sideText) }}>
             <textarea
               ref={sideBox}
-              aria-label={t('Ask a side question')}
+              aria-label={t('Ask in side chat')}
               autoFocus
               rows={2}
               maxLength={8000}
@@ -892,7 +892,7 @@ export function Composer(props: {
             />
             <button type="submit" className="primary" disabled={sidePending || !sideText.trim()}>{t('Ask')}</button>
           </form>
-          {sidePending && <p role="status">{t('Answering the side question…')}</p>}
+          {sidePending && <p role="status">{t('Answering in side chat…')}</p>}
           {sidePast && <p className="side-asked">{sidePast.question}</p>}
           {(sidePast || sideReply?.ok) && (() => {
             const shown = sidePast ?? sideHistory[sideHistory.length - 1]
@@ -920,8 +920,8 @@ export function Composer(props: {
           {sideReply && !sideReply.ok && (
             <p role="alert">{t(sideReply.error === 'not-ready'
               ? (session.vendor === 'claude' ? 'Wait for Claude Code to save the conversation, then ask again.' : 'Wait for Codex to save the conversation, then ask again.')
-              : sideReply.error === 'stopped' ? 'The side question stopped.'
-                : 'Could not answer the side question.')}</p>
+              : sideReply.error === 'stopped' ? 'The side chat stopped.'
+                : 'Could not answer in side chat.')}</p>
           )}
         </section>
       )}

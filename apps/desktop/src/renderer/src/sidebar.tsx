@@ -846,18 +846,6 @@ export function Sidebar(props: {
                         return (
                           <Fragment key={s.id}>
                           <li className={startedDepth ? "started-here" : undefined} style={startedDepth ? ({ "--depth": startedDepth } as CSSProperties) : undefined}>
-                            {children.length > 0 && (
-                              <button type="button" className="row-action subagent-toggle" aria-expanded={childrenOpen}
-                                aria-label={t('Subagents for {title}', { title: s.title })} title={t('Subagents for {title}', { title: s.title })}
-                                onClick={() => setFoldedChildren((previous) => {
-                                  const next = new Set(previous)
-                                  if (next.has(s.id)) next.delete(s.id)
-                                  else next.add(s.id)
-                                  return next
-                                })}>
-                                {childrenOpen ? '▾' : '▸'}
-                              </button>
-                            )}
                             <button
                               className={`session ${s.unread ? 'unread' : ''}${s.note ? ' has-note' : ''}${props.shownSessionIds.has(s.id) ? ' open' : ''}${props.focusedSessionId === s.id ? ' focused' : ''}`}
                               data-session-id={s.id}
@@ -914,6 +902,20 @@ export function Sidebar(props: {
                               {/* What its agent says it is doing now (oyakata session note), a line under the name. */}
                               {s.note && <span className="s-note">{s.note}</span>}
                             </button>
+                            {/* At the row's right, not its left: a button before the icon moved the icon and title over
+                                for the sessions that have subagents, so they looked like children of the row above. */}
+                            {children.length > 0 && (
+                              <button type="button" className="row-action subagent-toggle" aria-expanded={childrenOpen}
+                                aria-label={t('Subagents for {title}', { title: s.title })} title={t('Subagents for {title}', { title: s.title })}
+                                onClick={() => setFoldedChildren((previous) => {
+                                  const next = new Set(previous)
+                                  if (next.has(s.id)) next.delete(s.id)
+                                  else next.add(s.id)
+                                  return next
+                                })}>
+                                {childrenOpen ? '▾' : '▸'}
+                              </button>
+                            )}
                             {workItem && (
                               <a className="s-worktree-link" href={workItem.url} target="_blank" rel="noreferrer"
                                 title={workItem.url}

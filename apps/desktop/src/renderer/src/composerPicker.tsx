@@ -79,7 +79,7 @@ export function usePicker(session: Session, text: string, setText: (value: strin
       opensInTerminal: localCodex && c.name === 'status' ? false : c.opensInTerminal,
     }))
     const side: CommandItem[] = session.vendor === 'codex' && !chatTerminal().remote
-      ? [{ name: 'side', description: t('Ask a side question'), kind: 'command' }]
+      ? [{ name: 'side', description: t('Ask in side chat'), kind: 'command' }]
       : []
     const all = [...side, ...builtIn, ...(commands ?? [])].filter((c) => !seen.has(c.name) && seen.add(c.name) && !(chatOnly && c.opensInTerminal))
     // After a space, `/` is for a skill; a command only works at the start of a message.
