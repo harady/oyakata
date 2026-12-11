@@ -54,7 +54,7 @@ const BUILT_IN: Readonly<Record<string, readonly CommandItem[]>> = {
     { name: 'recap', description: 'Generate a one-line session recap now', kind: 'command' },
     // Its answer is shown over the agent's own screen and kept out of the conversation; Claude
     // Code's stream mode has no such command.
-    { name: 'btw', description: 'Ask in side chat without interrupting Claude', kind: 'command', opensInTerminal: true, withWords: true },
+    { name: 'btw', description: 'Ask a side question without interrupting Claude', kind: 'command', opensInTerminal: true, withWords: true },
     { name: 'plan', description: 'Turn on plan mode or view the plan', kind: 'command' },
     { name: 'goal', description: 'Set a goal Claude checks before stopping', kind: 'command' },
     { name: 'fast', description: 'Toggle fast mode', kind: 'command' },

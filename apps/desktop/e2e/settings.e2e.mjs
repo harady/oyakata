@@ -513,7 +513,7 @@ try {
   await page.waitForTimeout(500)
   check('choosing 日本語 is saved', saved().settings.language === 'ja')
   const jaNav = await page.locator('.modal.settings .settings-nav button').allInnerTexts()
-  check('the settings speak Japanese', jaNav.join(',') === '一般,新しいセッション,エージェント,スマホ,ターミナル', jaNav.join(','))
+  check('the settings speak Japanese', jaNav.join(',') === '一般,新しいセッション,エージェント,スマートフォン,ターミナル', jaNav.join(','))
   check('so does the sidebar', (await page.locator('.side-new').innerText()).includes('新しいセッション'))
   check('the page says it is Japanese', (await page.evaluate(() => document.documentElement.lang)) === 'ja')
   await shot('settings-5-japanese.png')

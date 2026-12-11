@@ -470,7 +470,7 @@ export function Composer(props: {
       return false
     }
     if ((codexSideDraft || claudeSideDraft) && (attachments.length || props.attachmentsLoading)) {
-      setSideError('Ask in side chat without attachments.')
+      setSideError('Side chats take text only. Remove attachments, then send it again.')
       return false
     }
     if (codexSideDraft) {
@@ -877,7 +877,8 @@ export function Composer(props: {
           <form onSubmit={(event) => { event.preventDefault(); void askSide(sideText) }}>
             <textarea
               ref={sideBox}
-              aria-label={t('Ask in side chat')}
+              aria-label={t('Ask a side question')}
+              placeholder={t('Ask a side question')}
               autoFocus
               rows={2}
               maxLength={8000}
