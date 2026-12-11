@@ -4,7 +4,7 @@ import { FOR_THE_LOG } from '../../shared/pageLog'
 import { entries, currentPool, composing, typedAfterMail, mailHolds, mailNotTyped, firstMessages, inputFreeAt, lastInputAt, outputAt, looksAfter, inputWithin } from './terminalState'
 import type { MailHold } from './terminalTypes'
 import { replaying, screenLines, claudeCursorAtPromptStart } from './terminalScreen'
-import { sendMessage, SUBMIT_AFTER_MS, MULTILINE_EXTRA_MS, SUBMIT_CHECK_MS, BACKSPACE_KEY, goOnWords } from './terminalSend'
+import { sendMessage, SUBMIT_AFTER_MS, MULTILINE_EXTRA_MS, SUBMIT_CHECK_MS, BACKSPACE_KEY, isGoOnWords } from './terminalSend'
 import { READY_AFTER_QUIET_MS, PROMPT_SETTLE_MS } from './terminalFirstMessage'
 
 /** A message from another session waits this long after anything typed in the terminal. */
@@ -266,6 +266,8 @@ const intoTurnPending = new Set<string>()
 const ownMailInputAt = new Map<string, number>()
 /** Words without their spaces and line breaks: the box wraps and indents what it holds. */
 const squeezed = (text: string) => text.replace(/\s+/g, '')
+/** Whether the box holds one of the requests to go on, as it wraps them. */
+const goOnInBox = (typed: string) => isGoOnWords(typed, (a, b) => squeezed(a) === squeezed(b))
 
 /**
  * Claude Code's box holds words that start as the app's own messages do ("[Oyakata: ...", or the request to go on): a message
@@ -277,7 +279,7 @@ const squeezed = (text: string) => text.replace(/\s+/g, '')
  */
 function leftoverAppWords(sessionId: string, e: NonNullable<ReturnType<typeof entries.get>>, typed: string | null): void {
   const d = e.drawing
-  if (!d || typed === null || !(typed.trimStart().startsWith('[Oyakata:') || squeezed(typed) === squeezed(goOnWords())) || mailHolds.has(sessionId) || intoTurnPending.has(sessionId)) return
+  if (!d || typed === null || !(typed.trimStart().startsWith('[Oyakata:') || goOnInBox(typed)) || mailHolds.has(sessionId) || intoTurnPending.has(sessionId)) return
   const now = Date.now()
   // Its own Enter, and a message it typed itself, are input in the terminal too: only keys after them are someone's.
   if ((lastInputAt.get(sessionId) ?? 0) > Math.max(leftoverEnterAt.get(sessionId) ?? 0, ownMailInputAt.get(sessionId) ?? 0)) {
@@ -342,7 +344,7 @@ function tellDraft(id: string, e: NonNullable<ReturnType<typeof entries.get>>, t
   const facts = [
     `${e.status}`,
     `${typed.length} characters`,
-    typed.trimStart().startsWith('[Oyakata:') ? 'starts as the app\'s own message' : squeezed(typed) === squeezed(goOnWords()) ? 'is the request to go on' : 'not the app\'s own words',
+    typed.trimStart().startsWith('[Oyakata:') ? 'starts as the app\'s own message' : goOnInBox(typed) ? 'is the request to go on' : 'not the app\'s own words',
     `last keys in the terminal ${ago(lastInputAt.get(id))}`,
     `last Enter of the app on a leftover ${ago(leftoverEnterAt.get(id))}`,
     `last message typed by the app ${ago(ownMailInputAt.get(id))}`,

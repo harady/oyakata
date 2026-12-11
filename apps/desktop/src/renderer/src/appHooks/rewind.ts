@@ -1,5 +1,5 @@
 import type { RefObject } from 'react'
-import { forkCodexChat, newId, createInitialState, vendorCommand, vendorEnv, rewindConversation, type AppState, type Session } from '@oyakata/core'
+import { forkClaudeChat, forkCodexChat, newId, createInitialState, vendorCommand, vendorEnv, rewindConversation, type AppState, type Session } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { isCompacting } from '../compacting'
 import { t } from '../i18n'
@@ -21,6 +21,16 @@ export function createRewind(ctx: { stateRef: RefObject<AppState | null>; update
         const title = t('{title} (fork)', { title: session.title })
         if (req.text.trim()) addToChatDraft(id, req.text)
         update((s) => forkCodexChat(s, session.id, title, id, req.beforeTurn)?.state ?? s)
+        return null
+      }
+      if (req.mode === 'fork') {
+        // A copy of the conversation up to before the message, in a new chat beside this one: this one is not touched.
+        if (req.after === null || !session.vendorSessionId) return null
+        const current = stateRef.current
+        if (!current || current.sessions.find((s) => s.id === session.id)?.vendorSessionId !== session.vendorSessionId) return null
+        const id = newId('s')
+        if (req.text.trim()) addToChatDraft(id, req.text)
+        update((s) => forkClaudeChat(s, session.id, t('{title} (fork)', { title: session.title }), id, req.after ?? undefined)?.state ?? s)
         return null
       }
       const moved = rewindConversation({ ...createInitialState(), sessions: [session] }, session.id, req.after).sessions[0]

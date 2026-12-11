@@ -24,3 +24,10 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-chat-title { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .phone-chat-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .phone-chat-body .chat { flex: 1; min-height: 0; }
+.phone-new { flex: none; border: 1px solid var(--line); background: var(--field); color: var(--ink); border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 13px; }
+.phone-new-form { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
+.phone-new-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.phone-new-form select, .phone-new-form textarea { font: inherit; font-size: 16px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.phone-new-form .warn { color: var(--ask); margin: 0; }
+.phone-start { border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-weight: 700; padding: 12px; }
+.phone-start:disabled { opacity: 0.5; }

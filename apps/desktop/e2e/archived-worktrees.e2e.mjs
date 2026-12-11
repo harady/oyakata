@@ -115,7 +115,10 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
 const branches = () => git(repo, 'branch', '--list', 'worktree-*', '--format=%(refname:short)').split('\n').filter(Boolean)
-const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+// Stand-in for GitHub: "done" was merged with the commit it has now; "stale" with an older one (a squash merge leaves its commits in no branch).
+const mergedHeads = join(userData, 'merged-heads.json')
+writeFileSync(mergedHeads, JSON.stringify({ [done.branch]: [git(done.path, 'rev-parse', 'HEAD')], [unselected.branch]: ['0'.repeat(40)] }))
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_E2E_MERGED_HEADS: mergedHeads, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
 const page = await app.firstWindow()
 try {
   await page.waitForSelector('.pane .xterm')
@@ -141,6 +144,9 @@ try {
     await choose('s_unselected').isVisible() && await choose('s_stale').isVisible() && await choose('s_cached_stale').isVisible())
   check('worktrees whose Git index can hide changes are left out of the preview',
     await choose('s_assumed').count() === 0 && await choose('s_skipped').count() === 0)
+  check('the preview says which branch goes with its worktree',
+    await cleanup.getByText('Its pull request was merged: the branch is deleted too.').count() === 1 &&
+    await choose('s_done').locator('xpath=ancestor::label').getByText('the branch is deleted too', { exact: false }).count() === 1)
   const remove = cleanup.getByRole('button', { name: 'Remove selected worktrees' })
   check('preview keeps the checkouts and requires a selection',
     await remove.isDisabled() && [done, unselected, stale].every((worktree) => existsSync(worktree.path)))
@@ -161,11 +167,31 @@ try {
     git(assumed.path, 'ls-files', '-v', 'README.md').startsWith('h ') &&
     git(skipped.path, 'ls-files', '-v', 'README.md').startsWith('S ') &&
     git(cachedStale.path, 'ls-files', '-v', 'README.md').startsWith('h '))
-  check('cleanup keeps the branch and archived session', branches().includes(done.branch) &&
-    JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.some((s) => s.id === 's_done' && s.archived))
+  check('cleanup deletes the branch of a merged pull request and keeps the others', !branches().includes(done.branch) &&
+    branches().includes(unselected.branch) && branches().includes(stale.branch))
+  check('cleanup keeps the archived session', JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.some((s) => s.id === 's_done' && s.archived))
   await cleanup.getByRole('button', { name: 'Refresh' }).click()
   await choose('s_unselected').waitFor()
+  await cleanup.getByText(/^Kept: \d+$/).click()
+  await cleanup.getByText('Recent cleanups', { exact: true }).click()
+  const keptText = await cleanup.locator('.worktree-cleanup-kept').first().innerText()
+  const recordText = await cleanup.locator('.worktree-cleanup-kept').nth(1).innerText()
+  check('old worktrees that are not removed are listed with what keeps them',
+    keptText.includes('Has changes not committed') && keptText.includes('Has commits not pushed to a remote'))
+  check('the last cleanup is listed with what it did',
+    recordText.includes(done.branch) && recordText.includes('Removed') && recordText.includes('Branch deleted') && recordText.includes(stale.branch) && recordText.includes('Kept'))
   check('refresh drops the checkout that now has changes from the candidates', await cleanup.getByRole('checkbox').count() === 1)
+  // The age to list from is chosen in the window: shorter lists what was archived lately, longer lists less.
+  const age = cleanup.getByRole('combobox', { name: 'Archived for at least' })
+  check('the window starts at 30 days', await age.inputValue() === '30' && await choose('s_lately').count() === 0)
+  await age.selectOption('7')
+  await choose('s_lately').waitFor()
+  check('at 7 days a worktree archived 10 days ago is listed too, still clear of what keeps it', await choose('s_unselected').isVisible() && await choose('s_used').count() === 0)
+  await age.selectOption('90')
+  await cleanup.getByText('No archived worktrees are ready to clean up.').waitFor()
+  check('at 90 days the ones archived 40 days ago are not listed', await cleanup.getByRole('checkbox').count() === 0 && existsSync(unselected.path))
+  await age.selectOption('30')
+  await choose('s_unselected').waitFor()
   await cleanup.getByRole('button', { name: 'Close', exact: true }).click()
   await page.evaluate(() => { window.archiveAnswer = false })
   const dirtyRow = page.locator('.sidebar .session', { hasText: 'Dirty worktree' })

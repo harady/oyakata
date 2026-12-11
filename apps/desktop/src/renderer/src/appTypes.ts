@@ -1,10 +1,11 @@
 // Types and names the parts of the app's window share: the sidebar, the panes and their menus.
 import type { PullRequest } from '@oyakata/core'
 
-/** A session being dragged from the sidebar (no pane) or from a pane header. */
+/** A session dragged from the sidebar (no pane), or a tab dragged from a pane header. */
 export interface DragSource {
   sessionId: string
   fromPaneId: string | null
+  pinned?: boolean
 }
 
 export const DRAG_TYPE = 'application/x-oyakata-session'

@@ -78,7 +78,8 @@ import {
 import { defaultPermission } from './agentCheck'
 import { countUsage } from './telemetry'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
-import { lastAnswer, readSession } from './sessionRead'
+import { SendWaits } from './sendWait'
+import { lastAnswer, newAnswerReader, readSession } from './sessionRead'
 
 export interface MailParts {
   /** The app's state, as the main process keeps it. */
@@ -173,6 +174,7 @@ const RESTED_LONG_MS = Number(process.env.OYAKATA_IDLE_COMPACT_MS) > 0 ? Number(
 
 let parts: MailParts | null = null
 const held = new Map<string, Held[]>()
+const sendWaits = new SendWaits()
 /** Sessions being typed into now. */
 const typing = new Set<string>()
 /** Sessions just typed into, until the turn that started ends (`left`: their status has left rest since). */
@@ -212,6 +214,11 @@ let changed = false
  * them to start, rather than counting as lost, until it is too old (see expireLater).
  */
 const waitsForStart = new Set<string>()
+/**
+ * Sessions the session host is restarted under (see mailHostRestarting): ending with it, they start
+ * again, so nothing held for them is lost, and their watchers keep watching.
+ */
+const restarting = new Set<string>()
 let expiry: ReturnType<typeof setTimeout> | undefined
 /** Sessions that refused a message in the middle of a turn: what waits for them goes once the turn is over. */
 const noSteer = new Set<string>()
@@ -465,6 +472,7 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   let answer: () => void = () => {}
   const typedSoon = new Promise<void>((resolve) => (answer = resolve))
   const mail: Held = { id: newMailId(), from: { id: caller.id, title: caller.title }, text: sessionMailText(caller, request.message), at, order: heldOrder++, typed: (steered) => ((typed = steered ? 'mid-turn' : 'at rest'), answer()) }
+  const completion = request.waitSeconds ? sendWaits.open(mail.id, target.id, callerId, request.waitSeconds) : undefined
   queue.push(mail)
   held.set(target.id, queue)
   keep()
@@ -473,6 +481,7 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   // says what happened. Not given into the turn at the first try, it is not tried again soon: the
   // answer comes at once.
   const tried = deliver(target.id).catch(() => false)
+  if (completion) return completion
   const status = p.status(target.id)
   if (compactFirst) {
     mail.toldHeld = true
@@ -518,6 +527,8 @@ function waitingFor(status: SessionStatus | undefined, justTyped: boolean, notNo
  * at rest. Looked at again when its status changes, and a moment later when it could not take it yet.
  */
 async function deliver(sessionId: string): Promise<boolean> {
+  // Ending with the session host, to start again: what is held waits for it (see mailHostRestarted).
+  if (restarting.has(sessionId)) return false
   const p = parts
   const queue = held.get(sessionId)
   // Nothing held, or a compaction asked to go first (`session send --compact`): it may go now; what
@@ -575,6 +586,7 @@ async function deliver(sessionId: string): Promise<boolean> {
     if (startCodex && what === 'taken') noteDelegated()
     answeredLater(sessionId, batch, what)
   }
+  if (receiver) sendWaits.attempting(batch.map((m) => m.id), () => newAnswerReader(receiver, () => parts?.state()?.sessions.find((s) => s.id === sessionId)))
   const result = midTurn || startCodex
     ? await Promise.resolve()
         .then(() => startCodex ? startCodex(sessionId, text, markInFlight, afterAnswer) : p.steer!(sessionId, text, afterAnswer))
@@ -586,6 +598,7 @@ async function deliver(sessionId: string): Promise<boolean> {
           () => 'refused' as const,
         )
   typing.delete(sessionId)
+  if (result === 'refused' || result === 'later') for (const m of batch) sendWaits.retry(m.id)
   if (midTurn || startCodex) {
     for (const m of batch) steering.delete(m)
     // Not taken, it is held as before; otherwise it is taken out of what is held below.
@@ -685,6 +698,7 @@ function settle(sessionId: string, batch: readonly Held[], midTurn: boolean): vo
 /** Each sender told its message was held is told it went in, once for all of its own. */
 function tellWentIn(sessionId: string, batch: readonly Held[]): void {
   countUsage('session_message_delivered', batch.filter((m) => m.from).length)
+  for (const m of batch) sendWaits.taken(m.id)
   const bySender = new Map<string, Held[]>()
   for (const m of batch) if (m.from && m.toldHeld && m.from.id !== sessionId) bySender.set(m.from.id, [...(bySender.get(m.from.id) ?? []), m])
   if (!bySender.size) return
@@ -693,9 +707,10 @@ function tellWentIn(sessionId: string, batch: readonly Held[]): void {
 }
 
 /** Each sender of these is told its message may not have gone in (see sessionMailUnsureText). */
-function tellUnsure(sessionId: string, mails: readonly Pick<Held, 'from' | 'at'>[], why: 'stopped' | 'restarted' | 'left'): void {
+function tellUnsure(sessionId: string, mails: readonly (Pick<Held, 'from' | 'at'> & { id?: string })[], why: 'stopped' | 'restarted' | 'left'): void {
   const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
   for (const m of mails) {
+    if (m.id) sendWaits.failed(m.id)
     if (!m.from || m.from.id === sessionId) continue
     if (why === 'restarted') awaitStart(m.from.id)
     tell(m.from.id, sessionMailUnsureText(target, clockTime(m.at), why))
@@ -729,6 +744,7 @@ function goAgain(sessionId: string, batch: readonly Held[]): void {
   if (going) return
   // Refused while it works: not offered mid-turn again till this turn is over (as one refused at once).
   if (parts?.status(sessionId) === 'working') noSteer.add(sessionId)
+  for (const m of batch) sendWaits.retry(m.id)
   const again = batch.map((m) => ({ id: m.id, ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at, order: m.order, ...(m.toldHeld ? { toldHeld: true } : {}) }))
   held.set(sessionId, [...again, ...(held.get(sessionId) ?? [])].sort((a, b) => a.order - b.order))
   keep()
@@ -753,9 +769,13 @@ function later(sessionId: string, ms: number): void {
 }
 
 /** A session's status changed where it runs: a message held for it may go now, and it may have something to report. */
-export function mailStatusChanged(sessionId: string, status: SessionStatus): void {
+export function mailStatusChanged(sessionId: string, status: SessionStatus, turnFailed?: boolean): void {
   const before = lastStatus.get(sessionId)
   lastStatus.set(sessionId, status)
+  const boundary = sessionReportOf(before, status)
+  if (status === 'exited') sendWaits.stopped(sessionId)
+  else if (turnFailed) sendWaits.boundary(sessionId, 'oyakata: the receiving turn failed or was interrupted')
+  else if (boundary === 'finished') sendWaits.boundary(sessionId)
   // Running again (or ended at once): what waited for it goes as usual.
   if (status !== 'not-started' && waitsForStart.delete(sessionId)) expireLater()
   // A turn over: the next may take a message mid-turn again.
@@ -780,7 +800,7 @@ export function mailStatusChanged(sessionId: string, status: SessionStatus): voi
   if (held.has(sessionId) || compactions.has(sessionId)) void deliver(sessionId)
   const to = reports.get(sessionId)
   const watchers = watches.get(sessionId)
-  const what = to || watchers ? sessionReportOf(before, status) : null
+  const what = to || watchers ? boundary : null
   if (!what) return
   if (to) void report(sessionId, to, what, 'started')
   // Each watcher once, then let go; one told already as its starter is not told twice.
@@ -844,7 +864,7 @@ function tell(to: string, text: string): void {
   const receiver = parts?.state()?.sessions.find((s) => s.id === to)
   const status = parts?.status(to)
   if (!receiver || receiver.vendor === 'shell' || going) return
-  if (!waitsForStart.has(to) && (status === undefined || status === 'exited' || parts?.agentEnded(to))) return
+  if (!waitsForStart.has(to) && !restarting.has(to) && (status === undefined || status === 'exited' || parts?.agentEnded(to))) return
   held.set(to, [...(held.get(to) ?? []), { id: newMailId(), text, at: Date.now(), order: heldOrder++ }])
   keep()
   void deliver(to)
@@ -854,6 +874,7 @@ function tell(to: string, text: string): void {
 export function mailSessionStopped(sessionId: string): void {
   // The app going stops them all (the session host left running, or ended): nothing is lost by it.
   if (going) return
+  sendWaits.stopped(sessionId)
   started.delete(sessionId)
   lastStatus.delete(sessionId)
   compactingNow.delete(sessionId)
@@ -861,10 +882,16 @@ export function mailSessionStopped(sessionId: string): void {
   justCompacted.delete(sessionId)
   clearTimeout(resting.get(sessionId)?.timer)
   resting.delete(sessionId)
-  waitsForStart.delete(sessionId)
   noSteer.delete(sessionId)
   steerLater.delete(sessionId)
   letGo(sessionId)
+  // Ended with the session host, to start again: it goes on watched, and what is held waits for it.
+  // A compaction asked of it is not: it would go to a conversation started over.
+  if (restarting.has(sessionId)) {
+    if (!typing.has(sessionId)) compactionLost(sessionId)
+    return
+  }
+  waitsForStart.delete(sessionId)
   // It will not finish a turn now: its watchers are told so and let go, and what it watched is let go.
   const watchers = watches.get(sessionId)
   watches.delete(sessionId)
@@ -875,10 +902,30 @@ export function mailSessionStopped(sessionId: string): void {
   if (!typing.has(sessionId)) compactionLost(sessionId)
 }
 
+/** The session host is about to be restarted, ending these sessions, which start again (see restarting). */
+export function mailHostRestarting(sessionIds: readonly string[]): void {
+  for (const id of sessionIds) restarting.add(id)
+}
+
+/**
+ * The session host was restarted: what is held for the sessions it ran waits for each to start
+ * again, as after the app restarts (dropped, its senders told, once over an hour old).
+ */
+export function mailHostRestarted(): void {
+  const ran = [...restarting]
+  restarting.clear()
+  if (going) return
+  for (const id of ran) if (held.has(id)) waitsForStart.add(id)
+  expireLater()
+  // One started again already goes on as usual; the others wait to.
+  for (const id of ran) if (held.has(id)) void deliver(id)
+}
+
 /** Drops what was held for a session that stopped, and tells each sender, the same way. */
 function lost(sessionId: string): void {
   if (going) return
   const queue = held.get(sessionId) ?? []
+  for (const m of queue) sendWaits.failed(m.id)
   countUsage('message_delivery', queue.filter((m) => m.from).length)
   held.delete(sessionId)
   keep()
@@ -1090,6 +1137,7 @@ async function readAllKept(file: string): Promise<{ files: unknown[]; sides: str
 export function keepMailForNextStart(): void {
   if (going) return
   going = true
+  sendWaits.stopped()
   for (const timer of timers.values()) clearTimeout(timer)
   timers.clear()
   clearTimeout(expiry)

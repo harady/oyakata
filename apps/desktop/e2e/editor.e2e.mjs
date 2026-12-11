@@ -185,8 +185,10 @@ try {
   }
   const drawing = page.locator('.pane .file-editor .view-lines')
   const editorUses = (font) => until(page, () => drawing.evaluate((el, expected) => getComputedStyle(el).fontFamily.includes(expected), font))
+  await settings.getByRole('button', { name: 'Terminal', exact: true }).click()
   await changeFont('Terminal font', 'Consolas')
   check('an unset editor font follows the terminal font', await editorUses('Consolas'))
+  await settings.getByRole('button', { name: 'General', exact: true }).click()
   await changeFont('Editor font', 'Courier New')
   check('an open editor applies its own font immediately', await editorUses('Courier New'))
   await settings.locator('[data-setting="editor-font"]').getByRole('button', { name: 'Reset' }).click()
@@ -341,7 +343,7 @@ try {
     return { gap: Math.round((tab.right - x.right) * 10) / 10, width: Math.round(tab.width * 10) / 10 }
   })
   check('a short-named file tab puts its close button at the right edge',
-    fileTabBox.width >= 143 && fileTabBox.width <= 301 && fileTabBox.gap >= 4 && fileTabBox.gap <= 10,
+    fileTabBox.width >= 88 && fileTabBox.width <= 221 && fileTabBox.gap >= 4 && fileTabBox.gap <= 10,
     JSON.stringify(fileTabBox))
   check('and closes the palette', (await palette.count()) === 0)
   await until(page, async () => (await editorText()).includes('export const a = 1'))

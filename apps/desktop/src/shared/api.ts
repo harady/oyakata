@@ -1,8 +1,9 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PullRequestCheck } from '@oyakata/core'
-import type { GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestToMerge, ShortcutKeyChoices, SystemRoom } from '@oyakata/core'
+import type { LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
+import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PullRequestCheck } from '@oyakata/core'
+import type { AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ShortcutKeyChoices, SystemRoom } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 import type { ChatOutline } from './chatOutline'
 
@@ -28,6 +29,9 @@ export interface SessionResourcesSnapshot {
   room: SystemRoom | null
   processes: { id: string; pid: number }[]
 }
+
+/** The session host restarted (how many sessions it ran, each starting again), or why it was not. */
+export type HostRestartReply = { ok: true; sessions: number } | { ok: false; error: string }
 
 export const TERMINAL_WINDOW_PREFIX = 'oyakata-terminal:'
 
@@ -156,6 +160,27 @@ export interface ArchivedWorktreeCandidate {
   branch: string
   path: string
   head: string
+  /** Its pull request was merged with this very commit: the local branch goes with the worktree. */
+  dropsBranch?: boolean
+}
+
+/** An archived worktree that is old enough to clean up but is kept, and what keeps it. */
+export interface KeptArchivedWorktree {
+  id: string
+  title: string
+  branch: string
+  path: string
+  reason: 'changes' | 'unpushed' | 'moved' | 'other'
+}
+
+/** One worktree a manual cleanup removed, or tried to and kept. */
+export interface WorktreeCleanupRecord {
+  at: number
+  title: string
+  branch: string
+  removed: boolean
+  /** The local branch was deleted too (its pull request was merged). */
+  branchDeleted?: boolean
 }
 
 /**
@@ -342,6 +367,11 @@ export interface FolderTextSearch {
 
 export type PullRequestStateReply = { ok: true; pullRequest: PullRequest } | { ok: false; error: string }
 /** A pull request as it stands for merging, and the account the merge would be made as. */
+/** A pull request's commits or files, as read for its view; `more` when there are more than were read. */
+export type PullRequestPartsReply =
+  | { ok: true; part: 'commits'; commits: PullRequestCommit[]; more: boolean }
+  | { ok: true; part: 'files'; files: PullRequestFile[]; more: boolean }
+  | { ok: false; error: string }
 export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login: string } | { ok: false; error: string }
 /** Who has been asked to review a pull request, and who else could be. */
 export type PullRequestReviewers = { ok: true; requested: string[]; candidates: string[]; login: string } | { ok: false; error: string }
@@ -374,6 +404,14 @@ export interface CodexSideQuestion {
   question: string
 }
 
+export interface ClaudeSideQuestion {
+  id: string
+  sessionId: string
+  conversationId: string
+  model?: string
+  question: string
+}
+
 export type CodexSideReply =
   | { ok: true; answer: string }
   | { ok: false; error: 'not-ready' | 'busy' | 'stopped' | 'failed' }
@@ -393,6 +431,9 @@ export interface PullRequestReviewComment {
   body: string
   author: string
   reactions: number
+  /** GitHub's author_association of the author, and whether the author is a bot (a GitHub App). */
+  association?: string
+  bot?: boolean
 }
 export type ReviewCommentWrite = { id: number; login: string; url: string } & (
   { kind: 'reply'; body: string } | { kind: 'reaction'; reaction: typeof GITHUB_REACTIONS[number] }
@@ -407,6 +448,8 @@ export interface ChangesPublishState {
   github?: string
 }
 export interface PullRequestDraft { login: string; base: string; title: string; body: string }
+/** A drafted commit message (`message`) or pull request text (`title`, `body`), for the person to edit. */
+export type ChangesTextDraftResult = { ok: true; message?: string; title?: string; body?: string } | { ok: false; error: string }
 export type PullRequestDraftResult = { ok: true; draft: PullRequestDraft } | { ok: false; error: string }
 /** `detail` is Git's own lines about a failure, shown under the app's sentence. */
 export type PublishResult = { ok: true; url?: string } | { ok: false; error: string; detail?: string }
@@ -419,6 +462,14 @@ export interface ProjectTools {
   plugins: { name: string; enabled: boolean }[]
 }
 
+/** A server of `claude mcp list`; `project` is declared in the folder's .mcp.json, and `off` is turned off there for this person. */
+export interface McpServerInfo extends McpServerRow { project: boolean; off: boolean }
+export type McpListResult = { ok: true; servers: McpServerInfo[] } | { ok: false; error: string }
+/** `error` is the CLI's own last words, empty when the request was not fit to run. */
+export type StreamMcpOp = { kind: 'status' } | { kind: 'reconnect'; name: string } | { kind: 'toggle'; name: string; enabled: boolean }
+export type StreamMcpResult = { ok: true; servers: LiveMcpServer[] } | { ok: false; error: string }
+export type McpResult = { ok: true } | { ok: false; error: string }
+
 export interface MemorySnapshot {
   freeBytes: number
   totalBytes: number
@@ -427,6 +478,19 @@ export interface MemorySnapshot {
 
 export interface OyakataApi {
   projectTools(folder: string): Promise<ProjectTools | null>
+  /** Claude Code's MCP servers in a folder, as its own `claude mcp list` reports them (it checks each one). */
+  mcpList(folder: string): Promise<McpListResult>
+  mcpAdd(folder: string, request: McpAddRequest): Promise<McpResult>
+  mcpRemove(folder: string, name: string, scope?: McpScope): Promise<McpResult>
+  /** Opens the CLI's own sign-in for a server (it may open the browser) and waits for it to end. */
+  mcpLogin(folder: string, name: string): Promise<McpResult>
+  mcpLogout(folder: string, name: string): Promise<McpResult>
+  mcpSwitch(folder: string, name: string, enabled: boolean): Promise<McpResult>
+  /**
+   * A running Claude chat's MCP servers as it has them now, after the change if one is asked for:
+   * reconnect one, or turn one on or off. The answer is the chat's own.
+   */
+  streamMcp(sessionId: string, op: StreamMcpOp): Promise<StreamMcpResult>
   memorySnapshot(): Promise<MemorySnapshot>
   platform: string
   /** An automated test drives this window (it is hidden, and counts as the one in front). */
@@ -483,6 +547,16 @@ export interface OyakataApi {
   /** Every running session's status (each told as it changes with onAgentStatus). */
   agentStatuses(): Promise<[string, SessionStatus][]>
   sessionResources(): Promise<SessionResourcesSnapshot>
+  /**
+   * Restarts the session host, for one that has stuck: every session it runs ends, and starts again
+   * on a new one, its conversation continued (see onHostRestarted). Resolves once the new one runs.
+   */
+  restartSessionHost(): Promise<HostRestartReply>
+  /**
+   * The session host was restarted: the sessions this window is to start again (those whose
+   * terminal it looked after), and of them those cut off in the middle of a turn, to ask to go on.
+   */
+  onHostRestarted(listener: (sessionIds: string[], working: string[]) => void): () => void
   /** Opens or closes the phone's page (see MobileStatus). */
   mobileOpen(open: boolean): Promise<MobileStatus>
   /**
@@ -546,6 +620,8 @@ export interface OyakataApi {
    */
   openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor' | `editor:${string}`): Promise<string>
   sessionPdfUrl(path: string, cwd?: string): Promise<string | null>
+  openMedia(path: string, cwd?: string): Promise<string | null>
+  closeMedia(url: string): void
   /** The code editors installed here (VS Code, Cursor, …), in the order they are offered. */
   editors(): Promise<{ id: string; label: string }[]>
   /** Opens an image a tool gave (its `oyakata-image:` address) in the program the system picks; resolves to why it could not, or ''. */
@@ -583,6 +659,8 @@ export interface OyakataApi {
   previewChangesPullRequest(folder: string, revision: string): Promise<PullRequestDraftResult>
   /** Create the pull request shown in the draft, for the pushed branch. */
   publishChangesPullRequest(folder: string, revision: string, draft: PullRequestDraft): Promise<PublishResult>
+  /** Ask the session's agent (Claude Code) to draft a commit message or a pull request's text from the changes. */
+  draftChangesText(folder: string, revision: string, kind: 'commit' | 'pr', sessionId: string, base?: string): Promise<ChangesTextDraftResult>
   /** Discard a file's uncommitted changes. */
   discardChangeFile(folder: string, path: string, untracked: boolean): Promise<OperationResult>
   gitOperation(folder: string): Promise<GitOperation | null>
@@ -629,11 +707,18 @@ export interface OyakataApi {
   pullRequestReviewActor(root: string, number: number): Promise<{ ok: true; login: string } | { ok: false; error: string }>
   writePullRequestReviewComment(root: string, number: number, request: ReviewCommentWrite): Promise<{ ok: true } | { ok: false; error: string }>
   pullRequestActivity(root: string, number: number): Promise<{ ok: true; activity: PullRequestActivity } | { ok: false; error: string }>
+  /** A pull request's commits or the files it changes (with their diffs), read when its view shows them. */
+  pullRequestParts(root: string, number: number, part: 'commits' | 'files'): Promise<PullRequestPartsReply>
   changePullRequestState(root: string, branch: string, confirmedUrl: string, state: 'open' | 'closed'): Promise<PullRequestStateReply>
   /** The branch's pull request as it stands for merging (read when the person opens the merge). */
   pullRequestMergeView(root: string, branch: string, confirmedUrl: string): Promise<PullRequestMergeView>
   /** Merges the branch's pull request, only if its head is still the commit the person saw. The branch is kept. */
   mergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod, head: string): Promise<PullRequestStateReply>
+  /**
+   * Turns GitHub's auto-merge on (merged this way once checks and reviews allow, only while its
+   * head is the commit the person saw) or off (method null) for the branch's pull request.
+   */
+  autoMergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod | null, head: string): Promise<PullRequestStateReply>
   pullRequestReviewers(root: string, branch: string, confirmedUrl: string): Promise<PullRequestReviewers>
   /** Asks these people to review the branch's pull request; who is asked now, or why not. */
   requestPullRequestReviewers(root: string, branch: string, confirmedUrl: string, logins: string[]): Promise<{ ok: true; requested: string[] } | { ok: false; error: string }>
@@ -680,7 +765,9 @@ export interface OyakataApi {
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
   archivedWorktreeCandidates(): Promise<ArchivedWorktreeCandidate[]>
-  cleanArchivedWorktree(id: string, head: string): Promise<boolean>
+  cleanArchivedWorktree(id: string, head: string, days?: number): Promise<boolean>
+  /** The worktrees ready to clean up, those kept with the reason, and what earlier cleanups did. */
+  archivedWorktreeReport(days?: number): Promise<{ ready: ArchivedWorktreeCandidate[]; kept: KeptArchivedWorktree[]; records: WorktreeCleanupRecord[] }>
   worktreeHasChanges(root: string, path: string): Promise<boolean>
   /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
   makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }>
@@ -814,6 +901,12 @@ export interface OyakataApi {
   /** The sessions shown as a chat now; Codex's questions are held only for these. */
   setChatsShown(sessionIds: string[]): void
   onApprovalRequest(listener: (request: ApprovalRequest) => void): () => void
+  /** The cards an agent's request for a secret shows (see main/secrets.ts). The value is only ever given to `answerSecret`. */
+  pendingSecrets(): Promise<SecretRequest[]>
+  /** The value the person typed, or null to decline. */
+  answerSecret(id: string, value: string | null): Promise<boolean>
+  onSecretRequest(listener: (request: SecretRequest) => void): () => void
+  onSecretCleared(listener: (id: string, sessionId: string) => void): () => void
   onApprovalCleared(listener: (id: string, sessionId: string) => void): () => void
   spawn(req: SpawnRequest): Promise<SpawnReply>
   /** Whether a session host left running when the app last went runs this session's terminal still. */
@@ -842,10 +935,16 @@ export interface OyakataApi {
   streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): Promise<boolean>
   codexSideQuestion(req: CodexSideQuestion): Promise<CodexSideReply>
   cancelCodexSideQuestion(sessionId: string, id: string): void
+  claudeSideQuestion(req: ClaudeSideQuestion): Promise<CodexSideReply>
   codexPlanMode(sessionId: string, toggle?: boolean): Promise<{ enabled: boolean; error?: string }>
   codexFollowUps(sessionId: string): Promise<CodexFollowUp[]>
   editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): Promise<boolean>
   onCodexFollowUps(listener: (sessionId: string, entries: CodexFollowUp[]) => void): () => void
+  /** A chat-only Codex session's goal (/goal); null with none, or while it does not run. */
+  codexGoal(sessionId: string): Promise<AgentGoal | null>
+  /** Changes it: resolves to why it could not, or undefined once Codex took it. */
+  changeCodexGoal(sessionId: string, change: CodexGoalChange): Promise<string | undefined>
+  onCodexGoal(listener: (sessionId: string, goal: AgentGoal | null) => void): () => void
   codexTurnDiff(sessionId: string): Promise<CodexTurnDiff | null>
   onCodexTurnDiff(listener: (sessionId: string) => void): () => void
   /** Stops a stream-mode session's turn. */

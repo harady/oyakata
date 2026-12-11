@@ -35,6 +35,7 @@ import {
   type SetupStep,
 } from '@oyakata/core'
 import * as terminals from './terminalPool'
+import { PaneTabStrip, sharedTitlePrefixes } from './paneTabStrip'
 import { SessionOptionsChips } from './agents'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark } from './agentMark'
@@ -50,7 +51,7 @@ import { ScheduledPage } from './scheduled'
 import { matchAppShortcut } from './shortcutChoices'
 import { SignInBar } from './signIn'
 import { WorktreeSetupBar } from './worktreeSetupBar'
-import { ClockIcon, TabStatus } from './badges'
+import { ClockIcon, PinIcon, TabStatus } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { showsChat } from './appHelpers'
 import { Divider } from './chrome'
@@ -123,6 +124,7 @@ type PaneProps = {
   onRename: (session: Session, title: string) => void
   onToggleChatPin: (sessionId: string) => void
   onActivate: (paneId: string, sessionId: string) => void
+  onPinTab: (paneId: string, id: string, pinned: boolean) => void
   onCloseTab: (paneId: string, sessionId: string) => void
   onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => void
   /** The terminal being searched, and how many times Ctrl+F asked (to give the box the keyboard again). */
@@ -168,6 +170,8 @@ export function LayoutView(props: PaneProps & { node: LayoutNode }) {
         session={session}
         commandPreviews={session && showsChat(session) ? props.commandPreviewsFor(session.id, node.id) : null}
         tabIds={tabIds}
+        pinnedTabs={node.pinnedTabs ?? []}
+        onPinTab={(id, pinned) => props.onPinTab(node.id, id, pinned)}
         shownFile={node.sessionId && (isFileTab(node.sessionId) || isHtmlPreviewTab(node.sessionId)) ? node.sessionId : null}
         shownPage={node.sessionId && isWebTab(node.sessionId) && props.pagesById.has(webTabPage(node.sessionId)) ? node.sessionId : null}
         shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
@@ -411,6 +415,8 @@ export function Pane(props: {
   onMoveFolder: (session: Session) => void
   /** Every tab's ID in order: sessions and files (see isFileTab). */
   tabIds: string[]
+  pinnedTabs: string[]
+  onPinTab: (id: string, pinned: boolean) => void
   /** The file shown, when the shown tab is one. */
   shownFile: string | null
   /** The page of the app's browser shown (its tab's ID), when the shown tab is one. */
@@ -454,14 +460,11 @@ export function Pane(props: {
   const auxiliaryIndex = auxiliaryTab ? props.tabIds.indexOf(auxiliaryTab) : -1
   const { session } = props
   const tabById = new Map(props.tabs.map((tab) => [tab.id, tab]))
+  const titlePrefixes = sharedTitlePrefixes(props.tabs.filter(tab => !tab.draft).map(tab => tab.title))
   // The tab shown: a session's, a file's, or a page's.
   const shownFile = props.shownFile
   const shownPage = props.shownPage
   const shownTab = shownFile ?? shownPage ?? (props.shownScheduled ? SCHEDULED_TAB : null) ?? session?.id ?? null
-  // With more tabs than the row holds it scrolls sideways; the one shown stays in view.
-  useEffect(() => {
-    headRef.current?.querySelector('.tab[aria-selected="true"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-  }, [shownTab, props.tabIds.length])
   // Two or more tabs: one of them can be dragged to an edge of this same pane to split it off.
   const tabbed = props.tabIds.length > 1
   // The New session page: nothing runs until it is started.
@@ -513,13 +516,18 @@ export function Pane(props: {
     props.onDragStart({ sessionId, fromPaneId: props.paneId })
   }
   // The tab row (or the single header) takes drops as a new tab at the pointer.
+  const dropIndex = (e: ReactDragEvent<HTMLElement>) => {
+    const at = tabIndexAt(e, props.tabIds.length)
+    const boundary = props.pinnedTabs.length
+    return props.drag?.pinned ? Math.min(boundary, at) : Math.max(boundary, at)
+  }
   const rowDrop = {
     onDragOver: (e: ReactDragEvent<HTMLElement>) => {
       if (!props.drag) return
       e.preventDefault()
       e.stopPropagation()
       e.dataTransfer.dropEffect = 'move'
-      const at = tabIndexAt(e, props.tabIds.length)
+      const at = dropIndex(e)
       if (at !== tabDropAt) setTabDropAt(at)
     },
     onDragLeave: () => setTabDropAt(null),
@@ -527,12 +535,13 @@ export function Pane(props: {
       if (!props.drag) return
       e.preventDefault()
       e.stopPropagation()
-      props.onTabDrop(tabIndexAt(e, props.tabIds.length))
+      props.onTabDrop(dropIndex(e))
       setTabDropAt(null)
     },
   }
   // The ＋ sits right after the tabs (or among the buttons of an empty pane).
   const paneMenuEvents = (tab: string | null) => ({
+    ...(tab ? { draggable: true, onDragStart: (e: ReactDragEvent<HTMLElement>) => startDrag(e, tab), onDragEnd: props.onDragEnd } : {}),
     onContextMenu: (e: ReactMouseEvent<HTMLElement>) => {
       e.preventDefault()
       e.stopPropagation()
@@ -609,17 +618,7 @@ export function Pane(props: {
           <path d="M7 1.5v2.5h2.5" fill="none" stroke="currentColor" />
         </svg>
         <span className="tab-title">{name}</span>
-        <button
-          className="tab-x"
-          aria-label={t('Close tab {title}', { title: name })}
-          title={t('Close')}
-          onClick={(e) => {
-            e.stopPropagation()
-            props.onCloseTab(id)
-          }}
-        >
-          ×
-        </button>
+        <TabEnd pinned={props.pinnedTabs.includes(id)} title={name} onClose={() => props.onCloseTab(id)} />
       </div>
     )
   }
@@ -631,6 +630,7 @@ export function Pane(props: {
       id={id}
       page={props.pagesById.get(webTabPage(id))}
       on={id === shownTab}
+      pinned={props.pinnedTabs.includes(id)}
       dropBefore={tabDropAt === i}
       onActivate={() => props.onActivate(id)}
       onClose={() => props.onCloseTab(id)}
@@ -660,17 +660,7 @@ export function Pane(props: {
       >
         <ClockIcon className="file-tab-icon" />
         <span className="tab-title">{t('Scheduled')}</span>
-        <button
-          className="tab-x"
-          aria-label={t('Close tab {title}', { title: t('Scheduled') })}
-          title={t('Close')}
-          onClick={(e) => {
-            e.stopPropagation()
-            props.onCloseTab(id)
-          }}
-        >
-          ×
-        </button>
+        <TabEnd pinned={props.pinnedTabs.includes(id)} title={t('Scheduled')} onClose={() => props.onCloseTab(id)} />
       </div>
     )
   }
@@ -685,6 +675,15 @@ export function Pane(props: {
     const st = props.statusOf(tab.id)
     const on = tab.id === shownTab
     const renameFromTitle = on && !tab.draft && tab.vendor === 'claude' && showsChat(tab)
+    const prefix = !tab.draft && titlePrefixes.get(tab.title)
+    const label = prefix ? (
+      <span className="tab-name">
+        <span className="tab-name-full">{tab.title}</span>
+        <span className="tab-name-parts" aria-hidden="true" data-prefix={tab.title.slice(0, prefix)}>
+          <span className="tab-name-rest" data-text={tab.title.slice(prefix)} />
+        </span>
+      </span>
+    ) : tab.draft ? t('New session') : tab.title
     return (
       <div
         key={tab.id}
@@ -764,32 +763,25 @@ export function Pane(props: {
           <button
             type="button"
             className="tab-title tab-rename"
-            title={t('Rename…')}
+            title={`${tab.title}\n${t('Rename…')}`}
             onClick={(e) => {
               e.stopPropagation()
               setRenaming(tab.id)
             }}
           >
-            {tab.title}
+            {label}
           </button>
         ) : (
-          <span className="tab-title">{tab.draft ? t('New session') : tab.title}</span>
+          <span className="tab-title">{label}</span>
         )}
         <TabStatus status={st} />
-        <button
-          className="tab-x"
-          aria-label={t('Close tab {title}', { title: tab.title })}
-          title={t('Close this tab (the session keeps running)')}
-          onClick={(e) => {
-            e.stopPropagation()
-            props.onCloseTab(tab.id)
-          }}
-        >
-          ×
-        </button>
+        <TabEnd pinned={props.pinnedTabs.includes(tab.id)} title={tab.title} onClose={() => props.onCloseTab(tab.id)} hint={t('Close this tab (the session keeps running)')} />
       </div>
     )
   }
+
+  const tabStrip = <PaneTabStrip ids={props.tabIds} selected={shownTab} renderTab={renderTab}
+    end={<div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}`}>{newButton}</div>} />
 
   return (
     <section
@@ -818,6 +810,7 @@ export function Pane(props: {
       {moreMenu && <PaneActionsMenu target={moreMenu} label={t('Pane options')} onClose={closeMoreMenu} actions={moreActions} />}
       {paneMenu && auxiliaryTab && auxiliaryIndex >= 0 && <PaneActionsMenu target={paneMenu} label={t('Tab actions')} onClose={closePaneMenu}
         actions={[
+          { label: t(props.pinnedTabs.includes(auxiliaryTab) ? 'Unpin tab' : 'Pin tab'), run: () => props.onPinTab(auxiliaryTab, !props.pinnedTabs.includes(auxiliaryTab)) },
           { label: t('Close tab'), run: () => props.onCloseTab(auxiliaryTab) },
           ...(auxiliaryIndex > 0 ? [{ label: t('Close tabs to the left'), run: () => props.onCloseTabsBeside(auxiliaryTab, 'left') }] : []),
           ...(auxiliaryIndex < props.tabIds.length - 1 ? [{ label: t('Close tabs to the right'), run: () => props.onCloseTabsBeside(auxiliaryTab, 'right') }] : []),
@@ -833,9 +826,12 @@ export function Pane(props: {
           }}
           onContinueIn={(form) => props.onContinueIn(menuSession, form)}
           onQuickCommands={menuSession.draft || !menuSession.cwd ? undefined : () => props.onQuickCommands(menuSession.id, tabMenu)}
+          onResetTerminal={!menuSession.draft && (menuSession.view ?? 'terminal') === 'terminal' && terminals.canResetTerminal(menuSession.id) ? () => terminals.resetTerminal(menuSession.id) : undefined}
           onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
           onOpenTerminalWindow={menuSession.id === shownId && terminals.canOpenTerminalWindow(menuSession.id) ? () => terminals.openTerminalWindow(menuSession) : undefined}
           onOpenShell={menuSession.draft || !menuSession.cwd ? undefined : (side) => props.onOpenShell(menuSession.id, side)}
+          pinned={props.pinnedTabs.includes(menuSession.id)}
+          onTogglePin={() => props.onPinTab(menuSession.id, !props.pinnedTabs.includes(menuSession.id))}
           onCloseTab={() => props.onCloseTab(menuSession.id)}
           onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
           onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
@@ -851,10 +847,7 @@ export function Pane(props: {
       {shownFile || shownPage || props.shownScheduled ? (
         <>
           <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
-            <div className="tab-row" role="tablist" aria-label={t('Sessions in this pane')}>
-              {props.tabIds.map(renderTab)}
-              <div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}`}>{newButton}</div>
-            </div>
+            {tabStrip}
             {shownFile && !isHtmlPreviewTab(shownFile) && <div ref={setFileTools} />}
             {paneButtons}
           </header>
@@ -895,12 +888,7 @@ export function Pane(props: {
         <>
           {/* Tabs even for one session: each says by its mark which agent it runs. */}
           <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
-            <div className="tab-row" role="tablist" aria-label={t('Sessions in this pane')}>
-                {props.tabIds.map(renderTab)}
-                <div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}`}>
-                  {newButton}
-                </div>
-            </div>
+            {tabStrip}
             {isDraft && (
               <button className="mini" title={t('Close the New session page')} onClick={() => props.draft.onDraftCancel(session)}>
                 {t('Cancel')}
@@ -1098,8 +1086,14 @@ function tabIndexAt(e: ReactDragEvent<HTMLElement>, count: number): number {
   return tabs.length
 }
 
+function TabEnd({ pinned, title, hint, onClose }: { pinned: boolean; title: string; hint?: string; onClose: () => void }) {
+  if (pinned) return <PinIcon />
+  return <button className="tab-x" aria-label={t('Close tab {title}', { title })} title={hint ?? t('Close')}
+    onClick={(e) => { e.stopPropagation(); onClose() }}>×</button>
+}
+
 /** A page's tab: a globe, and its title as the page says. */
-function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; dropBefore: boolean; onActivate: () => void; onClose: () => void; menuEvents: Pick<React.HTMLAttributes<HTMLDivElement>, 'onContextMenu' | 'onKeyDown'> }) {
+function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; pinned: boolean; dropBefore: boolean; onActivate: () => void; onClose: () => void; menuEvents: Pick<React.HTMLAttributes<HTMLDivElement>, 'onContextMenu' | 'onKeyDown'> }) {
   const title = usePageTabTitle(props.page)
   return (
     <div
@@ -1107,7 +1101,7 @@ function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean
       aria-selected={props.on}
       tabIndex={props.on ? 0 : -1}
       className={`tab web-tab ${props.on ? 'on' : ''} ${props.dropBefore ? 'drop-before' : ''}`}
-      title={props.page?.url || title}
+      title={props.page?.url && props.page.url !== title ? `${title}\n${props.page.url}` : title}
       onClick={props.onActivate}
       {...props.menuEvents}
       onMouseDown={(e) => {
@@ -1123,17 +1117,7 @@ function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean
         <path d="M1.5 6h9M6 1.5c-1.6 1.4-1.6 7.6 0 9M6 1.5c1.6 1.4 1.6 7.6 0 9" fill="none" stroke="currentColor" />
       </svg>
       <span className="tab-title">{title}</span>
-      <button
-        className="tab-x"
-        aria-label={t('Close tab {title}', { title })}
-        title={t('Close')}
-        onClick={(e) => {
-          e.stopPropagation()
-          props.onClose()
-        }}
-      >
-        ×
-      </button>
+      <TabEnd pinned={props.pinned} title={title} onClose={props.onClose} />
     </div>
   )
 }

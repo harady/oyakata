@@ -6,6 +6,7 @@ import { startProfile } from './debugProfile'
 import { registerIpc } from './ipc/appIpc'
 import { mobilePort } from './mainContext'
 import { CHAT_IMAGE_SCHEME, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
+import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync, statSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
@@ -20,6 +21,8 @@ import {
   sessionOfConversation,
   parseState,
   mobileSnapshot,
+  mobileStartFolder,
+  PHONE_START_TASK_ID,
   type MobileSnapshot,
   type MailNotNow,
   type AppState,
@@ -40,6 +43,7 @@ import { DraftAttachments } from './draftAttachments'
 import { actInWindow, INTO_TURN_ACT_MS, phoneAct, startScheduledRun } from './pageActs'
 import { unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
+import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
@@ -200,7 +204,7 @@ function testTailscaleState(): TailscaleState {
 /** What a phone is shown: the sessions as the state has them, with their status here. */
 function phoneSnapshot(): MobileSnapshot {
   const state = parseState(appState())
-  if (!state) return { sessions: [], language: ui.language }
+  if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] } }
   return mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language)
 }
 
@@ -243,7 +247,11 @@ function ptyFolder(): string {
 }
 
 // The chat's images are served by the app (see chatImages.ts); a scheme of its own must be named before the app is ready.
-protocol.registerSchemesAsPrivileged([{ scheme: HTML_SCHEME, privileges: { standard: true, secure: true } }, { scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } }])
+protocol.registerSchemesAsPrivileged([
+  { scheme: HTML_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } },
+  { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
+])
 
 
 const resumeRequests: (string | null)[] = launchResume ? [launchResume.id] : []
@@ -397,6 +405,7 @@ app.whenReady().then(async () => {
             : !session.chatOnly
           return { folder: sessionFolders.get(id) ?? session.cwd, terminal }
         }),
+        holdSecret,
       ),
   }
   startSessionMail(
@@ -451,7 +460,7 @@ app.whenReady().then(async () => {
     send('agent:status', id, status.status, status.source)
     noteWorking(id, status.status)
     noteStatus(id, before, status.status)
-    mailStatusChanged(id, status.status)
+    mailStatusChanged(id, status.status, status.turnFailed)
   })
   hookSetup.grokHook = hookHandlers.event
   removeOldGrokHooks()
@@ -461,6 +470,23 @@ app.whenReady().then(async () => {
   } catch (err) {
     console.error('Could not install the oyakata command:', err)
   }
+  setupSecrets(() => join(app.getPath('userData'), 'secrets'), {
+    // The session is the person's turn while the card is open, as with a question: marked in the
+    // sidebar and tabs, and given back the status it had when the card goes.
+    request: (request) => {
+      send('secret:request', request)
+      const before = statuses.get(request.sessionId)?.status ?? 'working'
+      send('agent:status', request.sessionId, 'needs-approval', 'hooks')
+      noteStatus(request.sessionId, before, 'needs-approval')
+    },
+    cleared: (id, sessionId) => {
+      send('secret:cleared', id, sessionId)
+      const now = statuses.get(sessionId)
+      if (!now) return
+      send('agent:status', sessionId, now.status, now.source)
+      noteStatus(sessionId, 'needs-approval', now.status)
+    },
+  })
   onApprovals({
     request: (request) => {
       send('approval:request', request)
@@ -493,6 +519,15 @@ app.whenReady().then(async () => {
       console.warn('Oyakata could not clear old session settings:', err)
     }
     forgetEndedCliTokens()
+    // The files of secrets an agent asked for stay a day at most, and go with their session.
+    const sweepSecretFiles = () => {
+      const state = parseState(appState())
+      if (!state) return
+      const known = new Set(state.sessions.map((s) => secretFolderName(s.id)))
+      sweepSecrets((name) => known.has(name))
+    }
+    sweepSecretFiles()
+    setInterval(sweepSecretFiles, 60 * 60_000).unref()
     // No session host to run the hooks' endpoint: the app runs its own.
     if (hostHookKeys()) return
     try {
@@ -535,6 +570,13 @@ app.whenReady().then(async () => {
       },
       unwatchChat: (key) => unwatchChat(key),
       act: phoneAct,
+      // As a scheduled run starts: a window's page makes the session with the new-session defaults (see useScheduledStarts).
+      startSession: async (start) => {
+        const state = parseState(appState())
+        const cwd = state ? mobileStartFolder(state, start) : null
+        if (!cwd) return { ok: false, error: 'That agent or folder is not available.' }
+        return startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now() })
+      },
       pendingApprovals: () => pendingApprovals(),
       answerApproval: (id, answer) => {
         const asked = pendingApprovals().find((r) => r.id === id)

@@ -13,12 +13,12 @@ import { CLI_SCRIPT, CLI_SCRIPT_NAME, CLI_TOKENS_KEPT, withCliTokenHash } from '
 const PATH = '/cli/0123abcd?session=s1'
 
 /** A stand-in for the app: answers each request with `status`, and keeps the paths it was asked at. */
-async function app(status = 200): Promise<{ port: string; url: string; asked: string[]; close: () => void }> {
+async function app(status = 200, reply: { ok: boolean; message: string; exitCode?: number } = { ok: true, message: 'answered' }): Promise<{ port: string; url: string; asked: string[]; close: () => void }> {
   const asked: string[] = []
   const server: Server = createServer((req, res) => {
     asked.push(req.url ?? '')
     req.resume()
-    req.on('end', () => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, message: 'answered' })))
+    req.on('end', () => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(reply)))
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const port = String((server.address() as AddressInfo).port)
@@ -32,12 +32,12 @@ async function deadUrl(): Promise<string> {
   return gone.url
 }
 
-function run(env: Record<string, string>): Promise<{ code: number | null; out: string; err: string }> {
+function run(env: Record<string, string>, args = ['session', 'list']): Promise<{ code: number | null; out: string; err: string }> {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-cli-'))
   const script = join(dir, CLI_SCRIPT_NAME)
   writeFileSync(script, CLI_SCRIPT)
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [script, 'session', 'list'], { env: { ...process.env, OYAKATA_SESSION_ID: 's1', ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    const child = spawn(process.execPath, [script, ...args], { env: { ...process.env, OYAKATA_SESSION_ID: 's1', ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     let out = ''
     let err = ''
     child.stdout.on('data', (d) => (out += d))
@@ -107,6 +107,20 @@ test('with no file, the same port, or no port in it, the command says it cannot 
       assert.match(r.err, /cannot reach the app/)
     } finally {
       saved?.done()
+    }
+  }
+})
+
+test('waiting scripts receive the final answer on stdout and distinct exit codes for failure and timeout', async () => {
+  for (const code of [0, 1, 2]) {
+    const message = ['Final answer\nSecond line', 'Turn failed', 'Timed out'][code]!
+    const server = await app(200, { ok: code === 0, message, exitCode: code })
+    try {
+      assert.deepEqual(await run({ OYAKATA_CLI_URL: server.url }, ['session', 'send', '--to', 'Docs', '--wait', 'Hi']), {
+        code, out: code === 0 ? message + '\n' : '', err: code === 0 ? '' : message + '\n',
+      })
+    } finally {
+      server.close()
     }
   }
 })

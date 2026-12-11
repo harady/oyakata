@@ -75,6 +75,7 @@ try {
 
   // A new terminal font in Settings: the editor takes it at once.
   await page.getByRole('button', { name: 'Settings' }).first().click()
+  await page.locator('.settings').getByRole('button', { name: 'Terminal', exact: true }).click()
   const box = page.getByRole('textbox', { name: 'Terminal font' })
   await box.fill('Consolas, monospace')
   await box.press('Enter')

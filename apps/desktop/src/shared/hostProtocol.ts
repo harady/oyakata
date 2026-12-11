@@ -1,6 +1,9 @@
 import type { CliReply, SessionStatus } from '@oyakata/core'
 import type { AgentEvent, StatusSource, TerminalSize } from './api'
 
+/** What arrives on the pipe, read into messages (see pipeMessages.ts). */
+export { MessageReader } from './pipeMessages'
+
 // What the app and its session host say to each other.
 //
 // The session host is a process of its own that runs what the sessions run, their terminals
@@ -147,7 +150,7 @@ export type FromHost =
    * A terminal's status, as the host keeps it (see statusTracker.ts), on each change and to a
    * client that takes the terminal up.
    */
-  | { t: 'status'; id: string; pid: number; status: SessionStatus; source: StatusSource }
+  | { t: 'status'; id: string; pid: number; status: SessionStatus; source: StatusSource; turnFailed?: true }
 
 /**
  * The host's endpoint for the agents' status hooks: its port, and the keys the sessions' tokens
@@ -215,26 +218,6 @@ export class OutputTail {
 
 /** How large the blocks a terminal's output is kept in grow before they are joined (characters). */
 const OUTPUT_BLOCK = 4096
-
-/**
- * Splits what arrives on the pipe into messages, one per line: `rest` is the start of a line
- * still coming, to be given back with the next piece. A line that is not JSON is dropped.
- */
-export function readMessages(rest: string, piece: string): { messages: unknown[]; rest: string } {
-  const text = rest + piece
-  const lines = text.split('\n')
-  const left = lines.pop() ?? ''
-  const messages: unknown[] = []
-  for (const line of lines) {
-    if (!line) continue
-    try {
-      messages.push(JSON.parse(line))
-    } catch {
-      // Not one of ours: dropped.
-    }
-  }
-  return { messages, rest: left }
-}
 
 /** One message, as it is sent. */
 export function messageLine(message: ToHost | FromHost): string {

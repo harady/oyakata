@@ -80,6 +80,7 @@ import {
   closeTab,
   archivesFinishedPullRequests,
   closeTabsBeside,
+  setTabPinned,
   setSessionPinned,
   setSessionUnread,
   unarchiveSession,
@@ -128,8 +129,11 @@ import {
   pruneDrafts,
   recentFolders,
   updateDraft,
+  followUpsOf,
   vendorById,
   sessionsInLayout,
+  focusedPaneOf,
+  noteFocusedPane,
   type AppState,
   type DropSide,
   type LayoutNode,
@@ -145,6 +149,7 @@ import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
+import { askAside } from './sideQuestion'
 import { useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
@@ -155,21 +160,23 @@ import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
 import { togglePagePick, type PageNotesActions } from './pageNotes'
 import { pathsOf, TerminalLinkMenu } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
-import { openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
+import { openPdf, showMedia, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { cycleTranscriptView, keptChatViews } from './chatViewState'
 import { addToChatDraft, insertChatReference } from './chatDraft'
 import { attachDroppedFiles } from './draftAttachments'
 import { UsageBar } from './usage'
-import { buildHandoff } from './handoff'
+import { buildHandoff, waitForTurnEnd } from './handoff'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
+import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
 import { RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { hasFileEdits, setEditorFinalNewline } from './editorDocument'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { useAppearance } from './appearance'
+import { setFollowUps } from './followUpsChoice'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
 import { canStopCommandPreview, closeFileTabs, countBadge, removeQuestion, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
@@ -185,6 +192,7 @@ import { usePhoneActs } from './appHooks/usePhoneActs'
 import { useCliRequests } from './appHooks/useCliRequests'
 import { useAgentNames } from './appHooks/useAgentNames'
 import { useStateSync } from './appHooks/useStateSync'
+import { useAutoFix } from './autoFix'
 import { createSessionRemoval } from './appHooks/sessionRemoval'
 import { createDraftStart } from './appHooks/draftStart'
 import { createRewind } from './appHooks/rewind'
@@ -385,6 +393,9 @@ export function App() {
   // The unread marks and each session's last activity, as the main process keeps them.
   useEffect(() => window.oyakata.onAttention((marks) => update((s) => withAttentionMarks(s, marks))), [update])
   useAppearance(state?.settings, state !== null)
+  // Every chat's message box reads it there.
+  const followUps = followUpsOf(state?.settings)
+  useEffect(() => setFollowUps(followUps), [followUps])
   const editorFont = cleanFontFamily(state?.settings?.editorFontFamily) ?? terminalLook(state?.settings).fontFamily
   const editorWrap = editorWordWrap(state?.settings)
   const editorMinimap = state?.settings?.editorMinimap === true
@@ -502,6 +513,9 @@ export function App() {
     // Once, when the state is first read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded])
+  // The session host restarted (from the Resource manager): the sessions it ran that this window
+  // looked after start again, their conversations continued.
+  useEffect(() => window.oyakata.onHostRestarted((ids, working) => terminals.startAgainAfterHostRestart(ids, working)), [])
   // Started no looser than chosen: its options say what it started with.
   useEffect(() => terminals.onStartOptions((id, options) => update((s) => setLaunchOptions(s, id, options ?? {}))), [update])
   // A name given in the app also goes to the Claude Code conversation, between turns.
@@ -574,8 +588,18 @@ export function App() {
   // Each pane's tabs in the order they were last shown, for Ctrl+Tab.
   const recentTabs = useRef(new Map<string, string[]>()).current
   const active = state ? activeWorkbench(state) : null
-  const activePane = active ? (focusedPaneId && findPane(active.layout, focusedPaneId)) || panesOf(active.layout)[0]! : null
+  // The pane chosen in this window; else the one in use when the workbench was last shown (after a
+  // restart too, or as another workbench is chosen); else the first.
+  const savedPaneId = active ? focusedPaneOf(active) : null
+  const activePane = active
+    ? (focusedPaneId && findPane(active.layout, focusedPaneId)) || (savedPaneId && findPane(active.layout, savedPaneId)) || panesOf(active.layout)[0]!
+    : null
   const activeId = active?.id
+  const activePaneId = activePane?.id
+  // Noted on the workbench, to be given the focus again when it is shown again.
+  useEffect(() => {
+    if (activeId && activePaneId) update((s) => noteFocusedPane(s, activeId, activePaneId))
+  }, [activeId, activePaneId, update])
   const conversationId = state?.sessions.find((s) => s.id === activePane?.sessionId &&
     s.vendor !== 'shell' && !s.draft && !s.archived)?.id
   useLayoutEffect(() => {
@@ -599,6 +623,15 @@ export function App() {
 
   const archiveFinishedRef = useRef<(sessions: Session[]) => void>(() => {})
   useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
+  // Auto-fix: the sessions it is on for (kept until the app closes, not saved: a person turns it on again).
+  const [autoFixIds, setAutoFixIds] = useState<ReadonlySet<string>>(new Set())
+  useAutoFix({
+    on: autoFixIds, sessions: state?.sessions, pullRequestOf, checksOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking,
+    send: async (s, text) => {
+      const status = terminals.statusOf(s.id)
+      return terminals.drawsHere(s.id) && status !== 'not-started' && status !== 'exited' && !!(await terminals.sendMessage(s.id, text, s.vendor))
+    },
+  })
   if (!state || !active || !activePane) return <div className="loading">{t('Loading…')}</div>
   // Every text below is drawn in this language (see i18n.ts).
   setLanguage(resolvedLanguage(state.settings, systemLanguage()))
@@ -624,6 +657,11 @@ export function App() {
     }
     setDrag(null)
   }
+  const mayCloseTab = (paneId: string, id: string) =>
+    !findPane(wb.layout, paneId)?.pinnedTabs?.includes(id) || confirm(t('Close this pinned tab?'))
+  const startTabDrag = (source: DragSource) => setDrag({
+    ...source, pinned: paneHolding(wb.layout, source.sessionId)?.pinnedTabs?.includes(source.sessionId),
+  })
   const closeFromLayout = (fn: (layout: LayoutNode) => LayoutNode) => {
     closeFileTabs(() => stateRef.current, wb.id, () => update((s) => forgetClosedPages(updateLayout(s, wb.id, fn))), fn)
   }
@@ -825,6 +863,7 @@ export function App() {
     return target.id
   }
   const openFileTab = (path: string, keep: boolean, position?: FileLinkPosition) => {
+    if (showMedia(path)) return
     if (isPdfFile(path)) {
       void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
     } else {
@@ -873,11 +912,12 @@ export function App() {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
     const vendor = opts.vendor ?? defaultVendor(state.settings)
+    const fallbackCwd = recentFolders(state.sessions)[0]
     const input = {
       vendor,
-      launch: newSessionDefaults(state.settings, vendor),
+      launch: newSessionDefaults(state.settings, vendor, opts.cwd ?? (paneCwd || fallbackCwd)),
       cwd: opts.cwd ?? (paneCwd || undefined),
-      fallbackCwd: recentFolders(state.sessions)[0],
+      fallbackCwd,
       preservedDrafts: new Set(worktreeAttempts.keys()),
       paneId: opts.paneId,
       focusedPaneId: focusedId,
@@ -966,9 +1006,15 @@ export function App() {
     worktreeDraft,
     defaultSessionAgent: defaultVendor(state.settings),
     onDraftVendor: (session: Session, vendor: VendorId) =>
-      update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor) })),
+      update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor, session.cwd) })),
     onSetDefaultAgent: (vendor: VendorId) => update((s) => updateSettings(s, { defaultVendor: vendor })),
-    onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
+    // The folder's remembered permission mode replaces the page's, the model and effort stay.
+    onDraftFolder: (session: Session, cwd: string) =>
+      update((s) => {
+        const mode = newSessionDefaults(s.settings, session.vendor, cwd).permission
+        const draft = s.sessions.find((x) => x.id === session.id)
+        return updateDraft(s, session.id, { cwd, launch: { ...draft?.launch, permission: mode } })
+      }),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
     onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
@@ -1016,7 +1062,7 @@ export function App() {
     focusedId,
     drag,
     onFocus: setFocusedPaneId,
-    onDragStart: setDrag,
+    onDragStart: startTabDrag,
     onDragEnd: () => setDrag(null),
     onDrop: (targetPaneId: string, side: DropSide) => {
       if (drag) changeLayout((l) => dropSession(l, drag.sessionId, targetPaneId, side, drag.fromPaneId))
@@ -1037,7 +1083,13 @@ export function App() {
       setFocusedPaneId(paneId)
       setTimeout(() => terminals.focusSession(sessionId), 0)
     },
-    onCloseTab: (paneId: string, sessionId: string) => closeFromLayout((l) => closeTab(l, paneId, sessionId)),
+    onCloseTab: (paneId: string, id: string) => {
+      if (mayCloseTab(paneId, id)) closeFromLayout((l) => closeTab(l, paneId, id))
+    },
+    onPinTab: (paneId: string, id: string, pinned: boolean) => {
+      if (pinned && isFileTab(id)) keepFile(id)
+      changeLayout((layout) => setTabPinned(layout, paneId, id, pinned))
+    },
     onTabDrop: (paneId: string, index: number) => {
       if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
       setFocusedPaneId(paneId)
@@ -1055,7 +1107,9 @@ export function App() {
     },
     onResize: (splitId: string, index: number, delta: number) => changeLayout((l) => resizeSplit(l, splitId, index, delta)),
     onHandOff: async (session: Session, vendor: VendorId) => {
-      // The brief is read first, so the new session is opened with everything it needs.
+      // Asked for while it is answering, it goes through once the turn ends. The brief is read
+      // first, so the new session is opened with everything it needs.
+      await waitForTurnEnd(terminals.statusOf, session.id)
       const text = await buildHandoff(session)
       const id = newId('s')
       update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
@@ -1380,6 +1434,7 @@ export function App() {
       if (url) openPage(url)
     },
     jump: () => setOverlay('jump'),
+    sideQuestion: shownSession && !shownSession.draft ? () => askAside(shownSession.id) : undefined,
     annotateBrowser: shownHere && isWebTab(shownHere)
       ? () => void togglePagePick(webTabPage(shownHere), pageNotesSending.add)
       : undefined,
@@ -1408,7 +1463,7 @@ export function App() {
     clearUnread: window.oyakata.clearUnread,
     closeTab: () => {
       if (shownHere && isFileTab(shownHere)) return paneProps.onCloseTab(focusedId, shownHere)
-      if (!shownSession) return
+      if (!shownSession || !mayCloseTab(focusedId, shownSession.id)) return
       if (shownSession.draft) update((s) => removeSession(s, shownSession.id))
       else changeLayout((l) => closeTab(l, focusedId, shownSession.id))
       keyboardToFocusedPane()
@@ -1533,9 +1588,11 @@ export function App() {
           pullRequestOf={pullRequestOf}
           checksOf={checksOf}
           onFixChecks={fixChecks}
+          autoFixOn={(s) => autoFixIds.has(s.id)}
+          onToggleAutoFix={(s) => setAutoFixIds((was) => { const next = new Set(was); if (!next.delete(s.id)) next.add(s.id); return next })}
           onPullRequestState={updatePullRequestState}
           onPullRequestChanged={changePullRequest}
-          onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
+          onDragStart={(id) => startTabDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
           update={update}
           onNewWorkbench={newWorkbench}
@@ -1582,11 +1639,13 @@ export function App() {
               'Preserve unrelated changes. Leave the merge or rebase in progress and explain the proposed resolutions.',
               'Conflicting files:', ...paths.map((path) => JSON.stringify(path))].join('\n')) : undefined}
           reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
+          draftSessionId={sideFolder && shownSession?.vendor === 'claude' ? shownSession.id : undefined}
         />}
         <BrowserLayer pages={shownPages} openPages={state.browserPages} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
       <UsageBar state={state} update={update} />
       <ImageViewer />
+      <MediaViewer />
       {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
       {overlay === 'shortcuts' && <ShortcutSheet choices={state.settings?.shortcutKeys} onChoose={(shortcutKeys) => update((s) => updateSettings(s, { shortcutKeys }))} onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}
       {overlay === 'resources' && (

@@ -7,6 +7,7 @@ import {
   hidesDetachedWorktrees,
   projectFolder,
   repositoryPreference,
+  setRepositoryPreference,
   nestStartedSessions,
   folderName,
   listedSessions,
@@ -47,7 +48,7 @@ import { PullRequestMergeDialog, PullRequestReviewersDialog } from './pullReques
 import { GitHubIssuesDialog } from './githubIssues'
 import { useDetachedWorktreePaths } from './gitHead'
 import { ScheduledTaskLinks } from './scheduled'
-import { AttentionBadge, AttentionDot, ClockIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
+import { AttentionBadge, AttentionDot, ClockIcon, PinIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { removeQuestion, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
@@ -97,6 +98,9 @@ export function Sidebar(props: {
   checksOf: (session: Session) => readonly PullRequestCheck[] | undefined
   /** Puts a message asking its agent to fix the failing checks in its box: why it could not be, or null. */
   onFixChecks: (session: Session) => Promise<string | null>
+  /** Whether auto-fix is on for a session, and turning it on or off. */
+  autoFixOn: (session: Session) => boolean
+  onToggleAutoFix: (session: Session) => void
   onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
   /** The branch's pull request `was` is now `now` (merged from its menu). */
   onPullRequestChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => void
@@ -871,12 +875,7 @@ export function Sidebar(props: {
                               <span className="s-title">{s.title}</span>
                               <PullRequestBadge pr={props.pullRequestOf(s)} />
                               {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
-                              {s.pinned && (
-                                <svg className="s-pin" width="11" height="11" viewBox="0 0 16 16" role="img" aria-label={t('Pinned')}>
-                                  <title>{t('Pinned')}</title>
-                                  <path d="M10.5 1.5 14.5 5.5 12.6 6.2 9.8 9 10.3 12.6 9.3 13.6 6.4 10.7 2.5 14.6 1.4 14.6 1.4 13.5 5.3 9.6 2.4 6.7 3.4 5.7 7 6.2 9.8 3.4Z" fill="currentColor" />
-                                </svg>
-                              )}
+                              {s.pinned && <PinIcon />}
                               {shownInWorkbenches.length > 0 && (
                                 <span className="wb-dots">
                                   {shownInWorkbenches.map((w) => (
@@ -1022,6 +1021,7 @@ export function Sidebar(props: {
           onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onPullRequestState={props.onPullRequestState}
           onPullRequestLand={(kind, root, branch, pr) => setPrLand({ kind, root, branch, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
+          autoFix={showsChat(menuSession) ? { on: props.autoFixOn(menuSession), toggle: () => props.onToggleAutoFix(menuSession) } : undefined}
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onRename={() => setRenaming(menuSession.id)}
           onTakeOut={nestedParents.has(menuSession.id) ? () => props.update((st) => setSessionsParent(st, [menuSession.id], '')) : undefined}
@@ -1047,7 +1047,9 @@ export function Sidebar(props: {
       )}
       {prActivity && <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />}
       {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand}
-        onMerged={(merged) => props.onPullRequestChanged(prLand.root, prLand.branch, prLand.pr, merged)} />}
+        method={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.mergeMethod}
+        onMethodChange={(mergeMethod) => props.update((s) => setRepositoryPreference(s, prLand.root, { mergeMethod }, window.oyakata.platform))}
+        onChanged={(now) => props.onPullRequestChanged(prLand.root, prLand.branch, prLand.pr, now)} />}
       {prLand?.kind === 'reviewers' && <PullRequestReviewersDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand} />}
       {issues && <GitHubIssuesDialog folder={issues.folder} onClose={() => {
         setIssues(null)

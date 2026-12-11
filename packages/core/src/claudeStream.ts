@@ -20,7 +20,7 @@
 import { parseAskQuestions, type AskQuestion, type AskSelection } from './agentPrompts.ts'
 import { parsePermissionRequest, type ApprovalAnswer, type ApprovalRequest } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
-import { launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
+import { isValidOptionValue, launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { ChatItem } from './chat.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import type { Session } from './index.ts'
@@ -101,7 +101,7 @@ export type ClaudeStreamEvent =
   | { kind: 'context'; model?: string; usedTokens: number; compacted?: true }
   /** The answer to a request the app sent. */
   /** `autoCompactWindow` comes with the answer about the context (see claudeContextUsageLine). */
-  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; autoCompactWindow?: number }
+  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; autoCompactWindow?: number; mcpServers?: LiveMcpServer[] }
   /**
    * The skills and commands it takes (its bundled skills, the user's, its plugins', its MCP
    * servers'), from its answer to the hello (see claudeInitializeLine and claudeSessionCommands).
@@ -201,6 +201,29 @@ function controlRequest(o: Record<string, unknown>): ClaudeStreamEvent[] {
   return [{ kind: 'permission', requestId, toolName, ...(toolUseId ? { toolUseId } : {}), input, suggestions }]
 }
 
+export type LiveMcpState = 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled' | 'unknown'
+export interface LiveMcpServer { name: string; state: LiveMcpState; error?: string; scope?: string }
+
+const LIVE_MCP_STATES: readonly string[] = ['connected', 'failed', 'needs-auth', 'pending', 'disabled']
+
+/** A server's name as the CLI gives it, fit to be shown and sent back: one line, not long. */
+export function isLiveMcpName(name: unknown): name is string {
+  return typeof name === 'string' && name.length > 0 && name.length <= 200 && !/[\u0000-\u001f]/.test(name)
+}
+
+/** The servers in its answer to mcp_status; any that do not read are left out. */
+export function claudeMcpServers(list: readonly unknown[]): LiveMcpServer[] {
+  const out: LiveMcpServer[] = []
+  for (const item of list.slice(0, 200)) {
+    if (!isRecord(item) || !isLiveMcpName(item.name)) continue
+    const status = str(item.status)
+    const error = str(item.error)?.replace(/\s+/g, ' ').trim().slice(0, 300)
+    const scope = str(item.scope)
+    out.push({ name: item.name, state: (status && LIVE_MCP_STATES.includes(status) ? status : 'unknown') as LiveMcpState, ...(error ? { error } : {}), ...(scope ? { scope } : {}) })
+  }
+  return out
+}
+
 function controlResponse(r: unknown): ClaudeStreamEvent[] {
   if (!isRecord(r)) return []
   const requestId = str(r.request_id)
@@ -208,7 +231,8 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
   if (r.subtype === 'success') {
     // The answer about the context: the window Claude Code counts "how full" against is its `maxTokens`.
     const window = isRecord(r.response) && num(r.response.rawMaxTokens) ? num(r.response.maxTokens) : undefined
-    const answered: ClaudeStreamEvent[] = [{ kind: 'control-response', requestId, ok: true, ...(window ? { autoCompactWindow: window } : {}) }]
+    const mcpServers = isRecord(r.response) && Array.isArray(r.response.mcpServers) ? claudeMcpServers(r.response.mcpServers) : undefined
+    const answered: ClaudeStreamEvent[] = [{ kind: 'control-response', requestId, ok: true, ...(window ? { autoCompactWindow: window } : {}), ...(mcpServers ? { mcpServers } : {}) }]
     if (isRecord(r.response) && Array.isArray(r.response.commands)) answered.push({ kind: 'commands', commands: claudeSessionCommands(r.response.commands) })
     return answered
   }
@@ -370,6 +394,8 @@ export function claudeStreamStatusEvent(event: ClaudeStreamEvent): AgentHookEven
 export interface ClaudeStreamStart {
   /** The settings file with the app's hooks (`claudeHookSettings`). */
   settingsFile?: string
+  /** The MCP servers file the app adds for this session (see `claudeSecretServer`), beside the user's own. */
+  mcpConfigFile?: string
   /** The app's plugin with its guide to the `oyakata` command (see agentGuide.ts), for this session only. */
   pluginDir?: string
   /** Continues this conversation. */
@@ -444,6 +470,7 @@ export function claudeStreamArgs(start: ClaudeStreamStart): string[] {
     'stdio',
   ]
   if (start.settingsFile) args.push('--settings', start.settingsFile)
+  if (start.mcpConfigFile) args.push('--mcp-config', start.mcpConfigFile)
   if (start.showThinking) args.push('--thinking-display', 'summarized')
   // After a turn it predicts the next message and says it (`prompt_suggestion`).
   if (start.promptSuggestions) args.push('--prompt-suggestions')
@@ -458,6 +485,26 @@ export function claudeStreamArgs(start: ClaudeStreamStart): string[] {
   } else if (start.sessionId) args.push('--session-id', start.sessionId)
   args.push(...launchOptionArgv('claude', start.options))
   return args
+}
+
+/**
+ * Arguments to answer one side question: a copy of the conversation, given no tools, MCP servers or
+ * slash commands and saved nowhere, that takes its question on standard input and answers once.
+ */
+export function claudeSideQuestionArgs(conversation: string, model?: string): string[] {
+  const args = ['-p', '--output-format', 'json', '--resume', conversation, '--fork-session', '--no-session-persistence', '--tools', '', '--strict-mcp-config', '--disable-slash-commands', '--max-turns', '1']
+  if (isValidOptionValue(model)) args.push('--model', model)
+  return args
+}
+
+/** What `claude -p --output-format json` printed for a side question: the answer, or nothing usable. */
+export function claudeSideAnswer(output: string): { ok: true; answer: string } | { ok: false; error: 'failed' } {
+  let value: unknown
+  try { value = JSON.parse(output) } catch { return { ok: false, error: 'failed' } }
+  const result = value && typeof value === 'object' ? value as Record<string, unknown> : {}
+  const answer = typeof result.result === 'string' ? result.result.trim() : ''
+  if (result.is_error === true || !answer || answer.length > 64 * 1024) return { ok: false, error: 'failed' }
+  return { ok: true, answer }
 }
 
 const IMAGE_DATA_URL = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/
@@ -484,6 +531,13 @@ export const claudeInterruptLine = (requestId: string): string => controlLine(re
 export const claudeContextUsageLine = (requestId: string): string => controlLine(requestId, { subtype: 'get_context_usage' })
 export const claudeSetPermissionModeLine = (requestId: string, mode: string): string =>
   controlLine(requestId, { subtype: 'set_permission_mode', mode })
+/**
+ * Its MCP servers as it runs, asked and changed through its stream's own requests (the Agent SDK's
+ * mcpServerStatus, reconnectMcpServer and toggleMcpServer).
+ */
+export const claudeMcpStatusLine = (requestId: string): string => controlLine(requestId, { subtype: 'mcp_status' })
+export const claudeMcpReconnectLine = (requestId: string, serverName: string): string => controlLine(requestId, { subtype: 'mcp_reconnect', serverName })
+export const claudeMcpToggleLine = (requestId: string, serverName: string, enabled: boolean): string => controlLine(requestId, { subtype: 'mcp_toggle', serverName, enabled })
 export const claudeSetModelLine = (requestId: string, model: string): string => controlLine(requestId, { subtype: 'set_model', model })
 
 const controlAnswer = (requestId: string, response: Record<string, unknown>): string =>

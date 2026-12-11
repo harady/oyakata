@@ -9,11 +9,18 @@ import {
   claudeSessionCommands,
   claudePlanAnswerLine,
   claudeResumeAgainMs,
+  claudeSideAnswer,
+  claudeMcpReconnectLine,
+  claudeMcpServers,
+  claudeMcpStatusLine,
+  claudeMcpToggleLine,
+  claudeSideQuestionArgs,
   claudeStreamAnswerLine,
   claudeStreamAnswerMode,
   claudeStreamApproval,
   continueInChat,
   continueInTerminal,
+  forkClaudeChat,
   forkCodexChat,
   setVendorSessionId,
   pane,
@@ -294,6 +301,21 @@ test('reads the next message Claude Code predicts', () => {
   assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'prompt_suggestion', suggestion: '  ' })), [])
 })
 
+test('asks a side question in an unsaved copy with no tools', () => {
+  const args = claudeSideQuestionArgs('c-1', 'opus')
+  assert.deepEqual(args.slice(0, 6), ['-p', '--output-format', 'json', '--resume', 'c-1', '--fork-session'])
+  assert.ok(args.includes('--no-session-persistence'))
+  assert.equal(args[args.indexOf('--tools') + 1], '')
+  assert.equal(args[args.indexOf('--model') + 1], 'opus')
+  assert.ok(!claudeSideQuestionArgs('c-1').includes('--model'))
+  assert.ok(!claudeSideQuestionArgs('c-1', 'bad value; x').includes('--model'))
+})
+
+test('takes a side answer from Claude Code’s one JSON result', () => {
+  assert.deepEqual(claudeSideAnswer(JSON.stringify({ type: 'result', is_error: false, result: '  It is in src/a.ts.\n' })), { ok: true, answer: 'It is in src/a.ts.' })
+  for (const bad of [JSON.stringify({ is_error: true, result: 'x' }), JSON.stringify({ result: ' ' }), 'not json', 'null']) assert.deepEqual(claudeSideAnswer(bad), { ok: false, error: 'failed' })
+})
+
 test('starts Claude Code in its stream mode, with the session’s options', () => {
   assert.deepEqual(claudeStreamArgs({ settingsFile: '/data/hooks.json', resume: 's-1', options: { model: 'opus', permission: 'acceptEdits' } }), [
     '-p',
@@ -572,6 +594,26 @@ test('a Codex chat forks into a named chat in the same folder and resumes by its
   assert.equal(forkCodexChat({ ...state, sessions: [{ ...chat, vendorSessionId: undefined }] }, chat.id, 'Work (fork)'), null)
 })
 
+test('a Claude chat forks up to before a message into a new chat, the original kept', () => {
+  const source = '0140f63e-375c-4363-ab0a-9f192e0a26f5'
+  const after = 'bbbbbbbb-375c-4363-ab0a-9f192e0a26f5'
+  const chat: Session = { id: 's_chat', vendor: 'claude', cwd: '/work', title: 'Work', createdAt: 0, chatOnly: true, view: 'chat', vendorSessionId: source }
+  const state: AppState = { version: 2, sessions: [chat], workbenches: [{ id: 'w', name: 'W', layout: pane(chat.id) }], activeWorkbenchId: 'w' }
+  const fork = forkClaudeChat(state, chat.id, 'Work (fork)', 's_fork', after)!
+  assert.equal(fork.state.sessions[0], chat)
+  assert.equal(fork.session.forkOf, source)
+  assert.equal(fork.session.forkAt, after)
+  assert.equal(fork.session.chatOnly, true)
+  // It starts as a copy of the conversation up to there (see claudeStreamPlan).
+  const plan = claudeStreamPlan(fork.session, 'cccccccc-375c-4363-ab0a-9f192e0a26f5')
+  assert.deepEqual(plan.start.forkSession, { at: after })
+  assert.equal(plan.start.resume, source)
+  // Not from another vendor's chat, an invalid point, or a chat with no conversation yet.
+  assert.equal(forkClaudeChat(state, chat.id, 'x', 's_x', 'invalid'), null)
+  assert.equal(forkClaudeChat({ ...state, sessions: [{ ...chat, vendorSessionId: undefined }] }, chat.id, 'x'), null)
+  assert.equal(forkClaudeChat({ ...state, sessions: [{ ...chat, vendor: 'codex' }] }, chat.id, 'x'), null)
+})
+
 test('a Claude session started as a chat with no terminal runs in the stream mode, and starts with its conversation', () => {
   const base = { id: 's', vendor: 'claude' as const, cwd: '/w', title: 'T', createdAt: 0 }
   assert.equal(usesClaudeStream({ ...base, chatOnly: true }), true)
@@ -634,4 +676,30 @@ test('a resume Claude Code could not check is run again, a few times, and nothin
   assert.deepEqual([0, 1, 2, 3, 4, 5].map((tries) => claudeResumeAgainMs(error, tries)), [5_000, 15_000, 45_000, 120_000, 300_000, null])
   assert.equal(claudeResumeAgainMs('Error: No conversation found with session ID: 0', 0), null)
   assert.equal(claudeResumeAgainMs(undefined, 0), null)
+})
+
+test('claudeStreamArgs adds the app\'s MCP servers file beside the user\'s own, never in place of them', () => {
+  const args = claudeStreamArgs({ mcpConfigFile: '/data/mcp.json' })
+  assert.equal(args[args.indexOf('--mcp-config') + 1], '/data/mcp.json')
+  assert.ok(!args.includes('--strict-mcp-config'))
+  assert.ok(!claudeStreamArgs({}).includes('--mcp-config'))
+})
+
+test('MCP servers are asked about and changed through the stream, and its answer is read', () => {
+  assert.deepEqual(JSON.parse(claudeMcpStatusLine('m1')), { type: 'control_request', request_id: 'm1', request: { subtype: 'mcp_status' } })
+  assert.deepEqual(JSON.parse(claudeMcpReconnectLine('m2', 'docs')).request, { subtype: 'mcp_reconnect', serverName: 'docs' })
+  assert.deepEqual(JSON.parse(claudeMcpToggleLine('m3', 'docs', false)).request, { subtype: 'mcp_toggle', serverName: 'docs', enabled: false })
+  const events = parseClaudeStreamLine(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'm1', response: { mcpServers: [
+    { name: 'docs', status: 'connected', scope: 'project' },
+    { name: 'notes', status: 'needs-auth', error: 'sign in\nfirst' },
+    { name: 'odd', status: 'something' },
+    { name: 7 },
+  ] } } }))
+  const answer = events.find((e) => e.kind === 'control-response')
+  assert.deepEqual(answer && answer.kind === 'control-response' ? answer.mcpServers : null, [
+    { name: 'docs', state: 'connected', scope: 'project' },
+    { name: 'notes', state: 'needs-auth', error: 'sign in first' },
+    { name: 'odd', state: 'unknown' },
+  ])
+  assert.deepEqual(claudeMcpServers([{ name: 'a\nb', status: 'connected' }]), [])
 })

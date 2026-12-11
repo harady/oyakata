@@ -427,7 +427,7 @@ try {
   await page.locator('.app-menu-button').click()
   await page.getByRole('menuitem', { name: 'Help' }).click()
   const helpItems = (await page.locator('.app-menu-sub .app-menu-item > span:first-child').allInnerTexts()).join(',')
-  check('Help lists the report template, logs, diagnostic bundle, shortcuts, about and updates', helpItems === 'Copy problem report template,Open logs folder,Save diagnostic bundle…,Keyboard shortcuts,About Oyakata,Check for updates…', helpItems)
+  check('Help lists the problem report, the report template, logs, diagnostic bundle, shortcuts, about and updates', helpItems === 'Report a problem…,Copy problem report template,Open logs folder,Save diagnostic bundle…,Keyboard shortcuts,About Oyakata,Check for updates…', helpItems)
   await page.locator('.app-menu-sub').getByRole('menuitem', { name: 'Copy problem report template' }).click()
   const report = await app.evaluate(async () => {
     for (let i = 0; i < 30; i++) {

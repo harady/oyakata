@@ -49,6 +49,10 @@ Sends a message to another session's agent. Claude Code, and a Codex chat, take 
 | `--message <text>` | The message (or give it as the last words). |
 | `--file <path>` | Read the message from a UTF-8 file. Use it for long messages or text a shell would mangle. |
 | `--compact` | For work unlike what the session was doing: if its conversation is large, compact it first and type the message once that is over. |
+| `--wait` | Wait for the turn that receives the message and print its final answer to standard output. |
+| `--timeout <seconds>` | With `--wait`, set the time allowed, including time in the delivery queue. The default is 1800 seconds (30 minutes). |
+
+For example, `oyakata session send --to "Docs" --wait --timeout 120 "Summarize the release notes"` prints the answer when it is ready. Exit code **0** means the turn completed with a readable answer. Code **1** indicates a delivery or reply failure, a stopped session or an interrupted turn. Code **2** means the wait expired. The receiving agent continues after a timeout. Errors go to standard error.
 
 ### `oyakata session read <name> [--last <n>]`
 
