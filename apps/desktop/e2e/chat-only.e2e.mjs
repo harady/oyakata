@@ -259,10 +259,10 @@ if (args.includes('--no-session-persistence')) {
         await reply('The parent also received this message.')
         continue
       }
-      if (text === 'show a figure') {
+      if (text === 'show a figure' || text === 'show no figure') {
         // The app's own tool, kept in the conversation as Claude Code keeps a call and its result.
         const call = 'toolu_v' + ++n
-        record({ type: 'assistant', uuid: 'v' + n, message: { role: 'assistant', content: [{ type: 'tool_use', id: call, name: 'mcp__oyakata__show_html', input: { title: 'Sizes', html: '<table><tr><th>File</th><th>Lines</th></tr><tr><td>roadmap.md</td><td>120</td></tr></table><script>document.title="ran"</script>' } }] } })
+        record({ type: 'assistant', uuid: 'v' + n, message: { role: 'assistant', content: [{ type: 'tool_use', id: call, name: 'mcp__oyakata__show_html', input: { title: 'Sizes', html: text === 'show no figure' ? ' ' : '<table><tr><th>File</th><th>Lines</th></tr><tr><td>roadmap.md</td><td>120</td></tr></table><script>document.title="ran"</script>' } }] } })
         record({ type: 'user', uuid: 'vr' + n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'Shown to the person in the chat.' }] } })
         await reply('Here is the figure.')
         continue
@@ -668,6 +668,15 @@ try {
   await turnEnded()
 
   // A figure the agent showed is drawn in the chat, in a frame that runs nothing; messages after it still show.
+  // The same call with nothing to draw: a plain row, and the next message still goes.
+  await box.fill('show no figure')
+  await box.press('Enter')
+  await until(async () => (await page.locator('.chat-user-text', { hasText: 'show no figure' }).count()) === 1)
+  await turnEnded()
+  await box.fill('after no figure')
+  await box.press('Enter')
+  check('a message sent after a call with nothing to draw still shows', await until(async () => (await page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].at(-1)?.textContent)) === 'after no figure'), await page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].slice(-3).map((el) => el.textContent).join(' | ')))
+  await turnEnded()
   await box.fill('show a figure')
   await box.press('Enter')
   const visual = page.locator('.chat-visual')
