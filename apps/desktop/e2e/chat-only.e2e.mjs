@@ -303,6 +303,13 @@ if (args.includes('--no-session-persistence')) {
         await reply('Went on after compacting.')
         continue
       }
+      if (text === 'hit limit') {
+        // As Claude Code says the plan's limit was reached: it resets a few seconds from now.
+        const resetsAt = Math.floor(Date.now() / 1000) + 3
+        out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt, unifiedWindows: { five_hour: { utilization: 1, resetsAt } } } })
+        out({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'completed' })
+        continue
+      }
       if (text === 'old sign-in') {
         // As Claude Code says a request failed on the sign-in; no hook reports the turn's end.
         out({ type: 'assistant', error: 'authentication_failed', parent_tool_use_id: null, message: { id: 'msg_x' + ++n, model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'Login reached its time limit · Please run /login' }] } })
@@ -831,6 +838,16 @@ try {
   await page.locator('.composer .stop').click()
   check('Stop interrupts it, and what it had written goes', await until(async () => (await page.locator('.chat-streaming').count()) === 0))
   check('the interruption shows', await until(async () => (await page.locator('.chat-list').innerText()).includes('Interrupted')))
+
+  // A limit reached: the pane says which and when it resets, and goes on by itself only if asked.
+  await box.fill('hit limit')
+  await box.press('Enter')
+  const limitBar = page.locator('.usage-limit')
+  check('a limit reached shows which one and when it resets', await until(async () => /Claude hit its 5-hour limit\. It resets at /.test(await limitBar.innerText().catch(() => ''))))
+  check('it does not go on by itself unless chosen', !(await limitBar.innerText()).includes('The app will continue then.') && (await page.locator('.chat-list').innerText()).split('Continue where you left off.').length === 1)
+  await limitBar.getByRole('button', { name: 'Continue when it resets' }).click()
+  check('choosing it says so', (await limitBar.innerText()).includes('The app will continue then.'))
+  check('at the reset the app sends the one message, and the bar goes', await until(async () => (await page.locator('.chat-list').innerText()).includes('Continue where you left off.') && (await limitBar.count()) === 0, 20_000))
   await page.screenshot({ path: join(shotsDir, 'chat-only.png') })
 
   // A sign-in that no longer works: signed in at a shell beside the chat, then gone on with.
