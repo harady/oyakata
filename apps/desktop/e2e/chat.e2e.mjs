@@ -483,7 +483,7 @@ writeFileSync(
       { id: 'wb_other', name: 'Other', layout: { kind: 'pane', id: 'p_2', sessionId: null } },
     ],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node ${quote(fake)}` } },
+    settings: { followUps: 'queue', commands: { claude: `node ${quote(fake)}` } },
   }),
 )
 

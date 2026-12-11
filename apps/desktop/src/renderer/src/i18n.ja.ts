@@ -87,8 +87,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Per agent': 'エージェントごと',
   'After the turn': 'ターンが終わってから',
   'Into the turn': '今のターンに入れる',
-  "Per agent, Claude Code's messages wait and Codex's go into its turn. One that waits can be edited or cancelled until the turn ends; Claude Code reads one sent into its turn after its current step. Ctrl+Enter does the other for that message. Other agents take one turn at a time, so theirs always wait, and Ctrl+Enter stops the turn to send.":
-    'エージェントごとでは、Claude Code は待たせ、Codex は今のターンに入れます。待たせた文は、ターンが終わるまで直したり取り消したりできます。Claude Code は、今のターンに入れた文を今の作業の区切りで読みます。Ctrl+Enter を押すと、その文だけ逆の動きになります。ほかのエージェントは 1 ターンずつしか受け取らないので、いつも待たせます。Ctrl+Enter を押すと、ターンを止めて送ります。',
+  "By default, messages join the running turn in Claude Code and Codex. With Per agent, Claude Code's messages wait. One that waits can be edited or cancelled until the turn ends; Claude Code reads one sent into its turn after its current step. Ctrl+Enter does the other for that message. Other agents take one turn at a time, so theirs always wait, and Ctrl+Enter stops the turn to send.":
+    '既定では、Claude Code と Codex は今のターンに入れます。「エージェントごと」を選ぶと、Claude Code は待たせます。待たせた文は、ターンが終わるまで直したり取り消したりできます。Claude Code は、今のターンに入れた文を今の作業の区切りで読みます。Ctrl+Enter を押すと、その文だけ逆の動きになります。ほかのエージェントは 1 ターンずつしか受け取らないので、いつも待たせます。Ctrl+Enter を押すと、ターンを止めて送ります。',
   Queue: '待たせる',
   'Add to current turn': '今のターンに入れる',
   'Interrupt & send': '止めて送る',

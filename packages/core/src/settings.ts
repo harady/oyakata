@@ -254,9 +254,9 @@ export interface AppSettings {
   claudePromptSuggestions?: false
   /**
    * What a message sent while an agent works does (see FollowUps): it waits for the turn to end, or
-   * goes into the running turn where the agent can take one. Missing means each agent's own way.
+   * goes into the running turn where the agent can take one. Missing means into the turn.
    */
-  followUps?: 'queue' | 'steer'
+  followUps?: FollowUps
   /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
   keepAwake?: KeepAwakeMode
   /** Sessions run below normal priority (see lowersAgentPriority). Missing means yes; only `false` is stored. */
@@ -311,7 +311,7 @@ export const FOLLOW_UP_CHOICES: readonly { id: FollowUps; label: string }[] = [
 ]
 
 export function followUpsOf(settings: AppSettings | undefined): FollowUps {
-  return settings?.followUps ?? 'agent'
+  return settings?.followUps ?? 'steer'
 }
 
 /**
@@ -708,7 +708,7 @@ export function updateSettings(
     else delete next.claudePromptSuggestions
   }
   if ('followUps' in patch) {
-    if (patch.followUps === 'queue' || patch.followUps === 'steer') next.followUps = patch.followUps
+    if (patch.followUps === 'agent' || patch.followUps === 'queue' || patch.followUps === 'steer') next.followUps = patch.followUps
     else delete next.followUps
   }
   if ('lowerAgentPriority' in patch) {
@@ -1002,7 +1002,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
   if (r.compactIdleClaude === false) settings.compactIdleClaude = false
   if (r.claudePromptSuggestions === false) settings.claudePromptSuggestions = false
-  if (r.followUps === 'queue' || r.followUps === 'steer') settings.followUps = r.followUps
+  if (r.followUps === 'agent' || r.followUps === 'queue' || r.followUps === 'steer') settings.followUps = r.followUps
   if (r.lowerAgentPriority === false) settings.lowerAgentPriority = false
   if (r.keepProcessorsFree === true) settings.keepProcessorsFree = true
   const shell = cleanCommand(r.shell)
