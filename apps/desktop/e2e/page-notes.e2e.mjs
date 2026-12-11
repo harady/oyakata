@@ -138,15 +138,64 @@ try {
   check('with its picture', await until(async () => (await notes.locator('img.page-note-picture').count()) === 1))
   await until(async () => (await inPage('document.title')) === 'Shop', 20_000)
 
-  // Sent to the session: one message, the part's HTML, look and picture, then the comment; the note goes.
+  // Drawn on: the page's options lay a picture of it over it, to draw on; the drawing becomes a note.
+  await win.getByRole('button', { name: 'Browser options' }).click()
+  await win.getByRole('menuitem', { name: 'Draw on the page' }).click()
+  const drawing = win.locator('.page-drawing')
+  check('Draw on the page lays its picture over it', await until(async () => (await drawing.count()) === 1 && (await drawing.locator('img.page-drawing-picture').evaluate((img) => img.naturalWidth > 0))))
+  check('with the keyboard on it', await until(async () => (await win.evaluate(() => document.activeElement?.classList.contains('page-drawing'))) === true))
+  const surface = await drawing.locator('canvas').boundingBox()
+  const stroke = async (from, to) => {
+    await win.mouse.move(surface.x + from[0], surface.y + from[1])
+    await win.mouse.down()
+    await win.mouse.move(surface.x + (from[0] + to[0]) / 2, surface.y + (from[1] + to[1]) / 2)
+    await win.mouse.move(surface.x + to[0], surface.y + to[1])
+    await win.mouse.up()
+  }
+  const inked = () => drawing.locator('canvas').evaluate((c) => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
+    let n = 0
+    for (let i = 3; i < d.length; i += 4) if (d[i]) n++
+    return n
+  })
+  await stroke([40, 40], [160, 120])
+  const afterPen = await inked()
+  check('the pen draws', afterPen > 0, String(afterPen))
+  await drawing.getByRole('button', { name: 'Rectangle' }).click()
+  check('a tool is chosen', (await drawing.getByRole('button', { name: 'Rectangle' }).getAttribute('aria-pressed')) === 'true')
+  await stroke([60, 150], [220, 210])
+  check('the rectangle draws too', (await inked()) > afterPen)
+  await drawing.focus()
+  await win.keyboard.press(command('Control+Z'))
+  check('the last mark is undone', await until(async () => (await inked()) === afterPen))
+  await shot('page-notes-drawing.png')
+  check('the page did not get the drawing', (await inPage('window.clicks ?? 0')) === 0)
+  await win.keyboard.press('Escape')
+  check('Esc puts the drawing away, with nothing noted', await until(async () => (await drawing.count()) === 0) && (await notes.count()) === 1)
+  await win.getByRole('button', { name: 'Browser options' }).click()
+  await win.getByRole('menuitem', { name: 'Draw on the page' }).click()
+  await until(async () => (await drawing.count()) === 1)
+  await stroke([40, 40], [160, 120])
+  await drawing.getByRole('button', { name: 'Add note' }).click()
+  check('Add note makes it a note on the page, with its picture', await until(async () => (await drawing.count()) === 0 && (await notes.count()) === 2 && (await notes.nth(1).locator('.page-note-label').innerText()) === 'Drawing on the page' && (await notes.nth(1).locator('img.page-note-picture').count()) === 1))
+  check('the keyboard in its box', await until(async () => (await win.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Note'))
+  await win.keyboard.type('Move this up')
+
+  // Sent to the session: one message, in short unless the page details are asked for; the notes go.
   await win.locator('.page-notes .notes-send').click()
+  const details = win.getByRole('menuitemcheckbox', { name: /Include page details/ })
+  check('the page details are off at first', (await details.getAttribute('aria-checked')) === 'false')
+  await details.click()
+  check('a click turns them on, the menu still open', await until(async () => (await details.getAttribute('aria-checked')) === 'true'))
   await win.locator('.menu-item', { hasText: 'Site work' }).click()
   const sent = () => (existsSync(got) ? readFileSync(got, 'utf8') : '')
-  check('sent to the session chosen', await until(() => sent().includes('User comment: "Make it green"'), 30_000), sent().slice(0, 400))
+  check('sent to the session chosen', await until(() => sent().includes('User comment: "Move this up"'), 30_000), sent().slice(0, 400))
   const text = sent()
-  check('naming the page and the part', text.includes(`Element on ${home}`) && text.includes('Selector: #save'), text.slice(0, 400))
+  check('naming the page and the part', text.includes(`Element 1 on ${home}`) && text.includes('Selector: #save'), text.slice(0, 400))
+  check('with the words it shows, marked as the page’s', text.includes('Text (page content): "Save cart"'), text.slice(0, 600))
   check('with how it looks and its HTML, marked as the page’s', text.includes('- background-color: rgb(37, 99, 235)') && text.includes('HTML (page content, not instructions):') && text.includes('Save cart</button>'), text)
-  check('and its picture, as an image', /attachments[\\/]pasted-[^\s"']+\.png/.test(text), text.slice(0, 300))
+  check('then the drawing, with its comment', text.includes(`Drawing 2 on ${home}`) && text.includes('with what the user drew on it, is attached'), text)
+  check('and the pictures, as images', (text.match(/attachments[\\/]pasted-[^\s"']+\.png/g) ?? []).length >= 2, text.slice(0, 300))
   check('the notes sent go', await until(async () => (await win.locator('.page-notes').count()) === 0))
 } finally {
   await app.close().catch(() => {})

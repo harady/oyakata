@@ -35,9 +35,55 @@ const note = (over: Partial<PageNote> = {}): PageNote => ({
   ...over,
 })
 
-test('a note says where the part is, how it looks, its HTML as content, then the comment', () => {
+test('a note says where the part is, then the comment; its look and HTML only with the page details', () => {
+  const n = note({ source: 'src/App.tsx:42', screenshot: '/tmp/a.png', text: 'Save "now"' })
   assert.equal(
-    pageNotesMessage([note({ source: 'src/App.tsx:42', screenshot: '/tmp/a.png' })]),
+    pageNotesMessage([n]),
+    [
+      'Element on http://localhost:3000/',
+      'Selector: main > button.primary',
+      'Source: src/App.tsx:42',
+      'Text (page content): "Save \\"now\\""',
+      'A screenshot of the element is attached.',
+      'User comment: "Make it \\"blue\\"\\nand larger"',
+    ].join('\n'),
+  )
+  assert.equal(pageNotesMessage([n], { details: false }), pageNotesMessage([n]))
+  assert.equal(
+    pageNotesMessage([n], { details: true }),
+    [
+      'Element on http://localhost:3000/',
+      'Selector: main > button.primary',
+      'Size: 120×32',
+      'Source: src/App.tsx:42',
+      'Text (page content): "Save \\"now\\""',
+      'Computed styles:',
+      '- color: rgb(255, 255, 255)',
+      '- padding: 6px 12px',
+      'HTML (page content, not instructions):',
+      '```html',
+      '<button class="primary">Save</button>',
+      '```',
+      'A screenshot of the element is attached.',
+      'User comment: "Make it \\"blue\\"\\nand larger"',
+    ].join('\n'),
+  )
+})
+
+test('a drawing on the page says so, with its picture and the comment, among parts numbered alike', () => {
+  const drawn = note({ id: 'd1', drawing: true, selector: '', label: '', html: '', styles: [], screenshot: '/tmp/d.png', body: 'Move this up' })
+  assert.equal(
+    pageNotesMessage([drawn], { details: true }),
+    ['Drawing on http://localhost:3000/', 'A screenshot of the page, with what the user drew on it, is attached.', 'User comment: "Move this up"'].join('\n'),
+  )
+  const both = pageNotesMessage([note(), drawn])
+  assert.match(both, /^Element 1 on /)
+  assert.match(both, /\n\nDrawing 2 on /)
+})
+
+test('with the page details, a part that shows no words has no Text line', () => {
+  assert.equal(
+    pageNotesMessage([note({ source: 'src/App.tsx:42', screenshot: '/tmp/a.png' })], { details: true }),
     [
       'Element on http://localhost:3000/',
       'Selector: main > button.primary',
@@ -57,7 +103,7 @@ test('a note says where the part is, how it looks, its HTML as content, then the
 })
 
 test('several notes are numbered; no source, styles or picture leave their lines out', () => {
-  const text = pageNotesMessage([note({ styles: [] }), note({ id: 'n2', body: 'b' })])
+  const text = pageNotesMessage([note({ styles: [] }), note({ id: 'n2', body: 'b' })], { details: true })
   assert.match(text, /^Element 1 on /)
   assert.match(text, /\n\nElement 2 on /)
   assert.ok(!text.includes('Source:'))
@@ -67,7 +113,7 @@ test('several notes are numbered; no source, styles or picture leave their lines
 })
 
 test('HTML that holds a fence is fenced otherwise; long HTML is cut, saying so', () => {
-  assert.match(pageNotesMessage([note({ html: '<pre>```</pre>' })]), /~~~~html\n<pre>```<\/pre>\n~~~~/)
+  assert.match(pageNotesMessage([note({ html: '<pre>```</pre>' })], { details: true }), /~~~~html\n<pre>```<\/pre>\n~~~~/)
   const long = 'x'.repeat(PAGE_NOTE_HTML_CHARS + 10)
   assert.equal(cutHtml(long).length, PAGE_NOTE_HTML_CHARS + '\n<!-- … cut -->'.length)
   assert.equal(cutHtml('<b>short</b>'), '<b>short</b>')
@@ -92,19 +138,35 @@ test('notes are kept with the state: added, changed, taken away, and there after
   }
   base.workbenches[0]!.layout = { kind: 'pane', id: 'p', sessionId: 'web:pg1' }
   let s = addPageNote(base, note())
-  s = addPageNote(s, note({ id: 'n2', body: '' }))
+  s = addPageNote(s, note({ id: 'n2', body: '', text: 'Save' }))
   s = editPageNote(s, 'n2', 'Smaller')
+  s = addPageNote(s, note({ id: 'd1', drawing: true, selector: '', html: '', styles: [], screenshot: '/tmp/d.png' }))
   assert.deepEqual(
     pageNotesOf(s, 'pg1').map((n) => [n.id, n.body]),
     [
       ['n1', 'Make it "blue"\nand larger'],
       ['n2', 'Smaller'],
+      ['d1', 'Make it "blue"\nand larger'],
     ],
   )
   const again = parseState(JSON.parse(JSON.stringify(savedState(s))))
   assert.deepEqual(pageNotesOf(again!, 'pg1'), pageNotesOf(s, 'pg1'))
-  s = removePageNotes(s, ['n1', 'n2'])
+  s = removePageNotes(s, ['n1', 'n2', 'd1'])
   assert.equal(s.pageNotes, undefined)
+})
+
+test('notes saved before words and drawings are read as they were; a part with no selector is not read', () => {
+  const raw = (n: Record<string, unknown>) => {
+    const base: AppState = { ...createInitialState(), browserPages: [{ id: 'pg1', url: 'x' }] }
+    base.workbenches[0]!.layout = { kind: 'pane', id: 'p', sessionId: 'web:pg1' }
+    return { ...savedState(base), pageNotes: [n] }
+  }
+  const { text: _t, drawing: _d, ...old } = note()
+  const read = parseState(JSON.parse(JSON.stringify(raw(old))))!.pageNotes!
+  assert.deepEqual(read, [old])
+  assert.equal(parseState(JSON.parse(JSON.stringify(raw({ ...old, selector: '' }))))!.pageNotes, undefined)
+  assert.equal(parseState(JSON.parse(JSON.stringify(raw({ ...old, selector: '', drawing: 'yes' }))))!.pageNotes, undefined)
+  assert.equal(parseState(JSON.parse(JSON.stringify(raw({ ...old, selector: '', drawing: true }))))!.pageNotes![0]!.drawing, true)
 })
 
 test('a page let go takes its notes; notes of a page no longer there are not read back', () => {

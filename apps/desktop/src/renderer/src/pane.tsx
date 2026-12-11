@@ -41,6 +41,7 @@ import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark } from './agentMark'
 import { BrowserBar, BrowserDownloadShelf, BrowserSlot, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, togglePagePick, type PageNotesActions } from './pageNotes'
+import { PageDrawing, startPageDrawing } from './pageDrawing'
 import { TerminalSearch } from './terminalSearch'
 import { t } from './i18n'
 import { ChatView, type RewindRequest } from './chat'
@@ -889,10 +890,12 @@ export function Pane(props: {
                 onVisitAddress={props.onVisitBrowserAddress}
                 onNewTab={() => props.onNewBrowserTab(props.paneId)}
                 onAnnotate={() => void togglePagePick(webTabPage(shownPage), props.pageNotes.add)}
+                onDraw={() => void startPageDrawing(webTabPage(shownPage))}
                 tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />}
               />
               <BrowserDownloadShelf pageId={webTabPage(shownPage)} />
               <PageNotesTray pageId={webTabPage(shownPage)} notes={props.pageNotes} />
+              <PageDrawing pageId={webTabPage(shownPage)} add={props.pageNotes.add} />
               <BrowserSlot pageId={webTabPage(shownPage)} />
             </div>
           ) : props.shownScheduled ? (
