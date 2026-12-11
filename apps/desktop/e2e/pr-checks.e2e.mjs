@@ -416,8 +416,10 @@ try {
   await shot('project-pull-requests.png')
   await pullList.getByRole('button', { name: '#7 Fix the loader' }).click()
   const fromList = page.getByRole('dialog', { name: 'Pull request #7' })
-  await fromList.getByText('Keep the fallback.').first().waitFor()
-  check('picking one opens it inside the app, over the list', await fromList.isVisible() && await pullList.isVisible())
+  const openedOver = await until(page, () => fromList.getByText('Keep the fallback.').first().isVisible().catch(() => false), 10000)
+  check('picking one opens it inside the app, over the list', openedOver && await fromList.isVisible() && await pullList.isVisible(),
+    openedOver ? '' : (await page.evaluate(() => [...document.querySelectorAll('dialog[open]')].map((d) => d.getAttribute('aria-labelledby') + ': ' + (d.textContent ?? '').slice(0, 300)).join(' || '))))
+  if (!openedOver) await shot('project-pull-requests-open.png')
   await page.keyboard.press('Escape')
   check('closing it goes back to the list', !await fromList.isVisible() && await pullList.isVisible() &&
     await page.evaluate(() => document.activeElement?.textContent ?? '') === '#7 Fix the loader')
