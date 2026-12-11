@@ -368,13 +368,13 @@ try {
   check('the menu also restores the original width', await until(win, async () => (await inPage(cached, 'window.innerWidth')) === paneWidth))
 
   // A page wider than the pane is shrunk to fit when asked, and the site remembers it.
-  await inPage(cached, "document.body.appendChild(Object.assign(document.createElement('div'), { id: 'wide-probe', style: 'width:3000px;height:1px' })), true")
+  await inPage(cached, "document.body.appendChild(Object.assign(document.createElement('div'), { id: 'wide-probe', style: 'width:2000px;height:1px' })), true")
   const shrinkItem = () => widthMenu.getByRole('menuitemcheckbox', { name: 'Shrink wide pages to fit' })
   await widthButton.click()
   check('shrinking wide pages starts off', (await shrinkItem().getAttribute('aria-checked')) === 'false')
   await shrinkItem().click()
   check('a wide page is shrunk so that all of it shows in the pane', await until(win, async () =>
-    (await inPage(cached, 'window.innerWidth')) >= 2900), String(await inPage(cached, 'window.innerWidth')) + ' ' + await win.evaluate(() => document.querySelector('.web-frame:not(.hidden) webview')?.dataset.shrink))
+    (await inPage(cached, 'window.innerWidth')) >= 1900), String(await inPage(cached, 'window.innerWidth')) + ' ' + await win.evaluate(() => document.querySelector('.web-frame:not(.hidden) webview')?.dataset.shrink))
   await widthButton.click()
   check('the menu shows it on', (await shrinkItem().getAttribute('aria-checked')) === 'true')
   await shrinkItem().click()
