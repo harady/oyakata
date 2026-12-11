@@ -231,13 +231,13 @@ export function ChatView(props: {
     for (const m of batch) {
       let accepted = false
       try {
-        accepted = await chatTerminal().sendMessage(session.id, m.text, m.vendor, [])
+        accepted = await chatTerminal().sendMessage(session.id, m.text, m.vendor, m.attachments ?? [])
       } catch {
         // The session ended before the message arrived.
       }
       const before = latestItems.current.filter((i) => i.kind === 'user').map((i) => i.id)
       const order = nextNoted()
-      setSent((list) => [...list, { id: nextSent.current++, text: m.text, files: 0, before, order, ...(accepted ? {} : { lost: true }) }])
+      setSent((list) => [...list, { id: nextSent.current++, text: m.text, files: m.attachments?.length ?? 0, before, order, ...(accepted ? {} : { lost: true }) }])
     }
   }
   const showReleasedRef = useRef(showReleased)
@@ -352,7 +352,7 @@ export function ChatView(props: {
         onSent={onSent}
         onDropSent={(id) => setSent((list) => list.filter((m) => m.id !== id))}
         held={held}
-        onHold={(text) => holdMessage(session.id, text, session.vendor)}
+        onHold={(text, files) => holdMessage(session.id, text, session.vendor, files)}
         onDropHeld={(id) => dropHeld(session.id, id)}
         onReleaseHeld={() => releaseHeld(session.id)}
         attachments={attachments}

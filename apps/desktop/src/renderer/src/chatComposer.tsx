@@ -15,6 +15,7 @@ import {
   usesCodexAppServer,
   vendorById,
   type AgentGoal,
+  type ChatAttachment,
   type ChatTodo,
   type CodexGoalChange,
   type SentMessage,
@@ -86,7 +87,7 @@ export function Composer(props: {
   onDropSent: (id: number) => void
   /** Messages kept back while the agent works (Claude Code cannot take one back once it has it). */
   held: readonly HeldMessage[]
-  onHold: (text: string) => void
+  onHold: (text: string, attachments: readonly ChatAttachment[]) => void
   onDropHeld: (id: number) => void
   /** Hands the held messages to the agent now. */
   onReleaseHeld: () => Promise<void>
@@ -153,6 +154,8 @@ export function Composer(props: {
   const takeBackHeld = (m: HeldMessage) => {
     props.onDropHeld(m.id)
     putInComposer(text.trim() ? `${m.text}\n${text}` : m.text, m.text.length)
+    // Its files go back into the box with it, from the copies made as it was kept.
+    if (m.attachments?.length) props.onAddPaths(m.attachments.map((a) => a.path))
   }
   const askCodexSideQuestion = chatTerminal().askCodexSideQuestion
   // Claude Code answers a side question in a copy of the conversation when it runs as a chat; with a
@@ -516,10 +519,33 @@ export function Composer(props: {
     }
     // The agent takes a message into its own queue and cannot give one back, so while it works the
     // app keeps the message itself: it can be cancelled, and goes when the turn ends or on Send now.
-    if (hold(into) && !attachments.length && !claudeSideDraft) {
-      props.onHold(text.trim())
+    // One with files waits in the same line: going at once, it went before those typed first.
+    if (hold(into) && !claudeSideDraft) {
+      if (!attachments.length) props.onHold(text.trim(), [])
+      else {
+        // Its files are copied now, as for one sent now, so the box can be cleared and the copies
+        // read when it is handed over.
+        sending.current = true
+        let kept = false
+        try {
+          kept = await sendWithAttachments(session.id, attachments, (prepared) => {
+            props.onHold(text.trim(), prepared)
+            return true
+          })
+        } catch {
+          // A copy could not be made.
+        } finally {
+          sending.current = false
+        }
+        if (!kept) {
+          setFailed(true)
+          return false
+        }
+        props.onDiscardAttachments(attachments)
+      }
       dropPromptSuggestion(session.id)
-      setText('')
+      // Not what was typed while its files were copied.
+      if (!attachments.length || draftText(session.id) === text) setText('')
       setFailed(false)
       return true
     }
@@ -599,15 +625,13 @@ export function Composer(props: {
   // agent having taken them in meanwhile (Esc or ■ stops it when that is wanted). An agent that takes
   // its prompts one turn at a time is stopped instead: they go when its turn ends.
   const intoTurn = takesMessagesInTurn(session.vendor)
-  const immediateLabel = intoTurn ? t('Add to current turn') : t('Interrupt & send')
+  const immediateLabel = intoTurn ? t('Steer') : t('Interrupt & send')
   const queuedTitle = keysForPlatform(intoTurn
-    ? t('Sends the queued messages into the running turn: the agent reads them after its current step (Ctrl+Shift+Enter)')
+    ? t('Sends the queued messages now, while the agent works (Ctrl+Shift+Enter)')
     : t('Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)'))
   const actionLabel = (chord: boolean) => {
     const { into, now } = whileWorking(chord)
     if (into || (now && !compacting)) return immediateLabel
-    // Attachments bypass the app's holding queue outside the Codex app server.
-    if (!codex && attachments.length && intoTurn) return t('Add to current turn')
     return t('Queue')
   }
   const draftHint = (working || canQueue) && !choosing && !chatTerminal().remote && !text.trimStart().startsWith('/')
@@ -775,7 +799,7 @@ export function Composer(props: {
         <ul className="chat-sent" aria-label={t('Sent messages')}>
           <QueuedMessageRows entries={props.held} held onChange={(change) => changeHeld(session.id, change)} actions={(m, index) => (
             <>
-              <CopyTextButton label="Copy message" read={() => m.text} />
+              {m.text && <CopyTextButton label="Copy message" read={() => m.text} />}
               <button type="button" className="mini" aria-label={t('Cancel queued message')} title={t('Cancel queued message')} onClick={() => takeBackHeld(m)}>
                 ×
               </button>
@@ -915,7 +939,7 @@ export function Composer(props: {
           dir="auto"
           rows={1}
           value={text}
-          placeholder={suggestion || (!running ? t('{agent} is not running', { agent: label }) : working ? (whileWorking(false).into ? t('Message {agent} in its turn…', { agent: label }) : t('Add a message to the queue…')) : t('Message {agent}…', { agent: label }))}
+          placeholder={suggestion || (!running ? t('{agent} is not running', { agent: label }) : working ? (whileWorking(false).into ? t('Message {agent} while it works…', { agent: label }) : t('Add a message to the queue…')) : t('Message {agent}…', { agent: label }))}
           disabled={!running}
           aria-label={t('Message {agent}', { agent: label })}
           title={draftHint}
@@ -941,7 +965,7 @@ export function Composer(props: {
         {canQueue && !codexSideDraft && !claudeSideDraft && (whileWorking(false).into ? (
           <button className="mini" disabled={queueing} title={keysForPlatform(t('Queue for the next turn (Ctrl+Enter)'))} onClick={() => void queueFollowUp()}>{t('Queue')}</button>
         ) : (
-          <button className="mini" disabled={queueing} title={keysForPlatform(t('Sends it into the running turn (Ctrl+Enter)'))} onClick={() => void submit(true)}>{immediateLabel}</button>
+          <button className="mini" disabled={queueing} title={keysForPlatform(t('Sends it now, while the agent works (Ctrl+Enter)'))} onClick={() => void submit(true)}>{immediateLabel}</button>
         ))}
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
         {working && !hasMessage ? (
