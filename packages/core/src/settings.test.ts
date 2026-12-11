@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   archivesFinishedPullRequests,
+  hidesDetachedWorktrees,
   chatTextSize,
   createInitialState,
   agentShown,
@@ -9,6 +10,8 @@ import {
   defaultVendor,
   newSessionViewFields,
   newSessionDefaults,
+  permissionAfterFolderPick,
+  rememberPermission,
   parseState,
   resolvedTheme,
   setNewSessionDefaults,
@@ -452,4 +455,50 @@ test('archiving finished pull requests: off by default, stored only when on, and
   assert.equal('archiveFinishedPullRequests' in off.settings!, false, 'the default is not stored')
   assert.equal(archivesFinishedPullRequests(parseSettings({ archiveFinishedPullRequests: 'yes' })), false)
   assert.equal(archivesFinishedPullRequests(parseSettings({ terminalYenBackslash: true })), false)
+})
+
+test('hiding detached worktrees in the sidebar: off by default, stored only when on', () => {
+  const fresh = createInitialState()
+  assert.equal(hidesDetachedWorktrees(fresh.settings), false)
+  const on = updateSettings(fresh, { hideDetachedWorktrees: true })
+  assert.equal(hidesDetachedWorktrees(on.settings), true)
+  assert.equal(hidesDetachedWorktrees(parseSettings(JSON.parse(JSON.stringify(on.settings)))), true)
+  assert.equal('hideDetachedWorktrees' in updateSettings(on, { hideDetachedWorktrees: false }).settings!, false)
+  assert.equal(hidesDetachedWorktrees(parseSettings({ hideDetachedWorktrees: 'yes' })), false)
+})
+
+test('a permission mode started with is offered again in that folder only', () => {
+  const state = createInitialState()
+  const once = rememberPermission(state, 'codex', 'C:\\work\\app', 'read-only')
+  assert.equal(newSessionDefaults(once.settings, 'codex', 'c:/work/app/').permission, 'read-only')
+  assert.equal(newSessionDefaults(once.settings, 'codex', 'C:\\work\\other').permission, undefined)
+  assert.equal(newSessionDefaults(once.settings, 'codex').permission, undefined)
+  assert.equal(newSessionDefaults(once.settings, 'claude', 'C:\\work\\app').permission, undefined)
+  // The same as the default for new sessions forgets it.
+  const reset = rememberPermission(once, 'codex', 'C:\\work\\app', undefined)
+  assert.equal(reset.settings?.rememberedPermissions, undefined)
+  // A stored mode the agent does not know is dropped on reading.
+  const parsed = parseState({ ...once, settings: { rememberedPermissions: { '/x': { codex: 'nonsense', claude: 'plan' } } } })
+  assert.equal(newSessionDefaults(parsed?.settings, 'codex', '/x').permission, undefined)
+})
+
+test('starting with the agent\'s own default permission mode is not remembered for the folder', () => {
+  const state = createInitialState()
+  assert.equal(rememberPermission(state, 'codex', '/w/app', 'workspace-write').settings?.rememberedPermissions, undefined)
+  // Once remembered, the agent's default forgets it again.
+  const once = rememberPermission(state, 'codex', '/w/app', 'read-only')
+  assert.equal(rememberPermission(once, 'codex', '/w/app', 'workspace-write').settings?.rememberedPermissions, undefined)
+})
+
+test('a strong mode remembered for the folder left does not follow to a folder with none', () => {
+  const state = rememberPermission(createInitialState(), 'codex', '/w/a', 'full-access')
+  const settings = state.settings
+  // Moving from the remembered folder to one with none: the page returns to the standard mode.
+  assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/a', '/w/b', 'full-access'), { permission: undefined })
+  // A mode the user picked on the page stays when the folder has none.
+  assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/b', '/w/c', 'read-only'), null)
+  // A folder with a remembered mode replaces the page's.
+  assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/b', '/w/a', 'workspace-write'), { permission: 'full-access' })
+  // The folder left is the draft's own, so a mode not matching that folder is never taken as carried over.
+  assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/b', '/w/c', 'full-access'), null)
 })

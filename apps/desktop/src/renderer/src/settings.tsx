@@ -17,6 +17,7 @@ import {
   keepsProcessorsFree,
   installsUpdatesOnQuit,
   archivesFinishedPullRequests,
+  hidesDetachedWorktrees,
   notificationDelivery,
   newSessionDefaults,
   setNewSessionDefaults,
@@ -144,6 +145,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'worktree-location': 'Location',
     'branch-prefix': 'Branch prefix',
     'archive-finished-pull-requests': 'Archive when the pull request is finished',
+    'hide-detached-worktrees': 'Hide detached worktrees',
     'repository-preferences': ['Repository preferences', 'Create worktrees from', 'Sidebar badge'],
     'worktree-setup': 'Setup command for new worktrees',
     'github-budget': 'GitHub API budget',
@@ -806,6 +808,19 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
       </div>
       <p className="hint setting-note">
         {t('A session waiting for a prompt is archived once the pull request of its branch is merged or closed. One whose worktree has changes that are not committed stays. The files are kept. A finished pull request left on a branch of the same name counts too.')}
+      </p>
+      <div className="setting" {...settingTarget('hide-detached-worktrees')}>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={hidesDetachedWorktrees(props.settings)}
+            onChange={(e) => props.update((s) => updateSettings(s, { hideDetachedWorktrees: e.target.checked }))}
+          />
+          {t('Hide detached worktrees')}
+        </label>
+      </div>
+      <p className="hint setting-note">
+        {t('Sessions in worktrees with no branch checked out are left out of the sidebar list.')}
       </p>
     </>
   )

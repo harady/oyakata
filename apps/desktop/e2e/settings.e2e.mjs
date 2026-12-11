@@ -292,6 +292,13 @@ try {
   check('turning it on is kept', await waitUntil(() => saved().settings?.archiveFinishedPullRequests === true))
   await archiveFinished.uncheck()
   check('and off again keeps nothing', await waitUntil(() => saved().settings?.archiveFinishedPullRequests === undefined))
+  // Leaving the sessions of detached worktrees out of the sidebar: off until turned on, then kept as true.
+  const hideDetached = modal.getByRole('checkbox', { name: 'Hide detached worktrees' })
+  check('hiding detached worktrees is off by default', !(await hideDetached.isChecked()) && saved().settings?.hideDetachedWorktrees === undefined)
+  await hideDetached.check()
+  check('turning it on is kept', await waitUntil(() => saved().settings?.hideDetachedWorktrees === true))
+  await hideDetached.uncheck()
+  check('and off again keeps nothing', await waitUntil(() => saved().settings?.hideDetachedWorktrees === undefined))
   await modal.getByRole('button', { name: 'General', exact: true }).click()
   for (const label of ['When you quit', 'Install a downloaded update']) {
     await search.fill(label)

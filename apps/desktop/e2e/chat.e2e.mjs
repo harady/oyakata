@@ -568,7 +568,7 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy\[Copy message name\|Copy session ID(\|Copy branch name)?\],(File Explorer|Finder|File manager),Open in\[VS Code[^\]]*\],Terminal\[Open terminal in new window\|Open terminal here\|Split terminal right\|Split terminal down\|Quick commands…(\|Reset terminal)?\],New conversation in this session,Hand off to\[Codex\|Grok Build\|Antigravity\],Close tab$/.test(menuItems.join(',')), menuItems.join(','))
+  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy\[Copy message name\|Copy session ID(\|Copy branch name)?\],(File Explorer|Finder|File manager),Open in\[VS Code[^\]]*\],Terminal\[Open terminal in new window\|Open terminal here\|Split terminal right\|Split terminal down\|Quick commands…(\|Reset terminal)?\],New conversation in this session,Hand off to\[Codex\|Grok Build\|Antigravity\],Pin tab,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   await page.locator('.tab-menu').getByRole('menuitem', { name: 'Copy', exact: true }).hover()
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
@@ -792,10 +792,10 @@ try {
   await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 })
   await box.fill('Change of plan')
   await box.press('Enter')
-  const sendNow = chat.locator('.chat-sent-card').getByRole('button', { name: 'Add to current turn' })
-  check('a queued message offers to add it to the current turn', await sendNow.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  const sendNow = chat.locator('.chat-sent-card').getByRole('button', { name: 'Steer', exact: true })
+  check('a queued message offers to send it while the agent works', await sendNow.waitFor({ timeout: 5_000 }).then(() => true, () => false))
   check('the composer distinguishes queuing on Enter from adding to the turn with the shortcut',
-    /^Queue \(Enter\) · Add to current turn \((Ctrl|Cmd)\+Enter\)$/.test(await box.getAttribute('title')))
+    /^Queue \(Enter\) · Steer \((Ctrl|Cmd)\+Enter\)$/.test(await box.getAttribute('title')))
   // The same copy button as under a reply, which shows it was pressed.
   const copyQueued = chat.locator('.chat-sent-card').getByRole('button', { name: 'Copy message' })
   await copyQueued.click()
@@ -833,13 +833,13 @@ try {
   await box.press('ArrowUp')
   check('Up in the box takes the last queued message back, not the previous prompt', await soon(async () => (await box.inputValue()) === 'Cancel me by key' && (await queuedCard('Cancel me by key').count()) === 0 && (await chat.locator('.chat-sent-card').count()) === 1), JSON.stringify(await box.inputValue()))
   await box.fill('')
-  // Send now hands the message to the agent, into the running turn: Claude Code takes it in after
-  // the step it is on and goes on, so nothing is stopped (an Esc would stop the turn that is to
-  // answer it, the agent having taken it in meanwhile).
+  // Steer hands the message to the agent, into the running turn: Claude Code takes it
+  // in after the step it is on and goes on, so nothing is stopped (an Esc would stop the turn that
+  // is to answer it, the agent having taken it in meanwhile).
   await sendNow.click()
   await shot('chat-10-send-now.png')
   const tookIn = (text) => chat.getByText(`Took in mid-turn: ${text}`).waitFor({ timeout: 6_000 }).then(() => true, () => false)
-  check('Send now hands the message into the running turn, and the agent takes it in', await tookIn('Change of plan'))
+  check('Steer hands the message into the running turn, and the agent takes it in', await tookIn('Change of plan'))
   check('which shows in the conversation, with nothing left waiting above the box', await soon(async () => (await chat.locator('.chat-user-text', { hasText: 'Change of plan' }).count()) === 1 && (await chat.locator('.chat-sent-card').count()) === 0))
   // Longer than a stop used to wait for its message to arrive.
   await page.waitForTimeout(2_500)
@@ -1449,6 +1449,11 @@ try {
   await viewer.locator('.image-viewer-body').click({ position: { x: 20, y: 20 } })
   check('a click on the dark closes it', await viewer.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
   await imagesReply.locator('.file-link').first().click()
+  await viewer.waitFor({ timeout: 5_000 })
+  const tabsBefore = await page.locator('[role="tab"]').count()
+  await page.keyboard.press('Control+w')
+  check('Ctrl+W closes the image and nothing behind it', await viewer.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false) && (await page.locator('[role="tab"]').count()) === tabsBefore)
+  await imagesReply.locator('.file-link').first().click()
   await viewer.getByRole('button', { name: 'Open in another app' }).click()
   const openedImage = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
   check('Open in another app opens it as any other file', openedImage?.how === 'opened' && /shot\.png$/.test(openedImage.path), JSON.stringify(openedImage))
@@ -1843,6 +1848,49 @@ try {
   check('and only the one left in the box', reachedImage && ((await got.innerText()).match(/pasted-/g) ?? []).length === 1, reachedImage ? await got.innerText() : '')
   check('the box is empty again', (await thumbs.count()) === 0 && (await box.inputValue()) === '')
   check('and the queued card goes once the conversation shows the message', await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+
+  // A message with a picture sent while the agent works waits in the same line as one without:
+  // going at once, it reached the agent before the words typed first.
+  await box.fill('busy')
+  await box.press('Enter')
+  await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
+  await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 })
+  const tookInBefore = await chat.getByText(/^Took in mid-turn:/).count()
+  await box.fill('Words first')
+  await box.press('Enter')
+  await chat.locator('.chat-sent-card', { hasText: 'Words first' }).waitFor({ timeout: 5_000 })
+  await dropImage('later.png')
+  await thumbs.first().waitFor({ timeout: 5_000 })
+  await box.fill('Then a picture')
+  await box.press('Enter')
+  const queuedTexts = () => chat.locator('.chat-sent-card .chat-sent-text').allInnerTexts()
+  check('a message with a picture sent while the agent works is queued after the one sent before it',
+    await soon(async () => (await queuedTexts()).join(' | ') === 'Words first | Then a picture (1)'), (await queuedTexts()).join(' | '))
+  check('its picture goes with it, out of the box', (await thumbs.count()) === 0 && (await box.inputValue()) === '')
+  // Taken back, the words and the picture both go back into the box.
+  await dropImage('back.png')
+  await thumbs.first().waitFor({ timeout: 5_000 })
+  await box.fill('Take me back')
+  await box.press('Enter')
+  const takeBack = chat.locator('.chat-sent-card', { hasText: 'Take me back' })
+  await takeBack.waitFor({ timeout: 5_000 })
+  await takeBack.getByRole('button', { name: 'Cancel queued message' }).click()
+  check('a queued message with a picture taken back puts its words and picture back in the box',
+    await soon(async () => (await box.inputValue()) === 'Take me back' && (await thumbs.count()) === 1 && (await takeBack.count()) === 0))
+  await thumbs.first().getByRole('button').click()
+  await box.fill('')
+  await page.waitForTimeout(1_000)
+  check('nothing queued is handed over while the turn goes on', (await chat.getByText(/^Took in mid-turn:/).count()) === tookInBefore)
+  writeFileSync(join(claudeConfig, 'busy-done'), '')
+  const pictureEcho = chat.getByText(/^Echo: .*attachments[\\/]pasted-.*\.png.*Then a picture$/)
+  const inOrder = await pictureEcho.waitFor({ timeout: 15_000 }).then(async () => {
+    const replies = await chat.locator('.md p').allInnerTexts()
+    const words = replies.indexOf('Echo: Words first')
+    return words >= 0 && words < replies.findIndex((r) => r.endsWith('Then a picture'))
+  }, () => false)
+  check('once the turn ends both go, in the order they were sent, the picture by its saved path', inOrder, (await chat.locator('.md p').allInnerTexts()).slice(-3).join(' | '))
+  check('and the one taken back never went', (await chat.getByText(/Take me back/).count()) === 0)
+  check('nor does anything wait above the box', await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
 
   await box.fill(rtlMessage)
   const direction = (element) => element.evaluate((el) => getComputedStyle(el).direction)

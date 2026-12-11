@@ -10,6 +10,9 @@ import {
   moveTab,
   paneHolding,
   parseLayout,
+  setTabPinned,
+  closeOtherTabs,
+  closeTabsBeside,
   sessionsInLayout,
   tabsOf,
   dropSession,
@@ -263,4 +266,24 @@ test('evening out gives every pane the same size, however the splits are nested'
   assert.equal(evenLayout(pane('a')).kind, 'pane')
   assert.equal(hasSeveralPanes(pane('a')), false)
   assert.equal(hasSeveralPanes(nested), true)
+})
+
+test('pinned tabs keep their group, protection and order across moves and reloads', () => {
+  const initial = parseLayout({ kind: 'pane', id: 'p', sessionId: 'a', tabs: ['a', 'b', 'c', 'd'] })!
+  const pinned = setTabPinned(setTabPinned(initial, 'p', 'c', true), 'p', 'b', true)
+  const ordered = moveTab(moveTab(pinned, 'b', 'p', 0), 'd', 'p', 0)
+  const saved = parseLayout(JSON.parse(JSON.stringify(ordered)))!
+  const held = panesOf(saved)[0]!
+  assert.deepEqual(tabsOf(held), ['b', 'c', 'd', 'a'])
+  assert.deepEqual(held.pinnedTabs, ['b', 'c'])
+  assert.deepEqual(tabsOf(panesOf(closeOtherTabs(saved, 'p', 'a'))[0]!), ['b', 'c', 'a'])
+  assert.deepEqual(tabsOf(panesOf(closeTabsBeside(saved, 'p', 'a', 'left'))[0]!), ['b', 'c', 'a'])
+  const unpinned = setTabPinned(saved, 'p', 'b', false)
+  assert.deepEqual(tabsOf(panesOf(unpinned)[0]!), ['c', 'b', 'd', 'a'])
+  const split = splitPane(unpinned, 'p', 'right')
+  const moved = moveTab(split.layout, 'c', split.paneId, 0)
+  assert.equal(panesOf(moved)[0]!.pinnedTabs, undefined)
+  assert.deepEqual(panesOf(moved)[1]!.pinnedTabs, ['c'])
+  const stale = parseLayout({ ...held, pinnedTabs: ['a', 'a', 42, 'missing'] })!
+  assert.deepEqual(panesOf(stale)[0]!.pinnedTabs, ['a'])
 })

@@ -821,19 +821,34 @@ export async function cleanArchivedWorktreeHead(tree: Pick<SessionWorktree, 'roo
   return 'head' in found ? found.head : null
 }
 
-/** A new change after listing keeps the checkout. The branch stays available to recreate it. */
+/** Whether the branch's pull request was merged with exactly this commit as its head (nothing newer is lost with the branch). */
+async function branchWentIn(tree: Pick<SessionWorktree, 'root' | 'branch'>, head: string, mergedHeads: (tree: Pick<SessionWorktree, 'root' | 'branch'>) => Promise<string[]>): Promise<boolean> {
+  return (await mergedHeads(tree).catch((): string[] => [])).includes(head)
+}
+
+/**
+ * A new change after listing keeps the checkout. The branch stays available to recreate it,
+ * unless its pull request was merged with this very commit: then it is deleted with the checkout.
+ */
 export async function cleanArchivedWorktree(
   tree: Pick<SessionWorktree, 'root' | 'path' | 'branch'> & { savedPath: string }, expectedHead: string, stillEligible: () => Promise<boolean>,
-): Promise<boolean> {
+  mergedHeads: (tree: Pick<SessionWorktree, 'root' | 'branch'>) => Promise<string[]> = async () => [],
+): Promise<{ removed: boolean; branchDeleted: boolean }> {
   const key = folderKey(tree.path)
-  if (closing.has(key)) return false
+  if (closing.has(key)) return { removed: false, branchDeleted: false }
   closing.add(key)
   try {
     await gitIdle(tree.path)
-    if (await cleanArchivedWorktreeHead(tree) !== expectedHead || !(await stillEligible())) return false
+    if (await cleanArchivedWorktreeHead(tree) !== expectedHead || !(await stillEligible())) return { removed: false, branchDeleted: false }
+    const dropping = await branchWentIn(tree, expectedHead, mergedHeads)
     const removed = await git(tree.root, ['worktree', 'remove', '--', tree.path], 60_000)
-    if (removed.ok) forgetMade(tree.savedPath)
-    return removed.ok
+    if (!removed.ok) return { removed: false, branchDeleted: false }
+    forgetMade(tree.savedPath)
+    if (!dropping) return { removed: true, branchDeleted: false }
+    // Only while the branch is still at the commit that went in.
+    const at = await git(tree.root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${tree.branch}`], 10_000)
+    const gone = at.ok && at.out.trim() === expectedHead && (await git(tree.root, ['branch', '-D', '--', tree.branch], 30_000)).ok
+    return { removed: true, branchDeleted: gone }
   } finally {
     closing.delete(key)
   }

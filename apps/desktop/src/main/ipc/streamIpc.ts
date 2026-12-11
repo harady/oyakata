@@ -4,7 +4,7 @@ import type { ClaudeSideQuestion, CodexSideQuestion } from '../../shared/api'
 import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
 import { appState } from '../appState'
 import { delegated } from '../attention'
-import { streamInterrupt, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
+import { streamInterrupt, streamMcp, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
 import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { askClaudeSideQuestion, cancelClaudeSideQuestion } from '../claudeSideQuestion'
 import { askCodexSideQuestion, cancelCodexSideQuestion } from '../codexSideQuestion'
@@ -86,6 +86,15 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     } finally {
       event.sender.removeListener('destroyed', cancel)
     }
+  })
+  // A running Claude chat's MCP servers, and reconnecting or turning one on or off (see streamMcp).
+  ipcMain.handle('stream:mcp', (_e, sessionId: unknown, op: unknown) => {
+    const o = op && typeof op === 'object' ? (op as Record<string, unknown>) : null
+    if (typeof sessionId !== 'string' || chatKind(sessionId) !== 'stream' || !o) return { ok: false, error: 'invalid' }
+    if (o.kind === 'status') return streamMcp(sessionId, { kind: 'status' })
+    if (o.kind === 'reconnect' && typeof o.name === 'string') return streamMcp(sessionId, { kind: 'reconnect', name: o.name })
+    if (o.kind === 'toggle' && typeof o.name === 'string' && typeof o.enabled === 'boolean') return streamMcp(sessionId, { kind: 'toggle', name: o.name, enabled: o.enabled })
+    return { ok: false, error: 'invalid' }
   })
   ipcMain.handle('claude:side-question', async (event, req: ClaudeSideQuestion) => {
     if (!req || [req.id, req.sessionId, req.conversationId, req.question].some(value => typeof value !== 'string') ||
