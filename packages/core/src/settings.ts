@@ -366,7 +366,7 @@ export function keepsProcessorsFree(settings: AppSettings | undefined): boolean 
 }
 
 /** A usable folder path, or undefined. */
-export function cleanFolder(value: unknown): { permission: string | undefined } | null {
+export function cleanFolder(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const folder = value.trim()
   return folder && folder.length <= 1024 && !/[\0\r\n]/.test(folder) ? folder : undefined
@@ -429,7 +429,7 @@ export function terminalLook(settings: AppSettings | undefined): { fontFamily: s
 }
 
 /** A font list as typed: one line, no more than a few hundred characters, nothing that ends a CSS value. */
-export function cleanFontFamily(value: unknown): { permission: string | undefined } | null {
+export function cleanFontFamily(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const v = value.trim()
   if (!v || v.length > 300 || /[;{}<>\\\u0000-\u001f]/.test(v)) return undefined
@@ -863,7 +863,7 @@ export function rememberModel(state: AppState, vendor: VendorId, model: string):
  * typed in a terminal, so it is only trimmed; line breaks are refused because
  * they would start a second command.
  */
-export function cleanCommand(value: unknown): { permission: string | undefined } | null {
+export function cleanCommand(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()
   if (!trimmed || /[\r\n]/.test(trimmed)) return undefined
