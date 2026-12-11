@@ -754,9 +754,9 @@ export interface OyakataApi {
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
   archivedWorktreeCandidates(): Promise<ArchivedWorktreeCandidate[]>
-  cleanArchivedWorktree(id: string, head: string): Promise<boolean>
+  cleanArchivedWorktree(id: string, head: string, days?: number): Promise<boolean>
   /** The worktrees ready to clean up, those kept with the reason, and what earlier cleanups did. */
-  archivedWorktreeReport(): Promise<{ ready: ArchivedWorktreeCandidate[]; kept: KeptArchivedWorktree[]; records: WorktreeCleanupRecord[] }>
+  archivedWorktreeReport(days?: number): Promise<{ ready: ArchivedWorktreeCandidate[]; kept: KeptArchivedWorktree[]; records: WorktreeCleanupRecord[] }>
   worktreeHasChanges(root: string, path: string): Promise<boolean>
   /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
   makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }>

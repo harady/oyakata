@@ -1,15 +1,7 @@
 import { useEffect, useRef } from 'react'
-import { AUTO_FIX_LIMIT, commentsToAnswer, failureKey, reviewCommentsMessage, type PullRequest, type PullRequestCheck, type Session, type SessionStatus } from '@oyakata/core'
+import { failureKey, type PullRequest, type PullRequestCheck, type Session, type SessionStatus } from '@oyakata/core'
 import { PULL_REQUEST_LOOK_MS } from './appHelpers'
-
-/** What auto-fix remembers of one pull request while it is on: what was answered, and how many times. */
-interface Memory {
-  sent: number
-  failures: Set<string>
-  /** The review comments there already were (or were answered); null until first read. */
-  seen: Set<number> | null
-  actor?: string
-}
+import { lookAtPullRequest, type AutoFixMemory } from './autoFixStep'
 
 export interface AutoFixInput {
   /** The sessions auto-fix is turned on for. */
@@ -32,7 +24,7 @@ export interface AutoFixInput {
 export function useAutoFix(input: AutoFixInput): void {
   const latest = useRef(input)
   latest.current = input
-  const memory = useRef(new Map<string, Memory>())
+  const memory = useRef(new Map<string, AutoFixMemory>())
   const busy = useRef(false)
   const { on, sessions, pullRequestOf, checksOf } = input
   // Looked at again when what is to be answered changes, and every so often for the comments.
@@ -57,33 +49,16 @@ export function useAutoFix(input: AutoFixInput): void {
       const id = `${s.id}\n${pr.number}`
       const mem = memory.current.get(id) ?? { sent: 0, failures: new Set<string>(), seen: null }
       memory.current.set(id, mem)
-      if (mem.sent >= AUTO_FIX_LIMIT) return
-      // The agent answers when it waits: one working, asking something or not started is left alone.
       const idle = () => latest.current.statusOf(s.id) === 'waiting' && !latest.current.mayBeWorking(s.id)
-      const failed = failureKey(now.checksOf(s))
-      if (failed && !mem.failures.has(failed) && idle()) {
-        const made = await window.oyakata.fixChecksText(tree.root, pr.number).catch(() => null)
-        if (made?.ok && idle() && await latest.current.send(s, made.text).catch(() => false)) {
-          mem.failures.add(failed)
-          mem.sent++
-          return
-        }
-      }
-      const read = await window.oyakata.listPullRequestReviewComments(tree.root, pr.number).catch(() => null)
-      if (!read?.ok) return
-      if (!mem.seen) {
-        mem.seen = new Set(read.comments.map((c) => c.id))
-        return
-      }
-      if (mem.actor === undefined) {
-        const who = await window.oyakata.pullRequestReviewActor(tree.root, pr.number).catch(() => null)
-        if (!who?.ok) return
-        mem.actor = who.login
-      }
-      const fresh = commentsToAnswer(read.comments, mem.seen, mem.actor)
-      if (fresh.length && idle() && await latest.current.send(s, reviewCommentsMessage(pr, fresh)).catch(() => false)) mem.sent++
-      else if (fresh.length) return
-      for (const c of read.comments) mem.seen.add(c.id)
+      await lookAtPullRequest(mem, {
+        pr,
+        checks: now.checksOf(s),
+        idle,
+        fixChecksText: () => window.oyakata.fixChecksText(tree.root, pr.number),
+        reviewComments: () => window.oyakata.listPullRequestReviewComments(tree.root, pr.number),
+        reviewActor: () => window.oyakata.pullRequestReviewActor(tree.root, pr.number),
+        send: (text) => latest.current.send(s, text),
+      })
     }
     void tick()
     const timer = setInterval(() => void tick(), PULL_REQUEST_LOOK_MS)

@@ -161,7 +161,7 @@ if (args.includes('--no-session-persistence')) {
     const thought = { type: 'thinking', thinking: args.includes('--thinking-display') ? 'Weighing how to answer this.' : '', signature: 'sig' }
     record({ type: 'assistant', uuid: 'a' + n, message: { id: mid, role: 'assistant', content: [thought, { type: 'text', text }] } })
     // What it sent in (as Claude Code says it in each reply), the limits, and the model's window.
-    out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
+    out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: text.includes('switch model please') ? 'claude-fallback-model' : 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
     const now = Math.floor(Date.now() / 1000)
     const weekReset = now + 7 * 24 * 3600
     out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: weekReset, unifiedWindows: { five_hour: { utilization: 0.12, resetsAt: now + 5 * 3600 }, seven_day: { utilization: 0.38, resetsAt: weekReset } } } })
@@ -567,6 +567,15 @@ try {
   check('so does a permission mode', await until(() => controls().some((c) => c.subtype === 'set_permission_mode' && c.mode === 'acceptEdits')), JSON.stringify(controls()))
   check('it is not started again', launches().length === started, JSON.stringify(launches()))
   check('the chips show the new options', (await page.locator('.pane .permission-chip').innerText()) === 'Accept edits' && /Sonnet/.test(await page.locator('.pane .model-chip').innerText()))
+
+  // A reply from another model than the one asked for (Claude Code moves a request its safety checks
+  // hold back): the chip names the model that answered, and the next reply from the first one names it again.
+  await box.fill('switch model please')
+  await box.press('Enter')
+  check('the chip names the model that answered when it was another', await until(async () => /claude-fallback-model/.test(await page.locator('.pane .model-chip').innerText())), await page.locator('.pane .model-chip').innerText())
+  await box.fill('and back')
+  await box.press('Enter')
+  check('and the one that answers next, when it is back to the first', await until(async () => /claude-stand-in/.test(await page.locator('.pane .model-chip').innerText())), await page.locator('.pane .model-chip').innerText())
 
   // Its tab's menu: no terminal view to switch to, a way to continue in one instead.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })

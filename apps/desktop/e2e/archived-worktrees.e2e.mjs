@@ -174,6 +174,17 @@ try {
   check('the last cleanup is listed with what it did',
     recordText.includes(done.branch) && recordText.includes('Removed') && recordText.includes(stale.branch) && recordText.includes('Kept'))
   check('refresh drops the checkout that now has changes from the candidates', await cleanup.getByRole('checkbox').count() === 1)
+  // The age to list from is chosen in the window: shorter lists what was archived lately, longer lists less.
+  const age = cleanup.getByRole('combobox', { name: 'Archived for at least' })
+  check('the window starts at 30 days', await age.inputValue() === '30' && await choose('s_lately').count() === 0)
+  await age.selectOption('7')
+  await choose('s_lately').waitFor()
+  check('at 7 days a worktree archived 10 days ago is listed too, still clear of what keeps it', await choose('s_unselected').isVisible() && await choose('s_used').count() === 0)
+  await age.selectOption('90')
+  await cleanup.getByText('No archived worktrees are ready to clean up.').waitFor()
+  check('at 90 days the ones archived 40 days ago are not listed', await cleanup.getByRole('checkbox').count() === 0 && existsSync(unselected.path))
+  await age.selectOption('30')
+  await choose('s_unselected').waitFor()
   await cleanup.getByRole('button', { name: 'Close', exact: true }).click()
   await page.evaluate(() => { window.archiveAnswer = false })
   const dirtyRow = page.locator('.sidebar .session', { hasText: 'Dirty worktree' })
