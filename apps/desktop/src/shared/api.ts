@@ -160,6 +160,8 @@ export interface ArchivedWorktreeCandidate {
   branch: string
   path: string
   head: string
+  /** Its pull request was merged with this very commit: the local branch goes with the worktree. */
+  dropsBranch?: boolean
 }
 
 /** An archived worktree that is old enough to clean up but is kept, and what keeps it. */
@@ -177,6 +179,8 @@ export interface WorktreeCleanupRecord {
   title: string
   branch: string
   removed: boolean
+  /** The local branch was deleted too (its pull request was merged). */
+  branchDeleted?: boolean
 }
 
 /**
