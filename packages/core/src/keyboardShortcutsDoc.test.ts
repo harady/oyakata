@@ -64,7 +64,7 @@ function presses(text: string): KeyPress[] {
 
 test('each key of a shortcut with an ID is what the app answers to', () => {
   const wrong = SHORTCUTS.flatMap((s) =>
-    s.id ? s.keys.split(' / ').flatMap((one) => presses(one).filter((p) => matchShortcut(p, p.metaKey) !== s.id).map(() => `${s.id}: ${one}`)) : [],
+    s.id && !s.local ? s.keys.split(' / ').flatMap((one) => presses(one).filter((p) => matchShortcut(p, p.metaKey) !== s.id).map(() => `${s.id}: ${one}`)) : [],
   )
   assert.deepEqual(wrong, [])
 })

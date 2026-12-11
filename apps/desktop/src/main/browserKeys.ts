@@ -24,6 +24,7 @@ const CHOSEN: Partial<Record<ShortcutId, BrowserKey>> = {
   annotateBrowser: 'annotate',
   findInTerminal: 'find',
   newTerminalTab: 'new-tab',
+  copyPageUrl: 'copy-url',
 }
 
 /**
@@ -45,7 +46,7 @@ export function browserKeyFor(input: BrowserInput, choices: ShortcutKeyChoices |
   const key = input.key.toLowerCase()
   const moved = (id: ShortcutId) => Boolean(choices?.[id])
   if (input.shift) {
-    if (key === 'c') return 'copy-url'
+    if (key === 'c') return moved('copyPageUrl') ? null : 'copy-url'
     if (key === 't') return moved('reopenClosedPage') ? null : 'reopen'
     if (key === 's') return moved('annotateBrowser') ? null : 'annotate'
     return null
