@@ -99,6 +99,7 @@ import {
   hasChatView,
   hasLaunchOptions,
   newSessionDefaults,
+  permissionAfterFolderPick,
   resolvedLanguage,
   setLaunchOptions,
   setSessionView,
@@ -1010,15 +1011,13 @@ export function App() {
     onSetDefaultAgent: (vendor: VendorId) => update((s) => updateSettings(s, { defaultVendor: vendor })),
     // A folder with a remembered permission mode replaces the page's; with none, a mode already
     // picked on the page stays. The model and effort stay either way.
+    // The folder left is the draft's own current one, not the page's last render: two quick picks compare right.
     onDraftFolder: (session: Session, cwd: string) =>
       update((s) => {
-        const remembered = newSessionDefaults(s.settings, session.vendor, cwd).permission
-        const standard = newSessionDefaults(s.settings, session.vendor).permission
         const draft = s.sessions.find((x) => x.id === session.id)
-        // The mode the page holds only because the folder left had it remembered does not follow to a folder with none.
-        const fromFolderLeft = draft?.launch?.permission === newSessionDefaults(s.settings, session.vendor, session.cwd).permission && session.cwd !== cwd
-        if (remembered === standard && !(fromFolderLeft && draft?.launch?.permission !== standard)) return updateDraft(s, session.id, { cwd })
-        return updateDraft(s, session.id, { cwd, launch: { ...draft?.launch, permission: remembered } })
+        const pick = permissionAfterFolderPick(s.settings, session.vendor, draft?.cwd, cwd, draft?.launch?.permission)
+        if (!pick) return updateDraft(s, session.id, { cwd })
+        return updateDraft(s, session.id, { cwd, launch: { ...draft?.launch, permission: pick.permission } })
       }),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),

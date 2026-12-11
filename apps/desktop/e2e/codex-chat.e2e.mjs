@@ -569,7 +569,7 @@ try {
   await box.fill('release the queued draft')
   await box.press(command('Control+Enter'))
   const held = chat.locator('.chat-sent-card').filter({ hasText: 'release the queued draft' })
-  await held.getByRole('button', { name: 'Add to current turn' }).click({ timeout: 10_000 })
+  await held.getByRole('button', { name: 'Steer', exact: true }).click({ timeout: 10_000 })
   check('a held draft can join the running terminal Codex turn',
     await chat.getByText('Codex echo: release the queued draft', { exact: true }).waitFor({ timeout: 10_000 }).then(() => true, () => false))
 

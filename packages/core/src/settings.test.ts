@@ -10,6 +10,7 @@ import {
   defaultVendor,
   newSessionViewFields,
   newSessionDefaults,
+  permissionAfterFolderPick,
   rememberPermission,
   parseState,
   resolvedTheme,
@@ -488,4 +489,17 @@ test('starting with the agent\'s own default permission mode is not remembered f
   // Once remembered, the agent's default forgets it again.
   const once = rememberPermission(state, 'codex', '/w/app', 'read-only')
   assert.equal(rememberPermission(once, 'codex', '/w/app', 'workspace-write').settings?.rememberedPermissions, undefined)
+})
+
+test('a strong mode remembered for the folder left does not follow to a folder with none', () => {
+  const state = rememberPermission(createInitialState(), 'codex', '/w/a', 'full-access')
+  const settings = state.settings
+  // Moving from the remembered folder to one with none: the page returns to the standard mode.
+  assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/a', '/w/b', 'full-access'), { permission: undefined })
+  // A mode the user picked on the page stays when the folder has none.
+  assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/b', '/w/c', 'read-only'), null)
+  // A folder with a remembered mode replaces the page's.
+  assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/b', '/w/a', 'workspace-write'), { permission: 'full-access' })
+  // The folder left is the draft's own, so a mode not matching that folder is never taken as carried over.
+  assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/b', '/w/c', 'full-access'), null)
 })
