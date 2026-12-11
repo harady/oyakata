@@ -68,11 +68,12 @@ const RUN_WORDS: Record<ScheduledRun['status'], string> = {
   'skipped-running': 'Skipped: the previous run was still going',
   'skipped-missed': 'Skipped: missed while Oyakata was not running or the computer slept',
   'skipped-check': 'Skipped: its check did not pass',
+  completed: 'Completed',
   failed: 'Failed',
 }
 
 function lastRunWords(run: ScheduledRun): string {
-  const status = t(run.status === 'started' ? 'Started' : run.status === 'failed' ? 'Failed' : 'Skipped')
+  const status = t(run.status === 'started' ? 'Started' : run.status === 'completed' ? 'Completed' : run.status === 'failed' ? 'Failed' : 'Skipped')
   return t('Last run: {status} · {when}', { status, when: new Date(run.at).toLocaleString() })
 }
 
@@ -178,7 +179,7 @@ export function ScheduledPage(props: {
   const query = search.trim().toLocaleLowerCase()
   const filteredTasks = list.tasks.filter((task) => {
     const status = list.runs[task.id]?.at(-1)?.status
-    const outcome = status?.startsWith('skipped-') ? 'skipped' : status ?? 'never'
+    const outcome = status?.startsWith('skipped-') ? 'skipped' : status === 'completed' ? 'started' : status ?? 'never'
     return (statusFilter === 'all' || (statusFilter === 'enabled') === task.enabled) &&
       (!agentFilter || task.vendor === agentFilter) &&
       (runFilter === 'all' || runFilter === outcome) &&
@@ -359,7 +360,13 @@ export function ScheduledPage(props: {
             </label>
             <button onClick={() => void window.oyakata.pickFolder().then((f) => f && change({ cwd: f }))}>{t('Other folder…')}</button>
           </div>
-          {(checkoutList !== null || draft.worktree === true) && (
+          {draft.vendor === 'shell' && (
+          <label className="check">
+            <input type="checkbox" checked={draft.background === true} onChange={(e) => change({ background: e.target.checked || undefined, ...(e.target.checked ? { worktree: undefined } : {}) })} />
+            {t('Run in the background, without a tab')}
+          </label>
+          )}
+          {draft.background !== true && (checkoutList !== null || draft.worktree === true) && (
           <label className="check">
             <input type="checkbox" checked={draft.worktree === true} onChange={(e) => change({ worktree: e.target.checked || undefined })} />
             {t('Each run in a new worktree')}
