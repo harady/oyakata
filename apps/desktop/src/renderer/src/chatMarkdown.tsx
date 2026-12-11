@@ -3,11 +3,13 @@
 import { isValidElement, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
 import { fileLinkPosition, fileLinkTarget, isDrivePath, isNetworkPath, pathPieces, type FileLinkPosition } from '@oyakata/core'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import { ChatLocation } from './chatContexts'
 import { clipboardCode, SAFE_IMAGE } from './chatFormat'
 import { Diagram } from './diagram'
+import { Formula, looksLikeMath } from './math'
 import { fileExists, openFile, showChatImage } from './files'
 import { t } from './i18n'
 import { useForAWhile } from './forAWhile'
@@ -51,6 +53,8 @@ function CodeBlock(props: { children?: ReactNode }) {
   const code = isValidElement<{ className?: string; children?: ReactNode }>(props.children) ? props.children : null
   const text = typeof code?.props.children === 'string' ? code.props.children.replace(/\n$/, '') : ''
   const language = /language-([\w+#.-]+)/.exec(code?.props.className ?? '')?.[1]
+  // A formula on lines of its own ($$ … $$) is typeset, not shown as code.
+  if (language === 'math' && text) return <Formula tex={text} display source={`$$\n${text}\n$$`} />
   return (
     <div className={`code-block${language ? '' : ' bare'}`}>
       {language ? (
@@ -218,6 +222,8 @@ const MARKDOWN: Components = {
     return typeof path === 'string' ? <FilePath path={path}>{children}</FilePath> : <span {...rest}>{children}</span>
   },
   code: ({ node: _node, children, ...rest }) => {
+    const tex = typeof children === 'string' && /\bmath-inline\b/.test(String(rest.className ?? '')) ? children : null
+    if (tex !== null) return looksLikeMath(tex) ? <Formula tex={tex} display={false} source={`$${tex}$`} /> : <>{`$${tex}$`}</>
     const path = (rest as Record<string, unknown>)['data-path']
     return typeof path === 'string' ? (
       <FilePath path={path} code>
@@ -251,7 +257,7 @@ function MessageTable({ children }: { children: ReactNode }) {
   )
 }
 
-const REMARK_PLUGINS = [remarkGfm, remarkFilePaths]
+const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkFilePaths]
 
 /**
  * How many messages are kept read (see readMarkdown): those in view in about ten chats, with the
