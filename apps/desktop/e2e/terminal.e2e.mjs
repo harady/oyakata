@@ -245,6 +245,22 @@ try {
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
   await linkMenu.locator('.menu-item', { hasText: 'Copy relative path' }).click()
   check('Copy relative path copies it from the session’s folder', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === join('apps', 'desktop', 'package.json'), await app.evaluate(() => globalThis.oyakataTestClipboard))
+  // A file named with a line and a column opens the editor there.
+  const placedLine = 'apps/desktop/package.json:3:5'
+  await host.click({ position: { x: 4, y: 4 } })
+  await page.keyboard.type(`echo ${placedLine}\r`)
+  await until(page, async () => (await pointAt('apps', placedLine)) !== null)
+  const placedPoint = await pointAt('apps', placedLine)
+  await page.mouse.move(placedPoint.x, placedPoint.y - 40)
+  await page.mouse.move(placedPoint.x, placedPoint.y, { steps: 5 })
+  await until(page, async () => (await host.getAttribute('title')) === shownKeys('Ctrl+click to open'), 4000)
+  await page.mouse.click(placedPoint.x, placedPoint.y, { button: 'right' })
+  await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
+  await app.evaluate(() => { globalThis.oyakataTestOpened = undefined })
+  await linkMenu.getByText('Open in VS Code', { exact: true }).click()
+  check('a file named with a line and column opens the editor at them',
+    await until(page, async () => (await app.evaluate(() => globalThis.oyakataTestOpened))?.how === 'opened in VS Code at 3:5', 4000),
+    JSON.stringify(await app.evaluate(() => globalThis.oyakataTestOpened)))
   const urlPoint = await pointAt('https')
   await page.mouse.move(urlPoint.x, urlPoint.y)
   await until(page, async () => (await host.getAttribute('title')) === 'Click for link actions', 4000)

@@ -155,7 +155,7 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean; po
           if (grokImage) return showChatImage(grokImage, props.path, e.currentTarget)
           void openFile(props.path, folder, origin, props.position).then((why) => setProblem(why ? t(why) : ''))
         }}
-        onContextMenu={(e) => showPathMenu(e, props.path, folder)}
+        onContextMenu={(e) => showPathMenu(e, props.path, folder, props.position)}
       >
         {content}
       </button>
@@ -168,8 +168,8 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean; po
  * Right-click on a file the chat names (a path in a reply, a tool's file, a changed file): open
  * it, open it in the editor, show it in its folder, or copy its path, as for a path in a terminal.
  */
-export function showPathMenu(e: React.MouseEvent, path: string, folder: string): void {
-  showLinkMenu(e, { kind: 'file', target: path, sessionId: '', cwd: folder || undefined })
+export function showPathMenu(e: React.MouseEvent, path: string, folder: string, position?: FileLinkPosition): void {
+  showLinkMenu(e, { kind: 'file', target: path, sessionId: '', cwd: folder || undefined, position })
 }
 
 function showLinkMenu(e: React.MouseEvent, link: TerminalLink): void {
