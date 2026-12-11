@@ -36,7 +36,10 @@ export async function askClaude(command: string, folder: string, inFront: () => 
       if (!supported) return null
     }
     if (!inFront()) return null
-    const result = await probe(program, ['-p', '/usage', '--no-session-persistence'], env, USAGE_TIMEOUT_MS, { cwd: folder, closeInput: true })
+    // Only the project and local settings are read, not the user's own (~/.claude/settings.json): its hooks
+    // (a session start, say) would tell other tools about a session every time the bar reads, and
+    // there is none to tell. The sign-in is not a setting, so it is still the user's.
+    const result = await probe(program, ['-p', '/usage', '--no-session-persistence', '--setting-sources', 'project,local'], env, USAGE_TIMEOUT_MS, { cwd: folder, closeInput: true })
     return result.code === 0 ? parseClaudeUsageText(result.text, Date.now()) : null
   } catch {
     return null

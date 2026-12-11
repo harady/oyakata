@@ -360,7 +360,7 @@ try {
   for (let i = 0; i < 300 && !claudeSaved()?.windows?.some((w) => w.label === 'Fable · Week'); i++) await signedOut.waitForTimeout(100)
   check("Claude Code's own /usage is read: the week, and a model's week", claudeSaved()?.windows?.map((w) => `${w.label} ${w.usedPercent}`).join(',') === 'Week 16,Fable · Week 7', usageFile())
   const claudeCalls = existsSync(claudeRan) ? readFileSync(claudeRan, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []
-  check('it is asked without saving a session, from the data folder', claudeCalls.length === 1 && claudeCalls[0].args.join(' ') === '-p /usage --no-session-persistence' &&
+  check('it is asked without saving a session, from the data folder', claudeCalls.length === 1 && claudeCalls[0].args.join(' ') === '-p /usage --no-session-persistence --setting-sources project,local' &&
     realpathSync(claudeCalls[0].cwd) === realpathSync(userData), JSON.stringify(claudeCalls))
   check('and the plan stays beside what it read', claudeSaved()?.plan === 'Orbit', usageFile())
   await app.close()
