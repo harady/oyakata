@@ -24,6 +24,9 @@ import {
   parsePullRequestFiles,
   parsePullRequests,
   parsePullRequestView,
+  parseProjectPullRequests,
+  PROJECT_PULL_REQUEST_FIELDS,
+  PROJECT_PULL_REQUEST_LIMIT,
   pullRequestActivityArgs,
   pullRequestAsked,
   pullRequestToMerge,
@@ -40,7 +43,7 @@ import {
 } from '@oyakata/core'
 import { isFullPath, isLocalPath } from './pathChecks'
 import { repositoryRoot, SAFE_GIT_ENV } from './worktrees'
-import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type ReviewCommentWrite } from '../shared/api'
+import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -752,6 +755,49 @@ export async function githubIssues(folder: unknown): Promise<{ ok: true; issues:
       issues.push({ number: row.number, title: row.title.slice(0, 250), state: row.state === 'OPEN' ? 'open' : 'closed', url: row.url, updatedAt: row.updatedAt })
     }
     return { ok: true, issues }
+  } catch {
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  }
+}
+
+/** The signed-in login, asked of GitHub once; it marks which pull requests are one's own or ask for one's review. */
+let signedInLogin: Promise<string> | undefined
+
+/**
+ * A project's open pull requests, read when its list is opened or read again: one `gh pr list`
+ * call, which brings each one's checks along. Nothing reads it on a timer.
+ */
+export async function projectPullRequests(folder: unknown, again: unknown): Promise<ProjectPullRequestsReply> {
+  if (!isLocalPath(folder)) return { ok: false, error: 'There is no folder.' }
+  const root = await repositoryRoot(folder)
+  if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
+  // Opened again soon, the list is the one just read; reading again asks GitHub anew.
+  const had = projectPullsRead.get(root)
+  if (again !== true && had && Date.now() - had.at < PROJECT_PULLS_FRESH_MS) return had.reply
+  const reply = await readProjectPullRequests(root)
+  if (reply.ok) projectPullsRead.set(root, { at: Date.now(), reply })
+  return reply
+}
+
+/** A project's list is read from GitHub again no sooner than this, unless the person asks. */
+const PROJECT_PULLS_FRESH_MS = 30_000
+const projectPullsRead = new Map<string, { at: number; reply: ProjectPullRequestsReply }>()
+
+async function readProjectPullRequests(root: string): Promise<ProjectPullRequestsReply> {
+  try {
+    // The checks drive a stand-in: { login, pulls } instead of gh.
+    const stand = process.env.OYAKATA_E2E_PROJECT_PULL_REQUESTS
+    if (stand) {
+      const fixture = JSON.parse(readFileSync(stand, 'utf8')) as { login?: string; pulls?: unknown; fail?: boolean }
+      if (fixture.fail) return { ok: false, error: GITHUB_READ_MESSAGES.unreachable }
+      return { ok: true, root, pulls: parseProjectPullRequests(JSON.stringify(fixture.pulls ?? []), fixture.login ?? '') }
+    }
+    const result = await gh(root, ['pr', 'list', '--state', 'open', '--limit', String(PROJECT_PULL_REQUEST_LIMIT), '--json', PROJECT_PULL_REQUEST_FIELDS], 8 * 1024 * 1024)
+    if (result.failed) return { ok: false, error: /none of the git remotes|no git remotes/i.test(result.err) ? 'This repository is not on GitHub.' : GITHUB_READ_MESSAGES[result.kind] }
+    signedInLogin ??= ghLogin(root, undefined).then((r) => (r.ok ? r.login : ''), () => '')
+    const login = await signedInLogin
+    if (!login) signedInLogin = undefined
+    return { ok: true, root, pulls: parseProjectPullRequests(result.out, login) }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   }

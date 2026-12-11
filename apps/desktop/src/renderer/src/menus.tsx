@@ -211,6 +211,8 @@ export function SessionRowMenu(props: {
   /** Auto-fix of the pull request, offered for a session shown as a chat. */
   autoFix?: { on: boolean; toggle: () => void }
   onGitHubIssues: () => void
+  /** Opens the list of the open pull requests of the session's project. */
+  onProjectPullRequests: () => void
   onSplit: () => void
   onRename: () => void
   onToggleRead: () => void
@@ -277,6 +279,7 @@ export function SessionRowMenu(props: {
             />}
           </>
         )}
+        {!session.archived && <MenuItem label={t('Pull requests…')} onPick={pick(props.onProjectPullRequests)} />}
         {!session.archived && <MenuItem label={t('GitHub issues…')} onPick={pick(props.onGitHubIssues)} />}
         <MenuItem
           label={session.archived ? t('Unarchive') : t('Archive')}
