@@ -10,7 +10,7 @@
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
 import { VENDORS, hasChatView, isCustomAgentId, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
-import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
+import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, permissionChoices, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
 import { parseRepositoryPreferences, type RepositoryPreference } from './repositoryPreferences.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
@@ -213,6 +213,11 @@ export interface AppSettings {
   defaultSessionView?: 'terminal'
   /** Each agent's model, effort and permission mode for new sessions. */
   newSessionDefaults?: Partial<Record<VendorId, LaunchOptions>>
+  /**
+   * The permission mode last started with in a folder, per agent (only when it differed from the
+   * agent's default), so the new session page offers it again there and nowhere else.
+   */
+  rememberedPermissions?: Record<string, Partial<Record<VendorId, string>>>
   /** Explicitly chosen model IDs, latest first and limited per vendor. */
   recentModels?: Partial<Record<VendorId, string[]>>
   /** Replaces a vendor's default command, for example a full path or a wrapper. */
@@ -551,8 +556,44 @@ export async function launchToStartAfterReading(
 }
 
 /** The options a new session for this agent starts with, before the user changes them. */
-export function newSessionDefaults(settings: AppSettings | undefined, vendor: VendorId): LaunchOptions {
-  return withoutForbiddenPermission(settings, settings?.newSessionDefaults?.[vendor]) ?? {}
+export function newSessionDefaults(settings: AppSettings | undefined, vendor: VendorId, cwd?: string): LaunchOptions {
+  const base = settings?.newSessionDefaults?.[vendor]
+  const remembered = cwd ? settings?.rememberedPermissions?.[permissionFolderKey(cwd)]?.[vendor] : undefined
+  const launch = remembered && permissionChoices(vendor).some((c) => c.id === remembered) ? { ...base, permission: remembered } : base
+  return withoutForbiddenPermission(settings, launch) ?? {}
+}
+
+const REMEMBERED_FOLDERS_MAX = 50
+
+/** One key for a folder however its path is written (slashes, a trailing one, case on Windows paths). */
+export function permissionFolderKey(cwd: string): string {
+  const path = cwd.replace(/\\/g, '/').replace(/\/+$/, '')
+  return /^[A-Za-z]:/.test(path) ? path.toLowerCase() : path
+}
+
+/**
+ * Remembers the permission mode a session started with in a folder. A mode equal to the agent's
+ * default for new sessions forgets the folder's, so a changed default reaches it again.
+ */
+export function rememberPermission(state: AppState, vendor: VendorId, cwd: string, permission: string | undefined): AppState {
+  if (!cwd || !hasLaunchOptions(vendor)) return state
+  const key = permissionFolderKey(cwd)
+  const all = { ...state.settings?.rememberedPermissions }
+  const chosen = permission && isValidOptionValue(permission) && permissionChoices(vendor).some((c) => c.id === permission) ? permission : undefined
+  const fallback = state.settings?.newSessionDefaults?.[vendor]?.permission
+  const keep = chosen && chosen !== fallback ? chosen : undefined
+  const { [vendor]: _old, ...others } = all[key] ?? {}
+  if (_old === keep) return state
+  delete all[key]
+  const entry = keep ? { ...others, [vendor]: keep } : others
+  // Newest last; the oldest folders go first.
+  const next = Object.keys(entry).length ? { ...all, [key]: entry } : all
+  const keys = Object.keys(next).slice(-REMEMBERED_FOLDERS_MAX)
+  const trimmed = Object.fromEntries(keys.map((k) => [k, next[k]]))
+  const settings = { ...state.settings } as AppSettings
+  if (keys.length) settings.rememberedPermissions = trimmed
+  else delete settings.rememberedPermissions
+  return { ...state, settings }
 }
 
 /**
@@ -1043,6 +1084,19 @@ export function parseSettings(raw: unknown): AppSettings {
       if (clean && isVendorId(vendor) && hasLaunchOptions(vendor)) defaults[vendor] = clean
     }
     if (Object.keys(defaults).length) settings.newSessionDefaults = defaults
+  }
+
+  if (r.rememberedPermissions && typeof r.rememberedPermissions === 'object') {
+    const byFolder: Record<string, Partial<Record<VendorId, string>>> = {}
+    for (const [folder, value] of Object.entries(r.rememberedPermissions as Record<string, unknown>).slice(-REMEMBERED_FOLDERS_MAX)) {
+      if (!value || typeof value !== 'object') continue
+      const entry: Partial<Record<VendorId, string>> = {}
+      for (const [vendor, permission] of Object.entries(value as Record<string, unknown>)) {
+        if (isVendorId(vendor) && hasLaunchOptions(vendor) && typeof permission === 'string' && permissionChoices(vendor).some((c) => c.id === permission)) entry[vendor] = permission
+      }
+      if (Object.keys(entry).length) byFolder[folder] = entry
+    }
+    if (Object.keys(byFolder).length) settings.rememberedPermissions = byFolder
   }
 
   if (r.recentModels && typeof r.recentModels === 'object') {

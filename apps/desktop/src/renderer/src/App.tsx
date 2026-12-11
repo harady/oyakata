@@ -906,11 +906,12 @@ export function App() {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
     const vendor = opts.vendor ?? defaultVendor(state.settings)
+    const fallbackCwd = recentFolders(state.sessions)[0]
     const input = {
       vendor,
-      launch: newSessionDefaults(state.settings, vendor),
+      launch: newSessionDefaults(state.settings, vendor, opts.cwd ?? (paneCwd || fallbackCwd)),
       cwd: opts.cwd ?? (paneCwd || undefined),
-      fallbackCwd: recentFolders(state.sessions)[0],
+      fallbackCwd,
       preservedDrafts: new Set(worktreeAttempts.keys()),
       paneId: opts.paneId,
       focusedPaneId: focusedId,
@@ -999,9 +1000,15 @@ export function App() {
     worktreeDraft,
     defaultSessionAgent: defaultVendor(state.settings),
     onDraftVendor: (session: Session, vendor: VendorId) =>
-      update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor) })),
+      update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor, session.cwd) })),
     onSetDefaultAgent: (vendor: VendorId) => update((s) => updateSettings(s, { defaultVendor: vendor })),
-    onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
+    // The folder's remembered permission mode replaces the page's, the model and effort stay.
+    onDraftFolder: (session: Session, cwd: string) =>
+      update((s) => {
+        const mode = newSessionDefaults(s.settings, session.vendor, cwd).permission
+        const draft = s.sessions.find((x) => x.id === session.id)
+        return updateDraft(s, session.id, { cwd, launch: { ...draft?.launch, permission: mode } })
+      }),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
     onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
