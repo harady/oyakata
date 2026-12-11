@@ -40,7 +40,9 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
   const cleanup = async () => {
     if (removing || waiting) return
     const selected = candidates?.filter((item) => selectedIds.includes(item.id))
-    if (!selected?.length || !confirm(t('Remove {count} selected worktrees? Their branches and conversations are kept.', { count: selected.length }))) return
+    if (!selected?.length || !confirm(selected.some((item) => item.dropsBranch)
+      ? t('Remove {count} selected worktrees? Branches whose pull request was merged ({branches}) are deleted too. Conversations are kept.', { count: selected.length, branches: selected.filter((item) => item.dropsBranch).map((item) => item.branch).join(', ') })
+      : t('Remove {count} selected worktrees? Their branches and conversations are kept.', { count: selected.length }))) return
     setRemoving(true)
     const removedIds = new Set<string>()
     for (const item of selected) {
@@ -58,7 +60,7 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
         <h1 id={title}>{t('Clean up archived worktrees')}</h1>
         <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={close} disabled={removing} autoFocus>×</button>
       </header>
-      <p className="hint">{t('Only clean worktrees archived for at least {days} days with commits known to a remote are listed. Their branches and conversations are kept.', { days })}</p>
+      <p className="hint">{t('Only clean worktrees archived for at least {days} days with commits known to a remote are listed. Their branches are kept unless their pull request was merged. Conversations are kept.', { days })}</p>
       <label className="worktree-cleanup-age">{t('Archived for at least')}
         <select value={days} disabled={removing} onChange={(event) => { setSelectedIds([]); setReported(undefined); setDays(Number(event.currentTarget.value)) }}>
           {CLEANUP_DAY_CHOICES.map((n) => <option key={n} value={n}>{t('{days} days', { days: n })}</option>)}
@@ -79,6 +81,7 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
                     <span>
                       <strong>{item.title || item.branch}</strong>
                       <small title={item.path}>{item.branch} · {item.path}</small>
+                      {item.dropsBranch && <small>{t('Its pull request was merged: the branch is deleted too.')}</small>}
                     </span>
                   </label>
                 </li>
@@ -108,7 +111,7 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
               <li key={`${item.at}-${index}`}>
                 <span>
                   <strong>{item.title || item.branch}</strong>
-                  <small>{new Date(item.at).toLocaleString()} · {t(item.removed ? 'Removed' : 'Kept')} · {item.branch}</small>
+                  <small>{new Date(item.at).toLocaleString()} · {t(item.removed ? 'Removed' : 'Kept')} · {item.branch}{item.branchDeleted ? ` · ${t('Branch deleted')}` : ''}</small>
                 </span>
               </li>
             ))}

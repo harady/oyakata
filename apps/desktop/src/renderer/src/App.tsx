@@ -80,6 +80,7 @@ import {
   closeTab,
   archivesFinishedPullRequests,
   closeTabsBeside,
+  setTabPinned,
   setSessionPinned,
   setSessionUnread,
   unarchiveSession,
@@ -656,6 +657,11 @@ export function App() {
     }
     setDrag(null)
   }
+  const mayCloseTab = (paneId: string, id: string) =>
+    !findPane(wb.layout, paneId)?.pinnedTabs?.includes(id) || confirm(t('Close this pinned tab?'))
+  const startTabDrag = (source: DragSource) => setDrag({
+    ...source, pinned: paneHolding(wb.layout, source.sessionId)?.pinnedTabs?.includes(source.sessionId),
+  })
   const closeFromLayout = (fn: (layout: LayoutNode) => LayoutNode) => {
     closeFileTabs(() => stateRef.current, wb.id, () => update((s) => forgetClosedPages(updateLayout(s, wb.id, fn))), fn)
   }
@@ -906,11 +912,12 @@ export function App() {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
     const vendor = opts.vendor ?? defaultVendor(state.settings)
+    const fallbackCwd = recentFolders(state.sessions)[0]
     const input = {
       vendor,
-      launch: newSessionDefaults(state.settings, vendor),
+      launch: newSessionDefaults(state.settings, vendor, opts.cwd ?? (paneCwd || fallbackCwd)),
       cwd: opts.cwd ?? (paneCwd || undefined),
-      fallbackCwd: recentFolders(state.sessions)[0],
+      fallbackCwd,
       preservedDrafts: new Set(worktreeAttempts.keys()),
       paneId: opts.paneId,
       focusedPaneId: focusedId,
@@ -999,9 +1006,15 @@ export function App() {
     worktreeDraft,
     defaultSessionAgent: defaultVendor(state.settings),
     onDraftVendor: (session: Session, vendor: VendorId) =>
-      update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor) })),
+      update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor, session.cwd) })),
     onSetDefaultAgent: (vendor: VendorId) => update((s) => updateSettings(s, { defaultVendor: vendor })),
-    onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
+    // The folder's remembered permission mode replaces the page's, the model and effort stay.
+    onDraftFolder: (session: Session, cwd: string) =>
+      update((s) => {
+        const mode = newSessionDefaults(s.settings, session.vendor, cwd).permission
+        const draft = s.sessions.find((x) => x.id === session.id)
+        return updateDraft(s, session.id, { cwd, launch: { ...draft?.launch, permission: mode } })
+      }),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
     onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
@@ -1049,7 +1062,7 @@ export function App() {
     focusedId,
     drag,
     onFocus: setFocusedPaneId,
-    onDragStart: setDrag,
+    onDragStart: startTabDrag,
     onDragEnd: () => setDrag(null),
     onDrop: (targetPaneId: string, side: DropSide) => {
       if (drag) changeLayout((l) => dropSession(l, drag.sessionId, targetPaneId, side, drag.fromPaneId))
@@ -1070,7 +1083,13 @@ export function App() {
       setFocusedPaneId(paneId)
       setTimeout(() => terminals.focusSession(sessionId), 0)
     },
-    onCloseTab: (paneId: string, sessionId: string) => closeFromLayout((l) => closeTab(l, paneId, sessionId)),
+    onCloseTab: (paneId: string, id: string) => {
+      if (mayCloseTab(paneId, id)) closeFromLayout((l) => closeTab(l, paneId, id))
+    },
+    onPinTab: (paneId: string, id: string, pinned: boolean) => {
+      if (pinned && isFileTab(id)) keepFile(id)
+      changeLayout((layout) => setTabPinned(layout, paneId, id, pinned))
+    },
     onTabDrop: (paneId: string, index: number) => {
       if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
       setFocusedPaneId(paneId)
@@ -1444,7 +1463,7 @@ export function App() {
     clearUnread: window.oyakata.clearUnread,
     closeTab: () => {
       if (shownHere && isFileTab(shownHere)) return paneProps.onCloseTab(focusedId, shownHere)
-      if (!shownSession) return
+      if (!shownSession || !mayCloseTab(focusedId, shownSession.id)) return
       if (shownSession.draft) update((s) => removeSession(s, shownSession.id))
       else changeLayout((l) => closeTab(l, focusedId, shownSession.id))
       keyboardToFocusedPane()
@@ -1573,7 +1592,7 @@ export function App() {
           onToggleAutoFix={(s) => setAutoFixIds((was) => { const next = new Set(was); if (!next.delete(s.id)) next.add(s.id); return next })}
           onPullRequestState={updatePullRequestState}
           onPullRequestChanged={changePullRequest}
-          onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
+          onDragStart={(id) => startTabDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
           update={update}
           onNewWorkbench={newWorkbench}

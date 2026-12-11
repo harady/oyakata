@@ -239,7 +239,7 @@ try {
     await until('the task list', async () => (await page.locator('.task-panel').count()) > 0)
     await box.fill('Also check the tests')
     await box.press('Enter')
-    await until('the queued message', async () => (await page.getByRole('button', { name: 'Send now' }).count()) > 0)
+    await until('the queued message', async () => (await page.getByRole('button', { name: 'Add to current turn' }).count()) > 0)
     await atRest(page)
     // As wide as the box, down to the row of the model and the permissions under it.
     const wide = await around(page, [page.locator('.task-panel'), page.locator('.composer-box')], 8)
