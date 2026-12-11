@@ -274,6 +274,14 @@ if (args.includes('--no-session-persistence')) {
         await reply('The parent also received this message.')
         continue
       }
+      if (text === 'show a figure' || text === 'show no figure') {
+        // The app's own tool, kept in the conversation as Claude Code keeps a call and its result.
+        const call = 'toolu_v' + ++n
+        record({ type: 'assistant', uuid: 'v' + n, message: { role: 'assistant', content: [{ type: 'tool_use', id: call, name: 'mcp__oyakata__show_html', input: { title: 'Sizes', html: text === 'show no figure' ? ' ' : '<table><tr><th>File</th><th>Lines</th></tr><tr><td>roadmap.md</td><td>120</td></tr></table><script>document.title="ran"</script>' } }] } })
+        record({ type: 'user', uuid: 'vr' + n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'Shown to the person in the chat.' }] } })
+        await reply('Here is the figure.')
+        continue
+      }
       if (text === 'fill finished tasks') {
         out({ type: 'system', subtype: 'task_started', task_id: 'long-completed', task_type: 'local_agent', description: 'Long review' })
         out({ type: 'system', subtype: 'task_started', task_id: 'long-stopped', task_type: 'local_agent', description: 'Long check' })
@@ -681,6 +689,35 @@ try {
       list.length === 30 && !list.some((task) => task.id === 'short-1')
   }))
   check('and with nothing running, the chip goes', await until(async () => (await tasks.count()) === 0))
+  await turnEnded()
+
+  // A figure the agent showed is drawn in the chat, in a frame that runs nothing; messages after it still show.
+  // The same call with nothing to draw: a plain row, and the next message still goes.
+  await box.fill('show no figure')
+  await box.press('Enter')
+  await until(async () => (await page.locator('.chat-user-text', { hasText: 'show no figure' }).count()) === 1)
+  await turnEnded()
+  await box.fill('after no figure')
+  await box.press('Enter')
+  check('a message sent after a call with nothing to draw still shows', await until(async () => (await page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].at(-1)?.textContent)) === 'after no figure'), await page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].slice(-3).map((el) => el.textContent).join(' | ')))
+  await turnEnded()
+  await box.fill('show a figure')
+  await box.press('Enter')
+  const visual = page.locator('.chat-visual')
+  check('a figure the agent showed is drawn in the chat, with its title', await until(async () => (await visual.count()) === 1 && (await visual.locator('figcaption').innerText()) === 'Sizes'), String(await visual.count()))
+  const visualFrame = visual.locator('iframe')
+  check('in a frame with no script and no way out', (await visualFrame.getAttribute('sandbox')) === 'allow-same-origin')
+  check('showing its table', await until(async () => (await visualFrame.evaluate((f) => f.contentDocument?.body.innerText ?? '')).includes('roadmap.md')))
+  check('with its script not run', (await visualFrame.evaluate((f) => f.contentDocument?.title ?? '')) !== 'ran')
+  const visualHeight = (await visualFrame.boundingBox())?.height ?? 0
+  check('and the frame as tall as the table, not the default', visualHeight >= 40 && visualHeight < 110, String(visualHeight))
+  await turnEnded()
+  await box.fill('after the figure')
+  await box.press('Enter')
+  const afterShown = await until(async () => (await page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].at(-1)?.textContent)) === 'after the figure')
+  if (!afterShown) await shotTasks('chat-after-figure.png')
+  const afterState = await page.evaluate(() => JSON.stringify({ users: [...document.querySelectorAll('.chat-user-text')].slice(-3).map((el) => el.textContent), composer: (document.querySelector('.composer')?.textContent ?? '').slice(0, 200), streaming: document.querySelectorAll('.chat-streaming').length, stop: document.querySelectorAll('.composer .stop').length, tail: [...(document.querySelector('.chat-list')?.children ?? [])].slice(-5).map((el) => el.className) }))
+  check('a message sent after the figure still shows', afterShown, afterState)
   await turnEnded()
 
   // Two questions: one at a time, the way between them at the top.

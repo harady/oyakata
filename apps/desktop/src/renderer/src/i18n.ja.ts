@@ -275,6 +275,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Not answered': '答えなし',
   Plan: '計画',
   'Latest plan': '最新の計画',
+  'Figure from the agent': 'エージェントが出した図',
   Approved: '承認',
   'Not approved': '却下',
   'Show more': 'もっと見る',

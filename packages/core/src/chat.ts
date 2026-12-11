@@ -71,6 +71,8 @@ export interface ChatTool {
   asks?: ChatAsk[]
   /** The plan the call asks to go ahead with (Claude Code's ExitPlanMode), in Markdown. */
   plan?: string
+  /** The figure or table the call shows in the chat (the app's own `show_html` tool), as HTML. */
+  html?: string
 }
 /** A question put to the user, and the answer once given. */
 export interface ChatAsk {
@@ -380,6 +382,19 @@ export function toolSummary(name: string, input: unknown): string {
 /** The most of a plan kept with its call. */
 const PLAN_LIMIT = 20_000
 
+/** The most HTML kept with a call that shows a figure; one longer is not shown. */
+export const HTML_LIMIT = 100_000
+/** The name Claude Code gives the app's tool that shows a figure. */
+const SHOW_HTML_TOOL = 'mcp__oyakata__show_html'
+
+/** The HTML and the title a call shows in the chat, or undefined when it is not that tool or has none. */
+export function visualOf(name: string, input: unknown): { html: string; title: string } | undefined {
+  if (name !== SHOW_HTML_TOOL || !input || typeof input !== 'object') return undefined
+  const { html, title } = input as { html?: unknown; title?: unknown }
+  if (typeof html !== 'string' || !html.trim() || html.length > HTML_LIMIT) return undefined
+  return { html, title: typeof title === 'string' ? title.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 120) : '' }
+}
+
 /** The questions a call puts to the user: `questions`, each with its `question` (and an `id`, Codex). */
 export function askQuestions(input: unknown): ChatAsk[] | undefined {
   const questions = (input && typeof input === 'object' ? (input as { questions?: unknown }).questions : undefined) ?? []
@@ -619,11 +634,13 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
       const edits = claudeEdits(name, block.input)
       const asks = name === 'AskUserQuestion' ? askQuestions(block.input) : undefined
       const plan = planOf(name, block.input)
+      const visual = visualOf(name, block.input)
       out.push({
         kind: 'tool',
         id: str(block.id) || `${uuid}:${index}`,
         name,
-        summary: todos ? todoSummary(todos) : toolSummary(name, block.input),
+        summary: todos ? todoSummary(todos) : visual ? visual.title : toolSummary(name, block.input),
+        ...(visual ? { html: visual.html } : {}),
         ...(todos ? { todos } : {}),
         ...(edits.length ? { edits } : {}),
         ...(asks ? { asks } : {}),
@@ -744,7 +761,7 @@ export const KEPT_RESULT_CHARS = 200
  */
 export function shedToolDetail(tool: ChatTool): ChatTool {
   // A question or a plan is small, and its row shows its result: kept whole.
-  if (tool.cut || tool.result === undefined || tool.asks || tool.plan) return tool
+  if (tool.cut || tool.result === undefined || tool.asks || tool.plan || tool.html) return tool
   const longResult = tool.result.length > KEPT_RESULT_CHARS
   const editLines = tool.edits?.some((e) => e.lines.length > 0) ?? false
   if (!longResult && !editLines) return tool

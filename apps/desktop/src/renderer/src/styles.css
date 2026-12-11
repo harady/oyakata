@@ -884,6 +884,9 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-plan.error .tool-icon { color: var(--ask); }
 .chat-plan.running .tool-icon { color: var(--work); }
 .chat-plan-more { align-self: flex-start; }
+.chat-visual { margin: 4px 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.chat-visual figcaption { padding: 4px 10px 0; color: var(--muted); font-size: var(--chat-text, 13px); }
+.chat-visual iframe { display: block; width: 100%; border: 0; background: transparent; }
 .chat-plan .tool-result { margin-left: 0; }
 .chat-plan-feedback { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-result { margin: 4px 0 4px 18px; max-height: 260px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); white-space: pre-wrap; overflow-wrap: anywhere; }
