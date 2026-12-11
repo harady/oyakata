@@ -88,6 +88,33 @@ export async function pullRequestsOf(roots: readonly unknown[]): Promise<Record<
   return Object.fromEntries(wanted.flatMap((r) => (found.has(r) ? [[r, found.get(r)!]] : [])))
 }
 
+/**
+ * The commits a branch's merged pull requests had as their head, newest first; empty when there
+ * is none or GitHub cannot be asked. A squash or rebase merge leaves the branch's own commits in
+ * no other branch, so only this says that what it held went in.
+ */
+export async function mergedPullRequestHeads(root: string, branch: string): Promise<string[]> {
+  if (!branch || branch.startsWith('-')) return []
+  // The checks drive a stand-in file (branch → heads) instead of gh.
+  const stand = process.env.OYAKATA_E2E_MERGED_HEADS
+  if (stand) {
+    try {
+      const heads = (JSON.parse(readFileSync(stand, 'utf8')) as Record<string, unknown>)[branch]
+      return Array.isArray(heads) ? heads.filter((h): h is string => typeof h === 'string') : []
+    } catch {
+      return []
+    }
+  }
+  const result = await gh(root, ['pr', 'list', '--head', branch, '--state', 'merged', '--limit', '10', '--json', 'headRefOid'])
+  if (result.failed) return []
+  try {
+    const list: unknown = JSON.parse(result.out)
+    return Array.isArray(list) ? list.flatMap((item) => (typeof (item as { headRefOid?: unknown })?.headRefOid === 'string' ? [(item as { headRefOid: string }).headRefOid] : [])) : []
+  } catch {
+    return []
+  }
+}
+
 /** The page of a branch's pull request, as last looked up; null when there is none. */
 export function pullRequestPage(root: unknown, branch: unknown): string | null {
   if (typeof root !== 'string' || typeof branch !== 'string') return null
