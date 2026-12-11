@@ -10,6 +10,7 @@ const row = (number: number, o: Record<string, unknown> = {}) => ({
   author: { login: 'bea' },
   headRefName: `feature/${number}`,
   baseRefName: 'main',
+  isCrossRepository: false,
   updatedAt: `2026-12-10T0${number % 10}:00:00Z`,
   reviewDecision: '',
   reviewRequests: [],
@@ -53,6 +54,19 @@ test('a stacked pull request comes right under the one it goes into', () => {
     row(1, { headRefName: 'bottom' }),
   ]), 'me')
   assert.deepEqual(list.map((p) => [p.number, p.stackedOn ?? 0, stackDepth(list, p)]), [[4, 0, 0], [1, 0, 0], [3, 1, 1], [5, 3, 2]])
+})
+
+test("a fork's branch is never one to stack on, though it shares a name with this repository's", () => {
+  const list = parseProjectPullRequests(JSON.stringify([
+    row(3, { headRefName: 'main', baseRefName: 'main', isCrossRepository: true }),
+    row(2),
+    row(1, { headRefName: 'main', baseRefName: 'release', isCrossRepository: undefined }),
+    row(4, { headRefName: 'fix', baseRefName: 'main' }),
+  ]), 'me')
+  assert.deepEqual(list.map((p) => [p.number, p.stackedOn ?? 0]), [[4, 0], [3, 0], [2, 0], [1, 0]],
+    'a same-named fork branch (3) or one gh says nothing of (1) takes nothing under it')
+  const told = parseProjectPullRequests(JSON.stringify([row(5, { headRefName: 'base' }), row(6, { headRefName: 'top', baseRefName: 'base' })]), 'me')
+  assert.equal(told.find((p) => p.number === 6)!.stackedOn, 5, 'this repository’s own branch still does')
 })
 
 test('branches that go into each other in a ring are listed, none stacked on the other', () => {

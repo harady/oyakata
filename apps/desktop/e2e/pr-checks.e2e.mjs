@@ -49,7 +49,7 @@ writeFileSync(issues, JSON.stringify([
 // The project's open pull requests, as one `gh pr list` call gives them with their checks.
 const projectPulls = join(userData, 'project-pulls.json')
 const listed = (number, o) => ({ number, title: `Change ${number}`, url: `https://github.com/example/app/pull/${number}`, isDraft: false, author: { login: 'bea' },
-  headRefName: `feature/${number}`, baseRefName: 'main', updatedAt: '2026-11-30T00:00:00Z', reviewDecision: '', reviewRequests: [], statusCheckRollup: [], ...o })
+  headRefName: `feature/${number}`, baseRefName: 'main', isCrossRepository: false, updatedAt: '2026-11-30T00:00:00Z', reviewDecision: '', reviewRequests: [], statusCheckRollup: [], ...o })
 writeFileSync(projectPulls, JSON.stringify({ login: 'me', pulls: [
   listed(7, { title: 'Fix the loader', author: { login: 'me' }, headRefName: 'feature/loader', updatedAt: '2026-11-30T03:00:00Z',
     statusCheckRollup: [{ name: 'build', status: 'COMPLETED', conclusion: 'FAILURE' }] }),

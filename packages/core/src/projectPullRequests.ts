@@ -29,7 +29,7 @@ export interface ProjectPullRequest {
 }
 
 /** The fields asked of `gh pr list` for the list. */
-export const PROJECT_PULL_REQUEST_FIELDS = 'number,title,url,isDraft,author,headRefName,baseRefName,updatedAt,reviewDecision,reviewRequests,statusCheckRollup'
+export const PROJECT_PULL_REQUEST_FIELDS = 'number,title,url,isDraft,author,headRefName,baseRefName,isCrossRepository,updatedAt,reviewDecision,reviewRequests,statusCheckRollup'
 
 /** Pull requests the list holds at most. */
 export const PROJECT_PULL_REQUEST_LIMIT = 100
@@ -63,6 +63,7 @@ export function parseProjectPullRequests(json: string, me: string): ProjectPullR
   const login = me.toLowerCase()
   const read: ProjectPullRequest[] = []
   const seen = new Set<number>()
+  const fromFork = new Set<number>()
   for (const item of list.slice(0, PROJECT_PULL_REQUEST_LIMIT)) {
     if (!item || typeof item !== 'object') continue
     const o = item as Record<string, unknown>
@@ -73,6 +74,8 @@ export function parseProjectPullRequests(json: string, me: string): ProjectPullR
     const base = text(o.baseRefName, 250)
     if (!head || !base) continue
     seen.add(number)
+    // When gh does not say, it is taken as a fork's: never something to stack on.
+    if (o.isCrossRepository !== false) fromFork.add(number)
     const author = loginOf(o.author)
     const decision = typeof o.reviewDecision === 'string' ? o.reviewDecision.toUpperCase() : ''
     const review = decision === 'APPROVED' ? 'approved' as const : decision === 'CHANGES_REQUESTED' ? 'changes' as const : undefined
@@ -94,7 +97,9 @@ export function parseProjectPullRequests(json: string, me: string): ProjectPullR
       checks: checksMark(checks),
     })
   }
-  const byHead = new Map(read.map((pr) => [pr.head, pr]))
+  // A fork's branch is not one of this repository's, though it can share a name (a fork's main):
+  // nothing goes into it here.
+  const byHead = new Map(read.filter((pr) => !fromFork.has(pr.number)).map((pr) => [pr.head, pr]))
   for (const pr of read) {
     const under = byHead.get(pr.base)
     if (under && under !== pr) pr.stackedOn = under.number
