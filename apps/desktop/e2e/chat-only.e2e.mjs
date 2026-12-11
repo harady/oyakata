@@ -681,7 +681,10 @@ try {
   await turnEnded()
   await box.fill('after the figure')
   await box.press('Enter')
-  check('a message sent after the figure still shows', await until(async () => (await page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].at(-1)?.textContent)) === 'after the figure'), await page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].slice(-3).map((el) => el.textContent).join(' | ')))
+  const afterShown = await until(async () => (await page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].at(-1)?.textContent)) === 'after the figure')
+  if (!afterShown) await shotTasks('chat-after-figure.png')
+  const afterState = await page.evaluate(() => JSON.stringify({ users: [...document.querySelectorAll('.chat-user-text')].slice(-3).map((el) => el.textContent), composer: (document.querySelector('.composer')?.textContent ?? '').slice(0, 200), streaming: document.querySelectorAll('.chat-streaming').length, stop: document.querySelectorAll('.composer .stop').length, tail: [...(document.querySelector('.chat-list')?.children ?? [])].slice(-5).map((el) => el.className) }))
+  check('a message sent after the figure still shows', afterShown, afterState)
   await turnEnded()
 
   // Two questions: one at a time, the way between them at the top.
