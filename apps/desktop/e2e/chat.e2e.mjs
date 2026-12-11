@@ -496,6 +496,9 @@ const launch = (extra = {}) =>
 // The app is started again near the end, to check what happens to a turn cut off by a restart.
 let app = await launch()
 let page = await app.firstWindow()
+const pageLog = []
+page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) pageLog.push(m.type() + ': ' + m.text().slice(0, 240)) })
+page.on('pageerror', (e) => pageLog.push('pageerror: ' + String(e.message).slice(0, 300)))
 const shot = (name) => captureWindow(app, join(shotsDir, name))
 // How the app reads under Windows' High Contrast themes: Chromium swaps the colors for the system
 // ones, so only borders, outlines and text markers can still tell parts apart. Takes a picture and
@@ -907,7 +910,7 @@ try {
   const listShape = await page.evaluate(() => [...(document.querySelector('.chat-list')?.children ?? [])].slice(-6).map((el) => el.className + ':' + Math.round(el.getBoundingClientRect().height)).join(', '))
   const sentState = await page.evaluate(() => JSON.stringify({ users: [...document.querySelectorAll('.chat-user-text')].map((el) => el.textContent), latest: !!document.querySelector('.chat-latest'), composer: (document.querySelector('.composer')?.textContent ?? '').slice(0, 160), list: (() => { const l = document.querySelector('.chat-list'); return l ? [l.scrollTop, l.clientHeight, l.scrollHeight] : null })() }))
   if (!sentOk) await shot('chat-busy-missing.png')
-  check('the message just sent is shown last', sentOk, sentState + ' ' + transcriptTail + ' ' + listShape)
+  check('the message just sent is shown last', sentOk, sentState + ' ' + listShape + ' LOG ' + pageLog.slice(-6).join(' | '))
   await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   await box.press('Escape')
   const stopped = await page
