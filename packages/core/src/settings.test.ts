@@ -9,6 +9,7 @@ import {
   defaultVendor,
   newSessionViewFields,
   newSessionDefaults,
+  rememberPermission,
   parseState,
   resolvedTheme,
   setNewSessionDefaults,
@@ -453,4 +454,27 @@ test('archiving finished pull requests: off by default, stored only when on, and
   assert.equal('archiveFinishedPullRequests' in off.settings!, false, 'the default is not stored')
   assert.equal(archivesFinishedPullRequests(parseSettings({ archiveFinishedPullRequests: 'yes' })), false)
   assert.equal(archivesFinishedPullRequests(parseSettings({ terminalYenBackslash: true })), false)
+})
+
+test('a permission mode started with is offered again in that folder only', () => {
+  const state = createInitialState()
+  const once = rememberPermission(state, 'codex', 'C:\\work\\app', 'read-only')
+  assert.equal(newSessionDefaults(once.settings, 'codex', 'c:/work/app/').permission, 'read-only')
+  assert.equal(newSessionDefaults(once.settings, 'codex', 'C:\\work\\other').permission, undefined)
+  assert.equal(newSessionDefaults(once.settings, 'codex').permission, undefined)
+  assert.equal(newSessionDefaults(once.settings, 'claude', 'C:\\work\\app').permission, undefined)
+  // The same as the default for new sessions forgets it.
+  const reset = rememberPermission(once, 'codex', 'C:\\work\\app', undefined)
+  assert.equal(reset.settings?.rememberedPermissions, undefined)
+  // A stored mode the agent does not know is dropped on reading.
+  const parsed = parseState({ ...once, settings: { rememberedPermissions: { '/x': { codex: 'nonsense', claude: 'plan' } } } })
+  assert.equal(newSessionDefaults(parsed?.settings, 'codex', '/x').permission, undefined)
+})
+
+test('starting with the agent\'s own default permission mode is not remembered for the folder', () => {
+  const state = createInitialState()
+  assert.equal(rememberPermission(state, 'codex', '/w/app', 'workspace-write').settings?.rememberedPermissions, undefined)
+  // Once remembered, the agent's default forgets it again.
+  const once = rememberPermission(state, 'codex', '/w/app', 'read-only')
+  assert.equal(rememberPermission(once, 'codex', '/w/app', 'workspace-write').settings?.rememberedPermissions, undefined)
 })
