@@ -1883,7 +1883,6 @@ export const ja: Readonly<Record<string, string>> = {
   'Claude Code could not write a draft.': 'Claude Code が下書きを書けませんでした。',
   'Claude Code did not give a draft.': 'Claude Code から下書きが返りませんでした。',
   'Codex was not found.': 'Codex が見つかりません。',
-  'Codex did not answer in time.': 'Codex から時間内に答えがありませんでした。',
   'Codex is not signed in.': 'Codex にサインインしていません。',
   'Codex could not write a draft.': 'Codex が下書きを書けませんでした。',
   'Codex did not give a draft.': 'Codex から下書きが返りませんでした。',
