@@ -610,6 +610,13 @@ try {
   await doomedPane.locator('.pane-gone .mini', { hasText: 'Recreate it' }).click()
   check('Make it again makes it again where it was, on its branch', await until(page, async () => existsSync(doomed.worktree.path) && git(doomed.worktree.path, 'rev-parse', '--abbrev-ref', 'HEAD') === doomed.worktree.branch, GIT_CHAIN_MS))
   check('its folder back, the mark goes', await until(page, async () => !(await doomedRow.innerText()).includes('Worktree gone') && (await doomedPane.locator('.pane-gone').count()) === 0), await doomedRow.innerText())
+  // The session goes on there: its shell starts again a moment later. Ended as the first time, so
+  // that a start still on its way does not land after the folder is taken away again.
+  check('the session goes on in it', await until(page, async () => !(await doomedRow.innerText()).includes('Exited'), GIT_CHAIN_MS), await doomedRow.innerText())
+  await doomedPane.locator('.xterm').click()
+  await page.keyboard.type('exit')
+  await page.keyboard.press('Enter')
+  await until(page, async () => (await doomedRow.innerText()).includes('Exited'), GIT_CHAIN_MS)
   await takeAway(doomed.worktree.path)
   await page.clock.runFor(folderCheckMs)
   check('taken away again, it is noticed again', await until(page, async () => (await doomedRow.innerText()).includes('Worktree gone') && (await doomedPane.locator('.pane-gone').count()) === 1), `${await doomedRow.innerText()} | ${await doomedPane.innerText().catch(() => '')}`.slice(0, 600))
