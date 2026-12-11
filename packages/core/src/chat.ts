@@ -878,15 +878,47 @@ function sameMessage(sent: string, shown: string, files = 0): boolean {
   return head >= 20 && a.slice(0, head) === b.slice(0, head)
 }
 
-/** The sent messages that have not appeared in the conversation yet. */
+/** A message's lines as the conversation shows them, with no image markers and no empty lines. */
+const shownLines = (text: string): string[] => text.replace(/\[Image #\d+\]/g, ' ').split('\n').map(oneSpaced).filter(Boolean)
+
+/** Where `lines` run, one after another, among the lines not yet counted for another message; -1 if nowhere. */
+function lineRun(lines: readonly string[], among: readonly string[], counted: readonly boolean[]): number {
+  for (let start = 0; start + lines.length <= among.length; start++) {
+    if (lines.every((line, k) => !counted[start + k] && among[start + k] === line)) return start
+  }
+  return -1
+}
+
+/**
+ * The sent messages that have not appeared in the conversation yet. Messages that waited together
+ * may be recorded as one: Claude Code takes all it queued at once, each as a block of one message
+ * (in a terminal, as its lines). So each is looked for among the lines of such a message too,
+ * every line counting for one sent message only.
+ */
 export function unshownMessages(sent: readonly SentMessage[], items: readonly ChatItem[]): SentMessage[] {
   if (!sent.length) return sent as SentMessage[]
-  const used = new Set<string>()
+  // Messages counted whole for one sent message, and the lines of others counted so far.
+  const whole = new Set<string>()
+  const counted = new Map<string, boolean[]>()
+  const linesOf = new Map<string, string[]>()
   return sent.filter((m) => {
     const before = new Set(m.before)
-    const shown = items.find((i) => i.kind === 'user' && !before.has(i.id) && !used.has(i.id) && sameMessage(m.text, i.text, m.files))
+    const lines = shownLines(m.text)
+    for (const i of items) {
+      if (!lines.length || i.kind !== 'user' || before.has(i.id) || whole.has(i.id)) continue
+      const among = linesOf.get(i.id) ?? shownLines(i.text)
+      linesOf.set(i.id, among)
+      const marks = counted.get(i.id) ?? among.map(() => false)
+      const at = lineRun(lines, among, marks)
+      if (at < 0) continue
+      for (let k = 0; k < lines.length; k++) marks[at + k] = true
+      counted.set(i.id, marks)
+      return false
+    }
+    // Written differently (a long message), or with its files' paths on the same line.
+    const shown = items.find((i) => i.kind === 'user' && !before.has(i.id) && !whole.has(i.id) && !counted.has(i.id) && sameMessage(m.text, i.text, m.files))
     if (!shown) return true
-    used.add(shown.id)
+    whole.add(shown.id)
     return false
   })
 }
