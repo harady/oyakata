@@ -625,9 +625,9 @@ export function Composer(props: {
   // agent having taken them in meanwhile (Esc or ■ stops it when that is wanted). An agent that takes
   // its prompts one turn at a time is stopped instead: they go when its turn ends.
   const intoTurn = takesMessagesInTurn(session.vendor)
-  const immediateLabel = intoTurn ? t('Send while working') : t('Interrupt & send')
+  const immediateLabel = intoTurn ? t('Steer') : t('Interrupt & send')
   const queuedTitle = keysForPlatform(intoTurn
-    ? t("Sends the queued messages now, without stopping the agent's work: it reads them after its current step (Ctrl+Shift+Enter)")
+    ? t('Sends the queued messages now, while the agent works (Ctrl+Shift+Enter)')
     : t('Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)'))
   const actionLabel = (chord: boolean) => {
     const { into, now } = whileWorking(chord)
@@ -965,7 +965,7 @@ export function Composer(props: {
         {canQueue && !codexSideDraft && !claudeSideDraft && (whileWorking(false).into ? (
           <button className="mini" disabled={queueing} title={keysForPlatform(t('Queue for the next turn (Ctrl+Enter)'))} onClick={() => void queueFollowUp()}>{t('Queue')}</button>
         ) : (
-          <button className="mini" disabled={queueing} title={keysForPlatform(t("Sends it now, without stopping the agent's work (Ctrl+Enter)"))} onClick={() => void submit(true)}>{immediateLabel}</button>
+          <button className="mini" disabled={queueing} title={keysForPlatform(t('Sends it now, while the agent works (Ctrl+Enter)'))} onClick={() => void submit(true)}>{immediateLabel}</button>
         ))}
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
         {working && !hasMessage ? (

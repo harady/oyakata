@@ -792,10 +792,10 @@ try {
   await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 })
   await box.fill('Change of plan')
   await box.press('Enter')
-  const sendNow = chat.locator('.chat-sent-card').getByRole('button', { name: 'Send while working' })
+  const sendNow = chat.locator('.chat-sent-card').getByRole('button', { name: 'Steer', exact: true })
   check('a queued message offers to send it while the agent works', await sendNow.waitFor({ timeout: 5_000 }).then(() => true, () => false))
   check('the composer distinguishes queuing on Enter from adding to the turn with the shortcut',
-    /^Queue \(Enter\) · Send while working \((Ctrl|Cmd)\+Enter\)$/.test(await box.getAttribute('title')))
+    /^Queue \(Enter\) · Steer \((Ctrl|Cmd)\+Enter\)$/.test(await box.getAttribute('title')))
   // The same copy button as under a reply, which shows it was pressed.
   const copyQueued = chat.locator('.chat-sent-card').getByRole('button', { name: 'Copy message' })
   await copyQueued.click()
@@ -833,13 +833,13 @@ try {
   await box.press('ArrowUp')
   check('Up in the box takes the last queued message back, not the previous prompt', await soon(async () => (await box.inputValue()) === 'Cancel me by key' && (await queuedCard('Cancel me by key').count()) === 0 && (await chat.locator('.chat-sent-card').count()) === 1), JSON.stringify(await box.inputValue()))
   await box.fill('')
-  // Send while working hands the message to the agent, into the running turn: Claude Code takes it
+  // Steer hands the message to the agent, into the running turn: Claude Code takes it
   // in after the step it is on and goes on, so nothing is stopped (an Esc would stop the turn that
   // is to answer it, the agent having taken it in meanwhile).
   await sendNow.click()
   await shot('chat-10-send-now.png')
   const tookIn = (text) => chat.getByText(`Took in mid-turn: ${text}`).waitFor({ timeout: 6_000 }).then(() => true, () => false)
-  check('Send while working hands the message into the running turn, and the agent takes it in', await tookIn('Change of plan'))
+  check('Steer hands the message into the running turn, and the agent takes it in', await tookIn('Change of plan'))
   check('which shows in the conversation, with nothing left waiting above the box', await soon(async () => (await chat.locator('.chat-user-text', { hasText: 'Change of plan' }).count()) === 1 && (await chat.locator('.chat-sent-card').count()) === 0))
   // Longer than a stop used to wait for its message to arrive.
   await page.waitForTimeout(2_500)

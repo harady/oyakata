@@ -930,7 +930,7 @@ try {
   await page.getByRole('button', { name: 'Queue', exact: true }).waitFor()
   check('Queue tells it does what Ctrl+Enter does', (await page.getByRole('button', { name: 'Queue', exact: true }).getAttribute('title'))?.includes(mac ? 'Cmd+Enter' : 'Ctrl+Enter'))
   check('the composer names the two shortcuts for the running Codex turn',
-    (await box.getAttribute('title')) === `Send while working (Enter) · Queue (${mac ? 'Cmd' : 'Ctrl'}+Enter)`)
+    (await box.getAttribute('title')) === `Steer (Enter) · Queue (${mac ? 'Cmd' : 'Ctrl'}+Enter)`)
   await box.press('Enter')
   check('Enter steers the running turn directly, as Codex does unless chosen otherwise', await until(() => sent().some((m) =>
     m.method === 'turn/steer' && m.params.threadId === THREAD && m.params.expectedTurnId &&
