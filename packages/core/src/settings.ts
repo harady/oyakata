@@ -570,6 +570,20 @@ export function newSessionDefaults(settings: AppSettings | undefined, vendor: Ve
   return withoutForbiddenPermission(settings, launch) ?? {}
 }
 
+/**
+ * The permission mode a new-session page holds after its folder changes from `from` to `to`:
+ * a folder with a remembered mode replaces the page's; with none, a mode picked on the page stays,
+ * but one held only because the folder left had it remembered does not follow. `null` leaves
+ * the page's mode as it is; otherwise the mode to set (unset when the agent's own default applies).
+ */
+export function permissionAfterFolderPick(settings: AppSettings | undefined, vendor: VendorId, from: string | undefined, to: string, held: string | undefined): { permission: string | undefined } | null {
+  const remembered = newSessionDefaults(settings, vendor, to).permission
+  const standard = newSessionDefaults(settings, vendor).permission
+  const fromFolderLeft = !!from && from !== to && held === newSessionDefaults(settings, vendor, from).permission
+  if (remembered === standard && !(fromFolderLeft && held !== standard)) return null
+  return { permission: remembered }
+}
+
 const REMEMBERED_FOLDERS_MAX = 50
 
 /** One key for a folder however its path is written (slashes, a trailing one, case on Windows paths). */
