@@ -70,6 +70,7 @@ try {
 
   // A New session page in the first window's pane, with a task typed and an agent chosen.
   await first.locator('.pane .tab-new').first().click()
+  await first.getByRole('menuitem', { name: 'New session' }).click()
   const page = first.locator('.new-page')
   check('+ opens a New session page in the pane', await until(async () => (await page.count()) === 1))
   await page.getByRole('radio', { name: /Codex/ }).click()

@@ -342,7 +342,7 @@ try {
   await settle(page)
   check('the panes are as they were again', (await savedShape('col(row(alpha beta) gamma)')) === 'col(row(alpha beta) gamma)', shape(saved()))
 
-  const plus =alpha2.getByRole('button', { name: 'New session in this pane', exact: true })
+  const plus =alpha2.getByRole('button', { name: 'New tab', exact: true })
   await plus.click({ button: 'right' })
   const newTabMenu = page.getByRole('menu', { name: 'New tab options' })
   const newTabActions = await newTabMenu.getByRole('menuitem').allTextContents()
