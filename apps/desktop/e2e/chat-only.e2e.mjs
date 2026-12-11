@@ -865,7 +865,7 @@ try {
   check('and the conversation is not changed', readFileSync(sideFile, 'utf8') === recordsBeforeSide && (await page.locator('.chat-user').count()) === userMessagesBeforeSide)
   await page.screenshot({ path: join(shotsDir, 'chat-only-side-question.png') })
   // A second question: the panel steps back to the first answer, copies one, and puts one in the message box.
-  const sideBox = sidePanel.getByRole('textbox', { name: 'Ask in side chat' })
+  const sideBox = sidePanel.getByRole('textbox', { name: 'Ask a side question' })
   const messageBox = page.getByRole('textbox', { name: 'Message Claude' })
   await sideBox.fill('and the other one?')
   await sideBox.press('Enter')

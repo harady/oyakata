@@ -604,7 +604,7 @@ try {
   const side = page.getByRole('region', { name: 'Side chat' })
   await box.fill('/side')
   await box.press('Enter')
-  await side.getByRole('textbox', { name: 'Ask in side chat' }).fill('Which sample was it?')
+  await side.getByRole('textbox', { name: 'Ask a side question' }).fill('Which sample was it?')
   await side.getByRole('button', { name: 'Ask', exact: true }).click()
   check('the answer appears in a separate side panel', await until(() => side.getByText('Side answer only', { exact: true }).isVisible()))
   const sideFork = sent().find(m => m.method === 'thread/fork' && m.params.ephemeral)
