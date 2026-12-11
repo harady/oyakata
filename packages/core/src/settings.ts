@@ -366,7 +366,7 @@ export function keepsProcessorsFree(settings: AppSettings | undefined): boolean 
 }
 
 /** A usable folder path, or undefined. */
-export function cleanFolder(value: unknown): string | undefined {
+export function cleanFolder(value: unknown): { permission: string | undefined } | null {
   if (typeof value !== 'string') return undefined
   const folder = value.trim()
   return folder && folder.length <= 1024 && !/[\0\r\n]/.test(folder) ? folder : undefined
@@ -429,7 +429,7 @@ export function terminalLook(settings: AppSettings | undefined): { fontFamily: s
 }
 
 /** A font list as typed: one line, no more than a few hundred characters, nothing that ends a CSS value. */
-export function cleanFontFamily(value: unknown): string | undefined {
+export function cleanFontFamily(value: unknown): { permission: string | undefined } | null {
   if (typeof value !== 'string') return undefined
   const v = value.trim()
   if (!v || v.length > 300 || /[;{}<>\\\u0000-\u001f]/.test(v)) return undefined
@@ -568,6 +568,20 @@ export function newSessionDefaults(settings: AppSettings | undefined, vendor: Ve
   const remembered = cwd ? settings?.rememberedPermissions?.[permissionFolderKey(cwd)]?.[vendor] : undefined
   const launch = remembered && permissionChoices(vendor).some((c) => c.id === remembered) ? { ...base, permission: remembered } : base
   return withoutForbiddenPermission(settings, launch) ?? {}
+}
+
+/**
+ * The permission mode a new-session page holds after its folder changes from `from` to `to`:
+ * a folder with a remembered mode replaces the page's; with none, a mode picked on the page stays,
+ * but one held only because the folder left had it remembered does not follow. `null` leaves
+ * the page's mode as it is; otherwise the mode to set (unset when the agent's own default applies).
+ */
+export function permissionAfterFolderPick(settings: AppSettings | undefined, vendor: VendorId, from: string | undefined, to: string, held: string | undefined): { permission: string | undefined } | null {
+  const remembered = newSessionDefaults(settings, vendor, to).permission
+  const standard = newSessionDefaults(settings, vendor).permission
+  const fromFolderLeft = !!from && from !== to && held === newSessionDefaults(settings, vendor, from).permission
+  if (remembered === standard && !(fromFolderLeft && held !== standard)) return null
+  return { permission: remembered }
 }
 
 const REMEMBERED_FOLDERS_MAX = 50
@@ -849,7 +863,7 @@ export function rememberModel(state: AppState, vendor: VendorId, model: string):
  * typed in a terminal, so it is only trimmed; line breaks are refused because
  * they would start a second command.
  */
-export function cleanCommand(value: unknown): string | undefined {
+export function cleanCommand(value: unknown): { permission: string | undefined } | null {
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()
   if (!trimmed || /[\r\n]/.test(trimmed)) return undefined
