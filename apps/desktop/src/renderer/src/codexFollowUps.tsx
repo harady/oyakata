@@ -33,7 +33,7 @@ export function CodexFollowUpList({ entries, working, sendDisabled, onEdit }: {
     <ul className="codex-follow-ups" aria-label={t('Queued follow-ups')}>
       <QueuedMessageRows entries={entries} onChange={onEdit} actions={({ id }) => (
         <>
-          <button className="mini" onClick={() => void onEdit({ kind: 'send', id })} disabled={sendDisabled}>{working ? t('Add to current turn') : t('Send now')}</button>
+          <button className="mini" onClick={() => void onEdit({ kind: 'send', id })} disabled={sendDisabled}>{working ? t('Send while working') : t('Send now')}</button>
           <button className="mini" onClick={() => void onEdit({ kind: 'delete', id })}>{t('Delete')}</button>
         </>
       )} />
