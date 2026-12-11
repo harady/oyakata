@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { StatePatch, AgentInfo, ApprovalRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
+import type { StatePatch, AgentInfo, ApprovalRequest, SecretRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
 import type { AgentEvent, BrowserDownload, BrowserShortcut, KeepAwakeStatus, OyakataApi, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -11,6 +11,12 @@ const api: OyakataApi = {
   telemetryBlock: () => ipcRenderer.invoke('telemetry:block'),
   countFeature: (feature) => ipcRenderer.send('telemetry:feature', feature),
   projectTools: (folder) => ipcRenderer.invoke('project:tools', folder),
+  mcpList: (folder) => ipcRenderer.invoke('mcp:list', folder),
+  mcpAdd: (folder, request) => ipcRenderer.invoke('mcp:add', folder, request),
+  mcpRemove: (folder, name, scope) => ipcRenderer.invoke('mcp:remove', folder, name, scope),
+  mcpLogin: (folder, name) => ipcRenderer.invoke('mcp:login', folder, name),
+  mcpLogout: (folder, name) => ipcRenderer.invoke('mcp:logout', folder, name),
+  mcpSwitch: (folder, name, enabled) => ipcRenderer.invoke('mcp:switch', folder, name, enabled),
   memorySnapshot: () => ipcRenderer.invoke('app:memory'),
   updateStatus: () => ipcRenderer.invoke('update:status'),
   onUpdateStatus: (listener) => {
@@ -184,6 +190,8 @@ const api: OyakataApi = {
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
   openFile: (path, cwd, how) => ipcRenderer.invoke('file:open', path, cwd, how),
   sessionPdfUrl: (path, cwd) => ipcRenderer.invoke('file:pdf', path, cwd),
+  openMedia: (path, cwd) => ipcRenderer.invoke('media:open', path, cwd),
+  closeMedia: (url) => ipcRenderer.send('media:close', url),
   openChatImage: (address) => ipcRenderer.invoke('chat-image:open', address),
   grokImageNamed: (conversation, name) => ipcRenderer.invoke('chat-image:grok-named', conversation, name),
   editors: () => ipcRenderer.invoke('editors:list'),
@@ -329,6 +337,18 @@ const api: OyakataApi = {
     ipcRenderer.on('approval:cleared', handler)
     return () => ipcRenderer.removeListener('approval:cleared', handler)
   },
+  pendingSecrets: () => ipcRenderer.invoke('secret:pending'),
+  answerSecret: (id, value) => ipcRenderer.invoke('secret:answer', id, value),
+  onSecretRequest: (listener) => {
+    const handler = (_e: IpcRendererEvent, request: SecretRequest) => listener(request)
+    ipcRenderer.on('secret:request', handler)
+    return () => ipcRenderer.removeListener('secret:request', handler)
+  },
+  onSecretCleared: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, sessionId: string) => listener(id, sessionId)
+    ipcRenderer.on('secret:cleared', handler)
+    return () => ipcRenderer.removeListener('secret:cleared', handler)
+  },
   spawn: (req) => ipcRenderer.invoke('pty:spawn', req),
   adoptable: (sessionId) => ipcRenderer.invoke('host:adoptable', sessionId),
   keepOnlySessions: (sessionIds) => ipcRenderer.send('host:keep-only', sessionIds),
@@ -366,6 +386,13 @@ const api: OyakataApi = {
     const receive = (_event: Electron.IpcRendererEvent, id: string, entries: Parameters<typeof listener>[1]) => listener(id, entries)
     ipcRenderer.on('codex:follow-ups-changed', receive)
     return () => ipcRenderer.removeListener('codex:follow-ups-changed', receive)
+  },
+  codexGoal: (sessionId) => ipcRenderer.invoke('codex:goal', sessionId),
+  changeCodexGoal: (sessionId, change) => ipcRenderer.invoke('codex:goal-change', sessionId, change),
+  onCodexGoal: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, id: string, goal: Parameters<typeof listener>[1]) => listener(id, goal)
+    ipcRenderer.on('codex:goal-changed', receive)
+    return () => ipcRenderer.removeListener('codex:goal-changed', receive)
   },
   codexReview: (sessionId, branch) => ipcRenderer.invoke('codex:review', sessionId, branch),
   streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),

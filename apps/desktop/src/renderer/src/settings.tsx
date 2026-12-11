@@ -10,6 +10,9 @@ import {
   allowsSkippingPermissions,
   compactsIdleClaude,
   suggestsPrompts,
+  followUpsOf,
+  FOLLOW_UP_CHOICES,
+  keysForPlatform,
   lowersAgentPriority,
   keepsProcessorsFree,
   installsUpdatesOnQuit,
@@ -78,6 +81,7 @@ import {
 import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
 import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
 import { t } from './i18n'
+import { McpServers } from './mcpServers'
 import { KeepAwakeSetting } from './keepAwake'
 import { PhoneGroup } from './mobileSettings'
 import { BrowserSiteDataDialog } from './browserSiteData'
@@ -148,6 +152,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     ...Object.fromEntries(VENDORS.map((v) => [`agent-${v.id}`, vendorProgram(v.id)])),
     'allow-skipping-permissions': ['Permissions', 'Allow agents to run without asking'],
     'agent-status-hooks': 'Agent status hooks',
+    'follow-ups': ['Messages sent while an agent works', 'Queue', 'Steer', 'After the turn', 'Into the turn', 'Ctrl+Enter'],
     'compact-idle-claude': ['Compact idle Claude conversations', 'Compact'],
     'claude-prompt-suggestions': 'Suggest the next message in Claude Code chats',
     'other-agents': 'Other agents',
@@ -952,6 +957,7 @@ function DefaultsRow(props: { vendor: VendorId; settings: AppSettings | undefine
 }
 
 function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined; update: Update }) {
+  const followUps = followUpsOf(props.settings)
   return (
     <>
       <h2>{t('Agents')}</h2>
@@ -980,6 +986,25 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
         </label>
       </div>
       <p className="hint setting-note">{t('When off, status is estimated from terminal activity. Applies to Claude Code and Codex terminals started after the change.')}</p>
+      <div className="setting" {...settingTarget('follow-ups')}>
+        <span className="setting-name" id="follow-ups-label">
+          {t('Messages sent while an agent works')}
+        </span>
+        <div className="segmented" role="radiogroup" aria-labelledby="follow-ups-label">
+          {FOLLOW_UP_CHOICES.map((choice) => (
+            <button
+              key={choice.id}
+              role="radio"
+              aria-checked={choice.id === followUps}
+              className={choice.id === followUps ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { followUps: choice.id }))}
+            >
+              {t(choice.label)}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="hint setting-note">{keysForPlatform(t("Per agent, Claude Code's messages wait and Codex's go into its turn. One that waits can be edited or cancelled until the turn ends; Claude Code reads one sent into its turn after its current step. Ctrl+Enter does the other for that message. Other agents take one turn at a time, so theirs always wait, and Ctrl+Enter stops the turn to send."))}</p>
       <div className="setting" {...settingTarget('compact-idle-claude')}>
         <label className="check">
           <input type="checkbox" checked={compactsIdleClaude(props.settings)}
@@ -1035,8 +1060,7 @@ function ProjectToolsSettings({ state }: { state: AppState }) {
         {tools && <>
           <p className="hint">{t('Read-only project declarations. The agent determines which entries it loads.')}</p>
           <h4>{t('MCP servers')}</h4>
-          {tools.servers.length ? <ul>{tools.servers.map((name) => <li key={name}>{name}</li>)}</ul>
-            : <p className="hint">{t('No servers found in .mcp.json.')}</p>}
+          <McpServers folder={folder} declared={tools.servers} />
           <h4>{t('Skills')}</h4>
           {tools.skills.length ? <ul>{tools.skills.map(({ name, source }) => <li key={`${source}/${name}`}>{name} · <code>{source}</code></li>)}</ul>
             : <p className="hint">{t('No project skills found.')}</p>}

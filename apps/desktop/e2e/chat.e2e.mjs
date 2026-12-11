@@ -151,6 +151,17 @@ function endBusy(how) {
   busy = false
   void post('Stop', {})
 }
+// After the step it is on, Claude Code takes what was sent meanwhile into the turn, recorded the
+// same way, and goes on with the turn (not while it compacts: that is one step to its end).
+function takeInMidTurn() {
+  if (!busy || compacting || !held.length) return
+  for (const q of held) {
+    const attachment = { type: 'queued_command', prompt: q, commandMode: 'prompt', origin: { kind: 'human' } }
+    appendFileSync(file, JSON.stringify({ type: 'attachment', uuid: 'q' + ++n, timestamp: new Date().toISOString(), isSidechain: false, attachment }) + '\\n')
+  }
+  say('Took in mid-turn: ' + held.join(', '))
+  held = []
+}
 // 'ask color' and 'make a plan' put up a selector in the terminal, as Claude Code does for
 // AskUserQuestion and ExitPlanMode, with the hook asked at the same time. The selector takes
 // an option's number; the plan's third choice then takes words and Enter.
@@ -441,6 +452,7 @@ process.stdin.on('data', (d) => {
     if (busy) {
       held.push(text)
       writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'queued-input'), text)
+      setTimeout(takeInMidTurn, 300)
       continue
     }
     n++
@@ -819,19 +831,28 @@ try {
   await box.press('ArrowUp')
   check('Up in the box takes the last queued message back, not the previous prompt', await soon(async () => (await box.inputValue()) === 'Cancel me by key' && (await queuedCard('Cancel me by key').count()) === 0 && (await chat.locator('.chat-sent-card').count()) === 1), JSON.stringify(await box.inputValue()))
   await box.fill('')
-  // Pressed at once, before the message can have reached the agent: the stop waits for it.
+  // Send now hands the message to the agent, into the running turn: Claude Code takes it in after
+  // the step it is on and goes on, so nothing is stopped (an Esc would stop the turn that is to
+  // answer it, the agent having taken it in meanwhile).
   await sendNow.click()
   await shot('chat-10-send-now.png')
-  const steered = await chat.getByText(/^Steered in: /).waitFor({ timeout: 6_000 }).then(() => true, () => false)
-  const steeredText = steered ? await chat.getByText(/^Steered in: /).last().innerText() : ''
-  check('Send now stops the step, and the agent takes the message at once', steeredText === 'Steered in: Change of plan', steeredText)
-  // The interruption Send now caused is not shown: the message shows as sent now instead.
+  const tookIn = (text) => chat.getByText(`Took in mid-turn: ${text}`).waitFor({ timeout: 6_000 }).then(() => true, () => false)
+  check('Send now hands the message into the running turn, and the agent takes it in', await tookIn('Change of plan'))
+  check('which shows in the conversation, with nothing left waiting above the box', await soon(async () => (await chat.locator('.chat-user-text', { hasText: 'Change of plan' }).count()) === 1 && (await chat.locator('.chat-sent-card').count()) === 0))
+  // Longer than a stop used to wait for its message to arrive.
+  await page.waitForTimeout(2_500)
   const interruptions = () => chat.locator('.chat-notice', { hasText: 'Interrupted' }).count()
-  check('Send now’s interruption is not shown', (await interruptions()) === 0, String(await interruptions()))
-  const sentNowMessage = chat.locator('.chat-user.sent-now', { hasText: 'Change of plan' })
-  check('the message it brought in is marked as sent now', (await sentNowMessage.locator('.chat-sent-now-label').innerText().catch(() => '')) === 'Sent now')
-  check('the cancelled messages never reached the agent', (await chat.locator('.chat-user-text', { hasText: 'Cancel me' }).count()) === 0 && (await chat.getByText(/Echo: Cancel me|Steered in: Cancel me/).count()) === 0)
+  const stillWorking = async () => (await page.locator('.pane .tab-status.ts-working').count()) === 1 && (await chat.getByText(/^Steered in:/).count()) === 0
+  check('without stopping the turn: no Esc, no interruption, and it goes on', (await interruptions()) === 0 && (await stillWorking()), String(await interruptions()))
+  // Ctrl+Enter does the same with the message in the box: not kept above it, nor stopping the turn.
+  await box.fill('One more thing')
+  await box.press(command('Control+Enter'))
+  check('Ctrl+Enter sends a message into the running turn too', await tookIn('One more thing'))
+  await page.waitForTimeout(2_500)
+  check('without stopping it either, and without keeping it above the box', (await interruptions()) === 0 && (await stillWorking()) && (await chat.locator('.chat-sent-card').count()) === 0)
+  check('the cancelled messages never reached the agent', (await chat.locator('.chat-user-text', { hasText: 'Cancel me' }).count()) === 0 && (await chat.getByText(/Echo: Cancel me|Took in mid-turn: Cancel me/).count()) === 0)
   await shot('chat-26-sent-now.png')
+  writeFileSync(join(claudeConfig, 'busy-done'), '')
 
   // A compaction asked for: the /compact shows as sent while it goes on (the conversation gets
   // it only once done), and nothing offers to stop it.
@@ -882,7 +903,13 @@ try {
   // Esc in the chat stops the agent while it works (its turn goes on until stopped).
   await box.fill('busy')
   await box.press('Enter')
-  await page.waitForFunction(() => [...document.querySelectorAll('.chat-user-text')].filter((el) => el.textContent === 'busy').length === 3)
+  // Seen as the latest message: the chat leaves the first ones off the page by now, so they are not counted.
+  const lastShown = () => page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].at(-1)?.textContent)
+  if (!(await soon(async () => (await lastShown()) === 'busy', 30_000))) {
+    await shot('chat-27-busy-missing.png')
+    const status = await page.locator('.pane .tab.on .tab-status').first().getAttribute('title').catch(() => '')
+    throw new Error(`The busy turn did not show: messages ${JSON.stringify(await chat.locator('.chat-user-text').allInnerTexts())}; waiting ${JSON.stringify(await chat.locator('.chat-sent-card').allInnerTexts())}; box ${JSON.stringify(await box.inputValue())}; ${status}`)
+  }
   await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   await box.press('Escape')
   const stopped = await page
@@ -969,8 +996,8 @@ try {
       document.dispatchEvent(new MouseEvent('mouseup'))
       return el.textContent
     }, selector)
-  // The conversation is read again after the view changed back.
-  await chat.getByText('Steered in: Change of plan').waitFor({ timeout: 15_000 })
+  // The conversation is read again after the view changed back: its latest message shows.
+  if (!(await soon(async () => (await lastShown()) === 'busy', 15_000))) throw new Error('The conversation did not show again after the view changed back')
   const ownText = await selectLast('.chat-list .chat-user-text')
   await page.waitForTimeout(300)
   check('selecting the user’s own message offers no quote', ownText !== null && (await addToChat.count()) === 0)

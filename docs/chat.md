@@ -10,7 +10,7 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 - When the box suggests a next prompt (shown in grey), **Tab** or the **Right arrow** accepts it.
 - Type `/` to list the agent's commands and skills, and `@` to mention a file in the session's folder (in Claude Code, a folder too). Arrows move, **Enter** or **Tab** picks, **Esc** closes the list. In a Claude chat with no terminal, the list also has the skills Claude Code says it takes when it starts: its bundled ones, and those of its plugins and MCP servers.
 - The **＋** menu in the box attaches files or photos and opens either list. In a running Claude Code session that has a terminal, while the box is empty, it also adds a working folder.
-- To ask a side question that does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). In a chat with no terminal, the answer appears in a side panel above the box, from a copy of the conversation that has no tools and is not saved; it can be closed without a trace. Where Claude Code runs in a terminal, it answers on its own screen.
+- To ask a side question that does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). In a chat with no terminal, the answer appears in a side panel above the box, from a copy of the conversation that has no tools and is not saved; it can be closed without a trace. Where Claude Code runs in a terminal, it answers on its own screen. Ctrl+; (Cmd+; on a Mac) opens the same panel, and **Ask aside** beside text selected in a reply opens it with that text quoted. The panel steps back through the last 20 answers with ‹ ›, copies an answer, and **Put in the message box** adds the question and its answer to the box to read over and send. With an agent that has no side question, the shortcut says so.
 - Hover over a message you sent to see how long ago it was; point at that for the exact date and time.
 
 ## Send while the agent is working
@@ -19,7 +19,7 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 
 - The message appears in a list above the box as **Queued**, and goes to the agent when the turn ends. A message with attachments goes to the agent at once and cannot be cancelled.
 - Select **×** to cancel a queued message before it is sent. Its text goes back into the box, in front of anything you have typed, so you can change it and send it again. **Up** on the first line of the box does the same with the last queued message. **Copy** puts a message's text on the clipboard.
-- Select **Send now** (or press **Ctrl+Shift+Enter**) to stop the current step so the agent reads the queued messages right away. **Ctrl+Enter** sends the message in the box and does the same.
+- Select **Send now** (or press **Ctrl+Shift+Enter**) to hand the queued messages to the agent now. Claude Code takes them into the running turn after the step it is on, without stopping it. **Ctrl+Enter** sends the message in the box the same way. To stop the step, press **Esc** or select **■**. An agent that takes one turn at a time has its current step stopped instead, so it reads the messages right away.
 - A message the conversation never shows is marked **Not delivered?**. Select **Put back in the box** to send it again, or **×** to drop it.
 
 ![A queued message above the box, with copy, cancel and Send now buttons](images/chat-queued.png)

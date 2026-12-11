@@ -370,6 +370,8 @@ export function claudeStreamStatusEvent(event: ClaudeStreamEvent): AgentHookEven
 export interface ClaudeStreamStart {
   /** The settings file with the app's hooks (`claudeHookSettings`). */
   settingsFile?: string
+  /** The MCP servers file the app adds for this session (see `claudeSecretServer`), beside the user's own. */
+  mcpConfigFile?: string
   /** The app's plugin with its guide to the `oyakata` command (see agentGuide.ts), for this session only. */
   pluginDir?: string
   /** Continues this conversation. */
@@ -444,6 +446,7 @@ export function claudeStreamArgs(start: ClaudeStreamStart): string[] {
     'stdio',
   ]
   if (start.settingsFile) args.push('--settings', start.settingsFile)
+  if (start.mcpConfigFile) args.push('--mcp-config', start.mcpConfigFile)
   if (start.showThinking) args.push('--thinking-display', 'summarized')
   // After a turn it predicts the next message and says it (`prompt_suggestion`).
   if (start.promptSuggestions) args.push('--prompt-suggestions')

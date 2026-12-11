@@ -1,12 +1,13 @@
 // A chat link opens the requested editor location only in the tab that received it.
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright-core'
 import { tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
+import { captureWindow } from './captureWindow.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const userData = tempFolder()
@@ -19,9 +20,15 @@ const contents = Array.from({ length: 90 }, (_v, i) => i === 39 ? 'Here is the t
 mkdirSync(logs, { recursive: true })
 mkdirSync(cwd, { recursive: true })
 writeFileSync(file, contents)
+// Four seconds of silent 8-bit PCM. The small VP8 fixture contains generated test bars.
+writeFileSync(join(cwd, 'voice.wav'), Buffer.concat([
+  Buffer.from('UklGRiR9AABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQB9AAA=', 'base64'),
+  Buffer.alloc(32_000, 128),
+]))
+copyFileSync(join(appDir, 'e2e/fixtures/media-preview.webm'), join(cwd, 'clip.webm'))
 const messages = [
   { role: 'user', text: 'Show a section' },
-  { role: 'assistant', text: '[Cursor target](target.md#L40C4)' },
+  { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav)' },
 ]
 writeFileSync(join(logs, id + '.jsonl'), messages.map(({ role, text }, i) => JSON.stringify({
   type: role, uuid: 'r' + i, sessionId: id, cwd, message: { role, content: [{ type: 'text', text }] },
@@ -88,6 +95,39 @@ try {
       throw error
     })
   }
+
+  await page.getByRole('button', { name: 'Listen to the clip' }).click()
+  const audio = page.locator('.media-viewer audio')
+  await page.waitForFunction(() => document.querySelector('.media-viewer audio')?.duration === 4)
+  const address = await audio.evaluate(async (player) => {
+    player.muted = true
+    await player.play()
+    player.currentTime = 2
+    return player.src
+  })
+  await page.waitForFunction(() => document.querySelector('.media-viewer audio')?.currentTime > 2)
+  const readRange = (url) => app.evaluate(async ({ net }, url) => {
+    const res = await net.fetch(url, { headers: { Range: 'bytes=44-51' } })
+    return [res.status, res.headers.get('content-range'), (await res.arrayBuffer()).byteLength]
+  }, url)
+  assert.deepEqual(await readRange(address), [206, 'bytes 44-51/32044', 8])
+  await page.keyboard.press('Escape')
+  await audio.waitFor({ state: 'detached' })
+  assert.equal((await readRange(address))[0], 404)
+  console.log('PASS a chat audio link plays and seeks, serves only the requested bytes, and closes')
+  await page.locator('.topbar .side-toggle').click()
+  await page.locator('.file-tree .file-row[data-path="clip.webm"]').click()
+  await page.waitForFunction(() => document.querySelector('.media-viewer video')?.videoWidth === 160)
+  const video = page.locator('.media-viewer video')
+  await video.evaluate(async (player) => { player.muted = true; await player.play() })
+  await page.waitForFunction(() => document.querySelector('.media-viewer video')?.currentTime > 0)
+  const shots = resolve(appDir, '../../.scratch/e2e')
+  mkdirSync(shots, { recursive: true })
+  await captureWindow(app, join(shots, 'media-player.png'))
+  await page.getByRole('dialog', { name: 'clip.webm' }).getByRole('button', { name: 'Close' }).click()
+  await video.waitFor({ state: 'detached' })
+  await page.locator('.topbar .side-toggle').click()
+  console.log('PASS Files opens a video with playback controls in the app')
 
   await link.click({ timeout: 15_000 })
   await page.waitForFunction(position, { prefix: 'Here', column: 4 }, { timeout: 10_000 })

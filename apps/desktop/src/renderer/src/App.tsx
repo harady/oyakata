@@ -128,6 +128,7 @@ import {
   pruneDrafts,
   recentFolders,
   updateDraft,
+  followUpsOf,
   vendorById,
   sessionsInLayout,
   focusedPaneOf,
@@ -147,6 +148,7 @@ import * as terminals from './terminalPool'
 import { setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
+import { askAside } from './sideQuestion'
 import { useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
@@ -157,7 +159,7 @@ import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
 import { togglePagePick, type PageNotesActions } from './pageNotes'
 import { pathsOf, TerminalLinkMenu } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
-import { openPdf, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
+import { openPdf, showMedia, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { cycleTranscriptView, keptChatViews } from './chatViewState'
 import { addToChatDraft, insertChatReference } from './chatDraft'
@@ -166,12 +168,14 @@ import { UsageBar } from './usage'
 import { buildHandoff } from './handoff'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
+import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
 import { RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { hasFileEdits, setEditorFinalNewline } from './editorDocument'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { useAppearance } from './appearance'
+import { setFollowUps } from './followUpsChoice'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
 import { canStopCommandPreview, closeFileTabs, countBadge, removeQuestion, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
@@ -187,6 +191,7 @@ import { usePhoneActs } from './appHooks/usePhoneActs'
 import { useCliRequests } from './appHooks/useCliRequests'
 import { useAgentNames } from './appHooks/useAgentNames'
 import { useStateSync } from './appHooks/useStateSync'
+import { useAutoFix } from './autoFix'
 import { createSessionRemoval } from './appHooks/sessionRemoval'
 import { createDraftStart } from './appHooks/draftStart'
 import { createRewind } from './appHooks/rewind'
@@ -387,6 +392,9 @@ export function App() {
   // The unread marks and each session's last activity, as the main process keeps them.
   useEffect(() => window.oyakata.onAttention((marks) => update((s) => withAttentionMarks(s, marks))), [update])
   useAppearance(state?.settings, state !== null)
+  // Every chat's message box reads it there.
+  const followUps = followUpsOf(state?.settings)
+  useEffect(() => setFollowUps(followUps), [followUps])
   const editorFont = cleanFontFamily(state?.settings?.editorFontFamily) ?? terminalLook(state?.settings).fontFamily
   const editorWrap = editorWordWrap(state?.settings)
   const editorMinimap = state?.settings?.editorMinimap === true
@@ -614,6 +622,15 @@ export function App() {
 
   const archiveFinishedRef = useRef<(sessions: Session[]) => void>(() => {})
   useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
+  // Auto-fix: the sessions it is on for (kept until the app closes, not saved: a person turns it on again).
+  const [autoFixIds, setAutoFixIds] = useState<ReadonlySet<string>>(new Set())
+  useAutoFix({
+    on: autoFixIds, sessions: state?.sessions, pullRequestOf, checksOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking,
+    send: async (s, text) => {
+      const status = terminals.statusOf(s.id)
+      return terminals.drawsHere(s.id) && status !== 'not-started' && status !== 'exited' && !!(await terminals.sendMessage(s.id, text, s.vendor))
+    },
+  })
   if (!state || !active || !activePane) return <div className="loading">{t('Loading…')}</div>
   // Every text below is drawn in this language (see i18n.ts).
   setLanguage(resolvedLanguage(state.settings, systemLanguage()))
@@ -840,6 +857,7 @@ export function App() {
     return target.id
   }
   const openFileTab = (path: string, keep: boolean, position?: FileLinkPosition) => {
+    if (showMedia(path)) return
     if (isPdfFile(path)) {
       void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
     } else {
@@ -1395,6 +1413,7 @@ export function App() {
       if (url) openPage(url)
     },
     jump: () => setOverlay('jump'),
+    sideQuestion: shownSession && !shownSession.draft ? () => askAside(shownSession.id) : undefined,
     annotateBrowser: shownHere && isWebTab(shownHere)
       ? () => void togglePagePick(webTabPage(shownHere), pageNotesSending.add)
       : undefined,
@@ -1548,6 +1567,8 @@ export function App() {
           pullRequestOf={pullRequestOf}
           checksOf={checksOf}
           onFixChecks={fixChecks}
+          autoFixOn={(s) => autoFixIds.has(s.id)}
+          onToggleAutoFix={(s) => setAutoFixIds((was) => { const next = new Set(was); if (!next.delete(s.id)) next.add(s.id); return next })}
           onPullRequestState={updatePullRequestState}
           onPullRequestChanged={changePullRequest}
           onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
@@ -1603,6 +1624,7 @@ export function App() {
       </div>
       <UsageBar state={state} update={update} />
       <ImageViewer />
+      <MediaViewer />
       {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
       {overlay === 'shortcuts' && <ShortcutSheet choices={state.settings?.shortcutKeys} onChoose={(shortcutKeys) => update((s) => updateSettings(s, { shortcutKeys }))} onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}
       {overlay === 'resources' && (
