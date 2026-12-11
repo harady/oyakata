@@ -646,7 +646,9 @@ export function Composer(props: {
     return t('Queue')
   }
   const draftHint = (working || canQueue) && !choosing && !chatTerminal().remote && !text.trimStart().startsWith('/')
-    ? keysForPlatform(t('{primary} (Enter) · {alternate} (Ctrl+Enter)', { primary: actionLabel(false), alternate: actionLabel(true) }))
+    ? keysForPlatform(modifierSends
+      ? t('{primary} (Ctrl+Enter) · {alternate} (Ctrl+Alt+Enter)', { primary: actionLabel(false), alternate: actionLabel(true) })
+      : t('{primary} (Enter) · {alternate} (Ctrl+Enter)', { primary: actionLabel(false), alternate: actionLabel(true) }))
     : undefined
   const steerNow = () => {
     if (heldOf(session.id).length && intoTurn) {
@@ -994,9 +996,9 @@ export function Composer(props: {
         />
         {/* Codex's follow-ups: the other of what Enter does, as Ctrl+Enter does. */}
         {canQueue && !codexSideDraft && !claudeSideDraft && (whileWorking(false).into ? (
-          <button className="mini" disabled={queueing} title={keysForPlatform(t('Queue for the next turn (Ctrl+Enter)'))} onClick={() => void queueFollowUp()}>{t('Queue')}</button>
+          <button className="mini" disabled={queueing} title={keysForPlatform(modifierSends ? t('Queue for the next turn (Ctrl+Alt+Enter)') : t('Queue for the next turn (Ctrl+Enter)'))} onClick={() => void queueFollowUp()}>{t('Queue')}</button>
         ) : (
-          <button className="mini" disabled={queueing} title={keysForPlatform(t('Sends it now, while the agent works (Ctrl+Enter)'))} onClick={() => void submit(true)}>{immediateLabel}</button>
+          <button className="mini" disabled={queueing} title={keysForPlatform(modifierSends ? t('Sends it now, while the agent works (Ctrl+Alt+Enter)') : t('Sends it now, while the agent works (Ctrl+Enter)'))} onClick={() => void submit(true)}>{immediateLabel}</button>
         ))}
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
         {working && !hasMessage ? (
