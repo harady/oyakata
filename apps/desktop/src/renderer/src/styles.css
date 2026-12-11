@@ -1164,6 +1164,7 @@ button.p-branch:hover { text-decoration: underline; }
 .worktree-creating { justify-content: center; align-items: center; gap: 8px; color: var(--muted); }
 .worktree-draft-status { color: var(--muted); font-size: 11px; }
 .worktree-cleanup { color: var(--ink); }
+.worktree-cleanup-age { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 13px; color: var(--muted); }
 .worktree-cleanup::backdrop { background: var(--backdrop); }
 .worktree-cleanup-list { padding: 0; margin: 0; list-style: none; }
 .worktree-cleanup-list label { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); }

@@ -61,6 +61,12 @@ export function unarchiveSession(state: AppState, id: string): AppState {
 
 /** An archived session's own worktree becomes a cleanup candidate after this many days. */
 export const ARCHIVED_WORKTREE_DAYS = 30
+/** How long archived (and unused) a worktree is for the cleanup window to list it: the person picks one of these. */
+export const CLEANUP_DAY_CHOICES: readonly number[] = [7, 14, 30, 90]
+/** The days a request for the cleanup names, or the default for anything that is not one of the choices. */
+export function cleanupDays(raw: unknown): number {
+  return typeof raw === 'number' && CLEANUP_DAY_CHOICES.includes(raw) ? raw : ARCHIVED_WORKTREE_DAYS
+}
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /**

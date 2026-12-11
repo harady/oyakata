@@ -589,8 +589,22 @@ export function Composer(props: {
   // agent having taken them in meanwhile (Esc or ■ stops it when that is wanted). An agent that takes
   // its prompts one turn at a time is stopped instead: they go when its turn ends.
   const intoTurn = takesMessagesInTurn(session.vendor)
+  const immediateLabel = intoTurn ? t('Add to current turn') : t('Interrupt & send')
+  const queuedTitle = keysForPlatform(intoTurn
+    ? t('Sends the queued messages into the running turn: the agent reads them after its current step (Ctrl+Shift+Enter)')
+    : t('Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)'))
+  const actionLabel = (chord: boolean) => {
+    const { into, now } = whileWorking(chord)
+    if (into || (now && !compacting)) return immediateLabel
+    // Attachments bypass the app's holding queue outside the Codex app server.
+    if (!codex && attachments.length && intoTurn) return t('Add to current turn')
+    return t('Queue')
+  }
+  const draftHint = (working || canQueue) && !choosing && !chatTerminal().remote && !text.trimStart().startsWith('/')
+    ? keysForPlatform(t('{primary} (Enter) · {alternate} (Ctrl+Enter)', { primary: actionLabel(false), alternate: actionLabel(true) }))
+    : undefined
   const steerNow = () => {
-    if (heldOf(session.id).length && session.vendor === 'claude') {
+    if (heldOf(session.id).length && intoTurn) {
       void props.onReleaseHeld()
       lastSentAt.current = Date.now()
     }
@@ -756,10 +770,8 @@ export function Composer(props: {
                 ×
               </button>
               {index === 0 && working && !compacting && (
-                <button type="button" className="mini chat-sent-now" title={keysForPlatform(intoTurn
-                  ? t('Sends the queued messages into the running turn: the agent reads them after its current step (Ctrl+Shift+Enter)')
-                  : t('Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)'))} onClick={steerNow}>
-                  {t('Send now')}
+                <button type="button" className="mini chat-sent-now" title={queuedTitle} onClick={steerNow}>
+                  {immediateLabel}
                 </button>
               )}
             </>
@@ -784,10 +796,10 @@ export function Composer(props: {
                 <button
                   type="button"
                   className="mini chat-sent-now"
-                  title={keysForPlatform(t('Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)'))}
+                  title={queuedTitle}
                   onClick={steer}
                 >
-                  {t('Send now')}
+                  {immediateLabel}
                 </button>
               )}
             </li>
@@ -796,7 +808,7 @@ export function Composer(props: {
       )}
       {codex && planMode && <div className="composer-note" role="status">{t('Plan mode')}</div>}
       {codex && planError && <div className="composer-note ask" role="alert">{t(planError)}</div>}
-      {codex && <CodexFollowUpList entries={followUps} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
+      {codex && <CodexFollowUpList entries={followUps} working={working} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
       {codex && followUpError && <div className="composer-note ask" role="alert">{t('Could not update the queued follow-up.')}</div>}
       {props.attachmentsError && <div className="composer-note ask" role="status">{t('Some draft attachments could not be saved or removed.')}</div>}
       {sideError && <div className="composer-note ask" role="alert">{t(sideError)}</div>}
@@ -895,6 +907,7 @@ export function Composer(props: {
           placeholder={suggestion || (!running ? t('{agent} is not running', { agent: label }) : working ? (whileWorking(false).into ? t('Message {agent} in its turn…', { agent: label }) : t('Add a message to the queue…')) : t('Message {agent}…', { agent: label }))}
           disabled={!running}
           aria-label={t('Message {agent}', { agent: label })}
+          title={draftHint}
           onChange={(e) => {
             rememberCaret(e.currentTarget)
             setText(e.target.value)
@@ -917,7 +930,7 @@ export function Composer(props: {
         {canQueue && !codexSideDraft && !claudeSideDraft && (whileWorking(false).into ? (
           <button className="mini" disabled={queueing} title={keysForPlatform(t('Queue for the next turn (Ctrl+Enter)'))} onClick={() => void queueFollowUp()}>{t('Queue')}</button>
         ) : (
-          <button className="mini" disabled={queueing} title={keysForPlatform(t('Sends it into the running turn (Ctrl+Enter)'))} onClick={() => void submit(true)}>{t('Send now')}</button>
+          <button className="mini" disabled={queueing} title={keysForPlatform(t('Sends it into the running turn (Ctrl+Enter)'))} onClick={() => void submit(true)}>{immediateLabel}</button>
         ))}
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
         {working && !hasMessage ? (
@@ -925,7 +938,7 @@ export function Composer(props: {
             ■
           </button>
         ) : (
-          <button className="primary send" disabled={!running || !canSend || queueing} onClick={() => void submit(false)} aria-label={t('Send')} title={t('Send')}>
+          <button className="primary send" disabled={!running || !canSend || queueing} onClick={() => void submit(false)} aria-label={t('Send')} title={draftHint ?? t('Send')}>
             ↑
           </button>
         )}

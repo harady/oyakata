@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { ARCHIVED_WORKTREE_DAYS, CLEANUP_DAY_CHOICES } from '@oyakata/core'
 import type { ArchivedWorktreeCandidate, KeptArchivedWorktree, WorktreeCleanupRecord } from '../../shared/api'
 import { t } from './i18n'
 
@@ -13,6 +14,8 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
   const [request, setRequest] = useState(0)
+  // How long archived a worktree is to be listed: chosen here, not kept (it starts at the usual 30 days).
+  const [days, setDays] = useState(ARCHIVED_WORKTREE_DAYS)
   const [result, setResult] = useState<{ request: number; candidates: ArchivedWorktreeCandidate[] | null; kept: KeptArchivedWorktree[]; records: WorktreeCleanupRecord[] }>()
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([])
   const [removing, setRemoving] = useState(false)
@@ -20,12 +23,12 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
   useEffect(() => { dialog.current?.showModal() }, [])
   useEffect(() => {
     let live = true
-    void window.oyakata.archivedWorktreeReport().then(
+    void window.oyakata.archivedWorktreeReport(days).then(
       ({ ready, kept, records }) => { if (live) setResult({ request, candidates: ready, kept, records }) },
       () => { if (live) setResult({ request, candidates: null, kept: [], records: [] }) },
     )
     return () => { live = false }
-  }, [request])
+  }, [request, days])
   const waiting = result?.request !== request
   const candidates = result?.candidates
   const kept = result?.kept ?? []
@@ -41,7 +44,7 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
     setRemoving(true)
     const removedIds = new Set<string>()
     for (const item of selected) {
-      if (await window.oyakata.cleanArchivedWorktree(item.id, item.head).catch(() => false)) removedIds.add(item.id)
+      if (await window.oyakata.cleanArchivedWorktree(item.id, item.head, days).catch(() => false)) removedIds.add(item.id)
     }
     setSelectedIds([])
     setRemoving(false)
@@ -55,7 +58,12 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
         <h1 id={title}>{t('Clean up archived worktrees')}</h1>
         <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={close} disabled={removing} autoFocus>×</button>
       </header>
-      <p className="hint">{t('Only clean worktrees archived for at least 30 days with commits known to a remote are listed. Their branches and conversations are kept.')}</p>
+      <p className="hint">{t('Only clean worktrees archived for at least {days} days with commits known to a remote are listed. Their branches and conversations are kept.', { days })}</p>
+      <label className="worktree-cleanup-age">{t('Archived for at least')}
+        <select value={days} disabled={removing} onChange={(event) => { setSelectedIds([]); setReported(undefined); setDays(Number(event.currentTarget.value)) }}>
+          {CLEANUP_DAY_CHOICES.map((n) => <option key={n} value={n}>{t('{days} days', { days: n })}</option>)}
+        </select>
+      </label>
       {waiting ? <p className="hint" role="status">{t('Checking archived worktrees…')}</p> :
         !candidates ? <p className="hint" role="status">{t('Could not check archived worktrees.')}</p> :
           candidates.length ? (
