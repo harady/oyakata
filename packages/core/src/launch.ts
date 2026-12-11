@@ -495,5 +495,5 @@ export function handOffPermission(fromVendor: VendorId, chosen: string | undefin
   const levels = permissionChoices(toVendor).map((p) => ({ id: p.id, level: PERMISSION_LEVELS[p.id] ?? 4 }))
   if (levels.length === 0) return undefined
   const within = levels.filter((p) => p.level <= level).sort((a, b) => b.level - a.level)
-  return (within[0] ?? levels.sort((a, b) => a.level - b.level)[0]).id
+  return (within[0] ?? levels.sort((a, b) => a.level - b.level)[0])?.id
 }
