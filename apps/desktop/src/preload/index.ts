@@ -140,6 +140,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('pty:owns', handler)
   },
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+  createScratchFolder: () => ipcRenderer.invoke('scratch:create'),
   checkAgent: (vendor, command, force, cwd, light) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true),
   antigravityUpdate: () => ipcRenderer.invoke('agent:antigravity-update'),
   homeFolder: () => ipcRenderer.invoke('agent:home-folder'),
@@ -267,6 +268,11 @@ const api: OyakataApi = {
   documentImage: (document, ref) => ipcRenderer.invoke('files:document-image', document, ref),
   openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
   closeHtmlPreview: (token) => ipcRenderer.send('html-preview:close', token),
+  onHtmlPreviewChanged: (listener) => {
+    const handler = (_e: IpcRendererEvent, token: string) => listener(token)
+    ipcRenderer.on('html-preview:changed', handler)
+    return () => ipcRenderer.removeListener('html-preview:changed', handler)
+  },
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
   fileEditorDiff: (path) => ipcRenderer.invoke('files:editor-diff', path),
   createFolderEntry: (folder, sub, name, directory) => ipcRenderer.invoke('files:create-entry', folder, sub, name, directory),

@@ -11,7 +11,11 @@ export function HtmlPreview({ path }: { path: string }) {
     const container = holder.current!
     let live = true
     let token: string | undefined
-    let view: HTMLElement | undefined
+    let view: (HTMLElement & { reload?: () => void }) | undefined
+    const unlisten = window.oyakata.onHtmlPreviewChanged(changed => {
+      if (changed !== token) return
+      try { view?.reload?.() } catch { /* not attached yet */ }
+    })
     void window.oyakata.openHtmlPreview(path).then(grant => {
       if (!grant) {
         if (live) setFailed(true)
@@ -19,7 +23,7 @@ export function HtmlPreview({ path }: { path: string }) {
       }
       if (!live) return window.oyakata.closeHtmlPreview(grant.token)
       token = grant.token
-      view = document.createElement('webview')
+      view = document.createElement('webview') as HTMLElement & { reload?: () => void }
       view.setAttribute('partition', 'oyakata-html-preview')
       view.setAttribute('src', grant.url)
       view.setAttribute('aria-label', t('HTML preview'))
@@ -29,6 +33,7 @@ export function HtmlPreview({ path }: { path: string }) {
     })
     return () => {
       live = false
+      unlisten()
       view?.remove()
       if (token) window.oyakata.closeHtmlPreview(token)
     }

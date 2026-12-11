@@ -267,6 +267,8 @@ export const DRAFT_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024
 export interface DraftAttachment extends ChatAttachment {
   id: string
   name: string
+  /** Its size in bytes, so the message box can say what will not go as it is. */
+  size: number
 }
 
 export type DraftAttachmentSource = { path: string } | { data: Uint8Array; mime: string }
@@ -612,6 +614,8 @@ export interface OyakataApi {
    */
   onOwnedTerminals(listener: (sessionIds: string[]) => void): () => void
   pickFolder(): Promise<string | null>
+  /** Makes a folder of its own for a session started without a project. */
+  createScratchFolder(): Promise<string>
   /** Asks for files to attach; empty when none were chosen. */
   pickFiles(): Promise<string[]>
   /** A small picture of an image file, as a data URL; null when it is not one. */
@@ -686,6 +690,8 @@ export interface OyakataApi {
   documentImage(document: string, ref: string): Promise<string | null>
   openHtmlPreview(path: string): Promise<{ token: string; url: string } | null>
   closeHtmlPreview(token: string): void
+  /** Fires (after writes settle) when the file behind an open preview changed on disk. */
+  onHtmlPreviewChanged(listener: (token: string) => void): () => void
   /** A file of a session's folder as text to edit (see TextFile). */
   readTextFile(path: string): Promise<TextFile>
   /** Resolve a diff path to a file that still exists in this session's working folder. */
