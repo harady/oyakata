@@ -65,7 +65,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 - The right sidebar (Ctrl+Shift+L) has the files of the pane's folder, its changes, and the past conversations of Claude Code and Codex, to search and resume.
 - Files open as tabs in an editor, with a preview for Markdown, HTML, tables and notebooks, and PDFs open in the app. Ctrl+P finds a file and Ctrl+Shift+F finds text in the project's files.
 - Open a local audio or video file from Files or a chat link to play, pause and seek in the app. MP3, WAV, MP4 and WebM files stream from disk.
-- A web page can be a tab beside your sessions (**View → New browser tab**, or **Open in Oyakata** on a link). Parts of a page can be picked, noted and sent to an agent. A page that cannot be loaded says why, with a button to try again.
+- A web page can be a tab beside your sessions (**View → New browser tab**, or **Open in Oyakata** on a link). Parts of a page can be picked, noted and sent to an agent. A page that cannot be loaded says why, with a button to try again. A page wider than its pane can be shrunk to fit from the page menu (**Shrink wide pages to fit**), and the site remembers it.
 
 ## Scheduled tasks and the phone
 
