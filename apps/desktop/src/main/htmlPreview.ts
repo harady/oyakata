@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { watch } from 'node:fs'
 import { open, realpath, stat } from 'node:fs/promises'
-import { extname, relative, resolve, sep } from 'node:path'
+import { basename, dirname, extname, relative, resolve, sep } from 'node:path'
 import { session, type IpcMain, type WebContents } from 'electron'
 import { insidePath } from '@oyakata/core'
 import { folderOk, sessionFolderHolding } from './changes'
@@ -12,13 +13,35 @@ const assets: Record<string, string> = {
   '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.avif': 'image/avif',
 }
-interface Grant { folder: string; document: string; url: string; owner: WebContents }
+interface Grant { folder: string; document: string; url: string; owner: WebContents; stop: () => void }
+const RELOAD_DELAY_MS = 300
 const grants = new Map<string, Grant>()
 const watched = new WeakSet<WebContents>()
 const resourcePath = (root: string, file: string) => relative(root, file).split(sep).join('/')
 
 export function isPreviewAddress(url: string): boolean {
   try { return grants.get(new URL(url).hostname)?.url === url.split('#')[0] } catch { return false }
+}
+
+/** Watches only the open document (through its folder, by name, so editors that replace the file are seen) and tells the page to reload once writes settle. */
+function watchDocument(token: string, owner: WebContents, document: string): () => void {
+  let timer: NodeJS.Timeout | undefined
+  let watcher: ReturnType<typeof watch> | undefined
+  const name = basename(document)
+  try {
+    watcher = watch(dirname(document), { persistent: false }, (_event, changed) => {
+      if (changed && changed.toString() !== name) return
+      clearTimeout(timer)
+      timer = setTimeout(() => { if (!owner.isDestroyed()) owner.send('html-preview:changed', token) }, RELOAD_DELAY_MS)
+    })
+    watcher.on('error', () => {})
+  } catch { /* the preview still works without live reload */ }
+  return () => { clearTimeout(timer); watcher?.close() }
+}
+
+function dropGrant(token: string): void {
+  grants.get(token)?.stop()
+  grants.delete(token)
 }
 
 async function grantPreview(owner: WebContents, path: unknown) {
@@ -31,11 +54,11 @@ async function grantPreview(owner: WebContents, path: unknown) {
   if (!documentStat.isFile() || documentStat.size > MAX_BYTES || owner.isDestroyed()) return null
   const token = randomUUID()
   const url = HTML_SCHEME + '://' + token + '/' + resourcePath(root, document).split('/').map(encodeURIComponent).join('/')
-  grants.set(token, { folder, document, owner, url })
+  grants.set(token, { folder, document, owner, url, stop: watchDocument(token, owner, document) })
   if (!watched.has(owner)) {
     watched.add(owner)
     const clear = () => {
-      for (const [key, grant] of grants) if (grant.owner === owner) grants.delete(key)
+      for (const [key, grant] of grants) if (grant.owner === owner) dropGrant(key)
     }
     owner.once('destroyed', clear)
     owner.on('did-start-navigation', (event) => {
@@ -78,7 +101,7 @@ async function serve(request: Request): Promise<Response> {
 export function registerHtmlPreview(ipc: IpcMain): void {
   ipc.handle('html-preview:open', (event, path: unknown) => grantPreview(event.sender, path).catch(() => null))
   ipc.on('html-preview:close', (event, token: unknown) => {
-    if (typeof token === 'string' && grants.get(token)?.owner === event.sender) grants.delete(token)
+    if (typeof token === 'string' && grants.get(token)?.owner === event.sender) dropGrant(token)
   })
   const viewer = session.fromPartition(HTML_PARTITION)
   viewer.setPermissionCheckHandler(() => false)
