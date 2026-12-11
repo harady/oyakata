@@ -1809,7 +1809,6 @@ export const ja: Readonly<Record<string, string>> = {
   'All notes resolved': 'すべてのメモが解決済み',
   'Review notes': 'レビューメモ',
   'Delete note': 'メモを削除',
-  'Annotate': '注釈',
   'Notes': 'メモ',
   'Annotate the image and send it to the chat': '画像に注釈を付けて、チャットに送ります',
   'Click to pin, drag to box': 'クリックでピン、ドラッグで範囲',
