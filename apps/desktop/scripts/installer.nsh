@@ -137,5 +137,10 @@ sessionHostReady:
       ClearErrors
       Pop $0
     ${EndIf}
+    # Open at login (Settings > General): the app's entry in the user's list of programs run at
+    # sign-in, named by its app ID, and the mark Task Manager keeps of whether it is turned on.
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APP_ID}"
+    ClearErrors
   ${EndIf}
 !macroend

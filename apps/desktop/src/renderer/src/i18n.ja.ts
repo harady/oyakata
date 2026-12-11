@@ -1596,6 +1596,13 @@ export const ja: Readonly<Record<string, string>> = {
   'A new version once it has been used for a day without problems.': '新しい版を、1 日使って困りごとが無かったあとで受け取ります。',
   'When you quit': '終了するとき',
   'Install a downloaded update': 'ダウンロード済みのアップデートをインストール',
+  'Open at login': 'ログイン時に開く',
+  Startup: 'スタートアップ',
+  'Development builds do not open at login.': '開発版はログイン時に開きません。',
+  'When you log in, Oyakata starts in the menu bar without a window, so your phone and scheduled tasks reach it after a restart.':
+    'ログインすると、ウィンドウを開かずにメニューバーで起動します。Mac を再起動したあとも、スマートフォンと予定の作業から使えます。',
+  'When you sign in to Windows, Oyakata starts by its icon at the bottom right without a window, so your phone and scheduled tasks reach it after a restart.':
+    'Windows にログインすると、ウィンドウを開かずに右下のアイコンで起動します。コンピューターを再起動したあとも、スマートフォンと予定の作業から使えます。',
   'Keep computer awake': 'コンピューターをスリープさせない',
   'Run agents at low priority': 'エージェントを低い優先度で動かす',
   'Priority': '優先度',

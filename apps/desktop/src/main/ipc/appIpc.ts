@@ -35,6 +35,7 @@ import { restartHostFromApp } from '../hostRestart'
 import { registerHtmlPreview } from '../htmlPreview'
 import { registerMediaPreview } from '../mediaPreview'
 import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
+import { openAtLogin, setOpenAtLogin } from '../openAtLogin'
 import { type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingCodex, openWindows, phoneActs, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf } from '../mainContext'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
 import { scheduledDone, scheduledQueue } from '../pageActs'
@@ -155,6 +156,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   })
   ipcMain.on('awake:mode', (_e, mode: unknown) => setKeepAwakeMode(keepAwakeMode(parseSettings({ keepAwake: mode }))))
   ipcMain.handle('awake:status', () => keepAwakeStatus())
+  ipcMain.handle('login:open', () => openAtLogin())
+  ipcMain.handle('login:set-open', (_e, on: unknown) => setOpenAtLogin(on === true))
   // The guide to a first session: shown on the first run only, until seen (see firstRun.ts).
   ipcMain.handle('first-run:get', () => isFirstRun(app.getPath('userData'), statePath()))
   ipcMain.handle('first-run:seen', () => firstRunSeen(app.getPath('userData')))

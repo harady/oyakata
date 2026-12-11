@@ -66,7 +66,8 @@ import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
 import { initMobile, mobileApproval, startMobile } from './mobile'
-import { windowsToOpen } from './windowPlace'
+import { keepWindowsAway, windowsToOpen } from './windowPlace'
+import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { startTray } from './tray'
 import { startUpdater } from './updater'
 import {
@@ -326,8 +327,9 @@ async function drainClaudeResumeRequests(): Promise<void> {
   }
 }
 
-app.on('second-instance', (_event, _args, _cwd, data) => {
-  if (uninstalling) return
+app.on('second-instance', (_event, args, _cwd, data) => {
+  // Opened at login while already running (signed out and in again quickly): it stays as it is.
+  if (uninstalling || args.includes(OPENED_AT_LOGIN_ARG)) return
   if (data && typeof data === 'object' && 'claudeResume' in data) {
     resumeRequests.push(checkedClaudeResumeId(data.claudeResume))
     void drainClaudeResumeRequests()
@@ -604,8 +606,12 @@ app.whenReady().then(async () => {
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
     send('scheduled:changed')
   })
-  // The windows open when the app last went, each where it was, showing its workbench.
-  for (const k of windowsToOpen()) createWindow(k.workbenchId, { place: k })
+  // The windows open when the app last went, each where it was, showing its workbench. Opened at
+  // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
+  if (closesToTray && openedAtLogin(process.argv)) {
+    console.log('Opened at login: by the icon, with no window until asked')
+    keepWindowsAway(windowsToOpen())
+  } else for (const k of windowsToOpen()) createWindow(k.workbenchId, { place: k })
   if (closesToTray) {
     void startTray({ title: baseWindowTitle, open: showWindow, quit: () => app.quit() }, hiddenWindow)
   }

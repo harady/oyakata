@@ -105,6 +105,17 @@ export function windowGone(w: BrowserWindow, keep: boolean): void {
   write()
 }
 
+/**
+ * The windows to open at the start, kept unopened instead (the app opened at login, by its icon):
+ * as if folded, each opens where it was when the app is asked to show itself.
+ */
+export function keepWindowsAway(windows: KeptWindow[]): void {
+  for (const { workbenchId, ...place } of windows) {
+    const lastWorkbench = workbenchId ?? null
+    kept.push({ win: null, place, workbench: () => lastWorkbench, lastWorkbench })
+  }
+}
+
 /** The windows kept that are not open (a window folded): to open again, each where it was. */
 export function keptWindowsAway(): KeptEntry[] {
   return kept.filter((k) => !k.win)
