@@ -1030,7 +1030,8 @@ export function App() {
       const cwd = session.cwd || (await window.oyakata.homeFolder())
       const id = newId('s')
       const agent = vendorById(session.vendor).label
-      const title = step === 'install' ? t('Install {agent}', { agent }) : t('Sign in to {agent}', { agent })
+      const titles = { install: t('Install {agent}', { agent }), 'sign-in': t('Sign in to {agent}', { agent }), update: t('Update {agent}', { agent }) }
+      const title = titles[step]
       // The Windows installers are PowerShell commands, whatever shell is set.
       const windowsShell = step === 'install' && window.oyakata.platform === 'win32' ? ('powershell' as const) : undefined
       update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true })?.state ?? s)

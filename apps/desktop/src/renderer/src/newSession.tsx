@@ -742,6 +742,15 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
   useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, true, reread)
   const v = vendorById(props.vendor)
   const readiness = check?.readiness
+  const [updateVersion, setUpdateVersion] = useState<string | null>(null)
+  useEffect(() => {
+    if (props.vendor !== 'antigravity' || check?.installed !== true) return
+    let live = true
+    void window.oyakata.antigravityUpdate().catch(() => null).then((version) => {
+      if (live) setUpdateVersion(version)
+    })
+    return () => { live = false }
+  }, [props.vendor, props.command, check?.installed])
   // Back in the window after signing in in a terminal: asked again, at most every 10 seconds.
   const lastAsked = useRef(0)
   const { checking, onCheckAgain } = props
@@ -775,6 +784,14 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
   }, [askable, checking, onCheckAgain])
   // Only its program was looked at so far: nothing is said until it is asked (see the effect that does).
   if (!hasLaunchOptions(props.vendor) || !readiness || check?.notRun) return null
+  const update = updateVersion && check?.installed && (
+    <>
+      {t('Antigravity {version} is available.', { version: updateVersion })}{' '}
+      <button type="button" className="mini" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={() => props.onSetup('update')}>
+        {t('Update')}
+      </button>
+    </>
+  )
   const page = v.setupUrl ? (
     <a href={v.setupUrl} target="_blank" rel="noreferrer">
       {t('Setup guide')}
@@ -789,6 +806,7 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
             {t('Sign in')}
           </button>
         )}{' '}
+        {update}{' '}
         {page}
       </p>
     )
@@ -813,11 +831,12 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
         <button type="button" className="link-button" disabled={props.checking} onClick={props.onCheckAgain}>
           {props.checking ? t('Checking…') : t('Check again')}
         </button>{' '}
+        {update}{' '}
         {page}
       </p>
     )
   }
-  return null
+  return update ? <p className="agent-next" role="note">{update}</p> : null
 }
 
 /** The agents whose setup was started from this page, and when each was last asked about. */
