@@ -4,7 +4,7 @@ A Claude Code or Codex session starts as a **chat** or in a **terminal**. One st
 
 ## Send a message
 
-Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new line. **Esc** stops the agent's current step.
+Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new line. With **Settings → General → Send messages with** turned on, **Ctrl+Enter** (**Cmd+Enter** on a Mac) sends instead, and Enter starts a new line. **Esc** stops the agent's current step.
 
 - An empty box recalls your previous message with the **Up arrow**.
 - When the box suggests a next prompt (shown in grey), **Tab** or the **Right arrow** accepts it.

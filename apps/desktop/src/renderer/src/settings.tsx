@@ -11,6 +11,7 @@ import {
   compactsIdleClaude,
   suggestsPrompts,
   followUpsOf,
+  sendsWithModifierEnter,
   FOLLOW_UP_CHOICES,
   keysForPlatform,
   lowersAgentPriority,
@@ -123,6 +124,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'editor-minimap': 'Editor minimap',
     'editor-final-newline': 'Insert final newline on save',
     'chat-text-size': 'Chat text size',
+    'send-key': 'Send messages with',
     'browser-links': ['Open web links in', 'Built-in browser'],
     'terminal-url-click': 'Terminal URL clicks',
     'browser-user-agent': ['Browser user agent', 'Built-in browser'],
@@ -432,6 +434,17 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
             </button>
           ))}
         </div>
+      </div>
+      <div className="setting" {...settingTarget('send-key')}>
+        <span className="setting-name">{t('Send messages with')}</span>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={sendsWithModifierEnter(props.settings)}
+            onChange={(e) => props.update((s) => updateSettings(s, { sendWithModifierEnter: e.target.checked }))}
+          />
+          {window.oyakata.platform === 'darwin' ? t('⌘+Enter (Enter adds a new line)') : t('Ctrl+Enter (Enter adds a new line)')}
+        </label>
       </div>
       <div className="setting" {...settingTarget('notifications')}>
         <span className="setting-name">{t('Notifications')}</span>

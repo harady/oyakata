@@ -47,6 +47,7 @@ import { changeHeld, heldOf, type HeldMessage } from './heldMessages'
 import { QueuedMessageRows } from './queuedMessageRows'
 import { recordSteer } from './steers'
 import { useFollowUps } from './followUpsChoice'
+import { useSendWithModifierEnter } from './sendKeyChoice'
 
 export const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
 
@@ -392,6 +393,8 @@ export function Composer(props: {
   // A message sent while the agent works waits for the turn to end, or goes into the running turn,
   // as the settings say; Ctrl+Enter does the other (see core sendWhileWorking).
   const followUpsChosen = useFollowUps()
+  // Ctrl+Enter (Cmd+Enter on macOS) sends and Enter adds a new line, when the settings say so.
+  const modifierSends = useSendWithModifierEnter()
   const whileWorking = (chord: boolean) => sendWhileWorking({ vendor: session.vendor, status, appServer: codex, followUps: followUpsChosen, chord })
   // An agent takes a message sent mid-turn into its own queue and gives none back, so the app keeps
   // one that waits until the turn ends (Codex's app server keeps its own follow-ups, edited below).
@@ -692,6 +695,13 @@ export function Composer(props: {
       return
     }
     if (e.shiftKey) return
+    if (modifierSends) {
+      // Enter alone is a new line. Ctrl+Alt+Enter does what Ctrl+Enter does otherwise.
+      if (!chord) return
+      e.preventDefault()
+      void submit(e.altKey)
+      return
+    }
     e.preventDefault()
     void submit(chord)
   }
@@ -887,6 +897,7 @@ export function Composer(props: {
               onChange={(event) => setSideText(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+                if (modifierSends && !(event.ctrlKey || event.metaKey)) return
                 event.preventDefault()
                 void askSide(sideText)
               }}

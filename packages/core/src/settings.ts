@@ -270,6 +270,8 @@ export interface AppSettings {
    * goes into the running turn where the agent can take one. Missing means into the turn.
    */
   followUps?: FollowUps
+  /** Send a message with Ctrl+Enter (Cmd+Enter on macOS); Enter then adds a new line. Off unless turned on; only `true` is stored. */
+  sendWithModifierEnter?: true
   /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
   keepAwake?: KeepAwakeMode
   /** Sessions run below normal priority (see lowersAgentPriority). Missing means yes; only `false` is stored. */
@@ -329,6 +331,11 @@ export const FOLLOW_UP_CHOICES: readonly { id: FollowUps; label: string }[] = [
   { id: 'queue', label: 'After the turn' },
   { id: 'steer', label: 'Into the turn' },
 ]
+
+/** Whether a message is sent with Ctrl+Enter (Cmd+Enter on macOS) rather than Enter. */
+export function sendsWithModifierEnter(settings: AppSettings | undefined): boolean {
+  return settings?.sendWithModifierEnter === true
+}
 
 export function followUpsOf(settings: AppSettings | undefined): FollowUps {
   return settings?.followUps ?? 'steer'
@@ -656,6 +663,7 @@ export function updateSettings(
     compactIdleClaude?: boolean
     claudePromptSuggestions?: boolean
     followUps?: FollowUps
+    sendWithModifierEnter?: boolean
     lowerAgentPriority?: boolean
     keepProcessorsFree?: boolean
     notifyFinished?: boolean | 'sound'
@@ -831,6 +839,10 @@ export function updateSettings(
   if ('hideDetachedWorktrees' in patch) {
     if (patch.hideDetachedWorktrees === true) next.hideDetachedWorktrees = true
     else delete next.hideDetachedWorktrees
+  }
+  if ('sendWithModifierEnter' in patch) {
+    if (patch.sendWithModifierEnter === true) next.sendWithModifierEnter = true
+    else delete next.sendWithModifierEnter
   }
   if ('terminalYenBackslash' in patch) {
     if (patch.terminalYenBackslash === true) next.terminalYenBackslash = true
@@ -1111,6 +1123,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.notifyFinished === false || r.notifyFinished === 'sound') settings.notifyFinished = r.notifyFinished
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
   if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
+  if (r.sendWithModifierEnter === true) settings.sendWithModifierEnter = true
   if (r.archiveFinishedPullRequests === true) settings.archiveFinishedPullRequests = true
   if (r.hideDetachedWorktrees === true) settings.hideDetachedWorktrees = true
   const shortcutKeys = validShortcutKeyChoices(r.shortcutKeys)

@@ -25,6 +25,7 @@ import {
   compactsIdleClaude,
   suggestsPrompts,
   followUpsOf,
+  sendsWithModifierEnter,
   sendWhileWorking,
   takesMessagesInTurn,
   keepsProcessorsFree,
@@ -513,4 +514,17 @@ test('a strong mode remembered for the folder left does not follow to a folder w
   assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/b', '/w/a', 'workspace-write'), { permission: 'full-access' })
   // The folder left is the draft's own, so a mode not matching that folder is never taken as carried over.
   assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/b', '/w/c', 'full-access'), null)
+})
+
+test('sending with Ctrl+Enter is off unless turned on, and only the on state is stored', () => {
+  const fresh = createInitialState()
+  assert.equal(sendsWithModifierEnter(fresh.settings), false)
+  const on = updateSettings(fresh, { sendWithModifierEnter: true })
+  assert.equal(on.settings!.sendWithModifierEnter, true)
+  assert.equal(sendsWithModifierEnter(parseState(JSON.parse(JSON.stringify(on)))!.settings), true)
+  const off = updateSettings(on, { sendWithModifierEnter: false })
+  assert.equal('sendWithModifierEnter' in (off.settings ?? {}), false)
+  // Settings saved before the item existed, or holding something else, read as off.
+  assert.equal(sendsWithModifierEnter(parseState({ ...JSON.parse(JSON.stringify(fresh)), settings: {} })!.settings), false)
+  assert.equal(sendsWithModifierEnter(parseState({ ...JSON.parse(JSON.stringify(fresh)), settings: { sendWithModifierEnter: 'yes' } })!.settings), false)
 })
