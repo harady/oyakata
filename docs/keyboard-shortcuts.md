@@ -64,7 +64,7 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 | Keys | What happens |
 | --- | --- |
 | Ctrl+Shift+F11 | Show a session started in a terminal as a chat or as its terminal |
-| Ctrl+; | Ask a side question (in a Claude or Codex chat) |
+| Ctrl+; | Open side chat (in a Claude or Codex chat) |
 | Ctrl+O | Cycle the conversation view (in a Claude chat) |
 | Ctrl+Shift+C | Copy the working folder (in a Codex chat) |
 | Ctrl+Alt+P | Pin or unpin the focused chat |

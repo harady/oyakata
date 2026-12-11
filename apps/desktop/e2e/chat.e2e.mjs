@@ -1346,7 +1346,7 @@ try {
   await box.fill(sideDraft)
   await box.press('Enter')
   check('a Claude side question with an attachment stays in the composer',
-    await chat.getByRole('alert').getByText('Send a side question without attachments.').waitFor({ timeout: 4000 }).then(() => true, () => false) &&
+    await chat.getByRole('alert').getByText('Ask in side chat without attachments.').waitFor({ timeout: 4000 }).then(() => true, () => false) &&
     await box.inputValue() === sideDraft && (await chat.locator('.attachment-name', { hasText: attachedName }).count()) === 1)
   await box.fill('')
   await chat.getByRole('button', { name: `Remove ${attachedName}` }).click()
