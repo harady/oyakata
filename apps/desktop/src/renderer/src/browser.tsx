@@ -138,7 +138,9 @@ async function fitPageWidth(view: WebviewElement, on: boolean): Promise<void> {
     // Measured at its own size, so that the page lays itself out as it does unshrunk.
     const width = Number(await view.executeJavaScript('Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0)'))
     const pane = view.clientWidth
-    if (Number.isFinite(width) && width > pane && pane > 0) view.setZoomFactor(Math.max(MIN_SHRINK, pane / width))
+    const factor = Number.isFinite(width) && width > pane && pane > 0 ? Math.max(MIN_SHRINK, pane / width) : 1
+    view.setZoomFactor(factor)
+    view.dataset.shrink = `${width}/${pane}=${factor.toFixed(3)}`
   } catch {
     // The page went, or is not loaded yet: it is fitted again when it stops loading.
   }

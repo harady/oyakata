@@ -374,7 +374,7 @@ try {
   check('shrinking wide pages starts off', (await shrinkItem().getAttribute('aria-checked')) === 'false')
   await shrinkItem().click()
   check('a wide page is shrunk so that all of it shows in the pane', await until(win, async () =>
-    (await inPage(cached, 'window.innerWidth')) >= 2900), String(await inPage(cached, 'window.innerWidth')))
+    (await inPage(cached, 'window.innerWidth')) >= 2900), String(await inPage(cached, 'window.innerWidth')) + ' ' + await win.evaluate(() => document.querySelector('.web-frame:not(.hidden) webview')?.dataset.shrink))
   await widthButton.click()
   check('the menu shows it on', (await shrinkItem().getAttribute('aria-checked')) === 'true')
   await shrinkItem().click()
