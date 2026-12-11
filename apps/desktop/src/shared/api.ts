@@ -686,6 +686,8 @@ export interface OyakataApi {
   documentImage(document: string, ref: string): Promise<string | null>
   openHtmlPreview(path: string): Promise<{ token: string; url: string } | null>
   closeHtmlPreview(token: string): void
+  /** Fires (after writes settle) when the file behind an open preview changed on disk. */
+  onHtmlPreviewChanged(listener: (token: string) => void): () => void
   /** A file of a session's folder as text to edit (see TextFile). */
   readTextFile(path: string): Promise<TextFile>
   /** Resolve a diff path to a file that still exists in this session's working folder. */

@@ -267,6 +267,11 @@ const api: OyakataApi = {
   documentImage: (document, ref) => ipcRenderer.invoke('files:document-image', document, ref),
   openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
   closeHtmlPreview: (token) => ipcRenderer.send('html-preview:close', token),
+  onHtmlPreviewChanged: (listener) => {
+    const handler = (_e: IpcRendererEvent, token: string) => listener(token)
+    ipcRenderer.on('html-preview:changed', handler)
+    return () => ipcRenderer.removeListener('html-preview:changed', handler)
+  },
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
   fileEditorDiff: (path) => ipcRenderer.invoke('files:editor-diff', path),
   createFolderEntry: (folder, sub, name, directory) => ipcRenderer.invoke('files:create-entry', folder, sub, name, directory),
