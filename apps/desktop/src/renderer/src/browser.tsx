@@ -130,14 +130,27 @@ function setShrinks(origin: string, on: boolean): void {
 /** The smallest a page is shrunk to: below this the text is too small to read anyway. */
 const MIN_SHRINK = 0.25
 
+const fitRuns = new WeakMap<WebviewElement, number>()
+
 /** Shrinks the page in `view` to the width of its pane when it is wider (1 when it fits or `on` is off). */
 async function fitPageWidth(view: WebviewElement, on: boolean): Promise<void> {
+  const run = (fitRuns.get(view) ?? 0) + 1
+  fitRuns.set(view, run)
+  const stale = () => fitRuns.get(view) !== run
   try {
     view.setZoomFactor(1)
     if (!on) return
-    // Measured at its own size, so that the page lays itself out as it does unshrunk.
-    const width = Number(await view.executeJavaScript('Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0)'))
+    // Measured once the page is at its own size again, so that it lays itself out as it does unshrunk.
     const pane = view.clientWidth
+    let width = 0
+    for (let tries = 0; tries < 20; tries++) {
+      const [inner, scroll] = (await view.executeJavaScript('[window.innerWidth, Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0)]')) as [number, number]
+      if (stale()) return
+      width = scroll
+      if (Math.abs(inner - pane) <= 24) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    if (stale()) return
     const factor = Number.isFinite(width) && width > pane && pane > 0 ? Math.max(MIN_SHRINK, pane / width) : 1
     view.setZoomFactor(factor)
     view.dataset.shrink = `${width}/${pane}=${factor.toFixed(3)}`
