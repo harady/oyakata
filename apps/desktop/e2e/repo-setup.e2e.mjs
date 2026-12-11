@@ -116,7 +116,7 @@ try {
   writeFileSync(join(repo, 'oyakata.yaml'), 'scripts:\n  setup: |\n    node setup.mjs --changed\n')
   const third = await startInWorktree()
   check('a changed command is shown again', await until(async () => (await ask.innerText()).includes('--changed'), 15_000))
-  await ask.getByRole('button', { name: "Don't run it" }).click()
+  await ask.getByRole('button', { name: "Don’t run it" }).click()
   check('declined, the agent starts without the setup', (await until(() => ran(third, 'agent-started.txt'))) && !ran(third, 'setup-done.txt'))
   check('and the question goes', await until(async () => (await ask.count()) === 0, 5000))
 
