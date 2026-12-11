@@ -104,7 +104,7 @@ try {
   await settle()
   check('and nothing ran, the agent waiting', !ran(first, 'setup-done.txt') && !ran(first, 'agent-started.txt'))
   await shot('repo-setup-1-asking.png')
-  await ask.getByRole('button', { name: 'Run it' }).click()
+  await ask.getByRole('button', { name: 'Run it', exact: true }).click()
   check('allowed, the setup runs and then the agent starts', await until(() => ran(first, 'setup-done.txt') && ran(first, 'agent-started.txt')))
   check('the question goes', await until(async () => (await ask.count()) === 0, 5000))
 
