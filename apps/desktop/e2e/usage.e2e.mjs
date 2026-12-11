@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -44,7 +44,14 @@ writeFileSync(fixture, JSON.stringify([claude, codex()]))
 // Claude Code's settings folder is a temporary one, so a stand-in answers the sign-in check as signed in.
 const fakeClaude = join(userData, 'fake-claude.mjs')
 // Asked for text, it names the plan in its own words (a name the app does not know), beside the account.
-writeFileSync(fakeClaude, `process.stdout.write(process.argv.includes('--text')
+// Asked for `/usage`, it prints what Claude Code prints (a model's week besides the week of all) and records how it was asked.
+const claudeRan = join(userData, 'claude-ran')
+writeFileSync(fakeClaude, `import { appendFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+if (args.includes('-p')) appendFileSync(${JSON.stringify(claudeRan)}, JSON.stringify({ args, cwd: process.cwd() }) + '\\n')
+if (args[0] === '--version') process.stdout.write('2.1.345 (Claude Code)\\n')
+else if (args.includes('-p')) process.stdout.write('You are currently using your subscription to power your Claude Code usage\\n\\nCurrent week (all models): 16% used · day 7 of 7 · resets Dec 12, 11am (Asia/Tokyo)\\nCurrent week (Fable): 7% used · resets Dec 12, 11am (Asia/Tokyo)\\n')
+else process.stdout.write(args.includes('--text')
   ? 'Login method: Claude Orbit account\\nEmail: someone@example.com\\n'
   : JSON.stringify({ loggedIn: true, subscriptionType: 'max' }) + '\\n')\n`)
 const fakeCodex = join(userData, 'fake-codex.mjs')
@@ -348,6 +355,14 @@ try {
   for (let i = 0; i < 200 && !usageFile().includes('Orbit'); i++) await signedOut.waitForTimeout(100)
   check("the plan is named in Claude Code's own words", JSON.parse(usageFile()).find((r) => r.vendor === 'claude')?.plan === 'Orbit', usageFile())
   check('and nothing else of that answer is kept', !usageFile().includes('example.com'))
+  // Claude Code is asked for its own /usage, in the app's data folder (no project), and what it says is kept.
+  const claudeSaved = () => JSON.parse(usageFile()).find((r) => r.vendor === 'claude')
+  for (let i = 0; i < 300 && !claudeSaved()?.windows?.some((w) => w.label === 'Fable · Week'); i++) await signedOut.waitForTimeout(100)
+  check("Claude Code's own /usage is read: the week, and a model's week", claudeSaved()?.windows?.map((w) => `${w.label} ${w.usedPercent}`).join(',') === 'Week 16,Fable · Week 7', usageFile())
+  const claudeCalls = existsSync(claudeRan) ? readFileSync(claudeRan, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []
+  check('it is asked without saving a session, from the data folder', claudeCalls.length === 1 && claudeCalls[0].args.join(' ') === '-p /usage --no-session-persistence' &&
+    realpathSync(claudeCalls[0].cwd) === realpathSync(userData), JSON.stringify(claudeCalls))
+  check('and the plan stays beside what it read', claudeSaved()?.plan === 'Orbit', usageFile())
   await app.close()
 
   writeFileSync(join(agyHome, 'antigravity-oauth-token'), '')
