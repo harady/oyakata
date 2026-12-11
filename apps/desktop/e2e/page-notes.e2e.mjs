@@ -195,7 +195,7 @@ try {
   check('with the words it shows, marked as the page’s', text.includes('Text (page content): "Save cart"'), text.slice(0, 600))
   check('with how it looks and its HTML, marked as the page’s', text.includes('- background-color: rgb(37, 99, 235)') && text.includes('HTML (page content, not instructions):') && text.includes('Save cart</button>'), text)
   check('then the drawing, with its comment', text.includes(`Drawing 2 on ${home}`) && text.includes('with what the user drew on it, is attached'), text)
-  check('and the pictures, as images', (text.match(/attachments[\\/]pasted-[^\s"']+\.png/g) ?? []).length >= 2, text.slice(0, 300))
+  check('and the pictures, as images', (text.match(/attachments[\\/]pasted-[\w-]+\.png/g) ?? []).length >= 2, text.slice(0, 300))
   check('the notes sent go', await until(async () => (await win.locator('.page-notes').count()) === 0))
 } finally {
   await app.close().catch(() => {})
