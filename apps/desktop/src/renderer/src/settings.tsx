@@ -60,6 +60,7 @@ import {
   updateSettings,
   vendorById,
   vendorProgram,
+  setupLine,
   folderName,
   projectFolder,
   projectKey,
@@ -81,7 +82,8 @@ import {
   type TerminalColorTheme,
   type VendorId,
 } from '@oyakata/core'
-import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
+import { LaunchOptionFields, SignInNote, useAgentCheck, useAgentUpdate } from './agents'
+import { CopyTextButton } from './chatMarkdown'
 import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
 import { t } from './i18n'
 import { McpServers } from './mcpServers'
@@ -1304,6 +1306,8 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
   const command = vendorCommand(props.settings, vendor)
   const [draft, setDraft] = useState(props.settings?.commands?.[vendor] ?? '')
   const { check, recheck } = useAgentCheck(vendor, command, undefined, true)
+  const updateVersion = useAgentUpdate(vendor, command, check?.installed)
+  const updateLine = updateVersion ? setupLine(vendor, 'update', window.oyakata.platform, command) : null
   const save = () => props.update((s) => setVendorCommand(s, vendor, draft))
   return (
     <li className="agent-row" {...settingTarget(`agent-${vendor}`)}>
@@ -1324,6 +1328,12 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
           {t('Check again')}
         </button>
       </div>
+      {updateVersion && updateLine && (
+        <p className="hint agent-update" role="note">
+          {t('{agent} {version} is available.', { agent: vendorProgram(vendor), version: updateVersion })} {t('Type this in a terminal:')} <code>{updateLine}</code>{' '}
+          <CopyTextButton label="Copy command" read={() => updateLine} />
+        </p>
+      )}
       <ShownInList vendor={vendor} settings={props.settings} update={props.update} />
       <EnvField vendor={vendor} settings={props.settings} update={props.update} />
     </li>

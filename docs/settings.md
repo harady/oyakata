@@ -112,6 +112,7 @@ For each agent (Claude Code, Codex, Grok Build, Antigravity) there is a row with
 
 - **the command it starts with.** Empty uses the agent's usual command (shown in the box).
 - **Check again**, which looks again at whether the agent is installed and signed in.
+- A note when a newer release of Claude Code, Codex or Antigravity is out, with the command to type in a terminal (`<command> update`) and a button that copies it. The same note, with an **Update** button that opens a terminal with the command typed, shows when you choose the agent on the New session page. Nothing is updated unless you press Enter in that terminal.
 - **Show on the New session page**, to leave out an agent you do not use.
 - **Environment variables**, one `NAME=value` a line, that new sessions of that agent start with. They are saved as plain text: keep secrets such as API keys out.
 

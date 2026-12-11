@@ -32,7 +32,7 @@ import {
   type SessionView,
   type VendorId,
 } from '@oyakata/core'
-import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck } from './agents'
+import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAgentUpdate } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
 import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { t } from './i18n'
@@ -765,15 +765,7 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
   useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, true, reread)
   const v = vendorById(props.vendor)
   const readiness = check?.readiness
-  const [updateVersion, setUpdateVersion] = useState<string | null>(null)
-  useEffect(() => {
-    if (props.vendor !== 'antigravity' || check?.installed !== true) return
-    let live = true
-    void window.oyakata.antigravityUpdate().catch(() => null).then((version) => {
-      if (live) setUpdateVersion(version)
-    })
-    return () => { live = false }
-  }, [props.vendor, props.command, check?.installed])
+  const updateVersion = useAgentUpdate(props.vendor, props.command, check?.installed)
   // Back in the window after signing in in a terminal: asked again, at most every 10 seconds.
   const lastAsked = useRef(0)
   const { checking, onCheckAgain } = props
@@ -809,7 +801,7 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
   if (!hasLaunchOptions(props.vendor) || !readiness || check?.notRun) return null
   const update = updateVersion && check?.installed && (
     <>
-      {t('Antigravity {version} is available.', { version: updateVersion })}{' '}
+      {t('{agent} {version} is available.', { agent: vendorProgram(props.vendor), version: updateVersion })}{' '}
       <button type="button" className="mini" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={() => props.onSetup('update')}>
         {t('Update')}
       </button>
