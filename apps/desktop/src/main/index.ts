@@ -36,6 +36,7 @@ import {
   subagentDescription,
   subagentMetaPath,
 } from '@oyakata/core'
+import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
 import type { AgentEvent, TailscaleState } from '../shared/api'
@@ -370,6 +371,7 @@ app.whenReady().then(async () => {
       if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
       if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
       if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath) {
+        noteSubagentRecord(event.sessionId, event.agentId, event.transcriptPath)
         void describeSubagent(event.sessionId, event.agentId, event.transcriptPath)
       }
     },

@@ -418,7 +418,8 @@ try {
   check('expanding restores the running child row', await child.count() === 1 && await childToggle.getAttribute('aria-expanded') === 'true')
   await shot('attention-3-subagent.png')
   cue('s_other', 'subagent-done')
-  check('once it stops, its row goes', await until(page, async () => (await page.locator('.sidebar li.subagent').count()) === 0))
+  check('once it stops, its row stays and says it is done', await until(page, async () => (await child.count()) === 1 && (await child.innerText()).includes('Done')), await page.locator('.sidebar .sessions').innerText())
+  check('a finished subagent has a button to read what it did', await child.getByRole('button', { name: /Read what/ }).count() === 1)
 
   // Archiving a working session asks, and it is not continued at the next start.
   await tab('Other work').click()
