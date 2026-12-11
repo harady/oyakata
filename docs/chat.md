@@ -19,10 +19,11 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 
 - The message appears in a list above the box as **Queued**, and goes to the agent when the turn ends. A message with attachments goes to the agent at once and cannot be cancelled.
 - Select **×** to cancel a queued message before it is sent. Its text goes back into the box, in front of anything you have typed, so you can change it and send it again. **Up** on the first line of the box does the same with the last queued message. **Copy** puts a message's text on the clipboard.
-- Select **Send now** (or press **Ctrl+Shift+Enter**) to hand the queued messages to the agent now. Claude Code takes them into the running turn after the step it is on, without stopping it. **Ctrl+Enter** sends the message in the box the same way. To stop the step, press **Esc** or select **■**. An agent that takes one turn at a time has its current step stopped instead, so it reads the messages right away.
+- Select **Add to current turn** (or press **Ctrl+Shift+Enter**) to hand queued messages to Claude Code. It reads them after its current step. To stop the step yourself, press **Esc** or select **■**. For an agent that takes one turn at a time, such as Grok Build or Antigravity, the queued action is **Interrupt & send**. It stops the current step and sends the queued messages.
+- Hover over the message box to see what **Enter** and **Ctrl+Enter** do with a draft while the agent works. The shortcuts follow your **Settings → Agents** choice and the agent's capabilities. On Mac, use **Cmd** in place of **Ctrl**.
 - A message the conversation never shows is marked **Not delivered?**. Select **Put back in the box** to send it again, or **×** to drop it.
 
-![A queued message above the box, with copy, cancel and Send now buttons](images/chat-queued.png)
+![A queued message above the box, with actions to copy, cancel or send it](images/chat-queued.png)
 
 ## Attach files and images
 
@@ -53,7 +54,7 @@ A session started as a chat has no terminal of its own. **Continue in terminal**
 | | Claude Code | Codex | Grok Build, Antigravity |
 | --- | --- | --- | --- |
 | Chat and terminal | Starts as either; see above | Starts as either; see above | A session starts as one or the other (see [Supported agents](agents.md)) |
-| A message sent mid-turn | Queued in the app, with **×** and **Send now** | Sent to the running turn; **Queue** holds it for the next turn | Follows the agent's own handling |
+| A message sent mid-turn (default settings) | Queued in the app, with **×** and **Add to current turn** | Added to the running turn; **Queue** holds it for the next turn | Queued until the turn ends; **Interrupt & send** stops the current step and sends it |
 | Stop | **Esc** | **Esc** | **Esc** |
 
 When something looks different from this page, check the level of the agent in [Supported agents](agents.md). Terminal-only agents have no chat.

@@ -74,8 +74,8 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 | Ctrl+Shift+M | Choose the permission mode (on a Markdown file: toggle its preview) |
 | Enter | Send |
 | Shift+Enter | New line |
-| Ctrl+Enter or Cmd+Enter | Send, and have the agent read it now |
-| Ctrl+Shift+Enter | Have the agent read the queued messages now |
+| Ctrl+Enter or Cmd+Enter | Use the other send action while working (queue, add to the turn, or interrupt and send) |
+| Ctrl+Shift+Enter or Cmd+Shift+Enter | Add queued messages to the turn, or interrupt and send if the agent takes one turn at a time |
 | Up | On the first line, take the last queued message back; in an empty box with none queued, bring back the previous prompt |
 | Esc | Stop the agent |
 | / | Open the list of commands and skills |

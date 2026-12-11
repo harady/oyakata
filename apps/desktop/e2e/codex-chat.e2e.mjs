@@ -178,6 +178,8 @@ process.stdin.on('data', (d) => {
       ask()
       continue
     }
+    if (text === 'hold this turn open') void hook('UserPromptSubmit')
+    if (text === 'release the queued draft') void hook('Stop')
     n++
     // 'model <id>' is a whole turn as Codex records it: the turn's settings, its tokens, and the hooks around it.
     if (text.startsWith('model ')) {
@@ -560,6 +562,16 @@ try {
   await box.press('Enter')
   check('the draft can be sent normally once the picker closes',
     await chat.getByText('Codex echo: This draft should wait', { exact: true }).waitFor({ timeout: 5_000 }).then(() => true, () => false))
+
+  await box.fill('hold this turn open')
+  await box.press('Enter')
+  await chat.getByRole('button', { name: 'Stop', exact: true }).waitFor({ timeout: 10_000 })
+  await box.fill('release the queued draft')
+  await box.press(command('Control+Enter'))
+  const held = chat.locator('.chat-sent-card').filter({ hasText: 'release the queued draft' })
+  await held.getByRole('button', { name: 'Add to current turn' }).click({ timeout: 10_000 })
+  check('a held draft can join the running terminal Codex turn',
+    await chat.getByText('Codex echo: release the queued draft', { exact: true }).waitFor({ timeout: 10_000 }).then(() => true, () => false))
 
   await box.fill('show another menu')
   await box.press('Enter')
