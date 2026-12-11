@@ -784,7 +784,7 @@ try {
   const idle = (await page.locator('.pane .tab.on .tab-status').first().getAttribute('title')) ?? ''
   check('a finished turn reads Done', idle.endsWith('Done'), idle)
 
-  // Send now: Esc stops the current step, and the agent takes the queued message at once.
+  // Claude Code can read queued messages in the running turn.
   await box.fill('busy')
   await box.press('Enter')
   await page.waitForFunction(() => [...document.querySelectorAll('.chat-user-text')].filter((el) => el.textContent === 'busy').length === 2)
@@ -792,8 +792,10 @@ try {
   await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 })
   await box.fill('Change of plan')
   await box.press('Enter')
-  const sendNow = chat.locator('.chat-sent-card').getByRole('button', { name: 'Send now' })
-  check('a queued message offers Send now while the agent works', await sendNow.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  const sendNow = chat.locator('.chat-sent-card').getByRole('button', { name: 'Add to current turn' })
+  check('a queued message offers to add it to the current turn', await sendNow.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  check('the composer distinguishes queuing on Enter from adding to the turn with the shortcut',
+    /^Queue \(Enter\) · Add to current turn \((Ctrl|Cmd)\+Enter\)$/.test(await box.getAttribute('title')))
   // The same copy button as under a reply, which shows it was pressed.
   const copyQueued = chat.locator('.chat-sent-card').getByRole('button', { name: 'Copy message' })
   await copyQueued.click()
@@ -866,7 +868,7 @@ try {
   await box.fill('And then this')
   await box.press('Enter')
   const meanwhile = chat.locator('.chat-sent-card', { hasText: 'And then this' })
-  check('a message sent meanwhile waits, with no Send now, which would stop the compaction', (await soon(async () => (await meanwhile.count()) === 1)) && (await meanwhile.getByRole('button', { name: 'Send now' }).count()) === 0, await compactShown())
+  check('a message sent meanwhile waits until compaction ends', (await soon(async () => (await meanwhile.count()) === 1)) && (await meanwhile.locator('.chat-sent-now').count()) === 0, await compactShown())
   await box.press(command('Control+Shift+Enter'))
   // Longer than a stop waits for its message to arrive.
   await page.waitForTimeout(2_500)
