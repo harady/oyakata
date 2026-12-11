@@ -15,3 +15,13 @@ test('ignores a file without a usable command', () => {
   assert.equal(repoSetupCommand('scripts: [unclosed'), undefined)
   assert.equal(repoSetupCommand(`scripts:\n  setup: ${'x'.repeat(5000)}`), undefined)
 })
+
+test('does not accept a command with characters that hide what runs', () => {
+  const yaml = (c: string) => `scripts:\n  setup: "${c}"\n`
+  assert.equal(repoSetupCommand(yaml('echo \\u202Eevil')), undefined) // right-to-left override
+  assert.equal(repoSetupCommand(yaml('echo \\u2066evil\\u2069')), undefined) // isolates
+  assert.equal(repoSetupCommand(yaml('echo\\u200Bevil')), undefined) // zero width
+  assert.equal(repoSetupCommand(yaml('echo \\u001b[2Jevil')), undefined) // escape
+  assert.equal(repoSetupCommand(yaml('echo \\u0000evil')), undefined)
+  assert.equal(repoSetupCommand(yaml('echo a\\tb')), 'echo a\tb') // a tab is fine
+})
