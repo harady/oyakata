@@ -7,6 +7,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 - On Windows the top bar is the title bar, with a ☰ menu at its left. The app reopens at the size and place you left it.
 - Every pane shows its sessions as tabs, each marked with its agent.
 - A workbench can be opened in a window of its own, and one you are done with for a while can be put to sleep, which stops its sessions and keeps their conversations (see [Workbenches](workbenches.md)).
+- Drag tabs along a pane's tab bar to reorder them. Choose **Pin tab** from a tab's menu to keep it on the left. Pinned tabs keep their place when the workbench reopens, stay open when closing other tabs, and ask before closing individually.
 - You can split the window freely (drag borders, drop sessions on pane edges), make the panes the same size at once (Ctrl+Shift+B), and switch workbenches without stopping them; a chat keeps where you were reading, and each workbench keeps the tab chosen in each pane and the pane in use, after a restart too.
 - Keyboard shortcuts cover new sessions, closing, splitting, moving between tabs and opening the chips' menus (Ctrl+/ lists them), and a jump palette (Ctrl+J) goes to any session, those waiting for you first.
 - The app speaks English or Japanese (Settings → General → Language, following the system by default).
@@ -15,6 +16,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 ## Starting sessions
 
 - **＋ New session** opens a page in a pane where you pick the agent (or a plain shell; other well-known agent CLIs found on this computer are offered too, and each agent can be given environment variables in Settings) and the folder, optionally type a first message with images or files attached, and start it as a chat or in the terminal, optionally in a new git worktree of its repository or one there already (a new one is removed with the session, after asking about changes not yet committed).
+- The permission mode a session was started with is remembered for that folder and agent, and the New session page offers it again there (other folders keep the agent's default from Settings). Starting with the default forgets it.
 - The app shows whether each vendor CLI is installed and signed in. On the New session page, **Install** and **Sign in** open a terminal tab with the vendor's own command typed; you press Enter.
 - Each session can start with a chosen model, effort and permission mode, changed later from the chips at the bottom right of its pane, which name what the agent will run with (its own defaults included, such as "Default (Opus 5.5)", and the model an alias such as `opus` points to now) and follow changes made inside the agent (`/model`, `/effort`, `/fast`, the permission mode), with fast mode and a ring showing how much of the context is used (its menu compacts the conversation, or shows what fills it where the session is shown, chat or terminal).
 - Shell sessions can use the shell and arguments you choose.
@@ -25,7 +27,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 - Claude Code, Codex and Grok Build sessions show whether they are working, need approval or are waiting for you; Antigravity sessions in a terminal show an estimate from terminal activity (and start with the model, effort and mode chosen, continuing the folder's latest conversation after a restart); subagents an agent runs are listed under its session while they work.
 - When an agent finishes or waits for you while you look elsewhere, the system shows a notification, the session turns bold as unread, and the taskbar button counts the unread ones.
 - Sessions can be pinned to the top of the list or archived (stopped and put away, conversation kept).
-- Clean up archived worktrees (menu): lists the worktrees archived for 30 days or more (or 7, 14 or 90, chosen in the window) that are clean and fully pushed, and removes the ones you select. The ones kept for uncommitted changes or unpushed commits are listed with the reason, and the last 50 cleanups are listed with what each did.
+- Clean up archived worktrees (menu): lists the worktrees archived for 30 days or more (or 7, 14 or 90, chosen in the window) that are clean and fully pushed, and removes the ones you select. The ones kept for uncommitted changes or unpushed commits are listed with the reason, and the last 50 cleanups are listed with what each did. A worktree whose pull request was merged with exactly the commit it holds (checked with the GitHub CLI) is marked in the list, and its local branch is deleted with it; other branches are kept.
 - In each project, sessions with no exchange for a week are kept behind "Show more" (pinned, unread and busy ones stay). A session can also be put there from its menu; a new exchange brings it back.
 
 ## Chat

@@ -518,6 +518,8 @@ export function TabMenu(props: {
   onRename?: () => void
   onOpenTerminalWindow?: () => void
   onOpenShell?: (side?: 'right' | 'bottom') => void
+  pinned: boolean
+  onTogglePin: () => void
   onCloseTab: () => void
   /** Closes the pane's other tabs; unset when the pane has no others. */
   onCloseOthers?: () => void
@@ -668,6 +670,7 @@ export function TabMenu(props: {
             {props.handOffTargets.map((v) => <MenuItem key={v.id} label={v.label} onPick={pick(() => props.onHandOff?.(v.id))} />)}
           </MenuSub>
         )}
+        <MenuItem label={t(props.pinned ? 'Unpin tab' : 'Pin tab')} toggle checked={props.pinned} onPick={pick(props.onTogglePin)} />
         <MenuItem label={t('Close tab')} detail={`${keysForPlatform('Ctrl+W')} · ${t('The session keeps running')}`} onPick={pick(props.onCloseTab)} />
         {props.onCloseOthers && <MenuItem label={t('Close other tabs')} onPick={pick(props.onCloseOthers)} />}
         {props.onCloseLeft && <MenuItem label={t('Close tabs to the left')} onPick={pick(props.onCloseLeft)} />}
