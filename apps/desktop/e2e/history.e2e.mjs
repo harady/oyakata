@@ -275,7 +275,7 @@ try {
   // Grouped by folder: a heading for each folder, its conversations under it, shown or folded.
   await options.click()
   await historyOptions.getByRole('menuitemradio', { name: 'Folder' }).click()
-  const folderHeads = side.locator('.history-group-head')
+  const folderHeads = side.locator('.history-group-head[title]') // a folder heading carries its path; the scheduled-tasks heading does not
   const appHead = folderHeads.filter({ hasText: 'app' }).first()
   check('grouped by folder, each folder has a heading', await until(page, async () => (await folderHeads.count()) >= 1 && (await appHead.getAttribute('aria-expanded')) === 'true'))
   const before = await rows.count()
