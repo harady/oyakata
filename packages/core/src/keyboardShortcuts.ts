@@ -121,7 +121,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'C', label: 'Add a note on a diff line', group: 'Panes' },
   { keys: 'Ctrl+Enter', label: 'Send the notes to the agent working in the folder (with the changes in focus)', group: 'Panes' },
   { id: 'toggleView', keys: 'Ctrl+Shift+F11', label: 'Show as chat or terminal', group: 'Chat' },
-  { id: 'sideQuestion', keys: 'Ctrl+;', label: 'Ask a side question', group: 'Chat' },
+  { id: 'sideQuestion', keys: 'Ctrl+;', label: 'Open side chat', group: 'Chat' },
   { id: 'cycleTranscriptView', keys: 'Ctrl+O', label: 'Cycle the conversation view', group: 'Chat' },
   { id: 'copyChatWorkingDirectory', keys: 'Ctrl+Shift+C', label: 'Copy working folder (Codex chat)', group: 'Chat' },
   { id: 'pinChat', keys: 'Ctrl+Alt+P', label: 'Pin or unpin the focused chat', group: 'Chat' },
