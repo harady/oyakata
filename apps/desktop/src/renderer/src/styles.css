@@ -454,6 +454,9 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-file-heading { display: flex; align-items: center; }
 .changes-file-row { display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; padding: 3px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .changes-file-row:hover, .changes-file.open > .changes-file-heading { background: var(--accent-soft); }
+.changes-viewed { flex-shrink: 0; margin: 0 0 0 10px; cursor: pointer; }
+.changes-file.viewed .changes-file-row { opacity: 0.6; }
+.changes-viewed-count { margin-left: 6px; }
 .changes-publish-actions, .changes-publish-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .changes-publish-dialog form { display: grid; gap: 8px; }
 .changes-publish-dialog label { display: grid; gap: 4px; }
