@@ -114,7 +114,7 @@ export function PaneActionsMenu(props: {
           </button>
         )}
         {actions.map(({ label, run }) => (
-          <button key={label} type="button" className="menu-item" role="menuitem" onClick={() => { props.onClose(); props.target.from?.focus(); run() }}>
+          <button key={label} type="button" className="menu-item" role="menuitem" onClick={() => { props.onClose(); run() }}>
             <span className="mi-text"><span className="mi-label">{label}</span></span>
           </button>
         ))}
