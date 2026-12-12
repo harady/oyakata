@@ -342,25 +342,38 @@ try {
     bigTail?.includes(tailMarker) && bigTail.length <= 256 * 1024)
   await page.keyboard.press('Escape')
 
-  // A conversation is deleted from its menu, after asking; one a session of the app holds is not offered.
+  // A Claude Code conversation goes to the Trash from its menu, after asking, with the folder Claude Code keeps beside it; one a session of the app holds is not offered.
   const heldHead = rows.filter({ hasText: 'Held by a session already' }).locator('.history-head')
   await heldHead.press('Shift+F10')
   await copyMenu.getByRole('menuitem', { name: 'Copy conversation ID' }).waitFor()
-  check('a conversation a session of the app holds cannot be deleted', !(await copyMenu.getByRole('menuitem', { name: 'Delete conversation…' }).count()))
+  check('a conversation a session of the app holds cannot be deleted', !(await copyMenu.getByRole('menuitem', { name: 'Move conversation to Trash…' }).count()))
   await page.keyboard.press('Escape')
   const bigRow = rows.filter({ hasText: 'Parser rewrite' })
+  const bigBeside = bigFile.replace(/\.jsonl$/, '')
+  mkdirSync(join(bigBeside, 'subagents'), { recursive: true })
+  writeFileSync(join(bigBeside, 'subagents', 'agent-a1.jsonl'), '{}\n')
   await bigHead.press('Shift+F10')
-  await copyMenu.getByRole('menuitem', { name: 'Delete conversation…' }).click()
-  const deleteDialog = page.getByRole('dialog', { name: 'Delete this conversation?' })
-  check('deleting asks first, and says it cannot be undone', await until(page, async () => await deleteDialog.isVisible() &&
-    (await deleteDialog.innerText()).includes('Parser rewrite') && (await deleteDialog.innerText()).includes('cannot be undone')))
+  await copyMenu.getByRole('menuitem', { name: 'Move conversation to Trash…' }).click()
+  const deleteDialog = page.getByRole('dialog', { name: 'Move this conversation to the Trash?' })
+  check('removing asks first, and says it goes to the Trash', await until(page, async () => await deleteDialog.isVisible() &&
+    (await deleteDialog.innerText()).includes('Parser rewrite') && (await deleteDialog.innerText()).includes('moved to the Trash') && !(await deleteDialog.innerText()).includes('cannot be undone')))
   await shot('history-5-delete.png')
   await deleteDialog.getByRole('button', { name: 'Cancel' }).click()
   check('cancelling keeps the conversation and its file', !(await deleteDialog.isVisible()) && existsSync(bigFile) && (await bigRow.count()) === 1)
   await bigHead.press('Shift+F10')
-  await copyMenu.getByRole('menuitem', { name: 'Delete conversation…' }).click()
-  await deleteDialog.getByRole('button', { name: 'Delete', exact: true }).click()
-  check('deleting removes its file and its row', await until(page, async () => !existsSync(bigFile) && (await bigRow.count()) === 0 && !(await deleteDialog.isVisible())))
+  await copyMenu.getByRole('menuitem', { name: 'Move conversation to Trash…' }).click()
+  await deleteDialog.getByRole('button', { name: 'Move to Trash', exact: true }).click()
+  check('moving it to the Trash takes its file, the folder beside it and its row', await until(page, async () => !existsSync(bigFile) && !existsSync(bigBeside) && (await bigRow.count()) === 0 && !(await deleteDialog.isVisible())))
+
+  // Codex deletes its own conversations, for good: the menu and the question say so (cancelled here, so no Codex runs).
+  const darkHead = rows.filter({ hasText: 'dark mode' }).first().locator('.history-head')
+  await darkHead.press('Shift+F10')
+  await copyMenu.getByRole('menuitem', { name: 'Delete conversation permanently…' }).click()
+  const codexDialog = page.getByRole('dialog', { name: 'Delete this conversation permanently?' })
+  check('a Codex conversation asks before Codex deletes it, and says it cannot be undone', await until(page, async () => await codexDialog.isVisible() &&
+    (await codexDialog.innerText()).includes('cannot be undone')))
+  await codexDialog.getByRole('button', { name: 'Cancel' }).click()
+  check('cancelling keeps the Codex conversation and its file', !(await codexDialog.isVisible()) && existsSync(codexPath(ids.dark)))
 
   // A row opens to its details, and resumes it.
   await readmeRow.locator('.history-head').click()

@@ -8,7 +8,7 @@
 // watched. Details are read when asked for, from a conversation previously returned in a list.
 
 import { existsSync } from 'node:fs'
-import { lstat, open, readdir, readFile, stat, unlink } from 'node:fs/promises'
+import { lstat, open, readdir, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, normalize } from 'node:path'
 import { parentPort } from 'node:worker_threads'
@@ -408,24 +408,26 @@ async function pastTranscript(file: unknown, vendor: unknown): Promise<PastTrans
 }
 
 /**
- * Deletes the file of a conversation this worker listed (never a path from a window that it did
- * not list). Only the single-file records of Claude Code and Codex: the other agents keep theirs
- * in places shared with other conversations.
+ * The conversation to remove, when this worker listed its file (never a path from a window that it
+ * did not list). Only the single-file records of Claude Code and Codex: the other agents keep theirs
+ * in places shared with other conversations. The window's process does the removing (the trash, or
+ * the agent's own command); the worker forgets the file afterwards.
  */
-async function deletePastConversation(file: unknown, vendor: unknown): Promise<{ deleted: boolean }> {
-  if (typeof file !== 'string') return { deleted: false }
+async function removableConversation(file: unknown, vendor: unknown): Promise<{ target: { file: string; vendor: HistoryVendor } | null }> {
+  if (typeof file !== 'string') return { target: null }
   const listed = listedFiles.get(file)
-  if (!listed || listed.vendor !== vendor || (vendor !== 'claude' && vendor !== 'codex') || !file.endsWith('.jsonl')) return { deleted: false }
-  try {
-    await unlink(file)
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return { deleted: false }
+  if (!listed || listed.vendor !== vendor || (vendor !== 'claude' && vendor !== 'codex') || !file.endsWith('.jsonl')) return { target: null }
+  return { target: { file, vendor } }
+}
+
+function forgetConversation(file: unknown): { forgotten: true } {
+  if (typeof file === 'string') {
+    listedFiles.delete(file)
+    read.delete(file)
+    readOther.delete(file)
+    last = null
   }
-  listedFiles.delete(file)
-  read.delete(file)
-  readOther.delete(file)
-  last = null
-  return { deleted: true }
+  return { forgotten: true }
 }
 
 // Serialize list requests so they can share the cache safely. Already listed details can be
@@ -443,8 +445,12 @@ port.on('message', ({ id, request }: { id: number; request: HistoryRequest }) =>
     void launchParentOf(request.vendorSessionId).then((launchParent) => respond({ launchParent }), fail)
     return
   }
-  if (request.kind === 'delete') {
-    void deletePastConversation(request.file, request.vendor).then(respond, fail)
+  if (request.kind === 'removable') {
+    void removableConversation(request.file, request.vendor).then(respond, fail)
+    return
+  }
+  if (request.kind === 'forget') {
+    respond(forgetConversation(request.file))
     return
   }
   if (request.kind === 'transcript') {

@@ -278,7 +278,7 @@ function HistoryRow(props: {
       {props.open && <HistoryDetails c={c} inApp={props.inApp} onResume={props.onResume} />}
       {at && <HistoryMenu conversation={c} at={at} command={props.commandFor(c.vendor)} close={close}
         openTranscript={() => setReadingTranscript(true)} resumeInTerminal={props.inApp ? undefined : () => props.onResume('terminal')}
-        deleteConversation={props.inApp || (c.vendor !== 'claude' && c.vendor !== 'codex') ? undefined : () => setDeleting(true)} />}
+        deleteConversation={props.inApp || (c.vendor !== 'claude' && c.vendor !== 'codex') ? undefined : () => setDeleting(true)} trashes={c.vendor !== 'codex'} />}
       {deleting && <HistoryDeleteDialog conversation={c} onClose={(deleted) => {
         setDeleting(false)
         if (deleted) props.onDeleted()
@@ -294,7 +294,7 @@ function HistoryRow(props: {
 
 function HistoryMenu(props: {
   conversation: PastConversation; at: { x: number; y: number }; command: string; close: (restoreFocus: boolean) => void
-  openTranscript: () => void; resumeInTerminal?: () => void; deleteConversation?: () => void
+  openTranscript: () => void; resumeInTerminal?: () => void; deleteConversation?: () => void; trashes?: boolean
 }) {
   const menu = useRef<HTMLDivElement>(null)
   const { close, conversation: c } = props
@@ -343,7 +343,7 @@ function HistoryMenu(props: {
         }}>{t('Reveal transcript')}</button>
         {props.deleteConversation && (
           <button type="button" className="menu-item" role="menuitem" onClick={() => { close(false); props.deleteConversation?.() }}>
-            {t('Delete conversation…')}
+            {t(props.trashes ? 'Move conversation to Trash…' : 'Delete conversation permanently…')}
           </button>
         )}
       </MenuList>
@@ -352,11 +352,12 @@ function HistoryMenu(props: {
   )
 }
 
-/** Asks before deleting a conversation's file for good: the agent keeps no copy to bring it back from. */
+/** Asks before removing a conversation: Claude Code's goes to the Trash, Codex's is deleted by Codex for good. */
 function HistoryDeleteDialog({ conversation, onClose }: { conversation: PastConversation; onClose: (deleted: boolean) => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
   const [state, setState] = useState<'asking' | 'deleting' | 'failed'>('asking')
+  const trashes = conversation.vendor !== 'codex'
   useEffect(() => { dialog.current?.showModal() }, [])
   const close = (deleted: boolean) => {
     dialog.current?.close()
@@ -370,13 +371,15 @@ function HistoryDeleteDialog({ conversation, onClose }: { conversation: PastConv
   }
   return <dialog ref={dialog} className="modal history-delete" aria-labelledby={title}
     onCancel={(event) => { event.preventDefault(); if (state !== 'deleting') close(false) }}>
-    <header className="modal-head"><h1 id={title}>{t('Delete this conversation?')}</h1></header>
+    <header className="modal-head"><h1 id={title}>{t(trashes ? 'Move this conversation to the Trash?' : 'Delete this conversation permanently?')}</h1></header>
     <p><strong>{conversation.title}</strong></p>
-    <p>{t('Its transcript file is deleted from this computer, and the conversation can no longer be resumed. This cannot be undone.')}</p>
-    {state === 'failed' && <p role="alert">{t('Could not delete the conversation.')}</p>}
+    <p>{t(trashes
+      ? 'Its transcript is moved to the Trash. Put it back from there to resume the conversation.'
+      : 'Codex deletes the conversation from this computer, and it can no longer be resumed. This cannot be undone.')}</p>
+    {state === 'failed' && <p role="alert">{t(trashes ? 'Could not move the conversation to the Trash.' : 'Could not delete the conversation.')}</p>}
     <footer>
       <button type="button" disabled={state === 'deleting'} onClick={() => close(false)} autoFocus>{t('Cancel')}</button>
-      <button type="button" className="primary" disabled={state === 'deleting'} onClick={() => void remove()}>{t('Delete')}</button>
+      <button type="button" className="primary" disabled={state === 'deleting'} onClick={() => void remove()}>{t(trashes ? 'Move to Trash' : 'Delete permanently')}</button>
     </footer>
   </dialog>
 }
