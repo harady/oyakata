@@ -458,6 +458,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Fast mode': '高速モード',
   'Faster replies on models that support it': '対応するモデルで、返事を速くする',
   Fast: '高速',
+  Speed: '速度',
   Context: 'コンテキスト',
   '{used} of {size} tokens of context used': 'コンテキストを {used} / {size} トークン使っています',
   'About {used} of {size} tokens after compacting. The next reply gives the full count.': '圧縮後はおよそ {used} / {size} トークンです。全体の数は次の返事で出ます',

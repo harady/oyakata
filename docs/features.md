@@ -28,6 +28,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 ## Status and notifications
 
 - Claude Code, Codex and Grok Build sessions show whether they are working, need approval or are waiting for you; Antigravity sessions in a terminal show an estimate from terminal activity (and start with the model, effort and mode chosen, continuing the folder's latest conversation after a restart); subagents an agent runs are listed under its session while they work.
+- Codex models list the speed tiers they offer (Fast and so on, as Codex lists them); the model menu shows the current model's tiers under Speed, the chip names the one chosen, and it is dropped when you switch to a model without it. Unset keeps the standard speed.
 - When an agent finishes or waits for you while you look elsewhere, the system shows a notification, the session turns bold as unread, and the taskbar button counts the unread ones.
 - Sessions can be pinned to the top of the list or archived (stopped and put away, conversation kept).
 - A session can start with no project: "No project" in the folder list gives it a folder of its own under `~/Oyakata/scratch`, outside the app's own data (kept when the session is removed). Such sessions are listed together under "No project".
