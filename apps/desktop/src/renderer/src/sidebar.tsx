@@ -44,6 +44,7 @@ import {
 } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { AgentMark, BranchIcon } from './agentMark'
+import { ArchivedView } from './archivedView'
 import { t } from './i18n'
 import { ChecksMark, PullRequestActivityDialog } from './checks'
 import { PullRequestMergeDialog, PullRequestReviewersDialog } from './pullRequestLand'
@@ -246,6 +247,9 @@ export function Sidebar(props: {
   const hideDetached = hidesDetachedWorktrees(props.state.settings)
   const detachedWorktrees = useDetachedWorktreePaths(listed, hideDetached)
   const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id))
+  // The archived session being read: it stays archived until Unarchive is pressed.
+  const [reading, setReading] = useState<string | null>(null)
+  const readingSession = reading ? props.state.sessions.find((x) => x.id === reading && x.archived) : undefined
   const [rowMenu, setRowMenu] = useState<{ sessionId: string; x: number; y: number; from?: HTMLButtonElement; keyboardFrom?: HTMLButtonElement } | null>(null)
   const closeRowMenu = useCallback(() => setRowMenu(null), [])
   // Dragging sessions onto a session's row puts them under it; onto a folder's heading takes them out.
@@ -978,11 +982,8 @@ export function Sidebar(props: {
                         <button
                           className="session"
                           data-vendor={s.vendor}
-                          title={t('Click to bring it back and show it')}
-                          onClick={() => {
-                            props.onUnarchive(s.id)
-                            props.onShow(s.id)
-                          }}
+                          title={t('Click to read it. Unarchive brings it back.')}
+                          onClick={() => setReading(s.id)}
                           onContextMenu={(e) => {
                             e.preventDefault()
                             setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
@@ -1000,6 +1001,17 @@ export function Sidebar(props: {
           </>
         )}
       </section>
+      {readingSession && (
+        <ArchivedView
+          key={readingSession.id}
+          session={readingSession}
+          onUnarchive={() => {
+            props.onUnarchive(readingSession.id)
+            props.onShow(readingSession.id)
+          }}
+          onClose={() => setReading(null)}
+        />
+      )}
       {wbMenu && menuWorkbench && (
         <WorkbenchRowMenu
           at={wbMenu}
