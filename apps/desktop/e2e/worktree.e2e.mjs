@@ -611,26 +611,19 @@ try {
   await doomedPane.locator('.pane-gone .mini', { hasText: 'Recreate it' }).click()
   check('Make it again makes it again where it was, on its branch', await until(page, async () => existsSync(doomed.worktree.path) && git(doomed.worktree.path, 'rev-parse', '--abbrev-ref', 'HEAD') === doomed.worktree.branch, GIT_CHAIN_MS))
   check('its folder back, the mark goes', await until(page, async () => !(await doomedRow.innerText()).includes('Worktree gone') && (await doomedPane.locator('.pane-gone').count()) === 0), await doomedRow.innerText())
-  // Made again, its shell runs once more: let it end first, as before, or its pane keeps a terminal.
-  if (await doomedPane.locator('.xterm').count()) {
-    await doomedPane.locator('.xterm').click()
-    await page.keyboard.type('exit')
-    await page.keyboard.press('Enter')
-  }
-  await until(page, async () => (await doomedRow.innerText()).includes('Exited'), GIT_CHAIN_MS)
   await takeAway(doomed.worktree.path)
+  await page.clock.runFor(folderCheckMs)
+  check('taken away again, it is noticed again', await until(page, async () => (await doomedRow.innerText()).includes('Worktree gone') && (await doomedPane.locator('.pane-gone').count()) === 1), `${await doomedRow.innerText()} | ${await doomedPane.innerText().catch(() => '')}`.slice(0, 600))
+  await shot('worktree-4a-gone-again.png')
   // Its branch gone too: it cannot be made again, and says why.
   git(repo, 'branch', '-D', doomed.worktree.branch)
-  // A look that is still under way skips the tick, and one that began before the folder went
-  // reports it there: tick again until the pane offers it, and click while it does.
+  // When the button is not there, say what the row, the pane and the saved session show instead.
   const recreate = doomedPane.locator('.pane-gone .mini', { hasText: 'Recreate it' })
-  let clicked = false
-  for (let tick = 0; tick < 8 && !clicked; tick++) {
-    await page.clock.runFor(folderCheckMs)
-    if (!(await until(page, async () => (await recreate.count()) === 1, 3000))) continue
-    clicked = await recreate.click({ timeout: 3000 }).then(() => true, () => false)
+  if (!(await until(page, async () => (await recreate.count()) === 1, 5000))) {
+    const tabs = await doomedPane.locator('[role="tab"]').allInnerTexts().catch(() => [])
+    console.log('Recreate it is not there:', JSON.stringify({ row: await doomedRow.innerText(), tabs, pane: (await doomedPane.innerText().catch(() => '')).slice(0, 400), saved: saved().sessions.find((s) => s.id === doomed.id) }))
   }
-  check('taken away again, its pane offers to make it again, and it is asked to', clicked)
+  await recreate.click()
   check('with its branch gone too, it says it cannot be made again, and why', await until(page, async () => (await doomedPane.locator('.pane-gone-why').innerText().catch(() => '')).includes(`Its branch ${doomed.worktree.branch} is not there either`), GIT_CHAIN_MS), await doomedPane.locator('.pane-gone').innerText().catch(() => ''))
   await shot('worktree-4b-cannot.png')
   await questions.clear()
