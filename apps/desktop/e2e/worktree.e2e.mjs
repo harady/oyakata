@@ -611,12 +611,20 @@ try {
   await doomedPane.locator('.pane-gone .mini', { hasText: 'Recreate it' }).click()
   check('Make it again makes it again where it was, on its branch', await until(page, async () => existsSync(doomed.worktree.path) && git(doomed.worktree.path, 'rev-parse', '--abbrev-ref', 'HEAD') === doomed.worktree.branch, GIT_CHAIN_MS))
   check('its folder back, the mark goes', await until(page, async () => !(await doomedRow.innerText()).includes('Worktree gone') && (await doomedPane.locator('.pane-gone').count()) === 0), await doomedRow.innerText())
+  // Made again, its shell runs once more: let it end first, as before, or its pane keeps a terminal.
+  if (await doomedPane.locator('.xterm').count()) {
+    await doomedPane.locator('.xterm').click()
+    await page.keyboard.type('exit')
+    await page.keyboard.press('Enter')
+  }
+  await until(page, async () => (await doomedRow.innerText()).includes('Exited'), GIT_CHAIN_MS)
   await takeAway(doomed.worktree.path)
   // A look that is still under way skips the tick (one at a time), so tick again until it shows.
   for (let tick = 0; tick < 8; tick++) {
     await page.clock.runFor(folderCheckMs)
     if (await until(page, async () => (await doomedRow.innerText()).includes('Worktree gone'), 3000)) break
   }
+  check('taken away again, its pane offers to make it again', await until(page, async () => (await doomedPane.locator('.pane-gone .mini', { hasText: 'Recreate it' }).count()) === 1), `${await doomedRow.innerText()} | ${(await doomedPane.innerText()).slice(0, 200)}`)
   // Its branch gone too: it cannot be made again, and says why.
   git(repo, 'branch', '-D', doomed.worktree.branch)
   await doomedPane.locator('.pane-gone .mini', { hasText: 'Recreate it' }).click()
