@@ -518,16 +518,22 @@ test('a strong mode remembered for the folder left does not follow to a folder w
   assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/b', '/w/c', 'full-access'), null)
 })
 
-test('the model and effort a session started with are the next new session\'s, and the permission is left alone', () => {
+test('the model, effort and permission a session started with are the next new session\'s', () => {
   const base = updateSettings(createInitialState(), {})
   const withPermission = setNewSessionDefaults(base, 'claude', { permission: 'plan', model: 'sonnet', effort: 'high' })
   // Another model with no effort: the effort of the one before does not stay.
-  const second = rememberStartedOptions(withPermission, 'claude', { model: 'opus', permission: 'default' })
-  assert.deepEqual(second.settings?.newSessionDefaults?.claude, { permission: 'plan', model: 'opus' })
+  const second = rememberStartedOptions(withPermission, 'claude', { model: 'opus', permission: 'acceptEdits' })
+  assert.deepEqual(second.settings?.newSessionDefaults?.claude, { permission: 'acceptEdits', model: 'opus' })
   // The same again changes nothing.
-  assert.equal(rememberStartedOptions(second, 'claude', { model: 'opus' }), second)
-  // The agent's own model (none picked) clears the model.
-  assert.deepEqual(rememberStartedOptions(second, 'claude', {}).settings?.newSessionDefaults?.claude, { permission: 'plan' })
+  assert.equal(rememberStartedOptions(second, 'claude', { model: 'opus', permission: 'acceptEdits' }), second)
+  // The agent's own model and mode (none picked) clear both.
+  assert.equal(rememberStartedOptions(second, 'claude', {}).settings?.newSessionDefaults?.claude, undefined)
+  // A mode the agent does not know is not kept.
+  assert.deepEqual(rememberStartedOptions(second, 'claude', { permission: 'nope' }).settings?.newSessionDefaults?.claude, undefined)
+  // Every agent that has options remembers its mode.
+  for (const [vendor, permission] of [['codex', 'read-only'], ['grok', 'plan'], ['antigravity', 'auto']] as const) {
+    assert.equal(rememberStartedOptions(base, vendor, { permission }).settings?.newSessionDefaults?.[vendor]?.permission, permission)
+  }
   // Another agent's defaults are not touched, and a shell has none.
   assert.equal(rememberStartedOptions(second, 'codex', undefined), second)
   assert.equal(rememberStartedOptions(second, 'shell', { model: 'x' }), second)

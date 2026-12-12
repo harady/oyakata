@@ -37,6 +37,7 @@ import {
 import * as terminals from './terminalPool'
 import { PaneTabStrip, sharedTitlePrefixes } from './paneTabStrip'
 import { SessionOptionsChips } from './agents'
+import { PaneLocation } from './paneLocation'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark } from './agentMark'
 import { BrowserBar, BrowserDownloadShelf, BrowserSlot, usePageTabTitle } from './browser'
@@ -1014,15 +1015,18 @@ export function Pane(props: {
               />}
             </div>
           )}
-          {!isDraft && !gone && hasLaunchOptions(session.vendor) && (
+          {!isDraft && !gone && session.vendor !== 'shell' && (
             <footer className="pane-foot">
-              <SessionOptionsChips
-                session={session}
-                status={props.status}
-                command={props.commandFor(session.vendor)}
-                recentModels={props.recentModels?.[session.vendor]}
-                onApply={(launch, restart, permissionChosen) => props.onApplyOptions(session, launch, restart, permissionChosen)}
-              />
+              <PaneLocation folder={session.cwd} busy={props.status === 'working'} focused={props.focused} />
+              {hasLaunchOptions(session.vendor) && (
+                <SessionOptionsChips
+                  session={session}
+                  status={props.status}
+                  command={props.commandFor(session.vendor)}
+                  recentModels={props.recentModels?.[session.vendor]}
+                  onApply={(launch, restart, permissionChosen) => props.onApplyOptions(session, launch, restart, permissionChosen)}
+                />
+              )}
             </footer>
           )}
         </>

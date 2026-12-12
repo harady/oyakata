@@ -978,6 +978,10 @@ button.p-branch:hover { text-decoration: underline; }
 /* Option chips at the bottom right of a pane */
 .pane-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0 4px; padding: 2px 6px 4px; background: var(--panel); min-width: 0; }
 .chip-wrap { min-width: 0; }
+/* The folder and branch take the room the chips leave, and their own line in a narrow pane. */
+.pane-location { flex: 1 1 140px; min-width: 0; display: flex; align-items: center; gap: 10px; padding-left: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.pane-location > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pane-location .loc-kind { flex-shrink: 0; }
 .options-chip { border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 6px; padding: 1px 8px; font-size: 12px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .options-chip:hover, .options-chip[aria-expanded='true'] { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
 .pane[data-vendor] .options-chip.permission-chip { color: var(--muted); }

@@ -746,6 +746,8 @@ try {
   if (!afterShown) await shotTasks('chat-after-figure.png')
   const afterState = await page.evaluate(() => JSON.stringify({ users: [...document.querySelectorAll('.chat-user-text')].slice(-3).map((el) => el.textContent), composer: (document.querySelector('.composer')?.textContent ?? '').slice(0, 200), streaming: document.querySelectorAll('.chat-streaming').length, stop: document.querySelectorAll('.composer .stop').length, tail: [...(document.querySelector('.chat-list')?.children ?? [])].slice(-5).map((el) => el.className) }))
   check('a message sent after the figure still shows', afterShown, afterState)
+  // The chat is longer now: a figure is not squeezed to its border by what is added below it.
+  check('the figure keeps its height as the chat grows', ((await visual.boundingBox())?.height ?? 0) >= visualHeight, String((await visual.boundingBox())?.height))
   await turnEnded()
 
   // Two questions: one at a time, the way between them at the top.

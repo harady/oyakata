@@ -657,10 +657,11 @@ export function rememberWorktree(state: AppState, cwd: string, on: boolean): App
 }
 
 /**
- * Makes the model and effort a new session was started with those of the agent's next new session
- * (Settings → New sessions, where they show and can be changed). The effort goes with its model: a
- * model picked with no effort leaves none behind from the one before. The permission mode is not
- * touched (it is remembered for the folder: see rememberPermission).
+ * Makes the model, effort and permission mode a new session was started with those of the agent's
+ * next new session (Settings → New sessions, where they show and can be changed). The effort goes
+ * with its model: a model picked with no effort leaves none behind from the one before. A session
+ * started with the agent's own mode (none picked) clears the mode. A folder's remembered mode still
+ * comes first (see rememberPermission and newSessionDefaults); this one is for a folder with none.
  */
 export function rememberStartedOptions(state: AppState, vendor: VendorId, launch: LaunchOptions | undefined): AppState {
   if (!hasLaunchOptions(vendor)) return state
@@ -671,7 +672,10 @@ export function rememberStartedOptions(state: AppState, vendor: VendorId, launch
   else delete next.model
   if (picked?.effort) next.effort = picked.effort
   else delete next.effort
-  if (next.model === current?.model && next.effort === current?.effort) return state
+  const permission = picked?.permission && permissionChoices(vendor).some((c) => c.id === picked.permission) ? picked.permission : undefined
+  if (permission) next.permission = permission
+  else delete next.permission
+  if (next.model === current?.model && next.effort === current?.effort && next.permission === current?.permission) return state
   return setNewSessionDefaults(state, vendor, next)
 }
 
