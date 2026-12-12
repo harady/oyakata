@@ -1959,6 +1959,7 @@ export const ja: Readonly<Record<string, string>> = {
   Permission: '権限',
   'Other folder…': 'ほかのフォルダ…',
   'Existing worktrees': '既存のワークツリー',
+  'Run in the background, without a tab': 'タブを出さずに裏で実行',
   'Each run in a new worktree': '毎回、新規ワークツリーで実行',
   When: 'タイミング',
   'How often': '頻度',

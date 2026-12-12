@@ -40,6 +40,8 @@ export interface ScheduledTask {
   launch?: LaunchOptions
   /** Each run in a new git worktree of the folder's repository. */
   worktree?: boolean
+  /** A shell task run by the app itself, with no tab or session: its history says whether it completed or failed, and its last line. */
+  background?: boolean
   /**
    * A short command run in the folder before each scheduled run: one that ends with an error (or
    * does not end in time) skips that run. "Run now" does not look at it.
@@ -59,7 +61,9 @@ export type ScheduledRunStatus =
   | 'skipped-missed'
   /** Not started: its check (`precheck`) did not pass (`detail` says how it ended). */
   | 'skipped-check'
-  /** Starting its session failed (`detail` says why). */
+  /** A background run ended with no error (`detail` is the last line it wrote). */
+  | 'completed'
+  /** Starting its session failed, or a background run ended with an error (`detail` says why). */
   | 'failed'
 
 export interface ScheduledRun {
@@ -279,6 +283,14 @@ export function decideDue(task: Pick<ScheduledTask, 'id' | 'enabled' | 'schedule
     return { run: null, skipped }
   }
   return { run: latest, skipped }
+}
+
+/** The last line a command wrote, without colors and cut short; empty when it wrote none. */
+export function lastLine(output: string): string {
+  // eslint-disable-next-line no-control-regex
+  const plain = output.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+  const line = plain.split(/\r?\n|\r/).map((l) => l.trim()).filter(Boolean).at(-1) ?? ''
+  return line.length > 200 ? `${line.slice(0, 200)}…` : line
 }
 
 export function cleanCatchUpMinutes(value: unknown): number | undefined {
