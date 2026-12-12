@@ -10,10 +10,24 @@ import { runHidden } from './main/hiddenRun.ts'
 
 const require = createRequire(import.meta.url)
 
-/** The console hosts that are children of this process. */
+/**
+ * The console hosts that are children of this process. The query is asked again, a second later,
+ * when it fails: on a busy computer PowerShell's process query sometimes fails with no output,
+ * which says nothing of the console hosts.
+ */
 function consoleHosts(): number {
   const filter = `ParentProcessId=${process.pid} AND (Name='conhost.exe' OR Name='OpenConsole.exe')`
-  return Number(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `@(Get-CimInstance Win32_Process -Filter "${filter}").Count`], { windowsHide: true, encoding: 'utf8' }).trim())
+  for (let tries = 1; ; tries++) {
+    try {
+      const answer = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `@(Get-CimInstance Win32_Process -Filter "${filter}").Count`], { windowsHide: true, encoding: 'utf8' }).trim()
+      // An empty answer is no count (Number('') would read it as 0).
+      if (/^\d+$/.test(answer)) return Number(answer)
+      if (tries >= 3) throw new Error(`The process query gave no count`)
+    } catch (err) {
+      if (tries >= 3) throw err
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000)
+  }
 }
 
 /** Waits for the count to come back to what it was: the library lets go a moment after the output. */
