@@ -19,7 +19,7 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const codexHome = join(userData, 'codex-home')
 mkdirSync(codexHome, { recursive: true })
 
-const model = (slug, name, priority) => ({ slug, display_name: name, visibility: 'list', priority, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'medium' }], default_reasoning_level: 'medium' })
+const model = (slug, name, priority, efforts = ['low', 'medium']) => ({ slug, display_name: name, visibility: 'list', priority, supported_reasoning_levels: efforts.map((effort) => ({ effort })), default_reasoning_level: 'medium' })
 // What an older Codex left in the shared file.
 writeFileSync(join(codexHome, 'models_cache.json'), JSON.stringify({ models: [model('older-model', 'Older Model', 1)] }))
 // The CLI the person set up: knows a newer model, and counts how often it was asked.
@@ -30,7 +30,7 @@ import { appendFileSync } from 'node:fs'
 const args = process.argv.slice(2).join(' ')
 if (args === 'debug models') {
   appendFileSync(${JSON.stringify(calls)}, 'models\\n')
-  console.log(JSON.stringify({ models: [${JSON.stringify(model('newer-model', 'Newer Model', 0))}, ${JSON.stringify(model('older-model', 'Older Model', 1))}] }))
+  console.log(JSON.stringify({ models: [${JSON.stringify(model('newer-model', 'Newer Model', 0, ['low', 'medium', 'persistent']))},${JSON.stringify(model('older-model', 'Older Model', 1))}] }))
 } else console.log('stand-in 1.2.3')
 `)
 writeFileSync(
@@ -69,7 +69,20 @@ try {
   const menu = page.locator('.options-menu').first()
   await menu.locator('.menu-item', { hasText: 'Newer Model' }).waitFor({ timeout: 30_000 }).catch(() => {})
   check('the menu lists the model the CLI knows, not only the shared file\'s', (await menu.locator('.menu-item', { hasText: 'Newer Model' }).count()) === 1)
-  await page.keyboard.press('Escape')
+  // The model it starts with offers the persistent level, which says before it is picked that it runs for hours.
+  await menu.getByRole('menuitem', { name: /Effort/ }).hover()
+  const efforts = page.locator('.options-menu.submenu')
+  await efforts.waitFor()
+  const persistent = efforts.getByRole('menuitemradio', { name: /persistent/ })
+  check(
+    'its persistent level is marked and says it runs for hours and uses a lot',
+    (await persistent.locator('.mi-label').innerText()) === '∞ persistent' &&
+      (await persistent.locator('.mi-detail').innerText()) === 'Keeps working for hours. Uses a lot of your usage.',
+    await persistent.innerText().catch(() => ''),
+  )
+  check('and the other levels carry no such line', (await efforts.getByRole('menuitemradio', { name: 'low' }).locator('.mi-detail').count()) === 0)
+  // Escape closes the submenu first, then the menu.
+  for (let i = 0; i < 3 && (await page.locator('.options-menu').count()) > 0; i++) await page.keyboard.press('Escape')
   // Opening the menu again within the quarter hour does not ask the CLI again.
   await draft.locator('.model-chip').click()
   await page.locator('.options-menu').first().locator('.menu-item', { hasText: 'Older Model' }).waitFor({ timeout: 15_000 })

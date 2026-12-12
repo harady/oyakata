@@ -830,7 +830,15 @@ function ModelMenu(props: {
                 onPick={() => apply({ ...launch, effort: undefined }) && close()}
               />
               {efforts.map((e, i) => (
-                <MenuItem key={e} label={effortLabel(e)} digit={i + 1} checked={launch.effort === e} onPick={() => apply({ ...launch, effort: e }) && close()} />
+                <MenuItem
+                  key={e}
+                  label={effortLabel(e)}
+                  // Persistent keeps Codex at a task for hours, so it says so before it is picked.
+                  detail={e === 'persistent' ? t('Keeps working for hours. Uses a lot of your usage.') : undefined}
+                  digit={i + 1}
+                  checked={launch.effort === e}
+                  onPick={() => apply({ ...launch, effort: e }) && close()}
+                />
               ))}
             </MenuList>
           </div>
