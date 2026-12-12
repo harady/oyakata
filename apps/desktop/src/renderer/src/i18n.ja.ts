@@ -1449,7 +1449,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Open address or search the web': 'アドレスを開くかウェブを検索',
   'Switch to the terminal or back': 'ターミナルに切り替える／元に戻る',
   'Switch to the browser or back': 'ブラウザーに切り替える／元に戻る',
-  'Switch workbench or create one': '作業台の切り替え・新規作成',
+  'Switch workbench or create one': 'ワークベンチの切り替え・新規作成',
   'New session in this pane. Right-click for more options.': 'このペインで新規セッション。右クリックでほかの選択肢を表示。',
   'New tab options': '新しいタブの選択肢',
   'Tab actions': 'タブの操作',
