@@ -323,12 +323,6 @@ try {
   const repoStatus = git(repo, 'status', '--porcelain')
   check('the repository’s own status stays clean', repoStatus === '', repoStatus)
   check('the pane header has no folder or branch', (await page.locator('.pane .p-folder').count()) === 0)
-  const location = page.locator('.pane .pane-location')
-  check('the lower left names the repository, the worktree and its branch', await until(page, async () => {
-    const said = await location.innerText()
-    return said.includes('app') && said.includes(`Worktree ${tree.path.split(/[\\/]/).pop()}`) && said.includes(tree.branch)
-  }), await location.innerText())
-  check('the folder says its whole path', (await location.locator('.loc-folder').getAttribute('title')) === tree.path)
   const group = await page.locator('.sidebar .project', { has: page.locator('.session', { hasText: 'In the repository' }) }).locator('.s-title').allInnerTexts()
   check('the sidebar lists it with its repository', group.includes(started.title) && group.includes('In the repository'), group.join(','))
   const linkedIssue = page.locator('.sidebar').getByRole('link', { name: 'Linked issue #42' })
@@ -471,6 +465,13 @@ try {
 
   // A turn can start after the confirmation, while the sleep request is still being delivered.
   await page.locator('.pane .tab', { hasText: 'Handed work' }).click()
+  const location = page.locator('.pane .pane-location')
+  const locationSays = async () => ((await location.count()) ? location.innerText() : '')
+  check('the lower left of an agent’s pane names the repository, the worktree and its branch', await until(page, async () => {
+    const said = await locationSays()
+    return said.includes('app') && said.includes('Worktree handed') && said.includes('worktree-handed')
+  }, GIT_CHAIN_MS), await locationSays())
+  check('the folder says its whole path', (await location.locator('.loc-folder').getAttribute('title')) === handed)
   const handedRunning = () => page.evaluate(() => window.oyakata.adoptable('s_claude'))
   check('the agent is running before trying to sleep its worktree', await until(page, handedRunning))
   await page.getByRole('button', { name: 'Close tab Handed work' }).click()
