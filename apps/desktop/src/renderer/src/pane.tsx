@@ -562,9 +562,12 @@ export function Pane(props: {
     },
   })
   const newButton = (
-    <button className="tab-new" title={t('New session in this pane. Right-click for more options.')}
-      aria-label={t('New session in this pane')} aria-haspopup="menu" aria-expanded={paneMenu?.tab === null}
-      onClick={props.onNewHere} {...paneMenuEvents(null)}>
+    <button className="tab-new" title={t('New tab: a session, a terminal or a browser tab')}
+      aria-label={t('New tab')} aria-haspopup="menu" aria-expanded={paneMenu?.tab === null}
+      onClick={(e) => {
+        const { left, bottom } = e.currentTarget.getBoundingClientRect()
+        setPaneMenu({ tab: null, x: left, y: bottom, from: e.currentTarget })
+      }} {...paneMenuEvents(null)}>
       ＋
     </button>
   )

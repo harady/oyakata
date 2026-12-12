@@ -364,6 +364,7 @@ try {
 
   // Another session in its folder (the pane's ＋): removing the first keeps the worktree for it.
   await page.locator('.pane .tab-new').click()
+  await page.getByRole('menuitem', { name: 'New session' }).click()
   await page.locator('.new-page').waitFor({ timeout: 5000 })
   await page.locator('.new-page .start').click()
   check('the pane’s ＋ starts another session in the worktree', await until(page, async () => saved().sessions.some((s) => s.id !== started.id && s.cwd === tree.path && !s.draft), GIT_CHAIN_MS))

@@ -156,7 +156,7 @@ try {
   console.log('PASS Ctrl+T opens a terminal tab in the current worktree and pane')
 
   if (process.platform === 'win32') {
-    const plus = pane.getByRole('button', { name: 'New session in this pane', exact: true })
+    const plus = pane.getByRole('button', { name: 'New tab', exact: true })
     await plus.press('ArrowDown')
     const options = page.getByRole('menu', { name: 'New tab options' })
     await options.getByRole('menuitem', { name: 'Open terminal with…' }).press('Enter')
