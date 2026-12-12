@@ -323,6 +323,12 @@ try {
   const repoStatus = git(repo, 'status', '--porcelain')
   check('the repository’s own status stays clean', repoStatus === '', repoStatus)
   check('the pane header has no folder or branch', (await page.locator('.pane .p-folder').count()) === 0)
+  const location = page.locator('.pane .pane-location')
+  check('the lower left names the repository, the worktree and its branch', await until(page, async () => {
+    const said = await location.innerText()
+    return said.includes('app') && said.includes(`Worktree ${tree.path.split(/[\\/]/).pop()}`) && said.includes(tree.branch)
+  }), await location.innerText())
+  check('the folder says its whole path', (await location.locator('.loc-folder').getAttribute('title')) === tree.path)
   const group = await page.locator('.sidebar .project', { has: page.locator('.session', { hasText: 'In the repository' }) }).locator('.s-title').allInnerTexts()
   check('the sidebar lists it with its repository', group.includes(started.title) && group.includes('In the repository'), group.join(','))
   const linkedIssue = page.locator('.sidebar').getByRole('link', { name: 'Linked issue #42' })

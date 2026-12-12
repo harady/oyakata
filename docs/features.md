@@ -6,6 +6,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 
 - On Windows the top bar is the title bar, with a ☰ menu at its left. The app reopens at the size and place you left it.
 - Every pane shows its sessions as tabs, each marked with its agent.
+- The lower left of a pane says where its agent works: the folder (hover for the whole path), whether that is the repository itself or one of its worktrees, and the branch checked out there. It is read again when a turn ends and when you come back to the pane.
 - A workbench can be opened in a window of its own, and one you are done with for a while can be put to sleep, which stops its sessions and keeps their conversations (see [Workbenches](workbenches.md)).
 - Drag tabs along a pane's tab bar to reorder them. Choose **Pin tab** from a tab's menu to keep it on the left. Pinned tabs keep their place when the workbench reopens, stay open when closing other tabs, and ask before closing individually.
 - You can split the window freely (drag borders, drop sessions on pane edges), make the panes the same size at once (Ctrl+Shift+B), and switch workbenches without stopping them; a chat keeps where you were reading, and each workbench keeps the tab chosen in each pane and the pane in use, after a restart too.
