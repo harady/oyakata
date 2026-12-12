@@ -268,6 +268,7 @@ const api: OyakataApi = {
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
   documentImage: (document, ref) => ipcRenderer.invoke('files:document-image', document, ref),
   openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
+  saveHtmlFigure: (document, title) => ipcRenderer.invoke('html-preview:save-figure', document, title),
   closeHtmlPreview: (token) => ipcRenderer.send('html-preview:close', token),
   onHtmlPreviewChanged: (listener) => {
     const handler = (_e: IpcRendererEvent, token: string) => listener(token)
