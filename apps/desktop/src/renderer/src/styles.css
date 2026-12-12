@@ -524,7 +524,22 @@ button.p-branch:hover { text-decoration: underline; }
 .image-viewer-percent { min-width: 3.4em; text-align: center; }
 /* The image sits at its own size and is scaled and moved by its transform, from the view's top-left. */
 .image-viewer-stage { position: absolute; inset: 0; }
-.image-viewer-stage img { position: absolute; left: 0; top: 0; max-width: none; max-height: none; transform-origin: 0 0; }
+.image-viewer-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.image-viewer-canvas img { display: block; max-width: none; max-height: none; }
+.image-viewer-body.marking { cursor: crosshair; }
+/* Marks sit in the image's own pixels and are drawn at a steady size on screen (--mark-unit undoes the zoom). */
+.image-mark { position: absolute; pointer-events: none; }
+.image-mark.box { border: calc(2px * var(--mark-unit, 1)) solid #e5484d; box-sizing: border-box; }
+.image-mark.drawing { border-style: dashed; }
+.image-mark .image-mark-n { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%) scale(var(--mark-unit, 1)); }
+.image-mark-n { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; border-radius: 10px; background: #e5484d; color: #fff; font-size: 12px; font-weight: 600; flex: none; }
+.image-viewer-marks { position: absolute; left: 16px; bottom: 56px; z-index: 1; width: min(360px, calc(100% - 32px)); max-height: 40%; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 8px; background: rgba(20, 20, 20, .88); }
+.image-viewer-marks-hint { margin: 0; color: #b8b8b8; }
+.image-viewer-mark-row { display: flex; align-items: center; gap: 6px; }
+.image-viewer-mark-row input { flex: 1; min-width: 0; border: 1px solid rgba(255, 255, 255, .24); border-radius: 6px; background: rgba(255, 255, 255, .08); color: #fff; padding: 3px 7px; font-size: 12px; }
+.image-viewer-mark-row button, .image-viewer-marks-send button { border: 0; border-radius: 6px; background: rgba(255, 255, 255, .12); color: #fff; padding: 2px 9px; font-size: 12px; }
+.image-viewer-marks-send { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.image-viewer-foot button.on { background: rgba(255, 255, 255, .3); }
 .image-viewer-leaving { position: absolute; inset: 12px; width: calc(100% - 24px); height: calc(100% - 24px); object-fit: contain; pointer-events: none; }
 /* Stepping to another image: the old one slides out, the next comes in from the same side. Not for those who ask for less motion. */
 @media (prefers-reduced-motion: no-preference) {
