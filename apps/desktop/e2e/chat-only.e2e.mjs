@@ -720,13 +720,25 @@ try {
   await box.fill('show a figure')
   await box.press('Enter')
   const visual = page.locator('.chat-visual')
-  check('a figure the agent showed is drawn in the chat, with its title', await until(async () => (await visual.count()) === 1 && (await visual.locator('figcaption').innerText()) === 'Sizes'), String(await visual.count()))
+  check('a figure the agent showed is drawn in the chat, with its title', await until(async () => (await visual.count()) === 1 && (await visual.locator('figcaption span').innerText()) === 'Sizes'), String(await visual.count()))
   const visualFrame = visual.locator('iframe')
   check('in a frame with no script and no way out', (await visualFrame.getAttribute('sandbox')) === 'allow-same-origin')
   check('showing its table', await until(async () => (await visualFrame.evaluate((f) => f.contentDocument?.body.innerText ?? '')).includes('roadmap.md')))
   check('with its script not run', (await visualFrame.evaluate((f) => f.contentDocument?.title ?? '')) !== 'ran')
   const visualHeight = (await visualFrame.boundingBox())?.height ?? 0
   check('and the frame as tall as the table, not the default', visualHeight >= 40 && visualHeight < 110, String(visualHeight))
+  // Opened in a tab: the figure's page is kept in the app's data and shown in the preview tab, named for its title.
+  const openFigure = visual.getByRole('button', { name: 'Open in a new tab' })
+  check('the figure keeps its height in a long chat, not squeezed to its border', ((await visual.boundingBox())?.height ?? 0) >= visualHeight, String((await visual.boundingBox())?.height))
+  await openFigure.click()
+  check('a figure opens in a preview tab named for it', await until(async () => (await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).count()) === 1 && (await page.locator('.html-preview-page webview').count()) === 1), (await page.locator('.tab').allInnerTexts()).join(' | '))
+  const figureFiles = existsSync(join(userData, 'figures')) ? readdirSync(join(userData, 'figures')) : []
+  check('its page is a file in the app data', figureFiles.length === 1 && /^Sizes-[0-9a-f]{12}\.html$/.test(figureFiles[0]), figureFiles.join(','))
+  await visual.getByRole('button', { name: 'Open in a new tab' }).click()
+  check('asking again shows the same tab, not another', await until(async () => (await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).count()) === 1))
+  // Closing its tab closes the pane it was in, leaving the chat alone as the rest of the run expects.
+  await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).click({ button: 'middle' })
+  check('closing the preview tab leaves the chat alone', await until(async () => (await page.locator('.tab.file-tab').count()) === 0 && (await page.locator('.pane').count()) === 1), String(await page.locator('.pane').count()))
   await turnEnded()
   await box.fill('after the figure')
   await box.press('Enter')
@@ -734,6 +746,8 @@ try {
   if (!afterShown) await shotTasks('chat-after-figure.png')
   const afterState = await page.evaluate(() => JSON.stringify({ users: [...document.querySelectorAll('.chat-user-text')].slice(-3).map((el) => el.textContent), composer: (document.querySelector('.composer')?.textContent ?? '').slice(0, 200), streaming: document.querySelectorAll('.chat-streaming').length, stop: document.querySelectorAll('.composer .stop').length, tail: [...(document.querySelector('.chat-list')?.children ?? [])].slice(-5).map((el) => el.className) }))
   check('a message sent after the figure still shows', afterShown, afterState)
+  // The chat is longer now: a figure is not squeezed to its border by what is added below it.
+  check('the figure keeps its height as the chat grows', ((await visual.boundingBox())?.height ?? 0) >= visualHeight, String((await visual.boundingBox())?.height))
   await turnEnded()
 
   // Two questions: one at a time, the way between them at the top.

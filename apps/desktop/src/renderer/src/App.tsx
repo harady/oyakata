@@ -133,6 +133,7 @@ import {
   recentFolders,
   updateDraft,
   followUpsOf,
+  sendsWithModifierEnter,
   vendorById,
   sessionsInLayout,
   focusedPaneOf,
@@ -180,6 +181,7 @@ import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
+import { setSendWithModifierEnter } from './sendKeyChoice'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
 import { canStopCommandPreview, closeFileTabs, countBadge, removeQuestion, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
@@ -399,6 +401,8 @@ export function App() {
   // Every chat's message box reads it there.
   const followUps = followUpsOf(state?.settings)
   useEffect(() => setFollowUps(followUps), [followUps])
+  const sendWithModifier = sendsWithModifierEnter(state?.settings)
+  useEffect(() => setSendWithModifierEnter(sendWithModifier), [sendWithModifier])
   const editorFont = cleanFontFamily(state?.settings?.editorFontFamily) ?? terminalLook(state?.settings).fontFamily
   const editorWrap = editorWordWrap(state?.settings)
   const editorMinimap = state?.settings?.editorMinimap === true

@@ -142,7 +142,7 @@ const api: OyakataApi = {
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   createScratchFolder: () => ipcRenderer.invoke('scratch:create'),
   checkAgent: (vendor, command, force, cwd, light) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true),
-  antigravityUpdate: () => ipcRenderer.invoke('agent:antigravity-update'),
+  agentUpdate: (vendor) => ipcRenderer.invoke('agent:update', vendor),
   homeFolder: () => ipcRenderer.invoke('agent:home-folder'),
   defaultPermission: (vendor, cwd) => ipcRenderer.invoke('agent:default-permission', vendor, cwd),
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
@@ -190,8 +190,9 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('draft-attachments:changed', listener)
   },
   picturePagePart: (webContentsId, rect) => ipcRenderer.invoke('browser:picture-part', webContentsId, rect),
+  picturePage: (webContentsId, size) => ipcRenderer.invoke('browser:picture-page', webContentsId, size),
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
-  openFile: (path, cwd, how) => ipcRenderer.invoke('file:open', path, cwd, how),
+  openFile: (path, cwd, how, at) => ipcRenderer.invoke('file:open', path, cwd, how, at),
   sessionPdfUrl: (path, cwd) => ipcRenderer.invoke('file:pdf', path, cwd),
   openMedia: (path, cwd) => ipcRenderer.invoke('media:open', path, cwd),
   closeMedia: (url) => ipcRenderer.send('media:close', url),
@@ -235,6 +236,7 @@ const api: OyakataApi = {
   pastConversations: (limit, fresh, vendors) => ipcRenderer.invoke('history:list', limit, fresh, vendors),
   recentAgentFolders: () => ipcRenderer.invoke('history:folders'),
   pastConversationDetails: (file, vendor) => ipcRenderer.invoke('history:details', file, vendor),
+  deletePastConversation: (file, vendor) => ipcRenderer.invoke('history:delete', file, vendor),
   launchParent: (vendorSessionId) => ipcRenderer.invoke('history:launchParent', vendorSessionId),
   pastTranscript: (file, vendor) => ipcRenderer.invoke('history:transcript', file, vendor),
   agentChildTurns: (sessionId, agentId) => ipcRenderer.invoke('agent:child-turns', sessionId, agentId),
@@ -268,6 +270,7 @@ const api: OyakataApi = {
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
   documentImage: (document, ref) => ipcRenderer.invoke('files:document-image', document, ref),
   openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
+  saveHtmlFigure: (document, title) => ipcRenderer.invoke('html-preview:save-figure', document, title),
   closeHtmlPreview: (token) => ipcRenderer.send('html-preview:close', token),
   onHtmlPreviewChanged: (listener) => {
     const handler = (_e: IpcRendererEvent, token: string) => listener(token)
@@ -306,6 +309,7 @@ const api: OyakataApi = {
   pullRequestReviewers: (root, branch, confirmedUrl) => ipcRenderer.invoke('pr:reviewers', root, branch, confirmedUrl),
   requestPullRequestReviewers: (root, branch, confirmedUrl, logins) => ipcRenderer.invoke('pr:request-reviewers', root, branch, confirmedUrl, logins),
   githubIssues: (folder) => ipcRenderer.invoke('github:issues', folder),
+  projectPullRequests: (folder, again) => ipcRenderer.invoke('github:pull-requests', folder, again),
   githubBudget: () => ipcRenderer.invoke('github:budget'),
   pullRequestCheckLog: (root, number, link) => ipcRenderer.invoke('pr:check-log', root, number, link),
   fixChecksText: (root, number) => ipcRenderer.invoke('pr:fix-checks', root, number),
@@ -471,6 +475,7 @@ const api: OyakataApi = {
   },
   answerCli: (id, reply) => ipcRenderer.send('cli:reply', id, reply),
   claudeNames: () => ipcRenderer.invoke('claude:names'),
+  claudeAiTitle: (vendorSessionId) => ipcRenderer.invoke('claude:aiTitle', vendorSessionId),
   codexNames: () => ipcRenderer.invoke('codex:names'),
   onCodexNames: (listener) => {
     const handler = (_e: IpcRendererEvent, names: [string, string][]) => listener(names)

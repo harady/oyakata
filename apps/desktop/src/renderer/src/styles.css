@@ -454,6 +454,9 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-file-heading { display: flex; align-items: center; }
 .changes-file-row { display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; padding: 3px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .changes-file-row:hover, .changes-file.open > .changes-file-heading { background: var(--accent-soft); }
+.changes-viewed { flex-shrink: 0; margin: 0 0 0 10px; cursor: pointer; }
+.changes-file.viewed .changes-file-row { opacity: 0.6; }
+.changes-viewed-count { margin-left: 6px; }
 .changes-publish-actions, .changes-publish-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .changes-publish-dialog form { display: grid; gap: 8px; }
 .changes-publish-dialog label { display: grid; gap: 4px; }
@@ -524,7 +527,22 @@ button.p-branch:hover { text-decoration: underline; }
 .image-viewer-percent { min-width: 3.4em; text-align: center; }
 /* The image sits at its own size and is scaled and moved by its transform, from the view's top-left. */
 .image-viewer-stage { position: absolute; inset: 0; }
-.image-viewer-stage img { position: absolute; left: 0; top: 0; max-width: none; max-height: none; transform-origin: 0 0; }
+.image-viewer-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.image-viewer-canvas img { display: block; max-width: none; max-height: none; }
+.image-viewer-body.marking { cursor: crosshair; }
+/* Marks sit in the image's own pixels and are drawn at a steady size on screen (--mark-unit undoes the zoom). */
+.image-mark { position: absolute; pointer-events: none; }
+.image-mark.box { border: calc(2px * var(--mark-unit, 1)) solid #e5484d; box-sizing: border-box; }
+.image-mark.drawing { border-style: dashed; }
+.image-mark .image-mark-n { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%) scale(var(--mark-unit, 1)); }
+.image-mark-n { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; border-radius: 10px; background: #e5484d; color: #fff; font-size: 12px; font-weight: 600; flex: none; }
+.image-viewer-marks { position: absolute; left: 16px; bottom: 56px; z-index: 1; width: min(360px, calc(100% - 32px)); max-height: 40%; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 8px; background: rgba(20, 20, 20, .88); }
+.image-viewer-marks-hint { margin: 0; color: #b8b8b8; }
+.image-viewer-mark-row { display: flex; align-items: center; gap: 6px; }
+.image-viewer-mark-row input { flex: 1; min-width: 0; border: 1px solid rgba(255, 255, 255, .24); border-radius: 6px; background: rgba(255, 255, 255, .08); color: #fff; padding: 3px 7px; font-size: 12px; }
+.image-viewer-mark-row button, .image-viewer-marks-send button { border: 0; border-radius: 6px; background: rgba(255, 255, 255, .12); color: #fff; padding: 2px 9px; font-size: 12px; }
+.image-viewer-marks-send { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.image-viewer-foot button.on { background: rgba(255, 255, 255, .3); }
 .image-viewer-leaving { position: absolute; inset: 12px; width: calc(100% - 24px); height: calc(100% - 24px); object-fit: contain; pointer-events: none; }
 /* Stepping to another image: the old one slides out, the next comes in from the same side. Not for those who ask for less motion. */
 @media (prefers-reduced-motion: no-preference) {
@@ -579,6 +597,14 @@ button.p-branch:hover { text-decoration: underline; }
 .pr-activity-section time, .github-budget-rows small { color: var(--muted); }
 .github-issue-filters { display: flex; gap: 8px; margin-bottom: 10px; }
 .github-issue-filters input { flex: 1; min-width: 0; }
+.project-prs .github-issue-filters { flex-wrap: wrap; }
+.project-prs-scopes { display: flex; gap: 4px; }
+.project-prs-scopes button { white-space: nowrap; }
+.project-prs-scopes button[aria-pressed="true"] { background: var(--off-soft); font-weight: 600; }
+.project-prs-count { color: var(--muted); font-weight: 400; }
+.project-prs .s-checks { cursor: default; }
+.project-prs .s-checks:hover { background: none; }
+.pr-activity-section li p.project-prs-meta { white-space: normal; }
 .pr-activity-section li p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .github-budget-rows { margin-top: 6px; }
 .github-budget-rows small { display: block; }
@@ -844,6 +870,8 @@ button.p-branch:hover { text-decoration: underline; }
 .md .code-block pre { background: none; border: 0; border-radius: 0; margin: 0; padding: 2px 12px 10px; overflow-x: auto; }
 .md .code-block.bare pre { padding: 8px 40px 8px 10px; }
 .md pre code { background: none; padding: 0; }
+.md .math-display { margin: 0 0 8px; overflow-x: auto; overflow-y: hidden; }
+.md pre.math-display { padding: 6px 8px; }
 .md code, .md .code-block pre { direction: ltr; unicode-bidi: isolate; }
 .code-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 28px; padding: 0 4px 0 12px; }
 .code-lang { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -895,8 +923,10 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-plan.error .tool-icon { color: var(--ask); }
 .chat-plan.running .tool-icon { color: var(--work); }
 .chat-plan-more { align-self: flex-start; }
-.chat-visual { margin: 4px 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.chat-visual figcaption { padding: 4px 10px 0; color: var(--muted); font-size: var(--chat-text, 13px); }
+/* Not shrunk: the list is a column that scrolls, and a box that clips could be squeezed to its border in a long chat. */
+.chat-visual { margin: 4px 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+.chat-visual figcaption { padding: 4px 10px 0; color: var(--muted); font-size: var(--chat-text, 13px); display: flex; align-items: center; gap: 8px; }
+.chat-visual-open { margin-left: auto; }
 .chat-visual iframe { display: block; width: 100%; border: 0; background: transparent; }
 .chat-plan .tool-result { margin-left: 0; }
 .chat-plan-feedback { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -976,6 +1006,10 @@ button.p-branch:hover { text-decoration: underline; }
 /* Option chips at the bottom right of a pane */
 .pane-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0 4px; padding: 2px 6px 4px; background: var(--panel); min-width: 0; }
 .chip-wrap { min-width: 0; }
+/* The folder and branch take the room the chips leave, and their own line in a narrow pane. */
+.pane-location { flex: 1 1 140px; min-width: 0; display: flex; align-items: center; gap: 10px; padding-left: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.pane-location > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pane-location .loc-kind { flex-shrink: 0; }
 .options-chip { border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 6px; padding: 1px 8px; font-size: 12px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .options-chip:hover, .options-chip[aria-expanded='true'] { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
 .pane[data-vendor] .options-chip.permission-chip { color: var(--muted); }
@@ -1645,6 +1679,16 @@ button.check-name:hover { text-decoration: underline; }
 .page-note textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; padding: 4px 7px; font: inherit; font-size: 12px; resize: vertical; }
 .page-note textarea:focus { outline: none; border-color: var(--focus); }
 .page-notes .notes-bar { margin: 6px 8px; }
+/* A picture of a page laid over it to draw on (pageDrawing.tsx): over the page's layer, under menus. */
+.page-drawing { position: fixed; z-index: 30; overflow: hidden; background: var(--panel); outline: 2px solid var(--accent); outline-offset: -2px; }
+.page-drawing:focus { outline: 2px solid var(--accent); }
+.page-drawing-picture { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; pointer-events: none; }
+.page-drawing canvas { position: absolute; inset: 0; cursor: crosshair; touch-action: none; }
+.page-drawing-bar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; max-width: calc(100% - 16px); padding: 4px 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px var(--shadow); font-size: 12px; }
+.page-drawing-bar .mini.on { background: var(--run-soft); color: var(--run); }
+.page-drawing-bar button { flex: none; white-space: nowrap; }
+.page-drawing-bar .primary { padding: 3px 10px; }
+.page-drawing-hint { color: var(--muted); padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 .change-images { display: flex; gap: 8px; padding: 8px; }
 .change-images figure { flex: 1; min-width: 0; margin: 0; }

@@ -159,7 +159,7 @@ export function TerminalLinkMenu(props: {
         {previewable && <MenuItem label={t('Open preview to the side')} onPick={pick(() => props.onPreviewHtml(absolute))} />}
         {inApp && <MenuItem label={t('Open in Oyakata')} onPick={pick(() => (props.onOpenBrowser ?? openInBrowser)(inApp))} />}
         {!isUrl && editors.map((editor) => (
-          <MenuItem key={editor.id} label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => void openFileWith(link.target, link.cwd, `editor:${editor.id}`).then(sayWhy))} />
+          <MenuItem key={editor.id} label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => void openFileWith(link.target, link.cwd, `editor:${editor.id}`, link.position).then(sayWhy))} />
         ))}
         {!isUrl && <MenuItem label={revealLabel()} onPick={pick(() => void openFileWith(link.target, link.cwd, 'reveal').then(sayWhy))} />}
         {/* To the agent: the file in the chat's message box, as if dropped on it. */}

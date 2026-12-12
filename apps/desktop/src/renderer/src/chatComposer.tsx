@@ -47,6 +47,7 @@ import { changeHeld, heldOf, type HeldMessage } from './heldMessages'
 import { QueuedMessageRows } from './queuedMessageRows'
 import { recordSteer } from './steers'
 import { useFollowUps } from './followUpsChoice'
+import { useSendWithModifierEnter } from './sendKeyChoice'
 
 export const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
 
@@ -392,6 +393,8 @@ export function Composer(props: {
   // A message sent while the agent works waits for the turn to end, or goes into the running turn,
   // as the settings say; Ctrl+Enter does the other (see core sendWhileWorking).
   const followUpsChosen = useFollowUps()
+  // Ctrl+Enter (Cmd+Enter on macOS) sends and Enter adds a new line, when the settings say so.
+  const modifierSends = useSendWithModifierEnter()
   const whileWorking = (chord: boolean) => sendWhileWorking({ vendor: session.vendor, status, appServer: codex, followUps: followUpsChosen, chord })
   // An agent takes a message sent mid-turn into its own queue and gives none back, so the app keeps
   // one that waits until the turn ends (Codex's app server keeps its own follow-ups, edited below).
@@ -643,7 +646,9 @@ export function Composer(props: {
     return t('Queue')
   }
   const draftHint = (working || canQueue) && !choosing && !chatTerminal().remote && !text.trimStart().startsWith('/')
-    ? keysForPlatform(t('{primary} (Enter) · {alternate} (Ctrl+Enter)', { primary: actionLabel(false), alternate: actionLabel(true) }))
+    ? keysForPlatform(modifierSends
+      ? t('{primary} (Ctrl+Enter) · {alternate} (Ctrl+Alt+Enter)', { primary: actionLabel(false), alternate: actionLabel(true) })
+      : t('{primary} (Enter) · {alternate} (Ctrl+Enter)', { primary: actionLabel(false), alternate: actionLabel(true) }))
     : undefined
   const steerNow = () => {
     if (heldOf(session.id).length && intoTurn) {
@@ -692,6 +697,13 @@ export function Composer(props: {
       return
     }
     if (e.shiftKey) return
+    if (modifierSends) {
+      // Enter alone is a new line. Ctrl+Alt+Enter does what Ctrl+Enter does otherwise.
+      if (!chord) return
+      e.preventDefault()
+      void submit(e.altKey)
+      return
+    }
     e.preventDefault()
     void submit(chord)
   }
@@ -887,6 +899,7 @@ export function Composer(props: {
               onChange={(event) => setSideText(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+                if (modifierSends && !(event.ctrlKey || event.metaKey)) return
                 event.preventDefault()
                 void askSide(sideText)
               }}
@@ -983,9 +996,9 @@ export function Composer(props: {
         />
         {/* Codex's follow-ups: the other of what Enter does, as Ctrl+Enter does. */}
         {canQueue && !codexSideDraft && !claudeSideDraft && (whileWorking(false).into ? (
-          <button className="mini" disabled={queueing} title={keysForPlatform(t('Queue for the next turn (Ctrl+Enter)'))} onClick={() => void queueFollowUp()}>{t('Queue')}</button>
+          <button className="mini" disabled={queueing} title={keysForPlatform(modifierSends ? t('Queue for the next turn (Ctrl+Alt+Enter)') : t('Queue for the next turn (Ctrl+Enter)'))} onClick={() => void queueFollowUp()}>{t('Queue')}</button>
         ) : (
-          <button className="mini" disabled={queueing} title={keysForPlatform(t('Sends it now, while the agent works (Ctrl+Enter)'))} onClick={() => void submit(true)}>{immediateLabel}</button>
+          <button className="mini" disabled={queueing} title={keysForPlatform(modifierSends ? t('Sends it now, while the agent works (Ctrl+Alt+Enter)') : t('Sends it now, while the agent works (Ctrl+Enter)'))} onClick={() => void submit(true)}>{immediateLabel}</button>
         ))}
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
         {working && !hasMessage ? (

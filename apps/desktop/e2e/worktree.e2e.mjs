@@ -466,6 +466,13 @@ try {
 
   // A turn can start after the confirmation, while the sleep request is still being delivered.
   await page.locator('.pane .tab', { hasText: 'Handed work' }).click()
+  const location = page.locator('.pane .pane-location')
+  const locationSays = async () => ((await location.count()) ? location.innerText() : '')
+  check('the lower left of an agent’s pane names the repository, the worktree and its branch', await until(page, async () => {
+    const said = await locationSays()
+    return said.includes('app') && said.includes('Worktree handed') && said.includes('worktree-handed')
+  }, GIT_CHAIN_MS), await locationSays())
+  check('the folder says its whole path', (await location.locator('.loc-folder').getAttribute('title')) === handed)
   const handedRunning = () => page.evaluate(() => window.oyakata.adoptable('s_claude'))
   check('the agent is running before trying to sleep its worktree', await until(page, handedRunning))
   await page.getByRole('button', { name: 'Close tab Handed work' }).click()
