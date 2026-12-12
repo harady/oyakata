@@ -191,7 +191,7 @@ const api: OyakataApi = {
   },
   picturePagePart: (webContentsId, rect) => ipcRenderer.invoke('browser:picture-part', webContentsId, rect),
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
-  openFile: (path, cwd, how) => ipcRenderer.invoke('file:open', path, cwd, how),
+  openFile: (path, cwd, how, at) => ipcRenderer.invoke('file:open', path, cwd, how, at),
   sessionPdfUrl: (path, cwd) => ipcRenderer.invoke('file:pdf', path, cwd),
   openMedia: (path, cwd) => ipcRenderer.invoke('media:open', path, cwd),
   closeMedia: (url) => ipcRenderer.send('media:close', url),

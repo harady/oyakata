@@ -169,8 +169,8 @@ export function watchFolder(folder: string, changed: () => void): () => void {
 }
 
 /** Shows a file the chat or a terminal names in its folder, or opens it in an editor. Resolves to why it could not, or ''. */
-export function openFileWith(path: string, cwd: string | undefined, how: 'reveal' | 'editor' | `editor:${string}`): Promise<string> {
-  return window.oyakata.openFile(path, cwd, how)
+export function openFileWith(path: string, cwd: string | undefined, how: 'reveal' | 'editor' | `editor:${string}`, at?: { line: number; column?: number }): Promise<string> {
+  return window.oyakata.openFile(path, cwd, how, at)
 }
 
 export interface EditorChoice {

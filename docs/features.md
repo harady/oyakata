@@ -50,6 +50,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 ## Terminal
 
 - In a terminal, Ctrl+F searches its output, and Ctrl+click opens a web address or a file it names (a file that could run is only shown in its folder).
+- Right-click a file a terminal prints or a chat names, and **Open in** offers each code editor installed here (VS Code, VS Code Insiders, VSCodium, Cursor, Windsurf, Zed). A name followed by a line and column (`src/app.ts:12:5`), or a chat link ending in `#L12C5`, opens the editor there. A session's folder opens in them from its menu.
 - On Windows, Ctrl+C in a terminal copies the selected text, and with nothing selected it interrupts the running program.
 - A terminal whose mouse or keys act oddly (a program that crashed can leave input modes on) is put right from the tab's right-click menu, **Terminal → Reset terminal**: the modes are cleared and the program is asked to draw again, while the agent and its conversation keep running.
 

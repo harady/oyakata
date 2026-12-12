@@ -622,9 +622,9 @@ export interface OyakataApi {
   imagePreview(path: string): Promise<string | null>
   /**
    * Opens a file (relative paths from the folder given), or, as asked, shows it in its folder
-   * (`reveal`) or opens it in VS Code (`editor`). Resolves to why it could not, or '' when it did.
+   * (`reveal`) or opens it in VS Code (`editor`). An editor opens it at the line (and column) `at` names. Resolves to why it could not, or '' when it did.
    */
-  openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor' | `editor:${string}`): Promise<string>
+  openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor' | `editor:${string}`, at?: { line: number; column?: number }): Promise<string>
   sessionPdfUrl(path: string, cwd?: string): Promise<string | null>
   openMedia(path: string, cwd?: string): Promise<string | null>
   closeMedia(url: string): void
