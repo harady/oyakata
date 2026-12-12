@@ -895,7 +895,8 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-plan.error .tool-icon { color: var(--ask); }
 .chat-plan.running .tool-icon { color: var(--work); }
 .chat-plan-more { align-self: flex-start; }
-.chat-visual { margin: 4px 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+/* Not shrunk: the list is a column that scrolls, and a box that clips could be squeezed to its border in a long chat. */
+.chat-visual { margin: 4px 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; flex-shrink: 0; }
 .chat-visual figcaption { padding: 4px 10px 0; color: var(--muted); font-size: var(--chat-text, 13px); }
 .chat-visual iframe { display: block; width: 100%; border: 0; background: transparent; }
 .chat-plan .tool-result { margin-left: 0; }
