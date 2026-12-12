@@ -343,11 +343,13 @@ try {
   await page.evaluate((task) => window.oyakata.saveScheduledTask(task), { id: 'sched-reuse', name: 'Same session', enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'claude', cwd: work, prompt: 'check the build', reuseSession: true, createdAt: Date.now() })
   await lookAt(tomorrowAt(13, 40))
   check('a reusing task starts a session the first time', await until(() => reuseRuns().at(-1)?.status === 'started' && !!reuseRuns().at(-1)?.sessionId, 20_000), JSON.stringify(reuseRuns()))
-  const reuseSessions = sessions().length
   const firstSession = reuseRuns().at(-1)?.sessionId
+  await until(() => sessions().some((x) => x.id === firstSession), 20_000)
+  const reuseSessions = sessions().length
   await page.evaluate(() => window.oyakata.runScheduledTaskNow('sched-reuse'))
-  await until(() => reuseRuns().length === 2, 20_000)
-  check('and the next run goes on in that session, starting no other', reuseRuns().at(-1)?.sessionId === firstSession && sessions().length === reuseSessions, JSON.stringify(reuseRuns()))
+  await until(() => reuseRuns().at(-1)?.manual === true, 20_000)
+  await new Promise((r) => setTimeout(r, 1500))
+  check('and the next run goes on in that session, starting no other', reuseRuns().at(-1)?.sessionId === firstSession && sessions().length === reuseSessions, `${reuseSessions} ${sessions().length} ${JSON.stringify(reuseRuns().slice(-2))}`)
 
   // Closed to its icon, and its page folded: it still runs, from a page made again unseen. (On
   // Linux closing the window quits the app.)
