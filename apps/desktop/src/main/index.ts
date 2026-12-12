@@ -212,10 +212,6 @@ function phoneSnapshot(): MobileSnapshot {
 }
 
 /**
- * What a subagent that just started was asked to do, from its record beside the conversation.
- * The record may be written a moment after the start, so it is looked for a few times.
- */
-/**
  * A subagent the agent stopped sends no `SubagentStop`: the agent is told in its record instead.
  * Per session, the subagents that started and the record where the news of them comes.
  */
@@ -241,6 +237,10 @@ function stopEndedSubagents(sessionId: string): void {
   }
 }
 
+/**
+ * What a subagent that just started was asked to do, from its record beside the conversation.
+ * The record may be written a moment after the start, so it is looked for a few times.
+ */
 async function describeSubagent(sessionId: string, agentId: string, transcriptPath: string): Promise<void> {
   // Another computer's files are never looked at.
   const path = isAbsolute(transcriptPath) && !isNetworkPath(transcriptPath) ? subagentMetaPath(transcriptPath, agentId) : null
@@ -398,6 +398,7 @@ app.whenReady().then(async () => {
       if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
       if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
       if (event.sessionId && !event.agentId) stopEndedSubagents(event.sessionId)
+      if (event.name === 'SubagentStop' && event.sessionId && event.agentId) watchedSubagents.get(event.sessionId)?.running.delete(event.agentId)
       if (event.sessionId && event.name === 'SessionEnd') watchedSubagents.delete(event.sessionId)
       if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath) {
         noteSubagentStarted(event.sessionId, event.agentId, event.transcriptPath)
