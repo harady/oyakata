@@ -16,6 +16,7 @@ import { useInWindow, useMenuDismiss } from './popup'
 
 export type HistoryScope = 'workbench' | 'project' | 'all'
 type HistorySort = 'updatedAt' | 'createdAt'
+type HistoryGroup = 'none' | 'folder'
 const SCOPE_KEY = 'oyakata.historyScope'
 /** Start with roughly one screen of rows. Search and Show more use the larger batches. */
 const HISTORY_FIRST_PAGE = 32
@@ -52,6 +53,8 @@ export function HistoryView(props: {
   const [query, setQuery] = useState('')
   const [vendors, setVendors] = useState<readonly HistoryVendor[]>(HISTORY_VENDORS)
   const [sort, setSort] = useState<HistorySort>('updatedAt')
+  const [groupBy, setGroupBy] = useState<HistoryGroup>('none')
+  const [closedFolders, setClosedFolders] = useState<ReadonlySet<string>>(new Set())
   const [limit, setLimit] = useState(HISTORY_FIRST_PAGE)
   const [list, setList] = useState<{ conversations: PastConversation[]; more: boolean } | null>(null)
   const [loading, setLoading] = useState(false)
@@ -87,6 +90,13 @@ export function HistoryView(props: {
     if (grouped) for (const c of shown) if (c.scheduledTask) byName.set(c.scheduledTask, [...(byName.get(c.scheduledTask) ?? []), c])
     return [...byName].map(([name, runs]) => ({ name, runs, last: Math.max(...runs.map((r) => r.updatedAt)) })).sort((a, b) => b.last - a.last)
   }, [shown, grouped])
+  // Grouped by folder, the rows of each folder sit under its name, the folder of the latest one first.
+  const folderGroups = useMemo(() => {
+    if (groupBy !== 'folder') return []
+    const byFolder = new Map<string, PastConversation[]>()
+    for (const c of grouped ? shown.filter((x) => !x.scheduledTask) : shown) byFolder.set(c.cwd, [...(byFolder.get(c.cwd) ?? []), c])
+    return [...byFolder].map(([cwd, rows]) => ({ cwd, rows: nestPastConversations(rows) }))
+  }, [shown, grouped, groupBy])
   const [tasksOpen, setTasksOpen] = useState(false)
   const [taskOpen, setTaskOpen] = useState<string | null>(null)
   const row = (c: PastConversation, depth = 0) => (
@@ -125,6 +135,9 @@ export function HistoryView(props: {
               <p className="menu-heading">{t('Sort by')}</p>
               <MenuItem label={t('Last updated')} checked={sort === 'updatedAt'} onPick={() => { setSort('updatedAt'); close() }} />
               <MenuItem label={t('Creation date')} checked={sort === 'createdAt'} onPick={() => { setSort('createdAt'); close() }} />
+              <p className="menu-heading">{t('Group by')}</p>
+              <MenuItem label={t('None')} checked={groupBy === 'none'} onPick={() => { setGroupBy('none'); close() }} />
+              <MenuItem label={t('Folder')} checked={groupBy === 'folder'} onPick={() => { setGroupBy('folder'); close() }} />
               <p className="menu-heading">{t('Agents')}</p>
               {HISTORY_VENDORS.map((vendor) => (
                 <MenuItem
@@ -175,7 +188,24 @@ export function HistoryView(props: {
             )}
           </li>
         )}
-        {people.map(({ c, depth }) => row(c, depth))}
+        {groupBy === 'folder'
+          ? folderGroups.map(({ cwd, rows }) => (
+              <li key={cwd} className="history-group">
+                <button
+                  type="button"
+                  className="history-head history-group-head"
+                  aria-expanded={!closedFolders.has(cwd)}
+                  title={cwd}
+                  onClick={() => setClosedFolders((s) => { const next = new Set(s); if (!next.delete(cwd)) next.add(cwd); return next })}
+                >
+                  <span aria-hidden>{closedFolders.has(cwd) ? '▸' : '▾'}</span>
+                  <span className="history-title">{folderName(cwd)}</span>
+                  <span className="history-when">{rows.length}</span>
+                </button>
+                {!closedFolders.has(cwd) && <ul className="history-list">{rows.map(({ c, depth }) => row(c, depth))}</ul>}
+              </li>
+            ))
+          : people.map(({ c, depth }) => row(c, depth))}
       </ul>
       {list === null ? (
         <p className="changes-none">{t('Reading past conversations…')}</p>

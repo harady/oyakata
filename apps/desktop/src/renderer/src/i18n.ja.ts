@@ -1734,6 +1734,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Conversation actions': '会話の操作',
   'History options': '履歴の表示設定',
   'Creation date': '作成日',
+  'Group by': 'グループ化',
   'Sorted by creation date within the conversations loaded so far.': '読み込み済みの会話を作成日順に表示しています。',
   'Select an agent in History options.': '履歴の表示設定でエージェントを選んでください。',
   'Copy resume command': '再開コマンドをコピー',
