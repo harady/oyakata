@@ -40,6 +40,14 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     const current = stateRef.current
     if (!current) return { ok: false, error: 'The app is still loading' }
     if ((await window.oyakata.missingFolders([task.cwd])).length) return { ok: false, error: `The folder is not there: ${task.cwd}` }
+    // A task that goes on in its previous session: its prompt is sent there (the session is started again if it ended).
+    const again = task.continueSessionId ? current.sessions.find((s) => s.id === task.continueSessionId && !s.archived && s.cwd === task.cwd) : undefined
+    if (again) {
+      window.oyakata.setUnread(again.id, true)
+      terminals.startHidden(again)
+      terminals.sendWhenReady(again.id, task.prompt, undefined, { vendor: task.vendor, attachments: [] })
+      return { ok: true, sessionId: again.id }
+    }
     let cwd = task.cwd
     let worktree: SessionWorktree | undefined
     let olderBase: string | undefined

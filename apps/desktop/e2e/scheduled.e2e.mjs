@@ -338,6 +338,17 @@ try {
   check('a background run is recorded as completed, with the last line it wrote', await until(() => backgroundRuns().at(-1)?.status === 'completed' && backgroundRuns().at(-1)?.detail === 'all done', 20_000), JSON.stringify(backgroundRuns()))
   check('and starts no session', sessions().length === sessionsBefore && !backgroundRuns().at(-1)?.sessionId)
 
+  // A task that goes on in its previous run's session starts one the first time and sends the next prompt there.
+  const reuseRuns = () => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).runs['sched-reuse'] ?? []
+  await page.evaluate((task) => window.oyakata.saveScheduledTask(task), { id: 'sched-reuse', name: 'Same session', enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'claude', cwd: work, prompt: 'check the build', reuseSession: true, createdAt: Date.now() })
+  await lookAt(tomorrowAt(13, 40))
+  check('a reusing task starts a session the first time', await until(() => reuseRuns().at(-1)?.status === 'started' && !!reuseRuns().at(-1)?.sessionId, 20_000), JSON.stringify(reuseRuns()))
+  const reuseSessions = sessions().length
+  const firstSession = reuseRuns().at(-1)?.sessionId
+  await page.evaluate(() => window.oyakata.runScheduledTaskNow('sched-reuse'))
+  await until(() => reuseRuns().length === 2, 20_000)
+  check('and the next run goes on in that session, starting no other', reuseRuns().at(-1)?.sessionId === firstSession && sessions().length === reuseSessions, JSON.stringify(reuseRuns()))
+
   // Closed to its icon, and its page folded: it still runs, from a page made again unseen. (On
   // Linux closing the window quits the app.)
   if (process.platform !== 'linux') {

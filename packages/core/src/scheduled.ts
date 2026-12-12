@@ -42,6 +42,10 @@ export interface ScheduledTask {
   worktree?: boolean
   /** A shell task run by the app itself, with no tab or session: its history says whether it completed or failed, and its last line. */
   background?: boolean
+  /** Each run goes on in the session of the previous run (when it is still there), not in a new one. Not with a worktree per run. */
+  reuseSession?: boolean
+  /** Set by the app as a run starts, never saved: the session a reusing run goes on in. */
+  continueSessionId?: string
   /**
    * A short command run in the folder before each scheduled run: one that ends with an error (or
    * does not end in time) skips that run. "Run now" does not look at it.
