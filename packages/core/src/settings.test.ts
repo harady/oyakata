@@ -25,6 +25,9 @@ import {
   compactsIdleClaude,
   suggestsPrompts,
   followUpsOf,
+  rememberStartedOptions,
+  rememberWorktree,
+  worktreeRemembered,
   sendWhileWorking,
   takesMessagesInTurn,
   keepsProcessorsFree,
@@ -513,4 +516,40 @@ test('a strong mode remembered for the folder left does not follow to a folder w
   assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/b', '/w/a', 'workspace-write'), { permission: 'full-access' })
   // The folder left is the draft's own, so a mode not matching that folder is never taken as carried over.
   assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/b', '/w/c', 'full-access'), null)
+})
+
+test('the model and effort a session started with are the next new session\'s, and the permission is left alone', () => {
+  const base = updateSettings(createInitialState(), {})
+  const withPermission = setNewSessionDefaults(base, 'claude', { permission: 'plan', model: 'sonnet', effort: 'high' })
+  // Another model with no effort: the effort of the one before does not stay.
+  const second = rememberStartedOptions(withPermission, 'claude', { model: 'opus', permission: 'default' })
+  assert.deepEqual(second.settings?.newSessionDefaults?.claude, { permission: 'plan', model: 'opus' })
+  // The same again changes nothing.
+  assert.equal(rememberStartedOptions(second, 'claude', { model: 'opus' }), second)
+  // The agent's own model (none picked) clears the model.
+  assert.deepEqual(rememberStartedOptions(second, 'claude', {}).settings?.newSessionDefaults?.claude, { permission: 'plan' })
+  // Another agent's defaults are not touched, and a shell has none.
+  assert.equal(rememberStartedOptions(second, 'codex', undefined), second)
+  assert.equal(rememberStartedOptions(second, 'shell', { model: 'x' }), second)
+})
+
+test('the worktree is remembered for the folder it was started in, and forgotten when one starts without', () => {
+  const state = createInitialState()
+  assert.equal(worktreeRemembered(state.settings, '/w/app'), false)
+  const on = rememberWorktree(state, '/w/app', true)
+  assert.equal(worktreeRemembered(on.settings, '/w/app'), true)
+  assert.equal(worktreeRemembered(on.settings, '/w/app/'), true)
+  assert.equal(worktreeRemembered(on.settings, '/w/other'), false)
+  assert.equal(rememberWorktree(on, '/w/app', true), on)
+  const off = rememberWorktree(on, '/w/app', false)
+  assert.equal(off.settings?.rememberedWorktrees, undefined)
+  assert.equal(rememberWorktree(state, '/w/app', false), state)
+  // Only the newest fifty folders are kept; older saved data reads without the item, and odd values are dropped.
+  let many = state
+  for (let i = 0; i < 60; i++) many = rememberWorktree(many, `/w/f${i}`, true)
+  assert.equal(many.settings?.rememberedWorktrees?.length, 50)
+  assert.equal(worktreeRemembered(many.settings, '/w/f0'), false)
+  assert.equal(worktreeRemembered(many.settings, '/w/f59'), true)
+  assert.equal(parseState({ ...JSON.parse(JSON.stringify(state)), settings: {} })!.settings?.rememberedWorktrees, undefined)
+  assert.deepEqual(parseState({ ...JSON.parse(JSON.stringify(state)), settings: { rememberedWorktrees: ['/a', 3, '', '/a', '/b'] } })!.settings?.rememberedWorktrees, ['/a', '/b'])
 })
