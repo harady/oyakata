@@ -19,6 +19,11 @@ export function versionIn(text: string): string | null {
   return /(?<![\d.])v?(\d{1,9}\.\d{1,9}\.\d{1,9})(?![\d.]|-)/.exec(text)?.[1] ?? null
 }
 
+/** The npm tag to compare with: Claude Code's `stable` channel follows the `stable` tag, everything else `latest`. */
+export function npmTagFor(vendor: string, channel: string | null | undefined): string {
+  return vendor === 'claude' && channel === 'stable' ? 'stable' : 'latest'
+}
+
 /** The published version when it is newer than the installed one, else null. Either unreadable gives null. */
 export function newerVersion(installed: string | null | undefined, published: string | null | undefined): string | null {
   const have = installed ? versionIn(installed) : null

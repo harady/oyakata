@@ -370,7 +370,7 @@ export async function defaultPermission(vendor: VendorId, cwd: string): Promise<
   return {}
 }
 
-function claudeSettingsFiles(cwd: string | undefined): string[] {
+export function claudeSettingsFiles(cwd: string | undefined): string[] {
   const managed =
     process.platform === 'win32'
       ? ['C:\\Program Files\\ClaudeCode\\managed-settings.json', 'C:\\ProgramData\\ClaudeCode\\managed-settings.json']

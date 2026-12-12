@@ -7,22 +7,36 @@
 // Antigravity's own manifest (agyUpdate.ts). An answer is kept for hours; a failed one for less.
 
 import { net } from 'electron'
-import { newerVersion, UPDATE_PACKAGES, versionIn, type VendorId } from '@oyakata/core'
-import { agentVersion } from './agentCheck'
+import { newerVersion, npmTagFor, UPDATE_PACKAGES, versionIn, type VendorId } from '@oyakata/core'
+import { readFileSync } from 'node:fs'
+import { agentVersion, claudeSettingsFiles } from './agentCheck'
 import { antigravityUpdate } from './agyUpdate'
 import { isTestRun } from './hiddenRun'
 
 const KEPT_MS = 6 * 60 * 60_000
 const FAILED_KEPT_MS = 30 * 60_000
 
-const published = new Map<VendorId, { until: number; version: Promise<string | null> }>()
+/** Claude Code's `autoUpdatesChannel` from its managed and user settings files (read only), else null. */
+function claudeChannel(): string | null {
+  for (const file of claudeSettingsFiles(undefined)) {
+    try {
+      const value = JSON.parse(readFileSync(file, 'utf8'))?.autoUpdatesChannel
+      if (typeof value === 'string') return value
+    } catch {
+      // Missing or unreadable: the next file.
+    }
+  }
+  return null
+}
 
-async function fetchPublished(vendor: VendorId): Promise<string | null> {
+const published = new Map<string, { until: number; version: Promise<string | null> }>()
+
+async function fetchPublished(vendor: VendorId, tag: string): Promise<string | null> {
   const name = UPDATE_PACKAGES[vendor]
   if (!name) return null
   // Tests never reach the network: the version a test names, or none.
   if (isTestRun()) return process.env[`OYAKATA_TEST_${vendor.toUpperCase()}_RELEASE`] ?? null
-  const response = await net.fetch(`https://registry.npmjs.org/${name}/latest`, {
+  const response = await net.fetch(`https://registry.npmjs.org/${name}/${tag}`, {
     credentials: 'omit', redirect: 'error', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(5000),
   })
   if (!response.ok) return null
@@ -30,12 +44,13 @@ async function fetchPublished(vendor: VendorId): Promise<string | null> {
   return typeof body?.version === 'string' ? versionIn(body.version) : null
 }
 
-function publishedVersion(vendor: VendorId): Promise<string | null> {
-  const kept = published.get(vendor)
+function publishedVersion(vendor: VendorId, tag: string): Promise<string | null> {
+  const key = `${vendor}:${tag}`
+  const kept = published.get(key)
   if (kept && kept.until > Date.now()) return kept.version
-  const version = fetchPublished(vendor).catch(() => null)
+  const version = fetchPublished(vendor, tag).catch(() => null)
   const entry = { until: Date.now() + KEPT_MS, version }
-  published.set(vendor, entry)
+  published.set(key, entry)
   void version.then((value) => {
     if (!value) entry.until = Date.now() + FAILED_KEPT_MS
   })
@@ -48,5 +63,5 @@ export async function agentUpdate(vendor: VendorId, command: string): Promise<st
   if (!UPDATE_PACKAGES[vendor] || !command) return null
   const installed = await agentVersion(vendor, command, true)
   if (!installed) return null
-  return newerVersion(installed, await publishedVersion(vendor))
+  return newerVersion(installed, await publishedVersion(vendor, npmTagFor(vendor, vendor === 'claude' ? claudeChannel() : null)))
 }
