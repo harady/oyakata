@@ -17,16 +17,15 @@ export function PaneLocation(props: { folder: string; busy: boolean; focused: bo
   }, [focused, readHead])
   // Undefined until asked, so a worktree is never called local for a moment.
   const [found, setFound] = useState<{ folder: string; tree: SessionWorktree | null }>()
-  const inGit = head !== null
+  // Asked beside the branch, not after it, so both show at once.
   useEffect(() => {
-    if (!inGit) return
     let live = true
     void window.oyakata.worktreeOf(folder).then((tree) => live && setFound({ folder, tree }), () => {})
     return () => {
       live = false
     }
-  }, [folder, inGit])
-  const tree = inGit && found?.folder === folder ? found.tree : undefined
+  }, [folder])
+  const tree = head && found?.folder === folder ? found.tree : undefined
 
   return (
     <div className="pane-location">
