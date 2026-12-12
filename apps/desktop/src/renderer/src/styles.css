@@ -195,7 +195,7 @@ button { cursor: pointer; }
 .scheduled-runs .sr-when { color: var(--muted); white-space: nowrap; }
 .scheduled-runs .sr-what { flex: 1; }
 .scheduled-runs li.failed .sr-what { color: var(--ask); }
-.scheduled-runs li.skipped-running .sr-what, .scheduled-runs li.skipped-missed .sr-what { color: var(--muted); }
+.scheduled-runs li.skipped-running .sr-what, .scheduled-runs li.skipped-missed .sr-what, .scheduled-runs li.skipped-check .sr-what { color: var(--muted); }
 
 /* Sessions grouped by project */
 .project { margin-top: 8px; }
@@ -433,6 +433,11 @@ button.p-branch:hover { text-decoration: underline; }
 .history-transcript { color: var(--ink); -webkit-app-region: no-drag; }
 .history-transcript::backdrop { background: var(--backdrop); }
 .history-transcript pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.archived-view { color: var(--ink); -webkit-app-region: no-drag; width: min(720px, calc(100vw - 32px)); }
+.archived-view::backdrop { background: var(--backdrop); }
+.archived-items { max-height: 55vh; overflow: auto; margin: 8px 0; }
+.archived-user { margin: 8px 0 4px; padding: 6px 10px; border-radius: 8px; background: var(--off-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.archived-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .history-copy { padding: 0 6px; font-size: 10.5px; font-weight: 400; }
 .history-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .history-actions .primary { padding: 4px 12px; font-size: 12px; }
