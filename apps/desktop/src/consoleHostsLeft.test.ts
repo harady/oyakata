@@ -19,8 +19,9 @@ function consoleHosts(): number {
   const filter = `ParentProcessId=${process.pid} AND (Name='conhost.exe' OR Name='OpenConsole.exe')`
   for (let tries = 1; ; tries++) {
     try {
-      const count = Number(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `@(Get-CimInstance Win32_Process -Filter "${filter}").Count`], { windowsHide: true, encoding: 'utf8' }).trim())
-      if (Number.isInteger(count)) return count
+      const answer = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `@(Get-CimInstance Win32_Process -Filter "${filter}").Count`], { windowsHide: true, encoding: 'utf8' }).trim()
+      // An empty answer is no count (Number('') would read it as 0).
+      if (/^\d+$/.test(answer)) return Number(answer)
       if (tries >= 3) throw new Error(`The process query gave no count`)
     } catch (err) {
       if (tries >= 3) throw err
