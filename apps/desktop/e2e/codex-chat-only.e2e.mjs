@@ -601,7 +601,7 @@ try {
 
   const originalRollout = join(codexHome, 'sessions', '2026', '11', '30', 'rollout-2026-11-30T09-00-00-' + THREAD + '.jsonl')
   const originalBytes = readFileSync(originalRollout)
-  const side = page.getByRole('region', { name: 'Side question' })
+  const side = page.getByRole('region', { name: 'Side chat' })
   await box.fill('/side')
   await box.press('Enter')
   await side.getByRole('textbox', { name: 'Ask a side question' }).fill('Which sample was it?')
@@ -618,14 +618,14 @@ try {
     !sent().some(m => m.params?.threadId === THREAD && m.params.input?.some(input => input.text?.includes('Which sample was it?'))))
   check('the fork is unsubscribed after its answer', await until(() => sent().some(m => m.method === 'thread/unsubscribe' && m.params.threadId === SIDE)))
   await capture('codex-side-question.png')
-  await side.getByRole('button', { name: 'Close side question' }).click()
+  await side.getByRole('button', { name: 'Close side chat' }).click()
   writeFileSync(rejectEphemeral, '')
   await box.fill('/side another question')
   await box.press('Enter')
   check('an unsupported fork sends no side turn and never falls back to the main chat', await until(() => side.getByRole('alert').isVisible()) &&
     sent().filter(m => m.method === 'turn/start' && m.params.threadId === SIDE).length === 1 &&
     !sent().some(m => m.params?.threadId === THREAD && m.params.input?.some(input => input.text?.includes('another question'))))
-  await side.getByRole('button', { name: 'Close side question' }).click()
+  await side.getByRole('button', { name: 'Close side chat' }).click()
   rmSync(rejectEphemeral)
 
   const compactRequests = () => sent().filter((m) => m.method === 'thread/compact/start')
@@ -930,7 +930,7 @@ try {
   await page.getByRole('button', { name: 'Queue', exact: true }).waitFor()
   check('Queue tells it does what Ctrl+Enter does', (await page.getByRole('button', { name: 'Queue', exact: true }).getAttribute('title'))?.includes(mac ? 'Cmd+Enter' : 'Ctrl+Enter'))
   check('the composer names the two shortcuts for the running Codex turn',
-    (await box.getAttribute('title')) === `Add to current turn (Enter) · Queue (${mac ? 'Cmd' : 'Ctrl'}+Enter)`)
+    (await box.getAttribute('title')) === `Steer (Enter) · Queue (${mac ? 'Cmd' : 'Ctrl'}+Enter)`)
   await box.press('Enter')
   check('Enter steers the running turn directly, as Codex does unless chosen otherwise', await until(() => sent().some((m) =>
     m.method === 'turn/steer' && m.params.threadId === THREAD && m.params.expectedTurnId &&

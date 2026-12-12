@@ -7,11 +7,13 @@ import { t } from './i18n'
 import { createListeners } from './listeners'
 
 export interface SetupRun {
-  state: 'running' | 'failed'
+  state: 'running' | 'failed' | 'asking'
   /** The shell session running the command. */
   shellId: string
   /** The session's agent waits for it. */
   waiting: boolean
+  /** The repository's command, shown while asking whether to run it. */
+  command?: string
 }
 
 let runs: Readonly<Record<string, SetupRun>> = {}
@@ -45,7 +47,7 @@ export function noteOlderBase(sessionId: string, branch: string | null): void {
   tell()
 }
 
-type Props = { sessionId: string; onRetry: () => void; onStartAnyway: () => void; onDismiss: () => void }
+type Props = { sessionId: string; onAllow: () => void; onRetry: () => void; onStartAnyway: () => void; onDismiss: () => void }
 
 export function WorktreeSetupBar(props: Props) {
   const older = useSyncExternalStore(subscribe, () => olderBases.get(props.sessionId))
@@ -68,6 +70,16 @@ function SetupCommandBar(props: Props) {
   const run = useSyncExternalStore(subscribe, () => setupRunOf(props.sessionId))
   // Beside an agent that runs already, the command's own terminal says how it goes.
   if (!run || (run.state === 'running' && !run.waiting)) return null
+  if (run.state === 'asking') {
+    return (
+      <div className="sign-in-bar setup-ask" role="group" aria-label={t('Setup command from the repository')}>
+        <span>{t('This repository asks to run a setup command in each new worktree:')}</span>
+        <pre className="setup-ask-command">{run.command}</pre>
+        <button className="primary" onClick={props.onAllow}>{t('Run it')}</button>
+        <button className="mini" onClick={props.onStartAnyway}>{t("Don’t run it")}</button>
+      </div>
+    )
+  }
   return (
     <div className={`sign-in-bar${run.state === 'failed' ? '' : ' signed-in'}`} role="status">
       <span>{run.state === 'failed' ? t('The setup command failed.') : t('The agent starts once the setup command has finished.')}</span>

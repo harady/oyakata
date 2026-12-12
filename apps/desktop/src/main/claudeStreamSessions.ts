@@ -17,9 +17,14 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { extname } from 'node:path'
 import {
+  CHAT_IMAGE_MAX_BYTES,
   JsonLineSplitter,
   chatInput,
   claudeContextUsageLine,
+  claudeMcpReconnectLine,
+  claudeMcpStatusLine,
+  claudeMcpToggleLine,
+  isLiveMcpName,
   claudeDenyLine,
   claudeInitializeLine,
   claudeInterruptLine,
@@ -36,6 +41,7 @@ import {
   type ClaudeStreamStatus,
   type CommandItem,
 } from '@oyakata/core'
+import type { StreamMcpOp, StreamMcpResult } from '../shared/api'
 import { holdStreamApproval, releaseSession } from './approvals'
 import { ClaudeTasks } from './claudeTasks'
 import type { Terminal } from './sessionHost'
@@ -56,6 +62,8 @@ interface StreamSession {
    * with each message, not before the first), and each one an answer or the chip puts it in.
    */
   tellPermission: (permission: string) => void
+  /** Who waits for the answer to a request of the app's own (see streamMcp), by its id. */
+  waiting: Map<string, (event: Extract<ClaudeStreamEvent, { kind: 'control-response' }>) => void>
 }
 
 const sessions = new Map<string, StreamSession>()
@@ -63,8 +71,6 @@ const sessions = new Map<string, StreamSession>()
 /** Events the page follows: the reply being written, the end of a turn, what the agent runs with, limits. */
 const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'sign-in-failed', 'prompt-suggestion', 'commands'])
 
-/** Largest image sent with a message; a larger one is left out rather than slow the session. */
-const IMAGE_LIMIT = 10 * 1024 * 1024
 const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
 
 export function isStreamSession(sessionId: string): boolean {
@@ -87,7 +93,7 @@ export function streamStarted(
   const tasks = new ClaudeTasks((line) => p.write(line), (list) => page('stream:tasks', sessionId, list))
   tasks.setVendorSession(vendorSessionId)
   const tellPermission = (permission: string) => page('agent:info', sessionId, { permission })
-  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, commands: [], tellPermission }
+  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, commands: [], tellPermission, waiting: new Map() }
   sessions.set(sessionId, s)
   // Its answer names the skills and commands it takes, plugins' and MCP servers' among them, before
   // anything is sent. It answers each time it is asked, so one taken up is asked again.
@@ -109,7 +115,10 @@ export function streamStarted(
             if (tasks.accept(event)) tasksChanged = true
             continue
           case 'control-response':
-            if (!tasksOnly) tasks.response(event.requestId, event.ok)
+            if (!tasksOnly) {
+              s.waiting.get(event.requestId)?.(event)
+              tasks.response(event.requestId, event.ok)
+            }
             break
           case 'commands':
             s.commands = event.commands
@@ -182,7 +191,7 @@ function imageData(path: string): string | null {
   const type = IMAGE_TYPES[extname(path).toLowerCase()]
   if (!type) return null
   try {
-    if (statSync(path).size > IMAGE_LIMIT) return null
+    if (statSync(path).size > CHAT_IMAGE_MAX_BYTES) return null
     return `data:${type};base64,${readFileSync(path).toString('base64')}`
   } catch {
     return null
@@ -214,6 +223,33 @@ export function streamSetOptions(sessionId: string, change: { model?: string | n
   const mode = claudePermissionFromHook(change.permission)
   if (mode) s.tellPermission(mode)
   return true
+}
+
+/** How long it may take to answer (asking how its servers stand connects to each one). */
+const MCP_ANSWER_MS = 45_000
+
+/**
+ * Asks a running chat about its MCP servers, or reconnects or turns one on or off, and gives how they
+ * stand afterwards. Its own answer is the only word on whether it worked.
+ */
+export async function streamMcp(sessionId: string, op: StreamMcpOp): Promise<StreamMcpResult> {
+  const s = sessions.get(sessionId)
+  if (!s) return { ok: false, error: 'not-running' }
+  if ((op.kind !== 'status') && !isLiveMcpName(op.name)) return { ok: false, error: 'invalid' }
+  const ask = (line: (id: string) => string) => new Promise<Extract<ClaudeStreamEvent, { kind: 'control-response' }> | null>((resolve) => {
+    const id = `mcp-${randomBytes(6).toString('hex')}`
+    const timer = setTimeout(() => { s.waiting.delete(id); resolve(null) }, MCP_ANSWER_MS)
+    s.waiting.set(id, (event) => { clearTimeout(timer); s.waiting.delete(id); resolve(event) })
+    s.p.write(line(id) + '\n')
+  })
+  if (op.kind !== 'status') {
+    const changed = await ask((id) => (op.kind === 'reconnect' ? claudeMcpReconnectLine(id, op.name) : claudeMcpToggleLine(id, op.name, op.enabled)))
+    if (!changed) return { ok: false, error: 'timeout' }
+    if (!changed.ok) return { ok: false, error: changed.error ?? 'failed' }
+  }
+  const status = await ask(claudeMcpStatusLine)
+  if (!status) return { ok: false, error: 'timeout' }
+  return status.ok && status.mcpServers ? { ok: true, servers: status.mcpServers } : { ok: false, error: status.error ?? 'failed' }
 }
 
 /** Stops the current turn, as Esc does in a terminal. */

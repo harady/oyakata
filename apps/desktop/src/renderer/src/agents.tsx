@@ -12,6 +12,7 @@ import {
   findModel,
   hasFastMode,
   hasLaunchOptions,
+  offersUpdate,
   isValidOptionValue,
   permissionChoice,
   startLaunchOptions,
@@ -56,6 +57,25 @@ export function useAgentInfo(sessionId: string): AgentInfo | undefined {
 
 /** How long after a check that gave no answer in time it is asked again. */
 const AGAIN_AFTER_TIMEOUT_MS = 3 * 60_000
+
+/**
+ * The newer release of an agent's program than the installed one, as its version: asked once for
+ * each time a screen that shows the agent opens (and kept for hours by the app), and only for a
+ * program that is installed.
+ */
+export function useAgentUpdate(vendor: VendorId, command: string, installed: boolean | null | undefined): string | null {
+  const [version, setVersion] = useState<string | null>(null)
+  useEffect(() => {
+    setVersion(null)
+    if (!offersUpdate(vendor) || installed !== true) return
+    let live = true
+    void window.oyakata.agentUpdate(vendor).catch(() => null).then((found) => {
+      if (live) setVersion(found)
+    })
+    return () => { live = false }
+  }, [vendor, command, installed])
+  return version
+}
 
 /**
  * Checks a vendor CLI once per command (again by itself after one that timed out); `recheck` asks again. `reread` only

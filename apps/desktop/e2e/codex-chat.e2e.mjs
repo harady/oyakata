@@ -279,7 +279,7 @@ try {
   const declinedFirst = await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('approval: declined'), null, { timeout: 5_000 }).then(() => true, () => false)
   check('Esc in the terminal answers it there', declinedFirst, await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.slice(-300)))
   const menuItems = (await tabMenuItems()).join(',')
-  check('a Codex tab offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy\[Copy session ID(\|Copy branch name)?\],(File Explorer|Finder|File manager),Open in\[VS Code[^\]]*\],Terminal\[Open terminal in new window\|Open terminal here\|Split terminal right\|Split terminal down\|Quick commands…(\|Reset terminal)?\],New conversation in this session,Hand off to\[[^\]]+\],Close tab$/.test(menuItems), menuItems)
+  check('a Codex tab offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy\[Copy session ID(\|Copy branch name)?\],(File Explorer|Finder|File manager),Open in\[VS Code[^\]]*\],Terminal\[Open terminal in new window\|Open terminal here\|Split terminal right\|Split terminal down\|Quick commands…(\|Reset terminal)?\],New conversation in this session,Hand off to\[[^\]]+\],Pin tab,Close tab$/.test(menuItems), menuItems)
   check('the pane header has no Terminal | Chat switch', (await page.locator('.view-switch').count()) === 0)
 
   await showAs('Chat')
@@ -569,7 +569,7 @@ try {
   await box.fill('release the queued draft')
   await box.press(command('Control+Enter'))
   const held = chat.locator('.chat-sent-card').filter({ hasText: 'release the queued draft' })
-  await held.getByRole('button', { name: 'Add to current turn' }).click({ timeout: 10_000 })
+  await held.getByRole('button', { name: 'Steer', exact: true }).click({ timeout: 10_000 })
   check('a held draft can join the running terminal Codex turn',
     await chat.getByText('Codex echo: release the queued draft', { exact: true }).waitFor({ timeout: 10_000 }).then(() => true, () => false))
 

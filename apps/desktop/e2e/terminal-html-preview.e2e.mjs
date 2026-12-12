@@ -63,6 +63,13 @@ try {
   for (const end = Date.now() + 15_000; Date.now() < end && await previewTitle() !== 'Project report';) await page.waitForTimeout(150)
   assert.equal(await previewTitle(), 'Project report')
   console.log('PASS The HTML link opens a static preview beside the terminal without running its script')
+  writeFileSync(join(project, 'report.html'), '<title>Rewritten report</title><h1>Results</h1>')
+  for (const end = Date.now() + 15_000; Date.now() < end && await previewTitle() !== 'Rewritten report';) await page.waitForTimeout(150)
+  assert.equal(await previewTitle(), 'Rewritten report')
+  console.log('PASS The preview reloads when its file is rewritten')
+  writeFileSync(join(project, 'report.html'), '<title>Project report</title><h1>Results</h1><script>document.title = "Interactive report"</script>')
+  for (const end = Date.now() + 15_000; Date.now() < end && await previewTitle() !== 'Project report';) await page.waitForTimeout(150)
+  assert.equal(await previewTitle(), 'Project report')
   const thumbnail = await app.evaluate(async ({ BrowserWindow }) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents
     contents.invalidate()

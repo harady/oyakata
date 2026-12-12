@@ -13,6 +13,7 @@ import {
   folderKey,
   type SetupStep,
   folderName,
+  isScratchFolder,
   canStartAsChat,
   cleanCommitId,
   newSessionView,
@@ -31,7 +32,7 @@ import {
   type SessionView,
   type VendorId,
 } from '@oyakata/core'
-import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck } from './agents'
+import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAgentUpdate } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
 import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { t } from './i18n'
@@ -94,7 +95,9 @@ export function NewSessionPage(props: {
   const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
   const viewLabel = (view: SessionView) => view === 'chat' ? t('Start chat') : t('Start in the terminal')
   const shell = session.vendor === 'shell'
-  const ready = Boolean(session.cwd)
+  const [madeScratch, setMadeScratch] = useState<string>()
+  // A folder carried over from a project-less session is not startable (no second session in it).
+  const ready = Boolean(session.cwd) && !(session.cwd && isScratchFolder(session.cwd) && session.cwd !== madeScratch)
   const [folderQuery, setFolderQuery] = useState('')
   const asSearchText = (path: string) => path.replace(/\\/g, '/').toLowerCase()
   const folderNeedle = asSearchText(folderQuery.trim())
@@ -168,8 +171,17 @@ export function NewSessionPage(props: {
       live = false
     }
   }, [haveFew])
-  const ownFolders = haveFew ? withAgentFolders(props.folders, agentFolders, RECENT_FOLDERS) : props.folders
-  const folders = shownFolder && !ownFolders.includes(shownFolder) ? [shownFolder, ...ownFolders] : ownFolders
+  // A project-less session's own folder is not a place to pick again.
+  const ownFolders = (haveFew ? withAgentFolders(props.folders, agentFolders, RECENT_FOLDERS) : props.folders).filter((f) => !isScratchFolder(f))
+  // Only the folder made by "No project" on this page is shown; one carried over from the session
+  // that was open is swapped for the latest real folder, so two sessions do not share one.
+  const carriedScratch = Boolean(shownFolder && isScratchFolder(shownFolder) && shownFolder !== madeScratch)
+  const folders = shownFolder && !carriedScratch && !ownFolders.includes(shownFolder) ? [shownFolder, ...ownFolders] : ownFolders
+  const { onPickFolder: pickFolderProp } = props
+  const swapFolder = ownFolders[0]
+  useEffect(() => {
+    if (carriedScratch && swapFolder) pickFolderProp(swapFolder)
+  }, [carriedScratch, swapFolder, pickFolderProp])
   // Chosen from the list, by click or by Enter in the search: the folder already chosen through
   // its worktree stays on that worktree.
   const pickListedFolder = (f: string | undefined) => {
@@ -222,6 +234,11 @@ export function NewSessionPage(props: {
     e.preventDefault()
     takeFiles(pasted)
   }
+  const startWithoutProject = () => void window.oyakata.createScratchFolder().then((p) => {
+    setMadeScratch(p)
+    props.onPickFolder(p)
+    setFolderQuery('')
+  }).catch(() => undefined)
   const chooseFolder = () => void window.oyakata.pickFolder().then((p) => {
     if (!p) return
     props.onPickFolder(p)
@@ -312,8 +329,8 @@ export function NewSessionPage(props: {
                   onClick={() => pickListedFolder(f)}
                 >
                   <span className="pi-text">
-                    <span className="pi-label">{folderName(f)}</span>
-                    <span className="pi-detail">{f}</span>
+                    <span className="pi-label">{isScratchFolder(f) ? t('No project') : folderName(f)}</span>
+                    {!isScratchFolder(f) && <span className="pi-detail">{f}</span>}
                   </span>
                   {f === shownFolder && (
                     <span className="pi-check" aria-hidden="true">
@@ -323,6 +340,12 @@ export function NewSessionPage(props: {
                 </button>
               ))}
               {folderNeedle && matchingFolders.length === 0 && <p className="hint" role="status">{t('No matching folders')}</p>}
+              <button className="pick-item more" onClick={startWithoutProject}>
+                <span className="pi-text">
+                  <span className="pi-label">{t('No project')}</span>
+                  <span className="pi-detail">{t('A folder of its own, for a short talk')}</span>
+                </span>
+              </button>
               <button className="pick-item more" onClick={chooseFolder}>
                 <span className="pi-text">
                   <span className="pi-label">{t('Choose a folder…')}</span>
@@ -742,6 +765,7 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
   useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, true, reread)
   const v = vendorById(props.vendor)
   const readiness = check?.readiness
+  const updateVersion = useAgentUpdate(props.vendor, props.command, check?.installed)
   // Back in the window after signing in in a terminal: asked again, at most every 10 seconds.
   const lastAsked = useRef(0)
   const { checking, onCheckAgain } = props
@@ -775,6 +799,14 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
   }, [askable, checking, onCheckAgain])
   // Only its program was looked at so far: nothing is said until it is asked (see the effect that does).
   if (!hasLaunchOptions(props.vendor) || !readiness || check?.notRun) return null
+  const update = updateVersion && check?.installed && (
+    <>
+      {t('{agent} {version} is available.', { agent: vendorProgram(props.vendor), version: updateVersion })}{' '}
+      <button type="button" className="mini" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={() => props.onSetup('update')}>
+        {t('Update')}
+      </button>
+    </>
+  )
   const page = v.setupUrl ? (
     <a href={v.setupUrl} target="_blank" rel="noreferrer">
       {t('Setup guide')}
@@ -789,6 +821,7 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
             {t('Sign in')}
           </button>
         )}{' '}
+        {update}{' '}
         {page}
       </p>
     )
@@ -813,11 +846,12 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
         <button type="button" className="link-button" disabled={props.checking} onClick={props.onCheckAgain}>
           {props.checking ? t('Checking…') : t('Check again')}
         </button>{' '}
+        {update}{' '}
         {page}
       </p>
     )
   }
-  return null
+  return update ? <p className="agent-next" role="note">{update}</p> : null
 }
 
 /** The agents whose setup was started from this page, and when each was last asked about. */

@@ -330,6 +330,14 @@ try {
   check('after hours away, the times missed are recorded and only the latest runs', JSON.stringify(runs().slice(1).map((r) => r.status)) === JSON.stringify(['skipped-missed', 'skipped-missed', 'started']), JSON.stringify(runs().map((r) => r.status)))
   check('and it is given its prompt once', await until(() => ran() === 2), String(ran()))
 
+  // A shell task kept in the background starts no session: its history says how it ended, with its last line.
+  const backgroundRuns = () => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).runs['sched-bg'] ?? []
+  const sessionsBefore = sessions().length
+  await page.evaluate((task) => window.oyakata.saveScheduledTask(task), { id: 'sched-bg', name: 'Background check', enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'shell', cwd: work, prompt: `node -e "console.log('one');console.log('all done')"`, background: true, createdAt: Date.now() })
+  await lookAt(tomorrowAt(13, 10))
+  check('a background run is recorded as completed, with the last line it wrote', await until(() => backgroundRuns().at(-1)?.status === 'completed' && backgroundRuns().at(-1)?.detail === 'all done', 20_000), JSON.stringify(backgroundRuns()))
+  check('and starts no session', sessions().length === sessionsBefore && !backgroundRuns().at(-1)?.sessionId)
+
   // Closed to its icon, and its page folded: it still runs, from a page made again unseen. (On
   // Linux closing the window quits the app.)
   if (process.platform !== 'linux') {

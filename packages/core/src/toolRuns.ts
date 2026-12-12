@@ -28,7 +28,8 @@ export function groupToolRuns(items: readonly ChatItem[], hideThinking = false):
   }
   for (const item of items) {
     if (hideThinking && item.kind === 'thinking') continue
-    if (item.kind === 'tool') run.push(item)
+    // A figure the agent shows is a row of its own, not folded into a run.
+    if (item.kind === 'tool' && !item.html) run.push(item)
     else {
       flush()
       out.push(item)
@@ -149,7 +150,7 @@ const TOOLS_IN_VIEW = new Set(['AskUserQuestion', 'ExitPlanMode', 'Agent', 'Task
  * or tool calls (a notice, a command's output).
  */
 function staysInView(step: ChatItem, next: ChatItem): boolean {
-  if (step.kind === 'tool') return TOOLS_IN_VIEW.has(step.name)
+  if (step.kind === 'tool') return TOOLS_IN_VIEW.has(step.name) || !!step.html
   // What it thought on the way folds with the work it led to.
   if (step.kind === 'thinking') return false
   if (step.kind !== 'text') return true

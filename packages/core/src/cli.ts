@@ -823,6 +823,21 @@ if (args[0] !== 'mcp') {
     },
     _meta: { 'anthropic/alwaysLoad': true },
   }
+  // The tool that shows a figure or a table in the chat. The app does nothing for the call: the chat
+  // draws it from the call's own input, in a frame that cannot reach the app or the network.
+  const showTool = {
+    name: 'show_html',
+    description: 'Show the person a figure, a table or a small diagram in the chat, above your reply, as one self-contained HTML page. Use it when a picture or a table says it better than words. Scripts do not run; styles go in a style element. It cannot load anything from the network: put an image in as a data: address. Keep it small and give it a short title.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        html: { type: 'string', description: 'The HTML to show: a fragment or a whole page. It is shown in a frame with no access to the app or the network.' },
+        title: { type: 'string', description: 'A short title for what it shows.' },
+      },
+      required: ['html'],
+    },
+    _meta: { 'anthropic/alwaysLoad': true },
+  }
   const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n')
   const handle = (msg) => {
     if (!msg || typeof msg !== 'object' || msg.method === undefined) return
@@ -833,9 +848,14 @@ if (args[0] !== 'mcp') {
       return send({ id, result: { protocolVersion: asked, capabilities: { tools: {} }, serverInfo: { name: 'oyakata', version: '1' } } })
     }
     if (msg.method === 'ping') return send({ id, result: {} })
-    if (msg.method === 'tools/list') return send({ id, result: { tools: [tool] } })
+    if (msg.method === 'tools/list') return send({ id, result: { tools: [tool, showTool] } })
     if (msg.method !== 'tools/call') return send({ id, error: { code: -32601, message: 'Method not found' } })
     const p = msg.params || {}
+    if (p.name === 'show_html') {
+      const given = p.arguments && typeof p.arguments === 'object' ? p.arguments : {}
+      if (typeof given.html !== 'string' || !given.html.trim()) return send({ id, result: { content: [{ type: 'text', text: 'Nothing was shown: html is empty.' }], isError: true } })
+      return send({ id, result: { content: [{ type: 'text', text: 'Shown to the person in the chat.' }], isError: false } })
+    }
     if (p.name !== 'request_secret') return send({ id, error: { code: -32602, message: 'Unknown tool' } })
     const a = p.arguments && typeof p.arguments === 'object' ? p.arguments : {}
     const args = ['secret', 'request', '--label=' + String(a.label || '')]

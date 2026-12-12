@@ -4,7 +4,7 @@ Every session's terminal has an `oyakata` command on its `PATH`. It lets an agen
 
 Run `oyakata help` for the short list, and `oyakata guide` for the guide the agents themselves are given, with examples.
 
-Sessions and scheduled tasks are given by name or by ID. Use the ID when a name is long or two share it. Session and workbench names are one line, up to 200 characters (task names, 120). Commands that list things take `--json` to print JSON for a script.
+Sessions and scheduled tasks are given by name or by ID. `session read`, `watch` and `compact` also take the session as `--to <name>` or `--name <name>` (`send` takes `--to`), and `session compact` takes what to keep as `--keep <text>`. Use the ID when a name is long or two share it. Session and workbench names are one line, up to 200 characters (task names, 120). Commands that list things take `--json` to print JSON for a script.
 
 Starting sessions and sending messages are limited so that a loop cannot flood the app: one session may start at most 3 others a minute (5 for all sessions together), and send at most 3 messages a minute (5 together). Compacting counts as a message, and `oyakata ask` has a limit of the same size of its own.
 
@@ -137,6 +137,7 @@ Asks another vendor's agent a one-off question and prints its answer. It may rea
 
 | Option | Meaning |
 | --- | --- |
+| `--question <text>` | The question, instead of giving it as the last words. |
 | `--cwd <folder>` | The folder it looks at: this session's (the default) or one inside it. |
 | `--timeout <seconds>` | How long to wait. Default 600, at most 1800. |
 

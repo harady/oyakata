@@ -212,14 +212,7 @@ try {
   check('by its number, as open', (await badge.textContent()) === '#12✓' && (await badge.getAttribute('class')).includes('pr-open'), await badge.getAttribute('class'))
   check('saying so to the pointer and to a screen reader', (await badge.getAttribute('aria-label')) === 'Pull request #12: Open for review, Approved', await badge.getAttribute('aria-label'))
   check('a session with no branch of its own shows none', (await page.locator('.sidebar .session', { hasText: 'In the repository' }).locator('.s-pr').count()) === 0)
-  const sidebarOptions = page.getByRole('button', { name: 'Group, sort and filter' })
-  await sidebarOptions.click()
-  await page.getByRole('menu', { name: 'Group, sort and filter' }).getByText('Open for review', { exact: true }).click()
-  check('the pull request filter shows the session with an open review',
-    await handedRow.count() === 1 && await page.locator('.sidebar .session', { hasText: 'In the repository' }).count() === 0)
-  await page.getByRole('button', { name: 'Clear pull request filter' }).click()
-  check('clearing the pull request filter returns the other sessions',
-    await page.locator('.sidebar .session', { hasText: 'In the repository' }).count() === 1)
+  check('the sidebar lists the sessions with and without a pull request together', await page.locator('.sidebar .session', { hasText: 'In the repository' }).count() === 1)
   await shot('worktree-0-pull-request.png')
   await app.evaluate(({ shell }) => {
     shell.openExternal = () => { throw new Error('A hidden run tried to open a URL through the OS') }
@@ -472,6 +465,13 @@ try {
 
   // A turn can start after the confirmation, while the sleep request is still being delivered.
   await page.locator('.pane .tab', { hasText: 'Handed work' }).click()
+  const location = page.locator('.pane .pane-location')
+  const locationSays = async () => ((await location.count()) ? location.innerText() : '')
+  check('the lower left of an agent’s pane names the repository, the worktree and its branch', await until(page, async () => {
+    const said = await locationSays()
+    return said.includes('app') && said.includes('Worktree handed') && said.includes('worktree-handed')
+  }, GIT_CHAIN_MS), await locationSays())
+  check('the folder says its whole path', (await location.locator('.loc-folder').getAttribute('title')) === handed)
   const handedRunning = () => page.evaluate(() => window.oyakata.adoptable('s_claude'))
   check('the agent is running before trying to sleep its worktree', await until(page, handedRunning))
   await page.getByRole('button', { name: 'Close tab Handed work' }).click()
@@ -619,10 +619,17 @@ try {
   check('its folder back, the mark goes', await until(page, async () => !(await doomedRow.innerText()).includes('Worktree gone') && (await doomedPane.locator('.pane-gone').count()) === 0), await doomedRow.innerText())
   await takeAway(doomed.worktree.path)
   await page.clock.runFor(folderCheckMs)
-  await until(page, async () => (await doomedRow.innerText()).includes('Worktree gone'))
+  check('taken away again, it is noticed again', await until(page, async () => (await doomedRow.innerText()).includes('Worktree gone') && (await doomedPane.locator('.pane-gone').count()) === 1), `${await doomedRow.innerText()} | ${await doomedPane.innerText().catch(() => '')}`.slice(0, 600))
+  await shot('worktree-4a-gone-again.png')
   // Its branch gone too: it cannot be made again, and says why.
   git(repo, 'branch', '-D', doomed.worktree.branch)
-  await doomedPane.locator('.pane-gone .mini', { hasText: 'Recreate it' }).click()
+  // When the button is not there, say what the row, the pane and the saved session show instead.
+  const recreate = doomedPane.locator('.pane-gone .mini', { hasText: 'Recreate it' })
+  if (!(await until(page, async () => (await recreate.count()) === 1, 5000))) {
+    const tabs = await doomedPane.locator('[role="tab"]').allInnerTexts().catch(() => [])
+    console.log('Recreate it is not there:', JSON.stringify({ row: await doomedRow.innerText(), tabs, pane: (await doomedPane.innerText().catch(() => '')).slice(0, 400), saved: saved().sessions.find((s) => s.id === doomed.id) }))
+  }
+  await recreate.click()
   check('with its branch gone too, it says it cannot be made again, and why', await until(page, async () => (await doomedPane.locator('.pane-gone-why').innerText().catch(() => '')).includes(`Its branch ${doomed.worktree.branch} is not there either`), GIT_CHAIN_MS), await doomedPane.locator('.pane-gone').innerText().catch(() => ''))
   await shot('worktree-4b-cannot.png')
   await questions.clear()

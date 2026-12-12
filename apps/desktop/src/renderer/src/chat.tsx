@@ -172,19 +172,20 @@ export function ChatView(props: {
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
-  const { attachments, loading: attachmentsLoading, error: attachmentsError, addFiles, addPaths, remove, discard } = useSessionAttachments(session.id, !chatTerminal().remote)
+  const { attachments, loading: attachmentsLoading, error: attachmentsError, tooLarge: attachmentsTooLarge, addFiles, addPaths, remove, discard } = useSessionAttachments(session.id, !chatTerminal().remote)
   const { dropping, handlers: dropHandlers } = useFileDrop(addFiles)
   // A file attached from a file's menu (the file tree, a path a terminal printed).
   useEffect(() => {
     const onAttach = (e: Event) => {
-      const { sessionId, paths } = (e as CustomEvent<{ sessionId: string; paths: string[] }>).detail
+      const { sessionId, paths, files } = (e as CustomEvent<{ sessionId: string; paths?: string[]; files?: File[] }>).detail
       if (sessionId !== session.id) return
-      addPaths(paths)
+      if (paths) addPaths(paths)
+      if (files) addFiles(files)
       document.querySelector<HTMLTextAreaElement>(`.chat[data-session-id="${CSS.escape(session.id)}"] .composer-box textarea`)?.focus()
     }
     window.addEventListener(ATTACH_EVENT, onAttach)
     return () => window.removeEventListener(ATTACH_EVENT, onAttach)
-  }, [session.id, addPaths])
+  }, [session.id, addPaths, addFiles])
 
   // A turn seen working here stays open once it ends, folding only when the next one starts:
   // its reply may be being read, and folding it then took the text away mid-sentence. One that
@@ -231,13 +232,13 @@ export function ChatView(props: {
     for (const m of batch) {
       let accepted = false
       try {
-        accepted = await chatTerminal().sendMessage(session.id, m.text, m.vendor, [])
+        accepted = await chatTerminal().sendMessage(session.id, m.text, m.vendor, m.attachments ?? [])
       } catch {
         // The session ended before the message arrived.
       }
       const before = latestItems.current.filter((i) => i.kind === 'user').map((i) => i.id)
       const order = nextNoted()
-      setSent((list) => [...list, { id: nextSent.current++, text: m.text, files: 0, before, order, ...(accepted ? {} : { lost: true }) }])
+      setSent((list) => [...list, { id: nextSent.current++, text: m.text, files: m.attachments?.length ?? 0, before, order, ...(accepted ? {} : { lost: true }) }])
     }
   }
   const showReleasedRef = useRef(showReleased)
@@ -352,7 +353,7 @@ export function ChatView(props: {
         onSent={onSent}
         onDropSent={(id) => setSent((list) => list.filter((m) => m.id !== id))}
         held={held}
-        onHold={(text) => holdMessage(session.id, text, session.vendor)}
+        onHold={(text, files) => holdMessage(session.id, text, session.vendor, files)}
         onDropHeld={(id) => dropHeld(session.id, id)}
         onReleaseHeld={() => releaseHeld(session.id)}
         attachments={attachments}
@@ -365,6 +366,7 @@ export function ChatView(props: {
         onDiscardAttachments={discard}
         attachmentsLoading={attachmentsLoading}
         attachmentsError={attachmentsError}
+        attachmentsTooLarge={attachmentsTooLarge}
         onShowTerminal={showTerminal}
         addQuote={addQuote}
       />

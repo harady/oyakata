@@ -715,6 +715,29 @@ function setupEnded(shellId: string, code: number): void {
   for (const l of setupDoneListeners) l(shellId)
 }
 
+/** What runs once the person allows a repository's command, by session. */
+const askedSetups = new Map<string, () => void>()
+
+/** Shows a repository's setup command, the session's agent waiting for the answer; `run` starts it if allowed. */
+export function askSetup(sessionId: string, command: string, run: () => void): void {
+  held.add(sessionId)
+  askedSetups.set(sessionId, run)
+  noteSetup(sessionId, { state: 'asking', shellId: '', waiting: true, command })
+}
+
+/** Holds a session's agent while it is looked up whether its repository asks for a setup. */
+export function holdForSetup(sessionId: string): void {
+  held.add(sessionId)
+}
+
+/** The person allowed the command that is shown. */
+export function allowSetup(sessionId: string): void {
+  const run = askedSetups.get(sessionId)
+  askedSetups.delete(sessionId)
+  if (run) run()
+  else startWithoutSetup(sessionId)
+}
+
 /** Runs a session's setup command again, in the same shell. */
 export function retrySetup(sessionId: string): void {
   const run = setupRunOf(sessionId)
@@ -727,6 +750,7 @@ export function retrySetup(sessionId: string): void {
 
 /** Starts a session's agent without waiting for its setup any longer, which goes on if running. */
 export function startWithoutSetup(sessionId: string): void {
+  askedSetups.delete(sessionId)
   const run = setupRunOf(sessionId)
   noteSetup(sessionId, run?.state === 'running' ? { ...run, waiting: false } : null)
   release(sessionId)

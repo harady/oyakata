@@ -89,14 +89,14 @@ export async function saveDiagnosticBundle(w: BrowserWindow, from: DiagnosticSou
   }
   const preview = files.find((f) => f.name === 'about.txt')?.data ?? ''
   const detail = [...files.map((f) => `${f.name}  (${bytes(f.data.length)})`), '', preview].join('\n')
-  const buttons = ja ? ['保存…', 'ファイルを見る', 'やめる'] : ['Save…', 'View files', 'Cancel']
+  const buttons = ja ? ['保存…', 'ファイルを表示', 'キャンセル'] : ['Save…', 'View files', 'Cancel']
   let folder = ''
   for (;;) {
     const { response } = await dialog.showMessageBox(w, {
       type: 'info',
-      title: ja ? '診断の束' : 'Diagnostic bundle',
-      message: ja ? '次の中身を 1 つの zip にして保存します' : 'This is what the zip will contain',
-      detail: `${ja ? 'セッションなどの名前・フォルダの場所・ユーザー名・メール・鍵らしい文字は伏せてあります。どこにも送りません。' : 'Names, folder paths, the user name, mail addresses and anything like a key are hidden. Nothing is sent.'}\n\n${detail}`,
+      title: ja ? '診断バンドル' : 'Diagnostic bundle',
+      message: ja ? '次の内容を 1 つの zip にまとめて保存します' : 'This is what the zip will contain',
+      detail: `${ja ? 'セッションなどの名前・フォルダの場所・ユーザー名・メール・鍵らしい文字は伏せてあります。どこにも送信しません。' : 'Names, folder paths, the user name, mail addresses and anything like a key are hidden. Nothing is sent.'}\n\n${detail}`,
       buttons,
       defaultId: 0,
       cancelId: 2,
@@ -117,7 +117,7 @@ export async function saveDiagnosticBundle(w: BrowserWindow, from: DiagnosticSou
   }
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')
   const { canceled, filePath } = await dialog.showSaveDialog(w, {
-    title: ja ? '診断の束を保存' : 'Save diagnostic bundle',
+    title: ja ? '診断バンドルを保存' : 'Save diagnostic bundle',
     defaultPath: join(app.getPath('documents'), `oyakata-diagnostics-${stamp}.zip`),
     filters: [{ name: 'zip', extensions: ['zip'] }],
   })

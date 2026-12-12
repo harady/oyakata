@@ -16,6 +16,7 @@ import { BrowserSiteDataDialog } from './browserSiteData'
 import { t } from './i18n'
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 import { createListeners } from './listeners'
+import { loadJson, saveJson } from './storage'
 
 /** The session every page shares, kept on disk (see main/browser.ts). */
 const BROWSER_PARTITION = 'persist:oyakata-browser'
@@ -40,6 +41,7 @@ interface WebviewElement extends HTMLElement {
   getWebContentsId(): number
   findInPage(text: string, options: { forward: boolean; findNext: boolean }): number
   stopFindInPage(action: 'clearSelection'): void
+  setZoomFactor(factor: number): void
 }
 
 /**
@@ -113,6 +115,64 @@ const viewportPresets = [
   { label: 'Laptop L', width: 1440 },
   { label: 'Desktop', width: 1920 },
 ] as const
+
+// Sites whose wide pages are shrunk to the width of the pane (remembered by site).
+const SHRINK_KEY = 'oyakata.browser.shrinkSites'
+const MAX_SHRINK_SITES = 200
+const shrinkSites = new Set<string>(
+  Array.isArray(loadJson(SHRINK_KEY)) ? (loadJson(SHRINK_KEY) as unknown[]).filter((s): s is string => typeof s === 'string') : [],
+)
+const shrinkListeners = createListeners()
+
+function useShrinks(origin: string | null): boolean {
+  return useSyncExternalStore(shrinkListeners.subscribe, () => origin !== null && shrinkSites.has(origin))
+}
+
+function setShrinks(origin: string, on: boolean): void {
+  if (on) {
+    shrinkSites.delete(origin)
+    shrinkSites.add(origin)
+    // The oldest are let go of, so the record stays small.
+    while (shrinkSites.size > MAX_SHRINK_SITES) shrinkSites.delete(shrinkSites.values().next().value as string)
+  } else shrinkSites.delete(origin)
+  saveJson(SHRINK_KEY, [...shrinkSites])
+  shrinkListeners.tell()
+}
+
+/** The smallest a page is shrunk to: below this the text is too small to read anyway. */
+const MIN_SHRINK = 0.25
+
+const fitRuns = new WeakMap<WebviewElement, number>()
+
+/** Shrinks the page in `view` to the width of its pane when it is wider (1 when it fits or `on` is off). */
+async function fitPageWidth(view: WebviewElement, on: boolean): Promise<void> {
+  const run = (fitRuns.get(view) ?? 0) + 1
+  fitRuns.set(view, run)
+  const stale = () => fitRuns.get(view) !== run
+  try {
+    // A page that is not shown has no width to fit to, and its zoom may be shared with another page of the
+    // same site that is shown: it is fitted again when it is shown.
+    const pane = view.clientWidth
+    if (on && !(pane > 0)) return
+    view.setZoomFactor(1)
+    if (!on) return
+    // Measured once the page is at its own size again, so that it lays itself out as it does unshrunk.
+    let width = 0
+    for (let tries = 0; tries < 20; tries++) {
+      const [inner, scroll] = (await view.executeJavaScript('[window.innerWidth, Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0)]')) as [number, number]
+      if (stale()) return
+      width = scroll
+      if (Math.abs(inner - pane) <= 24) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    if (stale()) return
+    const factor = Number.isFinite(width) && width > pane && pane > 0 ? Math.max(MIN_SHRINK, pane / width) : 1
+    view.setZoomFactor(factor)
+    view.dataset.shrink = `${width}/${pane}=${factor.toFixed(3)}`
+  } catch {
+    // The page went, or is not loaded yet: it is fitted again when it stops loading.
+  }
+}
 
 const MIN_PAGE_SIZE = 100
 const MAX_PAGE_SIZE = 4096
@@ -253,6 +313,8 @@ function same(a: Map<string, Rect>, b: Map<string, Rect>): boolean {
 function PageFrame(props: { page: BrowserPage; rect: Rect | null; cleanUserAgent: boolean; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
   const { page } = props
   const viewport = useViewportSize(page.id)
+  const nav = useNav(page.id)
+  const shrink = useShrinks(browserOrigin(nav.url))
   const onChange = useRef(props.onChange)
   onChange.current = props.onChange
   const cleanUserAgent = useRef(props.cleanUserAgent)
@@ -327,6 +389,33 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; cleanUserAgent
     const view = views.get(page.id)
     if (view && ready.has(page.id)) view.setUserAgent(browserUserAgent(props.cleanUserAgent))
   }, [page.id, props.cleanUserAgent])
+  // A wide page is shrunk again as the pane is resized and as the page finishes loading.
+  const shrinkRef = useRef(shrink)
+  shrinkRef.current = shrink
+  const shrunk = useRef(false)
+  useEffect(() => {
+    const box = holder.current
+    const view = views.get(page.id)
+    if (!box || !view) return
+    if (!shrink && !shrunk.current) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const run = () => {
+      if (!ready.has(page.id)) return
+      shrunk.current = shrinkRef.current
+      void fitPageWidth(view, shrinkRef.current)
+    }
+    run()
+    if (!shrink) return
+    const watch = new ResizeObserver(() => {
+      clearTimeout(timer)
+      timer = setTimeout(run, 150)
+    })
+    watch.observe(box)
+    return () => {
+      clearTimeout(timer)
+      watch.disconnect()
+    }
+  }, [page.id, shrink, nav.url, nav.loading])
   const r = props.rect
   const lastRect = useRef<Rect | null>(null)
   if (r) lastRect.current = r
@@ -547,6 +636,7 @@ export function BrowserBar(props: {
   const nav = useNav(props.pageId)
   const origin = browserOrigin(nav.url)
   const viewport = useViewportSize(props.pageId)
+  const shrinks = useShrinks(origin)
   const url = nav.url && nav.url !== 'about:blank' ? nav.url : ''
   const [typed, setTyped] = useState<string | null>(null)
   const [refused, setRefused] = useState(false)
@@ -772,6 +862,12 @@ export function BrowserBar(props: {
                   {t('Draw on the page')}
                 </button>
               )}
+              <MenuItem
+                label={t('Shrink wide pages to fit')}
+                toggle
+                checked={shrinks}
+                onPick={() => { if (origin) setShrinks(origin, !shrinks); close() }}
+              />
               <div className="menu-heading">{t('Page size')}</div>
               <MenuItem label={t('Fit to pane')} checked={!viewport} onPick={() => { setSize(undefined); close() }} />
               {viewportPresets.map(({ label, width }) => (

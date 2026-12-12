@@ -5,8 +5,10 @@
 # signing certificate stays on the Mac that signs. That Mac adds them to the same draft with
 # `APPLE_KEYCHAIN_PROFILE=<profile> GH_TOKEN=<token> pnpm --filter @oyakata/desktop release:mac:signed`, with
 # OYAKATA_POSTHOG_PROJECT_TOKEN set too if its copies are to send usage counts. Then the draft is
-# published by hand (`gh release edit v<version> --draft=false`), and installed copies update
-# from it.
+# published by hand as a pre-release (`gh release edit v<version> --draft=false --prerelease`):
+# copies on the Latest update channel update from it. After a day's use without problems, the
+# mark is taken off the same release, its files unchanged
+# (`gh release edit v<version> --prerelease=false --latest`), and copies on Stable update too.
 #
 # Run by hand (Actions > Release > Run workflow), it only builds, for the systems chosen, and
 # keeps the files as the run's artifacts: a way to check the macOS and Linux builds.

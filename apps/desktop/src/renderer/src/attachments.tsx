@@ -15,6 +15,8 @@ export interface PendingAttachment extends ChatAttachment {
   /** The saved copy; files attached from disk also keep their original path until reloaded. */
   draft?: { id: string; path: string }
   temporary?: boolean
+  /** Its size in bytes, when known. */
+  size?: number
 }
 
 let nextAttachmentId = 1
@@ -39,7 +41,7 @@ async function pendingAttachment(file: File): Promise<PendingAttachment | null> 
   const found = await droppedFile(file)
   if (!found) return null
   const preview = found.image && file.size <= PREVIEW_MAX_BYTES ? await readDataUrl(file) : undefined
-  return { ...found, id: nextAttachmentId++, preview }
+  return { ...found, id: nextAttachmentId++, preview, size: file.size }
 }
 
 /** Files chosen in a dialog: they have paths already; images get a small picture. */
@@ -80,7 +82,8 @@ export function useAttachments(initial: readonly PendingAttachment[] = []) {
 
 /**
  * Told (on the window) to put files in a chat's message box, as if dropped on it: detail
- * `{ sessionId, paths }`. Only a chat shown takes them (see chatTakesFiles).
+ * `{ sessionId, paths }` or `{ sessionId, files }` (files made in the app, such as an image with
+ * marks on it). Only a chat shown takes them (see chatTakesFiles).
  */
 export const ATTACH_EVENT = 'oyakata:attach-to-chat'
 
@@ -119,19 +122,26 @@ export function useFileDrop(onFiles: (files: File[]) => void, enabled = true) {
   }
 }
 
-/** The files waiting in a message box: a small picture for an image, the name otherwise, and × to take one out. */
-export function AttachmentList(props: { attachments: readonly PendingAttachment[]; onRemove: (id: number) => void }) {
+/**
+ * The files waiting in a message box: a small picture for an image, the name otherwise, and × to take
+ * one out. `warning` gives why a file will not reach the agent as it is, shown on it.
+ */
+export function AttachmentList(props: { attachments: readonly PendingAttachment[]; onRemove: (id: number) => void; warning?: (a: PendingAttachment) => string | undefined }) {
   if (!props.attachments.length) return null
   return (
     <ul className="composer-attachments" aria-label={t('Attached files')}>
-      {props.attachments.map((a) => (
-        <li key={a.id} className={a.preview ? 'attachment thumb' : 'attachment pill'} title={a.temporary ? t('This file will only be kept while the app is open.') : a.path}>
-          {a.preview ? <img src={a.preview} alt={a.name} /> : <span className="attachment-name">{a.name}</span>}
-          <button type="button" className="attachment-remove" aria-label={t('Remove {name}', { name: a.name })} title={t('Remove {name}', { name: a.name })} onClick={() => props.onRemove(a.id)}>
-            ×
-          </button>
-        </li>
-      ))}
+      {props.attachments.map((a) => {
+        const warning = props.warning?.(a)
+        const title = a.temporary ? t('This file will only be kept while the app is open.') : a.path
+        return (
+          <li key={a.id} className={(a.preview ? 'attachment thumb' : 'attachment pill') + (warning ? ' warn' : '')} title={warning ? `${warning}\n${title}` : title}>
+            {a.preview ? <img src={a.preview} alt={a.name} /> : <span className="attachment-name">{a.name}</span>}
+            <button type="button" className="attachment-remove" aria-label={t('Remove {name}', { name: a.name })} title={t('Remove {name}', { name: a.name })} onClick={() => props.onRemove(a.id)}>
+              ×
+            </button>
+          </li>
+        )
+      })}
     </ul>
   )
 }

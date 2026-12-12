@@ -10,7 +10,7 @@
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
 import { VENDORS, hasChatView, isCustomAgentId, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
-import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
+import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, permissionChoices, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
 import { parseRepositoryPreferences, type RepositoryPreference } from './repositoryPreferences.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
@@ -197,6 +197,8 @@ export interface AppSettings {
   terminalYenBackslash?: true
   /** Put a session away once the pull request of its branch is merged or closed. Off unless turned on; only `true` is stored. */
   archiveFinishedPullRequests?: true
+  /** Leave sessions in worktrees with no branch checked out out of the sidebar. Off unless turned on; only `true` is stored. */
+  hideDetachedWorktrees?: true
   /** Open web links from desktop chats and terminals in the app by default. */
   browserLinksInApp?: true
   /** What an unmodified click on an HTTP(S) link in a terminal does. Omit for the actions menu. */
@@ -213,6 +215,17 @@ export interface AppSettings {
   defaultSessionView?: 'terminal'
   /** Each agent's model, effort and permission mode for new sessions. */
   newSessionDefaults?: Partial<Record<VendorId, LaunchOptions>>
+  /**
+   * The permission mode last started with in a folder, per agent (only when it differed from the
+   * agent's default), so the new session page offers it again there and nowhere else.
+   */
+  rememberedPermissions?: Record<string, Partial<Record<VendorId, string>>>
+  /**
+   * The folders (as `permissionFolderKey` writes them), newest last, where the last session started
+   * in a worktree of its own, so the new session page turns the worktree on there again. A folder
+   * where one started without is taken out.
+   */
+  rememberedWorktrees?: string[]
   /** Explicitly chosen model IDs, latest first and limited per vendor. */
   recentModels?: Partial<Record<VendorId, string[]>>
   /** Replaces a vendor's default command, for example a full path or a wrapper. */
@@ -246,6 +259,12 @@ export interface AppSettings {
    * this computer, before they are released.
    */
   updateFolder?: string
+  /**
+   * Which releases on GitHub to update to: `latest` takes each new version as soon as it is out (a
+   * pre-release there), the default takes only those marked stable after a day's use. Missing means
+   * stable; only `latest` is stored.
+   */
+  updateChannel?: 'latest'
   /** Install a downloaded update when Oyakata quits. Missing means yes; only `false` is stored. */
   installUpdatesOnQuit?: false
   /** Compact a large Claude Code conversation resting near an hour (see compactsAtRest). Missing means yes; only `false` is stored. */
@@ -254,9 +273,9 @@ export interface AppSettings {
   claudePromptSuggestions?: false
   /**
    * What a message sent while an agent works does (see FollowUps): it waits for the turn to end, or
-   * goes into the running turn where the agent can take one. Missing means each agent's own way.
+   * goes into the running turn where the agent can take one. Missing means into the turn.
    */
-  followUps?: 'queue' | 'steer'
+  followUps?: FollowUps
   /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
   keepAwake?: KeepAwakeMode
   /** Sessions run below normal priority (see lowersAgentPriority). Missing means yes; only `false` is stored. */
@@ -280,6 +299,13 @@ export interface AppSettings {
 export function notificationDelivery(settings: AppSettings | undefined, reason: 'finished' | 'needs-you'): 'system' | 'sound' | 'unread' {
   const choice = reason === 'finished' ? settings?.notifyFinished : settings?.notifyNeedsYou
   return choice === false ? 'unread' : choice === 'sound' ? 'sound' : 'system'
+}
+
+export type UpdateChannel = 'stable' | 'latest'
+
+/** Which releases the app updates to (stable unless latest is chosen). */
+export function updateChannelOf(settings: AppSettings | undefined): UpdateChannel {
+  return settings?.updateChannel === 'latest' ? 'latest' : 'stable'
 }
 
 /** Whether a downloaded update is installed when Oyakata quits (on unless turned off). */
@@ -311,7 +337,7 @@ export const FOLLOW_UP_CHOICES: readonly { id: FollowUps; label: string }[] = [
 ]
 
 export function followUpsOf(settings: AppSettings | undefined): FollowUps {
-  return settings?.followUps ?? 'agent'
+  return settings?.followUps ?? 'steer'
 }
 
 /**
@@ -454,6 +480,11 @@ export function archivesFinishedPullRequests(settings: AppSettings | undefined):
   return settings?.archiveFinishedPullRequests === true
 }
 
+/** Whether the sidebar leaves out sessions in worktrees with no branch checked out (see AppSettings.hideDetachedWorktrees). */
+export function hidesDetachedWorktrees(settings: AppSettings | undefined): boolean {
+  return settings?.hideDetachedWorktrees === true
+}
+
 /** Whether a program in a terminal may put text on the clipboard (see AppSettings.terminalClipboardWrites). */
 export function terminalClipboardWrites(settings: AppSettings | undefined): boolean {
   return settings?.terminalClipboardWrites !== false
@@ -551,8 +582,101 @@ export async function launchToStartAfterReading(
 }
 
 /** The options a new session for this agent starts with, before the user changes them. */
-export function newSessionDefaults(settings: AppSettings | undefined, vendor: VendorId): LaunchOptions {
-  return withoutForbiddenPermission(settings, settings?.newSessionDefaults?.[vendor]) ?? {}
+export function newSessionDefaults(settings: AppSettings | undefined, vendor: VendorId, cwd?: string): LaunchOptions {
+  const base = settings?.newSessionDefaults?.[vendor]
+  const remembered = cwd ? settings?.rememberedPermissions?.[permissionFolderKey(cwd)]?.[vendor] : undefined
+  const launch = remembered && permissionChoices(vendor).some((c) => c.id === remembered) ? { ...base, permission: remembered } : base
+  return withoutForbiddenPermission(settings, launch) ?? {}
+}
+
+/**
+ * The permission mode a new-session page holds after its folder changes from `from` to `to`:
+ * a folder with a remembered mode replaces the page's; with none, a mode picked on the page stays,
+ * but one held only because the folder left had it remembered does not follow. `null` leaves
+ * the page's mode as it is; otherwise the mode to set (unset when the agent's own default applies).
+ */
+export function permissionAfterFolderPick(settings: AppSettings | undefined, vendor: VendorId, from: string | undefined, to: string, held: string | undefined): { permission: string | undefined } | null {
+  const remembered = newSessionDefaults(settings, vendor, to).permission
+  const standard = newSessionDefaults(settings, vendor).permission
+  const fromFolderLeft = !!from && from !== to && held === newSessionDefaults(settings, vendor, from).permission
+  if (remembered === standard && !(fromFolderLeft && held !== standard)) return null
+  return { permission: remembered }
+}
+
+const REMEMBERED_FOLDERS_MAX = 50
+
+/** One key for a folder however its path is written (slashes, a trailing one, case on Windows paths). */
+export function permissionFolderKey(cwd: string): string {
+  const path = cwd.replace(/\\/g, '/').replace(/\/+$/, '')
+  return /^[A-Za-z]:/.test(path) ? path.toLowerCase() : path
+}
+
+/**
+ * Remembers the permission mode a session started with in a folder. A mode equal to the agent's
+ * default for new sessions forgets the folder's, so a changed default reaches it again.
+ */
+export function rememberPermission(state: AppState, vendor: VendorId, cwd: string, permission: string | undefined): AppState {
+  if (!cwd || !hasLaunchOptions(vendor)) return state
+  const key = permissionFolderKey(cwd)
+  const all = { ...state.settings?.rememberedPermissions }
+  const chosen = permission && isValidOptionValue(permission) && permissionChoices(vendor).some((c) => c.id === permission) ? permission : undefined
+  const fallback = state.settings?.newSessionDefaults?.[vendor]?.permission ?? VENDOR_DEFAULT_PERMISSION[vendor]
+  const keep = chosen && chosen !== fallback ? chosen : undefined
+  const { [vendor]: _old, ...others } = all[key] ?? {}
+  if (_old === keep) return state
+  delete all[key]
+  const entry = keep ? { ...others, [vendor]: keep } : others
+  // Newest last; the oldest folders go first.
+  const next = Object.keys(entry).length ? { ...all, [key]: entry } : all
+  const keys = Object.keys(next).slice(-REMEMBERED_FOLDERS_MAX)
+  const trimmed: Record<string, Partial<Record<VendorId, string>>> = Object.fromEntries(keys.map((k) => [k, next[k] as Partial<Record<VendorId, string>>]))
+  const settings = { ...state.settings } as AppSettings
+  if (keys.length) settings.rememberedPermissions = trimmed
+  else delete settings.rememberedPermissions
+  return { ...state, settings }
+}
+
+/** Whether the last session started in this folder was in a worktree of its own. */
+export function worktreeRemembered(settings: AppSettings | undefined, cwd: string | undefined): boolean {
+  return !!cwd && !!settings?.rememberedWorktrees?.includes(permissionFolderKey(cwd))
+}
+
+/** Remembers whether a session started in this folder was in a worktree of its own. */
+export function rememberWorktree(state: AppState, cwd: string, on: boolean): AppState {
+  if (!cwd) return state
+  const key = permissionFolderKey(cwd)
+  const before = state.settings?.rememberedWorktrees ?? []
+  if (before.includes(key) === on && (!on || before[before.length - 1] === key)) return state
+  const kept = before.filter((k) => k !== key)
+  // Newest last; the oldest folders go first.
+  const next = (on ? [...kept, key] : kept).slice(-REMEMBERED_FOLDERS_MAX)
+  const settings = { ...state.settings } as AppSettings
+  if (next.length) settings.rememberedWorktrees = next
+  else delete settings.rememberedWorktrees
+  return { ...state, settings }
+}
+
+/**
+ * Makes the model, effort and permission mode a new session was started with those of the agent's
+ * next new session (Settings → New sessions, where they show and can be changed). The effort goes
+ * with its model: a model picked with no effort leaves none behind from the one before. A session
+ * started with the agent's own mode (none picked) clears the mode. A folder's remembered mode still
+ * comes first (see rememberPermission and newSessionDefaults); this one is for a folder with none.
+ */
+export function rememberStartedOptions(state: AppState, vendor: VendorId, launch: LaunchOptions | undefined): AppState {
+  if (!hasLaunchOptions(vendor)) return state
+  const picked = cleanLaunchOptions(launch)
+  const current = state.settings?.newSessionDefaults?.[vendor]
+  const next: LaunchOptions = { ...current }
+  if (picked?.model) next.model = picked.model
+  else delete next.model
+  if (picked?.effort) next.effort = picked.effort
+  else delete next.effort
+  const permission = picked?.permission && permissionChoices(vendor).some((c) => c.id === picked.permission) ? picked.permission : undefined
+  if (permission) next.permission = permission
+  else delete next.permission
+  if (next.model === current?.model && next.effort === current?.effort && next.permission === current?.permission) return state
+  return setNewSessionDefaults(state, vendor, next)
 }
 
 /**
@@ -577,6 +701,7 @@ export function updateSettings(
     allowSkippingPermissions?: boolean
     agentStatusHooks?: boolean
     installUpdatesOnQuit?: boolean
+    updateChannel?: UpdateChannel
     compactIdleClaude?: boolean
     claudePromptSuggestions?: boolean
     followUps?: FollowUps
@@ -586,6 +711,7 @@ export function updateSettings(
     terminalClipboardWrites?: boolean
     terminalYenBackslash?: boolean
     archiveFinishedPullRequests?: boolean
+    hideDetachedWorktrees?: boolean
     /** Replaces all the chosen keys; empty or missing removes them. */
     shortcutKeys?: ShortcutKeyChoices
     /** Replaces the whole list; empty or missing removes it. */
@@ -699,6 +825,10 @@ export function updateSettings(
     if (patch.installUpdatesOnQuit === false) next.installUpdatesOnQuit = false
     else delete next.installUpdatesOnQuit
   }
+  if ('updateChannel' in patch) {
+    if (patch.updateChannel === 'latest') next.updateChannel = 'latest'
+    else delete next.updateChannel
+  }
   if ('compactIdleClaude' in patch) {
     if (patch.compactIdleClaude === false) next.compactIdleClaude = false
     else delete next.compactIdleClaude
@@ -708,7 +838,7 @@ export function updateSettings(
     else delete next.claudePromptSuggestions
   }
   if ('followUps' in patch) {
-    if (patch.followUps === 'queue' || patch.followUps === 'steer') next.followUps = patch.followUps
+    if (patch.followUps === 'agent' || patch.followUps === 'queue' || patch.followUps === 'steer') next.followUps = patch.followUps
     else delete next.followUps
   }
   if ('lowerAgentPriority' in patch) {
@@ -746,6 +876,10 @@ export function updateSettings(
   if ('archiveFinishedPullRequests' in patch) {
     if (patch.archiveFinishedPullRequests === true) next.archiveFinishedPullRequests = true
     else delete next.archiveFinishedPullRequests
+  }
+  if ('hideDetachedWorktrees' in patch) {
+    if (patch.hideDetachedWorktrees === true) next.hideDetachedWorktrees = true
+    else delete next.hideDetachedWorktrees
   }
   if ('terminalYenBackslash' in patch) {
     if (patch.terminalYenBackslash === true) next.terminalYenBackslash = true
@@ -1000,9 +1134,10 @@ export function parseSettings(raw: unknown): AppSettings {
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
+  if (r.updateChannel === 'latest') settings.updateChannel = 'latest'
   if (r.compactIdleClaude === false) settings.compactIdleClaude = false
   if (r.claudePromptSuggestions === false) settings.claudePromptSuggestions = false
-  if (r.followUps === 'queue' || r.followUps === 'steer') settings.followUps = r.followUps
+  if (r.followUps === 'agent' || r.followUps === 'queue' || r.followUps === 'steer') settings.followUps = r.followUps
   if (r.lowerAgentPriority === false) settings.lowerAgentPriority = false
   if (r.keepProcessorsFree === true) settings.keepProcessorsFree = true
   const shell = cleanCommand(r.shell)
@@ -1026,6 +1161,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
   if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
   if (r.archiveFinishedPullRequests === true) settings.archiveFinishedPullRequests = true
+  if (r.hideDetachedWorktrees === true) settings.hideDetachedWorktrees = true
   const shortcutKeys = validShortcutKeyChoices(r.shortcutKeys)
   if (shortcutKeys) settings.shortcutKeys = shortcutKeys
   const customAgents = validCustomAgents(r.customAgents)
@@ -1043,6 +1179,24 @@ export function parseSettings(raw: unknown): AppSettings {
       if (clean && isVendorId(vendor) && hasLaunchOptions(vendor)) defaults[vendor] = clean
     }
     if (Object.keys(defaults).length) settings.newSessionDefaults = defaults
+  }
+
+  if (r.rememberedPermissions && typeof r.rememberedPermissions === 'object') {
+    const byFolder: Record<string, Partial<Record<VendorId, string>>> = {}
+    for (const [folder, value] of Object.entries(r.rememberedPermissions as Record<string, unknown>).slice(-REMEMBERED_FOLDERS_MAX)) {
+      if (!value || typeof value !== 'object') continue
+      const entry: Partial<Record<VendorId, string>> = {}
+      for (const [vendor, permission] of Object.entries(value as Record<string, unknown>)) {
+        if (isVendorId(vendor) && hasLaunchOptions(vendor) && typeof permission === 'string' && permissionChoices(vendor).some((c) => c.id === permission)) entry[vendor] = permission
+      }
+      if (Object.keys(entry).length) byFolder[folder] = entry
+    }
+    if (Object.keys(byFolder).length) settings.rememberedPermissions = byFolder
+  }
+
+  if (Array.isArray(r.rememberedWorktrees)) {
+    const folders = [...new Set((r.rememberedWorktrees as unknown[]).filter((k): k is string => typeof k === 'string' && k.length > 0 && k.length < 4096))].slice(-REMEMBERED_FOLDERS_MAX)
+    if (folders.length) settings.rememberedWorktrees = folders
   }
 
   if (r.recentModels && typeof r.recentModels === 'object') {

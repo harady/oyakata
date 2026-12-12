@@ -2,8 +2,9 @@ import type { IpcMain } from 'electron'
 import { realpath } from 'node:fs/promises'
 import { archivedWorktreesToRemove, cleanupDays, parseState, repositoryPreference, worktreeToDelete } from '@oyakata/core'
 import { appState } from '../appState'
+import { allowRepoSetup, readRepoSetup } from '../repoSetup'
 import { ending, ptys, starting } from '../mainContext'
-import { viewPullRequest } from '../pullRequests'
+import { mergedPullRequestHeads, viewPullRequest } from '../pullRequests'
 import { isFullPath, isLocalPath } from '../pathChecks'
 import { foundTerminal } from '../sessionHost'
 import { addCleanupRecord, readCleanupRecords } from '../worktreeCleanupLog'
@@ -22,6 +23,10 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     return found.ok ? createWorktreeForPullRequest(folder, found.pullRequest, chosen) : found
   })
   ipcMain.handle('worktree:list', (_e, folder: unknown) => (isFullPath(folder) ? listWorktrees(folder) : null))
+  // The setup command a repository carries (oyakata.yaml), and allowing the one that was shown.
+  ipcMain.handle('worktree:repo-setup', (_e, root: unknown) => (isFullPath(root) ? readRepoSetup(root) : null))
+  ipcMain.handle('worktree:allow-repo-setup', (_e, root: unknown, hash: unknown) =>
+    isFullPath(root) && typeof hash === 'string' ? allowRepoSetup(root, hash) : false)
   ipcMain.handle('worktree:from', (_e, folder: unknown) =>
     isFullPath(folder) ? startingPoints(folder, preferredWorktreeBase) : null,
   )
@@ -69,8 +74,10 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     for (const tree of await cleanupCandidates(days)) {
       const found = await checkArchivedWorktree(tree)
       const shown = { id: tree.id, title: tree.title, branch: tree.branch, path: tree.path }
-      if ('head' in found) ready.push({ ...shown, head: found.head })
-      else kept.push({ ...shown, reason: found.reason })
+      if ('head' in found) {
+        const dropsBranch = (await mergedPullRequestHeads(tree.root, tree.branch).catch((): string[] => [])).includes(found.head)
+        ready.push({ ...shown, head: found.head, ...(dropsBranch ? { dropsBranch } : {}) })
+      } else kept.push({ ...shown, reason: found.reason })
     }
     return { ready, kept }
   }
@@ -83,9 +90,9 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     if (!tree) return false
     const removed = await cleanArchivedWorktree(tree, head, async () => (await cleanupCandidates(days, true)).some((candidate) =>
       candidate.id === id && candidate.root === tree.root && candidate.path === tree.path && candidate.savedPath === tree.savedPath && candidate.branch === tree.branch,
-    ))
-    await addCleanupRecord({ at: Date.now(), title: tree.title || tree.branch, branch: tree.branch, removed })
-    return removed
+    ), (candidate) => mergedPullRequestHeads(candidate.root, candidate.branch))
+    await addCleanupRecord({ at: Date.now(), title: tree.title || tree.branch, branch: tree.branch, removed: removed.removed, ...(removed.branchDeleted ? { branchDeleted: true } : {}) })
+    return removed.removed
   })
   ipcMain.handle('worktree:has-changes', (_e, root: unknown, path: unknown) => {
     if (!isLocalPath(root) || !isLocalPath(path)) return false
