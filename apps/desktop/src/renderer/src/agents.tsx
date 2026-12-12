@@ -18,6 +18,7 @@ import {
   offeredPermissionChoices,
   permissionChoices,
   sameLaunchOptions,
+  speedChoices,
   vendorById,
   vendorProgram,
   type AgentDefaults,
@@ -279,6 +280,8 @@ export function SessionOptionsChips(props: {
   // A model the lists do not name (one the agent switched to itself) goes by the name the agent gives it.
   const shownModel = !modelId ? t('Default model') : findModel(models, modelId) ? modelName(models, modelId) : (info?.model === modelId && info.modelName) || modelId
   const fast = hasFastMode(session.vendor) && (launch.fast ?? info?.fast ?? false)
+  // Codex: the speed tier chosen, by the name the model's own list gives it ("Fast").
+  const speedName = launch.speed ? t(speedChoices(models, modelId).find((s) => s.id === launch.speed)?.label ?? launch.speed) : undefined
   const permissionDefault = defaultPermissionName(session.vendor, defaults)
   const serverRunning = running && usesCodexAppServer(session)
   const [snapshot, setSnapshot] = useState<AgentInfo | null>(null)
@@ -317,7 +320,7 @@ export function SessionOptionsChips(props: {
       {(info?.context || contextRequest > 0) && <ContextChip session={session} context={info?.context} openRequest={contextRequest} />}
       <ChipMenu
         className="model-chip"
-        label={[shownModel, effort, fast ? t('Fast') : null].filter(Boolean).join(' · ')}
+        label={[shownModel, effort, fast ? t('Fast') : null, speedName ?? null].filter(Boolean).join(' · ')}
         title={t('Model and effort')}
         onOpen={reread}
         openRequest={modelRequest}
@@ -765,11 +768,14 @@ function ModelMenu(props: {
     // Another model may not take the same effort levels; keep the effort only when it does.
     const next = effortModel(session.vendor, all, model, defaults?.model)
     const keepEffort = launch.effort && effortChoices(session.vendor, next).includes(launch.effort)
-    if (!apply({ ...launch, model, effort: keepEffort ? launch.effort : undefined })) return
+    // Likewise the speed tier, when the other model does not offer it.
+    const keepSpeed = launch.speed && speedChoices(all, model ?? defaults?.model).some((s) => s.id === launch.speed)
+    if (!apply({ ...launch, model, effort: keepEffort ? launch.effort : undefined, speed: keepSpeed ? launch.speed : undefined })) return
     if (model && all.some((choice) => choice.id === model)) window.oyakata.rememberModel(session.vendor, model)
     close()
   }
   const fast = launch.fast ?? props.info?.fast ?? false
+  const speeds = speedChoices(all, launch.model ?? defaults?.model)
   return (
     <MenuList>
       {recent.length > 0 && (
@@ -887,6 +893,17 @@ function ModelMenu(props: {
           onPick={() => apply({ ...launch, fast: !fast }) && close()}
           onHover={() => setSub(null)}
         />
+      )}
+      {speeds.length > 0 && (
+        <div role="group" aria-label={t('Speed')}>
+          <hr />
+          <p className="menu-note" aria-hidden="true">{t('Speed')}</p>
+          <MenuItem label={t('Standard')} checked={!launch.speed} onPick={() => apply({ ...launch, speed: undefined }) && close()} onHover={() => setSub(null)} />
+          {speeds.map((s) => (
+            <MenuItem key={s.id} label={t(s.label)} detail={s.detail} checked={launch.speed === s.id}
+              onPick={() => apply({ ...launch, speed: s.id }) && close()} onHover={() => setSub(null)} />
+          ))}
+        </div>
       )}
       <RestartNote session={session} running={props.running} />
     </MenuList>

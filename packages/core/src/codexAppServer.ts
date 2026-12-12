@@ -448,7 +448,10 @@ const PRESETS: Record<string, { sandbox: string; approvalPolicy: string }> = {
 export function codexThreadOptions(cwd: string, options: LaunchOptions | undefined): Record<string, unknown> {
   const params: Record<string, unknown> = { cwd }
   if (options?.model) params.model = options.model
-  if (options?.effort) params.config = { model_reasoning_effort: options.effort }
+  const config: Record<string, string> = {}
+  if (options?.effort) config.model_reasoning_effort = options.effort
+  if (options?.speed) config.service_tier = options.speed
+  if (Object.keys(config).length) params.config = config
   const preset = options?.permission ? PRESETS[options.permission] : undefined
   if (preset) Object.assign(params, preset)
   return params
