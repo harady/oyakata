@@ -32,10 +32,11 @@ import {
   type SessionView,
   type VendorId,
 } from '@oyakata/core'
-import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck } from './agents'
+import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAgentUpdate } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
 import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { t } from './i18n'
+import { useSendWithModifierEnter } from './sendKeyChoice'
 import type { WorktreeList } from '../../shared/api'
 
 export interface DraftWorktreeAttempt {
@@ -221,11 +222,15 @@ export function NewSessionPage(props: {
     setQueued(null)
     start(queued)
   })
+  const modifierSends = useSendWithModifierEnter()
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // Enter while composing Japanese (or any IME) confirms the conversion; it must not start.
     if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return
+    // With Ctrl+Enter (Cmd+Enter on macOS) sending, Enter alone is a new line, and Ctrl+Alt+Enter
+    // starts the other view, as Ctrl+Enter does otherwise.
+    if (modifierSends && !commandKey(e)) return
     e.preventDefault()
-    start(commandKey(e) && chat ? alternateView : primaryView)
+    start(chat && (modifierSends ? e.altKey : commandKey(e)) ? alternateView : primaryView)
   }
   // A screenshot or a copied file pasted into the box is attached, not pasted as text.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -392,13 +397,13 @@ export function NewSessionPage(props: {
             title={ready ? undefined : t('Choose a folder first')}
             onClick={() => start(primaryView)}
           >
-            {starting && worktree ? t('Creating a worktree…') : chat ? viewLabel(primaryView) : t('Start')} {!starting && <kbd>↵</kbd>}
+            {starting && worktree ? t('Creating a worktree…') : chat ? viewLabel(primaryView) : t('Start')} {!starting && <kbd>{modifierSends ? keysForPlatform('Ctrl+↵') : '↵'}</kbd>}
           </button>
         </div>
         <div className="new-foot">
           {chat ? (
             <button className="link-button" disabled={!ready || starting} onClick={() => start(alternateView)}>
-              {viewLabel(alternateView)} <kbd>{keysForPlatform('Ctrl+↵')}</kbd>
+              {viewLabel(alternateView)} <kbd>{keysForPlatform(modifierSends ? 'Ctrl+Alt+↵' : 'Ctrl+↵')}</kbd>
             </button>
           ) : (
             <span />
@@ -765,15 +770,7 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
   useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, true, reread)
   const v = vendorById(props.vendor)
   const readiness = check?.readiness
-  const [updateVersion, setUpdateVersion] = useState<string | null>(null)
-  useEffect(() => {
-    if (props.vendor !== 'antigravity' || check?.installed !== true) return
-    let live = true
-    void window.oyakata.antigravityUpdate().catch(() => null).then((version) => {
-      if (live) setUpdateVersion(version)
-    })
-    return () => { live = false }
-  }, [props.vendor, props.command, check?.installed])
+  const updateVersion = useAgentUpdate(props.vendor, props.command, check?.installed)
   // Back in the window after signing in in a terminal: asked again, at most every 10 seconds.
   const lastAsked = useRef(0)
   const { checking, onCheckAgain } = props
@@ -809,7 +806,7 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
   if (!hasLaunchOptions(props.vendor) || !readiness || check?.notRun) return null
   const update = updateVersion && check?.installed && (
     <>
-      {t('Antigravity {version} is available.', { version: updateVersion })}{' '}
+      {t('{agent} {version} is available.', { agent: vendorProgram(props.vendor), version: updateVersion })}{' '}
       <button type="button" className="mini" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={() => props.onSetup('update')}>
         {t('Update')}
       </button>

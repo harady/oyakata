@@ -55,6 +55,11 @@ function stateFrom(state: string): CheckState | null {
   return null
 }
 
+/** A check's state from what GitHub calls it (a conclusion, or a commit status's state); null when it is not one. */
+export function checkStateOf(state: unknown): CheckState | null {
+  return typeof state === 'string' ? stateFrom(state) : null
+}
+
 /** How the checks stand, at a glance: failing, running, passed (all done, none failing), or none. */
 export type ChecksMark = 'fail' | 'pending' | 'pass' | null
 

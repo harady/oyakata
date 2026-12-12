@@ -9,6 +9,13 @@ export function registerBrowserIpc(ipcMain: IpcMain): void {
     const png = await picturePart(webContentsId, rect)
     return png ? saveAttachment(app.getPath('userData'), new Uint8Array(png), 'image/png') : null
   })
+  // A picture of a page as shown, to draw on: given back, not saved, so drawing leaves nothing behind
+  // (what is kept is the picture with the drawing, saved as a note's).
+  ipcMain.handle('browser:picture-page', async (_e, webContentsId: unknown, size: unknown) => {
+    const s = (size && typeof size === 'object' ? size : {}) as Record<string, unknown>
+    const png = await picturePart(webContentsId, { x: 0, y: 0, width: s.width, height: s.height })
+    return png ? `data:image/png;base64,${png.toString('base64')}` : null
+  })
   ipcMain.handle('browser:downloads', (e, guestId: unknown) => browserDownloads(e.sender, guestId))
   ipcMain.handle('browser:download-action', (e, guestId: unknown, id: unknown, action: unknown) => actOnBrowserDownload(e.sender, guestId, id, action))
   ipcMain.handle('browser:clear-site-data', (e, guestId: unknown, origin: unknown, cookies: unknown) => clearBrowserSiteData(e.sender, guestId, origin, cookies))

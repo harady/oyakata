@@ -20,7 +20,7 @@ The app's shortcuts, as the app lists them. The same list drives the key handlin
 | --- | --- |
 | Ctrl+N | New session |
 | Ctrl+T | Open a terminal in the session's folder. In the browser: new browser tab |
-| Ctrl+Shift+T | Reopen the last closed browser page |
+| Ctrl+Shift+T | Reopen the last closed tab |
 | Ctrl+J | Jump to a session |
 | Ctrl+P | Find a file of the session and open it |
 | Ctrl+W | Close the tab (the session keeps running). On a New session page: close the page without starting it |
@@ -74,7 +74,7 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 | Ctrl+Shift+M | Choose the permission mode (on a Markdown file: toggle its preview) |
 | Enter | Send |
 | Shift+Enter | New line |
-| Ctrl+Enter or Cmd+Enter | Use the other send action while working (queue, steer, or interrupt and send) |
+| Ctrl+Enter or Cmd+Enter | Use the other send action while working (queue, steer, or interrupt and send). With **Send messages with** on, Ctrl+Enter sends and Enter starts a new line, and Ctrl+Alt+Enter is the other send action |
 | Ctrl+Shift+Enter or Cmd+Shift+Enter | Send the queued messages now while the agent works, or interrupt and send if it takes one turn at a time |
 | Up | On the first line, take the last queued message back; in an empty box with none queued, bring back the previous prompt |
 | Esc | Stop the agent |

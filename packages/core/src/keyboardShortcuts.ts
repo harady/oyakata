@@ -89,7 +89,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'newSession', keys: 'Ctrl+N', label: 'New session', group: 'Sessions and tabs' },
   { id: 'newTerminalTab', keys: 'Ctrl+T', label: 'Open terminal here', group: 'Sessions and tabs' },
   { keys: 'Ctrl+T', label: 'New browser tab (in the browser)', group: 'Sessions and tabs' },
-  { id: 'reopenClosedPage', keys: 'Ctrl+Shift+T', label: 'Reopen the last closed browser page', group: 'Sessions and tabs' },
+  { id: 'reopenClosedPage', keys: 'Ctrl+Shift+T', label: 'Reopen the last closed tab', group: 'Sessions and tabs' },
   { id: 'jump', keys: 'Ctrl+J', label: 'Jump to a session', group: 'Sessions and tabs' },
   { id: 'quickOpen', keys: 'Ctrl+P', label: 'Find a file of the session and open it', group: 'Sessions and tabs' },
   { id: 'closeTab', keys: 'Ctrl+W', label: 'Close tab (the session keeps running)', group: 'Sessions and tabs' },

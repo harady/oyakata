@@ -177,14 +177,15 @@ export function ChatView(props: {
   // A file attached from a file's menu (the file tree, a path a terminal printed).
   useEffect(() => {
     const onAttach = (e: Event) => {
-      const { sessionId, paths } = (e as CustomEvent<{ sessionId: string; paths: string[] }>).detail
+      const { sessionId, paths, files } = (e as CustomEvent<{ sessionId: string; paths?: string[]; files?: File[] }>).detail
       if (sessionId !== session.id) return
-      addPaths(paths)
+      if (paths) addPaths(paths)
+      if (files) addFiles(files)
       document.querySelector<HTMLTextAreaElement>(`.chat[data-session-id="${CSS.escape(session.id)}"] .composer-box textarea`)?.focus()
     }
     window.addEventListener(ATTACH_EVENT, onAttach)
     return () => window.removeEventListener(ATTACH_EVENT, onAttach)
-  }, [session.id, addPaths])
+  }, [session.id, addPaths, addFiles])
 
   // A turn seen working here stays open once it ends, folding only when the next one starts:
   // its reply may be being read, and folding it then took the text away mid-sentence. One that

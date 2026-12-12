@@ -271,6 +271,21 @@ try {
   }
   await page.keyboard.press('Escape')
   check('restoring all agents also restores pagination', await until(page, async () => (await rows.count()) === 30))
+  const ungroupedRows = await rows.count()
+  // Grouped by folder: a heading for each folder, its conversations under it, shown or folded.
+  await options.click()
+  await historyOptions.getByRole('menuitemradio', { name: 'Folder' }).click()
+  const folderHeads = side.locator('.history-group-head[title]') // a folder heading carries its path; the scheduled-tasks heading does not
+  const appHead = folderHeads.filter({ hasText: 'app' }).first()
+  check('grouped by folder, each folder has a heading', await until(page, async () => (await folderHeads.count()) >= 1 && (await appHead.getAttribute('aria-expanded')) === 'true'))
+  const before = await rows.count()
+  await appHead.click()
+  check('a folder heading folds its conversations away', await until(page, async () => (await appHead.getAttribute('aria-expanded')) === 'false' && (await rows.count()) < before))
+  await appHead.click()
+  check('and shows them again', await until(page, async () => (await rows.count()) === before))
+  await options.click()
+  await historyOptions.getByRole('menuitemradio', { name: 'None' }).click()
+  check('ungrouped, the headings are gone', await until(page, async () => (await folderHeads.count()) === 0 && (await rows.count()) === ungroupedRows))
   await search.fill('Archived example 35')
   check('search reads further than the first page', await until(page, async () => (await titles()).join('|') === 'Archived example 35'))
   await search.fill('slow query')
@@ -326,6 +341,51 @@ try {
   check('an oversized final record keeps its readable tail within the display limit',
     bigTail?.includes(tailMarker) && bigTail.length <= 256 * 1024)
   await page.keyboard.press('Escape')
+
+  // A Claude Code conversation goes to the Trash from its menu, after asking, with the folder Claude Code keeps beside it; one a session of the app holds is not offered.
+  const heldHead = rows.filter({ hasText: 'Held by a session already' }).locator('.history-head')
+  await heldHead.press('Shift+F10')
+  await copyMenu.getByRole('menuitem', { name: 'Copy conversation ID' }).waitFor()
+  check('a conversation a session of the app holds cannot be deleted', !(await copyMenu.getByRole('menuitem', { name: 'Move conversation to Trash…' }).count()))
+  await page.keyboard.press('Escape')
+  const bigRow = rows.filter({ hasText: 'Parser rewrite' })
+  const bigBeside = bigFile.replace(/\.jsonl$/, '')
+  mkdirSync(join(bigBeside, 'subagents'), { recursive: true })
+  writeFileSync(join(bigBeside, 'subagents', 'agent-a1.jsonl'), '{}\n')
+  await bigHead.press('Shift+F10')
+  await copyMenu.getByRole('menuitem', { name: 'Move conversation to Trash…' }).click()
+  const deleteDialog = page.getByRole('dialog', { name: 'Move this conversation to the Trash?' })
+  check('removing asks first, and says it goes to the Trash', await until(page, async () => await deleteDialog.isVisible() &&
+    (await deleteDialog.innerText()).includes('Parser rewrite') && (await deleteDialog.innerText()).includes('moved to the Trash') && !(await deleteDialog.innerText()).includes('cannot be undone')))
+  await shot('history-5-delete.png')
+  await deleteDialog.getByRole('button', { name: 'Cancel' }).click()
+  check('cancelling keeps the conversation and its file', !(await deleteDialog.isVisible()) && existsSync(bigFile) && (await bigRow.count()) === 1)
+  await bigHead.press('Shift+F10')
+  await copyMenu.getByRole('menuitem', { name: 'Move conversation to Trash…' }).click()
+  // Not every computer has a Trash: a test runner running as a service is refused it. Asked of the
+  // app's own process with a throwaway file, so a refusal here is told apart from a fault in the app.
+  const probe = join(userData, 'trash-probe.txt')
+  writeFileSync(probe, 'x')
+  const refusal = await electronApp.evaluate(({ shell }, p) => shell.trashItem(p).then(() => '', (e) => String(e?.message ?? e)), probe)
+  console.log(refusal ? `note: this computer refuses the Trash: ${refusal}` : 'note: this computer has a Trash')
+  await deleteDialog.getByRole('button', { name: 'Move to Trash', exact: true }).click()
+  if (refusal) {
+    check('without a Trash, the conversation and what is beside it stay, and it says so', await until(page, async () =>
+      (await deleteDialog.getByRole('alert').count()) === 1) && existsSync(bigFile) && existsSync(bigBeside) && (await bigRow.count()) === 1)
+    await deleteDialog.getByRole('button', { name: 'Cancel' }).click()
+  } else {
+    check('moving it to the Trash takes its file, the folder beside it and its row', await until(page, async () => !existsSync(bigFile) && !existsSync(bigBeside) && (await bigRow.count()) === 0 && !(await deleteDialog.isVisible())))
+  }
+
+  // Codex deletes its own conversations, for good: the menu and the question say so (cancelled here, so no Codex runs).
+  const darkHead = rows.filter({ hasText: 'dark mode' }).first().locator('.history-head')
+  await darkHead.press('Shift+F10')
+  await copyMenu.getByRole('menuitem', { name: 'Delete conversation permanently…' }).click()
+  const codexDialog = page.getByRole('dialog', { name: 'Delete this conversation permanently?' })
+  check('a Codex conversation asks before Codex deletes it, and says it cannot be undone', await until(page, async () => await codexDialog.isVisible() &&
+    (await codexDialog.innerText()).includes('cannot be undone')))
+  await codexDialog.getByRole('button', { name: 'Cancel' }).click()
+  check('cancelling keeps the Codex conversation and its file', !(await codexDialog.isVisible()) && existsSync(codexPath(ids.dark)))
 
   // A row opens to its details, and resumes it.
   await readmeRow.locator('.history-head').click()

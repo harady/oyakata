@@ -30,9 +30,10 @@ import {
   sessionOfConversation,
   type PastConversation,
   type OpenChangeRequest,
-  closedBrowserPages,
+  closedTabs,
   forgetClosedPages,
-  rememberClosedPages,
+  rememberClosedTabs,
+  type ClosedTab,
   isWebTab,
   isScheduledTab,
   SCHEDULED_TAB,
@@ -132,6 +133,7 @@ import {
   recentFolders,
   updateDraft,
   followUpsOf,
+  sendsWithModifierEnter,
   vendorById,
   sessionsInLayout,
   focusedPaneOf,
@@ -179,6 +181,7 @@ import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
+import { setSendWithModifierEnter } from './sendKeyChoice'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
 import { canStopCommandPreview, closeFileTabs, countBadge, removeQuestion, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
@@ -398,6 +401,8 @@ export function App() {
   // Every chat's message box reads it there.
   const followUps = followUpsOf(state?.settings)
   useEffect(() => setFollowUps(followUps), [followUps])
+  const sendWithModifier = sendsWithModifierEnter(state?.settings)
+  useEffect(() => setSendWithModifierEnter(sendWithModifier), [sendWithModifier])
   const editorFont = cleanFontFamily(state?.settings?.editorFontFamily) ?? terminalLook(state?.settings).fontFamily
   const editorWrap = editorWordWrap(state?.settings)
   const editorMinimap = state?.settings?.editorMinimap === true
@@ -424,15 +429,20 @@ export function App() {
     window.oyakata.setBadge(unread, unread ? countBadge(unread) : null, t('{n} unread', { n: unread }))
   }, [unread])
 
-  // The browser pages whose tab was closed, to open again (Ctrl+Shift+T). Kept in memory only: not saved.
-  const closedPages = useRef<{ seen: BrowserPage[] | undefined; list: string[] }>({ seen: undefined, list: [] })
+  // The tabs closed (a session, a file, a terminal, a page), to open again (Ctrl+Shift+T). Kept in
+  // memory only: not saved. A tab is closed when it is in none of the layouts any more.
+  const closedPages = useRef<{ seen: string[] | undefined; pages: BrowserPage[] | undefined; list: ClosedTab[] }>({ seen: undefined, pages: undefined, list: [] })
   const browserPagesNow = state?.browserPages
+  const workbenchesNow = state?.workbenches
   useEffect(() => {
+    if (!workbenchesNow) return
     const kept = closedPages.current
-    const closed = closedBrowserPages(kept.seen, browserPagesNow)
-    if (closed.length) kept.list = rememberClosedPages(kept.list, closed)
-    kept.seen = browserPagesNow
-  }, [browserPagesNow])
+    const tabs = [...new Set(workbenchesNow.flatMap((w) => panesOf(w.layout).flatMap(tabsOf)))]
+    const closed = closedTabs(kept.seen, tabs, kept.pages)
+    if (closed.length) kept.list = rememberClosedTabs(kept.list, closed)
+    kept.seen = tabs
+    kept.pages = browserPagesNow
+  }, [workbenchesNow, browserPagesNow])
   useEffect(() => {
     setWorktreeAttempts((current) => {
       if (!current.size) return current
@@ -1438,10 +1448,19 @@ export function App() {
       : shownSession?.cwd && !shownSession.draft && !folderGone(shownSession)
       ? () => paneProps.onOpenShell(focusedId, shownSession.id)
       : undefined,
-    // The page closed last comes back as a tab of the pane in use (nothing happens when none was closed).
+    // The tab closed last comes back (a page, a file or a session, in the pane in use; a session that
+    // is gone, archived or shown again already is passed over). Nothing happens when none was closed.
     reopenClosedPage: () => {
-      const url = closedPages.current.list.pop()
-      if (url) openPage(url)
+      const list = closedPages.current.list
+      while (list.length) {
+        const tab = list.pop()!
+        if (tab.url) return openPage(tab.url)
+        if (isFileTab(tab.id)) return openFileTab(fileTabPath(tab.id), true)
+        if (isHtmlPreviewTab(tab.id)) return previewHtmlBeside(htmlPreviewPath(tab.id))
+        if (isScheduledTab(tab.id)) return openScheduled()
+        const session = state.sessions.find((s) => s.id === tab.id)
+        if (session && !session.draft && !session.archived && !state.workbenches.some((w) => paneHolding(w.layout, tab.id))) return showSessionRef.current(tab.id)
+      }
     },
     jump: () => setOverlay('jump'),
     sideQuestion: shownSession && !shownSession.draft ? () => askAside(shownSession.id) : undefined,

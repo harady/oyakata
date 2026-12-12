@@ -1,7 +1,7 @@
 import type { IpcMain } from 'electron'
 import { homedir } from 'node:os'
-import { cleanCommand, hasLaunchOptions, vendorCommand, type VendorId } from '@oyakata/core'
-import { antigravityUpdate } from '../agyUpdate'
+import { cleanCommand, hasLaunchOptions, offersUpdate, vendorCommand, type VendorId } from '@oyakata/core'
+import { agentUpdate } from '../cliUpdate'
 import { savedSettings } from '../appState'
 import { checkAgent, defaultPermission, findCommands } from '../agentCheck'
 import { isTestRun } from '../hiddenRun'
@@ -10,7 +10,8 @@ import { noteUsage } from '../telemetry'
 import { refreshWindowsPath } from '../windowsPath'
 
 export function registerAgentCheckIpc(ipcMain: IpcMain): void {
-  ipcMain.handle('agent:antigravity-update', () => antigravityUpdate(vendorCommand(savedSettings(), 'antigravity')))
+  // A newer release of an agent's program than the installed one, as its version: asked by the screens that show it.
+  ipcMain.handle('agent:update', (_e, vendor: VendorId) => (typeof vendor === 'string' && offersUpdate(vendor) ? agentUpdate(vendor, vendorCommand(savedSettings(), vendor)) : null))
   // Which of the other agents' programs are here, all looked for at once.
   ipcMain.handle('agent:find', (_e, commands: unknown, force: unknown) => findCommands(Array.isArray(commands) ? commands.slice(0, 64) : [], force === true))
   ipcMain.handle('agent:check', async (_e, vendor: VendorId, command: unknown, force: boolean, cwd: unknown, light: unknown) => {

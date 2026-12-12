@@ -37,10 +37,12 @@ import {
 import * as terminals from './terminalPool'
 import { PaneTabStrip, sharedTitlePrefixes } from './paneTabStrip'
 import { SessionOptionsChips } from './agents'
+import { PaneLocation } from './paneLocation'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark } from './agentMark'
 import { BrowserBar, BrowserDownloadShelf, BrowserSlot, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, togglePagePick, type PageNotesActions } from './pageNotes'
+import { PageDrawing, startPageDrawing } from './pageDrawing'
 import { TerminalSearch } from './terminalSearch'
 import { t } from './i18n'
 import { ChatView, type RewindRequest } from './chat'
@@ -877,10 +879,12 @@ export function Pane(props: {
                 onVisitAddress={props.onVisitBrowserAddress}
                 onNewTab={() => props.onNewBrowserTab(props.paneId)}
                 onAnnotate={() => void togglePagePick(webTabPage(shownPage), props.pageNotes.add)}
+                onDraw={() => void startPageDrawing(webTabPage(shownPage))}
                 tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />}
               />
               <BrowserDownloadShelf pageId={webTabPage(shownPage)} />
               <PageNotesTray pageId={webTabPage(shownPage)} notes={props.pageNotes} />
+              <PageDrawing pageId={webTabPage(shownPage)} add={props.pageNotes.add} />
               <BrowserSlot pageId={webTabPage(shownPage)} />
             </div>
           ) : props.shownScheduled ? (
@@ -1014,15 +1018,18 @@ export function Pane(props: {
               />}
             </div>
           )}
-          {!isDraft && !gone && hasLaunchOptions(session.vendor) && (
+          {!isDraft && !gone && session.vendor !== 'shell' && (
             <footer className="pane-foot">
-              <SessionOptionsChips
-                session={session}
-                status={props.status}
-                command={props.commandFor(session.vendor)}
-                recentModels={props.recentModels?.[session.vendor]}
-                onApply={(launch, restart, permissionChosen) => props.onApplyOptions(session, launch, restart, permissionChosen)}
-              />
+              <PaneLocation folder={session.cwd} busy={props.status === 'working'} focused={props.focused} />
+              {hasLaunchOptions(session.vendor) && (
+                <SessionOptionsChips
+                  session={session}
+                  status={props.status}
+                  command={props.commandFor(session.vendor)}
+                  recentModels={props.recentModels?.[session.vendor]}
+                  onApply={(launch, restart, permissionChosen) => props.onApplyOptions(session, launch, restart, permissionChosen)}
+                />
+              )}
             </footer>
           )}
         </>
