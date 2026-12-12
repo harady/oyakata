@@ -1678,6 +1678,16 @@ button.check-name:hover { text-decoration: underline; }
 .page-note textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; padding: 4px 7px; font: inherit; font-size: 12px; resize: vertical; }
 .page-note textarea:focus { outline: none; border-color: var(--focus); }
 .page-notes .notes-bar { margin: 6px 8px; }
+/* A picture of a page laid over it to draw on (pageDrawing.tsx): over the page's layer, under menus. */
+.page-drawing { position: fixed; z-index: 30; overflow: hidden; background: var(--panel); outline: 2px solid var(--accent); outline-offset: -2px; }
+.page-drawing:focus { outline: 2px solid var(--accent); }
+.page-drawing-picture { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; pointer-events: none; }
+.page-drawing canvas { position: absolute; inset: 0; cursor: crosshair; touch-action: none; }
+.page-drawing-bar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; max-width: calc(100% - 16px); padding: 4px 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px var(--shadow); font-size: 12px; }
+.page-drawing-bar .mini.on { background: var(--run-soft); color: var(--run); }
+.page-drawing-bar button { flex: none; white-space: nowrap; }
+.page-drawing-bar .primary { padding: 3px 10px; }
+.page-drawing-hint { color: var(--muted); padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 .change-images { display: flex; gap: 8px; padding: 8px; }
 .change-images figure { flex: 1; min-width: 0; margin: 0; }

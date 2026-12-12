@@ -878,6 +878,8 @@ export interface OyakataApi {
   onDraftAttachmentsChanged(listener: (sessionId: string, closed: boolean) => void): () => void
   /** A picture of a part of a page of the app's browser (its <webview>'s contents ID, where the part is in its view), saved: where, or null. */
   picturePagePart(webContentsId: number, rect: { x: number; y: number; width: number; height: number }): Promise<string | null>
+  /** A picture of a page of the app's browser as shown (its view's width and height), as a PNG data URL, not saved; or null. */
+  picturePage(webContentsId: number, size: { width: number; height: number }): Promise<string | null>
   /** The name other Claude Code sessions send messages to for a conversation, or null when it is not running. */
   messageName(vendorSessionId: string): Promise<string | null>
   /** Starts showing a Claude Code conversation as a chat. Entries arrive through onChatEntries. */

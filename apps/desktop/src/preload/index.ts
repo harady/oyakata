@@ -190,6 +190,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('draft-attachments:changed', listener)
   },
   picturePagePart: (webContentsId, rect) => ipcRenderer.invoke('browser:picture-part', webContentsId, rect),
+  picturePage: (webContentsId, size) => ipcRenderer.invoke('browser:picture-page', webContentsId, size),
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
   openFile: (path, cwd, how, at) => ipcRenderer.invoke('file:open', path, cwd, how, at),
   sessionPdfUrl: (path, cwd) => ipcRenderer.invoke('file:pdf', path, cwd),
