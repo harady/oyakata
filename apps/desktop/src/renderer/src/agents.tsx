@@ -60,10 +60,14 @@ export function useAgentInfo(sessionId: string): AgentInfo | undefined {
 /** How long after a check that gave no answer in time it is asked again. */
 const AGAIN_AFTER_TIMEOUT_MS = 3 * 60_000
 
+/** How long a screen has to stay open before the newer release is asked, so starting a session at once never waits for it. */
+const UPDATE_ASK_AFTER_MS = 2500
+
 /**
  * The newer release of an agent's program than the installed one, as its version: asked once for
- * each time a screen that shows the agent opens (and kept for hours by the app), and only for a
- * program that is installed.
+ * each time a screen that shows the agent has stayed open a moment (and kept for hours by the app),
+ * and only for a program that is installed. Asking runs the program to read its version, which
+ * would slow the start of a session started right away.
  */
 export function useAgentUpdate(vendor: VendorId, command: string, installed: boolean | null | undefined): string | null {
   const [version, setVersion] = useState<string | null>(null)
@@ -71,10 +75,12 @@ export function useAgentUpdate(vendor: VendorId, command: string, installed: boo
     setVersion(null)
     if (!offersUpdate(vendor) || installed !== true) return
     let live = true
-    void window.oyakata.agentUpdate(vendor).catch(() => null).then((found) => {
-      if (live) setVersion(found)
-    })
-    return () => { live = false }
+    const timer = setTimeout(() => {
+      void window.oyakata.agentUpdate(vendor).catch(() => null).then((found) => {
+        if (live) setVersion(found)
+      })
+    }, UPDATE_ASK_AFTER_MS)
+    return () => { live = false; clearTimeout(timer) }
   }, [vendor, command, installed])
   return version
 }
