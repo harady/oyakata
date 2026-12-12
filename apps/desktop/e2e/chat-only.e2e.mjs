@@ -736,6 +736,9 @@ try {
   check('its page is a file in the app data', figureFiles.length === 1 && /^Sizes-[0-9a-f]{12}\.html$/.test(figureFiles[0]), figureFiles.join(','))
   await visual.getByRole('button', { name: 'Open in a new tab' }).click()
   check('asking again shows the same tab, not another', await until(async () => (await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).count()) === 1))
+  // Closing its tab closes the pane it was in, leaving the chat alone as the rest of the run expects.
+  await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).click({ button: 'middle' })
+  check('closing the preview tab leaves the chat alone', await until(async () => (await page.locator('.tab.file-tab').count()) === 0 && (await page.locator('.pane').count()) === 1), String(await page.locator('.pane').count()))
   await turnEnded()
   await box.fill('after the figure')
   await box.press('Enter')
