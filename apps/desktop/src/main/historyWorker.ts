@@ -407,6 +407,29 @@ async function pastTranscript(file: unknown, vendor: unknown): Promise<PastTrans
   }
 }
 
+/**
+ * The conversation to remove, when this worker listed its file (never a path from a window that it
+ * did not list). Only the single-file records of Claude Code and Codex: the other agents keep theirs
+ * in places shared with other conversations. The window's process does the removing (the trash, or
+ * the agent's own command); the worker forgets the file afterwards.
+ */
+async function removableConversation(file: unknown, vendor: unknown): Promise<{ target: { file: string; vendor: HistoryVendor } | null }> {
+  if (typeof file !== 'string') return { target: null }
+  const listed = listedFiles.get(file)
+  if (!listed || listed.vendor !== vendor || (vendor !== 'claude' && vendor !== 'codex') || !file.endsWith('.jsonl')) return { target: null }
+  return { target: { file, vendor } }
+}
+
+function forgetConversation(file: unknown): { forgotten: true } {
+  if (typeof file === 'string') {
+    listedFiles.delete(file)
+    read.delete(file)
+    readOther.delete(file)
+    last = null
+  }
+  return { forgotten: true }
+}
+
 // Serialize list requests so they can share the cache safely. Already listed details can be
 // read while a larger list is in progress.
 let listQueue = Promise.resolve()
@@ -420,6 +443,14 @@ port.on('message', ({ id, request }: { id: number; request: HistoryRequest }) =>
   }
   if (request.kind === 'launch-parent') {
     void launchParentOf(request.vendorSessionId).then((launchParent) => respond({ launchParent }), fail)
+    return
+  }
+  if (request.kind === 'removable') {
+    void removableConversation(request.file, request.vendor).then(respond, fail)
+    return
+  }
+  if (request.kind === 'forget') {
+    respond(forgetConversation(request.file))
     return
   }
   if (request.kind === 'transcript') {
