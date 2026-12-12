@@ -101,7 +101,12 @@ export async function pastConversationDetails(file: unknown, vendor: unknown): P
 export async function deletePastConversation(file: unknown, vendor: unknown, remove: (target: { file: string; vendor: HistoryVendor }) => Promise<boolean>): Promise<boolean> {
   const result = await ask({ kind: 'removable', file, vendor })
   const target = result && 'target' in result ? result.target : null
-  if (!target || !(await remove(target).catch(() => false))) return false
+  if (!target) return false
+  const removed = await remove(target).catch((err) => {
+    console.warn('Removing a conversation failed:', err instanceof Error ? err.message : err)
+    return false
+  })
+  if (!removed) return false
   await ask({ kind: 'forget', file: target.file })
   return true
 }

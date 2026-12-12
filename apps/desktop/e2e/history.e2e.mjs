@@ -362,8 +362,20 @@ try {
   check('cancelling keeps the conversation and its file', !(await deleteDialog.isVisible()) && existsSync(bigFile) && (await bigRow.count()) === 1)
   await bigHead.press('Shift+F10')
   await copyMenu.getByRole('menuitem', { name: 'Move conversation to Trash…' }).click()
+  // Not every computer has a Trash: a test runner running as a service is refused it. Asked of the
+  // app's own process with a throwaway file, so a refusal here is told apart from a fault in the app.
+  const probe = join(userData, 'trash-probe.txt')
+  writeFileSync(probe, 'x')
+  const refusal = await electronApp.evaluate(({ shell }, p) => shell.trashItem(p).then(() => '', (e) => String(e?.message ?? e)), probe)
+  console.log(refusal ? `note: this computer refuses the Trash: ${refusal}` : 'note: this computer has a Trash')
   await deleteDialog.getByRole('button', { name: 'Move to Trash', exact: true }).click()
-  check('moving it to the Trash takes its file, the folder beside it and its row', await until(page, async () => !existsSync(bigFile) && !existsSync(bigBeside) && (await bigRow.count()) === 0 && !(await deleteDialog.isVisible())))
+  if (refusal) {
+    check('without a Trash, the conversation and what is beside it stay, and it says so', await until(page, async () =>
+      (await deleteDialog.getByRole('alert').count()) === 1) && existsSync(bigFile) && existsSync(bigBeside) && (await bigRow.count()) === 1)
+    await deleteDialog.getByRole('button', { name: 'Cancel' }).click()
+  } else {
+    check('moving it to the Trash takes its file, the folder beside it and its row', await until(page, async () => !existsSync(bigFile) && !existsSync(bigBeside) && (await bigRow.count()) === 0 && !(await deleteDialog.isVisible())))
+  }
 
   // Codex deletes its own conversations, for good: the menu and the question say so (cancelled here, so no Codex runs).
   const darkHead = rows.filter({ hasText: 'dark mode' }).first().locator('.history-head')
