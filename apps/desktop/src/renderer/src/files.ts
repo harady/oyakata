@@ -63,6 +63,17 @@ export interface OpenChatEditor {
   position?: FileLinkPosition
 }
 
+/**
+ * Opens a figure the agent showed in a tab of its own, in the preview tab a page of the folder
+ * opens in: the figure's page is kept in the app's data and shown from there.
+ */
+export async function openFigureInTab(document: string, title: string, origin: ChatFileOrigin): Promise<boolean> {
+  const editorPath = await window.oyakata.saveHtmlFigure(document, title).catch(() => null)
+  if (!editorPath) return false
+  window.dispatchEvent(new CustomEvent<OpenChatEditor>(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath, origin } }))
+  return true
+}
+
 /** Images the app shows itself; other files open in the program the system picks. */
 const VIEWABLE_IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
 

@@ -720,13 +720,22 @@ try {
   await box.fill('show a figure')
   await box.press('Enter')
   const visual = page.locator('.chat-visual')
-  check('a figure the agent showed is drawn in the chat, with its title', await until(async () => (await visual.count()) === 1 && (await visual.locator('figcaption').innerText()) === 'Sizes'), String(await visual.count()))
+  check('a figure the agent showed is drawn in the chat, with its title', await until(async () => (await visual.count()) === 1 && (await visual.locator('figcaption span').innerText()) === 'Sizes'), String(await visual.count()))
   const visualFrame = visual.locator('iframe')
   check('in a frame with no script and no way out', (await visualFrame.getAttribute('sandbox')) === 'allow-same-origin')
   check('showing its table', await until(async () => (await visualFrame.evaluate((f) => f.contentDocument?.body.innerText ?? '')).includes('roadmap.md')))
   check('with its script not run', (await visualFrame.evaluate((f) => f.contentDocument?.title ?? '')) !== 'ran')
   const visualHeight = (await visualFrame.boundingBox())?.height ?? 0
   check('and the frame as tall as the table, not the default', visualHeight >= 40 && visualHeight < 110, String(visualHeight))
+  // Opened in a tab: the figure's page is kept in the app's data and shown in the preview tab, named for its title.
+  await visual.hover()
+  await visual.getByRole('button', { name: 'Open in a new tab' }).click()
+  check('a figure opens in a preview tab named for it', await until(async () => (await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).count()) === 1 && (await page.locator('.html-preview-page webview').count()) === 1), (await page.locator('.tab').allInnerTexts()).join(' | '))
+  const figureFiles = existsSync(join(userData, 'figures')) ? readdirSync(join(userData, 'figures')) : []
+  check('its page is a file in the app data', figureFiles.length === 1 && /^Sizes-[0-9a-f]{12}\.html$/.test(figureFiles[0]), figureFiles.join(','))
+  await visual.hover()
+  await visual.getByRole('button', { name: 'Open in a new tab' }).click()
+  check('asking again shows the same tab, not another', await until(async () => (await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).count()) === 1))
   await turnEnded()
   await box.fill('after the figure')
   await box.press('Enter')

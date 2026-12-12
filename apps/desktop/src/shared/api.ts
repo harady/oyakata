@@ -689,6 +689,8 @@ export interface OyakataApi {
   onFolderChanged(listener: (folder: string) => void): () => void
   documentImage(document: string, ref: string): Promise<string | null>
   openHtmlPreview(path: string): Promise<{ token: string; url: string } | null>
+  /** Keeps a figure's page where a preview tab can open it: the file's path, or null when it is too large. */
+  saveHtmlFigure(document: string, title?: string): Promise<string | null>
   closeHtmlPreview(token: string): void
   /** Fires (after writes settle) when the file behind an open preview changed on disk. */
   onHtmlPreviewChanged(listener: (token: string) => void): () => void
