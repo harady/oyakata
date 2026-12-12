@@ -63,6 +63,8 @@ export type CodexServerEvent =
   | { kind: 'unsupported-request'; rpcId: RpcId; method: string }
   /** It began or finished compacting the conversation. */
   | { kind: 'compacting'; threadId?: string; on: boolean }
+  /** It began or finished resting for a while in its turn (its sleep tool, offered in persistent mode). */
+  | { kind: 'resting'; threadId: string; on: boolean; durationMs?: number }
   | { kind: 'context'; usedTokens: number; contextWindow?: number }
   | { kind: 'rate-limits'; rateLimits: unknown }
   | { kind: 'error'; message: string }
@@ -250,6 +252,9 @@ function itemEvents(ended: boolean, p: Record<string, unknown>): CodexServerEven
   } else if (type === 'agentMessage' && ended) {
     const text = str(item.text)
     if (text) events.push({ kind: 'agent-message', threadId, text: text.slice(-TASK_TEXT) })
+  } else if (type === 'sleep') {
+    const durationMs = num(item.durationMs)
+    events.push({ kind: 'resting', threadId, on: !ended, ...(durationMs !== undefined && durationMs >= 0 ? { durationMs } : {}) })
   }
   return events
 }

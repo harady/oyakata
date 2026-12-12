@@ -321,6 +321,7 @@ export function ChatView(props: {
             compacting={compacting}
             compactingSince={streaming.compactingSince}
             compactFromHistory={session.vendor !== 'codex' || !chatOnly}
+            resting={streaming.resting}
           />
         )}
       </div>
