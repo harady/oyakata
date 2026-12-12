@@ -729,9 +729,7 @@ try {
   check('and the frame as tall as the table, not the default', visualHeight >= 40 && visualHeight < 110, String(visualHeight))
   // Opened in a tab: the figure's page is kept in the app's data and shown in the preview tab, named for its title.
   const openFigure = visual.getByRole('button', { name: 'Open in a new tab' })
-  console.log('figure button', JSON.stringify(await openFigure.boundingBox()), 'figure', JSON.stringify(await visual.boundingBox()), await visual.evaluate((el) => el.outerHTML.slice(0, 300)))
-  console.log('hit', await page.evaluate(() => { const b = document.querySelector('.chat-visual-open'); if (!b) return 'none'; const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e ? e.tagName + '.' + e.className : 'null' }))
-  await visual.screenshot({ path: join(shotsDir, 'chat-only-figure-tab-button.png') })
+  check('the figure keeps its height in a long chat, not squeezed to its border', ((await visual.boundingBox())?.height ?? 0) >= visualHeight, String((await visual.boundingBox())?.height))
   await openFigure.click()
   check('a figure opens in a preview tab named for it', await until(async () => (await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).count()) === 1 && (await page.locator('.html-preview-page webview').count()) === 1), (await page.locator('.tab').allInnerTexts()).join(' | '))
   const figureFiles = existsSync(join(userData, 'figures')) ? readdirSync(join(userData, 'figures')) : []
