@@ -475,6 +475,7 @@ const api: OyakataApi = {
   },
   answerCli: (id, reply) => ipcRenderer.send('cli:reply', id, reply),
   claudeNames: () => ipcRenderer.invoke('claude:names'),
+  claudeAiTitle: (vendorSessionId) => ipcRenderer.invoke('claude:aiTitle', vendorSessionId),
   codexNames: () => ipcRenderer.invoke('codex:names'),
   onCodexNames: (listener) => {
     const handler = (_e: IpcRendererEvent, names: [string, string][]) => listener(names)

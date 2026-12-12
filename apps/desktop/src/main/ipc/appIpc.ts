@@ -17,6 +17,7 @@ import { clearUnread, setUnread } from '../attention'
 import { chatImageFile, grokImageNamed } from '../chatImages'
 import { readCodexInfo } from '../chatWatch'
 import { codexServerPermissions } from '../codexAppServerSessions'
+import { claudeAiTitle } from '../claudeAiTitle'
 import { currentClaudeNames } from '../claudeNames'
 import { cliAnswered } from '../cli'
 import { registerCodexHandoffIpc } from '../codexHandoff'
@@ -543,6 +544,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
 
   ipcMain.on('cli:reply', (_e, id: unknown, reply: unknown) => cliAnswered(id, reply))
   ipcMain.handle('claude:names', () => currentClaudeNames())
+  ipcMain.handle('claude:aiTitle', (_e, vendorSessionId: unknown) => claudeAiTitle(vendorSessionId))
   ipcMain.handle('codex:names', () => currentCodexNames())
   ipcMain.handle('approval:pending', () => pendingApprovals())
   // The value of a secret goes by this channel and no other: to the file, never to a reply or a log.
