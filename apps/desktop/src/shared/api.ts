@@ -1007,6 +1007,8 @@ export interface OyakataApi {
   answerCli(id: string, reply: CliReply): void
   /** Names people gave Claude Code conversations with `/rename`, now and whenever they change. */
   claudeNames(): Promise<ClaudeNames>
+  /** The title Claude Code gave a conversation (read from its file), or null when it has given none. */
+  claudeAiTitle(vendorSessionId: string): Promise<string | null>
   onClaudeNames(listener: (names: ClaudeNames) => void): () => void
   codexNames(): Promise<[string, string][]>
   onCodexNames(listener: (names: [string, string][]) => void): () => void

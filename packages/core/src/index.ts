@@ -25,6 +25,8 @@ export interface Session {
   titleTracksCodex?: true
   /** The tab's name is the one its ACP agent gave the conversation, and follows the next one. */
   titleTracksAgent?: true
+  /** The name of a Claude Code session's tab is automatic: the title Claude Code gives the conversation, until the tab is named. */
+  titleTracksClaude?: true
   /** The last name seen given with Claude Code's `/rename`, so seeing it again changes nothing. */
   chosenName?: string
   createdAt: number
@@ -648,6 +650,7 @@ export function startDraft(
         title: titleFromMessage(input.message ?? '') || defaultTitle(s.vendor, s.cwd),
         createdAt: Date.now(),
         ...(s.vendor === 'codex' ? { titleTracksCodex: true } : {}),
+        ...(s.vendor === 'claude' ? { titleTracksClaude: true } : {}),
         ...newSessionViewFields(state.settings, s.vendor, input.view),
       }
       // The name taken from the first message gives way to the title an ACP agent gives the conversation.
@@ -703,6 +706,19 @@ export function applyAgentTitle(state: AppState, id: string, raw: string): AppSt
   // A name of unknown origin (one `oyakata session new --name` gave) is kept.
   if (!session.titleTracksAgent && session.title !== defaultTitle(session.vendor, session.cwd)) return state
   return { ...state, sessions: state.sessions.map((s) => (s.id === id ? { ...s, title, titleTracksAgent: true as const } : s)) }
+}
+
+/**
+ * The title Claude Code gave a conversation names the tab, in place of the first words of the first
+ * message, until someone names the tab (the `oyakata` command, the tab, or Claude Code's `/rename`).
+ * A name of unknown origin (one `oyakata session new --name` gave) is kept.
+ */
+export function applyClaudeTitle(state: AppState, id: string, raw: string): AppState {
+  const title = cleanName(raw)
+  const session = state.sessions.find((s) => s.id === id)
+  if (!title || !session || session.vendor !== 'claude' || session.draft || session.titleSince || title === session.title) return state
+  if (!session.titleTracksClaude && session.title !== defaultTitle(session.vendor, session.cwd)) return state
+  return { ...state, sessions: state.sessions.map((s) => (s.id === id ? { ...s, title, titleTracksClaude: true as const } : s)) }
 }
 
 /** Sets what a session is doing now (`oyakata session note`), or takes it away (an empty note). */
@@ -849,7 +865,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -879,6 +895,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (typeof titleSince === 'number' && Number.isFinite(titleSince) && titleSince > 0) out.titleSince = titleSince
     if (out.vendor === 'codex' && titleTracksCodex === true) out.titleTracksCodex = true
     if (titleTracksAgent === true) out.titleTracksAgent = true
+    if (out.vendor === 'claude' && titleTracksClaude === true) out.titleTracksClaude = true
     if (typeof chosenName === 'string' && cleanName(chosenName)) out.chosenName = cleanName(chosenName)
     if (typeof startedBy === 'string' && cleanName(startedBy)) out.startedBy = cleanName(startedBy)
     if (typeof startedById === 'string' && /^[\w-]{1,100}$/.test(startedById) && out.startedBy) out.startedById = startedById
