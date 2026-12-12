@@ -124,7 +124,7 @@ try {
     (await page.locator('.pane [role="tab"]', { hasText: 'Update Antigravity' }).count()) === 1 && !existsSync(ranUpdate))
   for (const version of ['1.2.10', '1.3.0', 'unknown']) {
     writeFileSync(installedVersion, version)
-    check('no update is offered for installed version ' + version, (await page.evaluate(() => window.oyakata.antigravityUpdate())) === null)
+    check('no update is offered for installed version ' + version, (await page.evaluate(() => window.oyakata.agentUpdate('antigravity'))) === null)
   }
   await backToPage()
   check('returning after the version changed leaves no stale Update button', await update.count() === 0)
