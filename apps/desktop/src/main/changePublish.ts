@@ -6,7 +6,7 @@ import { folderOk, gitIn, repoOf, type Repo } from './changes'
 import { git } from './worktrees'
 import { createGitHubPullRequest, prepareGitHubPullRequest } from './pullRequests'
 import { sessionById } from './appState'
-import { askClaudeOnce } from './draftAgent'
+import { askAgentOnce, DRAFT_AGENTS, isDraftAgent } from './draftAgent'
 import type { ChangesPublishState, ChangesTextDraftResult, PublishResult, PullRequestDraft, PullRequestDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
@@ -174,14 +174,15 @@ export function publishChangesPullRequest(folder: unknown, revision: unknown, dr
 
 /**
  * A draft of the commit message, or of the pull request's title and description, written by the
- * session's agent (Claude Code only, for now) from the changes it would commit or send. It is
+ * session's agent (Claude Code or Codex) from the changes it would commit or send. It is
  * only text for the person to read and edit; nothing is committed or posted.
  */
 export function draftChangesText(folder: unknown, revision: unknown, kind: unknown, sessionId: unknown, base: unknown): Promise<ChangesTextDraftResult> {
   if ((kind !== 'commit' && kind !== 'pr') || typeof sessionId !== 'string' || typeof revision !== 'string') return Promise.resolve(failed('A draft could not be written.'))
   const what: DraftKind = kind
   const session = sessionById(sessionId)
-  if (session?.vendor !== 'claude') return Promise.resolve(failed('Drafts are written by Claude Code only.'))
+  const agent = session?.vendor
+  if (!isDraftAgent(agent)) return Promise.resolve(failed('Drafts are written by Claude Code or Codex only.'))
   if (what === 'pr' && (typeof base !== 'string' || !/^[\w][\w./-]{0,199}$/.test(base) || base.includes('..'))) return Promise.resolve(failed('A draft could not be written.'))
   return inCheckout(folder, async (repo): Promise<ChangesTextDraftResult> => {
     const state = await snapshot(repo)
@@ -209,13 +210,13 @@ export function draftChangesText(folder: unknown, revision: unknown, kind: unkno
       input.diff = diff.out
       input.commits = log.ok ? log.out.split('\n').filter(Boolean) : undefined
     }
-    const answer = await askClaudeOnce(draftPrompt(input), repo.top)
+    const answer = await askAgentOnce(agent, draftPrompt(input), repo.top)
     if (!answer.ok) return failed(answer.error)
     if (what === 'commit') {
       const message = parseCommitDraft(answer.text)
-      return message ? { ok: true, message } : failed('Claude Code did not give a draft.')
+      return message ? { ok: true, message } : failed(`${DRAFT_AGENTS[agent]} did not give a draft.`)
     }
     const pr = parsePullRequestDraft(answer.text)
-    return pr ? { ok: true, title: pr.title, body: pr.body } : failed('Claude Code did not give a draft.')
+    return pr ? { ok: true, title: pr.title, body: pr.body } : failed(`${DRAFT_AGENTS[agent]} did not give a draft.`)
   })
 }
