@@ -406,6 +406,12 @@ process.stdin.on('data', (d) => {
         '\\n\\n\`\`\`mermaid\\npie title Time\\n  \"Coding\" : 60\\n  \"Review\" : 40\\n\`\`\`')
       continue
     }
+    // 'formula': an answer with maths: inline, on lines of its own, a price that is not maths, and one that cannot be typeset.
+    if (text === 'formula') {
+      appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+      say('Energy: $E = mc^2$ and a cost of $5 and $10.\\n\\n$$\\n\\\\frac{a}{b}\\n$$\\n\\nNot finished: $\\\\frac{a$ and code \`$x$\` stays.')
+      continue
+    }
     if (text === ${JSON.stringify(rtlMessage)}) {
       const paste = ${JSON.stringify('<pasted_content id="cafe">\n' + rtlPaste + '\n</pasted_content id="cafe">')}
       appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text + '\\n' + paste } }) + '\\n')
@@ -2003,6 +2009,19 @@ try {
   check('the diagram is drawn again in the dark theme, in its colors', lightBox !== null && darkBox !== null && darkBox !== lightBox, `${lightBox} → ${darkBox}`)
   await diagramReply.scrollIntoViewIfNeeded()
   await shot('chat-28-diagram-dark.png')
+
+  // Maths in a reply is typeset; what is not maths, or cannot be typeset, stays as written.
+  await box.fill('formula')
+  await box.press('Enter')
+  const formulaReply = chat.locator('.md', { hasText: 'Energy:' }).last()
+  await formulaReply.waitFor({ timeout: 10_000 })
+  const typeset = await formulaReply.locator('.math-inline .katex').first().waitFor({ timeout: 20_000 }).then(() => true, () => false)
+  check('a $…$ formula in a reply is typeset', typeset)
+  check('and one on lines of its own is typeset as a block', (await formulaReply.locator('.math-display .katex-display, .math-display .katex').count()) >= 1)
+  const proseText = await formulaReply.innerText()
+  check('a cost written with two dollar signs stays as written', proseText.includes('$5 and $10'))
+  check('a formula that cannot be typeset shows as written', (await formulaReply.locator('code.math-inline', { hasText: 'frac{a' }).count()) === 1)
+  check('code that looks like a formula is not typeset', (await formulaReply.locator('code', { hasText: '$x$' }).count()) === 1 && (await formulaReply.locator('.katex').count()) === 2)
 
   // The agent renames its session with the oyakata command: when its turn is over, the app
   // also types /rename into Claude Code, so the name messages are addressed to agrees.
